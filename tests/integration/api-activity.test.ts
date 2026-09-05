@@ -2,7 +2,11 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { recordEvent } from '../../src/lib/server/audit';
-import { decodeCursor, readActivity } from '../../src/lib/server/api/activity';
+import {
+	decodeCursor,
+	readActivity,
+	serializeActivityPage
+} from '../../src/lib/server/api/activity';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -103,6 +107,31 @@ describe('activity window', () => {
 		}
 
 		expect(seen).toEqual(Array.from({ length: 25 }, (_, index) => String(index)));
+	});
+
+	it('publishes a high-precision jsonb number without corrupting it', async () => {
+		// The driver parses jsonb numerics into IEEE doubles, so reading `meta` as
+		// an object loses the value before it is ever serialised (spec §4.1). Read
+		// as text and spliced, the digits survive end to end.
+		const action = `precision-${crypto.randomUUID()}`;
+		await db.execute(sql`
+			INSERT INTO audit_event (actor_type, action, meta)
+			VALUES ('system', ${action}, ${'{"amount":1234567890123456789,"d":0.1234567890123456789}'}::jsonb)
+		`);
+
+		const body = serializeActivityPage(await readActivity(db, { cursor: null, action }));
+
+		expect(body).toContain('1234567890123456789');
+		expect(body).toContain('0.1234567890123456789');
+		// What JSON.parse would have produced, and must not appear.
+		expect(body).not.toContain('1234567890123456800');
+		// Still valid JSON, with meta an object rather than a quoted string.
+		const parsed = JSON.parse(body) as { events: { meta: unknown }[] };
+		expect(typeof parsed.events[0]!.meta).toBe('object');
+	});
+
+	it('serialises an empty page as JSON, not as undefined', () => {
+		expect(serializeActivityPage({ events: [], cursor: null })).toBe('{"events":[],"cursor":null}');
 	});
 
 	it('clamps a limit above the cap rather than refusing it', async () => {

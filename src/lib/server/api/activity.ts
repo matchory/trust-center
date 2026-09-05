@@ -17,13 +17,55 @@ export interface ActivityRow {
 	subjectType: string | null;
 	subjectId: string | null;
 	requestId: string | null;
-	meta: unknown;
+	/**
+	 * Raw jsonb text, exactly as Postgres stores it — not a parsed object. The
+	 * driver parses jsonb numerics into IEEE doubles, so a value like
+	 * 1234567890123456789 comes back as 1234567890123456800 and 0.1 arithmetic
+	 * silently replaces arbitrary precision (spec §4.1). `serializeActivityPage`
+	 * splices this in verbatim rather than round-tripping it, the way
+	 * `auditsink/serialize.ts` does with the same column.
+	 */
+	meta: string | null;
 }
 
 export interface ActivityPage {
 	events: ActivityRow[];
 	/** Null when the page is empty — there is no new position to report. */
 	cursor: string | null;
+}
+
+/**
+ * The response body. Hand-built rather than `JSON.stringify(page)` because
+ * `meta` is raw jsonb text: stringifying it would publish an object as a
+ * quoted string, and parsing it first to avoid that is the precision loss the
+ * text projection exists to prevent (spec §4.1).
+ *
+ * Every other value goes through `JSON.stringify`, so escaping is the
+ * platform's job and not this function's. `meta` is spliced unquoted: Postgres
+ * guarantees jsonb's text form is valid JSON, and jsonb's own key
+ * normalization already makes it deterministic.
+ *
+ * `JSON.rawJSON` is not the answer here — it accepts only primitives, and the
+ * deployed runtime is Node 22 regardless.
+ */
+export function serializeActivityPage(page: ActivityPage): string {
+	const events = page.events.map(
+		(event) =>
+			'{' +
+			[
+				`"seq":${JSON.stringify(event.seq)}`,
+				`"at":${JSON.stringify(event.at)}`,
+				`"action":${JSON.stringify(event.action)}`,
+				`"actorType":${JSON.stringify(event.actorType)}`,
+				`"subjectType":${JSON.stringify(event.subjectType)}`,
+				`"subjectId":${JSON.stringify(event.subjectId)}`,
+				`"requestId":${JSON.stringify(event.requestId)}`,
+				`"meta":${event.meta ?? 'null'}`
+			].join(',') +
+			'}'
+	);
+
+	return `{"events":[${events.join(',')}],"cursor":${JSON.stringify(page.cursor)}}`;
 }
 
 export function encodeCursor(position: { xmin: bigint; seq: bigint }): string {
@@ -84,7 +126,7 @@ export async function readActivity(
 		       subject_type AS "subjectType",
 		       subject_id AS "subjectId",
 		       request_id AS "requestId",
-		       meta
+		       meta::text AS meta
 		FROM audit_event
 		WHERE xmin::text::bigint < ${horizon}
 		  AND (xmin::text::bigint, seq) > (${cursor.xmin}, ${cursor.seq})
