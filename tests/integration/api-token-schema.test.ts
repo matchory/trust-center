@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { apiToken } from '../../src/lib/server/db/schema';
 import { API_CAPABILITIES, type ApiCapability } from '../../src/lib/api-types';
-import { insertStaffUser, rejectionCause } from '../helpers/db';
+import { rejectionCause } from '../helpers/db';
+import { seedStaff } from '../setup/fixtures';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -23,7 +24,7 @@ describe('api_token schema', () => {
 	// the two in sync: a capability added to the constant without an ALTER fails
 	// here, not the first time a mint form submits it.
 	it('accepts every capability the application knows about', async () => {
-		const createdBy = await insertStaffUser(db);
+		const createdBy = await seedStaff(db);
 
 		for (const capability of API_CAPABILITIES) {
 			await db.insert(apiToken).values({
@@ -37,7 +38,7 @@ describe('api_token schema', () => {
 	});
 
 	it('refuses a capability outside the known set', async () => {
-		const createdBy = await insertStaffUser(db);
+		const createdBy = await seedStaff(db);
 
 		const cause = await rejectionCause(
 			db.insert(apiToken).values({
@@ -54,7 +55,7 @@ describe('api_token schema', () => {
 	});
 
 	it('refuses a token with no capability at all', async () => {
-		const createdBy = await insertStaffUser(db);
+		const createdBy = await seedStaff(db);
 
 		const cause = await rejectionCause(
 			db.insert(apiToken).values({
@@ -70,7 +71,7 @@ describe('api_token schema', () => {
 	});
 
 	it('refuses two tokens sharing a lookup', async () => {
-		const createdBy = await insertStaffUser(db);
+		const createdBy = await seedStaff(db);
 		const lookup = `l-${crypto.randomUUID()}`;
 		const row = {
 			name: 'first',

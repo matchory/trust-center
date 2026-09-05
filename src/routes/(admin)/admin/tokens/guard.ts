@@ -1,4 +1,4 @@
-import { error } from '@sveltejs/kit';
+import { requireAdminRole } from '$lib/server/admin/guard';
 
 /**
  * Admin only, not approver: an `activity:read` token reads the whole audit log,
@@ -10,8 +10,5 @@ import { error } from '@sveltejs/kit';
  * /admin/settings/integrations uses, for the same reason.
  */
 export function requireAdmin(locals: App.Locals): { id: string } {
-	if (locals.staff?.role !== 'admin') {
-		error(403, 'API tokens are restricted to administrators.');
-	}
-	return { id: locals.staff.id };
+	return requireAdminRole(locals, 'API tokens are restricted to administrators.');
 }

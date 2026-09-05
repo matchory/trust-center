@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type { ActivityRow } from './activity';
+import { seqRange } from '../auditsink/serialize';
 import type { Db } from '../db';
 
 /**
@@ -12,18 +12,22 @@ import type { Db } from '../db';
  * One upsert, in the shape `ratelimit.ts` uses, on a path that already performs
  * one for the limiter. `LEAST`/`GREATEST` ignore NULL, so a poll that returned
  * nothing increments the count and leaves the span alone.
+ *
+ * Takes `{ seq }` and not `ActivityRow`: the span is all this reads, and a
+ * narrower parameter is what lets a caller — or a test — hand it the rows it
+ * has without inventing the columns it does not.
  */
 export async function recordRead(
 	db: Db,
-	input: { tokenId: string; events: readonly ActivityRow[] }
+	input: { tokenId: string; events: readonly { seq: string }[] }
 ): Promise<void> {
-	const seqs = input.events.map((event) => BigInt(event.seq));
-	const first = seqs.length > 0 ? seqs.reduce((a, b) => (a < b ? a : b)) : null;
-	const last = seqs.length > 0 ? seqs.reduce((a, b) => (a > b ? a : b)) : null;
+	// `seqRange` returns 0n/0n for an empty list, which is a span this table
+	// must not record: null is "the token saw nothing today", 0 is not.
+	const span = input.events.length > 0 ? seqRange(input.events) : null;
 
 	await db.execute(sql`
 		INSERT INTO api_token_read (token_id, day, count, first_seq, last_seq)
-		VALUES (${input.tokenId}, current_date, 1, ${first}, ${last})
+		VALUES (${input.tokenId}, current_date, 1, ${span?.min ?? null}, ${span?.max ?? null})
 		ON CONFLICT (token_id, day) DO UPDATE SET
 			count = api_token_read.count + 1,
 			first_seq = LEAST(api_token_read.first_seq, EXCLUDED.first_seq),

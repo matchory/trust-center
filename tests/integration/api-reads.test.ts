@@ -4,7 +4,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { apiTokenRead } from '../../src/lib/server/db/schema';
 import { createToken } from '../../src/lib/server/api/tokens';
 import { recordRead } from '../../src/lib/server/api/reads';
-import { insertStaffUser } from '../helpers/db';
+import { seedStaff } from '../setup/fixtures';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -24,7 +24,7 @@ async function tokenId(): Promise<string> {
 		name: 'reader',
 		capabilities: ['activity:read'],
 		expiresAt: null,
-		staffId: await insertStaffUser(db)
+		staffId: await seedStaff(db)
 	});
 	return id;
 }
@@ -42,11 +42,11 @@ describe('read ledger', () => {
 
 		await recordRead(db, {
 			tokenId: id,
-			events: [{ seq: '50' }, { seq: '60' }] as never
+			events: [{ seq: '50' }, { seq: '60' }]
 		});
 		await recordRead(db, {
 			tokenId: id,
-			events: [{ seq: '20' }, { seq: '90' }] as never
+			events: [{ seq: '20' }, { seq: '90' }]
 		});
 
 		const [row] = await rowsFor(id);
@@ -58,7 +58,7 @@ describe('read ledger', () => {
 	it('counts an empty page without destroying the span', async () => {
 		const id = await tokenId();
 
-		await recordRead(db, { tokenId: id, events: [{ seq: '7' }] as never });
+		await recordRead(db, { tokenId: id, events: [{ seq: '7' }] });
 		await recordRead(db, { tokenId: id, events: [] });
 
 		const [row] = await rowsFor(id);

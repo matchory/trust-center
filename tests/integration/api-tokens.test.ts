@@ -9,7 +9,7 @@ import {
 	revokeToken,
 	touchToken
 } from '../../src/lib/server/api/tokens';
-import { insertStaffUser } from '../helpers/db';
+import { seedStaff } from '../setup/fixtures';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -24,15 +24,26 @@ afterAll(async () => {
 	await close();
 });
 
+/**
+ * A minted token and the staff id behind it. Every test here needs both and
+ * none of them is about the mint arguments, so they live once — a test's first
+ * line should be what it is testing.
+ */
+async function mint(name: string, expiresAt: Date | null = null) {
+	const staff = await seedStaff(db);
+	const { id, token } = await createToken(db, {
+		name,
+		capabilities: ['activity:read'],
+		expiresAt,
+		staffId: staff
+	});
+
+	return { staff, id, token };
+}
+
 describe('api tokens', () => {
 	it('mints a token that resolves, and stores no copy of it', async () => {
-		const staff = await insertStaffUser(db);
-		const { id, token } = await createToken(db, {
-			name: 'crm',
-			capabilities: ['activity:read'],
-			expiresAt: null,
-			staffId: staff
-		});
+		const { id, token } = await mint('crm');
 
 		const resolved = await resolveToken(db, token);
 		expect(resolved).toEqual({ id, name: 'crm', capabilities: ['activity:read'] });
@@ -43,13 +54,7 @@ describe('api tokens', () => {
 	});
 
 	it('records who minted it', async () => {
-		const staff = await insertStaffUser(db);
-		const { id } = await createToken(db, {
-			name: 'audited',
-			capabilities: ['activity:read'],
-			expiresAt: null,
-			staffId: staff
-		});
+		const { staff, id } = await mint('audited');
 
 		const [event] = await queryEvents(db, { action: 'api_token.created', subjectId: id });
 		expect(event?.actorType).toBe('staff');
@@ -59,13 +64,7 @@ describe('api tokens', () => {
 	});
 
 	it('refuses a revoked token', async () => {
-		const staff = await insertStaffUser(db);
-		const { id, token } = await createToken(db, {
-			name: 'doomed',
-			capabilities: ['activity:read'],
-			expiresAt: null,
-			staffId: staff
-		});
+		const { staff, id, token } = await mint('doomed');
 
 		expect(await resolveToken(db, token)).not.toBeNull();
 		await revokeToken(db, { id, staffId: staff });
@@ -76,13 +75,7 @@ describe('api tokens', () => {
 	});
 
 	it('does not narrate a revocation that did not happen', async () => {
-		const staff = await insertStaffUser(db);
-		const { id } = await createToken(db, {
-			name: 'double-revoke',
-			capabilities: ['activity:read'],
-			expiresAt: null,
-			staffId: staff
-		});
+		const { staff, id } = await mint('double-revoke');
 
 		// A double form-submit against an already-revoked token must not write a
 		// second event: the log is append-only, so a spurious row is permanent.
@@ -104,25 +97,13 @@ describe('api tokens', () => {
 	});
 
 	it('refuses an expired token', async () => {
-		const staff = await insertStaffUser(db);
-		const { token } = await createToken(db, {
-			name: 'stale',
-			capabilities: ['activity:read'],
-			expiresAt: new Date(Date.now() - 1000),
-			staffId: staff
-		});
+		const { token } = await mint('stale', new Date(Date.now() - 1000));
 
 		expect(await resolveToken(db, token)).toBeNull();
 	});
 
 	it('refuses a token whose secret is wrong but whose lookup is real', async () => {
-		const staff = await insertStaffUser(db);
-		const { token } = await createToken(db, {
-			name: 'real',
-			capabilities: ['activity:read'],
-			expiresAt: null,
-			staffId: staff
-		});
+		const { token } = await mint('real');
 
 		const [, lookup] = token.split('_');
 		const forged = `tc_${lookup}_${'A'.repeat(52)}`;
@@ -131,13 +112,7 @@ describe('api tokens', () => {
 	});
 
 	it('coarsens last_used_at to five minutes', async () => {
-		const staff = await insertStaffUser(db);
-		const { id, token } = await createToken(db, {
-			name: 'busy',
-			capabilities: ['activity:read'],
-			expiresAt: null,
-			staffId: staff
-		});
+		const { id, token } = await mint('busy');
 
 		await touchToken(db, id);
 		const [first] = await db.select().from(apiToken).where(eq(apiToken.id, id));

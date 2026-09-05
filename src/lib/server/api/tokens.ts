@@ -11,16 +11,6 @@ export interface ResolvedToken {
 	capabilities: ApiCapability[];
 }
 
-export interface AdminTokenRow {
-	id: string;
-	name: string;
-	capabilities: ApiCapability[];
-	createdAt: Date;
-	expiresAt: Date | null;
-	revokedAt: Date | null;
-	lastUsedAt: Date | null;
-}
-
 /**
  * Returns the credential exactly once. Nothing stores it and no later call can
  * produce it again (spec §3.2) — a caller that loses it mints a new one.
@@ -84,8 +74,10 @@ export async function revokeToken(db: Db, input: { id: string; staffId: string }
 	});
 }
 
-export async function listTokens(db: Db): Promise<AdminTokenRow[]> {
-	const rows = await db
+/** Inferred, not annotated: a hand-written row type is a second column list
+ *  that drifts from the projection below without failing anything. */
+export async function listTokens(db: Db) {
+	return db
 		.select({
 			id: apiToken.id,
 			name: apiToken.name,
@@ -97,8 +89,6 @@ export async function listTokens(db: Db): Promise<AdminTokenRow[]> {
 		})
 		.from(apiToken)
 		.orderBy(desc(apiToken.createdAt));
-
-	return rows;
 }
 
 /**
