@@ -79,7 +79,8 @@ export async function verifyRequest(
 				id: accessRule.id,
 				pattern: accessRule.pattern,
 				action: accessRule.action,
-				priority: accessRule.priority
+				priority: accessRule.priority,
+				requiredLabelId: accessRule.requiredLabelId
 			})
 			.from(accessRule);
 
@@ -98,7 +99,11 @@ export async function verifyRequest(
 				action: rule.action as AccessRuleAction,
 				tiers: (tiersByRule.get(rule.id) ?? []).map((row) => row.tier as ScopeTier)
 			})),
-			domainOf(requester.email)
+			domainOf(requester.email),
+			// TASK 8 replaces this with the domain's asserted labels. An empty
+			// list means every label-gated rule is filtered, which is the
+			// fail-closed direction — but it is not the behaviour spec §6 asks for.
+			[]
 		);
 
 		let status: Extract<AccessRequestStatus, 'pending' | 'approved' | 'denied'> =

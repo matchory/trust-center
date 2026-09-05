@@ -13,7 +13,8 @@ function rule(partial: Partial<RuleForMatching> & { pattern: string }): RuleForM
 		pattern: partial.pattern,
 		action: partial.action ?? 'review',
 		tiers: partial.tiers ?? ['request'],
-		priority: partial.priority ?? 100
+		priority: partial.priority ?? 100,
+		requiredLabelId: partial.requiredLabelId ?? null
 	};
 }
 
@@ -107,7 +108,7 @@ describe('decideFromRules', () => {
 		// Phase 2 returned a `request` ceiling here; a set makes "review,
 		// granting nothing by pattern" expressible, which is what an unknown
 		// domain deserves.
-		const decision = decideFromRules([], 'stranger.example');
+		const decision = decideFromRules([], 'stranger.example', []);
 
 		expect(decision.action).toBe('review');
 		expect(decision.tiers).toEqual([]);
@@ -117,13 +118,15 @@ describe('decideFromRules', () => {
 	it('carries the matched rule id so the decision is reconstructible', () => {
 		const decision = decideFromRules(
 			[rule({ pattern: 'acme.example', action: 'auto_approve', tiers: ['request'] })],
-			'acme.example'
+			'acme.example',
+			[]
 		);
 
 		expect(decision).toEqual({
 			action: 'auto_approve',
 			tiers: ['request'],
-			ruleId: 'acme.example'
+			ruleId: 'acme.example',
+			labelFiltered: []
 		});
 	});
 
@@ -135,7 +138,8 @@ describe('decideFromRules', () => {
 		// and quietly granting the rest.
 		const decision = decideFromRules(
 			[rule({ pattern: 'acme.example', action: 'auto_approve', tiers: ['request', 'nda'] })],
-			'acme.example'
+			'acme.example',
+			[]
 		);
 
 		expect(decision.tiers).toEqual(['request', 'nda']);
@@ -144,7 +148,8 @@ describe('decideFromRules', () => {
 	it('keeps a blanket a rule names as nda alone', () => {
 		const decision = decideFromRules(
 			[rule({ pattern: 'acme.example', action: 'auto_approve', tiers: ['nda'] })],
-			'acme.example'
+			'acme.example',
+			[]
 		);
 
 		expect(decision.tiers).toEqual(['nda']);

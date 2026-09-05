@@ -208,7 +208,8 @@ async function domainIsRuleMatched(db: Db, domain: string): Promise<boolean> {
 			id: accessRule.id,
 			pattern: accessRule.pattern,
 			action: accessRule.action,
-			priority: accessRule.priority
+			priority: accessRule.priority,
+			requiredLabelId: accessRule.requiredLabelId
 		})
 		.from(accessRule);
 

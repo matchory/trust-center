@@ -13,6 +13,8 @@ export interface RuleForMatching {
 	action: AccessRuleAction;
 	tiers: ScopeTier[];
 	priority: number;
+	/** null is an unconditional rule, which is every rule written before D2. */
+	requiredLabelId: string | null;
 }
 
 /**
@@ -107,15 +109,55 @@ export interface RuleDecision {
 	/** The blanket tiers this decision may grant. Empty means explicit documents only. */
 	tiers: ScopeTier[];
 	ruleId: string | null;
+	/**
+	 * Rules that matched this domain and were dropped for an unmet label
+	 * requirement (spec §6.4). Without it an operator debugging "why didn't the
+	 * customer rule fire?" sees an ordinary `review` and no answer at all.
+	 */
+	labelFiltered: string[];
 }
 
-export function decideFromRules(rules: readonly RuleForMatching[], domain: string): RuleDecision {
-	const matched = matchRule(rules, domain);
+/**
+ * `assertedLabelIds` is required rather than defaulted: a caller that forgot to
+ * pass it would silently get the pre-D2 behaviour, which for a `deny` rule is
+ * the widening spec §6.2 exists to prevent.
+ */
+export function decideFromRules(
+	rules: readonly RuleForMatching[],
+	domain: string,
+	assertedLabelIds: readonly string[]
+): RuleDecision {
+	const satisfied = (rule: RuleForMatching) =>
+		rule.requiredLabelId === null || assertedLabelIds.includes(rule.requiredLabelId);
+
+	const labelFiltered = rules
+		.filter((rule) => !satisfied(rule) && patternMatches(rule.pattern, domain))
+		.map((rule) => rule.id);
+
+	const matched = matchRule(rules.filter(satisfied), domain);
+
+	// Spec §6.2. §6.1's fall-through is safe in the approve direction and unsafe
+	// in the deny direction: a retracted label would take the refusal out of the
+	// candidate set and let a lower-priority approval win, so a CRM bug that
+	// syncs an empty set is enough to widen access. A refusal that would have
+	// won had its label held sends the case to a human instead — which is the
+	// right answer to "the system that knew whether this domain was sanctioned
+	// did not answer". The `!== 'deny'` guard keeps a satisfied refusal standing
+	// behind it: degrading that one would be the widening, not the fix.
+	const unfiltered = matchRule(rules, domain);
+	const refusalWasFiltered =
+		unfiltered !== null && unfiltered.action === 'deny' && !satisfied(unfiltered);
+
+	if (refusalWasFiltered && matched?.action !== 'deny') {
+		// No rule decided, so no rule is named. `labelFiltered` carries the one
+		// that would have, which is what makes this reconstructible.
+		return { action: 'review', tiers: [], ruleId: null, labelFiltered };
+	}
 
 	// No rule is not an error and not an approval. An unknown domain reaches a
 	// human, which is spec §9.3's "everything else becomes pending" — and it
 	// carries no blanket, because nothing decided one.
-	if (!matched) return { action: 'review', tiers: [], ruleId: null };
+	if (!matched) return { action: 'review', tiers: [], ruleId: null, labelFiltered };
 
 	return {
 		action: matched.action,
@@ -123,7 +165,8 @@ export function decideFromRules(rules: readonly RuleForMatching[], domain: strin
 		// it. `honouredTiers` is the one place this phase refuses to grant it,
 		// and Phase 3b deletes that filter rather than hunting for clamps.
 		tiers: honouredTiers(matched.tiers),
-		ruleId: matched.id
+		ruleId: matched.id,
+		labelFiltered
 	};
 }
 
