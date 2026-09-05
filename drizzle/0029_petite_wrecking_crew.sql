@@ -24,4 +24,14 @@ CREATE TABLE "api_token_read" (
 );
 --> statement-breakpoint
 ALTER TABLE "api_token" ADD CONSTRAINT "api_token_created_by_staff_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."staff_user"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "api_token_read" ADD CONSTRAINT "api_token_read_token_id_api_token_id_fk" FOREIGN KEY ("token_id") REFERENCES "public"."api_token"("id") ON DELETE no action ON UPDATE no action;
+ALTER TABLE "api_token_read" ADD CONSTRAINT "api_token_read_token_id_api_token_id_fk" FOREIGN KEY ("token_id") REFERENCES "public"."api_token"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+-- Spec §8.1: the fifth actor. An inbound API token is neither staff, requester
+-- nor system, and the read API publishes `actor.type` as a closed set (spec
+-- §7.2) — so the value is permitted here, in the delivery that defines the
+-- union member, rather than in the one that first writes a row. Drizzle
+-- regenerates check constraints rather than altering them, so the
+-- drop-and-recreate is written by hand and the drizzle/meta snapshot updated
+-- to match (as drizzle/0025 did for 'subscriber').
+ALTER TABLE "audit_event" DROP CONSTRAINT "audit_event_actor_type_check";--> statement-breakpoint
+ALTER TABLE "audit_event" ADD CONSTRAINT "audit_event_actor_type_check"
+	CHECK ("actor_type" IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system', 'api-token'))

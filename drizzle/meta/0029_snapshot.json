@@ -189,7 +189,7 @@
       "checkConstraints": {
         "audit_event_actor_type_check": {
           "name": "audit_event_actor_type_check",
-          "value": "\"audit_event\".\"actor_type\" IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system')"
+          "value": "\"audit_event\".\"actor_type\" IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system', 'api-token')"
         }
       },
       "isRLSEnabled": false

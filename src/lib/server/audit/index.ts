@@ -30,6 +30,9 @@ export type AuditActor =
 	// D1 defines it and writes none: the read API publishes `actor.type` as a
 	// closed set (spec §7.2), so the set is complete before the interface goes
 	// public rather than gaining a value in D2 that consumers have not seen.
+	// `audit_event_actor_type_check` was widened in drizzle/0029 to match —
+	// `recordEvent` writes this verbatim, so a variant the constraint does not
+	// permit is a runtime rejection inside the audit write, not a type error.
 	| { type: 'api-token'; id: string };
 
 export interface AuditEventInput {
