@@ -34,7 +34,9 @@ Scoped tokens, and two capabilities exercised over HTTP by systems the operator 
   reports". Phase 5 is unbuilt; this is what it becomes.
 - **`facts:write`** — assert labels about a company, which the Phase 2 rules engine consumes at
   decision time. This is how CRM-driven auto-approval works with **no egress from the application at
-  all**: the CRM pushes what it knows inward, rather than this system reaching out to ask.
+  all**: the CRM pushes what it knows inward, rather than this system reaching out to ask. What this
+  does and does not buy is stated plainly in §12.3 — the operator still authors one rule per domain;
+  what the CRM supplies is the *condition*, toggled without anyone touching the rules page.
 
 D is the first inbound authenticated surface. A, B and C are all outbound.
 
@@ -101,12 +103,18 @@ the stored digest in constant time.
 
 **This deliberately departs from `src/lib/server/egress/secret.ts`.** A's endpoint secrets are
 *derived* from a root key, so a database-only compromise — a leaked backup, a read replica, a
-SQL-injection read — yields no signing material (A §7.1). That works because signing only ever
-produces. Inbound we must verify what a third party presents, and derivation would mean tokens are a
-function of the root key: rotating it would silently invalidate every customer's CRM integration at
-once, with no signal until their syncs started failing. Independent hashed tokens cost one column and
-remove the coupling. A database compromise still yields no usable token, which is the property that
-mattered.
+SQL-injection read — yields no signing material (A §7.1).
+
+The tempting argument for keeping derivation inbound is that a root-key rotation would *silently*
+break every customer's CRM integration. That argument is wrong, and A's own code is the counterexample:
+`canaryValue` and `CANARY_SETTING_KEY` (`egress/secret.ts:103`) exist precisely to turn silent
+re-keying into a loud failure, and `secretVersion` gives a rotation overlap. Both are available here.
+
+**Derivation is declined for a better reason: inbound, it buys nothing.** The row exists either way —
+`revoked_at`, `capabilities`, `name`, `last_used_at` and `api_token_label` all need it — so
+derivation's saving over a stored digest is one column, against coupling the lifetime of every
+customer integration to a single global key. A database compromise still yields no usable token,
+which is the property that actually mattered.
 
 ### 3.3 Table
 
@@ -222,7 +230,51 @@ This is not a new rule. P3 §4.3 rejected a ranked `tier_ceiling` because **a ce
 failure in different clothing. Decisions are recorded, not recomputed.
 
 Pending requests are unaffected for a different reason: approving one is a staff decision, not a rule
-evaluation. There is no path on which a label change rewrites an outcome.
+evaluation.
+
+### 5.5 The claim above is only true because §5.6 makes it true
+
+`decideFromRules` has one call site. **`matchRule` has two**, and the second is live.
+
+`domainIsRuleMatched` (`src/lib/server/nda/acceptance.ts:205`) calls `matchRule` directly and returns
+`matched?.action === 'auto_approve'`. It is reached through `validAcceptance` from
+`narrowByAgreements` (`src/lib/server/access/grants.ts:309`) — **the gated download path, on every
+delivery** — and from `activateGrants` (`src/lib/server/nda/activation.ts:101`), **which starts a
+grant's term clock**. Its docstring explains the reuse: "two implementations of 'which rule wins'
+drift, and this one gates a widening."
+
+So the rules engine is already re-evaluated after a decision is recorded, twice. Adding
+`required_label_id` without deciding what that second path does forks into two failures:
+
+- **If the label filter lives only in `decideFromRules`**, `domainIsRuleMatched` keeps seeing the
+  unfiltered set. A rule `auto_approve *.acme.example requires customer` then counts as an
+  `auto_approve` match for every domain under `acme.example` regardless of labels, so one colleague's
+  domain-scoped NDA acceptance covers the whole domain although nobody there was auto-approved. P3
+  §6.3's bound is weakened by the mere existence of a label-gated rule, with no compile error.
+- **If the filter is shared**, `facts:write` becomes an activation primitive on a path that never
+  touches `decideFromRules`: asserting a label flips `domainIsRuleMatched`, a colleague's acceptance
+  becomes domain-valid, `activateGrants` finds its requirements satisfied and **an inert grant
+  activates and starts its term clock, caused by a token**. Retracting the label then removes
+  documents from a live grant mid-term, and §5.4 is simply false.
+
+### 5.6 `domainIsRuleMatched` stays label-blind, deliberately
+
+It does not read `domain_label`, and it additionally requires the matched rule to carry no label:
+
+```ts
+return matched?.action === 'auto_approve' && matched.requiredLabelId === null;
+```
+
+The reason is not convenience. `domainIsRuleMatched` asks *"has an operator deliberately said this
+domain is a company we deal with?"* — and **a label-gated rule is not that statement.** It says "this
+domain, if a third-party system currently vouches for it", which is a conditional an operator wrote
+for auto-approval and not evidence for widening an NDA's scope to a whole domain.
+
+The predicate is narrowing-only: every rule set that widened acceptance before this change still
+widens it, and only label-gated rules — which could not previously exist — fail to. No live label read
+appears on the delivery path, so §5.4's claim holds as written rather than by hope.
+
+A unit test asserts `domainIsRuleMatched` ignores `domain_label` entirely (§10).
 
 ---
 
@@ -247,16 +299,55 @@ degrades to `review` — reads the same in this example and diverges the moment 
 narrower rule underneath a broader one, where it would mask a rule somebody deliberately wrote.
 
 `matchRule`'s total order is untouched: priority, then exact-beats-wildcard, then longer pattern. Only
-the candidate set narrows, which is why this is a filter and not a change to the tie-break.
+the candidate set narrows, which is why this is a filter and not a change to the tie-break. There is
+no interaction with `honouredTiers`: `PHASE_TIERS` now equals `SCOPE_TIERS`
+(`src/lib/server/access/scope.ts:17`), so it normalises order and no longer clamps anything.
 
-### 6.2 P3 §10.1's guard is untouched
+### 6.2 A filtered-out `deny` degrades to `review` rather than falling through
+
+§6.1 is safe in the approve direction and unsafe in the deny direction, because the filter is monotone
+the wrong way for a rule that refuses:
+
+```
+priority 10   *.acme.example   deny           requires: sanctioned
+priority 20   *.acme.example   auto_approve
+```
+
+Retract `sanctioned` and the deny rule leaves the candidate set, so `auto_approve` wins. **Retracting
+a label would widen access** — and a CRM bug that syncs an empty set, or a leaked token, is enough to
+cause it. §6.1's argument only ever reasoned about the approve direction.
+
+So: a filtered-out `deny` rule that *would have won* had its label been satisfied degrades the
+decision to `review` instead of leaving the candidate set. Approve rules still fall through, which is
+what §6.1 wants; refusals fail closed, which is what a refusal must do. A human sees the case either
+way, which is the correct outcome for "the system that knew whether this domain was sanctioned did not
+answer."
+
+### 6.3 P3 §10.1's guard is untouched
 
 Auto-approval still may not grant a whole tier or a whole group whose proposal carries an agreement.
 A label-gated `auto_approve` is still auto-approval: the requester is still a stranger who clicked a
 magic link, and no human still looked.
 
-Recorded explicitly because "the CRM vouched for them" is exactly the argument that would erode this
-guard, and it is not a better argument than the one §10.1 already rejected.
+**This is structural, not an intention.** `blanketNeedsAHuman` (`src/lib/server/access/verify.ts:263`)
+already enforces §10.1 downstream of `decideFromRules`, at `verify.ts:139`, so a label-gated
+`auto_approve` inherits the guard with no code change at all. The way to break it is to move the
+check, not to forget it.
+
+Recorded explicitly anyway, because "the CRM vouched for them" is exactly the argument that would
+erode this guard, and it is not a better argument than the one §10.1 already rejected.
+
+### 6.4 A filtered rule leaves a trace
+
+`verify.ts` already writes `blockedBy: 'requirement'` into an event's `meta`, and its comment says
+why: to record "why a domain an operator allow-listed reached the queue anyway." A label-filtered
+fall-through raises exactly that question and, without this, gets no answer — `meta.ruleId` names the
+rule that *won*, and nothing says a higher-priority rule was filtered out. An operator debugging "why
+didn't the customer rule fire?" would see an ordinary `review`.
+
+So the decision event's `meta` gains `labelFiltered: [ruleId, …]`, following the `blockedBy` precedent
+verbatim. It is configuration data, not personal data, so the audit invariant holds — and per §7.2 it
+is visible to `activity:read`, which is precisely the caller who wants it.
 
 ---
 
@@ -265,17 +356,36 @@ guard, and it is not a better argument than the one §10.1 already rejected.
 ### 7.1 The endpoint
 
 ```
-GET /api/v1/activity?since=<seq>&until=<seq>&action=<prefix>&limit=<n>
+GET /api/v1/activity?cursor=<opaque>&action=<prefix>&limit=<n>
 ```
 
-Keyset-paginated on `seq`, never OFFSET, matching how admin reads already work. The cursor is the
-last `seq` returned.
+Keyset-paginated, never OFFSET. `limit` defaults to 100 and is capped at **500**, matching
+`MAX_LIMIT` in `queryEvents` — one table should not have two caps.
 
-**`since` is exclusive and `until` is inclusive.** `since` is a cursor — a caller feeds back the last
-`seq` it saw, and an inclusive reading would re-deliver that row on every poll forever. `until` is a
-bound on a range a caller asked for, where excluding the named row would be surprising. `limit`
-defaults to 100 and is capped at 1000; a larger value is clamped rather than refused, because a
-caller that asks for too much wants rows, not an error.
+### 7.1.1 The cursor is `(xmin, seq)` under a visibility horizon, not `seq`
+
+**A bare `seq` cursor loses rows permanently.** `seq` is `bigserial`, assigned at INSERT and not at
+COMMIT, so a row with `seq=97` can become visible *after* a row with `seq=100` has already been read.
+A consumer that advanced its cursor to 100 never sees 97, and nothing tells it so. Rolled-back
+transactions leave permanent gaps too, so the consumer cannot distinguish "was rolled back" from "was
+skipped".
+
+This is not a discovery. B §1.1 states it: *"the window is ordered by `(xmin, seq)`, which is
+commit-ish order and not `seq` order. **A reader of the sink's output must not take `seq` to arrive
+monotonically**"* — and `currentHorizon` already exists in `src/lib/server/audit/index.ts` as the
+shared primitive, because A and B both needed it.
+
+D uses the same composite keyset bounded by `currentHorizon`: a row is returned only once its
+transaction has completed, ordered by `(xmin, seq)`. This is the one place D depends on a sibling
+subsystem, and §14 records it. The first draft of this document claimed no dependency on A, B or C,
+and that claim is exactly what allowed a `seq` cursor to be written down.
+
+**The cursor is an opaque string,** not a bare number. A caller must not be able to construct one:
+it encodes two values today, and making it opaque is what allows the key to change without a `/v2`.
+
+**`until` is dropped** rather than made to work. A caller wanting a bounded range can stop reading;
+an upper bound interacts with the visibility horizon in a way that has no obvious right answer (rows
+below the bound may still be uncommitted), and no consumer has asked for it.
 
 ### 7.2 Redaction is an allowlist
 
@@ -322,24 +432,43 @@ an auditor cares about.
 `src/lib/server/admin/actions.ts`:
 
 - `api.fact.asserted`, `api.fact.retracted` — actor `api-token`
+- `api.fact.deleted` — actor `staff`, for the staff retraction lever in §9
 - `api_token.created`, `api_token.revoked` — actor `staff`
+
+`api.fact.deleted` is reserved **now**, while names are still free. §9's lever is small enough to
+defer implementing and the name is not: an action name is permanent once written, and discovering the
+need for it after `api.fact.retracted` is established means either a second name for one concept or a
+staff action attributed to a token.
 
 No personal data reaches any of them. A domain pattern is company data, and the token's name and
 digest never appear in `meta`.
 
-### 8.2 Reads are not audited, and what that costs
+### 8.2 Reads are not audited — they are ledgered
 
-Deliberate. An append-only table that forbids DELETE, plus a consumer polling every minute, is
-unbounded growth whose only relief is the retention sweep — and the rows would be almost entirely
-self-referential, recording reads of the log inside the log.
+A read writes **no `audit_event` row**. The growth argument for this is stronger than it first looks:
+`audit_event_forbid_delete` (`drizzle/0003`) blocks DELETE unconditionally and
+`src/lib/server/retention.ts` does not reference the table at all — it sweeps `rate_limit`,
+`outbound_email` and `event_delivery` only. So rows written by a consumer polling every minute would
+be **permanent, forever**, in a table an operator ships to object-locked storage. There is no relief
+to appeal to.
 
-The authenticated, rate-limited call with a coarsened `last_used_at` (§3.5) is the liveness record
-instead.
+But `last_used_at` is too weak to be the whole answer. It is written by *any* authenticated call, so
+for a token holding both capabilities it cannot separate a read from a fact assertion — it says only
+"this token did something recently."
 
-**The cost:** "who exported the activity log, and when" is answerable only to five-minute granularity,
-and only for the most recent read by each token. A deployment that must evidence every export cannot
-do so from this system. This belongs in `docs/self-hosting.md` in the shape B §5.3's honesty note
-takes — stated plainly, where an operator looks, rather than discovered.
+**So reads go to `api_token_read`, which is not the audit log:** an ordinary table, keyed
+`(token_id, day)`, holding `count`, `first_seq` and `last_seq`, upserted per request in the shape
+`ratelimit.ts` already uses. One row per token per day, bounded by construction, and it answers the
+question that matters to an auditor and that `last_used_at` cannot answer at *any* granularity:
+**which rows did that token see.**
+
+It costs one upsert on a path that already performs one for the rate limiter. It is deletable,
+sweepable and outside the append-only guarantees — which is the point: this is operational evidence
+about an integration, not a record of a decision about a person.
+
+**What it still does not give:** per-request timing, the caller's IP, or which rows were read within a
+day beyond the `seq` span. A deployment needing that must read its reverse proxy's logs. Stated in
+`docs/self-hosting.md` in the shape B §5.3's honesty note takes, rather than discovered.
 
 ---
 
@@ -351,26 +480,46 @@ Three additions to the staff area, all behind the existing `locals.staff` layout
   assertable labels, `created_by`, `last_used_at`, `expires_at`.
 - **Labels** — list, create, describe, delete. Deleting a label in use by a rule is refused, in the
   shape `ScopeGroupInUse` already uses for a group in use.
-- **Facts** — read-only. Which domains carry which labels, asserted by which token and when. Staff do
-  not assert facts by hand; an operator who wants a permanent statement about a domain writes a rule.
+- **Facts** — which domains carry which labels, asserted by which token and when. Staff may **delete**
+  a fact but not create one: deleting is narrowing, so it does not breach "staff do not assert facts",
+  and without it there is no lever for the cases that need one — a compromised CRM asserted something
+  wrong, or a decommissioned integration's token was revoked and its facts stand forever with no way
+  to issue a retracting `PUT`. The alternative remedy, deleting the operator's own rule, takes out
+  every legitimate customer with it. Writes `api.fact.deleted` with a `staff` actor.
+
+  The view also **warns on a fact that can satisfy no rule** — see §12.1's fourth cost. Same
+  discipline as `RULE_PATTERN` refusing a rule that could never match: caught at entry rather than
+  discovered at decision time.
 
 ---
 
 ## 10. Testing
 
 **Unit.** Constant-time verification and the lookup/secret split; the label candidate filter in
-`decideFromRules`, including the fall-through case in §6.1; the redaction allowlist, asserted as an
-allowlist by adding a column to a fixture row and proving it does not appear.
+`decideFromRules`, including §6.1's fall-through and §6.2's deny degradation; the redaction allowlist,
+asserted *as* an allowlist by adding a column to a fixture row and proving it does not appear; the
+`meta` key snapshot (§12.4); and a test asserting `RULE_PATTERN` rejects any pattern with fewer than
+two labels, so §12.2's containment cannot be widened silently.
+
+**`domainIsRuleMatched` gets its own unit test** (§5.6): it must ignore `domain_label` entirely, and
+must return `false` for a matched `auto_approve` rule that carries a `required_label_id` even when the
+label is asserted. This is the test that keeps §5.4 true.
 
 **Integration.** Token lifecycle including revocation and expiry; assertion idempotency; authority
 bounding — a `customer`-scoped token neither adds nor removes `partner`, and the response still
-reports the full resulting set; keyset pagination across a retention purge, so a deleted `seq` range
-does not strand a cursor.
+reports the full resulting set; and the cursor's correctness under concurrency: a transaction that
+inserts a low `seq` and commits *after* a higher `seq` is already visible must still be delivered
+(§7.1.1). That last one is the whole reason the cursor is `(xmin, seq)`, and a `seq`-only cursor must
+fail it.
+
+There is deliberately **no** test for pagination across a purge of `audit_event`: DELETE on that table
+is blocked unconditionally by `audit_event_forbid_delete` and `retention.ts` does not touch it, so the
+scenario cannot occur. An earlier draft specified that test, which is how the impossible gets asserted.
 
 **E2E.** The CRM journey end to end: assert `customer`, submit a request from that domain, verify by
 magic link, land auto-approved. And its negative, which is the one that matters — the same request
-auto-approves **nothing** when the label is retracted before verification, falling through to
-`review` per §6.1.
+auto-approves **nothing** when the label is retracted before verification, falling through to `review`
+per §6.1.
 
 ---
 
@@ -380,12 +529,15 @@ auto-approves **nothing** when the label is retracted before verification, falli
 | --- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | D1  | Facts key to a domain pattern, not a cohort row    | A fact binds to whoever controls the domain; see §12.1                                                      |
 | D2  | Labels are operator-defined; unknown key is a 422  | An integration cannot self-serve a new label; an operator must add it first                                 |
-| D3  | Unsatisfied rule is filtered, not degraded         | An operator expecting a label requirement to *block* a broader rule underneath it is surprised              |
-| D4  | Tokens hashed at rest, not derived from a root key | One more column than A's model, and a leaked hash column still reveals which tokens exist                   |
+| D3  | Unsatisfied `auto_approve` is filtered, not degraded | An operator expecting a label requirement to *block* a broader rule underneath it is surprised            |
+| D3b | An unsatisfied `deny` degrades to `review` instead  | Asymmetric with D3, which a later reader may take for an oversight rather than §6.2's deliberate choice     |
+| D4  | Tokens hashed at rest, not derived from a root key | One column over A's model; the argument for it is §3.2's, not the rotation argument                         |
 | D5  | Declarative `PUT` bounded by token authority       | A caller that expects full replacement leaves labels standing it thought it had cleared                     |
 | D6  | Every action exposed; additive-only contract       | A consumer breaks on an action name it did not expect, if it failed to ignore unknowns                      |
-| D7  | Reads are not audited                              | Export is not evidenceable beyond five-minute liveness (§8.2)                                               |
-| D8  | `last_used_at` coarsened to five minutes           | Liveness is imprecise; a token used four minutes ago reads as unused since its last write                   |
+| D7  | Reads are ledgered in `api_token_read`, not audited | No per-request timing or caller IP; a day's reads collapse to a count and a `seq` span (§8.2)                |
+| D8  | `last_used_at` coarsened to five minutes           | Liveness is imprecise, and for a dual-capability token it cannot separate a read from an assertion          |
+| D9  | Cursor is opaque `(xmin, seq)` under a horizon     | A dependency on `currentHorizon`, and a cursor a caller cannot construct or reason about (§7.1.1)           |
+| D10 | `domainIsRuleMatched` ignores labels, by predicate | A label-gated rule no longer widens NDA domain scope, which is a behaviour change for rule sets using both  |
 
 ---
 
@@ -405,21 +557,73 @@ consequences an operator should know:
   labelled apart.
 
 The cohort axis, if it ever arrives, is what fixes all three. Until then a label should be read as
-"this domain", never as "this company", and §9's read-only facts view shows patterns rather than
-company names so the staff surface does not imply otherwise.
+"this domain", never as "this company", and §9's facts view shows patterns rather than company names
+so the staff surface does not imply otherwise.
+
+**The fourth cost, and the one that fires first: two parties author two patterns and nothing checks
+they agree.** `patternMatches('*.acme.example', 'acme.example')` is `false` by design — the bare
+domain does not match its own wildcard (`rules.ts:32-43`, tested at
+`tests/unit/access-rules.test.ts:31`). So:
+
+1. The operator writes the rule for `acme.example` — the exact form, the obvious thing to type.
+2. The CRM asserts `customer` on `*.acme.example` — the wildcard, also the obvious thing.
+3. A requester at `acme.example` matches the rule, does not carry the label, and falls through to
+   `review`.
+
+Auto-approval never fires and nothing reports why. The failure is silent *non*-approval, which is the
+hardest kind to notice, because "it went to review" is also the correct behaviour for a domain nobody
+labelled. §6.4's `labelFiltered` makes it diagnosable after the fact; §9's warning is what catches it
+before a requester ever hits it.
 
 ### 12.2 A `facts:write` token is an access-granting primitive at one remove
 
-Bounded by three things, and worth stating together: the labels the token may assert (§5.3), the
-rules an operator wrote referencing those labels (§6), and P3 §10.1's guard on what auto-approval may
-hand out (§6.2). A deployment with no rule referencing a label cannot be widened by any token.
+Bounded by four things: the labels the token may assert (§5.3), the rules an operator wrote
+referencing those labels (§6), P3 §10.1's guard on what auto-approval may hand out (§6.3), and the
+deny-direction rule in §6.2 that stops a *retraction* from widening anything.
 
-### 12.3 `meta` becomes a published shape
+**The strongest bound is one the rules engine provides by accident, and it should be made
+deliberate.** `RULE_PATTERN` (`rules.ts:23`) requires at least two dot-separated labels after an
+optional `*.` — there is no `*`, and no way to write a catch-all. So an operator **cannot** write
+"auto-approve anyone the CRM labels `customer`"; they must author one rule per domain. A leaked
+`facts:write` token therefore cannot reach a domain no operator has already written a rule for.
 
-§7.3 makes action names a public interface. `meta` is the softer half of the same problem: it is
-`Record<string, unknown>` today and nothing constrains it per action. A consumer will come to depend
-on a key inside it. Not solved here — recorded, because the alternative is to freeze `meta` per
-action, which is a larger change to the audit log than D should make.
+That is real containment, and today it rests on a regex whose comment says nothing about it. The day
+somebody adds a catch-all for a "default policy" feature, containment evaporates silently and no test
+notices. §10 adds one, and the constant gains a comment naming D as a second reason it may not be
+widened.
+
+**Two leaks this does not cover.** `RULE_PATTERN` has no public-suffix awareness: `*.co.uk`,
+`*.vercel.app` and `*.github.io` are all valid rule patterns *and* valid fact patterns. That gap
+pre-exists D in the staff form; D makes it reachable by a token. And a fact outlives the token that
+asserted it, which is why §9 gives staff a delete.
+
+### 12.3 What `facts:write` actually buys, stated honestly
+
+Because there is no catch-all (§12.2), the operator maintains a per-domain rule list either way. The
+CRM integration does **not** remove that churn — it relocates the *condition* into a system that
+already knows it.
+
+What it buys is real but narrower than "no maintenance": the operator writes the rule once, and the
+CRM toggles it. Deal-stage gating, churn revocation and downgrade all become automatic without anyone
+touching the rules page. That is worth building. It is not worth claiming that the customer list
+maintains itself.
+
+This also corrects §13's original reason for rejecting per-domain token scoping, which argued from
+churn that does not in fact exist — see §13.
+
+### 12.4 `meta` becomes a published shape
+
+§7.3 makes action names a public interface. `meta` is the softer half of the same problem, and it is
+sharper than it looks next to §7.2: that section's whole argument is that a personal column added
+later is withheld **by construction**. `meta` inverts it — a key added to any `recordEvent` call site
+anywhere is published by construction. The invariant protecting it (`drizzle/0004`'s comment) is a
+convention with no type, no test and no trigger.
+
+Freezing `meta` per action is a larger change to the audit log than D should make, and is deferred.
+One cheap guard is not: §10 adds a snapshot test enumerating every `meta` key any `recordEvent` call
+site writes, checked against an approved list, so adding one becomes a deliberate two-line change
+rather than an accident. That is the same discipline as §10's column test, applied to the half that is
+actually unconstrained.
 
 ---
 
@@ -427,23 +631,57 @@ action, which is a larger change to the audit log than D should make.
 
 - **The company-cohort axis**, still, and with it a fact that binds to a company rather than a
   domain. §12.1 is the argument for revisiting it.
-- **Per-domain token scoping.** Considered and rejected: the allow-list would need maintaining as
-  customers are added — exactly the churn the CRM integration exists to remove — so it would be set
-  to a universal pattern on day one and mean nothing.
+- **Per-domain token scoping — deferred, not rejected.** The original argument against it was that
+  the allow-list would need maintaining as customers are added, "exactly the churn the CRM
+  integration exists to remove." §12.3 shows that churn does not exist: with no catch-all in
+  `RULE_PATTERN`, the operator maintains a per-domain rule list regardless, so a per-domain token
+  scope costs nothing extra and would tighten §12.2. It is deferred to D2's implementation on scope
+  grounds alone, and should be reconsidered there rather than treated as settled.
 - **Attribute facts with predicates** (`arr >= 100000`). A predicate language is a large permanent
   surface, and every operator-facing form has to render it. Labels are the smallest thing that
   delivers CRM-driven auto-approval.
-- **Auditing reads** (§8.2), and with it evidenceable export.
+- **Per-request read evidence** — timing and caller IP. §8.2's ledger is per token per day.
+- **Public-suffix awareness in `RULE_PATTERN`** (§12.2). Pre-exists D; D makes it reachable by a token
+  rather than only by a staff form, which raises its priority without making it D's to fix.
 - **Webhooks inbound.** D is polled and pushed to; it does not call out. Egress is A's.
-- **Freezing `meta` per action name** (§12.3).
+- **Freezing `meta` per action name** (§12.4). §10's snapshot test is the interim guard.
 
 ---
 
 ## 14. Dependencies
 
 - Phase 2's rules engine — `src/lib/server/access/rules.ts` and `verify.ts`. §6 modifies both.
+- Phase 3's acceptance path — `src/lib/server/nda/acceptance.ts`. §5.6 adds one predicate to
+  `domainIsRuleMatched`, which is the only reason §5.4 is true.
 - The audit log's actor union — `src/lib/server/audit/index.ts`. §8.1 extends it.
-- `src/lib/server/ratelimit.ts`, unchanged.
-- `src/lib/server/admin/actions.ts` — the action naming convention, for four new names.
-- No dependency on A, B or C. D shares the audit log with B as a reader, and neither constrains the
-  other.
+- **`currentHorizon`, from `src/lib/server/audit/index.ts`** — the visibility bound A and B already
+  share. §7.1.1 depends on it, and a draft of this document claimed D had no dependency on A, B or C,
+  which is precisely what let a `seq` cursor be written down.
+- `src/lib/server/ratelimit.ts`, unchanged; `api_token_read` (§8.2) follows its upsert shape.
+- `src/lib/server/admin/actions.ts` — the action naming convention, for five new names.
+- No dependency on A's or C's delivery machinery. D and B are both readers of the audit log and
+  neither constrains the other.
+
+---
+
+## 15. Staging
+
+Note §9 D asked D's design to settle the read/write split "on its merits rather than one inherited
+from A's sequencing." Dissolving the prerequisite (preamble) answered a different question — whether
+the assert half is *blocked* — and left this one open. It is settled here: **D ships in two stages,
+one spec, two implementation plans.**
+
+**D1 — tokens and `activity:read`.** §2, §3, §7, §8.1's actor variant, §8.2's ledger, and the token
+admin surface. Read-only, touches no rule, adds no access path, and delivers what Phase 5 promised.
+
+**D2 — labels, facts, and the rule change.** §4, §5 (including §5.6's acceptance-path predicate), §6,
+and the label and facts admin surfaces.
+
+The seam is not arbitrary: of the findings the adversarial review raised against this document, every
+one but the cursor landed on the facts half. D1 puts a real token model into production before
+`facts:write` leans on it, and D2's risk is then isolated to a plan that changes the decision engine
+and nothing else.
+
+The order against subsystem E (SCIM) is unchanged — D first — but E is now a defensible insertion
+between D1 and D2 for a deployment that considers "a live staff session survives IdP offboarding" the
+more urgent defect.
