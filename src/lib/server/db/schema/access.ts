@@ -16,6 +16,7 @@ import type {
 } from '../../../access-types';
 import { document } from './documents';
 import { accessGroup } from './groups';
+import { label } from './labels';
 import { requester } from './requesters';
 import { staffUser } from './staff';
 
@@ -36,6 +37,14 @@ export const accessRule = pgTable(
 		// Lower runs first. Ties broken by the more specific pattern — see
 		// matchRule(), which does not depend on row order.
 		priority: integer('priority').notNull().default(100),
+		// A rule that fires only while a third-party system vouches for the
+		// domain (spec §6). Nullable: an unconditional rule is the normal case
+		// and predates this column. `restrict`, so deleting a label a rule
+		// depends on is refused at the database — spec §9's refusal is a
+		// constraint, not a check somebody remembers.
+		requiredLabelId: uuid('required_label_id').references(() => label.id, {
+			onDelete: 'restrict'
+		}),
 		note: text('note'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
