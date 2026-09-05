@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, or, gt, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt, or, gt, sql } from 'drizzle-orm';
 import { apiToken } from '../db/schema';
 import { recordEvent } from '../audit';
 import { digestsMatch, mintToken, parseToken, tokenDigest } from './token-format';
@@ -34,14 +34,14 @@ export async function createToken(
 		staffId: string;
 	}
 ): Promise<{ id: string; token: string }> {
-	const { token, lookup, digest } = mintToken();
+	const { token, lookup } = mintToken();
 
 	const [row] = await db
 		.insert(apiToken)
 		.values({
 			name: input.name,
 			lookup,
-			tokenHash: digest,
+			tokenHash: tokenDigest(token),
 			capabilities: input.capabilities,
 			createdBy: input.staffId,
 			expiresAt: input.expiresAt
@@ -98,7 +98,7 @@ export async function listTokens(db: Db): Promise<AdminTokenRow[]> {
 		.from(apiToken)
 		.orderBy(desc(apiToken.createdAt));
 
-	return rows.map((row) => ({ ...row, capabilities: row.capabilities as ApiCapability[] }));
+	return rows;
 }
 
 /**
@@ -131,11 +131,7 @@ export async function resolveToken(db: Db, presented: string): Promise<ResolvedT
 	const digest = tokenDigest(presented);
 	if (!row || !digestsMatch(digest, row.tokenHash)) return null;
 
-	return {
-		id: row.id,
-		name: row.name,
-		capabilities: row.capabilities as ApiCapability[]
-	};
+	return { id: row.id, name: row.name, capabilities: row.capabilities };
 }
 
 /**
@@ -143,10 +139,13 @@ export async function resolveToken(db: Db, presented: string): Promise<ResolvedT
  * predicate: a read-then-write would be two round trips and would still race.
  */
 export async function touchToken(db: Db, id: string): Promise<void> {
-	await db.execute(sql`
-		UPDATE api_token
-		SET last_used_at = now()
-		WHERE id = ${id}
-		  AND (last_used_at IS NULL OR last_used_at < now() - interval '5 minutes')
-	`);
+	await db
+		.update(apiToken)
+		.set({ lastUsedAt: sql`now()` })
+		.where(
+			and(
+				eq(apiToken.id, id),
+				or(isNull(apiToken.lastUsedAt), lt(apiToken.lastUsedAt, sql`now() - interval '5 minutes'`))
+			)
+		);
 }

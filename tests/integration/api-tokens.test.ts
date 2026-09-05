@@ -9,6 +9,7 @@ import {
 	revokeToken,
 	touchToken
 } from '../../src/lib/server/api/tokens';
+import { insertStaffUser } from '../helpers/db';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -23,23 +24,9 @@ afterAll(async () => {
 	await close();
 });
 
-async function staffId(): Promise<string> {
-	const rows = (await db.execute(sql`
-		INSERT INTO staff_user (oidc_sub, email, name, role)
-		VALUES (
-			${`sub-${crypto.randomUUID()}`},
-			${`${crypto.randomUUID()}@example.test`},
-			'Test Staff',
-			'admin'
-		)
-		RETURNING id
-	`)) as unknown as { id: string }[];
-	return rows[0]!.id;
-}
-
 describe('api tokens', () => {
 	it('mints a token that resolves, and stores no copy of it', async () => {
-		const staff = await staffId();
+		const staff = await insertStaffUser(db);
 		const { id, token } = await createToken(db, {
 			name: 'crm',
 			capabilities: ['activity:read'],
@@ -56,7 +43,7 @@ describe('api tokens', () => {
 	});
 
 	it('records who minted it', async () => {
-		const staff = await staffId();
+		const staff = await insertStaffUser(db);
 		const { id } = await createToken(db, {
 			name: 'audited',
 			capabilities: ['activity:read'],
@@ -72,7 +59,7 @@ describe('api tokens', () => {
 	});
 
 	it('refuses a revoked token', async () => {
-		const staff = await staffId();
+		const staff = await insertStaffUser(db);
 		const { id, token } = await createToken(db, {
 			name: 'doomed',
 			capabilities: ['activity:read'],
@@ -89,7 +76,7 @@ describe('api tokens', () => {
 	});
 
 	it('does not narrate a revocation that did not happen', async () => {
-		const staff = await staffId();
+		const staff = await insertStaffUser(db);
 		const { id } = await createToken(db, {
 			name: 'double-revoke',
 			capabilities: ['activity:read'],
@@ -117,7 +104,7 @@ describe('api tokens', () => {
 	});
 
 	it('refuses an expired token', async () => {
-		const staff = await staffId();
+		const staff = await insertStaffUser(db);
 		const { token } = await createToken(db, {
 			name: 'stale',
 			capabilities: ['activity:read'],
@@ -129,7 +116,7 @@ describe('api tokens', () => {
 	});
 
 	it('refuses a token whose secret is wrong but whose lookup is real', async () => {
-		const staff = await staffId();
+		const staff = await insertStaffUser(db);
 		const { token } = await createToken(db, {
 			name: 'real',
 			capabilities: ['activity:read'],
@@ -144,7 +131,7 @@ describe('api tokens', () => {
 	});
 
 	it('coarsens last_used_at to five minutes', async () => {
-		const staff = await staffId();
+		const staff = await insertStaffUser(db);
 		const { id, token } = await createToken(db, {
 			name: 'busy',
 			capabilities: ['activity:read'],

@@ -7,12 +7,11 @@ import {
 } from '../../src/lib/server/api/token-format';
 
 describe('token format', () => {
-	it('mints a token whose lookup and digest describe it', () => {
-		const { token, lookup, digest } = mintToken();
+	it('mints a token whose lookup describes it', () => {
+		const { token, lookup } = mintToken();
 
 		expect(token).toMatch(/^tc_[A-Z2-7]{8}_[A-Z2-7]{52}$/);
 		expect(parseToken(token)).toEqual({ lookup });
-		expect(tokenDigest(token)).toBe(digest);
 	});
 
 	it('mints a different token every time', () => {

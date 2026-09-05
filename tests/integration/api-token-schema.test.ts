@@ -1,8 +1,8 @@
-import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { apiToken } from '../../src/lib/server/db/schema';
-import { rejectionCause } from '../helpers/db';
+import { API_CAPABILITIES, type ApiCapability } from '../../src/lib/api-types';
+import { insertStaffUser, rejectionCause } from '../helpers/db';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -17,30 +17,35 @@ afterAll(async () => {
 	await close();
 });
 
-async function staffId(db: Db): Promise<string> {
-	const rows = (await db.execute(sql`
-		INSERT INTO staff_user (oidc_sub, email, name, role)
-		VALUES (
-			${`sub-${crypto.randomUUID()}`},
-			${`${crypto.randomUUID()}@example.test`},
-			'Test Staff',
-			'admin'
-		)
-		RETURNING id
-	`)) as unknown as { id: string }[];
-	return rows[0]!.id;
-}
-
 describe('api_token schema', () => {
+	// The CHECK spells its values out rather than interpolating API_CAPABILITIES
+	// (the house style for every check in `db/schema/**`), so this is what keeps
+	// the two in sync: a capability added to the constant without an ALTER fails
+	// here, not the first time a mint form submits it.
+	it('accepts every capability the application knows about', async () => {
+		const createdBy = await insertStaffUser(db);
+
+		for (const capability of API_CAPABILITIES) {
+			await db.insert(apiToken).values({
+				name: capability,
+				lookup: `l-${crypto.randomUUID()}`,
+				tokenHash: 'x'.repeat(64),
+				capabilities: [capability],
+				createdBy
+			});
+		}
+	});
+
 	it('refuses a capability outside the known set', async () => {
-		const createdBy = await staffId(db);
+		const createdBy = await insertStaffUser(db);
 
 		const cause = await rejectionCause(
 			db.insert(apiToken).values({
 				name: 'bad',
 				lookup: `l-${crypto.randomUUID()}`,
 				tokenHash: 'x'.repeat(64),
-				capabilities: ['documents:delete'],
+				// Deliberately outside the type: the CHECK is what this asserts.
+				capabilities: ['documents:delete'] as never,
 				createdBy
 			})
 		);
@@ -49,7 +54,7 @@ describe('api_token schema', () => {
 	});
 
 	it('refuses a token with no capability at all', async () => {
-		const createdBy = await staffId(db);
+		const createdBy = await insertStaffUser(db);
 
 		const cause = await rejectionCause(
 			db.insert(apiToken).values({
@@ -65,13 +70,13 @@ describe('api_token schema', () => {
 	});
 
 	it('refuses two tokens sharing a lookup', async () => {
-		const createdBy = await staffId(db);
+		const createdBy = await insertStaffUser(db);
 		const lookup = `l-${crypto.randomUUID()}`;
 		const row = {
 			name: 'first',
 			lookup,
 			tokenHash: 'x'.repeat(64),
-			capabilities: ['activity:read'],
+			capabilities: ['activity:read' as ApiCapability],
 			createdBy
 		};
 

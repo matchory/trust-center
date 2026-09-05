@@ -11,6 +11,7 @@ import {
 	uuid
 } from 'drizzle-orm/pg-core';
 import { staffUser } from './staff';
+import type { ApiCapability } from '../../../api-types';
 
 /**
  * An inbound API credential. `revoked_at` rather than a delete: audit rows carry
@@ -29,7 +30,7 @@ export const apiToken = pgTable(
 		// SHA-256 of the whole presented token, hex. The token itself is shown
 		// once at creation and is not recoverable (spec §3.2).
 		tokenHash: text('token_hash').notNull(),
-		capabilities: text('capabilities').array().notNull(),
+		capabilities: text('capabilities').array().$type<ApiCapability[]>().notNull(),
 		createdBy: uuid('created_by')
 			.notNull()
 			.references(() => staffUser.id),

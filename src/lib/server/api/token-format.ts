@@ -35,12 +35,11 @@ function base32(bytes: Buffer): string {
  */
 const TOKEN = /^tc_([A-Z2-7]{8})_[A-Z2-7]{52}$/;
 
-export function mintToken(): { token: string; lookup: string; digest: string } {
+export function mintToken(): { token: string; lookup: string } {
 	// 5 bytes → exactly 8 base32 characters; 32 bytes → exactly 52.
 	const lookup = base32(randomBytes(5));
-	const token = `tc_${lookup}_${base32(randomBytes(32))}`;
 
-	return { token, lookup, digest: tokenDigest(token) };
+	return { token: `tc_${lookup}_${base32(randomBytes(32))}`, lookup };
 }
 
 export function parseToken(presented: string): { lookup: string } | null {
@@ -53,14 +52,16 @@ export function tokenDigest(presented: string): string {
 }
 
 /**
- * Constant-time comparison over two hex digests. Validates both operands
- * before `timingSafeEqual`, so any non-digest input is a failed match rather
- * than a throw — corrupted or invalid rows never cause 500 errors on requests
- * that present tokens. The length and format checks are not timing leaks worth
- * caring about — both operands should be SHA-256 hex in every real call.
+ * Constant-time comparison over two hex digests. Compares the hex *text* rather
+ * than decoding it: `Buffer.from(x, 'hex')` truncates silently at the first
+ * non-hex character, so decoding first would make a corrupted or invalid row a
+ * throw — a 500 on every request that presents a token — instead of a failed
+ * match. utf8 encoding cannot fail, so this cannot. The length check is not a
+ * timing leak worth caring about: both operands are SHA-256 hex in every real
+ * call.
  */
 export function digestsMatch(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	if (!/^[0-9a-f]+$/.test(a) || !/^[0-9a-f]+$/.test(b)) return false;
-	return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+	const x = Buffer.from(a, 'utf8');
+	const y = Buffer.from(b, 'utf8');
+	return x.length === y.length && timingSafeEqual(x, y);
 }
