@@ -88,6 +88,34 @@ describe('api tokens', () => {
 		expect(event?.actorId).toBe(staff);
 	});
 
+	it('does not narrate a revocation that did not happen', async () => {
+		const staff = await staffId();
+		const { id } = await createToken(db, {
+			name: 'double-revoke',
+			capabilities: ['activity:read'],
+			expiresAt: null,
+			staffId: staff
+		});
+
+		// A double form-submit against an already-revoked token must not write a
+		// second event: the log is append-only, so a spurious row is permanent.
+		await revokeToken(db, { id, staffId: staff });
+		await revokeToken(db, { id, staffId: staff });
+
+		const events = await queryEvents(db, { action: 'api_token.revoked', subjectId: id });
+		expect(events).toHaveLength(1);
+
+		// A stale or nonexistent id transitions no row, so it must record nothing.
+		const missingId = crypto.randomUUID();
+		await revokeToken(db, { id: missingId, staffId: staff });
+
+		const missingEvents = await queryEvents(db, {
+			action: 'api_token.revoked',
+			subjectId: missingId
+		});
+		expect(missingEvents).toHaveLength(0);
+	});
+
 	it('refuses an expired token', async () => {
 		const staff = await staffId();
 		const { token } = await createToken(db, {

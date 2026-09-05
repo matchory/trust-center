@@ -63,10 +63,18 @@ export async function createToken(
 }
 
 export async function revokeToken(db: Db, input: { id: string; staffId: string }): Promise<void> {
-	await db
+	const [row] = await db
 		.update(apiToken)
 		.set({ revokedAt: new Date() })
-		.where(and(eq(apiToken.id, input.id), isNull(apiToken.revokedAt)));
+		.where(and(eq(apiToken.id, input.id), isNull(apiToken.revokedAt)))
+		.returning({ id: apiToken.id });
+
+	// The WHERE clause already makes the update idempotent; this guard keeps
+	// the *narration* idempotent too. The log is append-only and cannot be
+	// corrected, so recording an event for a call that transitioned nothing —
+	// a stale id, a double form-submit against an already-revoked token —
+	// would be permanent noise in a compliance record.
+	if (!row) return;
 
 	await recordEvent(db, {
 		action: 'api_token.revoked',
