@@ -166,7 +166,10 @@ export const apiToken = pgTable(
 			'api_token_capabilities_check',
 			sql`${table.capabilities} <@ ARRAY['activity:read', 'facts:write']::text[]`
 		),
-		check('api_token_capabilities_nonempty', sql`array_length(${table.capabilities}, 1) >= 1`)
+		// `cardinality`, not `array_length(…, 1)`: the latter returns NULL for an
+		// empty array, a CHECK that evaluates to NULL passes, and the constraint
+		// would silently admit the empty capability set it exists to refuse.
+		check('api_token_capabilities_nonempty', sql`cardinality(${table.capabilities}) >= 1`)
 	]
 );
 
