@@ -19,6 +19,12 @@ export interface RuleForMatching {
  * The shape `patternMatches` understands: an exact domain, or one leading `*.`.
  * Enforced when a rule is entered, so a pattern that could never match anything
  * is rejected at the form rather than discovered at decision time.
+ *
+ * **It must not be widened to admit a catch-all.** At least two dot-separated
+ * labels are required after the optional `*.`, so no rule can match every
+ * domain — which is the bound that stops a leaked `facts:write` token from
+ * reaching a domain no operator wrote a rule for (inbound API spec §12.2).
+ * Pinned by tests/unit/access-rules.test.ts.
  */
 export const RULE_PATTERN =
 	/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
@@ -40,6 +46,36 @@ export function patternMatches(pattern: string, domain: string): boolean {
 	// matching `*.acme.example` as a plain suffix would.
 	const suffix = p.slice(1);
 	return d.length > suffix.length && d.endsWith(suffix);
+}
+
+/**
+ * Whether any domain could match both patterns at once.
+ *
+ * Asked of a fact and a rule, not of two rules: spec §12.1's fourth cost is two
+ * parties authoring two patterns that never meet — the operator writes
+ * `acme.example`, the CRM asserts `*.acme.example`, and auto-approval silently
+ * never fires because a bare domain does not match its own wildcard. The admin
+ * facts view uses this to say so before a requester ever hits it.
+ */
+export function patternsOverlap(a: string, b: string): boolean {
+	const left = a.trim().toLowerCase();
+	const right = b.trim().toLowerCase();
+
+	const leftWild = left.startsWith('*.');
+	const rightWild = right.startsWith('*.');
+
+	if (!leftWild && !rightWild) return left === right;
+	if (leftWild && !rightWild) return patternMatches(left, right);
+	if (!leftWild && rightWild) return patternMatches(right, left);
+
+	// Two wildcards share every domain deeper than the longer suffix. Compared
+	// with the leading dot kept, for the reason `patternMatches` keeps it:
+	// without it `*.evilacme.example` would look like a subtree of
+	// `*.acme.example`.
+	const leftSuffix = left.slice(1);
+	const rightSuffix = right.slice(1);
+
+	return leftSuffix.endsWith(rightSuffix) || rightSuffix.endsWith(leftSuffix);
 }
 
 /**

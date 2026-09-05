@@ -165,3 +165,22 @@ describe('RULE_PATTERN', () => {
 		}
 	});
 });
+
+describe('RULE_PATTERN containment (spec §12.2)', () => {
+	// Not a style rule. A catch-all pattern would let one rule fire for every
+	// domain, and a leaked `facts:write` token could then reach any domain by
+	// asserting a label — the containment the inbound API's §12.2 leans on is
+	// exactly "an operator must have written a rule for this domain first".
+	it('rejects every catch-all shape', () => {
+		for (const pattern of ['*', '*.', '*.example', 'example', '.example', '*.*', '**.example']) {
+			expect(RULE_PATTERN.test(pattern)).toBe(false);
+		}
+	});
+
+	it('requires at least two dot-separated labels after an optional wildcard', () => {
+		expect(RULE_PATTERN.test('acme.example')).toBe(true);
+		expect(RULE_PATTERN.test('*.acme.example')).toBe(true);
+		expect(RULE_PATTERN.test('acme')).toBe(false);
+		expect(RULE_PATTERN.test('*.acme')).toBe(false);
+	});
+});
