@@ -6,6 +6,7 @@ import { consumeMagicLink } from '../identity/magic-link';
 import { domainOf, upsertRequester } from '../identity/requester';
 import { enqueueEmail } from '../mail/queue';
 import { createGrant } from './grants';
+import { labelIdsForDomain } from './labels';
 import { decideFromRules } from './rules';
 import { honouredTiers, requestTiers } from './scope';
 import { DefaultTemplateMissing, proposeRequirements } from '../nda/requirements';
@@ -93,17 +94,21 @@ export async function verifyRequest(
 
 		const tiersByRule = groupByKey(tierRows, (row) => row.ruleId);
 
+		const domain = domainOf(requester.email);
+
+		// Read once, here, and nowhere else on any path that follows a recorded
+		// decision (spec §5.4). `domainIsRuleMatched` is deliberately blind to
+		// this — see its docstring and spec §5.6.
+		const assertedLabelIds = await labelIdsForDomain(tx, domain);
+
 		const decision = decideFromRules(
 			rules.map((rule) => ({
 				...rule,
 				action: rule.action as AccessRuleAction,
 				tiers: (tiersByRule.get(rule.id) ?? []).map((row) => row.tier as ScopeTier)
 			})),
-			domainOf(requester.email),
-			// TASK 8 replaces this with the domain's asserted labels. An empty
-			// list means every label-gated rule is filtered, which is the
-			// fail-closed direction — but it is not the behaviour spec §6 asks for.
-			[]
+			domain,
+			assertedLabelIds
 		);
 
 		let status: Extract<AccessRequestStatus, 'pending' | 'approved' | 'denied'> =
@@ -200,11 +205,18 @@ export async function verifyRequest(
 			// rules match on, and spec §10 keeps the address itself out of meta.
 			// `blockedBy` is why a domain an operator allow-listed reached the queue
 			// anyway. No email, name or company — spec §10.
+			// `labelFiltered` names the higher-priority rules a missing label took
+			// out of the running. Without it an operator debugging "why didn't the
+			// customer rule fire?" sees an ordinary `review` and nothing else —
+			// `ruleId` names the rule that won, and a silent non-approval is spec
+			// §12.1's hardest failure to notice. Rule ids are configuration, not
+			// personal data, so the audit invariant holds.
 			meta: {
 				ruleId: decision.ruleId,
-				domain: domainOf(requester.email),
+				domain,
 				grantId,
-				...(blockedBy ? { blockedBy: 'requirement' } : {})
+				...(blockedBy ? { blockedBy: 'requirement' } : {}),
+				...(decision.labelFiltered.length > 0 ? { labelFiltered: decision.labelFiltered } : {})
 			}
 		});
 
