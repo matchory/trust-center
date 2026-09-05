@@ -201,6 +201,22 @@ export async function validAcceptance(
  * Whether an operator has deliberately said this domain is a company they deal
  * with. `matchRule` rather than a second matcher: two implementations of "which
  * rule wins" drift, and this one gates a widening.
+ *
+ * **It does not read `domain_label`, and it refuses a rule that carries a label
+ * requirement** (inbound API spec §5.6). Not for convenience: a label-gated
+ * rule does not make the statement this function asks for. It says "this
+ * domain, *if* a third-party system currently vouches for it" — a condition an
+ * operator wrote for auto-approval, and not evidence for widening an NDA's
+ * scope to a whole domain.
+ *
+ * This is what keeps spec §5.4 true rather than hoped for. Reached from
+ * `narrowByAgreements` on every gated download and from `activateGrants`, which
+ * starts a grant's term clock; if a label read appeared here, asserting a label
+ * would activate an inert grant and retracting one would remove documents from
+ * a live grant mid-term.
+ *
+ * Narrowing only: every rule set that widened acceptance before D2 still does,
+ * and only label-gated rules — which could not previously exist — do not.
  */
 async function domainIsRuleMatched(db: Db, domain: string): Promise<boolean> {
 	const rules = await db
@@ -229,8 +245,15 @@ async function domainIsRuleMatched(db: Db, domain: string): Promise<boolean> {
 		domain
 	);
 
-	return matched?.action === 'auto_approve';
+	return matched?.action === 'auto_approve' && matched.requiredLabelId === null;
 }
+
+/**
+ * Exported for the §5.6 test and for nothing else. The predicate it wraps is
+ * the reason spec §5.4 is true, and a property that load-bearing must be
+ * assertable directly rather than inferred from a download that did not happen.
+ */
+export const domainScopeWidens = domainIsRuleMatched;
 
 export interface OutstandingAgreement {
 	templateId: string;
