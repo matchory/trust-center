@@ -1,0 +1,67 @@
+import { error } from '@sveltejs/kit';
+import { getDb } from '../db/instance';
+import { consumeRateLimit, rateLimitKey } from '../ratelimit';
+import { resolveToken, touchToken } from './tokens';
+import type { ApiCapability } from '../../api-types';
+import type { ResolvedToken } from './tokens';
+import type { RequestEvent } from '@sveltejs/kit';
+
+/**
+ * Every `/api/v1` response carries these. `no-store` because the portal's
+ * `/api` subtree is cacheable and an authenticated subtree must not inherit it
+ * (spec §2).
+ */
+export const API_HEADERS: Record<string, string> = {
+	'cache-control': 'no-store',
+	'content-type': 'application/json'
+};
+
+/** `Bearer <credential>`, scheme case-insensitive, exactly one space, one token. */
+export function bearerToken(header: string | null): string | null {
+	if (!header) return null;
+
+	const match = /^Bearer ([^ ]+)$/i.exec(header);
+	return match ? match[1]! : null;
+}
+
+const RATE_LIMIT = { limit: 120, windowSeconds: 60 };
+
+/**
+ * Resolves the presented credential, checks the capability and consumes a rate
+ * limit slot. Throws on every failure and returns only for a call that may
+ * proceed.
+ *
+ * Called from the handlers rather than from `hooks.server.ts` (spec §2.1):
+ * `hooks` resolves `staff` and `requester` on every request, and a third
+ * identity there would put a token lookup on the critical path of every public
+ * page load for the benefit of two routes.
+ */
+export async function requireToken(
+	event: RequestEvent,
+	capability: ApiCapability
+): Promise<ResolvedToken> {
+	const presented = bearerToken(event.request.headers.get('authorization'));
+	// 401 with no detail: "malformed" and "unknown" are the same answer to a
+	// caller, and separating them tells an attacker which lookups are real.
+	if (!presented) throw error(401, 'unauthorized');
+
+	const db = getDb();
+	const token = await resolveToken(db, presented);
+	if (!token) throw error(401, 'unauthorized');
+
+	// 403 rather than 401: the credential is good and the answer will not change
+	// by presenting it again, which is what the two statuses are for.
+	if (!token.capabilities.includes(capability)) throw error(403, 'forbidden');
+
+	const limit = await consumeRateLimit(db, {
+		key: rateLimitKey('api', token.id),
+		...RATE_LIMIT
+	});
+	if (!limit.allowed) {
+		throw error(429, `rate limited; retry after ${limit.retryAfterSeconds}s`);
+	}
+
+	await touchToken(db, token.id);
+
+	return token;
+}
