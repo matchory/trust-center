@@ -49,16 +49,18 @@ export function parseToken(presented: string): { lookup: string } | null {
 }
 
 export function tokenDigest(presented: string): string {
-	return createHash('sha256').update(presented).digest('hex') as string;
+	return createHash('sha256').update(presented).digest('hex');
 }
 
 /**
- * Constant-time over two hex digests. The length check before it is not a
- * timing leak worth caring about — both operands are SHA-256 in every real
- * call, and a stored value that is not is a corrupted row, which must be a
- * failed match rather than a throw on every request that presents a token.
+ * Constant-time comparison over two hex digests. Validates both operands
+ * before `timingSafeEqual`, so any non-digest input is a failed match rather
+ * than a throw — corrupted or invalid rows never cause 500 errors on requests
+ * that present tokens. The length and format checks are not timing leaks worth
+ * caring about — both operands should be SHA-256 hex in every real call.
  */
 export function digestsMatch(a: string, b: string): boolean {
-	if (a.length !== b.length || !/^[0-9a-f]+$/.test(b)) return false;
+	if (a.length !== b.length) return false;
+	if (!/^[0-9a-f]+$/.test(a) || !/^[0-9a-f]+$/.test(b)) return false;
 	return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
 }
