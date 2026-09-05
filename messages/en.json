@@ -249,6 +249,8 @@
 	"admin_token_created": "Created",
 	"admin_token_expiry": "Expires",
 	"admin_token_expiry_hint": "Optional. Leave empty for a token that never expires.",
+	"admin_token_labels": "Assertable labels",
+	"admin_token_labels_hint": "Which labels this token may assert. It can neither add nor remove any other.",
 	"admin_token_last_used": "Last used",
 	"admin_token_name": "Name",
 	"admin_token_name_hint": "What holds this token — the system, not the person.",

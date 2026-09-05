@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { API_CAPABILITIES } from '$lib/api-types';
+import { listLabels } from '$lib/server/access/labels';
 import { createToken } from '$lib/server/api/tokens';
 import { getDb } from '$lib/server/db/instance';
 import { requireAdmin } from '../guard';
@@ -9,7 +10,10 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals }) => {
 	requireAdmin(locals);
 
-	return {};
+	// Offered even when empty: an operator who has not created a label yet must
+	// see that the field exists, or `facts:write` looks like a capability with
+	// no configuration behind it.
+	return { labels: await listLabels(getDb()) };
 };
 
 const mintSchema = z.object({
@@ -22,7 +26,8 @@ const mintSchema = z.object({
 		.string()
 		.trim()
 		.transform((value) => (value ? new Date(value) : null))
-		.refine((value) => value === null || !Number.isNaN(value.getTime()), 'invalid date')
+		.refine((value) => value === null || !Number.isNaN(value.getTime()), 'invalid date'),
+	labelIds: z.array(z.string().uuid()).default([])
 });
 
 export const actions: Actions = {
@@ -35,7 +40,8 @@ export const actions: Actions = {
 			// One repeated `capabilities` field per checked box, as the tier
 			// checkboxes on /admin/rules do it.
 			capabilities: form.getAll('capabilities').map(String),
-			expiresAt: form.get('expiresAt') ?? ''
+			expiresAt: form.get('expiresAt') ?? '',
+			labelIds: form.getAll('labelIds').map(String)
 		});
 
 		if (!parsed.success) {

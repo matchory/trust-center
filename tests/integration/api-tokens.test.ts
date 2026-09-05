@@ -1,12 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { apiToken } from '../../src/lib/server/db/schema';
 import { queryEvents } from '../../src/lib/server/audit';
+import { createLabel } from '../../src/lib/server/access/labels';
 import {
 	createToken,
 	resolveToken,
 	revokeToken,
+	tokenLabelIds,
 	touchToken
 } from '../../src/lib/server/api/tokens';
 import { seedStaff } from '../setup/fixtures';
@@ -35,7 +38,8 @@ async function mint(name: string, expiresAt: Date | null = null) {
 		name,
 		capabilities: ['activity:read'],
 		expiresAt,
-		staffId: staff
+		staffId: staff,
+		labelIds: []
 	});
 
 	return { staff, id, token };
@@ -131,5 +135,50 @@ describe('api tokens', () => {
 		expect(third!.lastUsedAt!.getTime()).toBeGreaterThan(second!.lastUsedAt!.getTime());
 
 		expect(await resolveToken(db, token)).not.toBeNull();
+	});
+});
+
+describe('token label authority', () => {
+	it('stores the labels a token may assert', async () => {
+		const labelId = await createLabel(db, {
+			key: `auth-${randomUUID().slice(0, 8)}`,
+			description: null
+		});
+		const staff = await seedStaff(db);
+		const { id } = await createToken(db, {
+			name: 'crm',
+			capabilities: ['facts:write'],
+			expiresAt: null,
+			staffId: staff,
+			labelIds: [labelId]
+		});
+
+		expect(await tokenLabelIds(db, id)).toEqual([labelId]);
+	});
+
+	it('mints a token with no label authority, which can assert nothing', async () => {
+		const { id } = await mint('reader');
+
+		expect(await tokenLabelIds(db, id)).toEqual([]);
+	});
+
+	// The whole row must fail together: a token that exists with the wrong
+	// authority is a credential nobody can reason about, and it is the authority
+	// that bounds what a leaked token reaches (spec §12.2).
+	it('mints nothing at all when a label id does not exist', async () => {
+		const staff = await seedStaff(db);
+		const before = await db.select().from(apiToken);
+
+		await expect(
+			createToken(db, {
+				name: 'broken',
+				capabilities: ['facts:write'],
+				expiresAt: null,
+				staffId: staff,
+				labelIds: [randomUUID()]
+			})
+		).rejects.toThrow();
+
+		expect(await db.select().from(apiToken)).toHaveLength(before.length);
 	});
 });

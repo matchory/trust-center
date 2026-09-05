@@ -249,6 +249,8 @@
 	"admin_token_created": "Angelegt",
 	"admin_token_expiry": "Läuft ab am",
 	"admin_token_expiry_hint": "Optional. Leer lassen für ein Token ohne Ablauf.",
+	"admin_token_labels": "Zuweisbare Labels",
+	"admin_token_labels_hint": "Welche Labels dieses Token setzen darf. Alle anderen kann es weder setzen noch entfernen.",
 	"admin_token_last_used": "Zuletzt verwendet",
 	"admin_token_name": "Name",
 	"admin_token_name_hint": "Wer das Token hält — das System, nicht die Person.",

@@ -55,6 +55,24 @@
 			<span class="text-xs text-neutral-500">{m.admin_token_capabilities_hint()}</span>
 		</fieldset>
 
+		{#if data.labels.length > 0}
+			<fieldset class="mb-4">
+				<legend class="mb-1 text-sm font-medium">{m.admin_token_labels()}</legend>
+				<p class="mb-2 text-sm text-neutral-600">{m.admin_token_labels_hint()}</p>
+				{#each data.labels as label (label.id)}
+					<label class="mr-4 inline-flex items-center gap-2">
+						<input
+							type="checkbox"
+							name="labelIds"
+							value={label.id}
+							data-testid="token-label-{label.key}"
+						/>
+						<span class="font-mono text-xs">{label.key}</span>
+					</label>
+				{/each}
+			</fieldset>
+		{/if}
+
 		<FormField label={m.admin_token_expiry()}>
 			<input
 				type="date"

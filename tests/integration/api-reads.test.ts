@@ -24,7 +24,8 @@ async function tokenId(): Promise<string> {
 		name: 'reader',
 		capabilities: ['activity:read'],
 		expiresAt: null,
-		staffId: await seedStaff(db)
+		staffId: await seedStaff(db),
+		labelIds: []
 	});
 	return id;
 }

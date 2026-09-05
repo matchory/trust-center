@@ -11,6 +11,7 @@
 	let columns = $derived([
 		{ key: 'name', header: m.admin_token_name() },
 		{ key: 'capabilities', header: m.admin_token_capabilities() },
+		{ key: 'labels', header: m.admin_token_labels() },
 		{ key: 'status', header: m.admin_status() },
 		{ key: 'created', header: m.admin_token_created() },
 		{ key: 'lastUsed', header: m.admin_token_last_used() },
@@ -60,6 +61,8 @@
 				<span data-testid="token-name-{row.id}">{row.name}</span>
 			{:else if key === 'capabilities'}
 				<span class="font-mono text-xs">{row.capabilities.join(', ')}</span>
+			{:else if key === 'labels'}
+				<span class="font-mono text-xs">{row.labels.join(', ') || '—'}</span>
 			{:else if key === 'status'}
 				<span data-testid="token-state-{row.id}">{statusLabel(row)}</span>
 			{:else if key === 'created'}{day(row.createdAt)}

@@ -1,5 +1,6 @@
-import { and, desc, eq, isNull, lt, or, gt, sql } from 'drizzle-orm';
-import { apiToken } from '../db/schema';
+import { and, asc, desc, eq, inArray, isNull, lt, or, gt, sql } from 'drizzle-orm';
+import { apiToken, apiTokenLabel, label } from '../db/schema';
+import { groupByKey } from '../collections';
 import { recordEvent } from '../audit';
 import { digestsMatch, mintToken, parseToken, tokenDigest } from './token-format';
 import type { ApiCapability } from '../../api-types';
@@ -22,34 +23,65 @@ export async function createToken(
 		capabilities: ApiCapability[];
 		expiresAt: Date | null;
 		staffId: string;
+		/** Which labels this token may assert (spec §5.3). Empty asserts nothing. */
+		labelIds: string[];
 	}
 ): Promise<{ id: string; token: string }> {
 	const { token, lookup } = mintToken();
 
-	const [row] = await db
-		.insert(apiToken)
-		.values({
-			name: input.name,
-			lookup,
-			tokenHash: tokenDigest(token),
-			capabilities: input.capabilities,
-			createdBy: input.staffId,
-			expiresAt: input.expiresAt
-		})
-		.returning({ id: apiToken.id });
-	if (!row) throw new Error('failed to create api token');
+	// A transaction, unlike D1's single insert: a token row without its
+	// authority is a credential whose scope is wrong rather than absent, and
+	// spec §12.2 leans on that scope. The audit event stays outside, which is
+	// the pattern `admin/actions.ts` and `delivery/serve.ts` already use.
+	const id = await db.transaction(async (tx) => {
+		const [row] = await tx
+			.insert(apiToken)
+			.values({
+				name: input.name,
+				lookup,
+				tokenHash: tokenDigest(token),
+				capabilities: input.capabilities,
+				createdBy: input.staffId,
+				expiresAt: input.expiresAt
+			})
+			.returning({ id: apiToken.id });
+
+		if (!row) throw new Error('failed to create token');
+
+		if (input.labelIds.length > 0) {
+			await tx
+				.insert(apiTokenLabel)
+				.values(input.labelIds.map((labelId) => ({ tokenId: row.id, labelId })));
+		}
+
+		return row.id;
+	});
 
 	await recordEvent(db, {
 		action: 'api_token.created',
 		actor: { type: 'staff', id: input.staffId },
 		subjectType: 'api_token',
-		subjectId: row.id,
-		// The name and capabilities, never the credential or its digest: `meta`
-		// is published by `activity:read` (spec §7.2).
-		meta: { name: input.name, capabilities: input.capabilities }
+		subjectId: id,
+		// The name, the capabilities and the label authority — never the
+		// credential (spec §3.2), and never the digest.
+		meta: { name: input.name, capabilities: input.capabilities, labelIds: input.labelIds }
 	});
 
-	return { id: row.id, token };
+	return { id, token };
+}
+
+/**
+ * The labels this token may assert. Read by the facts routes only: it is not
+ * part of `resolveToken`, which runs on every authenticated call including
+ * every `activity:read` poll and does not need it.
+ */
+export async function tokenLabelIds(db: Db, tokenId: string): Promise<string[]> {
+	const rows = await db
+		.select({ labelId: apiTokenLabel.labelId })
+		.from(apiTokenLabel)
+		.where(eq(apiTokenLabel.tokenId, tokenId));
+
+	return rows.map((row) => row.labelId);
 }
 
 export async function revokeToken(db: Db, input: { id: string; staffId: string }): Promise<void> {
@@ -77,7 +109,7 @@ export async function revokeToken(db: Db, input: { id: string; staffId: string }
 /** Inferred, not annotated: a hand-written row type is a second column list
  *  that drifts from the projection below without failing anything. */
 export async function listTokens(db: Db) {
-	return db
+	const rows = await db
 		.select({
 			id: apiToken.id,
 			name: apiToken.name,
@@ -89,6 +121,29 @@ export async function listTokens(db: Db) {
 		})
 		.from(apiToken)
 		.orderBy(desc(apiToken.createdAt));
+
+	if (rows.length === 0) return [];
+
+	// One query for every token's labels, not one per token — the same shape
+	// `listRules` uses for rule tiers.
+	const labelRows = await db
+		.select({ tokenId: apiTokenLabel.tokenId, key: label.key })
+		.from(apiTokenLabel)
+		.innerJoin(label, eq(label.id, apiTokenLabel.labelId))
+		.where(
+			inArray(
+				apiTokenLabel.tokenId,
+				rows.map((row) => row.id)
+			)
+		)
+		.orderBy(asc(label.key));
+
+	const byToken = groupByKey(labelRows, (row) => row.tokenId);
+
+	return rows.map((row) => ({
+		...row,
+		labels: (byToken.get(row.id) ?? []).map((entry) => entry.key)
+	}));
 }
 
 /**
