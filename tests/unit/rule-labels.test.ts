@@ -3,6 +3,7 @@ import { decideFromRules, type RuleForMatching } from '../../src/lib/server/acce
 
 const CUSTOMER = '11111111-1111-1111-1111-111111111111';
 const SANCTIONED = '22222222-2222-2222-2222-222222222222';
+const PARTNER = '33333333-3333-3333-3333-333333333333';
 
 function rule(over: Partial<RuleForMatching> & { id: string }): RuleForMatching {
 	return {
@@ -95,6 +96,43 @@ describe('decideFromRules with label requirements', () => {
 		const decision = decideFromRules(rules, 'eu.acme.example', []);
 
 		expect(decision.labelFiltered).toEqual(['here']);
+	});
+
+	// Critical finding 1 (fix round 1): `unfiltered` used to run over every rule,
+	// so a filtered higher-priority rule could win that unfiltered contest and
+	// hide a filtered deny behind it — the p30 auto_approve below beat the p20
+	// deny in the old unfiltered-winner check, so the deny's filtering was never
+	// noticed. Retracting SANCTIONED must not turn a deny into an auto_approve.
+	it('degrades to review when a filtered deny is masked by another filtered rule', () => {
+		const rules = [
+			rule({ id: 'gate', priority: 10, action: 'review', requiredLabelId: PARTNER }),
+			rule({ id: 'deny', priority: 20, action: 'deny', requiredLabelId: SANCTIONED }),
+			rule({ id: 'ok', priority: 30, action: 'auto_approve' })
+		];
+
+		const decision = decideFromRules(rules, 'eu.acme.example', [SANCTIONED]);
+		expect(decision.action).toBe('deny');
+
+		const retracted = decideFromRules(rules, 'eu.acme.example', []);
+		expect(retracted.action).toBe('review');
+		expect(retracted.ruleId).toBeNull();
+	});
+
+	// Critical finding 2 (fix round 1): a `review` is a refusal for this purpose
+	// too — it puts a human in the loop, and retracting a label must not remove
+	// that human. A filtered review must not fall through to a lower-priority
+	// auto_approve just because `review` is not `deny`.
+	it('does not fall through a filtered review to a lower-priority auto_approve', () => {
+		const rules = [
+			rule({ id: 'gate', priority: 10, action: 'review', requiredLabelId: PARTNER }),
+			rule({ id: 'ok', priority: 20, action: 'auto_approve' })
+		];
+
+		const decision = decideFromRules(rules, 'eu.acme.example', []);
+
+		expect(decision.action).toBe('review');
+		expect(decision.ruleId).toBeNull();
+		expect(decision.labelFiltered).toEqual(['gate']);
 	});
 
 	it('is unchanged for a rule set that uses no labels', () => {

@@ -118,6 +118,13 @@ export interface RuleDecision {
 }
 
 /**
+ * How much access an action grants, for comparing a filtered rule against the
+ * rule that won without it. Ordering, not the actions themselves, is what
+ * "more permissive" needs.
+ */
+const PERMISSIVENESS: Record<AccessRuleAction, number> = { deny: 0, review: 1, auto_approve: 2 };
+
+/**
  * `assertedLabelIds` is required rather than defaulted: a caller that forgot to
  * pass it would silently get the pre-D2 behaviour, which for a `deny` rule is
  * the widening spec §6.2 exists to prevent.
@@ -136,19 +143,26 @@ export function decideFromRules(
 
 	const matched = matchRule(rules.filter(satisfied), domain);
 
-	// Spec §6.2. §6.1's fall-through is safe in the approve direction and unsafe
-	// in the deny direction: a retracted label would take the refusal out of the
-	// candidate set and let a lower-priority approval win, so a CRM bug that
-	// syncs an empty set is enough to widen access. A refusal that would have
-	// won had its label held sends the case to a human instead — which is the
-	// right answer to "the system that knew whether this domain was sanctioned
-	// did not answer". The `!== 'deny'` guard keeps a satisfied refusal standing
-	// behind it: degrading that one would be the widening, not the fix.
-	const unfiltered = matchRule(rules, domain);
-	const refusalWasFiltered =
-		unfiltered !== null && unfiltered.action === 'deny' && !satisfied(unfiltered);
+	// Spec §6.2: a retraction must never make the outcome more permissive, and
+	// that risk is not confined to `deny`. A filtered rule shadows the winner
+	// when it is strictly stricter — ordered deny < review < auto_approve — and
+	// would have beaten the winner outright had its label held. Comparing only
+	// the unfiltered winner (an earlier version of this check) missed both: a
+	// filtered higher-priority rule can beat a filtered `deny` in an unfiltered
+	// contest and hide it, and a filtered `review` is a refusal too, since
+	// retracting its label removes a human from the loop exactly as a
+	// retracted `deny` would. `matchRule` decides "would have beaten it" so
+	// this uses the one tie-break order the rest of the module uses, not a
+	// second one invented here.
+	const shadowingRefusal = rules.some(
+		(rule) =>
+			!satisfied(rule) &&
+			patternMatches(rule.pattern, domain) &&
+			PERMISSIVENESS[rule.action] < PERMISSIVENESS[matched?.action ?? 'review'] &&
+			(matched === null || matchRule([rule, matched], domain)?.id === rule.id)
+	);
 
-	if (refusalWasFiltered && matched?.action !== 'deny') {
+	if (shadowingRefusal) {
 		// No rule decided, so no rule is named. `labelFiltered` carries the one
 		// that would have, which is what makes this reconstructible.
 		return { action: 'review', tiers: [], ruleId: null, labelFiltered };
