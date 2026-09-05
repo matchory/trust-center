@@ -74,26 +74,56 @@ export async function assertFacts(
 	// for, and the next PUT would report it as current state.
 	const changes = await db.transaction(async (tx) => {
 		const existing = await tx
-			.select({ labelId: domainLabel.labelId })
+			.select({ labelId: domainLabel.labelId, key: label.key })
 			.from(domainLabel)
+			.innerJoin(label, eq(label.id, domainLabel.labelId))
 			.where(eq(domainLabel.pattern, input.pattern));
 
 		const held = new Set(existing.map((row) => row.labelId));
+		// `known` only carries the keys the *caller* named, so a label being
+		// retracted — never in `known` — needs its key from the read above, or
+		// `api.fact.retracted` events would record `{ pattern }` with no label
+		// while `api.fact.asserted` events record both, forever (the log is
+		// append-only).
+		const keyOf = new Map(existing.map((row) => [row.labelId, row.key]));
+		for (const [key, id] of known) keyOf.set(id, key);
 
-		const added = [...requestedIds].filter((id) => !held.has(id));
+		const toInsert = [...requestedIds].filter((id) => !held.has(id));
 		// Only within the authority: a label the token cannot assert is not
 		// retracted by its absence from the body.
 		const removed = [...held].filter((id) => authority.has(id) && !requestedIds.has(id));
 
-		if (added.length > 0) {
-			await tx.insert(domainLabel).values(
-				added.map((labelId) => ({
-					pattern: input.pattern,
-					labelId,
-					assertedBy: input.tokenId
-				}))
-			);
-		}
+		// `onConflictDoNothing` plus deriving `added` from what the INSERT
+		// actually returned — rather than from the `held` read above, which can
+		// already be stale — is what keeps a concurrent identical PUT from
+		// racing this transaction into an unhandled 23505 on
+		// `domain_label_pattern_label_unique` (a 500 for a CRM that is only
+		// retrying its own declaration), and is also what "one event per
+		// transition" requires: a row the conflict swallowed is not a
+		// transition, and must not be narrated as one.
+		//
+		// `toInsert` skips labels already held, so `asserted_by` freezes at
+		// whichever token first asserted a label — it is never updated when a
+		// different authorised token later re-asserts the same label. That is
+		// deliberate: authority is per label, not per asserter, and scoping
+		// retraction to the original asserting token would strand a fact the
+		// moment that token is rotated. The column is provenance-of-origin
+		// only; the audit log (`api.fact.asserted`/`.retracted` by `actorId`)
+		// is the authority for who asserted a label most recently.
+		const added =
+			toInsert.length > 0
+				? await tx
+						.insert(domainLabel)
+						.values(
+							toInsert.map((labelId) => ({
+								pattern: input.pattern,
+								labelId,
+								assertedBy: input.tokenId
+							}))
+						)
+						.onConflictDoNothing({ target: [domainLabel.pattern, domainLabel.labelId] })
+						.returning({ labelId: domainLabel.labelId })
+				: [];
 
 		if (removed.length > 0) {
 			await tx
@@ -101,10 +131,8 @@ export async function assertFacts(
 				.where(and(eq(domainLabel.pattern, input.pattern), inArray(domainLabel.labelId, removed)));
 		}
 
-		return { added, removed };
+		return { added: added.map((row) => row.labelId), removed, keyOf };
 	});
-
-	const keyOf = new Map([...known].map(([key, id]) => [id, key]));
 
 	// One event per transition, outside the transaction in the shape
 	// `admin/actions.ts` uses. `subjectType`/`subjectId` name the *label*, not
@@ -122,7 +150,7 @@ export async function assertFacts(
 			actor: { type: 'api-token', id: input.tokenId },
 			subjectType: 'label',
 			subjectId: labelId,
-			meta: { pattern: input.pattern, label: keyOf.get(labelId) }
+			meta: { pattern: input.pattern, label: changes.keyOf.get(labelId) }
 		});
 	}
 
@@ -132,7 +160,7 @@ export async function assertFacts(
 			actor: { type: 'api-token', id: input.tokenId },
 			subjectType: 'label',
 			subjectId: labelId,
-			meta: { pattern: input.pattern, label: keyOf.get(labelId) }
+			meta: { pattern: input.pattern, label: changes.keyOf.get(labelId) }
 		});
 	}
 
