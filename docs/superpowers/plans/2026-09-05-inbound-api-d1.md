@@ -166,7 +166,10 @@ export const apiToken = pgTable(
 			'api_token_capabilities_check',
 			sql`${table.capabilities} <@ ARRAY['activity:read', 'facts:write']::text[]`
 		),
-		check('api_token_capabilities_nonempty', sql`array_length(${table.capabilities}, 1) >= 1`)
+		// `cardinality`, not `array_length(…, 1)`: the latter returns NULL for an
+		// empty array, a CHECK that evaluates to NULL passes, and the constraint
+		// would silently admit the empty capability set it exists to refuse.
+		check('api_token_capabilities_nonempty', sql`cardinality(${table.capabilities}) >= 1`)
 	]
 );
 
@@ -490,13 +493,21 @@ export function tokenDigest(presented: string): string {
 }
 
 /**
- * Constant-time over two hex digests. The length check before it is not a
- * timing leak worth caring about — both operands are SHA-256 in every real
- * call, and a stored value that is not is a corrupted row, which must be a
- * failed match rather than a throw on every request that presents a token.
+ * Constant-time over two hex digests. The guard before it is not a timing leak
+ * worth caring about — both operands are SHA-256 in every real call, and a
+ * value that is not is a corrupted row, which must be a failed match rather
+ * than a throw on every request that presents a token.
+ *
+ * **Both operands are validated, not just the stored one.** `Buffer.from` in
+ * hex mode truncates silently at the first invalid pair, so one malformed
+ * argument yields a zero-length buffer against the other's 32 bytes and
+ * `timingSafeEqual` throws on the length mismatch — the exact failure this
+ * function exists to prevent, reachable by any caller that passes the two
+ * arguments the other way round.
  */
 export function digestsMatch(a: string, b: string): boolean {
-	if (a.length !== b.length || !/^[0-9a-f]+$/.test(b)) return false;
+	const hex = /^[0-9a-f]+$/;
+	if (a.length !== b.length || !hex.test(a) || !hex.test(b)) return false;
 	return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
 }
 ```

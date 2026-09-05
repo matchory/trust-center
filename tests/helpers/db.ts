@@ -1,6 +1,26 @@
+import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
-import { outboundEmail } from '../../src/lib/server/db/schema';
+import { outboundEmail, staffUser } from '../../src/lib/server/db/schema';
+import type { StaffRole } from '../../src/lib/server/auth/roles';
 import type { Db } from '../../src/lib/server/db';
+
+/**
+ * A staff row to hang an actor id off. `oidc_sub` is unique and `email` is what
+ * a failing test is read by, so both are per-call unique — a shared fixture
+ * makes the second test in a file fail on the unique index.
+ */
+export async function insertStaffUser(db: Db, role: StaffRole = 'admin'): Promise<string> {
+	const [row] = await db
+		.insert(staffUser)
+		.values({
+			oidcSub: `sub-${randomUUID()}`,
+			email: `staff-${randomUUID()}@example.test`,
+			name: 'Test Staff',
+			role
+		})
+		.returning({ id: staffUser.id });
+	return row!.id;
+}
 
 /**
  * Drizzle wraps driver errors: `message` is only `Failed query: <sql> params: …`,

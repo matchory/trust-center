@@ -1372,3 +1372,117 @@ With telemetry configured (§11) there are four instruments:
 `trustcenter.auditsink.digest_mismatch`. The two depth gauges are separate
 instruments rather than one carrying a `sink` attribute, and both report even
 while their sink is switched off, so batches left pending stay visible.
+
+## 14. The inbound API
+
+Always reachable, and useless without a credential. There is no environment
+variable to set: `/api/v1/activity` exists in every deployment, and answers
+nothing until an administrator mints a token. Nothing is enabled by minting one
+either — a token only reads what the audit log already holds.
+
+### Minting a token
+
+**API tokens** in the admin navigation, admin-only. An `activity:read` token
+reads the whole audit log, which is more than the audit page shows, so the
+surface that mints one is gated exactly as tightly as the surface that reads
+it — an approver sees neither.
+
+Give the token a name that says what holds it — the system, not the person —
+tick at least one capability, and optionally set an expiry. The credential is
+displayed **once**, on the page that creates it. It is hashed before it is
+stored and there is no way to recover or re-display it: a token somebody has
+lost is revoked and replaced, never recovered. Revoking is immediate and
+permanent; the row stays so the audit log's references to it keep resolving.
+
+There are two capabilities, and a token can do nothing outside them:
+
+| Capability | What it allows |
+| --- | --- |
+| `activity:read` | `GET /api/v1/activity`. Read-only. |
+| `facts:write` | Nothing yet. Reserved for the write half of this API; a token holding only this one is accepted and can call nothing. |
+
+### `GET /api/v1/activity`
+
+Authenticate with a bearer header. The scheme is case-insensitive, the
+credential is not:
+
+```bash
+curl -sS https://trust.example.com/api/v1/activity \
+  -H "authorization: Bearer tc_XXXXXXXX_..."
+```
+
+```json
+{
+  "events": [
+    {
+      "seq": "8213",
+      "at": "2026-09-05T14:51:39.598978Z",
+      "action": "access_request.approved",
+      "actorType": "staff",
+      "subjectType": "access_request",
+      "subjectId": "5f1c9a7e-...",
+      "requestId": "9d4c...",
+      "meta": { "tiers": ["request"] }
+    }
+  ],
+  "cursor": "MTQ3Mjo4MjEz"
+}
+```
+
+Three query parameters, all optional:
+
+- `cursor` — where to resume. Pass back the `cursor` from the previous
+  response, verbatim. It is **opaque**: it encodes more than one value, it is
+  not a sequence number, and a cursor you construct yourself is rejected with
+  400 rather than silently treated as "start from the beginning". A response
+  whose `events` is empty carries `cursor: null` — keep using the last cursor
+  you were given.
+- `action` — a prefix filter. `action=access_grant` matches
+  `access_grant.created` and `access_grant.revoked`.
+- `limit` — 1 to 500, default 100. A value above the cap is clamped, not
+  refused.
+
+Rejections are `401` for a credential that is missing, malformed, unknown,
+revoked or expired — deliberately one answer, because distinguishing them tells
+a caller which credentials nearly worked — `403` for a valid token without the
+capability, `400` for an unusable `cursor` or `limit`, and `429` when a token
+exceeds 120 requests per minute. Responses are `no-store` and set no cookie.
+
+**The contract is additive.** New action names appear whenever this product
+grows a feature, without a `/v2` and without warning. A consumer must ignore
+action names it does not recognise, and must not treat the set it saw on the
+day it was written as closed. Action names already in the log never change
+meaning, so a consumer that matches on the ones it cares about keeps working.
+
+### What the API never returns
+
+`ip`, `ua` and `actor_id` are absent from every response. They are not filtered
+out late — they are not in the query the API runs, so a personal column added
+to the audit log later is withheld by default rather than published until
+somebody notices.
+
+The consequence is that **per-person attribution is not available over this
+API.** `actorType` tells you a staff member approved a request; it does not
+tell you which one. A consumer that needs to name the person reads the audit
+page or the database, both of which require a human with a staff session — the
+API is deliberately not a way to export who did what.
+
+### What read evidence lets you claim, and what it does not
+
+Every call is recorded, at one row per token per day: how many requests the
+token made, and the lowest and highest `seq` it was served. So **"which rows
+has this token seen?" is answerable** — the span covers them — and it is
+answerable for a token that has since been revoked, because the row outlives
+it.
+
+**"At what time, from what address, in which request?" is not.** There is no
+per-call record and no address anywhere in it, by the same choice that keeps
+`ip` out of the API's output. `last_used_at` on the token is coarsened to five
+minutes, so it answers "is this token still in use" and not "when exactly was
+it used" — a deployment that needs per-call detail reads its reverse proxy's
+access log, which is where that evidence belongs and where it is already being
+written.
+
+The daily rows are ordinary operational data: they can be deleted, and nothing
+sweeps them today. They are bounded at one row per token per day, so a token
+polling every minute for a year leaves 365 rows.

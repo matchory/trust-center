@@ -21,7 +21,19 @@ export type AuditActor =
 	// where consent is the fact being evidenced (spec §10.1, P4.11). The id is
 	// always a `subscription.id`; the address never appears in any audit column.
 	| { type: 'subscriber'; id: string }
-	| { type: 'system'; id: null };
+	| { type: 'system'; id: null }
+	// An inbound API token is neither `staff`, `requester` nor `system`, and
+	// attributing a token-caused decision to `system` would make "who approved
+	// this" unanswerable in precisely the case an auditor cares about (spec
+	// §8.1). The id is always an `api_token.id`.
+	//
+	// D1 defines it and writes none: the read API publishes `actor.type` as a
+	// closed set (spec §7.2), so the set is complete before the interface goes
+	// public rather than gaining a value in D2 that consumers have not seen.
+	// `audit_event_actor_type_check` was widened in drizzle/0029 to match —
+	// `recordEvent` writes this verbatim, so a variant the constraint does not
+	// permit is a runtime rejection inside the audit write, not a type error.
+	| { type: 'api-token'; id: string };
 
 export interface AuditEventInput {
 	action: string;
