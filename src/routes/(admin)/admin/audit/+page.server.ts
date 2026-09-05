@@ -5,8 +5,21 @@ import type { PageServerLoad } from './$types';
 
 const PAGE_SIZE = 100;
 
-/** The five `actor_type` values the CHECK constraint permits. */
-const ACTOR_TYPES = ['staff', 'staff-unresolved', 'requester', 'subscriber', 'system'] as const;
+/**
+ * The six `actor_type` values the CHECK constraint permits, in the order
+ * `AuditActor` declares them. `api-token` is offered before anything writes
+ * one: a filter that cannot name an actor type is a filter that hides those
+ * rows, and the D2 commit that adds the first writer should not also have to
+ * remember this list.
+ */
+const ACTOR_TYPES = [
+	'staff',
+	'staff-unresolved',
+	'requester',
+	'subscriber',
+	'system',
+	'api-token'
+] as const;
 
 function text(params: URLSearchParams, key: string): string {
 	return params.get(key)?.trim() ?? '';
