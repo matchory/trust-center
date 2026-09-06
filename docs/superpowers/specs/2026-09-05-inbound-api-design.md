@@ -83,7 +83,7 @@ than left to be discovered. `API_HEADERS` is attached by the handlers, and a rej
 SvelteKit's `error()` — 400, 401, 403, 422, 429 — is built by the framework and carries none of them.
 That is an accuracy fix and not a security one: none of those status codes is heuristically cacheable
 under RFC 7231 §6.1, so a shared cache stores none of them without an explicit directive telling it
-to. `phase-4-carryover.md` records the identical gap for a 404 elsewhere.
+to. Phase 4 hit the identical gap for a 404 elsewhere.
 
 ### 2.1 Identity resolution stays out of `hooks.server.ts`
 
@@ -709,7 +709,7 @@ rather than an accident. That is the same discipline as §10's column test, appl
 actually unconstrained.
 
 **Amended 2026-09-06 (D2, Task 12).** The guard shipped and it is weaker than the paragraph above
-promises, in a way that must be stated here rather than only in a carry-over. It reads the TypeScript
+promises, in a way that must be stated here rather than only in a commit message. It reads the TypeScript
 AST, so it sees literal keys, shorthand properties and spreads — but a call site whose `meta` it
 cannot statically resolve is handled by naming that call site in an approval list, not by resolving
 it. One such entry, `src/lib/server/admin/actions.ts`, covers **nine content editors** whose `meta` is
@@ -717,7 +717,7 @@ a spread of a Zod-parsed form: adding a field to any of those schemas publishes 
 and the guard stays green. So "adding a key becomes a deliberate two-line change" is true of every
 call site the scanner can resolve and false of those nine. What the guard does buy for them is that
 they are now *named and explicitly approved* rather than invisible, which is the difference between a
-deferral a reader can see and a hole nobody knows about. `subsystem-d2-carryover.md` §5 records the
+deferral a reader can see and a hole nobody knows about. `docs/superpowers/backlog.md` records the
 nine and what closing it would cost.
 
 ---

@@ -13,7 +13,7 @@ what prompted it.
 had not settled, three of which change behaviour and are recorded as P3.18–P3.20. §19 lists all
 five and the reasoning; §2, §5.6, §6.4, §8, §9 and §15 carry the amendments themselves.
 
-**Amended 2026-08-31, before Phase 3c.** 3b's carry-over and a scoping pass settled what 3c
+**Amended 2026-08-31, before Phase 3c.** What 3b left open and a scoping pass settled what 3c
 actually contains and how import and the editor behave; four decisions change behaviour and are
 recorded as P3.21–P3.24. §20 lists them and the reasoning; §3, §5.1, §5.4, §5.5, §13, §14, §15 and
 §16 carry the amendments themselves.
@@ -101,7 +101,7 @@ Reviewed against a scope model already landed and tested.
 
 PDF and DOCX import into the same canonical body, and the Milkdown editor. **No schema changes.**
 
-3b's carry-over added three more subjects, so the phase carries **four themes rather than one**:
+3b added three more subjects, so the phase carries **four themes rather than one**:
 import (§5.5), the editor (§5.1), the translation-shape consolidation §19 deferred here, and a
 read-path pass over three costs 3b measured and left standing. That departs from §11's
 one-reviewable-theme convention deliberately.
@@ -110,7 +110,7 @@ Splitting into 3c and 3d was considered and refused. The convention exists becau
 usually stack — 3a's scope model is what made 3b's agreement expressible — and a split is worth its
 cost when the second half cannot be reviewed until the first lands. None of these four makes another
 reachable: they share no code and no schema. A split would buy separate review passes at the price
-of two plans, two branches and two carry-overs.
+of two plans and two branches.
 
 Instead the four are **sequenced as task groups with the phase gate after each**, in the order
 above, so a theme that runs long is dropped whole rather than half-landed. The consolidation is the
@@ -306,7 +306,7 @@ editor as unsaved content and `?/saveBody` remains the only writer. Two reasons,
 the load-bearing one. Heuristic output should be read by a human before it becomes a version
 somebody can be asked to sign — the same argument §5.4 makes for the preview. And a writing import
 action would need an audit action name of its own; **action names are permanent once written**, and
-3b's carry-over records what it costs to discover a naming decision after the first row exists.
+3b showed what it costs to discover a naming decision after the first row exists.
 Import writing through `?/saveBody` mints no name at all.
 
 **PDF reconstructs paragraphs and headings, and nothing else** (P3.21). Positioned runs group into
@@ -450,7 +450,7 @@ for a signature. No single bundled font covers Unicode — Noto Sans CJK alone i
 defect one layer over, where a requester named `Šimon Čech` currently downloads a PDF stamped
 `?imon ?ech`. That fix needs only the embedded font, not the layout engine.
 
-Page count stays bounded because we author the document: the carry-over's 16,200-page measurement
+Page count stays bounded because we author the document: the 16,200-page measurement
 applies to files we accept, not to files we write.
 
 ---
@@ -900,11 +900,11 @@ Named rather than solved, so the plan can budget for them.
   page breaks that do not orphan a heading, emphasis runs mid-paragraph, three faces. §6.4 discusses
   font coverage at length and layout not at all. Budget two to three tasks and expect the first
   defect to be a nested list crossing a page boundary.
-- **`access_group` is the fourth content type, and the carry-over says explicitly not to assume the
+- **`access_group` is the fourth content type, and 3a said explicitly not to assume the
   Task 1 helper generalises** — *"The next content type is the test that matters, and there is not
   one yet."* Groups are that test. Budget for the helper not fitting rather than being surprised.
 - **The NDA e2e journey is the longest chain in the suite**, across two entry points and a job
-  runner, on a suite with four hydration-race sightings across three phases. The carry-over's lesson
+  runner, on a suite with four hydration-race sightings across three phases. The lesson
   — *"an e2e step that interacts before hydration does not fail, it lies"* — applies hardest to the
   accept button, where a lost interaction produces a **passing** test over a missing record.
 
@@ -964,10 +964,9 @@ more honestly.
 
 ---
 
-## 19. What Phase 3a's carry-over changed
+## 19. What Phase 3a changed
 
-Phase 3a landed on `main` at `b719a06`. Its carry-over
-(`docs/superpowers/phase-3b-carryover.md`) raised five things this spec had not settled. Four are
+Phase 3a landed on `main` at `b719a06` and raised five things this spec had not settled. Four are
 amendments above; the fifth is a question this section closes.
 
 **`RuleDecision.tiers` was computed and never read** (P3.18). `verify.ts` used only
@@ -977,7 +976,7 @@ rule whose set was empty. This is pre-existing, `decision.maxTier` having been e
 it stayed harmless only while `honouredTiers` stripped `nda` on both paths. It goes live the moment
 `PHASE_TIERS` widens, which is this phase. The grant now takes the intersection.
 
-**No migration is needed for pre-existing `nda` entries**, and the carry-over's warning that one
+**No migration is needed for pre-existing `nda` entries**, and 3a's warning that one
 might be — it called this the sharpest edge in the handoff — is answered here rather than deferred.
 Grants and requests already store `honouredTiers`-filtered sets, so `access_rule_tier` is the only
 place `nda` can sit when this phase begins. Under P3.18 such a rule can only ever contribute to an
@@ -990,24 +989,23 @@ three surfaces have to name the instrument and one of them is the click-through 
 
 **The font needed choosing** (P3.20, §6.4). §6.4 stated the properties at length and named no face.
 
-**Two carry-over items fold in** (§15). `saveTranslationAction` is deleted — unused for three
+**Two of 3a's open items fold in** (§15). `saveTranslationAction` is deleted — unused for three
 phases, routed around twice, and this is the phase that touches translations. Duplicate-slug
 creation gets a shared unique-violation to field-error path across every slugged content type;
 that one is scoped by an asymmetry 3a introduced rather than by tidiness, since the group routes
 now catch `23503` and not `23505`, and `nda_template` adds a sixth slugged type to a codebase where
 typing an existing slug returns a 500.
 
-**Phase 3b remains one plan and one branch**, at roughly twenty tasks. 3a's carry-over asks that any
+**Phase 3b remains one plan and one branch**, at roughly twenty tasks. 3a asked that any
 decomposition be justified by the diff it produces rather than by a rollback nobody performs, and
 the seams available here — instrument, record, gate — each ship something only the next one makes
 reachable, which is the arrangement Phase 2's rule against shipping unreachable code refuses.
 
 ---
 
-## 20. What Phase 3b's carry-over changed
+## 20. What Phase 3b changed
 
-Phase 3b landed on `main` at `938eb0e`. Its carry-over
-(`docs/superpowers/phase-3c-carryover.md`) and a scoping pass over it settled four things this
+Phase 3b landed on `main` at `938eb0e`. What it left open, and a scoping pass over that, settled four things this
 document had specified only in outline, and corrected one thing §19 asserted that was not true.
 
 **§19 was wrong about `saveTranslationAction`, and the correction matters more than the item.** §19
@@ -1018,7 +1016,7 @@ break working features. What is actually true is narrower: the helper **does not
 whose editor is a single multi-locale form**, which is every content type added since Phase 1. Two
 shapes coexist, and 3c consolidates onto the multi-locale one before deleting anything.
 
-The lesson the carry-over draws is the one worth keeping: *"no caller" and "no caller among the
+The lesson worth keeping: *"no caller" and "no caller among the
 things I have been looking at" are different claims*, and a spec is exactly where the second gets
 promoted into the first.
 
@@ -1039,7 +1037,7 @@ a table would have made the feature useless on exactly its intended input.
 client-side schema is never the control and §5.4 established that the preview is; neither said what
 that means once the editor is a WYSIWYG surface that looks like a preview.
 
-**The phase carries four themes and is not split** (§3). Two more subjects come from the carry-over
+**The phase carries four themes and is not split** (§3). Two more subjects come from what 3b left
 directly: the translation-shape consolidation above, and a read-path pass over three costs 3b
 measured — `narrowByAgreements` paying a round trip to learn nothing is gated, `countGrantDocuments`
 shipping a whole catalogue to produce an integer, and `effectiveVersion` fetching every candidate's
@@ -1051,7 +1049,7 @@ by calling `seedRequestForAgreement` twice more; the fix belongs to the fixture,
 §3 records why these four ship as one phase rather than as 3c and 3d, and how the phase is gated so
 that a theme running long is dropped whole.
 
-**Left open deliberately.** The carry-over's remaining items stay out: a name outside the loaded
+**Left open deliberately.** 3b's remaining items stay out: a name outside the loaded
 font's coverage failing the download rather than degrading visibly, which §6.4 asks for and neither
 implementation provides; `createSmtpMailer`'s attachment pass-through being unexercised;
 `AdminRequestDetail` carrying both `tiers` and `requestedTiers`; the e2e suite starting two servers

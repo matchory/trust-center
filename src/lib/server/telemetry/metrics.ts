@@ -109,7 +109,7 @@ export function recordJobTick(input: {
  * The endpoint's UUID, never its `name`, URL or host. A host can be a literal
  * IP address and §8 bans IP addresses from telemetry outright — an attribute
  * whose value is *sometimes* an IP cannot be sanitised into compliance, which
- * is C's carry-over §1.1 reasoning for dropping `server.address`. `name` is
+ * is the reasoning that dropped `server.address` from OTel egress. `name` is
  * unvalidated operator free text, and an operator who names an endpoint after
  * its URL or a contact address puts exactly that into a metric label. The UUID
  * costs one lookup and is not a judgement call (spec §10).

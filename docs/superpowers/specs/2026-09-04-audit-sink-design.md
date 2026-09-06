@@ -978,7 +978,7 @@ carries a batch id:
   through unchanged.
 
 Two further rulings, both taken during implementation and both recorded in
-`subsystem-b2-carryover.md`: `ship()` resolves on the receiver's close rather than on our own
+Recorded when B2 shipped: `ship()` resolves on the receiver's close rather than on our own
 `end()`, and a pre-handshake reset carrying no TLS error code is classified `tls` on rule 2 read
 literally.
 

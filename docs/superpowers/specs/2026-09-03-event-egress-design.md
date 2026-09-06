@@ -846,7 +846,7 @@ git blame survives.
 
 **The endpoint's `name` is not an attribute, and neither is the URL or its host.** A host can be a
 literal IP address, and §8 bans IP addresses from telemetry outright — an attribute whose value is
-*sometimes* an IP cannot be sanitised into compliance. That is C's carry-over §1.1 reasoning for
+*sometimes* an IP cannot be sanitised into compliance. That is the OTel egress reasoning for
 dropping `server.address`, and it applies to `name` for the same reason: it is unvalidated operator
 free text, and an operator who names an endpoint after its URL or a contact address puts exactly that
 into a metric label. The UUID costs one lookup and is not a judgement call.
@@ -1079,7 +1079,7 @@ would not know a considered position was overturned.
 | §7.1 | Key globally optional; "the only readable-back secret" | Required for `generic`; premise corrected (`subscription.manage_token` already is one), with the real benefit — no signing material in a database compromise — stated instead. Canary added. |
 | §7.2 | Single signature | Overlap window during rotation, without which rotation trips §5.3 and §5.4. |
 | §1.1, §12 | Unstated | The rows-not-env choice is now justified in the document, and `EVENT_EGRESS_ENABLED` keeps the sovereignty claim environment-verifiable. |
-| §10 | `egress.endpoint` carried the name | `egress.endpoint_id`. Operator free text in a metric label is C's carry-over §1.1 problem again. |
+| §10 | `egress.endpoint` carried the name | `egress.endpoint_id`. Operator free text in a metric label is the OTel egress problem again. |
 
 Two review findings were **not** adopted:
 

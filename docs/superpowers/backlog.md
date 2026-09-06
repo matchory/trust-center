@@ -1,19 +1,22 @@
 # Backlog
 
-Everything known, open, and not owned by an active plan. This is the single list — it was
-consolidated on 2026-09-06 from the eight items previously here plus the "still open", "defects and
-costs left standing" and "deferred" sections of all twelve carry-over documents.
+Everything known, open, and not owned by an active plan. This is the single list.
 
-**What is here and what is not.** An item lands here when somebody has to *do* something. The
-carry-overs keep the standing design constraints ("groups have no public surface", "import writes
-nothing"), the reasoning behind decisions, and the findings that were deliberately not taken — those
-are not tasks and copying them here would bury the ones that are. Where an item has a fuller
-argument in a carry-over or a spec, this list cites it rather than restating it.
+**Where the rest of the record lives.** The twelve phase and subsystem carry-over documents were
+consolidated into this file on 2026-09-06 and then deleted: everything still actionable is below,
+the standing design constraints live in the specs that own them (`specs/` — cited from code
+comments as `spec §6.5` and the like), the gotchas that cost real time are in `CLAUDE.md` under
+*Things that have already cost somebody a day*, and the narrative of how each delivery went is in
+the git history that still holds all of it.
 
-**Every item was verified against the code on 2026-09-06.** Fifteen items inherited from the phase
-1–3 carry-overs had already shipped and are recorded under *Closed* rather than deleted, so the
-next reader can see what was checked. Two that looked closed were not — see `SMTP-ATTACH` and
-`RETURN-VISIT`.
+**What belongs here.** An item lands here when somebody has to *do* something. Decisions taken
+deliberately, findings knowingly not taken, and measurements at a phase's close are not tasks;
+copying them here would bury the ones that are.
+
+**Every item was verified against the code on 2026-09-06** rather than transcribed. Fifteen
+inherited items had already shipped and are recorded under *Closed* rather than deleted, so the next
+reader can see what was checked. Two that a first pass called closed were not — see `SMTP-ATTACH`
+and `RETURN-VISIT`.
 
 Items leave *Open* by being done, or by being written into a spec or plan that owns them.
 
@@ -24,7 +27,7 @@ Items leave *Open* by being done, or by being written into a spec or plan that o
 ### Correctness and exposure
 
 **`META-EDITORS` — the audit `meta` guard protects nothing across nine content editors.**
-From D2, `subsystem-d2-carryover.md` §5.1. `tests/unit/audit-meta-keys.test.ts` resolves
+From D2. `tests/unit/audit-meta-keys.test.ts` resolves
 `saveMetaAction`'s generic `meta` to an `APPROVED_UNRESOLVED` entry that blanket-approves whatever
 the nine editors' Zod schemas contain, with no key-level coverage. Adding a field to any of those
 schemas publishes it to every `activity:read` consumer and the test stays green — proven, not
@@ -184,11 +187,6 @@ Sources list, and `self-hosting.md` §13. Minutes, once credentials exist.
 
 ### History and records
 
-**`A-CARRYOVER` — subsystem A (event egress) has no carry-over document.** Every other phase and
-subsystem has one; A's implementation decisions and deferrals live only in commit messages and the
-design's revision history. `subsystem-c-carryover.md` and `subsystem-b1-carryover.md` are the shape.
-Cost rises as the branch gets less readable.
-
 **`A-MERGE-LABEL` — subsystem A's merge commit calls it "subsystem D".** `a9c56a3` reads
 `Merge branch 'feat/event-egress' — subsystem D: event egress`. The decomposition
 (`specs/2026-08-31-integrations-decomposition.md` §4) assigns **A** to event egress and **D** to the
@@ -211,7 +209,7 @@ argument in a spec.
   `specs/2026-08-31-integrations-decomposition.md` §4. The last subsystem in the decomposition and the
   next thing on the roadmap.
 - **Per-domain token scoping.** Inbound API spec §13, reconsidered and deferred again during D2's
-  planning on 2026-09-05 (D2 carry-over §2.6). §12.2's containment — `RULE_PATTERN` admits no
+  planning on 2026-09-05. §12.2's containment — `RULE_PATTERN` admits no
   catch-all — and §5.3's label authority stand in its place.
 - **The company-cohort axis.** Inbound API spec §12.1 is the argument for revisiting it: a label binds
   to whoever controls a domain, not to a company. It fixes subdomain takeover, silent loss on a domain
@@ -235,7 +233,7 @@ argument in a spec.
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
 
-**Closed by the 2026-09-06 consolidation**, all inherited from the phase 1–3 carry-overs and all
+**Closed by the 2026-09-06 consolidation**, all inherited from the phase 1–3 records and all
 confirmed shipped by reading the code:
 
 | Item | Where it landed |
@@ -263,3 +261,4 @@ confirmed shipped by reading the code:
 | `access-portal.spec.ts:149` intermittent failure | Phase 4 §6.3 |
 | The `nda-delivery` order-dependent FK failures (three of them) | D2, `2651298` / `c0df8c9` / `93df72b` |
 | "The B1 plan's checkboxes were never ticked" | moot — `docs/superpowers/plans/` was deleted on 2026-09-06 |
+| "Subsystem A has no carry-over document" | moot — all twelve carry-overs were deleted on 2026-09-06, so A's record is now in the same place as every other subsystem's: the specs, this file, and git history |

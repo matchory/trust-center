@@ -29,7 +29,7 @@ CI (`.github/workflows/ci.yml`) runs lint → check → build → unit → integ
 
 ## Architecture
 
-SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. Ships as one container; `docs/self-hosting.md` is the operator-facing reference and `docs/superpowers/specs/2026-08-28-trust-center-design.md` is the governing design (section numbers are cited in code comments — `spec §6.5` and the like). `docs/superpowers/phase-*-carryover.md` records measurements and known defects deliberately deferred.
+SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. Ships as one container; `docs/self-hosting.md` is the operator-facing reference and `docs/superpowers/specs/2026-08-28-trust-center-design.md` is the governing design (section numbers are cited in code comments — `spec §6.5` and the like). `docs/superpowers/backlog.md` is the single list of known open work.
 
 ### Layout
 
@@ -87,7 +87,7 @@ Rate limits live in Postgres (`src/lib/server/ratelimit.ts`) as a single upsert 
 
 ### Admin content editors
 
-`saveMetaAction` / `saveTranslationAction` in `src/lib/server/admin/actions.ts` cover _translatable content types_ (parse → update → `recordEvent`) and nothing more. Decision, revocation, erasure, and settings surfaces are not content editors and correctly bypass the helper — see `docs/superpowers/phase-3-carryover.md` before generalising it further.
+`saveMetaAction` / `saveTranslationAction` in `src/lib/server/admin/actions.ts` cover _translatable content types_ (parse → update → `recordEvent`) and nothing more. Decision, revocation, erasure, and settings surfaces are not content editors and correctly bypass the helper. Generalising it further is a decision, not a refactor: the surfaces that bypass it do so because their writes are not a parse-update-record.
 
 ## Migrations
 
@@ -98,3 +98,43 @@ Rate limits live in Postgres (`src/lib/server/ratelimit.ts`) as a single upsert 
 - Tabs, single quotes, no trailing commas, 100-column print width (`.prettierrc`).
 - Comments in this codebase explain _why a decision was made_, often naming the failure mode it prevents or a spec section. Match that: prefer a comment recording the reason over one restating the code.
 - CSP is configured in `vite.config.ts` in `auto` mode with no third-party origins — the public portal makes no external requests and sets no cookies. Keep it that way; the e2e security spec enforces it.
+
+## Things that have already cost somebody a day
+
+Each of these was found the expensive way. They are here rather than in a phase document because they are properties of the codebase, not of the delivery that discovered them.
+
+**Drizzle and postgres-js**
+
+- `db.execute` does **not** apply postgres-js's type parsers. `timestamptz` arrives as Postgres text, `int8` and `bigserial` as strings, `jsonb` as a parsed object whose numerics have already been through a double. Read what matters as text in the projection — `auditsink/serialize.ts` and `api/activity.ts` both do, and both say why.
+- A raw `BEGIN` through drizzle is refused (`UNSAFE_TRANSACTION`), because the `BEGIN` and the statement can land on different pooled connections. Use `db.transaction`.
+- Postgres reports an explicit `ON DELETE RESTRICT` as **23001** and a default `NO ACTION` as **23503**. Catch both; `deleteGroup` and `deleteLabel` are the precedents.
+- A comment inside a ` sql` `` template must not contain a backtick — it terminates the literal and the parse error points at the SQL.
+
+**Tests**
+
+- **Enumerate the referencing set before writing a cleanup.** Three tables reference `api_token` (`api_token_read` and `domain_label.asserted_by` with no cascade, `api_token_label` with one), and `access_rule.required_label_id` references `label` under `RESTRICT` — so `access_rule` must go before the labels its rules point at. Patching one foreign key per failure took three rounds and three sessions during D2.
+- Prefer deletes **scoped to rows the file created** over table-wide sweeps. `facts.test.ts` and `rule-label-decision.test.ts` show the pattern; the suite shares one database, so an unscoped delete turns one file's leftovers into another file's failure.
+- **`vitest` orders files by size descending by default.** A suite that passes because of that ordering passes for no reason at all — `--sequence.shuffle` is what tells you.
+- The e2e suite has no `storageState`. A staff session is a real OIDC browser flow via `signInAsAdmin(page)`; an `APIRequestContext` has no session.
+- `--repeat-each` is not a valid stressor here: workers collide on the shared `admin` fixture account, and spec files build fixtures with fixed slugs. Repeat whole runs instead.
+
+**Forms and admin surfaces**
+
+- Repeated form fields are `name="x"` repeated, **not** `x[0]`. `form.getAll` reads the former; the indexed form parses to an empty array and fails validation every time.
+- `fail()` in an admin action needs `fail<AdminActionFailure>()`. The bare form narrows the union and drops `message`, which is what `duplicateFail` returns.
+- **`DataTable` composes its test ids as `{testIdPrefix}-{row.id}` with no `-row-` segment.** For a `label-row-<key>` contract the prop is `testIdPrefix="label-row"`. Check what a shared component _emits_, not what the call site intends — an attribute assembled from props is the one nobody verifies.
+- A `DataTable` row's `id` is a display key, not necessarily a uuid. The labels page maps `id` to the label key for the test-id contract and carries the real uuid as `recordId` for the delete form, which is what the route's `z.string().uuid()` needs. Both halves move together.
+
+**Access rules and facts**
+
+- **A bare domain does not match its own wildcard**, in rules and in facts alike. `acme.example` and `*.acme.example` are different patterns and neither implies the other. The facts page warns when a fact can satisfy no rule, which is the surface built for exactly this mistake.
+- `RULE_PATTERN` must not be widened to admit a catch-all: it is what stops a leaked `facts:write` token from reaching a domain no operator wrote a rule for. Pinned by `tests/unit/access-rules.test.ts`.
+- A label key is `^[a-z0-9][a-z0-9_-]*$` — no dots. It travels in a JSON body and lands in `audit_event.meta`.
+
+**TypeScript and tooling**
+
+- `noUncheckedIndexedAccess` is on, so `regex.exec(...)[1]` is `string | undefined`; the repo asserts with `!` (`parseToken`, `decodeCursor`).
+- `adapter-node` is configured **inside `vite.config.ts`'s `sveltekit({...})` call**. There is deliberately no `svelte.config.js` — adding one makes SvelteKit warn and ignore the inline config.
+- The syslog format's BOM is written as the escape `\ufeff`, never as the character. A literal U+FEFF is invisible in every editor and diff viewer and has slipped in three times.
+
+**And one about verification itself.** Reading a diff tells you what the code says, not what it does. Twice during D2 a conclusion was offered that had not been earned: an intermittent failure called "not reproduced" on the strength of one green run — it reproduced at roughly one run in three — and a stalled agent's edits inspected, judged correct and endorsed, after which actually running them found a deterministic failure. Run it.

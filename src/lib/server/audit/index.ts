@@ -41,7 +41,7 @@ export type AuditActor =
  *
  * Keyed by `AuditActor['type']` rather than written as a bare `as const` array:
  * a variant added to the union without a key here does not compile. The list
- * had already drifted once (carryover §2.1) precisely because a second copy of
+ * had already drifted once, during D1, precisely because a second copy of
  * it was bound to nothing.
  */
 const ACTOR_TYPE_KEYS: Record<AuditActor['type'], null> = {

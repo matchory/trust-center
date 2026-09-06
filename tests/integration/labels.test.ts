@@ -75,8 +75,8 @@ describe('label schema', () => {
 	// `rejectionCause` returns the database's own message, not an error object:
 	// Drizzle wraps the driver error and `message` is only `Failed query: …`,
 	// so the cause is where the constraint name lives. Asserted on the full
-	// name, not a prefix — D1's carry-over records a test that passed on a
-	// substring of a longer auto-generated name.
+	// name, not a prefix: a test in D1 passed on a substring of a longer
+	// auto-generated name and proved nothing.
 	it('refuses two labels sharing a key', async () => {
 		const key = `dup-${randomUUID().slice(0, 8)}`;
 		await db.insert(label).values({ key });

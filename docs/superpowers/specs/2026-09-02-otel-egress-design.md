@@ -276,7 +276,7 @@ by design. The gauge is what distinguishes those two.
 
 Rate-limit rejections are deliberately absent from v1. The useful form is a counter by bucket, but
 the bucket names are not yet a closed set, and a metric name is permanent in the same way an audit
-action name is (the Phase 2 carry-over on `translationAction`): once a dashboard or alert is built on it,
+action name is (as `translationAction` showed in Phase 2): once a dashboard or alert is built on it,
 renaming it breaks someone's on-call. Better to add it when the buckets are settled than to publish a
 name we would want back. The `trustcenter.` prefix exists for the same reason — to keep our names
 from colliding with a future semantic convention that claims the bare one.
