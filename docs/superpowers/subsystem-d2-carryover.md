@@ -4,7 +4,7 @@
 **Branch:** `feat/inbound-api-d2`, 19 commits from `c3ac6fe`
 **Spec:** `docs/superpowers/specs/2026-09-05-inbound-api-design.md` (§4, §5, §6, §9's label and
 facts surfaces, §12.2's containment and §12.4's `meta` guard) — **amended by this delivery, see §2**
-**Plan:** `docs/superpowers/plans/2026-09-05-inbound-api-d2.md`
+**Plan:** `2026-09-05-inbound-api-d2.md` — deleted 2026-09-06 once executed; recoverable from git history
 **Ledger:** `.superpowers/sdd/2026-09-05-inbound-api-d2/progress.md`
 
 Records what this subsystem decided against its own plan, what it measured, and the defects it left

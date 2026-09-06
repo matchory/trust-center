@@ -3,7 +3,7 @@
 **Date:** 2026-09-02
 **Branch:** `feat/phase-4-notifications`, 32 commits from `1f35319`
 **Spec:** `docs/superpowers/specs/2026-09-02-phase-4-notifications-design.md`, as amended by its §15
-**Plan:** `docs/superpowers/plans/2026-09-02-phase-4-notifications.md`
+**Plan:** `2026-09-02-phase-4-notifications.md` — deleted 2026-09-06 once executed; recoverable from git history
 
 Records what the phase deliberately did not do, what it measured, and the defects it left standing —
 in the shape the previous five carry-overs use, so the next phase can read it the same way.

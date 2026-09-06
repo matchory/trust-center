@@ -3,7 +3,7 @@
 **Date:** 2026-09-05
 **Branch:** `feat/audit-sink-b2`, 6 commits from `583a25f`
 **Spec:** `docs/superpowers/specs/2026-09-04-audit-sink-design.md` (§5.3, §5.4, §11, §13, §14)
-**Plan:** `docs/superpowers/plans/2026-09-04-audit-sink-b2.md`
+**Plan:** `2026-09-04-audit-sink-b2.md` — deleted 2026-09-06 once executed; recoverable from git history
 **Ledger:** `.superpowers/sdd/2026-09-04-audit-sink-b2/progress.md`
 
 Records what this subsystem deliberately did not do, what it measured, and the defects it left

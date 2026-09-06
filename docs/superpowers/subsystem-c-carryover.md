@@ -3,7 +3,7 @@
 **Date:** 2026-09-03
 **Branch:** `feat/otel-egress`, 26 commits from `84b71e0`
 **Spec:** `docs/superpowers/specs/2026-09-02-otel-egress-design.md`
-**Plan:** `docs/superpowers/plans/2026-09-02-otel-egress.md`
+**Plan:** `2026-09-02-otel-egress.md` — deleted 2026-09-06 once executed; recoverable from git history
 
 Records what this subsystem deliberately did not do, what it measured, and the defects it left
 standing — in the shape the five phase carry-overs use, so the next reader can read it the same way.
