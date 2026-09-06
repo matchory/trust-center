@@ -72,8 +72,13 @@ const APPROVED = [
 ];
 
 /**
- * Keys that DO carry personal data and are approved anyway, named individually
- * rather than folded into `APPROVED`.
+ * Keys that DO carry personal data and are approved anyway, keyed by **file
+ * and key** rather than by key name alone (fix round 2): a global key-name
+ * lookup approves the name everywhere, not just at the call site it was
+ * reviewed for — the same hole `APPROVED_UNRESOLVED` already closes for
+ * unresolved expressions. Keyed this way, `meta: { email }` written on a
+ * requester event in some other file fails and names that file, instead of
+ * quietly matching an approval that was only ever reviewed for one call site.
  *
  * Fix round 1 on this task: the reviewer proved a shorthand property
  * (`meta: { ..., contactEmail }`) sailed through unnoticed, and once the
@@ -94,17 +99,39 @@ const APPROVED = [
  * is the point: an anonymous entry in a flat list is exactly how this stayed
  * invisible.
  */
-const APPROVED_PERSONAL_DATA: Record<string, string> = {
-	oidcSub:
-		"the staff member's OIDC subject — auth/callback/+server.ts:121, staff.login.denied. " +
-		'Deliberate per that call site’s own comment; spec §10 restricts requester data only.',
-	email:
-		"the staff member's email address — auth/callback/+server.ts:121, staff.login.denied. " +
-		'Same deliberate exception as `oidcSub`.',
-	groups:
-		"the staff member's IdP group memberships — auth/callback/+server.ts:121, staff.login.denied. " +
-		'Same deliberate exception as `oidcSub`.'
-};
+interface PersonalDataApproval {
+	file: string;
+	key: string;
+	note: string;
+}
+
+const APPROVED_PERSONAL_DATA: PersonalDataApproval[] = [
+	{
+		file: 'src/routes/auth/callback/+server.ts',
+		key: 'oidcSub',
+		note:
+			"the staff member's OIDC subject — auth/callback/+server.ts:121, staff.login.denied. " +
+			'Deliberate per that call site’s own comment; spec §10 restricts requester data only.'
+	},
+	{
+		file: 'src/routes/auth/callback/+server.ts',
+		key: 'email',
+		note:
+			"the staff member's email address — auth/callback/+server.ts:121, staff.login.denied. " +
+			'Same deliberate exception as `oidcSub`.'
+	},
+	{
+		file: 'src/routes/auth/callback/+server.ts',
+		key: 'groups',
+		note:
+			"the staff member's IdP group memberships — auth/callback/+server.ts:121, staff.login.denied. " +
+			'Same deliberate exception as `oidcSub`.'
+	}
+];
+
+function isApprovedPersonalData(file: string, key: string): boolean {
+	return APPROVED_PERSONAL_DATA.some((entry) => entry.file === file && entry.key === key);
+}
 
 /**
  * A `meta` value (or a spread inside one) the AST walk below cannot resolve
@@ -228,7 +255,7 @@ function collectMetaKeys(
 	expr: ts.Expression,
 	file: string,
 	source: ts.SourceFile,
-	keys: Set<string>,
+	keys: { file: string; key: string }[],
 	unresolved: { file: string; expr: string }[]
 ): void {
 	const inner = unwrapParens(expr);
@@ -239,10 +266,10 @@ function collectMetaKeys(
 				if (ts.isComputedPropertyName(prop.name)) {
 					unresolved.push({ file, expr: normalize(prop.getText(source)) });
 				} else {
-					keys.add(propertyNameText(prop.name));
+					keys.push({ file, key: propertyNameText(prop.name) });
 				}
 			} else if (ts.isShorthandPropertyAssignment(prop)) {
-				keys.add(prop.name.text);
+				keys.push({ file, key: prop.name.text });
 			} else if (ts.isSpreadAssignment(prop)) {
 				collectMetaKeys(prop.expression, file, source, keys, unresolved);
 			} else {
@@ -278,7 +305,7 @@ function findMetaProperty(
 
 describe('audit meta keys are an approved, published set', () => {
 	it('publishes no key, and no unresolved meta expression, that is not approved', () => {
-		const found = new Set<string>();
+		const found: { file: string; key: string }[] = [];
 		const unresolved: { file: string; expr: string }[] = [];
 
 		for (const file of sourceFiles('src')) {
@@ -295,9 +322,14 @@ describe('audit meta keys are an approved, published set', () => {
 					ts.isIdentifier(node.expression) &&
 					node.expression.text === 'recordEvent'
 				) {
-					const configArg = node.arguments.find((argument) =>
-						ts.isObjectLiteralExpression(argument)
-					);
+					// `recordEvent(db, input)` — positional, not "whichever argument
+					// happens to be an object literal": that search silently skipped a
+					// call written `recordEvent(db, someVar)` rather than reporting it
+					// (fix round 2), the same class of hole the AST rewrite exists to
+					// close. Every call site is a literal today, so this only changes
+					// what a future non-literal second argument does — it now fails
+					// loudly instead of contributing nothing.
+					const configArg = node.arguments[1];
 
 					if (configArg && ts.isObjectLiteralExpression(configArg)) {
 						const metaProp = findMetaProperty(configArg);
@@ -310,6 +342,8 @@ describe('audit meta keys are an approved, published set', () => {
 						}
 						// No `meta` property at all (e.g. `requester.signed_in`) is not a
 						// failure — plenty of events carry none.
+					} else if (configArg) {
+						unresolved.push({ file, expr: normalize(configArg.getText(source)) });
 					}
 				}
 
@@ -320,12 +354,13 @@ describe('audit meta keys are an approved, published set', () => {
 		}
 
 		const unapproved = unresolved.filter((entry) => !isApprovedUnresolved(entry.file, entry.expr));
+		const unapprovedKeys = found.filter(
+			(entry) => !APPROVED.includes(entry.key) && !isApprovedPersonalData(entry.file, entry.key)
+		);
 
 		// A scan that finds nothing is a broken scan, not a clean tree.
-		expect(found.size).toBeGreaterThan(0);
+		expect(found.length).toBeGreaterThan(0);
 		expect(unapproved).toEqual([]);
-		expect(
-			[...found].filter((key) => !APPROVED.includes(key) && !(key in APPROVED_PERSONAL_DATA))
-		).toEqual([]);
+		expect(unapprovedKeys).toEqual([]);
 	});
 });

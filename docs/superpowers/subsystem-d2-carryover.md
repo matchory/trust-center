@@ -394,11 +394,35 @@ authorised token re-asserts it. The audit log is the authority for who asserted 
 It defaults to `NO ACTION`. Never exercised, because `api_token` rows are soft-deleted via
 `revoked_at` and never removed (spec §3.3). Noted rather than changed.
 
-### 5.10 `rule-label-decision.test.ts` leaves its rows behind
+### 5.10 Which integration files scope their cleanup, and which do not
 
-Task 4's file inserts `access_rule` and `label` rows and never deletes them. Random patterns bound the
-blast radius to rules that match nothing else, which is why it was not reopened after review — but it
-is the same leak class as §5.5 and the reason `labels.test.ts` got an `afterAll`.
+`rule-label-decision.test.ts` used to leave `access_rule` and `label` rows behind; `93df72b` fixed it
+by tracking every `label`/`api_token` row the file creates (`createdLabelIds`, `createdTokenIds`) and
+deleting exactly those — children before parents — in both `beforeEach` and `afterAll`, plus a
+wholesale `access_rule` delete it shares by agreement with `access-verify.test.ts` (both files mutate
+that table and both clear it unconditionally). That leak is closed.
+
+`labels.test.ts` scopes only what it tracks: `createdRuleIds`, deleted in `afterAll`. It does not track
+the `label` or `api_token` rows its own `seedLabel`/`seedApiToken` helpers create, so those leak for the
+run's remainder — the file that actually leaves rows behind now, not the one §5.10 used to name.
+`api-reads.test.ts` leaks further still: its `afterAll` only closes the connection, so every `api_token`,
+`staff_user` and `api_token_read` row it creates survives.
+
+`nda-delivery.test.ts` is the only file that sweeps the D1/D2 tables wholesale — `domain_label`,
+`api_token_label`, `api_token_read`, `api_token`, then `staff_user`, in that order, in both `beforeEach`
+and `afterAll`. The order is correct (children before the parents `api_token.created_by`,
+`domain_label.asserted_by` and `api_token_read.token_id` reference with no cascade) but load-bearing,
+not incidental: its own comment records that the order matters *because* `labels.test.ts` and
+`api-reads.test.ts` leave rows behind, so whichever file vitest happens to run first inherits whatever
+the previous ones left, and a wrong delete order there raises a 23503 the moment a leaked child still
+references a row the sweep is about to remove.
+
+This holds only as long as `nda-delivery.test.ts`'s fixed list of five tables covers every table with a
+NO ACTION or RESTRICT foreign key onto `api_token` or `staff_user`. A single new such table — added by
+a future migration and populated by some file that does not scope its own cleanup — reopens the same
+class: `nda-delivery.test.ts`'s `reset()` would still delete `api_token`/`staff_user` unconditionally,
+now leaving a live reference in the table nobody swept, and the 23503 lands on whichever file's rows
+happen to sit in front of it.
 
 ### 5.11 The two new e2e specs delete shared rate-limit rows
 
