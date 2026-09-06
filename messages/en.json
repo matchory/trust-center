@@ -126,6 +126,7 @@
 	"admin_error_slug": "Lowercase letters, digits, and hyphens only.",
 	"admin_evidence": "Evidence",
 	"admin_expires_at": "Access expires",
+	"admin_fact_asserted_at": "Asserted",
 	"admin_fact_asserted_by": "Asserted by",
 	"admin_fact_no_rule": "No access rule can use this. Check whether the rule and the fact use the same pattern — a bare domain does not match its own wildcard.",
 	"admin_facts_empty": "No facts asserted.",

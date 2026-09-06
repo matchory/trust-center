@@ -1399,7 +1399,11 @@ There are two capabilities, and a token can do nothing outside them:
 | Capability | What it allows |
 | --- | --- |
 | `activity:read` | `GET /api/v1/activity`. Read-only. |
-| `facts:write` | Nothing yet. Reserved for the write half of this API; a token holding only this one is accepted and can call nothing. |
+| `facts:write` | `PUT` and `GET /api/v1/facts` — assert labels about a domain, and read back what a domain currently carries. There is no separate read capability. |
+
+A `facts:write` token carries one more thing: **the labels it may assert**,
+ticked on the same form. A token with no labels ticked can call the facts
+endpoint and change nothing. See *Labels and facts* below before you mint one.
 
 ### `GET /api/v1/activity`
 
@@ -1454,18 +1458,38 @@ action names it does not recognise, and must not treat the set it saw on the
 day it was written as closed. Action names already in the log never change
 meaning, so a consumer that matches on the ones it cares about keeps working.
 
-### What the API never returns
+### What the API never returns, and what it does
 
 `ip`, `ua` and `actor_id` are absent from every response. They are not filtered
 out late — they are not in the query the API runs, so a personal column added
 to the audit log later is withheld by default rather than published until
-somebody notices.
+somebody notices. `actorType` tells you a staff member approved a request; no
+column tells you which one.
 
-The consequence is that **per-person attribution is not available over this
-API.** `actorType` tells you a staff member approved a request; it does not
-tell you which one. A consumer that needs to name the person reads the audit
-page or the database, both of which require a human with a staff session — the
-API is deliberately not a way to export who did what.
+**`meta` is a different matter, and you should read this before issuing an
+`activity:read` token.** Every event's `meta` is returned exactly as it was
+written, with no filter on action name, and a few actions put identifying
+detail there deliberately. The one that matters is `staff.login.denied`. When a
+sign-in is refused because the account belongs to no authorised IdP group, that
+event's `meta` carries the OIDC subject, the email address and the group
+memberships the IdP claimed — deliberately, because "who tried to get in, and
+what did your directory say about them" is precisely the question an access
+review asks long after there is any `staff_user` row to join to.
+
+So an `activity:read` token **can name staff members**, by polling
+`?action=staff.login`. It cannot name requesters: requester personal data
+appears in the audit log only in the three columns above, which are the ones
+the API does not select, and that is an invariant the schema is built around
+rather than a habit. Treat an `activity:read` token as a credential that reads
+your staff sign-in trail, and give it to the system that needs it rather than
+to everyone who asks.
+
+A test in the suite enumerates every `meta` key any part of this application
+writes, against an approved list, so a key added in a later release is a
+deliberate change rather than an accident. That guard has a known gap — the
+nine content editors spread a validated form into `meta`, and a new field in
+one of those forms is published without failing anything. Content fields, not
+personal data, but the guard does not know that on your behalf.
 
 ### What read evidence lets you claim, and what it does not
 
@@ -1486,3 +1510,151 @@ written.
 The daily rows are ordinary operational data: they can be deleted, and nothing
 sweeps them today. They are bounded at one row per token per day, so a token
 polling every minute for a year leaves 365 rows.
+
+### Labels and facts
+
+A **label** is a word your CRM is allowed to say about a domain — `customer`,
+`partner`, `sanctioned` — and which an access rule is allowed to require. It is
+nothing on its own. It has meaning only where a rule names it.
+
+**Only an administrator creates a label**, at `/admin/labels`. The API never
+creates one: a `PUT` naming a key that does not exist is refused with `422` and
+the key it did not recognise, rather than quietly inventing it. That is the
+whole containment story in one sentence — the vocabulary is yours, and a
+compromised or misconfigured integration cannot extend it.
+
+A **fact** is one label asserted on one domain pattern: "`*.acme.example` is
+`customer`". Facts are written by tokens and never by staff. `/admin/facts`
+shows every fact currently held, which token asserted it and when, and offers
+one lever: **delete**. Staff may delete a fact because deleting narrows access,
+and without it a decommissioned integration's facts would stand forever with no
+way to issue a retracting call.
+
+A token asserts only the labels it was minted with. Ticking `customer` and not
+`sanctioned` means a `PUT` naming `sanctioned` is refused with `422` — and,
+just as importantly, that the *absence* of `sanctioned` from a body that token
+sends retracts nothing. A CRM token that syncs an empty set cannot clear a
+label somebody else's token set.
+
+### `PUT` and `GET /api/v1/facts`
+
+The `PUT` body is the **complete** label set for one pattern. It is a
+declaration of state, not a diff: whatever the token controls and does not name
+is retracted, whatever it names is asserted, and labels outside its authority
+are left exactly as they were.
+
+```bash
+curl -sS -X PUT https://trust.example.com/api/v1/facts \
+  -H "authorization: Bearer tc_XXXXXXXX_..." \
+  -H "content-type: application/json" \
+  -d '{"pattern": "*.acme.example", "labels": ["customer"]}'
+```
+
+```json
+{ "pattern": "*.acme.example", "labels": ["customer", "partner"] }
+```
+
+The response is the full resulting set, **including labels this token does not
+control** — `partner` above was set by something else and is reported so the
+caller can see what it did not change. `GET /api/v1/facts?pattern=*.acme.example`
+returns the same shape without writing.
+
+Rejections are `400` for a body that is not shaped right or a pattern that is
+not a legal rule pattern, and `422`, naming the key, for a label that does not
+exist or that this token may not assert. `422` rather than `400` because the
+request was understood perfectly — it asked for something it may not have, and
+a caller that cannot tell which of its labels was refused cannot fix its
+configuration.
+
+Each assertion and each retraction writes its own audit event
+(`api.fact.asserted`, `api.fact.retracted`) attributed to the token, so
+`activity:read` sees the fact traffic as it happens.
+
+### The label-gated rule
+
+At `/admin/rules` a rule may name a **required label**. It then reads: *auto
+approve `*.acme.example`, but only while the CRM says they are a customer.*
+Nothing else about rules changes — priority, pattern specificity and tiers work
+exactly as [§7b](#7b-access-governance) describes.
+
+What differs is what happens when the label is **not** currently asserted, and
+it differs by direction:
+
+- An unmet **`auto_approve`** rule is simply not a candidate. Whatever sits
+  underneath it decides — usually `review`, which is where an unrecognised
+  domain lands anyway.
+- An unmet **`deny`** or **`review`** rule does not step aside. The decision
+  degrades to `review` and a human sees the request.
+
+One sentence covers both: **retracting a label must never widen access.** If a
+rule that refuses is skipped because the system that knew the answer did not
+answer, silence has to mean "ask a person", not "let them in". A CRM that syncs
+an empty set by accident, or a token somebody stole, would otherwise be enough
+to open a door.
+
+When a label requirement changes a decision, the decision's audit event records
+which rules were filtered out, so "why didn't the customer rule fire?" is
+answerable from the log rather than by guesswork.
+
+There is one edge worth knowing if you write rules this way. The two directions
+above are about the *action*; they say nothing about tiers. A label-gated
+auto-approval that grants **narrow** tiers, sitting above an unconditional
+auto-approval that grants **broader** ones, hands out more on retraction than
+on assertion — because the broad rule underneath is what then decides. If you
+gate a rule on a label, the rule underneath it should be `review`, not a wider
+auto-approval. (Anything blanket that carries an agreement still goes to a
+human regardless, which bounds the damage but does not remove it.)
+
+### What a `facts:write` token can reach
+
+Less than "any domain", and the bound is structural rather than a setting.
+
+A fact decides nothing unless a rule refers to it, and a rule pattern is either
+an exact domain or one leading `*.` — there is no catch-all. `*` is not a legal
+pattern and neither is `*.com`-style hand-waving over a whole namespace you do
+not control. So a token can only affect domains **you have already written a
+rule for**, and it can only affect them with labels **an administrator ticked
+when minting it**. A stolen token cannot label a domain into existence.
+
+Two things that bound does not cover, and you should know both:
+
+- **There is no public-suffix awareness.** `*.co.uk` is a syntactically valid
+  pattern, and so is `*.com`. Nothing stops an administrator writing a rule
+  against one, and a rule like that turns a per-customer label into a
+  per-country one. Read your rule list, not just your token list.
+- **A fact outlives the token that asserted it.** Revoking a token stops it
+  writing; it does not retract what it already wrote. That is why
+  `/admin/facts` has a delete — after revoking a compromised token, go and look
+  at what it left behind.
+
+### The pattern trap
+
+`acme.example` and `*.acme.example` are two different patterns, and **a bare
+domain does not match its own wildcard.** A rule for `*.acme.example` is not
+satisfied by a fact on `acme.example`, and a rule for `acme.example` is not
+satisfied by a fact on `*.acme.example`. Nothing infers one from the other,
+here or in the rules engine, because inferring it would silently widen a
+pattern somebody wrote deliberately.
+
+This is the mistake to expect, because both halves look right in isolation and
+the failure is silent: the CRM reports success, the rule never fires, and the
+request lands in the queue as if no integration existed. `/admin/facts` marks a
+fact that no rule can currently use — that warning is the thing to read, and it
+is there for exactly this.
+
+### What the acceptance path ignores
+
+If you use the NDA tier with **domain-scoped** acceptance — one colleague signs
+and the company is covered — labels do not participate in it at all.
+
+That path asks a different question: not "should this request be approved now",
+but "has an operator stated that this is a company we deal with". It answers
+yes only for an unconditional `auto_approve` rule. A rule carrying a label
+requirement does not count, whether the label is currently asserted or not.
+
+This is deliberate and it is not an oversight to be reconciled. The two
+functions disagree because they must: a fact a third party can retract may
+decide today's request, but it may not be the evidence that widens a signed
+agreement to an entire domain — that would mean a CRM edit could activate a
+dormant grant, or retract documents out of a live one mid-term. If you want a
+domain's acceptance to cover colleagues, write an unconditional rule for it.

@@ -13,6 +13,16 @@ Section references of the form "§9.3" are to the governing design unless a docu
 References of the form "note §9 D" are to the decomposition note, "P3 §10.1" to
 `2026-08-30-phase-3-nda-workflow-design.md`, and "B §5.3" to subsystem B's design.
 
+**Amended 2026-09-06, after D2 landed.** Implementing §6 proved this document wrong in one place and
+incomplete in another, and both corrections change behaviour a later reader would otherwise
+re-derive from a defect. §6.2's rule was too narrow: it reasoned only about `deny`, so a filtered
+rule that masks a refusal, and a filtered `review` that is itself the refusal, both escaped it —
+§6.2 now carries the general rule the code implements, and its heading changed with it. §6 also has
+a residual on the tier axis that no ordering of actions closes, recorded as the new §6.5. Two
+smaller corrections ride along: §13's per-domain scoping bullet records a decision instead of asking
+for one, and §2's "every response" sentence is narrowed to what the code actually does. Nothing
+below is rewritten in place without saying so.
+
 **This document dissolves the prerequisite note §9 D asserts.** The note says D's assert-facts half
 needs the company-cohort axis, which P3 §17 defers until invite-driven requests become reachable.
 They are not reachable: `'invite'` is in `ACCESS_REQUEST_SOURCES` and in the `access_request` CHECK
@@ -64,9 +74,16 @@ unchanged, and there is no CSRF surface to reason about.
 **Outside the locale layer.** `/api/v1/**` is not locale-prefixed and `hooks.ts`'s `reroute` never
 rewrites it, exactly as `/api/documents/{fileId}` already works.
 
-**Never cached.** Every response carries `Cache-Control: no-store`. The portal's `/api` subtree is
-cacheable by design; an authenticated subtree that inherited that would serve one caller's activity
-to another through a shared cache.
+**Never cached.** Every response carrying a body this API built carries `Cache-Control: no-store`.
+The portal's `/api` subtree is cacheable by design; an authenticated subtree that inherited that
+would serve one caller's activity to another through a shared cache.
+
+**Amended 2026-09-06 (D2).** "Every response" was stronger than the code and is narrowed here rather
+than left to be discovered. `API_HEADERS` is attached by the handlers, and a rejection raised through
+SvelteKit's `error()` — 400, 401, 403, 422, 429 — is built by the framework and carries none of them.
+That is an accuracy fix and not a security one: none of those status codes is heuristically cacheable
+under RFC 7231 §6.1, so a shared cache stores none of them without an explicit directive telling it
+to. `phase-4-carryover.md` records the identical gap for a 404 elsewhere.
 
 ### 2.1 Identity resolution stays out of `hooks.server.ts`
 
@@ -303,7 +320,7 @@ the candidate set narrows, which is why this is a filter and not a change to the
 no interaction with `honouredTiers`: `PHASE_TIERS` now equals `SCOPE_TIERS`
 (`src/lib/server/access/scope.ts:17`), so it normalises order and no longer clamps anything.
 
-### 6.2 A filtered-out `deny` degrades to `review` rather than falling through
+### 6.2 A filtered-out refusal degrades to `review` rather than falling through
 
 §6.1 is safe in the approve direction and unsafe in the deny direction, because the filter is monotone
 the wrong way for a rule that refuses:
@@ -322,6 +339,38 @@ decision to `review` instead of leaving the candidate set. Approve rules still f
 what §6.1 wants; refusals fail closed, which is what a refusal must do. A human sees the case either
 way, which is the correct outcome for "the system that knew whether this domain was sanctioned did not
 answer."
+
+**Amended 2026-09-06 (D2, Task 3).** The paragraph above states the right principle and the wrong
+rule, and the rule is what an implementer copies. Two holes, both found by an adversarial review of
+the implementation and both reproduced by running the real module rather than argued:
+
+1. **A filtered rule can mask the refusal.** "Would have won" was written as a comparison against the
+   *unfiltered* contest — and another filtered rule can win that contest, so the refusal never
+   surfaces. Take `p10 review requires PARTNER` (unasserted), `p20 deny requires SANCTIONED`,
+   `p30 auto_approve` unconditional. The unfiltered winner is p10, so a check that asks whether the
+   deny wins the unfiltered contest answers no. With `sanctioned` asserted the decision is `deny`;
+   retract it and the decision is `auto_approve`. That is exactly the CRM-syncs-an-empty-set widening
+   this section exists to prevent, arriving through the door the section left open.
+2. **`review` is a refusal too, for this purpose.** Take `p10 review requires A`, `p20 auto_approve`.
+   With `A`: `review`. Without `A`: `auto_approve`. Retracting a label removed the human from the
+   loop — a widening in every sense that matters, and one this section did not name because it only
+   ever compared approve against deny.
+
+The stated rationale — retracting a label must never widen access — was always more general than the
+rule written under it. So the rule generalises to match: **the three actions are ordered
+`deny < review < auto_approve`, and the decision degrades to `review` when a filtered rule matched the
+domain, is strictly stricter than the winner, and would beat the winner head-to-head.** A pairwise
+head-to-head is sufficient rather than a re-run of the whole contest, because `matchRule`'s comparator
+is lexicographic on (priority, exact-beats-wildcard, longer pattern) and its fold is therefore a
+pairwise maximum: re-admitting one filtered rule yields `max(winner, rule)`. Ties resolve toward
+degradation.
+
+§6.1's approve-direction fall-through is untouched and still correct: a filtered `auto_approve` is
+never stricter than the winner, so nothing about it triggers the guard. Verified against every case
+in D2's plan, and by brute force over rule universes of size 2 to 5 — every label set against every
+strict subset, roughly 900k comparisons — which found **0** retraction-widenings on the action axis
+after the change against **36,680** before it. The residual on the *tier* axis, which that count does
+not cover, is §6.5.
 
 ### 6.3 P3 §10.1's guard is untouched
 
@@ -348,6 +397,40 @@ didn't the customer rule fire?" would see an ordinary `review`.
 So the decision event's `meta` gains `labelFiltered: [ruleId, …]`, following the `blockedBy` precedent
 verbatim. It is configuration data, not personal data, so the audit invariant holds — and per §7.2 it
 is visible to `activity:read`, which is precisely the caller who wants it.
+
+### 6.5 A retraction can still widen on the tier axis — known, bounded, and not closed
+
+**Added 2026-09-06 (D2, Task 3).** §6.2 as amended orders the three *actions*, and that closes the
+action axis completely. It does not order tier sets, and a retraction can still widen within
+`auto_approve`:
+
+```
+priority 10   *.acme.example   auto_approve   tiers: []            requires: customer
+priority 20   *.acme.example   auto_approve   tiers: ['request']
+```
+
+With `customer` asserted, p10 wins and grants nothing. Retract it and p20 wins and grants a blanket
+over the `request` tier. Nothing in §6.2 fires: both rules are `auto_approve`, so the filtered rule is
+not *stricter* than the winner. This is §6.1's approve-direction fall-through — the behaviour this
+document argues for at length — seen from the tier axis instead of the action axis, and it was present
+byte-for-byte before and after Task 3's fix. The fix neither introduced it nor missed it.
+
+**It is recorded rather than fixed, deliberately.** Ordering actions is a total order and a mechanical
+change. "Did the winner grant something the filtered rule would not have" is a partial order over
+tier sets, and choosing to degrade on it changes behaviour §6.1 endorses, in configurations an
+operator may have written on purpose. That is a design decision, and inventing one inside a fix round
+puts it where nobody can see it.
+
+**What bounds it.** P3 §10.1's `blanketNeedsAHuman` (`src/lib/server/access/verify.ts`) sits
+downstream of `decideFromRules` and sends *any* agreement-gated blanket to a human regardless of which
+rule minted it — so the widened grant above reaches a person whenever the tier it widens into carries
+an agreement. What is left uncovered is a blanket over a tier with no agreement attached, which is a
+tier an operator has already decided a stranger may take without one. The instance is also visible:
+`labelFiltered` (§6.4) names the rule that was filtered out, in the same event.
+
+The residual stands until a later delivery settles the tier axis. An operator who writes a
+label-gated *narrow* `auto_approve` above a broad unconditional one should know that retraction gives
+that domain more tiers, not fewer.
 
 ---
 
@@ -625,18 +708,37 @@ site writes, checked against an approved list, so adding one becomes a deliberat
 rather than an accident. That is the same discipline as §10's column test, applied to the half that is
 actually unconstrained.
 
+**Amended 2026-09-06 (D2, Task 12).** The guard shipped and it is weaker than the paragraph above
+promises, in a way that must be stated here rather than only in a carry-over. It reads the TypeScript
+AST, so it sees literal keys, shorthand properties and spreads — but a call site whose `meta` it
+cannot statically resolve is handled by naming that call site in an approval list, not by resolving
+it. One such entry, `src/lib/server/admin/actions.ts`, covers **nine content editors** whose `meta` is
+a spread of a Zod-parsed form: adding a field to any of those schemas publishes it to `activity:read`
+and the guard stays green. So "adding a key becomes a deliberate two-line change" is true of every
+call site the scanner can resolve and false of those nine. What the guard does buy for them is that
+they are now *named and explicitly approved* rather than invisible, which is the difference between a
+deferral a reader can see and a hole nobody knows about. `subsystem-d2-carryover.md` §5 records the
+nine and what closing it would cost.
+
 ---
 
 ## 13. Deferred
 
 - **The company-cohort axis**, still, and with it a fact that binds to a company rather than a
   domain. §12.1 is the argument for revisiting it.
-- **Per-domain token scoping — deferred, not rejected.** The original argument against it was that
-  the allow-list would need maintaining as customers are added, "exactly the churn the CRM
-  integration exists to remove." §12.3 shows that churn does not exist: with no catch-all in
-  `RULE_PATTERN`, the operator maintains a per-domain rule list regardless, so a per-domain token
-  scope costs nothing extra and would tighten §12.2. It is deferred to D2's implementation on scope
-  grounds alone, and should be reconsidered there rather than treated as settled.
+- **Per-domain token scoping — reconsidered in D2 on 2026-09-05, and deferred again.** The original
+  argument against it was that the allow-list would need maintaining as customers are added, "exactly
+  the churn the CRM integration exists to remove." §12.3 shows that churn does not exist: with no
+  catch-all in `RULE_PATTERN`, the operator maintains a per-domain rule list regardless, so a
+  per-domain token scope costs nothing extra and would tighten §12.2. That argument still stands and
+  is still not an argument that it must ship now. What stands in its place is what D2 built: §12.2's
+  containment, which no rule pattern can defeat because `RULE_PATTERN` admits no catch-all, and
+  §5.3's label authority, which bounds a token to the labels it was minted with in both directions —
+  a token cannot assert a label it does not hold, and does not retract one either. Between them, a
+  leaked `facts:write` token can reach only domains an operator already wrote a rule for, and only
+  with labels an administrator already granted it. **This bullet is a recorded decision, not an open
+  action:** a later delivery that wants per-domain scoping is adding depth to a bound that exists,
+  not closing a hole.
 - **Attribute facts with predicates** (`arr >= 100000`). A predicate language is a large permanent
   surface, and every operator-facing form has to render it. Labels are the smallest thing that
   delivers CRM-driven auto-approval.

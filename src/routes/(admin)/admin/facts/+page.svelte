@@ -11,7 +11,7 @@
 		{ key: 'pattern', header: m.admin_rule_pattern() },
 		{ key: 'label', header: m.admin_label_key() },
 		{ key: 'assertedBy', header: m.admin_fact_asserted_by() },
-		{ key: 'assertedAt', header: m.admin_token_created() },
+		{ key: 'assertedAt', header: m.admin_fact_asserted_at() },
 		{ key: 'delete', header: '' }
 	]);
 

@@ -209,6 +209,15 @@ export async function validAcceptance(
  * operator wrote for auto-approval, and not evidence for widening an NDA's
  * scope to a whole domain.
  *
+ * **This is deliberately inconsistent with `decideFromRules`
+ * (`../access/rules.ts`), where a rule whose label *is* satisfied is honoured
+ * like any other.** That is the whole point, and the inconsistency is not a bug
+ * to be tidied away by sharing the filter: the two functions ask different
+ * questions of the same rule table. `decideFromRules` asks "what should happen
+ * to this request now", which a live fact may legitimately answer;
+ * `domainIsRuleMatched` asks "has an operator stated that this is a company we
+ * deal with", which a fact a third party can retract may not.
+ *
  * This is what keeps spec §5.4 true rather than hoped for. Reached from
  * `narrowByAgreements` on every gated download and from `activateGrants`, which
  * starts a grant's term clock; if a label read appeared here, asserting a label
@@ -217,6 +226,16 @@ export async function validAcceptance(
  *
  * Narrowing only: every rule set that widened acceptance before D2 still does,
  * and only label-gated rules — which could not previously exist — do not.
+ *
+ * The narrowing is structurally sharper than "label-gated rules are skipped",
+ * and it is worth naming. `decideFromRules` drops label-unmet rules *before*
+ * `matchRule` runs, so a lower-priority rule can win; this function keeps every
+ * rule as a candidate and rejects only if a label-gated one *wins*. So a
+ * high-priority label-gated rule shadows an unconditional `auto_approve`
+ * underneath it and yields `false` here, where `decideFromRules` with the label
+ * met would approve. Still strictly narrowing, and impossible for a rule set
+ * written before D2, so the safety claim above stands — but the two functions
+ * disagree in more configurations than a reader would guess.
  */
 async function domainIsRuleMatched(db: Db, domain: string): Promise<boolean> {
 	const rules = await db

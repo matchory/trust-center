@@ -126,6 +126,7 @@
 	"admin_error_slug": "Nur Kleinbuchstaben, Ziffern und Bindestriche.",
 	"admin_evidence": "Nachweise",
 	"admin_expires_at": "Zugriff läuft ab am",
+	"admin_fact_asserted_at": "Gesetzt am",
 	"admin_fact_asserted_by": "Gesetzt von",
 	"admin_fact_no_rule": "Keine Zugriffsregel kann das verwenden. Prüfen Sie, ob Regel und Fakt dasselbe Muster verwenden — eine Domain ohne Präfix passt nicht auf ihre eigene Wildcard.",
 	"admin_facts_empty": "Keine Fakten gesetzt.",

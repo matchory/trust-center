@@ -97,6 +97,48 @@ risk is the one piece of this subsystem that has already been wrong once.
 Worth doing only alongside a test that pins the graceful-FIN and reset-after-write mappings first —
 see the entry above.
 
+### The `meta` key guard cannot see nine content editors' keys
+
+**From:** subsystem D2, 2026-09-06. **Blocks:** nothing. **Cost:** a day, most of it deciding how
+much of a Zod schema is worth resolving statically.
+
+`tests/unit/audit-meta-keys.test.ts` enumerates every `meta` key any `recordEvent` call site writes
+and checks it against an approved list, so that publishing a new key to `activity:read` is a
+deliberate change. It resolves every call site but five, which are named in `APPROVED_UNRESOLVED`
+with what each publishes — and one of those five, `src/lib/server/admin/actions.ts`, covers
+`saveMetaAction`'s default `meta`, a spread of whatever schema each of **nine** content editors
+passes: agreements, documents, FAQ answers, certifications, controls, subprocessors, updates, groups
+and rules.
+
+Over those nine, key-level protection is **nil**. Proven during D2, not suspected: adding
+`contactEmail: optionalText` to the subprocessors schema publishes it and the test stays green. None
+of those schemas carries personal data today, but that is a property of what they happen to contain.
+
+Closing it means statically resolving the Zod schema each caller passes — the reason it was deferred
+rather than done. The alternative, and probably the better one, is spec §12.4's deferred item:
+freeze `meta` per action name, at which point the scanner is no longer the thing standing between a
+new field and a published one. `subsystem-d2-carryover.md` §5.1 has the full record.
+
+### Two integration files still pass because of the order they run in
+
+**From:** subsystem D2, 2026-09-06. **Blocks:** nothing, until it does. **Cost:** an hour for the
+first, under an hour for the second.
+
+`tests/integration/nda-delivery.test.ts`'s `reset()` deletes whole tables — unscoped
+`db.delete(...)` over shared rows — in both `beforeEach` and `afterAll`. It caused **three separate
+order-dependent failures during D2**, each presenting as an unrelated suite breaking, and cost two
+implementers real time before the mechanism was diagnosed. D2 fixed the delete *order* (children
+before parents, every FK enumerated) and did not rewrite the deletes themselves, because that is a
+refactor of a file no D2 task owned. So every new table carrying a foreign key onto `staff_user`,
+`api_token` or `label` re-arms it.
+
+`tests/integration/mail-queue.test.ts` is the same class from a different direction: a module-level
+`recordingSpans()` accumulator whose count assertion depends on intra-file test order. It surfaces
+only under a combined file-and-test shuffle.
+
+The general fix is the pattern `facts.test.ts` uses — track what the file created and delete only
+that. Worth doing when either file is next touched, at the latest.
+
 ### Subsystem A has no carry-over document
 
 **From:** noticed 2026-09-04 while writing B1's. **Cost:** an hour of reconstruction, rising.

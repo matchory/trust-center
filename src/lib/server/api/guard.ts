@@ -7,9 +7,14 @@ import type { ResolvedToken } from './tokens';
 import type { RequestEvent } from '@sveltejs/kit';
 
 /**
- * Every `/api/v1` response carries these. `no-store` because the portal's
- * `/api` subtree is cacheable and an authenticated subtree must not inherit it
- * (spec §2).
+ * Every `/api/v1` response this module's callers build carries these.
+ * `no-store` because the portal's `/api` subtree is cacheable and an
+ * authenticated subtree must not inherit it (spec §2).
+ *
+ * A rejection raised through SvelteKit's `error()` — every 4xx below — is built
+ * by the framework and carries none of them. Accepted rather than worked around
+ * (spec §2, amended 2026-09-06): none of those status codes is heuristically
+ * cacheable, so a shared cache stores none of them without being told to.
  */
 export const API_HEADERS: Record<string, string> = {
 	'cache-control': 'no-store',
