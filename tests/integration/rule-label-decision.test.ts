@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -48,21 +48,54 @@ beforeAll(async () => {
 	docId = doc!.id;
 });
 
+// Labels and tokens this file creates, so cleanup can delete exactly those
+// rows instead of every row in the table. An unscoped `api_token` delete here
+// would 23503 the moment another file's leftover `api_token` row still has a
+// child in `api_token_read` (no cascade) — see api-reads.test.ts, which
+// creates such rows and relies on file-run order to never collide with this
+// wholesale delete. Scoping by id makes that collision impossible instead of
+// merely unlikely.
+const createdLabelIds: string[] = [];
+const createdTokenIds: string[] = [];
+
+/** Deletes exactly the labels/tokens (and their `domain_label`/`api_token_label`
+ * rows) this file has created so far, then clears the tracking arrays. Children
+ * before parents. */
+async function cleanupCreated(): Promise<void> {
+	if (createdLabelIds.length) {
+		await db.delete(domainLabel).where(inArray(domainLabel.labelId, createdLabelIds));
+	}
+	if (createdTokenIds.length) {
+		await db.delete(apiTokenLabel).where(inArray(apiTokenLabel.tokenId, createdTokenIds));
+		await db.delete(apiToken).where(inArray(apiToken.id, createdTokenIds));
+	}
+	if (createdLabelIds.length) {
+		await db.delete(label).where(inArray(label.id, createdLabelIds));
+	}
+	createdLabelIds.length = 0;
+	createdTokenIds.length = 0;
+}
+
 afterAll(async () => {
+	// `access_rule` before `cleanupCreated()` — see the comment on `beforeEach`.
+	await db.delete(accessRule);
+	await cleanupCreated();
 	await close();
 });
 
 beforeEach(async () => {
 	// Rules are shared state every case in this file and access-verify.test.ts
-	// mutates. Children before parents: `domain_label` and `api_token_label`
-	// reference `api_token` and `label`, both left behind by this file's own
-	// cases with no cleanup until now — the same order-dependent failure
-	// facts.test.ts's `afterAll` was written to avoid.
-	await db.delete(domainLabel);
-	await db.delete(apiTokenLabel);
-	await db.delete(apiToken);
+	// mutates, and both files delete `access_rule` wholesale by agreement — see
+	// access-verify.test.ts's own beforeEach. Labels and tokens are scoped
+	// instead (`cleanupCreated`): unlike rules, this file is not the only
+	// consumer of those tables within the same suite run.
+	//
+	// `access_rule` first: `required_label_id` references `label.id` with no
+	// cascade (RESTRICT), and `labelledDomain()` seeds a rule that requires the
+	// label it creates. Deleting the label before the rule that references it
+	// raises `access_rule_required_label_id_label_id_fk`.
 	await db.delete(accessRule);
-	await db.delete(label);
+	await cleanupCreated();
 });
 
 describe('the acceptance path is label-blind (spec §5.6)', () => {
@@ -72,6 +105,7 @@ describe('the acceptance path is label-blind (spec §5.6)', () => {
 			.insert(label)
 			.values({ key: `customer-${randomUUID().slice(0, 8)}` })
 			.returning({ id: label.id });
+		createdLabelIds.push(labelRow!.id);
 
 		const [token] = await db
 			.insert(apiToken)
@@ -83,6 +117,7 @@ describe('the acceptance path is label-blind (spec §5.6)', () => {
 				createdBy: await seedStaff(db)
 			})
 			.returning({ id: apiToken.id });
+		createdTokenIds.push(token!.id);
 
 		await db.insert(accessRule).values({
 			pattern: domain,
@@ -117,6 +152,7 @@ async function labelledDomain() {
 	const key = `customer-${suffix}`;
 
 	const labelId = await createLabel(db, { key, description: null });
+	createdLabelIds.push(labelId);
 	const { id: tokenId } = await createToken(db, {
 		name: 'crm',
 		capabilities: ['facts:write'],
@@ -124,6 +160,7 @@ async function labelledDomain() {
 		staffId: await seedStaff(db),
 		labelIds: [labelId]
 	});
+	createdTokenIds.push(tokenId);
 	const ruleId = await seedRule(db, {
 		pattern: domain,
 		priority: 10,
@@ -204,7 +241,7 @@ describe('verification reads the domain labels (spec §6)', () => {
 	// Spec §6.2 through the real decision path, not just the pure function: a
 	// retraction must never be the thing that widens access.
 	it('sends a request to a human when a refusal was filtered out', async () => {
-		const { domain, labelId } = await labelledDomain();
+		const { domain, labelId, ruleId } = await labelledDomain();
 		const denyId = await seedRule(db, {
 			pattern: domain,
 			action: 'deny',
@@ -216,13 +253,14 @@ describe('verification reads the domain labels (spec §6)', () => {
 		const outcome = await verify(magicLinkToken);
 
 		expect(outcome.ok && outcome.status).toBe('pending');
-		// `arrayContaining`, not an exact array: `labelledDomain`'s own rule
-		// requires the same label and is unsatisfied too, so it is filtered
-		// alongside `denyId` — both are correctly reported, and this test's
-		// concern is only that the refusal is among them.
-		expect(await decisionMeta(requestId)).toMatchObject({
-			labelFiltered: expect.arrayContaining([denyId])
-		});
+		// Both rule ids, not just `denyId`: `labelledDomain`'s own rule requires
+		// the same label and is unsatisfied too, so it is filtered alongside the
+		// injected deny rule. `arrayContaining` plus a length check (rather than
+		// an ordered `toEqual`) because the rules are selected with no
+		// `ORDER BY` — element order is Postgres row order, not test-defined.
+		const meta = await decisionMeta(requestId);
+		expect(meta?.labelFiltered).toEqual(expect.arrayContaining([ruleId, denyId]));
+		expect((meta?.labelFiltered as unknown[]).length).toBe(2);
 	});
 
 	// Every rule written before D2 carries no requirement, and none of them may
@@ -230,6 +268,24 @@ describe('verification reads the domain labels (spec §6)', () => {
 	it('is unchanged for an unconditional rule', async () => {
 		const domain = `plain${randomUUID().slice(0, 8)}.example`;
 		const ruleId = await seedRule(db, { pattern: domain, priority: 10, tiers: ['request'] });
+
+		// A label asserted on this domain but referenced by no rule: labels being
+		// present must not change behaviour for a rule that never required one —
+		// otherwise "labels asserted but no rule references them" is untested.
+		const labelId = await createLabel(db, {
+			key: `unused-${randomUUID().slice(0, 8)}`,
+			description: null
+		});
+		createdLabelIds.push(labelId);
+		const { id: tokenId } = await createToken(db, {
+			name: 'crm',
+			capabilities: ['facts:write'],
+			expiresAt: null,
+			staffId: await seedStaff(db),
+			labelIds: [labelId]
+		});
+		createdTokenIds.push(tokenId);
+		await db.insert(domainLabel).values({ pattern: domain, labelId, assertedBy: tokenId });
 
 		const { requestId, magicLinkToken } = await submitFrom(domain);
 		const outcome = await verify(magicLinkToken);

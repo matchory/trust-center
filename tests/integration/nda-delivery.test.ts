@@ -10,6 +10,7 @@ import {
 	accessGroup,
 	apiToken,
 	apiTokenLabel,
+	apiTokenRead,
 	document,
 	documentCategory,
 	domainLabel,
@@ -56,9 +57,10 @@ async function reset(): Promise<void> {
 	// Children before parents throughout: `access_group.nda_template_id` and
 	// `nda_acceptance.version_id` are both ON DELETE RESTRICT. `api_token
 	// .created_by` references `staff_user.id`, and `domain_label.asserted_by`
-	// references `api_token.id`, both with no cascade — and the API test files
-	// leave `domain_label`/`api_token` rows behind, so whenever vitest orders
-	// one of them before this file, the unscoped deletes below trip a 23503.
+	// and `api_token_read.token_id` both reference `api_token.id`, all three
+	// with no cascade — and the API test files leave `domain_label`/`api_token
+	// _read`/`api_token` rows behind, so whenever vitest orders one of them
+	// before this file, the unscoped deletes below trip a 23503.
 	await db.delete(accessGrant);
 	await db.delete(ndaAcceptance);
 	await db.delete(document);
@@ -70,6 +72,7 @@ async function reset(): Promise<void> {
 	await db.delete(requester);
 	await db.delete(domainLabel);
 	await db.delete(apiTokenLabel);
+	await db.delete(apiTokenRead);
 	await db.delete(apiToken);
 	await db.delete(staffUser);
 }
