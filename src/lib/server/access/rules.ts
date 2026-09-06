@@ -13,12 +13,20 @@ export interface RuleForMatching {
 	action: AccessRuleAction;
 	tiers: ScopeTier[];
 	priority: number;
+	/** null is an unconditional rule, which is every rule written before D2. */
+	requiredLabelId: string | null;
 }
 
 /**
  * The shape `patternMatches` understands: an exact domain, or one leading `*.`.
  * Enforced when a rule is entered, so a pattern that could never match anything
  * is rejected at the form rather than discovered at decision time.
+ *
+ * **It must not be widened to admit a catch-all.** At least two dot-separated
+ * labels are required after the optional `*.`, so no rule can match every
+ * domain — which is the bound that stops a leaked `facts:write` token from
+ * reaching a domain no operator wrote a rule for (inbound API spec §12.2).
+ * Pinned by tests/unit/access-rules.test.ts.
  */
 export const RULE_PATTERN =
 	/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
@@ -40,6 +48,36 @@ export function patternMatches(pattern: string, domain: string): boolean {
 	// matching `*.acme.example` as a plain suffix would.
 	const suffix = p.slice(1);
 	return d.length > suffix.length && d.endsWith(suffix);
+}
+
+/**
+ * Whether any domain could match both patterns at once.
+ *
+ * Asked of a fact and a rule, not of two rules: spec §12.1's fourth cost is two
+ * parties authoring two patterns that never meet — the operator writes
+ * `acme.example`, the CRM asserts `*.acme.example`, and auto-approval silently
+ * never fires because a bare domain does not match its own wildcard. The admin
+ * facts view uses this to say so before a requester ever hits it.
+ */
+export function patternsOverlap(a: string, b: string): boolean {
+	const left = a.trim().toLowerCase();
+	const right = b.trim().toLowerCase();
+
+	const leftWild = left.startsWith('*.');
+	const rightWild = right.startsWith('*.');
+
+	if (!leftWild && !rightWild) return left === right;
+	if (leftWild && !rightWild) return patternMatches(left, right);
+	if (!leftWild && rightWild) return patternMatches(right, left);
+
+	// Two wildcards share every domain deeper than the longer suffix. Compared
+	// with the leading dot kept, for the reason `patternMatches` keeps it:
+	// without it `*.evilacme.example` would look like a subtree of
+	// `*.acme.example`.
+	const leftSuffix = left.slice(1);
+	const rightSuffix = right.slice(1);
+
+	return leftSuffix.endsWith(rightSuffix) || rightSuffix.endsWith(leftSuffix);
 }
 
 /**
@@ -71,15 +109,69 @@ export interface RuleDecision {
 	/** The blanket tiers this decision may grant. Empty means explicit documents only. */
 	tiers: ScopeTier[];
 	ruleId: string | null;
+	/**
+	 * Rules that matched this domain and were dropped for an unmet label
+	 * requirement (spec §6.4). Without it an operator debugging "why didn't the
+	 * customer rule fire?" sees an ordinary `review` and no answer at all.
+	 */
+	labelFiltered: string[];
 }
 
-export function decideFromRules(rules: readonly RuleForMatching[], domain: string): RuleDecision {
-	const matched = matchRule(rules, domain);
+/**
+ * How much access an action grants, for comparing a filtered rule against the
+ * rule that won without it. Ordering, not the actions themselves, is what
+ * "more permissive" needs.
+ */
+const PERMISSIVENESS: Record<AccessRuleAction, number> = { deny: 0, review: 1, auto_approve: 2 };
+
+/**
+ * `assertedLabelIds` is required rather than defaulted: a caller that forgot to
+ * pass it would silently get the pre-D2 behaviour, which for a `deny` rule is
+ * the widening spec §6.2 exists to prevent.
+ */
+export function decideFromRules(
+	rules: readonly RuleForMatching[],
+	domain: string,
+	assertedLabelIds: readonly string[]
+): RuleDecision {
+	const satisfied = (rule: RuleForMatching) =>
+		rule.requiredLabelId === null || assertedLabelIds.includes(rule.requiredLabelId);
+
+	const labelFiltered = rules
+		.filter((rule) => !satisfied(rule) && patternMatches(rule.pattern, domain))
+		.map((rule) => rule.id);
+
+	const matched = matchRule(rules.filter(satisfied), domain);
+
+	// Spec §6.2: a retraction must never make the outcome more permissive, and
+	// that risk is not confined to `deny`. A filtered rule shadows the winner
+	// when it is strictly stricter — ordered deny < review < auto_approve — and
+	// would have beaten the winner outright had its label held. Comparing only
+	// the unfiltered winner (an earlier version of this check) missed both: a
+	// filtered higher-priority rule can beat a filtered `deny` in an unfiltered
+	// contest and hide it, and a filtered `review` is a refusal too, since
+	// retracting its label removes a human from the loop exactly as a
+	// retracted `deny` would. `matchRule` decides "would have beaten it" so
+	// this uses the one tie-break order the rest of the module uses, not a
+	// second one invented here.
+	const shadowingRefusal = rules.some(
+		(rule) =>
+			!satisfied(rule) &&
+			patternMatches(rule.pattern, domain) &&
+			PERMISSIVENESS[rule.action] < PERMISSIVENESS[matched?.action ?? 'review'] &&
+			(matched === null || matchRule([rule, matched], domain)?.id === rule.id)
+	);
+
+	if (shadowingRefusal) {
+		// No rule decided, so no rule is named. `labelFiltered` carries the one
+		// that would have, which is what makes this reconstructible.
+		return { action: 'review', tiers: [], ruleId: null, labelFiltered };
+	}
 
 	// No rule is not an error and not an approval. An unknown domain reaches a
 	// human, which is spec §9.3's "everything else becomes pending" — and it
 	// carries no blanket, because nothing decided one.
-	if (!matched) return { action: 'review', tiers: [], ruleId: null };
+	if (!matched) return { action: 'review', tiers: [], ruleId: null, labelFiltered };
 
 	return {
 		action: matched.action,
@@ -87,7 +179,8 @@ export function decideFromRules(rules: readonly RuleForMatching[], domain: strin
 		// it. `honouredTiers` is the one place this phase refuses to grant it,
 		// and Phase 3b deletes that filter rather than hunting for clamps.
 		tiers: honouredTiers(matched.tiers),
-		ruleId: matched.id
+		ruleId: matched.id,
+		labelFiltered
 	};
 }
 
@@ -97,6 +190,7 @@ export interface AdminRuleRow {
 	action: AccessRuleAction;
 	tiers: ScopeTier[];
 	priority: number;
+	requiredLabelId: string | null;
 	note: string | null;
 	createdAt: Date;
 }
@@ -113,6 +207,17 @@ export const ruleSchema = z.object({
 	action: z.enum(ACCESS_RULE_ACTIONS),
 	tiers: z.array(z.enum(SCOPE_TIERS)).default([]),
 	priority: z.coerce.number().int().min(0).max(10_000),
+	// An empty select means "no requirement", which is not the same as an
+	// invalid uuid — the form posts '' and this is where it becomes null.
+	requiredLabelId: z
+		.string()
+		.trim()
+		.transform((value) => value || null)
+		.nullable()
+		.refine(
+			(value) => value === null || z.string().uuid().safeParse(value).success,
+			'invalid label'
+		),
 	note: z
 		.string()
 		.trim()
@@ -179,6 +284,7 @@ export async function createRule(db: Db, input: RuleInput): Promise<string> {
 				pattern: input.pattern,
 				action: input.action,
 				priority: input.priority,
+				requiredLabelId: input.requiredLabelId,
 				note: input.note
 			})
 			.returning({ id: accessRule.id });
@@ -198,6 +304,7 @@ export async function updateRule(db: Db, id: string, input: RuleInput): Promise<
 				pattern: input.pattern,
 				action: input.action,
 				priority: input.priority,
+				requiredLabelId: input.requiredLabelId,
 				note: input.note
 			})
 			.where(eq(accessRule.id, id));

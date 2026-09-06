@@ -7,9 +7,14 @@ import type { ResolvedToken } from './tokens';
 import type { RequestEvent } from '@sveltejs/kit';
 
 /**
- * Every `/api/v1` response carries these. `no-store` because the portal's
- * `/api` subtree is cacheable and an authenticated subtree must not inherit it
- * (spec §2).
+ * Every `/api/v1` response this module's callers build carries these.
+ * `no-store` because the portal's `/api` subtree is cacheable and an
+ * authenticated subtree must not inherit it (spec §2).
+ *
+ * A rejection raised through SvelteKit's `error()` — every 4xx below — is built
+ * by the framework and carries none of them. Accepted rather than worked around
+ * (spec §2, amended 2026-09-06): none of those status codes is heuristically
+ * cacheable, so a shared cache stores none of them without being told to.
  */
 export const API_HEADERS: Record<string, string> = {
 	'cache-control': 'no-store',
@@ -43,22 +48,22 @@ export async function requireToken(
 	const presented = bearerToken(event.request.headers.get('authorization'));
 	// 401 with no detail: "malformed" and "unknown" are the same answer to a
 	// caller, and separating them tells an attacker which lookups are real.
-	if (!presented) throw error(401, 'unauthorized');
+	if (!presented) error(401, 'unauthorized');
 
 	const db = getDb();
 	const token = await resolveToken(db, presented);
-	if (!token) throw error(401, 'unauthorized');
+	if (!token) error(401, 'unauthorized');
 
 	// 403 rather than 401: the credential is good and the answer will not change
 	// by presenting it again, which is what the two statuses are for.
-	if (!token.capabilities.includes(capability)) throw error(403, 'forbidden');
+	if (!token.capabilities.includes(capability)) error(403, 'forbidden');
 
 	const limit = await consumeRateLimit(db, {
 		key: rateLimitKey('api', token.id),
 		...RATE_LIMIT
 	});
 	if (!limit.allowed) {
-		throw error(429, `rate limited; retry after ${limit.retryAfterSeconds}s`);
+		error(429, `rate limited; retry after ${limit.retryAfterSeconds}s`);
 	}
 
 	await touchToken(db, token.id);

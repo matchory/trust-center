@@ -158,14 +158,21 @@ export async function seedRequest(
  */
 export async function seedRule(
 	db: Db,
-	input: { pattern: string; action?: string; priority?: number; tiers?: readonly string[] }
+	input: {
+		pattern: string;
+		action?: string;
+		priority?: number;
+		tiers?: readonly string[];
+		requiredLabelId?: string;
+	}
 ): Promise<string> {
 	const [row] = await db
 		.insert(accessRule)
 		.values({
 			pattern: input.pattern,
 			action: input.action ?? 'auto_approve',
-			priority: input.priority ?? 100
+			priority: input.priority ?? 100,
+			requiredLabelId: input.requiredLabelId ?? null
 		})
 		.returning({ id: accessRule.id });
 

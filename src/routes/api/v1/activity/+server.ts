@@ -13,11 +13,11 @@ export const GET: RequestHandler = async (event) => {
 	// A cursor that was sent but is not ours is a 400, never a silent restart
 	// from the beginning: a consumer that quietly re-read the whole log would
 	// look like it was working (spec §7.1.1).
-	if (raw && !cursor) throw error(400, 'invalid cursor');
+	if (raw && !cursor) error(400, 'invalid cursor');
 
 	const limitParam = event.url.searchParams.get('limit');
 	const limit = limitParam ? Number(limitParam) : undefined;
-	if (limit !== undefined && !Number.isInteger(limit)) throw error(400, 'invalid limit');
+	if (limit !== undefined && !Number.isInteger(limit)) error(400, 'invalid limit');
 
 	const db = getDb();
 	const page = await readActivity(db, {

@@ -28,11 +28,26 @@ answers "is this token still in use" and not "when exactly". A deployment needin
 reads its reverse proxy's access log — documented for operators in `docs/self-hosting.md` §14 under
 *What read evidence lets you claim, and what it does not*.
 
-The second property worth knowing before an auditor asks: **per-person attribution is not available
-over this API at all.** `actorType` says a staff member approved a request; nothing in the response
-says which one. That is deliberate and enforced in the SQL projection rather than a serializer, so
-a personal column added to `audit_event` later is withheld by default instead of published until
-somebody notices.
+The second property worth knowing before an auditor asks: **the personal columns are withheld by
+construction, and `meta` is not.** `ip`, `ua` and `actor_id` are absent from `api/activity.ts`'s SQL
+projection rather than filtered out of a serializer, so a personal column added to `audit_event`
+later is withheld by default instead of published until somebody notices. `actorType` therefore says
+a staff member approved a request and no column says which one.
+
+**Corrected 2026-09-06, during D2.** This paragraph used to end there, and read "per-person
+attribution is not available over this API at all." That was true of the columns and false of the
+response, and D2's `meta` audit is what caught it. `meta` is selected as `meta::text` and returned
+verbatim, with no allow-list of action names in front of it — so an `activity:read` holder polling
+`?action=staff.login.denied` receives `{oidcSub, email, groups}`: a named person and their IdP group
+memberships, written deliberately at `src/routes/auth/callback/+server.ts` because a denied login is
+exactly the event an operator must be able to attribute. The CLAUDE.md invariant is not breached —
+it governs *requester* personal data, and this is staff data — but D1's published claim was.
+
+The operator's decision was to correct the claim rather than narrow the API: the projection is
+shipped behaviour, narrowing it mid-plan would need its own tests and would silently drop events a
+consumer may already poll for. So the honest statement is the one now in `docs/self-hosting.md` §14:
+**an `activity:read` token can name staff members**, and whoever issues one should know that before
+they issue it, not after.
 
 ---
 

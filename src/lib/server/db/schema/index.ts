@@ -10,6 +10,7 @@ export * from './answers';
 export * from './updates';
 export * from './requesters';
 export * from './access';
+export * from './labels';
 export * from './ratelimit';
 export * from './mail';
 export * from './nda';

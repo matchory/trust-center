@@ -13,7 +13,8 @@ function rule(partial: Partial<RuleForMatching> & { pattern: string }): RuleForM
 		pattern: partial.pattern,
 		action: partial.action ?? 'review',
 		tiers: partial.tiers ?? ['request'],
-		priority: partial.priority ?? 100
+		priority: partial.priority ?? 100,
+		requiredLabelId: partial.requiredLabelId ?? null
 	};
 }
 
@@ -107,7 +108,7 @@ describe('decideFromRules', () => {
 		// Phase 2 returned a `request` ceiling here; a set makes "review,
 		// granting nothing by pattern" expressible, which is what an unknown
 		// domain deserves.
-		const decision = decideFromRules([], 'stranger.example');
+		const decision = decideFromRules([], 'stranger.example', []);
 
 		expect(decision.action).toBe('review');
 		expect(decision.tiers).toEqual([]);
@@ -117,13 +118,15 @@ describe('decideFromRules', () => {
 	it('carries the matched rule id so the decision is reconstructible', () => {
 		const decision = decideFromRules(
 			[rule({ pattern: 'acme.example', action: 'auto_approve', tiers: ['request'] })],
-			'acme.example'
+			'acme.example',
+			[]
 		);
 
 		expect(decision).toEqual({
 			action: 'auto_approve',
 			tiers: ['request'],
-			ruleId: 'acme.example'
+			ruleId: 'acme.example',
+			labelFiltered: []
 		});
 	});
 
@@ -135,7 +138,8 @@ describe('decideFromRules', () => {
 		// and quietly granting the rest.
 		const decision = decideFromRules(
 			[rule({ pattern: 'acme.example', action: 'auto_approve', tiers: ['request', 'nda'] })],
-			'acme.example'
+			'acme.example',
+			[]
 		);
 
 		expect(decision.tiers).toEqual(['request', 'nda']);
@@ -144,7 +148,8 @@ describe('decideFromRules', () => {
 	it('keeps a blanket a rule names as nda alone', () => {
 		const decision = decideFromRules(
 			[rule({ pattern: 'acme.example', action: 'auto_approve', tiers: ['nda'] })],
-			'acme.example'
+			'acme.example',
+			[]
 		);
 
 		expect(decision.tiers).toEqual(['nda']);
@@ -163,5 +168,24 @@ describe('RULE_PATTERN', () => {
 		for (const pattern of ['*', '*.example', 'acme', '*acme.example', '', '.acme.example']) {
 			expect(RULE_PATTERN.test(pattern), pattern).toBe(false);
 		}
+	});
+});
+
+describe('RULE_PATTERN containment (spec §12.2)', () => {
+	// Not a style rule. A catch-all pattern would let one rule fire for every
+	// domain, and a leaked `facts:write` token could then reach any domain by
+	// asserting a label — the containment the inbound API's §12.2 leans on is
+	// exactly "an operator must have written a rule for this domain first".
+	it('rejects every catch-all shape', () => {
+		for (const pattern of ['*', '*.', '*.example', 'example', '.example', '*.*', '**.example']) {
+			expect(RULE_PATTERN.test(pattern)).toBe(false);
+		}
+	});
+
+	it('requires at least two dot-separated labels after an optional wildcard', () => {
+		expect(RULE_PATTERN.test('acme.example')).toBe(true);
+		expect(RULE_PATTERN.test('*.acme.example')).toBe(true);
+		expect(RULE_PATTERN.test('acme')).toBe(false);
+		expect(RULE_PATTERN.test('*.acme')).toBe(false);
 	});
 });

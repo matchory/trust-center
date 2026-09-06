@@ -1,10 +1,7 @@
 import { sql } from 'drizzle-orm';
-import { currentHorizon } from '../audit';
+import { currentHorizon, MAX_LIMIT } from '../audit';
 import type { Db } from '../db';
 
-/** Above this a page stops being a page. Matches `queryEvents`' MAX_LIMIT: one
- * table should not have two caps. */
-const MAX_LIMIT = 500;
 const DEFAULT_LIMIT = 100;
 
 export interface ActivityRow {
@@ -138,6 +135,11 @@ export async function readActivity(
 	const last = rows.at(-1);
 
 	return {
+		// `xmin` is the cursor's other half and is not part of the published
+		// shape (spec §7.1.1), so it is dropped here rather than in the
+		// serializer: a caller cannot reconstruct a cursor from a page it was
+		// handed. Named fields rather than a rest-destructure because eslint's
+		// `ignoreRestSiblings` is off in this config.
 		events: rows.map((row) => ({
 			seq: row.seq,
 			at: row.at,

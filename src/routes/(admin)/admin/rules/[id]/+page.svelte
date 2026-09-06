@@ -79,6 +79,24 @@
 		<span class="text-xs text-neutral-500">{m.admin_priority_hint()}</span>
 	</FormField>
 
+	<FormField label={m.admin_rule_label()}>
+		<select
+			data-testid="rule-required-label"
+			name="requiredLabelId"
+			class="rounded border px-2 py-1"
+		>
+			<option value="" selected={data.rule.requiredLabelId === null}
+				>{m.admin_rule_label_none()}</option
+			>
+			{#each data.labels as label (label.id)}
+				<option value={label.id} selected={label.id === data.rule.requiredLabelId}
+					>{label.key}</option
+				>
+			{/each}
+		</select>
+		<span class="text-xs text-neutral-500">{m.admin_rule_label_hint()}</span>
+	</FormField>
+
 	<FormField label={m.admin_note()}>
 		<input
 			data-testid="rule-note"

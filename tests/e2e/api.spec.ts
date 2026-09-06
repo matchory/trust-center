@@ -13,10 +13,14 @@ import type { ApiCapability } from '../../src/lib/api-types';
  * bare request context has no session and the admin POST would only ever be
  * redirected away.
  */
-async function mintTokenViaAdmin(page: Page, capabilities: ApiCapability[]): Promise<string> {
+async function mintTokenViaAdmin(
+	page: Page,
+	capabilities: ApiCapability[]
+): Promise<{ token: string; name: string }> {
 	await gotoAdmin(page, '/de/admin/tokens/new');
 
-	await page.getByTestId('token-name').fill(`e2e-${randomUUID().slice(0, 8)}`);
+	const name = `e2e-${randomUUID().slice(0, 8)}`;
+	await page.getByTestId('token-name').fill(name);
 	for (const capability of capabilities) {
 		await page.getByTestId(`token-capability-${capability}`).check();
 	}
@@ -25,7 +29,7 @@ async function mintTokenViaAdmin(page: Page, capabilities: ApiCapability[]): Pro
 	const token = (await page.getByTestId('token-value').innerText()).trim();
 	expect(token).toMatch(/^tc_[A-Z2-7]{8}_[A-Z2-7]{52}$/);
 
-	return token;
+	return { token, name };
 }
 
 test('refuses a request with no credential', async ({ request }) => {
@@ -45,7 +49,7 @@ test('serves activity to a token, sets no cookie and is never cached', async ({
 	request
 }) => {
 	await signInAsAdmin(page);
-	const token = await mintTokenViaAdmin(page, ['activity:read']);
+	const { token } = await mintTokenViaAdmin(page, ['activity:read']);
 
 	const response = await request.get('/api/v1/activity?limit=5', {
 		headers: { authorization: `Bearer ${token}` }
@@ -69,7 +73,7 @@ test('serves activity to a token, sets no cookie and is never cached', async ({
 
 test('refuses a cursor the caller made up', async ({ page, request }) => {
 	await signInAsAdmin(page);
-	const token = await mintTokenViaAdmin(page, ['activity:read']);
+	const { token } = await mintTokenViaAdmin(page, ['activity:read']);
 
 	const response = await request.get('/api/v1/activity?cursor=42', {
 		headers: { authorization: `Bearer ${token}` }
@@ -79,7 +83,7 @@ test('refuses a cursor the caller made up', async ({ page, request }) => {
 
 test('refuses a token without the capability', async ({ page, request }) => {
 	await signInAsAdmin(page);
-	const token = await mintTokenViaAdmin(page, ['facts:write']);
+	const { token } = await mintTokenViaAdmin(page, ['facts:write']);
 
 	const response = await request.get('/api/v1/activity', {
 		headers: { authorization: `Bearer ${token}` }
@@ -89,13 +93,24 @@ test('refuses a token without the capability', async ({ page, request }) => {
 
 test('an admin revokes a token and the API stops accepting it', async ({ page, request }) => {
 	await signInAsAdmin(page);
-	const token = await mintTokenViaAdmin(page, ['activity:read']);
+	const { token, name } = await mintTokenViaAdmin(page, ['activity:read']);
 
 	const authorization = { authorization: `Bearer ${token}` };
 	expect((await request.get('/api/v1/activity', { headers: authorization })).status()).toBe(200);
 
 	await gotoAdmin(page, '/de/admin/tokens');
-	const row = page.locator('[data-testid^="token-revoke-"]').first();
+	// Filtered by this token's own name rather than `.first()`: the list is
+	// shared with every other e2e worker, including facts.spec.ts's own token
+	// mints, and `.first()` (most recently created) is not necessarily this
+	// test's token once another file's mint lands in the same window.
+	await page.getByTestId('token-search').fill(name);
+	// The filter is client-side and reactive, not a navigation `submitAndWait`
+	// can wait on — synchronise on its effect (exactly one row left) before
+	// clicking, or the click can land while the unfiltered list (and this
+	// token's row among others) is still what is on screen.
+	const revokeButtons = page.locator('[data-testid^="token-revoke-"]');
+	await expect(revokeButtons).toHaveCount(1);
+	const row = revokeButtons.first();
 	await row.click();
 	await expect(page.locator('[data-testid^="token-state-"]').first()).toHaveText(/Entzogen/);
 

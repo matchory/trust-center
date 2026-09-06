@@ -1,25 +1,9 @@
-import { error } from '@sveltejs/kit';
-import { queryEvents, type AuditFilter } from '$lib/server/audit';
+import { requireAdminRole } from '$lib/server/admin/guard';
+import { ACTOR_TYPES, queryEvents, type AuditFilter } from '$lib/server/audit';
 import { getDb } from '$lib/server/db/instance';
 import type { PageServerLoad } from './$types';
 
 const PAGE_SIZE = 100;
-
-/**
- * The six `actor_type` values the CHECK constraint permits, in the order
- * `AuditActor` declares them. `api-token` is offered before anything writes
- * one: a filter that cannot name an actor type is a filter that hides those
- * rows, and the D2 commit that adds the first writer should not also have to
- * remember this list.
- */
-const ACTOR_TYPES = [
-	'staff',
-	'staff-unresolved',
-	'requester',
-	'subscriber',
-	'system',
-	'api-token'
-] as const;
 
 function text(params: URLSearchParams, key: string): string {
 	return params.get(key)?.trim() ?? '';
@@ -41,9 +25,7 @@ function day(value: string, endOfDay: boolean): Date | undefined {
 export const load: PageServerLoad = async ({ locals, url }) => {
 	// Admin only, not approver: the log carries every actor's IP and the full
 	// history of the deployment, which is more than triage needs.
-	if (locals.staff?.role !== 'admin') {
-		error(403, 'The audit log is restricted to administrators.');
-	}
+	requireAdminRole(locals, 'The audit log is restricted to administrators.');
 
 	const params = url.searchParams;
 	const action = text(params, 'action');

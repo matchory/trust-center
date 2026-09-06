@@ -35,6 +35,26 @@ export type AuditActor =
 	// permit is a runtime rejection inside the audit write, not a type error.
 	| { type: 'api-token'; id: string };
 
+/**
+ * Every actor type, in the order the union declares them — for the admin
+ * filter, which must be able to name each one or it silently hides those rows.
+ *
+ * Keyed by `AuditActor['type']` rather than written as a bare `as const` array:
+ * a variant added to the union without a key here does not compile. The list
+ * had already drifted once (carryover §2.1) precisely because a second copy of
+ * it was bound to nothing.
+ */
+const ACTOR_TYPE_KEYS: Record<AuditActor['type'], null> = {
+	staff: null,
+	'staff-unresolved': null,
+	requester: null,
+	subscriber: null,
+	system: null,
+	'api-token': null
+};
+
+export const ACTOR_TYPES = Object.keys(ACTOR_TYPE_KEYS) as readonly AuditActor['type'][];
+
 export interface AuditEventInput {
 	action: string;
 	actor: AuditActor;
@@ -110,8 +130,12 @@ export interface AuditFilter {
 	limit?: number;
 }
 
-/** Above this a page stops being a table and starts being an export. */
-const MAX_LIMIT = 500;
+/**
+ * Above this a page stops being a table and starts being an export. Exported
+ * because the inbound API reads the same table and must not have a second cap:
+ * one table, one answer to "how much can a caller ask for at once".
+ */
+export const MAX_LIMIT = 500;
 
 export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEventRow[]> {
 	const conditions = [];
