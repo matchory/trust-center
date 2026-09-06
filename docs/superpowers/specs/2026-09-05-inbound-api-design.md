@@ -176,6 +176,23 @@ Reuses `src/lib/server/ratelimit.ts` unchanged: a single Postgres upsert, no rea
 per-replica counter, and the identifier hashed into the key so the table never becomes an index of
 which token called what.
 
+**Amended 2026-09-06 (post-D2 review).** The paragraph above says nothing about *when* in
+`requireToken` the slot is consumed, and the shipped order put it last — after the capability check —
+which meant a token calling a route its capabilities do not cover was throttled by nothing at all.
+The slot is now consumed immediately after `resolveToken`, so the published 120/minute/token counts
+**authenticated** calls and not accepted ones. A caller that presents a valid credential and asks
+for something it may not have therefore sees 429 once it exceeds the budget, where it previously saw
+403 indefinitely.
+
+The credential is still resolved before the limiter, because the bucket is keyed by token and there
+is no identity to charge before `resolveToken` returns. That leaves an unauthenticated caller
+unthrottled by this API, which is deliberate and recorded as `RATE-PREAUTH` in the backlog rather
+than closed here: an unknown credential costs one indexed lookup on `api_token.lookup` and a plain
+SHA-256, `consumeRateLimit` is itself an upsert on one row per key — so a pre-auth limiter would add
+a write to bound a read of the same order — and keying it by address would collapse every machine
+caller behind a proxy with no `ADDRESS_HEADER` into a single bucket, which on this surface is an
+availability hazard rather than a defence.
+
 ---
 
 ## 4. Labels
