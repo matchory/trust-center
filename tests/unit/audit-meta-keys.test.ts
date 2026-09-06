@@ -153,11 +153,16 @@ const APPROVED_UNRESOLVED: UnresolvedApproval[] = [
 		note:
 			"saveMetaAction's default meta, spreading whatever schema each of its nine callers " +
 			'passes (agreements/nda_template, documents, faq/answer, certifications, controls, ' +
-			'subprocessors, updates, groups/access_group, rules/access_rule via saveMeta). None of ' +
-			'those schemas carry personal data — every field is content already public on the ' +
-			'portal itself, so republishing it through activity:read exposes nothing new. Resolving ' +
-			'this generically would mean statically resolving an arbitrary caller-supplied Zod ' +
-			'schema, which is the "freezing meta per action" work this test’s brief explicitly defers.'
+			'subprocessors, updates, groups/access_group, rules/access_rule via saveMeta). This ' +
+			'approves every field of all nine schemas, resolved at runtime — there is no key-level ' +
+			'protection here at all. Closing that would mean statically resolving an arbitrary ' +
+			'caller-supplied Zod schema, which is more work than the guard it would protect, so this ' +
+			'is a deliberate deferral, not a verified-safe call site; what it buys is that the call ' +
+			'site is now named here instead of silently unresolved. Not every field is portal-public: ' +
+			'groupSchema carries slug, position and ndaTemplateId (internal bundling, never shown), ' +
+			'and ruleSchema carries note (500 characters of operator free text, src/lib/server/' +
+			'access/rules.ts). Adding a field to either schema publishes it through activity:read ' +
+			'without this test failing — that check has to happen at the schema, not here.'
 	},
 	{
 		file: 'src/lib/server/egress/endpoints.ts',
