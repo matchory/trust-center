@@ -104,7 +104,13 @@ test('an admin revokes a token and the API stops accepting it', async ({ page, r
 	// mints, and `.first()` (most recently created) is not necessarily this
 	// test's token once another file's mint lands in the same window.
 	await page.getByTestId('token-search').fill(name);
-	const row = page.locator('[data-testid^="token-revoke-"]').first();
+	// The filter is client-side and reactive, not a navigation `submitAndWait`
+	// can wait on — synchronise on its effect (exactly one row left) before
+	// clicking, or the click can land while the unfiltered list (and this
+	// token's row among others) is still what is on screen.
+	const revokeButtons = page.locator('[data-testid^="token-revoke-"]');
+	await expect(revokeButtons).toHaveCount(1);
+	const row = revokeButtons.first();
 	await row.click();
 	await expect(page.locator('[data-testid^="token-state-"]').first()).toHaveText(/Entzogen/);
 

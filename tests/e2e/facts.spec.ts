@@ -201,6 +201,15 @@ test('refuses a label the token may not assert', async ({ page, request }) => {
 	// A caller that cannot tell which label was refused cannot fix its
 	// configuration — the response names the key.
 	expect((await response.json()).message).toContain(otherKey);
+
+	// The refusal must not have written anything either (assertFacts checks
+	// authority before its transaction) — read the domain's set back with the
+	// same token, which GET accepts since it only checks the facts:write
+	// capability, not per-label authority.
+	const read = await request.get(`/api/v1/facts?pattern=${stamp}.example`, {
+		headers: { authorization: `Bearer ${token}` }
+	});
+	expect(await read.json()).toMatchObject({ labels: [] });
 });
 
 test('refuses a facts call from an activity:read token', async ({ page, request }) => {
