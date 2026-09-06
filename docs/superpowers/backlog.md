@@ -62,6 +62,33 @@ is the operator answer and is documented. A CJK or emoji name currently breaks a
 D1 §5.2. No load test, no consumer, no observed polling rate informed it, and there is no environment
 variable — changing it is a code change and a release.
 
+**`RATE-PREAUTH` — `/api/v1` consumes no rate-limit slot until a call is already authorised.**
+From the 2026-09-06 review. `requireToken` (`src/lib/server/api/guard.ts`) resolves the credential
+and checks the capability *before* `consumeRateLimit`, so neither a rejected credential nor a
+rejected capability is throttled. Every other public surface — `request`, `subscribe`,
+`access/verify`, `access/agreements/[templateId]`, `access/records/[acceptanceId]`,
+`delivery/serve` — takes an IP-keyed slot before doing work. Spec §3.6 specifies only the per-token
+limit, so closing this is a decision and not a repair. Three findings, in the order they should be
+taken:
+
+1. **The capability check is the case worth fixing, and it is free.** A valid `activity:read` token
+   hammering `PUT /api/v1/facts` gets 403s forever with the limiter never reached. Moving
+   `consumeRateLimit` above the capability check needs no new key and no new budget — but it does
+   redefine the published 120/min from *accepted* calls to *authenticated* calls, which is a §3.6
+   amendment rather than a code tidy.
+2. **An IP-keyed limiter is not obviously worth it here, unlike on the other surfaces.** A malformed
+   credential costs nothing (`parseToken` returns before the query) and an unknown one costs a single
+   indexed lookup on `api_token.lookup` plus a SHA-256 — the digest is a plain hash, not a KDF, so
+   there is no computational amplification. `consumeRateLimit` is itself an upsert on one row per
+   key, so a pre-auth limiter adds a *write* to bound a *read* of the same order, and a flood from
+   one source serialises on that row either way. Bounding an unauthenticated flood on this surface
+   is a proxy/WAF concern before it is an application one.
+3. **And IP-keying this surface specifically carries an availability hazard the others do not.**
+   `ADDRESS_HEADER` is optional and unset by default (`docs/self-hosting.md` §8), so a deployment
+   behind a proxy without it reports the proxy's address for every caller — putting every machine
+   integration into one bucket. At 5/hour on the request form that throttles a rare human action; on
+   an API at 120/min it would throttle a customer's whole integration estate together.
+
 ### Product gaps
 
 **`INVITE` — invite-driven requests are modelled but unreachable.** Open since Phase 2.
