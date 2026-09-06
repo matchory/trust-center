@@ -190,6 +190,7 @@ export interface AdminRuleRow {
 	action: AccessRuleAction;
 	tiers: ScopeTier[];
 	priority: number;
+	requiredLabelId: string | null;
 	note: string | null;
 	createdAt: Date;
 }
@@ -206,6 +207,17 @@ export const ruleSchema = z.object({
 	action: z.enum(ACCESS_RULE_ACTIONS),
 	tiers: z.array(z.enum(SCOPE_TIERS)).default([]),
 	priority: z.coerce.number().int().min(0).max(10_000),
+	// An empty select means "no requirement", which is not the same as an
+	// invalid uuid — the form posts '' and this is where it becomes null.
+	requiredLabelId: z
+		.string()
+		.trim()
+		.transform((value) => value || null)
+		.nullable()
+		.refine(
+			(value) => value === null || z.string().uuid().safeParse(value).success,
+			'invalid label'
+		),
 	note: z
 		.string()
 		.trim()
@@ -272,6 +284,7 @@ export async function createRule(db: Db, input: RuleInput): Promise<string> {
 				pattern: input.pattern,
 				action: input.action,
 				priority: input.priority,
+				requiredLabelId: input.requiredLabelId,
 				note: input.note
 			})
 			.returning({ id: accessRule.id });
@@ -291,6 +304,7 @@ export async function updateRule(db: Db, id: string, input: RuleInput): Promise<
 				pattern: input.pattern,
 				action: input.action,
 				priority: input.priority,
+				requiredLabelId: input.requiredLabelId,
 				note: input.note
 			})
 			.where(eq(accessRule.id, id));

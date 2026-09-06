@@ -33,6 +33,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 	// Admin only, for the reason the route's own guard gives: a label is what an
 	// access rule keys on (spec §4).
 	{ path: '/admin/labels', label: () => m.nav_labels(), role: 'admin' },
+	{ path: '/admin/facts', label: () => m.nav_facts(), role: 'admin' },
 	// Admin only, for the reason the route's own guard gives: an `activity:read`
 	// token reads a superset of what /admin/audit shows (spec §8.1).
 	{ path: '/admin/tokens', label: () => m.nav_tokens(), role: 'admin' },

@@ -1,10 +1,15 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { localizePath } from '$lib/i18n/locale';
 import { createRule, ruleSchema } from '$lib/server/access/rules';
+import { listLabels } from '$lib/server/access/labels';
 import { recordEvent } from '$lib/server/audit';
 import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
-import type { Actions } from './$types';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async () => {
+	return { labels: await listLabels(getDb()) };
+};
 
 export const actions: Actions = {
 	default: async (event) => {
@@ -14,6 +19,7 @@ export const actions: Actions = {
 			action: form.get('action'),
 			tiers: form.getAll('tiers').map(String),
 			priority: form.get('priority') ?? 100,
+			requiredLabelId: form.get('requiredLabelId') ?? '',
 			note: form.get('note') ?? ''
 		});
 

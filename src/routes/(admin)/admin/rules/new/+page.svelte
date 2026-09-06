@@ -5,7 +5,7 @@
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
-	let { form }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
 	const ACTION_LABEL: Record<string, () => string> = {
 		auto_approve: () => m.admin_rule_action_auto_approve(),
@@ -67,6 +67,20 @@
 			class="rounded border px-2 py-1"
 		/>
 		<span class="text-xs text-neutral-500">{m.admin_priority_hint()}</span>
+	</FormField>
+
+	<FormField label={m.admin_rule_label()}>
+		<select
+			data-testid="rule-required-label"
+			name="requiredLabelId"
+			class="rounded border px-2 py-1"
+		>
+			<option value="">{m.admin_rule_label_none()}</option>
+			{#each data.labels as label (label.id)}
+				<option value={label.id}>{label.key}</option>
+			{/each}
+		</select>
+		<span class="text-xs text-neutral-500">{m.admin_rule_label_hint()}</span>
 	</FormField>
 
 	<FormField label={m.admin_note()}>

@@ -1,6 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import { localizePath } from '$lib/i18n/locale';
 import { deleteRule, getRule, ruleSchema, updateRule } from '$lib/server/access/rules';
+import { listLabels } from '$lib/server/access/labels';
 import { saveMetaAction } from '$lib/server/admin/actions';
 import { recordEvent } from '$lib/server/audit';
 import { getDb } from '$lib/server/db/instance';
@@ -8,9 +9,10 @@ import { clientIp } from '$lib/server/http/client-ip';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
-	const rule = await getRule(getDb(), params.id);
+	const db = getDb();
+	const rule = await getRule(db, params.id);
 	if (!rule) error(404, 'Rule not found');
-	return { rule };
+	return { rule, labels: await listLabels(db) };
 };
 
 export const actions: Actions = {
@@ -25,6 +27,7 @@ export const actions: Actions = {
 			action: form.get('action'),
 			tiers: form.getAll('tiers').map(String),
 			priority: form.get('priority') ?? 100,
+			requiredLabelId: form.get('requiredLabelId') ?? '',
 			note: form.get('note') ?? ''
 		}),
 		update: (db, id, data) => updateRule(db, id, data),
@@ -51,6 +54,7 @@ export const actions: Actions = {
 				action: rule.action,
 				tiers: rule.tiers,
 				priority: rule.priority,
+				requiredLabelId: rule.requiredLabelId,
 				note: rule.note
 			}
 		});
