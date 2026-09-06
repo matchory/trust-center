@@ -58,10 +58,16 @@ export async function createLabel(db: Db, input: LabelInput): Promise<string> {
  *
  * Facts carrying the label cascade and are not a refusal: a fact is state a CRM
  * re-asserts, a rule is policy an operator wrote.
+ *
+ * Returns false when nothing was deleted, for the reason `revokeToken` and
+ * `deleteFact` return the same: the log forbids DELETE, so a `label.deleted`
+ * event for a stale id or a double-submitted form is permanent noise in a
+ * record that cannot be corrected.
  */
-export async function deleteLabel(db: Db, id: string): Promise<void> {
+export async function deleteLabel(db: Db, id: string): Promise<boolean> {
 	try {
-		await db.delete(label).where(eq(label.id, id));
+		const deleted = await db.delete(label).where(eq(label.id, id)).returning({ id: label.id });
+		return deleted.length > 0;
 	} catch (cause) {
 		const code = pgErrorCode(cause);
 		if (code === '23001' || code === '23503') {

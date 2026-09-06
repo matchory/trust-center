@@ -162,9 +162,16 @@ describe('label store', () => {
 			description: null
 		});
 
-		await deleteLabel(db, id);
+		expect(await deleteLabel(db, id)).toBe(true);
 
 		expect(await db.select().from(label).where(eq(label.id, id))).toHaveLength(0);
+	});
+
+	// What the boolean is for: `/admin/labels` appends `label.deleted` only on a
+	// true return. The audit log forbids DELETE, so an event written for a stale
+	// id or a double-submitted form is permanent, uncorrectable noise.
+	it('reports that nothing was deleted for an id that is already gone', async () => {
+		expect(await deleteLabel(db, randomUUID())).toBe(false);
 	});
 });
 
