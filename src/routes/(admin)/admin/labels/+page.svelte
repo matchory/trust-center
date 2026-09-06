@@ -72,7 +72,7 @@
 	<DataTable
 		{rows}
 		{columns}
-		testIdPrefix="label"
+		testIdPrefix="label-row"
 		searchText={(row) => [row.key, row.description ?? ''].join(' ')}
 	>
 		{#snippet cell(row, key)}
