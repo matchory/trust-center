@@ -26,18 +26,18 @@
 	let active = $state(initial);
 </script>
 
-<div class="mb-3 flex gap-2 border-b">
+<div class="mb-3 flex gap-2 border-b border-line">
 	{#each locales as locale (locale)}
 		<button
 			type="button"
 			data-testid="locale-tab-{locale}"
 			onclick={() => (active = locale)}
 			class="border-b-2 px-3 py-2 text-sm {active === locale
-				? 'border-neutral-900 font-medium'
-				: 'border-transparent text-neutral-500'}"
+				? 'border-ink font-medium'
+				: 'border-transparent text-ink-muted'}"
 		>
 			{locale}
-			{#if !translated(locale)}<span class="ml-1 text-xs text-amber-700">•</span>{/if}
+			{#if !translated(locale)}<span class="ml-1 text-xs text-warn">•</span>{/if}
 		</button>
 	{/each}
 </div>

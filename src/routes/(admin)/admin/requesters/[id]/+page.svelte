@@ -1,5 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
@@ -15,27 +20,39 @@
 		pending_acceptance: () => m.admin_grant_state_pending_acceptance(),
 		unaccepted: () => m.admin_grant_state_unaccepted()
 	};
+
+	const STATE_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
+		active: 'ok',
+		expired: 'neutral',
+		revoked: 'danger',
+		pending_acceptance: 'warn',
+		unaccepted: 'warn'
+	};
+
+	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
+		pending: 'warn',
+		info_requested: 'warn',
+		approved: 'ok',
+		denied: 'danger'
+	};
 </script>
 
-<div class="mb-6">
-	<a
-		href={localizePath('/admin/requesters', data.locale)}
-		class="text-sm underline underline-offset-4">{m.nav_requesters()}</a
-	>
-	<h1 class="mt-1 text-2xl font-semibold">{data.requester.email}</h1>
-	<p class="mt-1 text-sm text-neutral-600">
-		{data.requester.name} · {data.requester.company} ·
-		{m.admin_first_seen_at()}
-		{formatDate(data.requester.firstSeenAt, data.locale)}
-	</p>
-</div>
+<PageHeader
+	title={data.requester.email}
+	description={`${data.requester.name} · ${data.requester.company} · ${m.admin_first_seen_at()} ${formatDate(data.requester.firstSeenAt, data.locale)}`}
+	back={{ href: localizePath('/admin/requesters', data.locale), label: m.nav_requesters() }}
+/>
 
-<dl class="mb-8 grid max-w-2xl grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-	<dt class="text-neutral-500">{m.admin_status()}</dt>
-	<dd data-testid="requester-detail-state">
-		{data.requester.purgedAt ? m.admin_requester_purged() : m.admin_requester_active()}
-	</dd>
-</dl>
+<div class="mb-8">
+	<DescriptionList>
+		<dt>{m.admin_status()}</dt>
+		<dd data-testid="requester-detail-state">
+			<Badge tone={data.requester.purgedAt ? 'neutral' : 'ok'}>
+				{data.requester.purgedAt ? m.admin_requester_purged() : m.admin_requester_active()}
+			</Badge>
+		</dd>
+	</DescriptionList>
+</div>
 
 <h2 class="mb-2 text-lg font-semibold">{m.nav_requests()}</h2>
 <ul class="mb-8 grid gap-1 text-sm" data-testid="requester-requests">
@@ -45,11 +62,11 @@
 				href={localizePath(`/admin/requests/${request.id}`, data.locale)}
 				class="underline underline-offset-4">{formatDate(request.createdAt, data.locale)}</a
 			>
-			· {request.status}
+			· <Badge tone={STATUS_TONE[request.status] ?? 'neutral'}>{request.status}</Badge>
 			· <ScopeSummary tiers={request.tiers} documentCount={request.documentCount} />
 		</li>
 	{:else}
-		<li class="text-neutral-500">{m.admin_no_entries()}</li>
+		<li class="text-ink-muted">{m.admin_no_entries()}</li>
 	{/each}
 </ul>
 
@@ -66,10 +83,14 @@
 				documentCount={grant.documentCount}
 				groupNames={data.groupNames}
 			/>
-			{#if grant.state !== 'active'}· {STATE_LABEL[grant.state]?.() ?? grant.state}{/if}
+			{#if grant.state !== 'active'}
+				· <Badge tone={STATE_TONE[grant.state] ?? 'neutral'}>
+					{STATE_LABEL[grant.state]?.() ?? grant.state}
+				</Badge>
+			{/if}
 		</li>
 	{:else}
-		<li class="text-neutral-500">{m.admin_no_entries()}</li>
+		<li class="text-ink-muted">{m.admin_no_entries()}</li>
 	{/each}
 </ul>
 
@@ -78,28 +99,32 @@
 	{#each data.events as event (event.id)}
 		<li>{formatDate(event.at, data.locale)} · {event.action}</li>
 	{:else}
-		<li class="font-sans text-neutral-500">{m.admin_no_entries()}</li>
+		<li class="font-sans text-ink-muted">{m.admin_no_entries()}</li>
 	{/each}
 </ul>
 
 {#if form?.failed}
-	<p data-testid="purge-error" class="mb-4 max-w-prose text-sm text-red-700">
+	<p data-testid="purge-error" class="mb-4 max-w-prose text-sm text-danger">
 		{m.admin_purge_already()}
 	</p>
 {/if}
 
 {#if !data.requester.purgedAt}
-	<form method="POST" action="?/purge" use:enhance class="max-w-prose rounded border bg-white p-5">
-		<h2 class="text-lg font-semibold">{m.admin_purge()}</h2>
-		<p class="mt-1 mb-4 text-sm text-neutral-600">{m.admin_purge_intro()}</p>
-		<button
-			data-testid="requester-purge"
-			class="rounded border border-red-300 px-3 py-1.5 text-sm text-red-700"
-			onclick={(event) => {
-				if (!confirm(m.admin_purge_confirm())) event.preventDefault();
-			}}
-		>
-			{m.admin_purge()}
-		</button>
-	</form>
+	<div class="max-w-prose">
+		<Panel>
+			<form method="POST" action="?/purge" use:enhance>
+				<h2 class="text-lg font-semibold">{m.admin_purge()}</h2>
+				<p class="mt-1 mb-4 text-sm text-ink-muted">{m.admin_purge_intro()}</p>
+				<Button
+					variant="danger"
+					data-testid="requester-purge"
+					onclick={(event) => {
+						if (!confirm(m.admin_purge_confirm())) event.preventDefault();
+					}}
+				>
+					{m.admin_purge()}
+				</Button>
+			</form>
+		</Panel>
+	</div>
 {/if}

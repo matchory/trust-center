@@ -35,6 +35,6 @@
 	]);
 </script>
 
-<span data-testid="scope-summary" class="text-sm text-neutral-600">
+<span data-testid="scope-summary" class="text-sm text-ink-muted">
 	{parts.length > 0 ? parts.join(' · ') : m.admin_scope_empty()}
 </span>

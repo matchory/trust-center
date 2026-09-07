@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import FormField from '$lib/components/admin/FormField.svelte';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Textarea from '$lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '$lib/components/admin/LocaleTabs.svelte';
 	import { CONTROL_STATUSES } from '$lib/content-types';
 	import { m } from '$lib/paraglide/messages.js';
@@ -10,83 +18,85 @@
 
 	const translationFor = (locale: string) =>
 		data.control.translations.find((translation) => translation.locale === locale) ?? null;
+
+	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
+		implemented: 'ok',
+		in_progress: 'warn',
+		planned: 'neutral',
+		not_applicable: 'neutral'
+	};
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<h1 class="text-2xl font-semibold">{data.control.slug}</h1>
-	<span data-testid="control-status-badge" class="rounded bg-neutral-100 px-2 py-0.5 text-sm"
-		>{data.control.status}</span
-	>
+<PageHeader title={data.control.slug} />
+
+<div class="mb-8">
+	<DescriptionList>
+		<dt>{m.admin_status()}</dt>
+		<dd>
+			<Badge
+				tone={STATUS_TONE[data.control.status] ?? 'neutral'}
+				data-testid="control-status-badge"
+			>
+				{data.control.status}
+			</Badge>
+		</dd>
+	</DescriptionList>
 </div>
 
-<form
-	method="POST"
-	action="?/saveMeta"
-	use:enhance
-	class="mb-8 grid max-w-lg gap-3 rounded border bg-white p-4"
->
-	<FormField label={m.admin_slug()}>
-		<input name="slug" value={data.control.slug} class="rounded border px-2 py-1" />
-	</FormField>
+<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<Field label={m.admin_slug()}>
+				<Input name="slug" value={data.control.slug} />
+			</Field>
 
-	<FormField label={m.admin_group()}>
-		<select name="groupId" class="rounded border px-2 py-1">
-			{#each data.groups as group (group.id)}
-				<option value={group.id} selected={group.id === data.control.groupId}>
-					{group.names[data.locale] ?? group.slug}
-				</option>
-			{/each}
-		</select>
-	</FormField>
+			<Field label={m.admin_group()}>
+				<Select name="groupId">
+					{#each data.groups as group (group.id)}
+						<option value={group.id} selected={group.id === data.control.groupId}>
+							{group.names[data.locale] ?? group.slug}
+						</option>
+					{/each}
+				</Select>
+			</Field>
 
-	<FormField label={m.admin_status()}>
-		<select data-testid="control-status" name="status" class="rounded border px-2 py-1">
-			{#each CONTROL_STATUSES as status (status)}
-				<option value={status} selected={status === data.control.status}>{status}</option>
-			{/each}
-		</select>
-	</FormField>
+			<Field label={m.admin_status()}>
+				<Select data-testid="control-status" name="status">
+					{#each CONTROL_STATUSES as status (status)}
+						<option value={status} selected={status === data.control.status}>{status}</option>
+					{/each}
+				</Select>
+			</Field>
 
-	<label class="flex items-center gap-2 text-sm">
-		<input
-			type="checkbox"
-			name="published"
-			data-testid="control-published"
-			checked={data.control.published}
-		/>
-		{m.admin_published()}
-	</label>
+			<label class="flex items-center gap-2 text-sm">
+				<input
+					type="checkbox"
+					name="published"
+					data-testid="control-published"
+					checked={data.control.published}
+				/>
+				{m.admin_published()}
+			</label>
 
-	<FormField label={m.admin_evidence()}>
-		<select
-			name="evidence"
-			multiple
-			size="5"
-			data-testid="control-evidence"
-			class="rounded border px-2 py-1"
-		>
-			{#each data.documents as doc (doc.id)}
-				<option value={doc.id} selected={data.control.evidenceDocumentIds.includes(doc.id)}>
-					{doc.titles[data.locale] ?? doc.slug}
-				</option>
-			{/each}
-		</select>
-	</FormField>
+			<Field label={m.admin_evidence()}>
+				<Select name="evidence" multiple size={5} data-testid="control-evidence">
+					{#each data.documents as doc (doc.id)}
+						<option value={doc.id} selected={data.control.evidenceDocumentIds.includes(doc.id)}>
+							{doc.titles[data.locale] ?? doc.slug}
+						</option>
+					{/each}
+				</Select>
+			</Field>
 
-	<FormField label={m.admin_position()}>
-		<input
-			name="position"
-			type="number"
-			value={data.control.position}
-			class="rounded border px-2 py-1"
-		/>
-	</FormField>
+			<Field label={m.admin_position()}>
+				<Input name="position" type="number" value={data.control.position} />
+			</Field>
 
-	<button
-		data-testid="control-save-meta"
-		class="justify-self-start rounded bg-neutral-900 px-3 py-1.5 text-white"
-		>{m.admin_save()}</button
-	>
+			<Button variant="primary" data-testid="control-save-meta" class="justify-self-start">
+				{m.admin_save()}
+			</Button>
+		</div>
+	</Panel>
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
@@ -96,45 +106,46 @@
 		translated={(locale) => translationFor(locale) !== null}
 	>
 		{#snippet children(locale)}
-			<div class="grid gap-3 rounded border bg-white p-4">
-				<FormField label={m.admin_title()}>
-					<input
-						data-testid="translation-title-{locale}"
-						name="title.{locale}"
-						value={translationFor(locale)?.title ?? ''}
-						class="rounded border px-2 py-1"
-					/>
-				</FormField>
+			<Panel>
+				<div class="grid gap-3">
+					<Field label={m.admin_title()}>
+						<Input
+							data-testid="translation-title-{locale}"
+							name="title.{locale}"
+							value={translationFor(locale)?.title ?? ''}
+						/>
+					</Field>
 
-				<FormField label={m.admin_description()}>
-					<textarea
-						data-testid="translation-description-{locale}"
-						name="description.{locale}"
-						rows="3"
-						class="rounded border px-2 py-1">{translationFor(locale)?.description ?? ''}</textarea
-					>
-				</FormField>
+					<Field label={m.admin_description()}>
+						<Textarea
+							data-testid="translation-description-{locale}"
+							name="description.{locale}"
+							rows={3}
+							value={translationFor(locale)?.description ?? ''}
+						/>
+					</Field>
 
-				{#if form?.field === 'title' && form?.locale === locale}
-					<p class="text-sm text-red-700">{m.admin_error_required()}</p>
-				{/if}
-			</div>
+					{#if form?.field === 'title' && form?.locale === locale}
+						<p class="text-sm text-danger">{m.admin_error_required()}</p>
+					{/if}
+				</div>
+			</Panel>
 		{/snippet}
 	</LocaleTabs>
 
-	<button data-testid="translation-save" class="mt-3 rounded bg-neutral-900 px-3 py-1.5 text-white">
+	<Button variant="primary" data-testid="translation-save" class="mt-3">
 		{m.admin_save()}
-	</button>
+	</Button>
 </form>
 
 <form method="POST" action="?/remove" use:enhance class="mt-10">
-	<button
+	<Button
+		variant="danger"
 		data-testid="control-delete"
-		class="rounded border border-red-300 px-3 py-1.5 text-sm text-red-700"
 		onclick={(event) => {
 			if (!confirm(m.admin_confirm_delete())) event.preventDefault();
 		}}
 	>
 		{m.admin_delete()}
-	</button>
+	</Button>
 </form>

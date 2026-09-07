@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import FormField from '$lib/components/admin/FormField.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Textarea from '$lib/components/ui/Textarea.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Badge from '$lib/components/ui/Badge.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import EgressOffNotice from '../EgressOffNotice.svelte';
 	import EndpointFormError from '../EndpointFormError.svelte';
@@ -9,10 +16,10 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<h1 class="mb-2 text-2xl font-semibold">{data.endpoint.name}</h1>
-<p class="mb-6 font-mono text-sm text-neutral-500">
-	{m.admin_integrations_secret_version({ version: data.endpoint.secretVersion })}
-</p>
+<PageHeader
+	title={data.endpoint.name}
+	description={m.admin_integrations_secret_version({ version: data.endpoint.secretVersion })}
+/>
 
 <EgressOffNotice enabled={data.egressEnabled} />
 
@@ -21,7 +28,7 @@
 {#each data.highFrequency as entry (entry.pattern)}
 	<p
 		data-testid="endpoint-high-frequency"
-		class="mb-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+		class="mb-4 rounded-md border border-warn bg-warn-surface p-3 text-sm text-warn"
 	>
 		{m.admin_integrations_high_frequency({
 			pattern: entry.pattern,
@@ -31,158 +38,145 @@
 	</p>
 {/each}
 
-<form
-	method="POST"
-	action="?/save"
-	use:enhance
-	class="mb-8 grid max-w-2xl gap-3 rounded border bg-white p-4"
->
-	<FormField label={m.admin_integrations_name()}>
-		<input
-			data-testid="endpoint-name"
-			name="name"
-			value={data.endpoint.name}
-			required
-			class="rounded border px-2 py-1"
-		/>
-	</FormField>
+<form method="POST" action="?/save" use:enhance class="mb-8 grid max-w-2xl gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<Field label={m.admin_integrations_name()}>
+				<Input data-testid="endpoint-name" name="name" value={data.endpoint.name} required />
+			</Field>
 
-	<!-- The full URL appears here and on no other page: this is the form that
-	     edits it (spec §11). -->
-	<FormField label={m.admin_integrations_url()}>
-		<input
-			data-testid="endpoint-url"
-			name="url"
-			type="url"
-			value={data.endpoint.url}
-			required
-			class="rounded border px-2 py-1"
-		/>
-	</FormField>
+			<!-- The full URL appears here and on no other page: this is the form that
+			     edits it (spec §11). -->
+			<Field label={m.admin_integrations_url()}>
+				<Input
+					data-testid="endpoint-url"
+					name="url"
+					type="url"
+					value={data.endpoint.url}
+					required
+				/>
+			</Field>
 
-	<FormField label={m.admin_integrations_format()}>
-		<select data-testid="endpoint-format" name="format" class="rounded border px-2 py-1">
-			{#each data.formats as format (format)}
-				<option value={format} selected={format === data.endpoint.format}>{format}</option>
-			{/each}
-		</select>
-	</FormField>
+			<Field label={m.admin_integrations_format()}>
+				<Select data-testid="endpoint-format" name="format">
+					{#each data.formats as format (format)}
+						<option value={format} selected={format === data.endpoint.format}>{format}</option>
+					{/each}
+				</Select>
+			</Field>
 
-	<FormField label={m.admin_integrations_patterns()}>
-		<textarea
-			data-testid="endpoint-patterns"
-			name="patterns"
-			rows="4"
-			required
-			class="rounded border px-2 py-1 font-mono text-sm"
-			>{data.endpoint.patterns.join('\n')}</textarea
-		>
-		<span class="text-xs text-neutral-500">{m.admin_integrations_patterns_hint()}</span>
-	</FormField>
+			<Field label={m.admin_integrations_patterns()}>
+				<Textarea
+					data-testid="endpoint-patterns"
+					name="patterns"
+					rows={4}
+					required
+					class="font-mono text-sm"
+					value={data.endpoint.patterns.join('\n')}
+				/>
+				<span class="text-xs text-ink-muted">{m.admin_integrations_patterns_hint()}</span>
+			</Field>
 
-	<EndpointFormError field={form?.field} />
+			<EndpointFormError field={form?.field} />
 
-	{#if form?.saved}
-		<p data-testid="endpoint-saved" class="text-sm text-green-700">{m.admin_saved()}</p>
-	{/if}
+			{#if form?.saved}
+				<p data-testid="endpoint-saved" class="text-sm text-ok">{m.admin_saved()}</p>
+			{/if}
 
-	<button
-		data-testid="endpoint-save"
-		class="justify-self-start rounded bg-neutral-900 px-3 py-1.5 text-white"
-	>
-		{m.admin_save()}
-	</button>
+			<Button variant="primary" data-testid="endpoint-save" class="justify-self-start">
+				{m.admin_save()}
+			</Button>
+		</div>
+	</Panel>
 </form>
 
-<div class="mb-8 grid max-w-2xl gap-3 rounded border bg-white p-4">
-	{#if data.endpoint.enabled}
-		<form method="POST" action="?/disable" use:enhance class="grid gap-2">
-			<FormField label={m.admin_integrations_disable_reason()}>
-				<input
-					data-testid="endpoint-disable-reason"
-					name="reason"
-					class="rounded border px-2 py-1"
-				/>
-			</FormField>
-			<button data-testid="endpoint-disable" class="justify-self-start rounded border px-3 py-1.5">
-				{m.admin_integrations_disable()}
-			</button>
-		</form>
-	{:else}
-		{#if data.endpoint.disabledReason}
-			<p data-testid="endpoint-disabled-reason" class="text-sm text-red-700">
-				{data.endpoint.disabledReason}
-			</p>
-		{/if}
+<div class="mb-8 grid max-w-2xl gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			{#if data.endpoint.enabled}
+				<form method="POST" action="?/disable" use:enhance class="grid gap-2">
+					<Field label={m.admin_integrations_disable_reason()}>
+						<Input data-testid="endpoint-disable-reason" name="reason" />
+					</Field>
+					<Button data-testid="endpoint-disable" class="justify-self-start">
+						{m.admin_integrations_disable()}
+					</Button>
+				</form>
+			{:else}
+				{#if data.endpoint.disabledReason}
+					<p data-testid="endpoint-disabled-reason" class="text-sm text-danger">
+						{data.endpoint.disabledReason}
+					</p>
+				{/if}
 
-		<!-- Skip first, with the pending count beside it: a channel flooded with
-		     a day of stale notices is worse than a gap (spec §5.5). -->
-		<form method="POST" action="?/enable" use:enhance class="flex flex-wrap gap-3">
-			<input type="hidden" name="skipBacklog" value="true" />
-			<button
-				data-testid="endpoint-enable-skip"
-				class="rounded bg-neutral-900 px-3 py-1.5 text-white"
-			>
-				{m.admin_integrations_enable_skip({ count: data.endpoint.pendingDepth })}
-			</button>
-		</form>
-		<form method="POST" action="?/enable" use:enhance>
-			<button data-testid="endpoint-enable-catch-up" class="rounded border px-3 py-1.5">
-				{m.admin_integrations_enable_catch_up()}
-			</button>
-		</form>
-	{/if}
+				<!-- Skip first, with the pending count beside it: a channel flooded with
+				     a day of stale notices is worse than a gap (spec §5.5). -->
+				<form method="POST" action="?/enable" use:enhance class="flex flex-wrap gap-3">
+					<input type="hidden" name="skipBacklog" value="true" />
+					<Button variant="primary" data-testid="endpoint-enable-skip">
+						{m.admin_integrations_enable_skip({ count: data.endpoint.pendingDepth })}
+					</Button>
+				</form>
+				<form method="POST" action="?/enable" use:enhance>
+					<Button data-testid="endpoint-enable-catch-up">
+						{m.admin_integrations_enable_catch_up()}
+					</Button>
+				</form>
+			{/if}
+		</div>
+	</Panel>
 </div>
 
-<div class="mb-8 grid max-w-2xl gap-3 rounded border bg-white p-4">
-	<div class="flex flex-wrap gap-3">
-		<form method="POST" action="?/rotate" use:enhance>
-			<button data-testid="endpoint-rotate" class="rounded border px-3 py-1.5">
-				{m.admin_integrations_rotate()}
-			</button>
-		</form>
-		<form method="POST" action="?/reveal" use:enhance>
-			<button data-testid="endpoint-reveal" class="rounded border px-3 py-1.5">
-				{m.admin_integrations_reveal()}
-			</button>
-		</form>
-		<form method="POST" action="?/test" use:enhance>
-			<button data-testid="endpoint-test" class="rounded border px-3 py-1.5">
-				{m.admin_integrations_test()}
-			</button>
-		</form>
-	</div>
+<div class="mb-8 grid max-w-2xl gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<div class="flex flex-wrap gap-3">
+				<form method="POST" action="?/rotate" use:enhance>
+					<Button data-testid="endpoint-rotate">
+						{m.admin_integrations_rotate()}
+					</Button>
+				</form>
+				<form method="POST" action="?/reveal" use:enhance>
+					<Button data-testid="endpoint-reveal">
+						{m.admin_integrations_reveal()}
+					</Button>
+				</form>
+				<form method="POST" action="?/test" use:enhance>
+					<Button data-testid="endpoint-test">
+						{m.admin_integrations_test()}
+					</Button>
+				</form>
+			</div>
 
-	{#if form?.secretVersion}
-		<p data-testid="endpoint-secret-version" class="text-sm text-green-700">
-			{m.admin_integrations_secret_version({ version: form.secretVersion })}
-		</p>
-	{/if}
+			{#if form?.secretVersion}
+				<p data-testid="endpoint-secret-version" class="text-sm text-ok">
+					{m.admin_integrations_secret_version({ version: form.secretVersion })}
+				</p>
+			{/if}
 
-	{#if form?.secret}
-		<!-- Revealed by an action, never carried in the page's load payload. -->
-		<p data-testid="endpoint-secret" class="font-mono text-xs break-all">{form.secret}</p>
-	{:else if !data.signingKeyConfigured}
-		<p class="text-sm text-neutral-500">{m.admin_integrations_secret_missing()}</p>
-	{/if}
+			{#if form?.secret}
+				<!-- Revealed by an action, never carried in the page's load payload. -->
+				<p data-testid="endpoint-secret" class="font-mono text-xs break-all">{form.secret}</p>
+			{:else if !data.signingKeyConfigured}
+				<p class="text-sm text-ink-muted">{m.admin_integrations_secret_missing()}</p>
+			{/if}
 
-	{#if form?.test}
-		<p
-			data-testid="endpoint-test-result"
-			class="text-sm {form.test.reason === null ? 'text-green-700' : 'text-red-700'}"
-		>
-			{form.test.reason === null
-				? m.admin_integrations_test_ok({ status: form.test.statusCode ?? 0 })
-				: m.admin_integrations_test_failed({ reason: form.test.reason })}
-		</p>
-	{/if}
+			{#if form?.test}
+				<Badge
+					tone={form.test.reason === null ? 'ok' : 'danger'}
+					data-testid="endpoint-test-result"
+				>
+					{form.test.reason === null
+						? m.admin_integrations_test_ok({ status: form.test.statusCode ?? 0 })
+						: m.admin_integrations_test_failed({ reason: form.test.reason })}
+				</Badge>
+			{/if}
+		</div>
+	</Panel>
 </div>
 
 <form method="POST" action="?/delete" use:enhance>
-	<button
-		data-testid="endpoint-delete"
-		class="rounded border border-red-300 px-3 py-1.5 text-red-700"
-	>
+	<Button variant="danger" data-testid="endpoint-delete">
 		{m.admin_integrations_delete()}
-	</button>
+	</Button>
 </form>

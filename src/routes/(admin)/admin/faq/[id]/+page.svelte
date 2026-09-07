@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import FormField from '$lib/components/admin/FormField.svelte';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Textarea from '$lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '$lib/components/admin/LocaleTabs.svelte';
 	import { ANSWER_VISIBILITIES } from '$lib/content-types';
 	import { m } from '$lib/paraglide/messages.js';
@@ -12,51 +20,47 @@
 		data.answer.translations.find((translation) => translation.locale === locale) ?? null;
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<h1 class="text-2xl font-semibold">{data.answer.slug}</h1>
-	<span data-testid="answer-visibility-badge" class="rounded bg-neutral-100 px-2 py-0.5 text-sm"
-		>{data.answer.visibility}</span
-	>
+<PageHeader title={data.answer.slug} />
+
+<div class="mb-8">
+	<DescriptionList>
+		<dt>{m.admin_visibility()}</dt>
+		<dd>
+			<Badge data-testid="answer-visibility-badge">{data.answer.visibility}</Badge>
+		</dd>
+	</DescriptionList>
 </div>
 
-<form
-	method="POST"
-	action="?/saveMeta"
-	use:enhance
-	class="mb-8 grid max-w-lg gap-3 rounded border bg-white p-4"
->
-	<FormField label={m.admin_slug()}>
-		<input name="slug" value={data.answer.slug} class="rounded border px-2 py-1" />
-	</FormField>
+<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<Field label={m.admin_slug()}>
+				<Input name="slug" value={data.answer.slug} />
+			</Field>
 
-	<FormField label={m.admin_category()}>
-		<input name="category" value={data.answer.category} class="rounded border px-2 py-1" />
-	</FormField>
+			<Field label={m.admin_category()}>
+				<Input name="category" value={data.answer.category} />
+			</Field>
 
-	<FormField label={m.admin_visibility()}>
-		<select data-testid="answer-visibility" name="visibility" class="rounded border px-2 py-1">
-			{#each ANSWER_VISIBILITIES as visibility (visibility)}
-				<option value={visibility} selected={visibility === data.answer.visibility}
-					>{visibility}</option
-				>
-			{/each}
-		</select>
-	</FormField>
+			<Field label={m.admin_visibility()}>
+				<Select data-testid="answer-visibility" name="visibility">
+					{#each ANSWER_VISIBILITIES as visibility (visibility)}
+						<option value={visibility} selected={visibility === data.answer.visibility}
+							>{visibility}</option
+						>
+					{/each}
+				</Select>
+			</Field>
 
-	<FormField label={m.admin_position()}>
-		<input
-			name="position"
-			type="number"
-			value={data.answer.position}
-			class="rounded border px-2 py-1"
-		/>
-	</FormField>
+			<Field label={m.admin_position()}>
+				<Input name="position" type="number" value={data.answer.position} />
+			</Field>
 
-	<button
-		data-testid="answer-save-meta"
-		class="justify-self-start rounded bg-neutral-900 px-3 py-1.5 text-white"
-		>{m.admin_save()}</button
-	>
+			<Button variant="primary" data-testid="answer-save-meta" class="justify-self-start">
+				{m.admin_save()}
+			</Button>
+		</div>
+	</Panel>
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
@@ -66,45 +70,46 @@
 		translated={(locale) => translationFor(locale) !== null}
 	>
 		{#snippet children(locale)}
-			<div class="grid gap-3 rounded border bg-white p-4">
-				<FormField label={m.admin_question()}>
-					<input
-						data-testid="translation-question-{locale}"
-						name="question.{locale}"
-						value={translationFor(locale)?.question ?? ''}
-						class="rounded border px-2 py-1"
-					/>
-				</FormField>
+			<Panel>
+				<div class="grid gap-3">
+					<Field label={m.admin_question()}>
+						<Input
+							data-testid="translation-question-{locale}"
+							name="question.{locale}"
+							value={translationFor(locale)?.question ?? ''}
+						/>
+					</Field>
 
-				<FormField label={m.admin_answer()}>
-					<textarea
-						data-testid="translation-answer-{locale}"
-						name="answer.{locale}"
-						rows="5"
-						class="rounded border px-2 py-1">{translationFor(locale)?.answer ?? ''}</textarea
-					>
-				</FormField>
+					<Field label={m.admin_answer()}>
+						<Textarea
+							data-testid="translation-answer-{locale}"
+							name="answer.{locale}"
+							rows={5}
+							value={translationFor(locale)?.answer ?? ''}
+						/>
+					</Field>
 
-				{#if (form?.field === 'question' || form?.field === 'answer') && form?.locale === locale}
-					<p class="text-sm text-red-700">{m.admin_error_required()}</p>
-				{/if}
-			</div>
+					{#if (form?.field === 'question' || form?.field === 'answer') && form?.locale === locale}
+						<p class="text-sm text-danger">{m.admin_error_required()}</p>
+					{/if}
+				</div>
+			</Panel>
 		{/snippet}
 	</LocaleTabs>
 
-	<button data-testid="translation-save" class="mt-3 rounded bg-neutral-900 px-3 py-1.5 text-white">
+	<Button variant="primary" data-testid="translation-save" class="mt-3">
 		{m.admin_save()}
-	</button>
+	</Button>
 </form>
 
 <form method="POST" action="?/remove" use:enhance class="mt-10">
-	<button
+	<Button
+		variant="danger"
 		data-testid="answer-delete"
-		class="rounded border border-red-300 px-3 py-1.5 text-sm text-red-700"
 		onclick={(event) => {
 			if (!confirm(m.admin_confirm_delete())) event.preventDefault();
 		}}
 	>
 		{m.admin_delete()}
-	</button>
+	</Button>
 </form>

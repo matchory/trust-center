@@ -110,6 +110,21 @@ the count to enforce the cap and discards it.
 spec asks for `noindex` only on the two token-bearing pages. This is a decision about what search
 engines see, which belongs to the repository owner.
 
+**`PORTAL-VISUAL` — the portal never received the admin area's visual design pass.** Spec
+`2026-09-06-admin-visual-design.md` §9. The admin area now has a token layer, primitives, and dark
+mode; the portal inherits the tokens (`src/app.css`) but keeps its pre-existing markup and
+components. What a portal pass still owes: adopt the ten `ui/` primitives in place of the portal's
+own ad hoc markup; merge `portal/Badge.svelte` into `ui/Badge.svelte` rather than keeping two badge
+components; decide how `--tc-primary` (an operator's arbitrary branding colour) composes with
+`--ui-accent` (the token layer's own accent) when an operator has set both — nothing today resolves
+that conflict; and give the portal a `prefers-color-scheme` dark palette that survives three
+operator-chosen colours, since `--tc-primary`, background, and text are each independently free-form
+hex values today. **The new `admin-palette.test.ts` guard does not scan
+`src/lib/components/portal`** — it was written to cover the admin area this pass touched, and that
+directory still contains raw palette classes (`bg-emerald-50 text-emerald-900 ring-emerald-200` in
+at least one component), so the portal must not be assumed clean on the strength of the guard test
+passing.
+
 ### Performance, all on hot paths
 
 **`AGREEMENT-PROBE` — the delivery re-check costs a query even when nothing is gated.** 3c.

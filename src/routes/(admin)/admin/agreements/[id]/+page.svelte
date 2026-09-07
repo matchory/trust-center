@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import FormField from '$lib/components/admin/FormField.svelte';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Textarea from '$lib/components/ui/Textarea.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -8,136 +14,125 @@
 	let { data }: PageProps = $props();
 </script>
 
-<div class="mb-6">
-	<a
-		href={localizePath('/admin/agreements', data.locale)}
-		class="text-sm underline underline-offset-4">{m.nav_agreements()}</a
-	>
-	<h1 class="mt-1 text-2xl font-semibold">
-		{data.template.names[data.locale] ?? data.template.slug}
-	</h1>
-</div>
+<PageHeader
+	title={data.template.names[data.locale] ?? data.template.slug}
+	back={{ href: localizePath('/admin/agreements', data.locale), label: m.nav_agreements() }}
+/>
 
-<section class="mb-8 rounded border bg-white p-4 text-sm">
-	{#if data.template.retiredAt}
-		<p class="text-neutral-500">{m.admin_agreement_retired()}</p>
-	{:else if data.template.effectiveVersionNumber !== null}
-		<p data-testid="agreement-effective-version" class="text-green-700">
-			{m.admin_agreement_effective({ version: data.template.effectiveVersionNumber })}
-		</p>
-	{:else}
-		<p data-testid="agreement-no-effective-version" class="text-amber-700">
-			{m.admin_agreement_no_effective_version()}
-		</p>
-		{#if data.template.blockedLocales.length > 0}
-			<p class="mt-1 text-neutral-500">
-				{m.admin_agreement_blocked_locales({ locales: data.template.blockedLocales.join(', ') })}
-			</p>
-		{/if}
-	{/if}
+<section class="mb-8">
+	<Panel>
+		<div class="text-sm">
+			{#if data.template.retiredAt}
+				<Badge tone="neutral">{m.admin_agreement_retired()}</Badge>
+			{:else if data.template.effectiveVersionNumber !== null}
+				<Badge tone="ok" data-testid="agreement-effective-version">
+					{m.admin_agreement_effective({ version: data.template.effectiveVersionNumber })}
+				</Badge>
+			{:else}
+				<Badge tone="warn" data-testid="agreement-no-effective-version">
+					{m.admin_agreement_no_effective_version()}
+				</Badge>
+				{#if data.template.blockedLocales.length > 0}
+					<p class="mt-1 text-ink-muted">
+						{m.admin_agreement_blocked_locales({
+							locales: data.template.blockedLocales.join(', ')
+						})}
+					</p>
+				{/if}
+			{/if}
+		</div>
+	</Panel>
 </section>
 
-<form
-	method="POST"
-	action="?/saveMeta"
-	use:enhance
-	class="mb-8 grid gap-3 rounded border bg-white p-4"
->
-	<FormField label={m.admin_agreement_slug()}>
-		<input
-			name="slug"
-			value={data.template.slug}
-			required
-			class="rounded border px-2 py-1 font-mono"
-		/>
-	</FormField>
-	<button class="justify-self-start rounded border px-3 py-1.5 text-sm">{m.admin_save()}</button>
+<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<Field label={m.admin_agreement_slug()}>
+				<Input name="slug" value={data.template.slug} required class="font-mono" />
+			</Field>
+			<Button class="justify-self-start">{m.admin_save()}</Button>
+		</div>
+	</Panel>
 </form>
 
-<form
-	method="POST"
-	action="?/saveTranslations"
-	use:enhance
-	class="mb-8 grid gap-3 rounded border bg-white p-4"
->
-	{#each data.locales as locale (locale)}
-		<FormField label={`${m.admin_agreement_name()} (${locale})`}>
-			<input
-				data-testid="agreement-name-{locale}"
-				name="name.{locale}"
-				value={data.template.names[locale] ?? ''}
-				placeholder={m.admin_not_translated()}
-				class="rounded border px-2 py-1"
-			/>
-		</FormField>
-		<FormField label={`${m.admin_agreement_description()} (${locale})`}>
-			<textarea
-				data-testid="agreement-description-{locale}"
-				name="description.{locale}"
-				rows="2"
-				class="rounded border px-2 py-1">{data.template.descriptions[locale] ?? ''}</textarea
-			>
-		</FormField>
-	{/each}
-	<button
-		data-testid="agreement-save-translations"
-		class="justify-self-start rounded border px-3 py-1.5 text-sm"
-	>
-		{m.admin_save()}
-	</button>
-</form>
-
-<section class="mb-8 rounded border bg-white p-4">
-	<div class="mb-2 flex items-center gap-3">
-		<h2 class="font-medium">{m.admin_agreement_versions()}</h2>
-		{#if !data.template.retiredAt}
-			<form method="POST" action="?/createVersion" use:enhance class="ml-auto">
-				<button data-testid="agreement-new-version" class="rounded border px-3 py-1.5 text-sm">
-					{m.admin_agreement_new_version()}
-				</button>
-			</form>
-		{/if}
-	</div>
-	{#if data.template.versions.length > 0}
-		<ul class="divide-y text-sm">
-			{#each data.template.versions as version (version.id)}
-				<li class="flex flex-wrap items-center gap-3 py-2">
-					<a
-						href={localizePath(
-							`/admin/agreements/${data.template.id}/versions/${version.id}`,
-							data.locale
-						)}
-						data-testid="version-{version.version}"
-						class="font-mono underline underline-offset-4"
-					>
-						v{version.version}
-					</a>
-					<span class="text-neutral-500">{version.locales.join(', ') || '—'}</span>
-					{#if version.retiredAt}
-						<span class="text-neutral-500">{m.admin_agreement_retired()}</span>
-					{:else if version.effectiveFrom}
-						<span class="text-green-700"
-							>{m.admin_agreement_effective({ version: version.version })}</span
-						>
-					{:else}
-						<span class="text-neutral-500">{m.admin_agreement_draft()}</span>
-					{/if}
-				</li>
+<form method="POST" action="?/saveTranslations" use:enhance class="mb-8 grid gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			{#each data.locales as locale (locale)}
+				<Field label={`${m.admin_agreement_name()} (${locale})`}>
+					<Input
+						data-testid="agreement-name-{locale}"
+						name="name.{locale}"
+						value={data.template.names[locale] ?? ''}
+						placeholder={m.admin_not_translated()}
+					/>
+				</Field>
+				<Field label={`${m.admin_agreement_description()} (${locale})`}>
+					<Textarea
+						data-testid="agreement-description-{locale}"
+						name="description.{locale}"
+						rows={2}
+						value={data.template.descriptions[locale] ?? ''}
+					/>
+				</Field>
 			{/each}
-		</ul>
-	{/if}
+			<Button data-testid="agreement-save-translations" class="justify-self-start">
+				{m.admin_save()}
+			</Button>
+		</div>
+	</Panel>
+</form>
+
+<section class="mb-8">
+	<Panel title={m.admin_agreement_versions()}>
+		{#snippet actions()}
+			{#if !data.template.retiredAt}
+				<form method="POST" action="?/createVersion" use:enhance>
+					<Button data-testid="agreement-new-version">
+						{m.admin_agreement_new_version()}
+					</Button>
+				</form>
+			{/if}
+		{/snippet}
+		{#if data.template.versions.length > 0}
+			<ul class="divide-y text-sm">
+				{#each data.template.versions as version (version.id)}
+					<li class="flex flex-wrap items-center gap-3 py-2">
+						<a
+							href={localizePath(
+								`/admin/agreements/${data.template.id}/versions/${version.id}`,
+								data.locale
+							)}
+							data-testid="version-{version.version}"
+							class="font-mono underline underline-offset-4"
+						>
+							v{version.version}
+						</a>
+						<span class="text-ink-muted">{version.locales.join(', ') || '—'}</span>
+						{#if version.retiredAt}
+							<Badge tone="neutral">{m.admin_agreement_retired()}</Badge>
+						{:else if version.effectiveFrom}
+							<Badge tone="ok">{m.admin_agreement_effective({ version: version.version })}</Badge>
+						{:else}
+							<Badge tone="warn">{m.admin_agreement_draft()}</Badge>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</Panel>
 </section>
 
 {#if !data.template.retiredAt}
 	<form method="POST" action="?/retire" use:enhance>
-		<button
+		<Button
+			variant="danger"
 			data-testid="agreement-retire"
-			class="rounded border border-red-300 px-3 py-1.5 text-sm text-red-700"
 			onclick={(event) => {
 				if (!confirm(m.admin_agreement_retire_confirm())) event.preventDefault();
 			}}
 		>
 			{m.admin_agreement_retire()}
-		</button>
+		</Button>
 	</form>
 {/if}

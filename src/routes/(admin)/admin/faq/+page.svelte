@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Button from '$lib/components/ui/Button.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -13,14 +15,17 @@
 	]);
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<h1 class="text-2xl font-semibold">{m.nav_faq()}</h1>
-	<a
-		href={localizePath('/admin/faq/new', data.locale)}
-		data-testid="faq-new"
-		class="ml-auto rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">{m.admin_new()}</a
-	>
-</div>
+<PageHeader title={m.nav_faq()}>
+	{#snippet actions()}
+		<Button
+			variant="primary"
+			href={localizePath('/admin/faq/new', data.locale)}
+			data-testid="faq-new"
+		>
+			{m.admin_new()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <DataTable
 	rows={data.answers}
@@ -36,7 +41,7 @@
 			>
 				{item.questions[data.locale] ?? item.questions[data.defaultLocale] ?? item.slug}
 			</a>
-			<span class="ml-2 font-mono text-xs text-neutral-400">{item.slug}</span>
+			<span class="ml-2 font-mono text-xs text-ink-muted">{item.slug}</span>
 		{:else if key === 'category'}{item.category}
 		{:else if key === 'visibility'}{item.visibility}{/if}
 	{/snippet}

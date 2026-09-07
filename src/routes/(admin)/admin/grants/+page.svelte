@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
 	import { formatDate } from '$lib/format';
 	import { m } from '$lib/paraglide/messages.js';
@@ -16,6 +19,14 @@
 		unaccepted: () => m.admin_grant_state_unaccepted()
 	};
 
+	const STATE_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
+		active: 'ok',
+		expired: 'neutral',
+		revoked: 'danger',
+		pending_acceptance: 'warn',
+		unaccepted: 'warn'
+	};
+
 	let columns = $derived([
 		{ key: 'requester', header: m.admin_requester() },
 		{ key: 'company', header: m.admin_company() },
@@ -26,10 +37,7 @@
 	]);
 </script>
 
-<div class="mb-6">
-	<h1 class="text-2xl font-semibold">{m.nav_grants()}</h1>
-	<p class="mt-1 text-sm text-neutral-600">{m.admin_grants_intro()}</p>
-</div>
+<PageHeader title={m.nav_grants()} description={m.admin_grants_intro()} />
 
 <DataTable
 	rows={data.grants}
@@ -40,7 +48,7 @@
 	{#snippet cell(row, key)}
 		{#if key === 'requester'}
 			<span class="font-medium">{row.email}</span>
-			<span class="ml-2 text-xs text-neutral-500">{row.name}</span>
+			<span class="ml-2 text-xs text-ink-muted">{row.name}</span>
 		{:else if key === 'company'}{row.company}
 		{:else if key === 'scope'}
 			<ScopeSummary
@@ -53,12 +61,14 @@
 		{:else if key === 'expiresAt'}{row.expiresAt ? formatDate(row.expiresAt, data.locale) : '—'}
 		{:else if key === 'state'}
 			<div class="flex items-center gap-3">
-				<span data-testid="grant-state-{row.id}">{STATE_LABEL[row.state]?.() ?? row.state}</span>
+				<Badge tone={STATE_TONE[row.state] ?? 'neutral'} data-testid="grant-state-{row.id}">
+					{STATE_LABEL[row.state]?.() ?? row.state}
+				</Badge>
 				<!-- §5.2: an inert grant whose agreement has stopped being
 				     renderable would otherwise fail silently — the requester waits
 				     on a page that cannot render while the deadline runs. -->
 				{#each row.blocked as blocked (blocked.slug)}
-					<span data-testid="grant-blocked-{row.id}" class="text-xs text-red-700">
+					<span data-testid="grant-blocked-{row.id}" class="text-xs text-danger">
 						{m.admin_grant_blocked({
 							name: blocked.names[data.locale] ?? blocked.slug,
 							locales:
@@ -73,9 +83,9 @@
 				{#if row.state === 'active'}
 					<form method="POST" action="?/revoke" use:enhance>
 						<input type="hidden" name="grantId" value={row.id} />
-						<button data-testid="grant-revoke-{row.id}" class="rounded border px-2 py-1 text-xs"
-							>{m.admin_revoke()}</button
-						>
+						<Button variant="secondary" size="sm" data-testid="grant-revoke-{row.id}">
+							{m.admin_revoke()}
+						</Button>
 					</form>
 				{/if}
 			</div>

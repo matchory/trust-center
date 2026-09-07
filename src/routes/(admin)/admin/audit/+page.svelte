@@ -1,4 +1,9 @@
 <script lang="ts">
+	import Button from '$lib/components/ui/Button.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import { formatDateTime } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
@@ -17,63 +22,48 @@
 	]);
 </script>
 
-<div class="mb-6">
-	<h1 class="text-2xl font-semibold">{m.nav_audit()}</h1>
-	<p class="mt-1 text-sm text-neutral-600">{m.admin_audit_intro()}</p>
-</div>
+<PageHeader title={m.nav_audit()} description={m.admin_audit_intro()} />
 
 <!-- GET, so a filtered view is a URL an auditor can be pointed at. Omitting
      `before` is deliberate: changing the filter starts paging over. -->
-<form method="GET" data-testid="audit-filters" class="mb-4 flex flex-wrap items-end gap-3 text-sm">
-	<label class="flex flex-col gap-1">
-		<span class="text-neutral-600">{m.admin_audit_action()}</span>
-		<input
-			name="action"
-			data-testid="audit-filter-action"
-			value={data.filter.action}
-			class="rounded border px-2 py-1"
-		/>
-	</label>
+<form method="GET" data-testid="audit-filters" class="mb-4">
+	<Panel>
+		<div class="flex flex-wrap items-end gap-3 text-sm">
+			<label class="flex flex-col gap-1">
+				<span class="text-ink-muted">{m.admin_audit_action()}</span>
+				<Input name="action" data-testid="audit-filter-action" value={data.filter.action} />
+			</label>
 
-	<label class="flex flex-col gap-1">
-		<span class="text-neutral-600">{m.admin_audit_actor()}</span>
-		<select name="actorType" data-testid="audit-filter-actor" class="rounded border px-2 py-1">
-			<option value="">{m.admin_audit_actor_any()}</option>
-			{#each data.actorTypes as actorType (actorType)}
-				<option value={actorType} selected={data.filter.actorType === actorType}>{actorType}</option
-				>
-			{/each}
-		</select>
-	</label>
+			<label class="flex flex-col gap-1">
+				<span class="text-ink-muted">{m.admin_audit_actor()}</span>
+				<Select name="actorType" data-testid="audit-filter-actor">
+					<option value="">{m.admin_audit_actor_any()}</option>
+					{#each data.actorTypes as actorType (actorType)}
+						<option value={actorType} selected={data.filter.actorType === actorType}
+							>{actorType}</option
+						>
+					{/each}
+				</Select>
+			</label>
 
-	<label class="flex flex-col gap-1">
-		<span class="text-neutral-600">{m.admin_audit_from()}</span>
-		<input
-			type="date"
-			name="from"
-			data-testid="audit-filter-from"
-			value={data.filter.from}
-			class="rounded border px-2 py-1"
-		/>
-	</label>
+			<label class="flex flex-col gap-1">
+				<span class="text-ink-muted">{m.admin_audit_from()}</span>
+				<Input type="date" name="from" data-testid="audit-filter-from" value={data.filter.from} />
+			</label>
 
-	<label class="flex flex-col gap-1">
-		<span class="text-neutral-600">{m.admin_audit_to()}</span>
-		<input
-			type="date"
-			name="to"
-			data-testid="audit-filter-to"
-			value={data.filter.to}
-			class="rounded border px-2 py-1"
-		/>
-	</label>
+			<label class="flex flex-col gap-1">
+				<span class="text-ink-muted">{m.admin_audit_to()}</span>
+				<Input type="date" name="to" data-testid="audit-filter-to" value={data.filter.to} />
+			</label>
 
-	<button data-testid="audit-filter-apply" class="rounded border px-3 py-1">
-		{m.admin_audit_apply()}
-	</button>
-	<a href={localizePath('/admin/audit', data.locale)} class="px-1 py-1 underline"
-		>{m.admin_audit_clear()}</a
-	>
+			<Button size="sm" data-testid="audit-filter-apply">
+				{m.admin_audit_apply()}
+			</Button>
+			<a href={localizePath('/admin/audit', data.locale)} class="px-1 py-1 underline"
+				>{m.admin_audit_clear()}</a
+			>
+		</div>
+	</Panel>
 </form>
 
 <DataTable
@@ -92,32 +82,32 @@
 			>
 		{:else if key === 'actor'}
 			<span>{row.actorType}</span>
-			{#if row.actorId}<span class="ml-1 block text-xs text-neutral-500">{row.actorId}</span>{/if}
+			{#if row.actorId}<span class="ml-1 block text-xs text-ink-muted">{row.actorId}</span>{/if}
 		{:else if key === 'subject'}
 			{#if row.subjectType}
 				<span>{row.subjectType}</span>
-				{#if row.subjectId}<span class="ml-1 block text-xs text-neutral-500">{row.subjectId}</span
+				{#if row.subjectId}<span class="ml-1 block text-xs text-ink-muted">{row.subjectId}</span
 					>{/if}
 			{:else}—{/if}
 		{:else if key === 'ip'}{row.ip ?? '—'}
 		{:else if key === 'details'}
 			<details data-testid="audit-details-{row.id}">
-				<summary class="cursor-pointer text-neutral-600">{m.admin_audit_details()}</summary>
+				<summary class="cursor-pointer text-ink-muted">{m.admin_audit_details()}</summary>
 				<dl class="mt-2 space-y-2 text-xs">
 					<div>
-						<dt class="text-neutral-500">{m.admin_audit_meta()}</dt>
+						<dt class="text-ink-muted">{m.admin_audit_meta()}</dt>
 						<dd>
-							<pre class="mt-1 overflow-x-auto rounded bg-neutral-50 p-2">{row.meta
+							<pre class="mt-1 overflow-x-auto rounded bg-panel-muted p-2">{row.meta
 									? JSON.stringify(row.meta, null, 2)
 									: '—'}</pre>
 						</dd>
 					</div>
 					<div>
-						<dt class="text-neutral-500">{m.admin_audit_ua()}</dt>
+						<dt class="text-ink-muted">{m.admin_audit_ua()}</dt>
 						<dd class="break-all">{row.ua ?? '—'}</dd>
 					</div>
 					<div>
-						<dt class="text-neutral-500">{m.admin_audit_request_id()}</dt>
+						<dt class="text-ink-muted">{m.admin_audit_request_id()}</dt>
 						<dd class="break-all">{row.requestId ?? '—'}</dd>
 					</div>
 				</dl>
@@ -127,7 +117,7 @@
 </DataTable>
 
 {#if data.older}
-	<a href={data.older} data-testid="audit-older" class="mt-4 inline-block text-sm underline"
-		>{m.admin_audit_older()}</a
-	>
+	<Button href={data.older} size="sm" data-testid="audit-older" class="mt-4">
+		{m.admin_audit_older()}
+	</Button>
 {/if}

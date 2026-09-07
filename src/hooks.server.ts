@@ -22,6 +22,7 @@ import {
 import { COMPILED_LOCALES } from '$lib/i18n/compiled';
 import { classifyPath, resolveLocale } from '$lib/i18n/locale';
 import { assertIsLocale, overwriteServerAsyncLocalStorage } from '$lib/paraglide/runtime.js';
+import { isAdminRoute, parseTheme, THEME_COOKIE, themeAttribute } from '$lib/theme';
 import {
 	activeTraceId,
 	recordRequestDuration,
@@ -146,6 +147,8 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 					defaultLocale
 				);
 
+	event.locals.theme = parseTheme(event.cookies.get(THEME_COOKIE));
+
 	event.locals.staff = null;
 	const token = event.cookies.get(SESSION_COOKIE);
 
@@ -191,7 +194,16 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	// server-rendered translations silently fall back to the base locale.
 	return localeStorage.run({ locale: assertIsLocale(event.locals.locale) }, async () => {
 		const response = await resolve(event, {
-			transformPageChunk: ({ html }) => html.replace('%lang%', event.locals.locale)
+			transformPageChunk: ({ html }) =>
+				html
+					.replace('%lang%', event.locals.locale)
+					// Admin responses only. A portal page is cacheable and sets no
+					// cookie; HTML that varied by one would let a shared cache serve
+					// one visitor's theme to another (spec §5.1).
+					.replace(
+						'%theme%',
+						isAdminRoute(event.route.id) ? themeAttribute(event.locals.theme) : ''
+					)
 		});
 
 		// Only the unprefixed responses vary by Accept-Language — and those are

@@ -29,6 +29,23 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	await expect(page.getByText('Keine Einträge vorhanden.')).toBeVisible();
 });
 
+test('the sidebar seats every nav entry without scrolling', async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin');
+
+	// Playwright's toBeVisible() passes for an element scrolled out of an
+	// overflow container, which is how two nav entries — Audit-Log among them —
+	// stayed clipped through thirteen task reviews and a green suite. Height is
+	// the only assertion that can see it.
+	const nav = page.getByRole('navigation');
+	const box = await nav.boundingBox();
+	const scrollHeight = await nav.evaluate((node) => node.scrollHeight);
+
+	expect(box).not.toBeNull();
+	expect(scrollHeight).toBeLessThanOrEqual(Math.ceil(box!.height));
+});
+
 test('an approver is refused the audit log and is not offered it in the nav', async ({ page }) => {
 	await signInAsApprover(page);
 

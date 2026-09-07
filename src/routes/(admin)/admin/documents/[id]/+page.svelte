@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import FormField from '$lib/components/admin/FormField.svelte';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Textarea from '$lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '$lib/components/admin/LocaleTabs.svelte';
 	import { DOCUMENT_TIERS } from '$lib/content-types';
 	import { formatBytes, formatDate } from '$lib/format';
@@ -13,94 +20,89 @@
 		data.document.translations.find((translation) => translation.locale === locale) ?? null;
 
 	const filesFor = (locale: string) => data.document.files.filter((file) => file.locale === locale);
+
+	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
+		draft: 'warn',
+		published: 'ok',
+		archived: 'neutral'
+	};
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<h1 class="text-2xl font-semibold">{data.document.slug}</h1>
-	<span data-testid="document-status" class="rounded bg-neutral-100 px-2 py-0.5 text-sm"
-		>{data.document.status}</span
-	>
+<PageHeader title={data.document.slug}>
+	{#snippet actions()}
+		<Badge tone={STATUS_TONE[data.document.status] ?? 'neutral'} data-testid="document-status">
+			{data.document.status}
+		</Badge>
 
-	<form method="POST" action="?/setStatus" use:enhance class="ml-auto flex gap-2">
-		<input type="hidden" name="status" value="published" />
-		<button
-			data-testid="document-publish"
-			class="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white"
-		>
-			{m.admin_publish()}
-		</button>
-	</form>
+		<form method="POST" action="?/setStatus" use:enhance>
+			<input type="hidden" name="status" value="published" />
+			<Button variant="primary" data-testid="document-publish">
+				{m.admin_publish()}
+			</Button>
+		</form>
 
-	<form method="POST" action="?/setStatus" use:enhance>
-		<input type="hidden" name="status" value="archived" />
-		<button data-testid="document-archive" class="rounded border px-3 py-1.5 text-sm">
-			{m.admin_archive()}
-		</button>
-	</form>
-</div>
+		<form method="POST" action="?/setStatus" use:enhance>
+			<input type="hidden" name="status" value="archived" />
+			<Button data-testid="document-archive">
+				{m.admin_archive()}
+			</Button>
+		</form>
+	{/snippet}
+</PageHeader>
 
-<form
-	method="POST"
-	action="?/saveMeta"
-	use:enhance
-	class="mb-8 grid max-w-lg gap-3 rounded border bg-white p-4"
->
-	<FormField label={m.admin_slug()}>
-		<input name="slug" value={data.document.slug} class="rounded border px-2 py-1" />
-	</FormField>
+<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<Field label={m.admin_slug()}>
+				<Input name="slug" value={data.document.slug} />
+			</Field>
 
-	<FormField label={m.admin_category()}>
-		<select name="categoryId" class="rounded border px-2 py-1">
-			{#each data.categories as category (category.id)}
-				<option value={category.id} selected={category.id === data.document.categoryId}>
-					{category.names[data.locale] ?? category.slug}
-				</option>
-			{/each}
-		</select>
-	</FormField>
+			<Field label={m.admin_category()}>
+				<Select name="categoryId">
+					{#each data.categories as category (category.id)}
+						<option value={category.id} selected={category.id === data.document.categoryId}>
+							{category.names[data.locale] ?? category.slug}
+						</option>
+					{/each}
+				</Select>
+			</Field>
 
-	<FormField label={m.admin_tier()}>
-		<select name="tier" class="rounded border px-2 py-1">
-			{#each DOCUMENT_TIERS as tier (tier)}
-				<option value={tier} selected={tier === data.document.tier}>{tier}</option>
-			{/each}
-		</select>
-	</FormField>
+			<Field label={m.admin_tier()}>
+				<Select name="tier">
+					{#each DOCUMENT_TIERS as tier (tier)}
+						<option value={tier} selected={tier === data.document.tier}>{tier}</option>
+					{/each}
+				</Select>
+			</Field>
 
-	<FormField label={m.admin_position()}>
-		<input
-			name="position"
-			type="number"
-			value={data.document.position}
-			class="rounded border px-2 py-1"
-		/>
-	</FormField>
+			<Field label={m.admin_position()}>
+				<Input name="position" type="number" value={data.document.position} />
+			</Field>
 
-	<fieldset class="grid gap-1">
-		<legend class="text-sm font-medium">{m.admin_document_groups()}</legend>
-		{#each data.groups as group (group.id)}
-			<label class="flex items-center gap-2 text-sm">
-				<input
-					data-testid="document-group-{group.slug}"
-					type="checkbox"
-					name="groupIds"
-					value={group.id}
-					checked={data.groupIds.includes(group.id)}
-				/>
-				{group.names[data.locale] ?? group.slug}
-			</label>
-		{/each}
-		{#if data.groups.length === 0}
-			<p class="text-sm text-neutral-500">{m.admin_no_entries()}</p>
-		{/if}
-	</fieldset>
+			<fieldset class="grid gap-1">
+				<legend class="text-sm font-medium">{m.admin_document_groups()}</legend>
+				{#each data.groups as group (group.id)}
+					<label class="flex items-center gap-2 text-sm">
+						<input
+							data-testid="document-group-{group.slug}"
+							type="checkbox"
+							name="groupIds"
+							value={group.id}
+							checked={data.groupIds.includes(group.id)}
+						/>
+						{group.names[data.locale] ?? group.slug}
+					</label>
+				{/each}
+				{#if data.groups.length === 0}
+					<p class="text-sm text-ink-muted">{m.admin_no_entries()}</p>
+				{/if}
+			</fieldset>
 
-	<button
-		data-testid="document-save"
-		class="justify-self-start rounded bg-neutral-900 px-3 py-1.5 text-white"
-	>
-		{m.admin_save()}
-	</button>
+			<Button variant="primary" data-testid="document-save" class="justify-self-start">
+				{m.admin_save()}
+			</Button>
+		</div>
+	</Panel>
 </form>
 
 <LocaleTabs
@@ -113,56 +115,55 @@
 		     This pane also carries the upload and delete forms, and a <form>
 		     inside a <form> is dropped by the parser — wrapping the tab strip
 		     would silently disable uploading. -->
-		<div class="mb-8 grid gap-3 rounded border bg-white p-4">
-			<FormField label={m.admin_title()}>
-				<input
-					data-testid="translation-title-{locale}"
-					form="document-translations"
-					name="title.{locale}"
-					value={translationFor(locale)?.title ?? ''}
-					class="rounded border px-2 py-1"
-				/>
-			</FormField>
+		<div class="mb-8">
+			<Panel>
+				<div class="grid gap-3">
+					<Field label={m.admin_title()}>
+						<Input
+							data-testid="translation-title-{locale}"
+							form="document-translations"
+							name="title.{locale}"
+							value={translationFor(locale)?.title ?? ''}
+						/>
+					</Field>
 
-			<FormField label={m.admin_summary()}>
-				<textarea
-					data-testid="translation-summary-{locale}"
-					form="document-translations"
-					name="summary.{locale}"
-					rows="3"
-					class="rounded border px-2 py-1">{translationFor(locale)?.summary ?? ''}</textarea
-				>
-			</FormField>
+					<Field label={m.admin_summary()}>
+						<Textarea
+							data-testid="translation-summary-{locale}"
+							form="document-translations"
+							name="summary.{locale}"
+							rows={3}
+							value={translationFor(locale)?.summary ?? ''}
+						/>
+					</Field>
 
-			{#if form?.field === 'title' && form?.locale === locale}
-				<p class="text-sm text-red-700">{m.admin_error_required()}</p>
-			{/if}
+					{#if form?.field === 'title' && form?.locale === locale}
+						<p class="text-sm text-danger">{m.admin_error_required()}</p>
+					{/if}
+				</div>
+			</Panel>
 		</div>
 
-		<section class="rounded border bg-white p-4">
-			<h2 class="mb-3 font-medium">{m.admin_file()} ({locale})</h2>
-
+		<Panel title={`${m.admin_file()} (${locale})`}>
 			<ul class="mb-4 divide-y text-sm">
 				{#each filesFor(locale) as file (file.id)}
 					<li class="flex flex-wrap items-center gap-3 py-2">
 						<span class="font-mono">{file.filename}</span>
-						<span class="text-neutral-500"
+						<span class="text-ink-muted"
 							>v{file.version} · {formatBytes(file.sizeBytes, data.locale)}</span
 						>
 						{#if file.validUntil}
-							<span class="text-neutral-500">{formatDate(file.validUntil, data.locale)}</span>
+							<span class="text-ink-muted">{formatDate(file.validUntil, data.locale)}</span>
 						{/if}
-						{#if file.isCurrent}<span class="rounded bg-emerald-50 px-2 text-emerald-800"
-								>{m.documents_status_current()}</span
-							>{/if}
+						{#if file.isCurrent}<Badge tone="ok">{m.documents_status_current()}</Badge>{/if}
 
 						<form method="POST" action="?/deleteFile" use:enhance class="ml-auto">
 							<input type="hidden" name="fileId" value={file.id} />
-							<button class="text-red-700 underline">{m.admin_delete()}</button>
+							<button class="text-danger underline">{m.admin_delete()}</button>
 						</form>
 					</li>
 				{:else}
-					<li class="py-2 text-neutral-500">{m.admin_no_entries()}</li>
+					<li class="py-2 text-ink-muted">{m.admin_no_entries()}</li>
 				{/each}
 			</ul>
 
@@ -186,43 +187,40 @@
 					/>
 				</label>
 
-				<FormField label={m.admin_valid_from()}>
-					<input type="date" name="validFrom" class="rounded border px-2 py-1" />
-				</FormField>
+				<Field label={m.admin_valid_from()}>
+					<Input type="date" name="validFrom" />
+				</Field>
 
-				<FormField label={m.admin_valid_until()}>
-					<input type="date" name="validUntil" class="rounded border px-2 py-1" />
-				</FormField>
+				<Field label={m.admin_valid_until()}>
+					<Input type="date" name="validUntil" />
+				</Field>
 
 				{#if form?.field === 'file' && form?.locale === locale}
-					<p class="text-sm text-red-700 sm:col-span-4">{form.message}</p>
+					<p class="text-sm text-danger sm:col-span-4">{form.message}</p>
 				{/if}
 
-				<button
-					data-testid="file-upload-{locale}"
-					class="justify-self-start rounded bg-neutral-900 px-3 py-1.5 text-white"
-				>
+				<Button variant="primary" data-testid="file-upload-{locale}" class="justify-self-start">
 					{m.admin_upload()}
-				</button>
+				</Button>
 			</form>
-		</section>
+		</Panel>
 	{/snippet}
 </LocaleTabs>
 
 <form id="document-translations" method="POST" action="?/saveTranslations" use:enhance class="mb-8">
-	<button data-testid="translation-save" class="rounded bg-neutral-900 px-3 py-1.5 text-white">
+	<Button variant="primary" data-testid="translation-save">
 		{m.admin_save()}
-	</button>
+	</Button>
 </form>
 
 <form method="POST" action="?/remove" use:enhance class="mt-10">
-	<button
+	<Button
+		variant="danger"
 		data-testid="document-delete"
-		class="rounded border border-red-300 px-3 py-1.5 text-sm text-red-700"
 		onclick={(event) => {
 			if (!confirm(m.admin_confirm_delete())) event.preventDefault();
 		}}
 	>
 		{m.admin_delete()}
-	</button>
+	</Button>
 </form>

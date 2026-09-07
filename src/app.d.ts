@@ -10,6 +10,8 @@ declare global {
 			locale: string;
 			/** The locale taken from the URL prefix, or null on an unprefixed path. */
 			pathLocale: string | null;
+			/** The operator's explicit choice, or null for "follow the OS". */
+			theme: import('$lib/theme').Theme | null;
 			staff: { id: string; email: string; name: string; role: 'admin' | 'approver' } | null;
 			/**
 			 * The verified prospect behind the gated subtree. Never populated on a

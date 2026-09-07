@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
 	import { formatDate } from '$lib/format';
@@ -13,6 +15,13 @@
 		info_requested: () => m.admin_request_status_info_requested(),
 		approved: () => m.admin_request_status_approved(),
 		denied: () => m.admin_request_status_denied()
+	};
+
+	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
+		pending: 'warn',
+		info_requested: 'warn',
+		approved: 'ok',
+		denied: 'danger'
 	};
 
 	let columns = $derived([
@@ -35,10 +44,7 @@
 	);
 </script>
 
-<div class="mb-6">
-	<h1 class="text-2xl font-semibold">{m.nav_requests()}</h1>
-	<p class="mt-1 text-sm text-neutral-600">{m.admin_requests_intro()}</p>
-</div>
+<PageHeader title={m.nav_requests()} description={m.admin_requests_intro()} />
 
 <DataTable
 	{rows}
@@ -54,14 +60,15 @@
 			>
 				{row.email}
 			</a>
-			<span class="ml-2 text-xs text-neutral-500">{row.name}</span>
+			<span class="ml-2 text-xs text-ink-muted">{row.name}</span>
 		{:else if key === 'company'}{row.company}
 		{:else if key === 'scope'}
 			<!-- A request carries no groups: §4.2 keeps them off the public form. -->
 			<ScopeSummary tiers={row.tiers} documentCount={row.documentCount} />
 		{:else if key === 'status'}
-			<span data-testid="request-status-{row.id}">{STATUS_LABEL[row.status]?.() ?? row.status}</span
-			>
+			<Badge tone={STATUS_TONE[row.status] ?? 'neutral'} data-testid="request-status-{row.id}">
+				{STATUS_LABEL[row.status]?.() ?? row.status}
+			</Badge>
 		{:else if key === 'requestedAt'}{formatDate(row.createdAt, data.locale)}{/if}
 	{/snippet}
 </DataTable>
