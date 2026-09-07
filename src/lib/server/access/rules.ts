@@ -106,7 +106,13 @@ export function matchRule(
 
 export interface RuleDecision {
 	action: AccessRuleAction;
-	/** The blanket tiers this decision may grant. Empty means explicit documents only. */
+	/**
+	 * The blanket tiers this decision may grant. Empty means explicit documents
+	 * only. Not necessarily the winning rule's own set: a label-filtered rule
+	 * that would have beaten it caps this at what that rule would have granted
+	 * (spec §6.5), so `ruleId` alone does not reconstruct it — `labelFiltered`
+	 * is the other half.
+	 */
 	tiers: ScopeTier[];
 	ruleId: string | null;
 	/**
@@ -137,29 +143,37 @@ export function decideFromRules(
 	const satisfied = (rule: RuleForMatching) =>
 		rule.requiredLabelId === null || assertedLabelIds.includes(rule.requiredLabelId);
 
-	const labelFiltered = rules
-		.filter((rule) => !satisfied(rule) && patternMatches(rule.pattern, domain))
-		.map((rule) => rule.id);
+	const filtered = rules.filter((rule) => !satisfied(rule) && patternMatches(rule.pattern, domain));
+	const labelFiltered = filtered.map((rule) => rule.id);
 
 	const matched = matchRule(rules.filter(satisfied), domain);
 
-	// Spec §6.2: a retraction must never make the outcome more permissive, and
-	// that risk is not confined to `deny`. A filtered rule shadows the winner
-	// when it is strictly stricter — ordered deny < review < auto_approve — and
-	// would have beaten the winner outright had its label held. Comparing only
-	// the unfiltered winner (an earlier version of this check) missed both: a
-	// filtered higher-priority rule can beat a filtered `deny` in an unfiltered
-	// contest and hide it, and a filtered `review` is a refusal too, since
-	// retracting its label removes a human from the loop exactly as a
-	// retracted `deny` would. `matchRule` decides "would have beaten it" so
-	// this uses the one tie-break order the rest of the module uses, not a
-	// second one invented here.
-	const shadowingRefusal = rules.some(
-		(rule) =>
-			!satisfied(rule) &&
-			patternMatches(rule.pattern, domain) &&
-			PERMISSIVENESS[rule.action] < PERMISSIVENESS[matched?.action ?? 'review'] &&
-			(matched === null || matchRule([rule, matched], domain)?.id === rule.id)
+	// The filtered rules that actually decided something under the assertion:
+	// they matched this domain and would have beaten the winner outright had
+	// their label held. Everything a retraction can widen is measured against
+	// exactly this set — a filtered rule that would have *lost* anyway granted
+	// nothing before the retraction either, so it may constrain nothing after.
+	//
+	// `matchRule` decides "would have beaten it", so this uses the one tie-break
+	// order the rest of the module uses rather than a second one invented here.
+	// A pairwise head-to-head is sufficient because that comparator is
+	// lexicographic on (priority, exact-beats-wildcard, longer pattern) and its
+	// fold is therefore a pairwise maximum: re-admitting one filtered rule
+	// yields `max(winner, rule)`. Comparing against the *unfiltered* winner (an
+	// earlier version of this check) was wrong — another filtered rule can win
+	// that contest and hide the one that matters.
+	const shadowing = filtered.filter(
+		(rule) => matched === null || matchRule([rule, matched], domain)?.id === rule.id
+	);
+
+	// Spec §6.2, the action axis: a retraction must never make the outcome more
+	// permissive, and that risk is not confined to `deny`. A shadowing rule
+	// strictly stricter than the winner — ordered deny < review < auto_approve —
+	// sends the decision to a human instead. A filtered `review` is a refusal
+	// too: retracting its label removes a human from the loop exactly as a
+	// retracted `deny` would.
+	const shadowingRefusal = shadowing.some(
+		(rule) => PERMISSIVENESS[rule.action] < PERMISSIVENESS[matched?.action ?? 'review']
 	);
 
 	if (shadowingRefusal) {
@@ -173,12 +187,41 @@ export function decideFromRules(
 	// carries no blanket, because nothing decided one.
 	if (!matched) return { action: 'review', tiers: [], ruleId: null, labelFiltered };
 
+	// Spec §6.5, the tier axis: a shadowing rule's tier set is a *ceiling* on the
+	// winner's. Ordering the three actions closes the action axis and leaves this
+	// open, because both rules can be `auto_approve` — a narrow label-gated rule
+	// with tiers `[]` above a broad unconditional one with `['request']` granted
+	// nothing while the label held and a blanket once it was retracted, which is
+	// the opposite of what retracting a label means.
+	//
+	// The intersection, not a degradation to `review`: no refusal was silenced
+	// here, a *narrowing* was, so the proportionate answer is to reapply the
+	// narrowing rather than to escalate. §6.1's fall-through survives intact —
+	// the lower-priority rule an operator deliberately wrote still decides the
+	// action, and still decides the tiers wherever it grants no more than the
+	// rule it displaced would have. The common configuration (a label *earns*
+	// extra tiers) is a superset and never binds.
+	//
+	// The backlog's objection was that tier sets are only a partial order and
+	// degrading on one is a design decision. It is a design decision, and this
+	// is it — but no order is needed: the subset lattice has a meet, so the
+	// ceiling is total and there is no comparison to invent. What it costs is
+	// stated in §6.5: a stateless decision cannot tell "retracted" from "never
+	// asserted" (§5.2 keeps no assertion history), so the ceiling binds in both
+	// cases. An operator who wants the broad rule's full set for an unlabelled
+	// domain writes the narrow rule *below* it, where it never wins and never
+	// shadows.
+	const ceiling = shadowing.reduce<readonly ScopeTier[]>(
+		(tiers, rule) => tiers.filter((tier) => rule.tiers.includes(tier)),
+		matched.tiers
+	);
+
 	return {
 		action: matched.action,
 		// A rule may name `nda` — the table admits it and the backfill preserved
 		// it. `honouredTiers` is the one place this phase refuses to grant it,
 		// and Phase 3b deletes that filter rather than hunting for clamps.
-		tiers: honouredTiers(matched.tiers),
+		tiers: honouredTiers(ceiling),
 		ruleId: matched.id,
 		labelFiltered
 	};

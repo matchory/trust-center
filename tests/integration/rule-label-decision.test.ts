@@ -19,6 +19,7 @@ import { verifyRequest } from '../../src/lib/server/access/verify';
 import { assertFacts } from '../../src/lib/server/api/facts';
 import { createToken } from '../../src/lib/server/api/tokens';
 import { createLabel } from '../../src/lib/server/access/labels';
+import { grantTiers } from '../../src/lib/server/access/scope';
 import { seedRule, seedStaff } from '../setup/fixtures';
 
 let db: Db;
@@ -171,14 +172,14 @@ async function labelledDomain() {
 	return { domain, key, labelId, tokenId, ruleId };
 }
 
-async function submitFrom(domain: string) {
+async function submitFrom(domain: string, tiers: readonly string[] = []) {
 	return submitRequest(db, {
 		email: `person-${randomUUID()}@${domain}`,
 		name: 'A Person',
 		company: 'Acme',
 		justification: null,
 		documentIds: [docId],
-		tiers: [],
+		tiers,
 		locale: 'de',
 		linkTtlMinutes: 60
 	});
@@ -301,5 +302,91 @@ describe('verification reads the domain labels (spec §6)', () => {
 		const meta = await decisionMeta(requestId);
 		expect(meta).toMatchObject({ ruleId });
 		expect(meta).not.toHaveProperty('labelFiltered');
+	});
+});
+
+/**
+ * Spec §6.5 through the real path: the fact is asserted by a real token, the
+ * decision runs inside `verifyRequest`, and the assertion is on the *grant's*
+ * tiers — the access actually handed over, past `honouredTiers`, past the
+ * request's own set and past §10.1's `blanketNeedsAHuman`.
+ *
+ * Both halves request `['request']`, so the request's set is not what limits
+ * the outcome. Before the tier ceiling the retracted half granted `['request']`
+ * while the asserted half granted nothing: the retraction was the thing that
+ * widened.
+ */
+describe('a retraction does not widen the tier axis (spec §6.5)', () => {
+	async function narrowAboveBroad() {
+		const { domain, key, labelId, tokenId } = await labelledDomain();
+
+		// `labelledDomain`'s own rule is p10 with tiers ['request']; this case
+		// needs the narrow rule to permit *less* than the broad one, which is the
+		// inverted configuration §6.5 records. Replace it rather than add to it.
+		await db.delete(accessRule);
+		const narrowId = await seedRule(db, {
+			pattern: domain,
+			priority: 10,
+			tiers: [],
+			requiredLabelId: labelId
+		});
+		const broadId = await seedRule(db, { pattern: domain, priority: 20, tiers: ['request'] });
+
+		return { domain, key, tokenId, narrowId, broadId };
+	}
+
+	async function approvedTiers(domain: string) {
+		const { magicLinkToken } = await submitFrom(domain, ['request']);
+		const outcome = await verify(magicLinkToken);
+
+		expect(outcome.ok && outcome.status).toBe('approved');
+		return grantTiers(db, (outcome as { grantId: string }).grantId);
+	}
+
+	it('grants no blanket while the label is asserted', async () => {
+		const { domain, key, tokenId } = await narrowAboveBroad();
+		await assertFacts(db, { tokenId, pattern: domain, labelKeys: [key] });
+
+		expect(await approvedTiers(domain)).toEqual([]);
+	});
+
+	it('grants no blanket once the label is retracted', async () => {
+		const { domain, key, tokenId, narrowId, broadId } = await narrowAboveBroad();
+		await assertFacts(db, { tokenId, pattern: domain, labelKeys: [key] });
+		// A retraction is an empty set for a pattern the token has authority over
+		// — the CRM-syncs-nothing shape §6.2 names, arriving on the tier axis.
+		await assertFacts(db, { tokenId, pattern: domain, labelKeys: [] });
+
+		expect(await approvedTiers(domain)).toEqual([]);
+
+		// The broad rule still decided — §6.1's fall-through is intact — and the
+		// filtered rule is still named, so the clamp is reconstructible from the
+		// event alone.
+		const { requestId, magicLinkToken } = await submitFrom(domain, ['request']);
+		await verify(magicLinkToken);
+		expect(await decisionMeta(requestId)).toMatchObject({
+			ruleId: broadId,
+			labelFiltered: [narrowId]
+		});
+	});
+
+	// The other direction, unchanged: when the label *earns* the wider set, the
+	// retraction narrows and the broad rule's own tiers stand.
+	it('still hands out the broad rule tiers when the label earned more, not less', async () => {
+		const { domain, key, labelId, tokenId } = await labelledDomain();
+		await db.delete(accessRule);
+		await seedRule(db, {
+			pattern: domain,
+			priority: 10,
+			tiers: ['request', 'nda'],
+			requiredLabelId: labelId
+		});
+		await seedRule(db, { pattern: domain, priority: 20, tiers: ['request'] });
+
+		await assertFacts(db, { tokenId, pattern: domain, labelKeys: [key] });
+		expect(await approvedTiers(domain)).toEqual(['request']);
+
+		await assertFacts(db, { tokenId, pattern: domain, labelKeys: [] });
+		expect(await approvedTiers(domain)).toEqual(['request']);
 	});
 });
