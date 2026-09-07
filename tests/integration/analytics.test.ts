@@ -2,13 +2,22 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { inArray } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { auditEvent, document, documentCategory } from '../../src/lib/server/db/schema';
-import { downloads, windowStart } from '../../src/lib/server/analytics';
+import {
+	accessRequest,
+	accessRequestDocument,
+	auditEvent,
+	document,
+	documentCategory,
+	requester
+} from '../../src/lib/server/db/schema';
+import { downloads, funnel, demand, windowStart } from '../../src/lib/server/analytics';
 
 let db: Db;
 let close: () => Promise<void>;
 const createdDocumentIds: string[] = [];
 const createdCategoryIds: string[] = [];
+const createdRequestIds: string[] = [];
+const createdRequesterIds: string[] = [];
 const marker = randomUUID();
 
 beforeAll(() => {
@@ -20,6 +29,13 @@ beforeAll(() => {
 afterAll(async () => {
 	// audit_event rows cannot be deleted (drizzle/0003-0004 block DELETE), which
 	// is why every assertion below counts only rows carrying this file's marker.
+	// Children before parents: access_request_document before access_request,
+	// access_request before requester.
+	await db
+		.delete(accessRequestDocument)
+		.where(inArray(accessRequestDocument.requestId, createdRequestIds));
+	await db.delete(accessRequest).where(inArray(accessRequest.id, createdRequestIds));
+	await db.delete(requester).where(inArray(requester.id, createdRequesterIds));
 	await db.delete(document).where(inArray(document.id, createdDocumentIds));
 	await db.delete(documentCategory).where(inArray(documentCategory.id, createdCategoryIds));
 	await close();
@@ -37,6 +53,38 @@ async function seedDocument(slug: string): Promise<string> {
 		.values({ slug, categoryId: category!.id, tier: 'public', position: 0 })
 		.returning({ id: document.id });
 	createdDocumentIds.push(row!.id);
+	return row!.id;
+}
+
+async function seedRequester(): Promise<string> {
+	const [row] = await db
+		.insert(requester)
+		.values({
+			email: `analytics-${randomUUID()}@acme.example`,
+			name: 'A Person',
+			company: 'Acme GmbH',
+			companyDomain: 'acme.example',
+			locale: 'de'
+		})
+		.returning({ id: requester.id });
+	createdRequesterIds.push(row!.id);
+	return row!.id;
+}
+
+async function seedRequest(requesterId: string, status: string): Promise<string> {
+	// access_request_verification_check (drizzle/access.ts) requires an
+	// unverified row to carry a submitted email and no requester, and every
+	// other status to carry a requester and no submitted email — so 'unverified'
+	// cannot reuse the seeded requester id the way every other status does.
+	const [row] = await db
+		.insert(accessRequest)
+		.values(
+			status === 'unverified'
+				? { status, submittedEmail: `analytics-${randomUUID()}@acme.example` }
+				: { requesterId, status }
+		)
+		.returning({ id: accessRequest.id });
+	createdRequestIds.push(row!.id);
 	return row!.id;
 }
 
@@ -80,5 +128,52 @@ describe('downloads', () => {
 
 		const result = await downloads(db, 7);
 		expect(result.top.some((entry) => entry.slug.startsWith('analytics-old-'))).toBe(false);
+	});
+});
+
+describe('funnel', () => {
+	it('counts requests by status inside the window', async () => {
+		const person = await seedRequester();
+		await seedRequest(person, 'pending');
+		await seedRequest(person, 'approved');
+		await seedRequest(person, 'denied');
+
+		const result = await funnel(db, 30);
+
+		expect(result.submitted).toBeGreaterThanOrEqual(3);
+		expect(result.approved).toBeGreaterThanOrEqual(1);
+		expect(result.denied).toBeGreaterThanOrEqual(1);
+	});
+
+	// `unverified` is a submission nobody proved control of. Counting it as
+	// verified would make the funnel's first drop-off invisible, which is the
+	// most interesting number on it.
+	it('does not count an unverified request as verified', async () => {
+		const person = await seedRequester();
+		const before = await funnel(db, 30);
+
+		await seedRequest(person, 'unverified');
+
+		const after = await funnel(db, 30);
+		expect(after.submitted).toBe(before.submitted + 1);
+		expect(after.verified).toBe(before.verified);
+	});
+});
+
+describe('demand', () => {
+	it('ranks the documents people ask for', async () => {
+		const person = await seedRequester();
+		const wanted = await seedDocument(`analytics-wanted-${randomUUID()}`);
+		const first = await seedRequest(person, 'pending');
+		const second = await seedRequest(person, 'pending');
+
+		await db.insert(accessRequestDocument).values([
+			{ requestId: first, documentId: wanted },
+			{ requestId: second, documentId: wanted }
+		]);
+
+		const result = await demand(db, 30);
+		const entry = result.find((row) => row.slug.startsWith('analytics-wanted-'));
+		expect(entry?.requests).toBe(2);
 	});
 });
