@@ -114,7 +114,6 @@
 	"admin_company_report": "Generate access report",
 	"admin_company_report_hint": "The report is a PDF you can send to this company or to an auditor. Administrators only.",
 	"admin_company_requesters": "People",
-	"admin_company_title": "Company",
 	"admin_confirm_delete": "Really delete? This cannot be undone.",
 	"admin_contact_email": "Contact email",
 	"admin_dashboard_companies": "Companies",

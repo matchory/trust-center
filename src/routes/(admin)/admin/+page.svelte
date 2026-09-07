@@ -93,7 +93,14 @@
 		{:else}
 			<DescriptionList>
 				{#each data.companies as row (row.domain)}
-					<dt>{row.domain}</dt>
+					<dt>
+						<a
+							href={localizePath(`/admin/companies/${encodeURIComponent(row.domain)}`, data.locale)}
+							class="underline underline-offset-4"
+						>
+							{row.domain}
+						</a>
+					</dt>
 					<dd>
 						{m.admin_dashboard_companies_requests()}: {row.requests} · {m.admin_dashboard_downloads()}:
 						{row.downloads}

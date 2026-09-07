@@ -13,7 +13,7 @@
 	let { data }: { data: PageData } = $props();
 </script>
 
-<PageHeader title={data.detail.domain} description={m.admin_company_title()} />
+<PageHeader title={data.detail.domain} />
 
 <div class="grid gap-4 md:grid-cols-2">
 	<Panel title={m.admin_company_requesters()}>
