@@ -15,24 +15,28 @@
 	{/if}
 </svelte:head>
 
-<!-- app.css is imported by the root layout, so it reaches the portal too: its
-     dark-mode media query re-aliases --ui-ink to a light colour, and this
-     link sits before the wrapper div below that is what insulates the rest
-     of the portal from those tokens. Tailwind preflight makes `a` inherit
-     colour, so without an explicit focus colour this went to ~1.05:1 against
-     focus:bg-white under OS dark mode — the keyboard affordance disappeared
-     for every dark-mode visitor. focus:bg-panel/focus:text-ink track the
-     theme in both directions instead of hardcoding a colour pair. -->
-<a
-	data-testid="skip-to-content"
-	href="#content"
-	class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded focus:bg-panel focus:px-3 focus:py-2 focus:text-ink focus:shadow"
->
-	{m.portal_skip_to_content()}
-</a>
+<!-- `portal-shell` is the hook app.css hangs `color-scheme` and the focus ring
+     on, which is also why the skip link lives inside it rather than beside it.
+     The colours themselves are plain token utilities now: /branding.css
+     redirects the light ramp's canvas and ink at the operator's two colours
+     and overrides both accent ramps with one derived from their primary, so
+     this markup neither names --tc-* nor needs to know an operator exists.
+     Dark mode is the token layer's, deliberately — see brandingCss(). -->
+<div class="portal-shell min-h-screen bg-canvas text-ink">
+	<!-- Tailwind preflight makes `a` inherit colour, so without an explicit
+	     colour pair this went to ~1.05:1 against a hardcoded white background
+	     under OS dark mode — the keyboard affordance disappeared for every
+	     dark-mode visitor. focus:bg-panel/focus:text-ink track the theme in both
+	     directions instead. -->
+	<a
+		data-testid="skip-to-content"
+		href="#content"
+		class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:text-ink focus:shadow"
+	>
+		{m.portal_skip_to_content()}
+	</a>
 
-<div class="min-h-screen bg-[var(--tc-surface,#fafafa)] text-[var(--tc-ink,#171717)]">
-	<header class="border-b border-neutral-200 bg-white">
+	<header class="border-b border-line bg-panel">
 		<div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-4">
 			<a
 				href={localizePath('/', data.locale)}
@@ -53,7 +57,7 @@
 					<a
 						href={localizePath(section.path, data.locale)}
 						data-testid="nav-{section.path.slice(1)}"
-						class="hover:underline hover:underline-offset-4">{section.label()}</a
+						class="text-ink-muted hover:text-ink">{section.label()}</a
 					>
 				{/each}
 			</nav>
@@ -70,7 +74,7 @@
 
 	<footer
 		data-testid="portal-footer"
-		class="mt-16 border-t border-neutral-200 bg-white px-6 py-8 text-sm text-neutral-500"
+		class="mt-16 border-t border-line bg-panel px-6 py-8 text-sm text-ink-muted"
 	>
 		<div class="mx-auto flex max-w-5xl flex-wrap items-center gap-4">
 			<span>{data.branding.organizationName}</span>

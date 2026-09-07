@@ -148,10 +148,16 @@
 /* Native controls (date pickers, selects, checkboxes, radios, scrollbars)
    render in light appearance regardless of our tokens unless `color-scheme`
    says otherwise — the audit page's date inputs are a black-on-`#161a21`
-   calendar glyph without this. Scoped to `.admin-shell`, not `:root`: the
-   portal's wrapper forces light surfaces unconditionally, and "system" writes
-   no attribute, so `:root` alone cannot tell an admin page from a portal one. */
-.admin-shell {
+   calendar glyph without this, and so are the subscribe form's checkboxes.
+
+   Scoped to the two shells rather than set on `:root`, because the two shells
+   answer the theme question differently: the admin one honours an explicit
+   `[data-theme]` written from its cookie, while the portal follows
+   `prefers-color-scheme` and nothing else (spec §5.1 — a portal response that
+   varied by cookie could not be shared-cached). "System" writes no attribute,
+   so `:root` alone cannot tell an admin page from a portal one. */
+.admin-shell,
+.portal-shell {
 	color-scheme: light;
 }
 
@@ -160,7 +166,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-	:root:not([data-theme='light']) .admin-shell {
+	:root:not([data-theme='light']) .admin-shell,
+	:root:not([data-theme='light']) .portal-shell {
 		color-scheme: dark;
 	}
 }
@@ -171,20 +178,25 @@
 		color: var(--ui-ink);
 	}
 
-	/* There is no focus indicator anywhere in the admin area today, which makes
+	/* There was no focus indicator anywhere in the admin area, which makes
 	   keyboard operation of a console that grants document access invisible.
 	   One rule here rather than a class every call site must remember.
 
-	   Scoped to `.admin-shell`, and it must stay scoped: the accent follows
-	   `prefers-color-scheme`, but the portal's surface does not — that is one
-	   of the operator's own colours, set in the branding namespace. A global
-	   rule therefore drew the dark ramp's #7ca2e8 ring on a near-white page
-	   for every OS-dark visitor, about 2.5:1, under the 3:1 WCAG 1.4.11 asks
-	   of a focus indicator. The portal keeps the browser's own indicator until
-	   it gets its own pass (backlog `PORTAL-VISUAL`); it cannot borrow the
-	   operator's brand colour for one, for the reason the admin layout's
-	   `load` gives. */
-	.admin-shell :focus-visible {
+	   It stays scoped to the shells, and the portal only joined it once the
+	   accent became safe to draw there. The failure it avoids: the accent
+	   follows the theme, so a *global* rule drew the dark ramp's #7ca2e8 ring
+	   on the portal's near-white page for every OS-dark visitor — about 2.5:1,
+	   under the 3:1 WCAG 1.4.11 asks of a focus indicator. Both halves of that
+	   are now fixed. The portal's canvas follows `prefers-color-scheme` too
+	   (its light surface is the operator's colour, its dark surface the token
+	   layer's), and `--ui-accent` on a portal page is the ramp `brandingCss()`
+	   derives from the operator's own hex — normalised to at least 6:1 against
+	   white in light mode and to at least 4.5:1 against the dark panel in dark
+	   mode, for every possible input. The residual case is an operator who
+	   sets a mid-tone `surfaceColor`: their light theme is theirs to own, and
+	   it is body text rather than the ring that fails first. */
+	.admin-shell :focus-visible,
+	.portal-shell :focus-visible {
 		outline: 2px solid var(--ui-accent);
 		outline-offset: 2px;
 	}

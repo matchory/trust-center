@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import SectionHeading from '$lib/components/portal/SectionHeading.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
 	import { UPDATE_KINDS } from '$lib/content-types';
 	import { endonym } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -26,10 +29,10 @@
 />
 
 {#if data.gone}
-	<SectionHeading title={m.manage_gone_title()} />
-	<p data-testid="manage-gone" class="max-w-prose text-neutral-700">{m.manage_gone_body()}</p>
+	<PageHeader size="lg" title={m.manage_gone_title()} />
+	<p data-testid="manage-gone" class="max-w-prose">{m.manage_gone_body()}</p>
 {:else}
-	<SectionHeading title={m.manage_title()} description={m.manage_intro()} />
+	<PageHeader size="lg" title={m.manage_title()} description={m.manage_intro()} />
 
 	<form method="POST" action="?/save" use:enhance class="max-w-xl space-y-4">
 		<input type="hidden" name="token" value={data.token} />
@@ -44,34 +47,32 @@
 						value={topic}
 						data-testid="manage-topic-{topic}"
 						checked={data.topics.includes(topic)}
+						class="accent-accent"
 					/>
 					<span>{updateKindLabel(topic)}</span>
 				</label>
 			{/each}
 			{#if form?.field === 'topics'}
-				<p class="mt-1 text-sm text-red-700">{m.subscribe_error_topics()}</p>
+				<p class="mt-1 text-sm text-danger">{m.subscribe_error_topics()}</p>
 			{/if}
 		</fieldset>
 
-		<label class="block">
-			<span class="mb-1 block text-sm font-medium">{m.manage_language()}</span>
-			<select name="locale" data-testid="manage-locale" class="rounded border px-2 py-1">
+		<Field label={m.manage_language()}>
+			<Select name="locale" data-testid="manage-locale" class="justify-self-start">
 				{#each data.availableLocales as locale (locale)}
 					<option value={locale} selected={locale === data.selectedLocale}>{endonym(locale)}</option
 					>
 				{/each}
-			</select>
-		</label>
+			</Select>
+		</Field>
 
-		<button data-testid="manage-save" class="rounded bg-neutral-900 px-3 py-1.5 text-white"
-			>{m.manage_save()}</button
-		>
+		<Button type="submit" variant="primary" data-testid="manage-save">{m.manage_save()}</Button>
 	</form>
 
 	<form method="POST" action="?/unsubscribe" use:enhance class="mt-8">
 		<input type="hidden" name="token" value={data.token} />
-		<button data-testid="manage-unsubscribe" class="rounded border px-3 py-1.5 text-red-700"
-			>{m.manage_unsubscribe()}</button
+		<Button type="submit" variant="danger" data-testid="manage-unsubscribe"
+			>{m.manage_unsubscribe()}</Button
 		>
 	</form>
 {/if}

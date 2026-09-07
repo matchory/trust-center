@@ -1,8 +1,10 @@
 <script lang="ts">
-	import Badge from '$lib/components/portal/Badge.svelte';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
-	import SectionHeading from '$lib/components/portal/SectionHeading.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
 	import { formatDate } from '$lib/format';
 	import { m } from '$lib/paraglide/messages.js';
 	import { updateKindLabel } from '$lib/portal/update-kinds';
@@ -21,22 +23,18 @@
 	defaultLocale={data.defaultLocale}
 />
 
-<SectionHeading title={m.nav_updates()} description={m.updates_intro()} />
+<PageHeader size="lg" title={m.nav_updates()} description={m.updates_intro()} />
 
 {#if data.posts.length === 0}
-	<p data-testid="updates-empty" class="text-neutral-600">{m.updates_empty()}</p>
+	<EmptyState data-testid="updates-empty" message={m.updates_empty()} />
 {:else}
 	<ol class="grid gap-4">
 		{#each data.posts as post (post.id)}
-			<li>
-				<article
-					data-testid="update-{post.slug}"
-					id={post.slug}
-					class="rounded-lg border border-neutral-200 bg-white p-5"
-				>
+			<li data-testid="update-{post.slug}" id={post.slug}>
+				<Panel>
 					<div class="flex flex-wrap items-baseline gap-2">
 						<Badge tone="neutral">{updateKindLabel(post.kind)}</Badge>
-						<time datetime={post.publishedAt.toISOString()} class="text-sm text-neutral-500">
+						<time datetime={post.publishedAt.toISOString()} class="text-sm text-ink-muted">
 							{formatDate(post.publishedAt, data.locale)}
 						</time>
 						{#if post.isTranslationFallback}
@@ -46,8 +44,8 @@
 
 					<h2 class="mt-2 font-medium">{post.title}</h2>
 					<!-- Plain text, for the same reason as the FAQ. -->
-					<p class="mt-1 whitespace-pre-line text-neutral-600">{post.body}</p>
-				</article>
+					<p class="mt-1 whitespace-pre-line text-ink-muted">{post.body}</p>
+				</Panel>
 			</li>
 		{/each}
 	</ol>

@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import SectionHeading from '$lib/components/portal/SectionHeading.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { UPDATE_KINDS } from '$lib/content-types';
 	import { m } from '$lib/paraglide/messages.js';
 	import { updateKindLabel } from '$lib/portal/update-kinds';
@@ -10,6 +13,11 @@
 	let { data, form }: PageProps = $props();
 </script>
 
+<!-- Indexable, unlike the two token-bearing pages below it (backlog
+     `SUBSCRIBE-INDEX`). It is a `PORTAL_SECTIONS` entry, so every indexed
+     portal page links to it; `noindex` here also suppressed its canonical URL
+     and its hreflang alternates and kept it out of the sitemap, which is a
+     lot of SEO damage for a page that holds no secret. -->
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.subscribe_title()}
@@ -18,32 +26,27 @@
 	locale={data.locale}
 	locales={data.locales}
 	defaultLocale={data.defaultLocale}
-	noindex
 />
 
 {#if form?.submitted}
-	<SectionHeading title={m.subscribe_submitted_title()} />
-	<p data-testid="subscribe-submitted" class="max-w-prose text-neutral-700">
-		{m.subscribe_submitted_body()}
-	</p>
+	<PageHeader size="lg" title={m.subscribe_submitted_title()} />
+	<p data-testid="subscribe-submitted" class="max-w-prose">{m.subscribe_submitted_body()}</p>
 {:else}
-	<SectionHeading title={m.subscribe_title()} description={m.subscribe_intro()} />
+	<PageHeader size="lg" title={m.subscribe_title()} description={m.subscribe_intro()} />
 
 	<form method="POST" use:enhance class="max-w-xl space-y-4">
-		<label class="block">
-			<span class="mb-1 block text-sm font-medium">{m.subscribe_email()}</span>
-			<input
+		<Field
+			label={m.subscribe_email()}
+			error={form?.field === 'email' ? m.subscribe_error_email() : null}
+		>
+			<Input
 				name="email"
 				type="email"
 				required
 				autocomplete="email"
 				data-testid="subscribe-email"
-				class="w-full rounded border px-3 py-2"
 			/>
-			{#if form?.field === 'email'}
-				<p class="mt-1 text-sm text-red-700">{m.subscribe_error_email()}</p>
-			{/if}
-		</label>
+		</Field>
 
 		<fieldset>
 			<legend class="mb-1 block text-sm font-medium">{m.subscribe_topics()}</legend>
@@ -54,23 +57,24 @@
 						name="topics"
 						value={topic}
 						data-testid="subscribe-topic-{topic}"
+						class="accent-accent"
 					/>
 					<span>{updateKindLabel(topic)}</span>
 				</label>
 			{/each}
 			{#if form?.field === 'topics'}
-				<p class="mt-1 text-sm text-red-700">{m.subscribe_error_topics()}</p>
+				<p class="mt-1 text-sm text-danger">{m.subscribe_error_topics()}</p>
 			{/if}
 		</fieldset>
 
 		{#if form?.field === 'throttled'}
-			<p data-testid="subscribe-throttled" class="text-sm text-red-700">
+			<p data-testid="subscribe-throttled" class="text-sm text-danger">
 				{m.subscribe_error_throttled()}
 			</p>
 		{/if}
 
-		<button data-testid="subscribe-submit" class="rounded bg-neutral-900 px-3 py-1.5 text-white"
-			>{m.subscribe_submit()}</button
+		<Button type="submit" variant="primary" data-testid="subscribe-submit"
+			>{m.subscribe_submit()}</Button
 		>
 	</form>
 {/if}
