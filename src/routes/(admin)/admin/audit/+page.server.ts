@@ -22,12 +22,14 @@ function day(value: string, endOfDay: boolean): Date | undefined {
 	return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-export const load: PageServerLoad = async ({ locals, url }) => {
-	// Admin only, not approver: the log carries every actor's IP and the full
-	// history of the deployment, which is more than triage needs.
-	requireAdminRole(locals, 'The audit log is restricted to administrators.');
-
-	const params = url.searchParams;
+/**
+ * The query string, turned into a filter — shared with the CSV export
+ * (`export/+server.ts`) so the two surfaces cannot disagree about what a
+ * filter means: actor-type validation against `ACTOR_TYPES`, the day-boundary
+ * rule in `day()`, and the `before` cursor. Callers set their own `limit` —
+ * the page pages, the export caps at `MAX_LIMIT`.
+ */
+export function filterFrom(params: URLSearchParams): AuditFilter {
 	const action = text(params, 'action');
 	const actorTypeParam = text(params, 'actorType');
 	const actorType = (ACTOR_TYPES as readonly string[]).includes(actorTypeParam)
@@ -37,12 +39,23 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const to = text(params, 'to');
 	const before = text(params, 'before');
 
-	const filter: AuditFilter = {
+	return {
 		action: action || undefined,
 		actorType: actorType || undefined,
 		from: day(from, false),
 		to: day(to, true),
-		beforeSeq: /^\d+$/.test(before) ? BigInt(before) : undefined,
+		beforeSeq: /^\d+$/.test(before) ? BigInt(before) : undefined
+	};
+}
+
+export const load: PageServerLoad = async ({ locals, url }) => {
+	// Admin only, not approver: the log carries every actor's IP and the full
+	// history of the deployment, which is more than triage needs.
+	requireAdminRole(locals, 'The audit log is restricted to administrators.');
+
+	const params = url.searchParams;
+	const filter: AuditFilter = {
+		...filterFrom(params),
 		// One more than the page, so the presence of a next page is known
 		// without a second count query over a table that only grows.
 		limit: PAGE_SIZE + 1
@@ -63,7 +76,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		// already built above; the rows carry it as a string so the payload
 		// stays plain JSON.
 		events: page.map((event) => ({ ...event, seq: event.seq.toString() })),
-		filter: { action, actorType, from, to },
+		filter: {
+			action: text(params, 'action'),
+			actorType: filter.actorType ?? '',
+			from: text(params, 'from'),
+			to: text(params, 'to')
+		},
 		actorTypes: ACTOR_TYPES,
 		older
 	};

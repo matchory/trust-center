@@ -58,6 +58,7 @@
 	"admin_audit_apply": "Anwenden",
 	"admin_audit_clear": "Zurücksetzen",
 	"admin_audit_details": "Details",
+	"admin_audit_export": "CSV exportieren",
 	"admin_audit_from": "Von",
 	"admin_audit_intro": "Alle aufgezeichneten Ereignisse, neueste zuerst. Die Filter stehen in der URL – eine gefilterte Ansicht lässt sich als Link weitergeben.",
 	"admin_audit_ip": "IP",

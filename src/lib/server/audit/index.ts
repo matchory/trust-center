@@ -171,3 +171,58 @@ export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEve
 		.orderBy(desc(auditEvent.seq))
 		.limit(Math.min(filter.limit ?? 100, MAX_LIMIT));
 }
+
+/** The CSV export's row shape — every column the export publishes, and
+ * nothing else (no `id`, no `request_id`: not part of the export's contract). */
+export interface AuditExportRow {
+	seq: string;
+	at: string;
+	actorType: string;
+	actorId: string | null;
+	action: string;
+	subjectType: string | null;
+	subjectId: string | null;
+	ip: string | null;
+	ua: string | null;
+	meta: string | null;
+}
+
+/**
+ * The CSV export's projection. Raw `db.execute`, not `queryEvents`'s typed
+ * select, and every value read as text — the same trap `auditsink/serialize.ts`'s
+ * AUDIT_SELECT and `api/activity.ts`'s readActivity both exist for (spec §4.1):
+ * `db.execute` skips postgres-js's type parsers, so `seq` (bigserial) and `at`
+ * (timestamptz) are cast to text in SQL rather than left to arrive as whatever
+ * the driver's default happens to be, and `meta` (jsonb) is spliced through
+ * as raw text rather than round-tripped through JSON.parse/stringify, which
+ * would silently narrow an arbitrary-precision numeric to a double.
+ *
+ * Capped at MAX_LIMIT rather than streamed, paginated, or requiring a filter:
+ * audit_event only grows, and this table already has one answer to "how much
+ * can be asked for at once" (MAX_LIMIT, the same ceiling the inbound API
+ * enforces) — an export is not a second answer. An unfiltered export is
+ * therefore the newest MAX_LIMIT rows, same order as the page, rather than a
+ * scan of the whole ledger.
+ *
+ * Only honours the fields the admin page's filter form produces — action,
+ * actorType, from, to, beforeSeq. `actorId`/`subjectType`/`subjectId`/`limit`
+ * on the filter are silently ignored; the one caller is `filterFrom`, which
+ * never sets them.
+ */
+export async function queryEventsForExport(db: Db, filter: AuditFilter): Promise<AuditExportRow[]> {
+	return (await db.execute(sql`
+		SELECT seq::text AS seq,
+		       to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+		       actor_type AS "actorType", actor_id AS "actorId", action,
+		       subject_type AS "subjectType", subject_id AS "subjectId", ip, ua,
+		       meta::text AS meta
+		FROM audit_event
+		WHERE (${filter.action ?? null}::text IS NULL OR action = ${filter.action ?? null})
+		  AND (${filter.actorType ?? null}::text IS NULL OR actor_type = ${filter.actorType ?? null})
+		  AND (${filter.from ?? null}::timestamptz IS NULL OR at >= ${filter.from ?? null})
+		  AND (${filter.to ?? null}::timestamptz IS NULL OR at <= ${filter.to ?? null})
+		  AND (${filter.beforeSeq ?? null}::bigint IS NULL OR seq < ${filter.beforeSeq ?? null})
+		ORDER BY seq DESC
+		LIMIT ${MAX_LIMIT}
+	`)) as unknown as AuditExportRow[];
+}
