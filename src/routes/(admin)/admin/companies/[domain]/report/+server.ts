@@ -25,7 +25,10 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 	const config = getConfig();
 	const domain = params.domain.toLowerCase();
 	const generatedAt = new Date();
-	const detail = await companyDetail(db, domain);
+	// `getBranding` needs nothing `companyDetail` produces, and `companyDetail`
+	// is the slowest read on this branch (spec §7.1) — awaiting the two in series
+	// would put a second round trip behind it for no reason.
+	const [detail, branding] = await Promise.all([companyDetail(db, domain), getBranding(db)]);
 
 	// This is the one artifact that names identified people and leaves the
 	// building (spec §6.1: "if [the subsystem writes events,] the declaration
@@ -46,7 +49,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 
 	const bytes = await renderReport({
 		detail,
-		organization: (await getBranding(db)).organizationName,
+		organization: branding.organizationName,
 		generatedAt,
 		baseUrl: config.baseUrl,
 		fontDir: config.ndaFontDir

@@ -35,7 +35,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		// stays plain JSON.
 		events: page.map((event) => ({ ...event, seq: event.seq.toString() })),
 		filter: {
-			action: text(params, 'action'),
+			action: filter.action ?? '',
 			actorType: filter.actorType ?? '',
 			from: text(params, 'from'),
 			to: text(params, 'to')

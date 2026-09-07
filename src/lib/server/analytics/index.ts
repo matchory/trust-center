@@ -8,10 +8,7 @@ import {
 	requester
 } from '../db/schema';
 import type { Db } from '../db';
-
-export const ANALYTICS_WINDOWS = [7, 30, 90] as const;
-export type AnalyticsWindow = (typeof ANALYTICS_WINDOWS)[number];
-export const DEFAULT_WINDOW: AnalyticsWindow = 30;
+import type { AnalyticsWindow } from '../../analytics-types';
 
 /**
  * Every dashboard query starts here. `audit_event` is append-only and never
@@ -123,23 +120,27 @@ export async function funnel(
 }> {
 	const since = windowStart(days);
 
-	const [requests] = await db
-		.select({
-			submitted: sql<number>`count(*)::int`,
-			// Everything past `unverified` has had its address proven. The first
-			// drop-off is the most interesting number on the funnel, so it must not
-			// be hidden by counting a submission as a verification.
-			verified: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} <> 'unverified')::int`,
-			approved: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} = 'approved')::int`,
-			denied: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} = 'denied')::int`
-		})
-		.from(accessRequest)
-		.where(gte(accessRequest.createdAt, since));
+	// Batched for the reason `downloads()` gives above: the two statements share
+	// nothing, so run in series their latencies simply add.
+	const [[requests], [grants]] = await Promise.all([
+		db
+			.select({
+				submitted: sql<number>`count(*)::int`,
+				// Everything past `unverified` has had its address proven. The first
+				// drop-off is the most interesting number on the funnel, so it must not
+				// be hidden by counting a submission as a verification.
+				verified: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} <> 'unverified')::int`,
+				approved: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} = 'approved')::int`,
+				denied: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} = 'denied')::int`
+			})
+			.from(accessRequest)
+			.where(gte(accessRequest.createdAt, since)),
 
-	const [grants] = await db
-		.select({ granted: sql<number>`count(*)::int` })
-		.from(accessGrant)
-		.where(gte(accessGrant.grantedAt, since));
+		db
+			.select({ granted: sql<number>`count(*)::int` })
+			.from(accessGrant)
+			.where(gte(accessGrant.grantedAt, since))
+	]);
 
 	return {
 		submitted: requests?.submitted ?? 0,
@@ -245,6 +246,13 @@ export async function companies(
  * tracks one company's own activity rather than the ledger's age (spec §2).
  */
 export async function companyDetail(db: Db, domain: string): Promise<CompanyDetail> {
+	// The empty domain is refused here, in JavaScript, rather than as a
+	// `<> ''` clause in the query below: that clause compared a bound parameter
+	// to a literal, so it read like a column filter while compiling to a
+	// constant. `company_domain` is `''` for every erased requester, and this is
+	// the line that keeps a report about them from being assembled (spec §4.1).
+	if (domain === '') return { domain, requesters: [], grants: [], downloads: [] };
+
 	const requesters = await db
 		.select({
 			id: requester.id,
@@ -253,57 +261,61 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 			firstSeenAt: requester.firstSeenAt
 		})
 		.from(requester)
-		.where(and(eq(requester.companyDomain, domain), sql`${domain} <> ''`))
+		.where(eq(requester.companyDomain, domain))
 		.orderBy(requester.firstSeenAt);
 
 	const ids = requesters.map((row) => row.id);
 	if (ids.length === 0) return { domain, requesters: [], grants: [], downloads: [] };
 
-	const grants = await db
-		.select({
-			id: accessGrant.id,
-			grantedAt: accessGrant.grantedAt,
-			expiresAt: accessGrant.expiresAt,
-			acceptanceDueAt: accessGrant.acceptanceDueAt,
-			revokedAt: accessGrant.revokedAt
-		})
-		.from(accessGrant)
-		.where(inArray(accessGrant.requesterId, ids))
-		.orderBy(desc(accessGrant.grantedAt));
+	// Both reads depend only on `ids`, so they go together — the same batching
+	// `downloads()` and `funnel()` do, and this is the slower pair.
+	const [grants, rows] = await Promise.all([
+		db
+			.select({
+				id: accessGrant.id,
+				grantedAt: accessGrant.grantedAt,
+				expiresAt: accessGrant.expiresAt,
+				acceptanceDueAt: accessGrant.acceptanceDueAt,
+				revokedAt: accessGrant.revokedAt
+			})
+			.from(accessGrant)
+			.where(inArray(accessGrant.requesterId, ids))
+			.orderBy(desc(accessGrant.grantedAt)),
 
-	const rows = await db
-		.select({
-			slug: documentName,
-			at: auditEvent.at,
-			version: sql<number | null>`(${auditEvent.meta}->>'version')::int`,
-			// Text, not a foreign key — `auditEvent.actorId` names no `references()`,
-			// because `purgeRequester` must be free to null it without a constraint
-			// getting in the way. Safe as a plain string here for the same reason
-			// the `inArray` below is: this column already carries the id as text.
-			requesterId: sql<string>`${auditEvent.actorId}`
-		})
-		.from(auditEvent)
-		.leftJoin(document, documentOfEvent)
-		// `actor_type` and `actor_id` together, which is how `purge.ts` states
-		// event ownership — and the two modules must agree, because the erasure
-		// boundary *is* the claim that purge reaches everything analytics
-		// attributes. `actor_id` alone also cannot use the composite
-		// `audit_event_actor_idx`, which made this the slowest read on the branch.
-		//
-		// `actor_id` is text and the ids are uuid strings, so this is a plain
-		// inArray. What actually removes an erased requester from this query is
-		// the domain filter above: their company_domain is blanked to '', so they
-		// never make it into `ids` in the first place. The nulled actor_id below
-		// is a second, independent guarantee — it matters only if `ids`
-		// construction is ever loosened to admit them again.
-		.where(
-			and(
-				eq(auditEvent.action, 'document.downloaded'),
-				eq(auditEvent.actorType, 'requester'),
-				inArray(auditEvent.actorId, ids)
+		db
+			.select({
+				slug: documentName,
+				at: auditEvent.at,
+				version: sql<number | null>`(${auditEvent.meta}->>'version')::int`,
+				// Text, not a foreign key — `auditEvent.actorId` names no `references()`,
+				// because `purgeRequester` must be free to null it without a constraint
+				// getting in the way. Safe as a plain string here for the same reason
+				// the `inArray` below is: this column already carries the id as text.
+				requesterId: sql<string>`${auditEvent.actorId}`
+			})
+			.from(auditEvent)
+			.leftJoin(document, documentOfEvent)
+			// `actor_type` and `actor_id` together, which is how `purge.ts` states
+			// event ownership — and the two modules must agree, because the erasure
+			// boundary *is* the claim that purge reaches everything analytics
+			// attributes. `actor_id` alone also cannot use the composite
+			// `audit_event_actor_idx`, which made this the slowest read on the branch.
+			//
+			// `actor_id` is text and the ids are uuid strings, so this is a plain
+			// inArray. What actually removes an erased requester from this query is
+			// the domain filter above: their company_domain is blanked to '', so they
+			// never make it into `ids` in the first place. The nulled actor_id below
+			// is a second, independent guarantee — it matters only if `ids`
+			// construction is ever loosened to admit them again.
+			.where(
+				and(
+					eq(auditEvent.action, 'document.downloaded'),
+					eq(auditEvent.actorType, 'requester'),
+					inArray(auditEvent.actorId, ids)
+				)
 			)
-		)
-		.orderBy(desc(auditEvent.at));
+			.orderBy(desc(auditEvent.at))
+	]);
 
 	// The report's whole purpose (spec §4) is naming who took what, so the
 	// join back to a name happens here rather than leaving two lists for a

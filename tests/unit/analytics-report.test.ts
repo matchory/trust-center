@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { reportBody } from '../../src/lib/server/analytics/report';
+import type { CompanyDetail } from '../../src/lib/server/analytics';
 import type { Root, RootContent } from 'mdast';
 
-const detail = {
+// Typed as the contract `reportBody` consumes, not as whatever this literal
+// infers: `expiresAt: null` inferred as `null` made `withGrant` unable to vary
+// the one field half these cases are about.
+const detail: CompanyDetail = {
 	domain: 'acme.example',
 	requesters: [
 		{ id: 'r1', name: 'A Person', email: 'a@acme.example', firstSeenAt: new Date('2026-01-02') }
@@ -31,6 +35,22 @@ const detail = {
 	]
 };
 
+const GENERATED_AT = new Date('2026-02-01');
+const BASE_URL = 'https://trust.example.com';
+
+/** The fixture rendered. Every case below renders at the same instant against
+ *  the same base URL; spelling all three arguments out per case buried which
+ *  argument a case was actually varying. */
+const render = (input = detail) => reportBody(input, GENERATED_AT, BASE_URL);
+
+/** The base fixture with one grant field varied. Each grant-state case differs
+ *  from the headline flow in one or two fields, and writing the whole five-field
+ *  object out per case hid exactly that. */
+const withGrant = (fields: Partial<CompanyDetail['grants'][number]>): CompanyDetail => ({
+	...detail,
+	grants: [{ ...detail.grants[0]!, ...fields }]
+});
+
 /** Collects every `text` node's value, in document order — what a reader sees. */
 function flatten(node: Root | RootContent, out: string[]): string[] {
 	if (node.type === 'text') out.push(node.value);
@@ -40,7 +60,7 @@ function flatten(node: Root | RootContent, out: string[]): string[] {
 
 describe('reportBody', () => {
 	it('names the company, the people, who took what and who they were', () => {
-		const body = reportBody(detail, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render();
 
 		expect(body).toContain('acme.example');
 		expect(body).toContain('a@acme.example');
@@ -56,7 +76,7 @@ describe('reportBody', () => {
 	 * unreliable — when it is behaving exactly as designed.
 	 */
 	it('states that erasure removes attribution without removing the event', () => {
-		const body = reportBody(detail, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render();
 
 		expect(body.toLowerCase()).toContain('erasure');
 		expect(body).toContain('https://trust.example.com');
@@ -68,7 +88,7 @@ describe('reportBody', () => {
 	// tense only) would have invited the wrong belief — recast in the perfect,
 	// covering before and after alike.
 	it('does not imply erasure only ever happens after the report is read', () => {
-		const body = reportBody(detail, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render();
 
 		expect(body).toContain('whether before or after this report was generated');
 	});
@@ -78,7 +98,7 @@ describe('reportBody', () => {
 	// and grant scope are real activity this report does not carry (ruled as
 	// follow-up work, spec §4).
 	it('enumerates what it covers and says plainly what it excludes', () => {
-		const body = reportBody(detail, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render();
 
 		expect(body).not.toMatch(/covers all activity/i);
 		expect(body).toContain('agreement acceptances');
@@ -93,7 +113,7 @@ describe('reportBody', () => {
 	 * anywhere in the paragraph that makes the disclosure.
 	 */
 	it('gives no number for erased requesters', () => {
-		const body = reportBody(detail, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render();
 		const sentence =
 			'This report gives no count of such requesters, because that count would itself be ' +
 			'information about people who asked to be forgotten.';
@@ -109,9 +129,7 @@ describe('reportBody', () => {
 	it('parses as the Markdown subset the PDF engine accepts', async () => {
 		const { parseAgreementBody } = await import('../../src/lib/markdown/subset');
 
-		expect(() =>
-			parseAgreementBody(reportBody(detail, new Date('2026-02-01'), 'https://trust.example.com'))
-		).not.toThrow();
+		expect(() => parseAgreementBody(render())).not.toThrow();
 	});
 
 	// `remark-gfm` is deliberately not installed, so a pipe table parses to a
@@ -119,45 +137,19 @@ describe('reportBody', () => {
 	// one leaking into the source. This is the assertion that actually stands in
 	// for "no table": the generator must never emit pipe-table syntax at all.
 	it('never emits pipe-table syntax', () => {
-		const body = reportBody(detail, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render();
 		expect(body).not.toMatch(/^\s*\|.*\|\s*$/m);
 	});
 
 	// A grant that has already lapsed must read as lapsed, not as live — an
 	// auditor scanning the list for "still active" has only this document.
 	it('marks a lapsed grant as expired rather than merely stating its date', () => {
-		const lapsed = {
-			...detail,
-			grants: [
-				{
-					id: 'g1',
-					grantedAt: new Date('2026-01-03'),
-					expiresAt: new Date('2026-01-20'),
-					acceptanceDueAt: null,
-					revokedAt: null
-				}
-			]
-		};
-
-		const body = reportBody(lapsed, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render(withGrant({ expiresAt: new Date('2026-01-20'), acceptanceDueAt: null }));
 		expect(body).toContain('expired 2026-01-20');
 	});
 
 	it('marks a not-yet-lapsed grant as still expiring, not expired', () => {
-		const active = {
-			...detail,
-			grants: [
-				{
-					id: 'g1',
-					grantedAt: new Date('2026-01-03'),
-					expiresAt: new Date('2026-03-01'),
-					acceptanceDueAt: null,
-					revokedAt: null
-				}
-			]
-		};
-
-		const body = reportBody(active, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render(withGrant({ expiresAt: new Date('2026-03-01'), acceptanceDueAt: null }));
 		expect(body).toContain('expires 2026-03-01');
 		expect(body).not.toContain('expired 2026-03-01');
 	});
@@ -171,7 +163,7 @@ describe('reportBody', () => {
 	 * is accepted, so this was the headline flow.
 	 */
 	it('says an unaccepted grant confers no access, never that it has no expiry', () => {
-		const body = reportBody(detail, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render();
 
 		expect(body).not.toContain('no expiry set');
 		expect(body).toContain('not yet in force');
@@ -182,20 +174,7 @@ describe('reportBody', () => {
 	// Past its deadline the grant is not merely waiting — it never came into
 	// force, and it never will. The two must not read the same.
 	it('distinguishes a grant past its acceptance deadline from one still awaiting it', () => {
-		const lapsedDeadline = {
-			...detail,
-			grants: [
-				{
-					id: 'g1',
-					grantedAt: new Date('2026-01-03'),
-					expiresAt: null,
-					acceptanceDueAt: new Date('2026-01-10'),
-					revokedAt: null
-				}
-			]
-		};
-
-		const body = reportBody(lapsedDeadline, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render(withGrant({ acceptanceDueAt: new Date('2026-01-10') }));
 		expect(body).toContain('never came into force');
 		expect(body).toContain('was not accepted by 2026-01-10');
 		expect(body).not.toContain('not yet in force');
@@ -204,20 +183,7 @@ describe('reportBody', () => {
 	// Revocation wins over every other state, which is `grantState()`'s
 	// documented priority order and not this module's own opinion.
 	it('reports a revoked grant as revoked even though it has no expiry', () => {
-		const revoked = {
-			...detail,
-			grants: [
-				{
-					id: 'g1',
-					grantedAt: new Date('2026-01-03'),
-					expiresAt: null,
-					acceptanceDueAt: new Date('2026-02-10'),
-					revokedAt: new Date('2026-01-15')
-				}
-			]
-		};
-
-		const body = reportBody(revoked, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render(withGrant({ revokedAt: new Date('2026-01-15') }));
 		expect(body).toContain('revoked 2026-01-15');
 		expect(body).not.toContain('not yet in force');
 	});
@@ -227,7 +193,7 @@ describe('reportBody', () => {
 	// for a slug, and the only stated reason a download can look odd is erasure,
 	// which is the wrong cause.
 	it('discloses that a since-deleted document is named by its identifier', () => {
-		const body = reportBody(detail, new Date('2026-02-01'), 'https://trust.example.com');
+		const body = render();
 
 		expect(body).toContain('has since been deleted from this trust centre is still listed');
 		expect(body).toContain("named by that document's internal identifier");
@@ -265,11 +231,9 @@ describe('reportBody', () => {
 			]
 		};
 
-		const body = reportBody(hostile, new Date('2026-02-01'), 'https://trust.example.com');
-
-		expect(() => parseAgreementBody(body)).not.toThrow();
-
-		const root = parseAgreementBody(body);
+		// Parsed once and asserted on: a `not.toThrow()` before this line only
+		// repeated what reaching `flatten` below already proves.
+		const root = parseAgreementBody(render(hostile));
 		const text = flatten(root, []).join('');
 		expect(text).toContain(hostileName);
 	});

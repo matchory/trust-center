@@ -5,33 +5,25 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import { ANALYTICS_WINDOWS } from '$lib/analytics-types';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
-
-	// Literal window values rather than importing `AnalyticsWindow` from
-	// `$lib/server/analytics`: that module is server-only, and this component
-	// ships to the client.
-	const WINDOWS = [
-		{ days: 7 as const, label: () => m.admin_dashboard_window_7() },
-		{ days: 30 as const, label: () => m.admin_dashboard_window_30() },
-		{ days: 90 as const, label: () => m.admin_dashboard_window_90() }
-	];
 </script>
 
 <PageHeader title={data.staff.name} description={m.admin_dashboard_intro()}>
 	{#snippet actions()}
 		<div class="flex gap-2" data-testid="dashboard-window">
-			{#each WINDOWS as w (w.days)}
+			{#each ANALYTICS_WINDOWS as days (days)}
 				<Button
-					href="{localizePath('/admin', data.locale)}?window={w.days}"
-					variant={data.window === w.days ? 'primary' : 'secondary'}
+					href="{localizePath('/admin', data.locale)}?window={days}"
+					variant={data.window === days ? 'primary' : 'secondary'}
 					size="sm"
-					data-testid="dashboard-window-{w.days}"
+					data-testid="dashboard-window-{days}"
 				>
-					{w.label()}
+					{m.admin_dashboard_window({ days })}
 				</Button>
 			{/each}
 		</div>

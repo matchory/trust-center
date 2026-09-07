@@ -1,8 +1,8 @@
 <script lang="ts">
-	import Badge from '$lib/components/ui/Badge.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import GrantStateBadge from '$lib/components/admin/GrantStateBadge.svelte';
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { formatDate, formatDateTime } from '$lib/format';
@@ -11,25 +11,6 @@
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
-
-	// The same labels and tones the grants list and the requester page use — a
-	// grant's state must not read differently depending on which admin screen
-	// you are looking at.
-	const STATE_LABEL: Record<string, () => string> = {
-		active: () => m.admin_grant_state_active(),
-		expired: () => m.admin_grant_state_expired(),
-		revoked: () => m.admin_grant_state_revoked(),
-		pending_acceptance: () => m.admin_grant_state_pending_acceptance(),
-		unaccepted: () => m.admin_grant_state_unaccepted()
-	};
-
-	const STATE_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
-		active: 'ok',
-		expired: 'neutral',
-		revoked: 'danger',
-		pending_acceptance: 'warn',
-		unaccepted: 'warn'
-	};
 </script>
 
 <PageHeader title={data.detail.domain} />
@@ -63,9 +44,7 @@
 				{#each data.detail.grants as grant (grant.id)}
 					<dt>{formatDate(grant.grantedAt, data.locale)}</dt>
 					<dd>
-						<Badge tone={STATE_TONE[grant.state] ?? 'neutral'}>
-							{STATE_LABEL[grant.state]?.() ?? grant.state}
-						</Badge>
+						<GrantStateBadge state={grant.state} />
 						{#if grant.expiresAt}
 							· {formatDate(grant.expiresAt, data.locale)}
 						{/if}

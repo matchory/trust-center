@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, lte, sql, type SQL } from 'drizzle-orm';
 import { auditEvent } from '../db/schema';
 import type { Db } from '../db';
 import { activeTraceId } from '../telemetry';
@@ -151,8 +151,16 @@ export interface AuditFilter {
  */
 export const MAX_LIMIT = 500;
 
-export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEventRow[]> {
-	const conditions = [];
+/**
+ * What an `AuditFilter` means, in one place. The page and the CSV export read
+ * the same table through the same filter object, and the export used to spell
+ * the predicate out a second time in raw SQL — where it honoured five of these
+ * nine fields and silently dropped the rest. A filter the page narrows by and
+ * the export ignores hands an operator a wider slice of a table carrying every
+ * actor's IP than the screen they exported from.
+ */
+function auditConditions(filter: AuditFilter): SQL[] {
+	const conditions: SQL[] = [];
 	if (filter.action) conditions.push(eq(auditEvent.action, filter.action));
 	if (filter.actorType) conditions.push(eq(auditEvent.actorType, filter.actorType));
 	if (filter.actorId) conditions.push(eq(auditEvent.actorId, filter.actorId));
@@ -163,6 +171,11 @@ export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEve
 	// Keyset rather than OFFSET: the log only grows, and OFFSET over a growing
 	// table both slows down and skips rows as new events arrive mid-paging.
 	if (filter.beforeSeq !== undefined) conditions.push(lt(auditEvent.seq, filter.beforeSeq));
+	return conditions;
+}
+
+export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEventRow[]> {
+	const conditions = auditConditions(filter);
 
 	return db
 		.select()
@@ -188,41 +201,41 @@ export interface AuditExportRow {
 }
 
 /**
- * The CSV export's projection. Raw `db.execute`, not `queryEvents`'s typed
- * select, and every value read as text — the same trap `auditsink/serialize.ts`'s
- * AUDIT_SELECT and `api/activity.ts`'s readActivity both exist for (spec §4.1):
- * `db.execute` skips postgres-js's type parsers, so `seq` (bigserial) and `at`
- * (timestamptz) are cast to text in SQL rather than left to arrive as whatever
- * the driver's default happens to be, and `meta` (jsonb) is spliced through
- * as raw text rather than round-tripped through JSON.parse/stringify, which
- * would silently narrow an arbitrary-precision numeric to a double.
+ * The CSV export's projection: the same rows `queryEvents` would return, with
+ * every value read as text.
  *
- * Capped at MAX_LIMIT rather than streamed, paginated, or requiring a filter:
- * audit_event only grows, and this table already has one answer to "how much
- * can be asked for at once" (MAX_LIMIT, the same ceiling the inbound API
- * enforces) — an export is not a second answer. An unfiltered export is
- * therefore the newest MAX_LIMIT rows, same order as the page, rather than a
- * scan of the whole ledger.
+ * The casts are the trap `auditsink/serialize.ts`'s AUDIT_SELECT and
+ * `api/activity.ts`'s readActivity both exist for — `seq` is a bigserial and
+ * `at` a timestamptz, and `meta` is jsonb whose arbitrary-precision numerics a
+ * JSON.parse/stringify round trip would silently narrow to a double. Casting in
+ * SQL means the driver hands back exactly the characters that reach the file.
  *
- * Only honours the fields the admin page's filter form produces — action,
- * actorType, from, to, beforeSeq. `actorId`/`subjectType`/`subjectId`/`limit`
- * on the filter are silently ignored; the one caller is `filterFrom`, which
- * never sets them.
+ * The predicate is `auditConditions`, shared with the page, so no field of
+ * `AuditFilter` can be honoured by one surface and ignored by the other. The
+ * one deliberate difference is the cap: MAX_LIMIT rather than `filter.limit`,
+ * because `audit_event` only grows and this table already has one answer to
+ * "how much can be asked for at once" — an export is not a second answer. An
+ * unfiltered export is therefore the newest MAX_LIMIT rows, in the page's own
+ * order, rather than a scan of the whole ledger.
  */
 export async function queryEventsForExport(db: Db, filter: AuditFilter): Promise<AuditExportRow[]> {
-	return (await db.execute(sql`
-		SELECT seq::text AS seq,
-		       to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
-		       actor_type AS "actorType", actor_id AS "actorId", action,
-		       subject_type AS "subjectType", subject_id AS "subjectId", ip, ua,
-		       meta::text AS meta
-		FROM audit_event
-		WHERE (${filter.action ?? null}::text IS NULL OR action = ${filter.action ?? null})
-		  AND (${filter.actorType ?? null}::text IS NULL OR actor_type = ${filter.actorType ?? null})
-		  AND (${filter.from ?? null}::timestamptz IS NULL OR at >= ${filter.from ?? null})
-		  AND (${filter.to ?? null}::timestamptz IS NULL OR at <= ${filter.to ?? null})
-		  AND (${filter.beforeSeq ?? null}::bigint IS NULL OR seq < ${filter.beforeSeq ?? null})
-		ORDER BY seq DESC
-		LIMIT ${MAX_LIMIT}
-	`)) as unknown as AuditExportRow[];
+	const conditions = auditConditions(filter);
+
+	return db
+		.select({
+			seq: sql<string>`${auditEvent.seq}::text`,
+			at: sql<string>`to_char(${auditEvent.at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+			actorType: auditEvent.actorType,
+			actorId: auditEvent.actorId,
+			action: auditEvent.action,
+			subjectType: auditEvent.subjectType,
+			subjectId: auditEvent.subjectId,
+			ip: auditEvent.ip,
+			ua: auditEvent.ua,
+			meta: sql<string | null>`${auditEvent.meta}::text`
+		})
+		.from(auditEvent)
+		.where(conditions.length > 0 ? and(...conditions) : undefined)
+		.orderBy(desc(auditEvent.seq))
+		.limit(MAX_LIMIT);
 }

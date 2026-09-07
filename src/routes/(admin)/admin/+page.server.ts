@@ -1,26 +1,7 @@
-import {
-	ANALYTICS_WINDOWS,
-	companies,
-	DEFAULT_WINDOW,
-	demand,
-	downloads,
-	funnel,
-	type AnalyticsWindow
-} from '$lib/server/analytics';
+import { parseWindow } from '$lib/analytics-types';
+import { companies, demand, downloads, funnel } from '$lib/server/analytics';
 import { getDb } from '$lib/server/db/instance';
 import type { PageServerLoad } from './$types';
-
-/**
- * A hand-edited window is dropped rather than 400'd — the same choice the audit
- * page makes for its date filters. There is deliberately no all-time option:
- * see spec §2.
- */
-function parseWindow(value: string | null): AnalyticsWindow {
-	const days = Number(value);
-	return (ANALYTICS_WINDOWS as readonly number[]).includes(days)
-		? (days as AnalyticsWindow)
-		: DEFAULT_WINDOW;
-}
 
 export const load: PageServerLoad = async ({ url }) => {
 	// Approver and admin both: an approver working the queue is who benefits

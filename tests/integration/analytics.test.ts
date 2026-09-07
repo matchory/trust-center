@@ -106,10 +106,21 @@ async function seedRequest(requesterId: string, status: string): Promise<string>
 	return row!.id;
 }
 
-async function seedDownload(documentId: string, tier: string, at: Date) {
+/**
+ * A `document.downloaded` event, shaped exactly as `delivery/serve.ts` writes
+ * one. `at` defaults to now and `actorId` to null, which is what the window
+ * cases and the attribution cases respectively need — spelling the row out at
+ * a call site meant the `meta` key set was written four times in this file.
+ */
+async function seedDownload(
+	documentId: string,
+	tier: string,
+	extra: { at?: Date; actorId?: string } = {}
+) {
 	await db.insert(auditEvent).values({
-		at,
+		at: extra.at,
 		actorType: 'requester',
+		actorId: extra.actorId ?? null,
 		action: 'document.downloaded',
 		subjectType: 'document_file',
 		subjectId: randomUUID(),
@@ -123,9 +134,9 @@ describe('downloads', () => {
 		const gatedDoc = await seedDocument(`analytics-gated-${randomUUID()}`);
 		const inside = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
 
-		await seedDownload(publicDoc, 'public', inside);
-		await seedDownload(publicDoc, 'public', inside);
-		await seedDownload(gatedDoc, 'request', inside);
+		await seedDownload(publicDoc, 'public', { at: inside });
+		await seedDownload(publicDoc, 'public', { at: inside });
+		await seedDownload(gatedDoc, 'request', { at: inside });
 
 		const result = await downloads(db, 30);
 
@@ -149,7 +160,7 @@ describe('downloads', () => {
 		const outside = new Date(windowStart(7).getTime() - 1000);
 
 		const before = await downloads(db, 7);
-		await seedDownload(doc, 'public', outside);
+		await seedDownload(doc, 'public', { at: outside });
 		const after = await downloads(db, 7);
 
 		expect(after.publicCount).toBe(before.publicCount);
@@ -236,14 +247,7 @@ describe('companyDetail', () => {
 		const person = await seedRequester();
 		const doc = await seedDocument(`analytics-attributed-${randomUUID()}`);
 
-		await db.insert(auditEvent).values({
-			actorType: 'requester',
-			actorId: person,
-			action: 'document.downloaded',
-			subjectType: 'document_file',
-			subjectId: randomUUID(),
-			meta: { documentId: doc, tier: 'request', watermarked: true, marker }
-		});
+		await seedDownload(doc, 'request', { actorId: person });
 
 		const detail = await companyDetail(db, 'acme.example');
 		const row = detail.downloads.find((entry) => entry.slug.startsWith('analytics-attributed-'));
@@ -263,14 +267,7 @@ describe('companyDetail', () => {
 		const person = await seedRequester();
 		const doc = await seedDocument(`analytics-deleted-${randomUUID()}`);
 
-		await db.insert(auditEvent).values({
-			actorType: 'requester',
-			actorId: person,
-			action: 'document.downloaded',
-			subjectType: 'document_file',
-			subjectId: randomUUID(),
-			meta: { documentId: doc, tier: 'request', watermarked: true, marker }
-		});
+		await seedDownload(doc, 'request', { actorId: person });
 
 		await db.delete(document).where(eq(document.id, doc));
 
@@ -294,14 +291,7 @@ describe('companyDetail', () => {
 		const doc = await seedDocument(`analytics-erasure-${randomUUID()}`);
 		const staffId = await seedStaff(db);
 
-		await db.insert(auditEvent).values({
-			actorType: 'requester',
-			actorId: person,
-			action: 'document.downloaded',
-			subjectType: 'document_file',
-			subjectId: randomUUID(),
-			meta: { documentId: doc, tier: 'request', watermarked: true, marker }
-		});
+		await seedDownload(doc, 'request', { actorId: person });
 
 		const before = await downloads(db, 30);
 		expect((await companyDetail(db, 'acme.example')).requesters.some((r) => r.id === person)).toBe(

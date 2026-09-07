@@ -9,18 +9,28 @@ import { getDb } from '$lib/server/db/instance';
 import { filterFrom } from '../filter';
 import type { RequestHandler } from './$types';
 
-const COLUMNS = [
-	'seq',
-	'at',
-	'actor_type',
-	'actor_id',
-	'action',
-	'subject_type',
-	'subject_id',
-	'ip',
-	'ua',
-	'meta'
-] as const;
+/**
+ * The file's column names, keyed by the field each one publishes. One list, not
+ * a header array beside a value array: those were coupled by position with
+ * nothing checking the pairing, so reordering either shipped every value under
+ * the wrong header — silent corruption of the one artifact an auditor reads.
+ * Typed as an exhaustive `Record`, so a new field on `AuditExportRow` cannot be
+ * added without naming its column.
+ */
+const COLUMNS: Record<keyof AuditExportRow, string> = {
+	seq: 'seq',
+	at: 'at',
+	actorType: 'actor_type',
+	actorId: 'actor_id',
+	action: 'action',
+	subjectType: 'subject_type',
+	subjectId: 'subject_id',
+	ip: 'ip',
+	ua: 'ua',
+	meta: 'meta'
+};
+
+const FIELDS = Object.keys(COLUMNS) as (keyof AuditExportRow)[];
 
 /** Quote every field, double any embedded quote — RFC 4180, applied
  * uniformly rather than only where a value happens to contain a comma. */
@@ -30,21 +40,6 @@ function csvField(value: string | null): string {
 
 function csvRow(fields: readonly (string | null)[]): string {
 	return fields.map(csvField).join(',');
-}
-
-function rowFields(row: AuditExportRow): (string | null)[] {
-	return [
-		row.seq,
-		row.at,
-		row.actorType,
-		row.actorId,
-		row.action,
-		row.subjectType,
-		row.subjectId,
-		row.ip,
-		row.ua,
-		row.meta
-	];
 }
 
 export const GET: RequestHandler = async ({ locals, url }) => {
@@ -76,7 +71,10 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 		}
 	});
 
-	const lines = [csvRow(COLUMNS), ...rows.map((row) => csvRow(rowFields(row)))];
+	const lines = [
+		csvRow(Object.values(COLUMNS)),
+		...rows.map((row) => csvRow(FIELDS.map((field) => row[field])))
+	];
 	const csv = `${lines.join('\r\n')}\r\n`;
 	const filename = `audit-${new Date().toISOString().slice(0, 10)}.csv`;
 
