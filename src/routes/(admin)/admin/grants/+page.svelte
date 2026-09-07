@@ -6,6 +6,7 @@
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
 	import { formatDate } from '$lib/format';
+	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -37,7 +38,20 @@
 	]);
 </script>
 
-<PageHeader title={m.nav_grants()} description={m.admin_grants_intro()} />
+<!-- The invitation lives here rather than by the request queue: an invitation
+     produces a grant and no request, so this list is where an operator who
+     wants to hand out access without being asked looks for it. -->
+<PageHeader title={m.nav_grants()} description={m.admin_grants_intro()}>
+	{#snippet actions()}
+		<Button
+			variant="primary"
+			href={localizePath('/admin/grants/new', data.locale)}
+			data-testid="grant-invite"
+		>
+			{m.admin_invite()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <DataTable
 	rows={data.grants}

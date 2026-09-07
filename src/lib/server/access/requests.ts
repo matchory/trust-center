@@ -1,4 +1,6 @@
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { localizePath } from '../../i18n/locale';
+import { recordEvent } from '../audit';
 import { groupByKey } from '../collections';
 import {
 	accessRequest,
@@ -9,9 +11,13 @@ import {
 	requester
 } from '../db/schema';
 import { issueMagicLink } from '../identity/magic-link';
+import { domainOf, findOrCreateInvitedRequester } from '../identity/requester';
 import { activateGrants } from '../nda/activation';
-import { recordRequirements } from '../nda/requirements';
-import { createGrant } from './grants';
+import { proposeRequirements, recordRequirements } from '../nda/requirements';
+import { enqueueEmail } from '../mail/queue';
+import { countGrantDocuments, createGrant } from './grants';
+import { labelIdsForDomain } from './labels';
+import { decideFromRules, listRules } from './rules';
 import { honouredTiers, PHASE_TIERS, requestTiers, setRequestTiers } from './scope';
 import type { AccessRequestStatus, ScopeTier } from '../../access-types';
 import type { AcceptanceScope } from '../../nda-types';
@@ -317,6 +323,319 @@ export async function decideRequest(
 
 		return { status: 'approved', grantId };
 	});
+}
+
+/** An invitation the server will not send. Surfaced to staff, like DecisionRejected. */
+export class InviteRejected extends Error {}
+
+/**
+ * A colleague's `deny` rule covers the address the operator typed, and they
+ * have not said they know about it.
+ *
+ * **Not a refusal.** §9.3's rules route *submissions* to a human, and a staff
+ * member typing an address in the admin area is that human — so the operator
+ * keeps the authority. What they must not do is walk past a block somebody else
+ * wrote without seeing it, which is what this makes impossible.
+ *
+ * Distinct from `InviteRejected`, which is a scope the server will not accept
+ * at all: this one is answered by confirming, not by editing the form.
+ *
+ * The rule travels on the error so the form can name it. `note` is 500
+ * characters of operator free text — it belongs on the screen it already lives
+ * on and travels nowhere new, which is why `access_grant.invited` records the
+ * rule's id instead.
+ */
+export class InviteDeniedByRule extends Error {
+	constructor(readonly rule: { id: string; pattern: string; note: string | null }) {
+		super(`invitation to a domain denied by access rule ${rule.id}`);
+	}
+}
+
+export interface InviteInput {
+	/** The address the operator asserts. Nobody has proven control of it yet. */
+	email: string;
+	name: string;
+	company: string;
+	/** The invitation renders in it, and it becomes the requester's locale. */
+	locale: string;
+	documentIds: readonly string[];
+	tiers: readonly string[];
+	groupIds: readonly string[];
+	/** The operator's chosen term. The route resolves the default. */
+	termDays: number;
+	/** How long the invitee has to accept an agreement the scope carries. */
+	acceptanceDueDays: number;
+	staffUserId: string;
+	/** The enabled locales, so an agreement nobody could be shown is refused. */
+	locales: readonly string[];
+	acceptanceScope: AcceptanceScope;
+	/** Which agreement covers the `nda` tier; the route owns the lookup. */
+	defaultTemplateId: string | null;
+	linkTtlMinutes: number;
+	/** For the sign-in link in the invitation. Passed in, as `enrich.ts` does. */
+	baseUrl: string;
+	/**
+	 * Who the invitation says it is from. The one mail here that reaches somebody
+	 * who never contacted this deployment has to name the sender, and branding is
+	 * a database read the route owns — as `baseUrl` and `defaultTemplateId` are.
+	 */
+	organizationName: string;
+	/**
+	 * The `deny` rule the operator has seen and chosen to invite past, by id.
+	 *
+	 * An id rather than a boolean, so a confirmation cannot outlive the block it
+	 * was given for: an operator who read one rule and ticked the box does not
+	 * silently clear a different rule a colleague wrote between the two posts.
+	 */
+	confirmedDenyRuleId?: string | null;
+	ip?: string | null;
+	ua?: string | null;
+}
+
+/**
+ * Spec §9.4's other direction: the operator proactively invites a prospect.
+ *
+ * **An invitation mints the grant directly.** There is no `access_request` row
+ * and no decision to make — the operator already made it — so `request_id` is
+ * null, which is exactly the shape `access_grant.request_id`'s nullability was
+ * added for. `access_request.source = 'invite'` stays unwritten as a result;
+ * the enum value is unreachable and that is now deliberate rather than an
+ * oversight.
+ *
+ * Deliberately **one recipient**. Bulk invitation is a loop over this function
+ * — a transaction per invitee, so one bad address does not roll back the rest —
+ * and nothing here needs to change for it.
+ *
+ * It lives beside `decideRequest` despite writing no request: this is the same
+ * act — choose a scope, freeze the agreements, mint a grant, send a link — and
+ * the two must stay recognisable as one pair. It cannot live in `grants.ts`,
+ * which would then import `identity/requester` while that module imports
+ * `grantState` from it.
+ *
+ * Access rules (§9.3) still do not *decide* an invitation. They route
+ * *submissions* to a human or past one; a staff member who types an address in
+ * the admin area **is** that human, and a rule cannot overrule the decision it
+ * exists to ask for.
+ *
+ * A `deny` rule is the one case that is read anyway, and it is read to warn
+ * rather than to refuse: it is a colleague's block, and the operator keeps the
+ * authority but must not pass it unknowingly. `confirmedDenyRuleId` is how they
+ * say they have seen it, and the confirmation is recorded on the grant's event.
+ *
+ * The identity this creates is **unverified** — a staff member asserted the
+ * address — and the magic link is what still proves control of the mailbox.
+ * `findOrCreateInvitedRequester` records why that is safe: no requester session
+ * exists without the link, so nothing here is exercisable until it is followed.
+ */
+export async function inviteRequester(
+	db: Db,
+	input: InviteInput
+): Promise<{
+	requesterId: string;
+	grantId: string;
+	/** Whether the grant is waiting on an acceptance. */
+	inert: boolean;
+	agreementCount: number;
+}> {
+	const tiers = honouredTiers(input.tiers);
+	const documentIds = [...new Set(input.documentIds)];
+	const groupIds = [...new Set(input.groupIds)];
+
+	if (documentIds.length === 0 && tiers.length === 0 && groupIds.length === 0) {
+		throw new InviteRejected('empty scope: an invitation must grant something');
+	}
+
+	const outcome = await db.transaction(async (tx) => {
+		// Inside the transaction, like the document re-check below: a rule written
+		// while the form was open is a rule that exists, and evaluating against a
+		// snapshot taken before it would confirm past nothing.
+		//
+		// Asked through `decideFromRules` rather than by scanning for
+		// `action = 'deny'`, so priority, the tie-break, label requirements and
+		// the bare-domain/wildcard distinction are the rule engine's own. A second
+		// implementation here would eventually disagree with what a submission
+		// from the same domain actually gets, and the disagreement would surface
+		// as an operator being warned about a rule that would never have fired —
+		// or worse, not warned about one that would.
+		const domain = domainOf(input.email.trim());
+		const rules = await listRules(tx);
+		const decision = decideFromRules(rules, domain, await labelIdsForDomain(tx, domain));
+
+		// Only `deny`. A `review` rule asks for a human and the operator is one,
+		// so confirming it would be a click that means nothing.
+		const deniedBy =
+			decision.action === 'deny' && decision.ruleId
+				? rules.find((rule) => rule.id === decision.ruleId)
+				: undefined;
+
+		if (deniedBy && input.confirmedDenyRuleId !== deniedBy.id) {
+			throw new InviteDeniedByRule({
+				id: deniedBy.id,
+				pattern: deniedBy.pattern,
+				note: deniedBy.note
+			});
+		}
+
+		const person = await findOrCreateInvitedRequester(tx, {
+			email: input.email,
+			name: input.name,
+			company: input.company,
+			locale: input.locale
+		});
+
+		if (documentIds.length > 0) {
+			// The same re-check `decideRequest` performs, inside the transaction: a
+			// document at a tier this phase cannot gate, or one unpublished since
+			// the form rendered, must not reach a scope.
+			const allowed = await tx
+				.select({ id: document.id })
+				.from(document)
+				.where(
+					and(
+						inArray(document.id, documentIds),
+						inArray(document.tier, [...PHASE_TIERS]),
+						eq(document.status, 'published')
+					)
+				);
+
+			if (allowed.length !== documentIds.length) {
+				throw new InviteRejected('not grantable: one or more documents are out of scope');
+			}
+		}
+
+		// The proposal for the scope the operator chose, all of it required. An
+		// approver may waive an agreement because they weighed a request against
+		// a paper NDA already on file; an invitation weighs nothing, so v1 has no
+		// waiver and cannot special-case itself out of the gate. Widening this to
+		// waivers is a product decision, not a refactor.
+		const requirements: RequirementChoice[] = (
+			await proposeRequirements(
+				tx,
+				{ documentIds, tiers, groupIds },
+				{ defaultTemplateId: input.defaultTemplateId }
+			)
+		).map((templateId) => ({ templateId, disposition: 'required' as const, reason: null }));
+
+		const inert = requirements.length > 0;
+
+		const { grantId } = await createGrant(tx, {
+			requesterId: person.id,
+			// The whole point: this grant answers no request.
+			requestId: null,
+			documentIds,
+			tiers,
+			groupIds,
+			termDays: input.termDays,
+			// NULL means waiting on an acceptance, and the clock starts there —
+			// identical to an approval, because the agreement gate does not care
+			// which direction the access came from (P3.1).
+			expiresAt: inert ? null : new Date(Date.now() + input.termDays * 86_400_000),
+			acceptanceDueAt: inert ? new Date(Date.now() + input.acceptanceDueDays * 86_400_000) : null
+		});
+
+		await recordRequirements(tx, grantId, requirements, input.staffUserId, {
+			locales: input.locales
+		});
+
+		// §9.9's fast path, reached from this side too: an invitee who already
+		// holds a valid acceptance has every requirement satisfied the moment it
+		// is recorded, and their grant starts here rather than after a second
+		// click-through. A no-op for everybody else.
+		await activateGrants(tx, person.id, {
+			scope: input.acceptanceScope,
+			locales: input.locales
+		});
+
+		const { token } = await issueMagicLink(tx, {
+			purpose: 'sign_in',
+			requesterId: person.id,
+			ttlMinutes: input.linkTtlMinutes
+		});
+
+		// In the transaction, so no grant can exist that nothing records — and
+		// with the grant as the subject, because that is the row this created.
+		// No email, name or company: spec §10 keeps requester personal data out
+		// of `meta`, where the requester-erasure path cannot reach it. The domain
+		// is the company's, the same line `access_request.*` draws.
+		await recordEvent(tx, {
+			action: 'access_grant.invited',
+			actor: { type: 'staff', id: input.staffUserId },
+			subjectType: 'access_grant',
+			subjectId: grantId,
+			ip: input.ip ?? undefined,
+			ua: input.ua ?? undefined,
+			meta: {
+				domain: domainOf(person.email),
+				tiers,
+				groupIds,
+				termDays: input.termDays,
+				documentCount: documentIds.length,
+				requirements: requirements.map((entry) => `${entry.templateId}:${entry.disposition}`),
+				// Present only when a block was actually confirmed past, so an
+				// ordinary invitation's published shape is unchanged.
+				//
+				// The rule's id rather than a boolean: "somebody overrode something"
+				// is not an audit fact anybody can act on, and the id names *which*
+				// colleague's rule it was. Not the pattern and emphatically not the
+				// note — `access_rule.*` already refuses that free text for the same
+				// reason, that `meta` is published permanently and can never be
+				// redacted. And not the address: §10 keeps requester personal data
+				// out of every column erasure cannot reach.
+				...(deniedBy ? { confirmedDenyRuleId: deniedBy.id } : {})
+			}
+		});
+
+		return {
+			requesterId: person.id,
+			grantId,
+			inert,
+			agreementCount: requirements.length,
+			token
+		};
+	});
+
+	// What the invitation actually covers, asked of the grant rather than counted
+	// from the form — the same choice the decision route makes, and for the same
+	// reason: explicit documents are one of three scope sources, so an operator
+	// who invited a tier or a group named no documents at all and would be
+	// telling the invitee they have nothing.
+	//
+	// An inert grant confers nothing yet (`countGrantDocuments` filters on a
+	// started clock), so what it *will* cover falls back to the form's own scope.
+	const documentCount = outcome.inert
+		? documentIds.length
+		: await countGrantDocuments(db, outcome.grantId, { locales: input.locales });
+
+	// After the commit, for the reason `verifyRequest` queues its notification
+	// there: a mail enqueued inside a transaction that rolls back is an
+	// invitation to access that does not exist.
+	//
+	// `invite`, not `sign_in`. A bare link from an organisation the reader never
+	// contacted is indistinguishable from phishing, and this is the first contact
+	// a prospect has with the trust centre — so the mail names the sender, what
+	// it opens, that an agreement may still be in the way, and how long the link
+	// lasts. Not who sent it: the operator is internal.
+	await enqueueEmail(db, {
+		to: input.email.trim().toLowerCase(),
+		template: 'invite',
+		locale: input.locale,
+		payload: {
+			url: `${input.baseUrl}${localizePath(
+				`/access/verify?token=${encodeURIComponent(outcome.token)}`,
+				input.locale
+			)}`,
+			organization: input.organizationName,
+			documentCount,
+			linkTtlMinutes: input.linkTtlMinutes
+		}
+	});
+
+	return {
+		requesterId: outcome.requesterId,
+		grantId: outcome.grantId,
+		inert: outcome.inert,
+		agreementCount: outcome.agreementCount
+	};
 }
 
 export interface AdminRequestRow {
