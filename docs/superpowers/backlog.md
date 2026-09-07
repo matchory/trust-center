@@ -227,13 +227,12 @@ They must move together, and nothing enforces that.
 
 ### History and records
 
-**`A-MERGE-LABEL` — subsystem A's merge commit calls it "subsystem D".** `a9c56a3` reads
-`Merge branch 'feat/event-egress' — subsystem D: event egress`. The decomposition
-(`specs/2026-08-31-integrations-decomposition.md` §4) assigns **A** to event egress and **D** to the
-inbound API, so a reader following the letters looks for event egress under D and finds the inbound
-API. `main` is still unpushed, so this remains rewritable — but rewriting that message rewrites every
-commit after it, all of which would need re-signing. **Time-sensitive: it stops being a chore and
-becomes a published-history decision the moment `main` is pushed.**
+**`A-MERGE-LABEL` — closed as won't-fix, 2026-09-07.** `a9c56a3` labels subsystem A's merge as
+"subsystem D", so a reader following the decomposition's letters looks for event egress under D and
+finds the inbound API. It was rewritable while `main` was unpushed, and the repository owner declined:
+correcting one commit message rewrites all 64 commits after it and re-signs every one of them, which
+is more churn than the confusion costs. **Correct it in prose if it ever matters** — the decomposition
+(`specs/2026-08-31-integrations-decomposition.md` §4) is the authority on which letter is which.
 
 **`UNSIGNED` — eleven commits in the published history are unsigned.** 3d. `59f6bf4` through
 `938eb0e`, from 3b's signing stall, on explicit instruction after the second Secretive refusal. They
