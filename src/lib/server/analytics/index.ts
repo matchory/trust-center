@@ -205,8 +205,11 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 		.from(auditEvent)
 		.innerJoin(document, sql`${document.id}::text = ${auditEvent.meta}->>'documentId'`)
 		// `actor_id` is text and the ids are uuid strings, so this is a plain
-		// inArray — and it is what makes erasure reach this surface for free: a
-		// nulled actor_id matches nothing.
+		// inArray. What actually removes an erased requester from this query is
+		// the domain filter above: their company_domain is blanked to '', so they
+		// never make it into `ids` in the first place. The nulled actor_id below
+		// is a second, independent guarantee — it matters only if `ids`
+		// construction is ever loosened to admit them again.
 		.where(and(eq(auditEvent.action, 'document.downloaded'), inArray(auditEvent.actorId, ids)))
 		.orderBy(desc(auditEvent.at));
 

@@ -242,6 +242,14 @@ describe('companyDetail', () => {
 		expect((await companyDetail(db, 'acme.example')).requesters.some((r) => r.id === person)).toBe(
 			true
 		);
+		// Establish the baseline the post-purge assertion below is compared
+		// against — without it, an always-empty `downloads` array would pass
+		// that assertion identically, and it would never be able to fail.
+		expect(
+			(await companyDetail(db, 'acme.example')).downloads.some((row) =>
+				row.slug.startsWith('analytics-erasure-')
+			)
+		).toBe(true);
 
 		await purgeRequester(db, {
 			requesterId: person,
