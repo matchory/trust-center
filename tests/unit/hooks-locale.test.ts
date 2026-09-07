@@ -40,4 +40,22 @@ describe('handle: locale routing', () => {
 		expect(resolve).toHaveBeenCalledOnce();
 		expect(event.locals.pathLocale).toBeNull();
 	});
+
+	it('marks the negotiated redirect as varying by Accept-Language', async () => {
+		const response = await handle({ event: fakeEvent('/'), resolve: fakeResolve(302) });
+
+		expect(response.headers.get('vary')).toMatch(/accept-language/i);
+	});
+
+	// The header belongs on the negotiation, not on every path that happens to
+	// carry no locale prefix: a `Vary` on a publicly cacheable document
+	// fragments a shared cache along a dimension that cannot change the body.
+	it.each(['/sitemap.xml', '/robots.txt', '/branding.css', '/api/v1/activity'])(
+		'leaves %s free of an Accept-Language Vary',
+		async (pathname) => {
+			const response = await handle({ event: fakeEvent(pathname), resolve: fakeResolve() });
+
+			expect(response.headers.get('vary')).toBeNull();
+		}
+	);
 });
