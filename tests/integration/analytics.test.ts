@@ -10,7 +10,22 @@ import {
 	documentCategory,
 	requester
 } from '../../src/lib/server/db/schema';
-import { downloads, funnel, demand, windowStart } from '../../src/lib/server/analytics';
+import {
+	downloads,
+	funnel,
+	demand,
+	windowStart,
+	companies,
+	companyDetail
+} from '../../src/lib/server/analytics';
+import { seedStaff } from '../setup/fixtures';
+import { createLocalStorage } from '../../src/lib/server/storage/local';
+import { purgeRequester } from '../../src/lib/server/purge';
+
+// `purgeRequester` deletes the acceptance-record objects a requester owns. This
+// requester has none, so the adapter is never asked for anything — the same
+// stand-in `purge.test.ts` uses under the name `noStorage`.
+const noStorage = createLocalStorage('./data/storage');
 
 let db: Db;
 let close: () => Promise<void>;
@@ -141,6 +156,10 @@ describe('funnel', () => {
 		const result = await funnel(db, 30);
 
 		expect(result.submitted).toBeGreaterThanOrEqual(3);
+		// No existing test required `verified` to increase, so this would pass
+		// against an implementation that hardcoded `verified: 0`. All three
+		// requests seeded above are verified (none is 'unverified').
+		expect(result.verified).toBeGreaterThanOrEqual(2);
 		expect(result.approved).toBeGreaterThanOrEqual(1);
 		expect(result.denied).toBeGreaterThanOrEqual(1);
 	});
@@ -175,5 +194,70 @@ describe('demand', () => {
 		const result = await demand(db, 30);
 		const entry = result.find((row) => row.slug.startsWith('analytics-wanted-'));
 		expect(entry?.requests).toBe(2);
+	});
+});
+
+describe('companies', () => {
+	it('ranks by activity within the window', async () => {
+		const person = await seedRequester();
+		await seedRequest(person, 'pending');
+
+		const result = await companies(db, 30);
+		const entry = result.find((row) => row.domain === 'acme.example');
+		expect(entry?.requests).toBeGreaterThanOrEqual(1);
+	});
+});
+
+describe('companyDetail', () => {
+	it('lists the requesters at a domain', async () => {
+		const person = await seedRequester();
+
+		const detail = await companyDetail(db, 'acme.example');
+		expect(detail.requesters.some((row) => row.id === person)).toBe(true);
+	});
+
+	/**
+	 * Spec §4.1, and the test this whole subsystem most needs. Erasure empties
+	 * `company_domain` and nulls `actor_id`, so an erased requester leaves the
+	 * company entirely while their downloads stay in the ledger unattributed.
+	 * The consequence — a global total that does not move and an attributed
+	 * total that drops — is what the report has to state in words, and it is a
+	 * discrepancy somebody would otherwise "fix".
+	 */
+	it('drops an erased requester from the company but keeps their downloads in the ledger', async () => {
+		const person = await seedRequester();
+		const doc = await seedDocument(`analytics-erasure-${randomUUID()}`);
+		const staffId = await seedStaff(db);
+
+		await db.insert(auditEvent).values({
+			actorType: 'requester',
+			actorId: person,
+			action: 'document.downloaded',
+			subjectType: 'document_file',
+			subjectId: randomUUID(),
+			meta: { documentId: doc, tier: 'request', watermarked: true, marker }
+		});
+
+		const before = await downloads(db, 30);
+		expect((await companyDetail(db, 'acme.example')).requesters.some((r) => r.id === person)).toBe(
+			true
+		);
+
+		await purgeRequester(db, {
+			requesterId: person,
+			staffUserId: staffId,
+			ip: null,
+			storage: noStorage
+		});
+
+		const after = await downloads(db, 30);
+		const detail = await companyDetail(db, 'acme.example');
+
+		// The event survives: it is the compliance record.
+		expect(after.gatedCount).toBe(before.gatedCount);
+		// The person does not: they no longer match the domain at all.
+		expect(detail.requesters.some((row) => row.id === person)).toBe(false);
+		// And their download is no longer attributed to the company.
+		expect(detail.downloads.some((row) => row.slug.startsWith('analytics-erasure-'))).toBe(false);
 	});
 });

@@ -1,10 +1,11 @@
-import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import {
 	accessGrant,
 	accessRequest,
 	accessRequestDocument,
 	auditEvent,
-	document
+	document,
+	requester
 } from '../db/schema';
 import type { Db } from '../db';
 
@@ -122,4 +123,92 @@ export async function demand(
 		.groupBy(document.slug)
 		.orderBy(desc(sql`count(*)`))
 		.limit(10);
+}
+
+export type CompanyDetail = {
+	domain: string;
+	requesters: { id: string; name: string; email: string; firstSeenAt: Date }[];
+	grants: { id: string; grantedAt: Date; expiresAt: Date | null; revokedAt: Date | null }[];
+	downloads: { slug: string; at: Date; version: number | null }[];
+};
+
+export async function companies(
+	db: Db,
+	days: AnalyticsWindow
+): Promise<{ domain: string; requests: number; downloads: number }[]> {
+	const since = windowStart(days);
+
+	// Attribution runs through `requester`, so an erased requester — whose
+	// company_domain is emptied — falls out of every company by construction
+	// rather than by a filter somebody has to remember (spec §4.1).
+	return db
+		.select({
+			domain: requester.companyDomain,
+			requests: sql<number>`count(DISTINCT ${accessRequest.id})::int`,
+			downloads: sql<number>`count(DISTINCT ${auditEvent.id})::int`
+		})
+		.from(requester)
+		.leftJoin(
+			accessRequest,
+			and(eq(accessRequest.requesterId, requester.id), gte(accessRequest.createdAt, since))
+		)
+		.leftJoin(
+			auditEvent,
+			and(
+				eq(auditEvent.actorId, sql`${requester.id}::text`),
+				eq(auditEvent.action, 'document.downloaded'),
+				gte(auditEvent.at, since)
+			)
+		)
+		.where(sql`${requester.companyDomain} <> ''`)
+		.groupBy(requester.companyDomain)
+		.orderBy(desc(sql`count(DISTINCT ${accessRequest.id}) + count(DISTINCT ${auditEvent.id})`))
+		.limit(20);
+}
+
+/**
+ * The one all-time read, bounded by subject instead of by time: its cost
+ * tracks one company's own activity rather than the ledger's age (spec §2).
+ */
+export async function companyDetail(db: Db, domain: string): Promise<CompanyDetail> {
+	const requesters = await db
+		.select({
+			id: requester.id,
+			name: requester.name,
+			email: requester.email,
+			firstSeenAt: requester.firstSeenAt
+		})
+		.from(requester)
+		.where(and(eq(requester.companyDomain, domain), sql`${domain} <> ''`))
+		.orderBy(requester.firstSeenAt);
+
+	const ids = requesters.map((row) => row.id);
+	if (ids.length === 0) return { domain, requesters: [], grants: [], downloads: [] };
+
+	const grants = await db
+		.select({
+			id: accessGrant.id,
+			grantedAt: accessGrant.grantedAt,
+			expiresAt: accessGrant.expiresAt,
+			revokedAt: accessGrant.revokedAt
+		})
+		.from(accessGrant)
+		.where(inArray(accessGrant.requesterId, ids))
+		.orderBy(desc(accessGrant.grantedAt));
+
+	const rows = await db
+		.select({
+			slug: document.slug,
+			at: auditEvent.at,
+			version: sql<number | null>`(${auditEvent.meta}->>'version')::int`
+		})
+		.from(auditEvent)
+		.innerJoin(document, sql`${document.id}::text = ${auditEvent.meta}->>'documentId'`)
+		// `actor_id` is text and the ids are uuid strings, so this is a plain
+		// inArray — and it is what makes erasure reach this surface for free: a
+		// nulled actor_id matches nothing.
+		.where(and(eq(auditEvent.action, 'document.downloaded'), inArray(auditEvent.actorId, ids)))
+		.orderBy(desc(auditEvent.at));
+
+	return { domain, requesters, grants, downloads: rows };
 }
