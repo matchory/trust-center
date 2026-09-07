@@ -1056,3 +1056,14 @@ implementation provides; `createSmtpMailer`'s attachment pass-through being unex
 against one database; requester retention being manual only; invite-driven requests remaining
 unreachable; and `document_file.page_count` still unstored. None is in 3c's path, and §15's rule
 against a phase quietly doubling applies to a fourth theme as much as to a second.
+
+**Amended 2026-09-07**, while clearing those items. One of them was described wrongly here, and the
+correction is worth more than the entry was: **the font item never failed a download.** `stampPdf`
+did not throw on an out-of-coverage name — pdf-lib drew `.notdef` and wrote U+FFFF into the
+`ToUnicode` map, so `田中太郎` was stamped as four identical boxes and extracted as `￿￿￿￿`. The
+name was mangled *silently*, which is precisely what §6.4 forbids, rather than failing loudly, which
+it does not. Both this paragraph and `docs/self-hosting.md` had carried the wrong premise since 3c,
+because it was reasoned about and never probed. It now degrades visibly: each unrepresentable run is
+drawn as its own code points, `[U+7530 U+4E2D U+592A U+90CE]`, capped at six per run, with the line
+shrunk to fit rather than running off the page. `document_file.page_count` is stored as of
+`drizzle/0031`.

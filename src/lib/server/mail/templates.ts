@@ -11,6 +11,11 @@ export const MAIL_TEMPLATES = [
 	'request_acceptance_required',
 	'request_denied',
 	'sign_in',
+	// Split from `sign_in` for the reason `request_acceptance_required` was
+	// split from `request_approved`, only sharper: this is the one mail that
+	// arrives from an organisation the reader never contacted, so a bare link
+	// with no sender, no scope and no term is indistinguishable from phishing.
+	'invite',
 	'grant_expiring',
 	// The nudge for an approval still waiting on a signature. Distinct from
 	// `grant_expiring`: one says access is ending, the other says it never
@@ -68,6 +73,12 @@ export function renderTemplate(
 	const expiresAt = String(payload.expiresAt ?? '');
 	const agreement = String(payload.agreement ?? '');
 	const dueAt = String(payload.dueAt ?? '');
+	// Named fields of their own rather than reused ones: `agreement` already
+	// means "the title of an agreement" and `expiresAt` "when access ends", and
+	// an invitation needs neither. A value smuggled through either would render
+	// correctly in the one template that reads it and wrongly in the other.
+	const organization = String(payload.organization ?? '');
+	const linkTtlMinutes = String(payload.linkTtlMinutes ?? '');
 
 	switch (id) {
 		case 'verify_request':
@@ -97,6 +108,14 @@ export function renderTemplate(
 			return {
 				subject: m.mail_sign_in_subject({}, options),
 				text: m.mail_sign_in_body({ url }, options)
+			};
+		case 'invite':
+			// No staff name anywhere in it. The invitee has a relationship with the
+			// organisation, not with whoever typed their address, and no template
+			// in this list exposes staff identity to a requester.
+			return {
+				subject: m.mail_invite_subject({ organization }, options),
+				text: m.mail_invite_body({ organization, documentCount, url, linkTtlMinutes }, options)
 			};
 		case 'grant_expiring':
 			return {

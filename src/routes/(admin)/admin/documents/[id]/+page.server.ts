@@ -19,7 +19,7 @@ import {
 import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
 import { getStorage, newStorageKey } from '$lib/server/storage';
-import { assertPdfPages, readUpload, UploadRejected } from '$lib/server/upload';
+import { readPdfPageCount, readUpload, UploadRejected } from '$lib/server/upload';
 import type { Actions, PageServerLoad } from './$types';
 
 const ALLOWED_UPLOAD_TYPES = ['application/pdf'] as const;
@@ -116,15 +116,18 @@ export const actions: Actions = {
 			return fail<AdminActionFailure>(400, { field: 'locale' });
 
 		let upload;
+		let pageCount: number;
 		try {
 			upload = await readUpload(form, 'file', {
 				maxBytes: getConfig().maxUploadBytes,
 				allowedTypes: ALLOWED_UPLOAD_TYPES
 			});
-			// Bytes are not what watermarking costs — see assertPdfPages. Checked
+			// Bytes are not what watermarking costs — see readPdfPageCount. Checked
 			// here rather than at download time, so a file that would be expensive
-			// to serve never reaches storage in the first place.
-			await assertPdfPages(upload.bytes, getConfig().maxPdfPages);
+			// to serve never reaches storage in the first place. The count it read
+			// is kept: parsing the PDF is the cost, and the operator wants the
+			// number on the file list.
+			pageCount = await readPdfPageCount(upload.bytes, getConfig().maxPdfPages);
 		} catch (cause) {
 			// Carries the locale so the notice renders in the pane the operator
 			// uploaded from. Every pane is mounted now, so an unscoped notice
@@ -145,6 +148,7 @@ export const actions: Actions = {
 			sizeBytes: stored.size,
 			filename: upload.filename,
 			contentType: upload.contentType,
+			pageCount,
 			validFrom: optionalDate(form.get('validFrom')),
 			validUntil: optionalDate(form.get('validUntil')),
 			uploadedByStaffId: event.locals.staff!.id

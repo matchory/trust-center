@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { createGroup } from '../../src/lib/server/access/groups';
 import { submitRequest } from '../../src/lib/server/access/requests';

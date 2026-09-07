@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const suffix = Date.now().toString(36);

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 // Unique per run so repeated local runs against the shared dev database do not

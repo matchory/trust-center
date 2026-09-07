@@ -13,12 +13,36 @@ the git history that still holds all of it.
 deliberately, findings knowingly not taken, and measurements at a phase's close are not tasks;
 copying them here would bury the ones that are.
 
-**Every item was verified against the code on 2026-09-06** rather than transcribed. Fifteen
-inherited items had already shipped and are recorded under *Closed* rather than deleted, so the next
-reader can see what was checked. Two that a first pass called closed were not — see `SMTP-ATTACH`
-and `RETURN-VISIT`.
-
 Items leave *Open* by being done, or by being written into a spec or plan that owns them.
+
+---
+
+## A note on this file's own reliability, 2026-09-07
+
+The previous revision opened by claiming that *"every item was verified against the code on
+2026-09-06 rather than transcribed."* **That claim did not hold, and it is worth more as a lesson
+than the items it covered.** Clearing the list on 2026-09-07 found four entries describing work that
+had already shipped:
+
+| Entry | Actually shipped in |
+| --- | --- |
+| `AGREEMENT-PROBE` | `538aaac`, 2026-09-01 — five days before the verification pass |
+| `GRANT-COUNT` | `2cb288e`, 2026-09-01 |
+| `VERSION-BODY` | `58f7948`, 2026-09-01 |
+| `UPLOAD-E2E` | `db401cb` / `dacc7e8` — `tests/e2e/admin-upload.spec.ts` covers every ask |
+
+A fifth, `FONT-COVERAGE`, described the **opposite** of the real defect: it claimed an
+out-of-coverage name *failed the download*, when `stampPdf` never threw at all — pdf-lib drew
+`.notdef` and wrote U+FFFF, so the name was mangled *silently*, which is the failure spec §6.4
+actually forbids. Nobody had ever run it; the entry was reasoned about and inherited.
+
+The common thread is that reading code tells you what it says, not what it does — the same lesson
+`CLAUDE.md` already records about verification, arriving by a different route. **Two habits follow.**
+An entry that has not been probed since it was written is a hypothesis, and should read like one. And
+closing an item starts by reproducing it: four of the five would have been caught by a single command.
+
+Everything below was re-verified on 2026-09-07 by running or probing, not by reading. Where an entry
+rests on argument rather than a run, it says so.
 
 ---
 
@@ -26,169 +50,153 @@ Items leave *Open* by being done, or by being written into a spec or plan that o
 
 ### Correctness and exposure
 
-**`META-EDITORS` — the audit `meta` guard protects nothing across nine content editors.**
-From D2. `tests/unit/audit-meta-keys.test.ts` resolves
-`saveMetaAction`'s generic `meta` to an `APPROVED_UNRESOLVED` entry that blanket-approves whatever
-the nine editors' Zod schemas contain, with no key-level coverage. Adding a field to any of those
-schemas publishes it to every `activity:read` consumer and the test stays green — proven, not
-supposed. Closing it means statically resolving arbitrary Zod schemas at test time. The guard's own
-comment now says all of this; the exposure is visible rather than covered.
-
-**`META-NOTE` — `ruleSchema.note` publishes 500 characters of operator free text.**
-From D2, §5.2. It reaches `audit_event.meta` through both `access_rule.created`'s spread and the
-`[id]` route's delete event, and `activity:read` serves it verbatim. Not personal data by the
-CLAUDE.md invariant, but it is the one `meta` field an operator can type anything into.
-
-**`META-FREEZE` — freezing `meta` per action name.** Spec `2026-09-05-inbound-api-design.md` §12.4
-defers it; the AST guard above is the interim measure. This is the real fix for both items above.
-
-**`TIER-WIDEN` — retracting a label can still widen tiers.** Spec §6.5, D2 §5.3. A filtered narrow
-`auto_approve` (tiers `[]`) falls through to a lower-priority broad one (tiers `['request']`), so the
-retraction grants a blanket the assertion did not. Ordering actions does not order tier sets — that
-is a partial order, and degrading on it changes behaviour §6.1 endorses. Bounded by §10.1's
-`blanketNeedsAHuman`, which still sends any agreement-gated blanket to a person.
-
-**`NO-STORE-4XX` — `Cache-Control: no-store` never reaches a response built by `error()`.**
-D1 and D2 both. Spec §2's sentence and `API_HEADERS`' docstring were softened to match; the codes
-involved (400/401/403/422/429) are not heuristically cacheable, so this is tidiness rather than a
-leak. Fixing it means a `handleError`-adjacent hook that stamps the header on thrown responses.
-
-**`FONT-COVERAGE` — a name outside the loaded font's coverage fails the download outright.**
-From 3c, unchanged through 3d. `stampPdf` throws rather than degrading; spec §6.4 asks for degrading
-*visibly in the rendering*, which neither the old nor the current implementation does. `NDA_FONT_DIR`
-is the operator answer and is documented. A CJK or emoji name currently breaks a gated download.
-
-**`RATE-GUESS` — the inbound API's 120 requests/minute/token was chosen without measurement.**
-D1 §5.2. No load test, no consumer, no observed polling rate informed it, and there is no environment
-variable — changing it is a code change and a release.
-
 **`RATE-PREAUTH` — an unauthenticated `/api/v1` caller consumes no rate-limit slot.**
-From the 2026-09-06 review. Every other public surface — `request`, `subscribe`, `access/verify`,
-`access/agreements/[templateId]`, `access/records/[acceptanceId]`, `delivery/serve` — takes an
-IP-keyed slot before doing any work; `requireToken` resolves the credential first, so a caller whose
-credential resolves to nothing is throttled by nothing. **Open deliberately, and the reasons are the
-item**: closing it would be a decision against two arguments, not a repair.
+Every other public surface takes an IP-keyed slot before doing any work; `requireToken` resolves the
+credential first, so a caller whose credential resolves to nothing is throttled by nothing.
+**Open deliberately, and the reasons are the item** — closing it would be a decision against two
+arguments, not a repair.
 
 1. **An IP-keyed limiter buys less here than on the other surfaces.** A malformed credential costs
    nothing (`parseToken` returns before the query) and an unknown one costs a single indexed lookup
-   on `api_token.lookup` plus a SHA-256 — the digest is a plain hash, not a KDF, so there is no
-   computational amplification to bound. `consumeRateLimit` is itself an upsert on one row per key,
-   so a pre-auth limiter adds a *write* to bound a *read* of the same order, and a flood from one
-   source serialises on that row either way. This is a proxy/WAF concern before it is an application
-   one.
-2. **And IP-keying this surface carries an availability hazard the others do not.** `ADDRESS_HEADER`
-   is optional and unset by default (`docs/self-hosting.md` §8), so a deployment behind a proxy
-   without it reports the proxy's address for every caller — putting every machine integration into
-   one bucket. At 5/hour on the request form that throttles a rare human action; on an API at
-   120/min it would throttle a customer's whole integration estate together.
+   plus a SHA-256 — a plain hash, not a KDF, so there is no computational amplification to bound.
+   `consumeRateLimit` is itself an upsert on one row per key, so a pre-auth limiter adds a *write* to
+   bound a *read* of the same order. This is a proxy/WAF concern before it is an application one.
+2. **IP-keying this surface carries an availability hazard the others do not.** `ADDRESS_HEADER` is
+   optional and unset by default, so a deployment behind a proxy without it reports the proxy's
+   address for every caller — putting every machine integration into one bucket. At 5/hour on the
+   request form that throttles a rare human action; on an API at 120/min it would throttle a
+   customer's whole integration estate together.
 
-The third part of this finding **is fixed** (2026-09-06): the slot was also consumed after the
-capability check, so a valid token hammering a route outside its capabilities was throttled by
-nothing at all. `consumeRateLimit` now runs immediately after `resolveToken`, which redefines the
-published budget from *accepted* to *authenticated* calls — spec §3.6 amended to say so, and
-`tests/integration/api-guard.test.ts` pins the order.
+The third part of this finding was fixed on 2026-09-06: the slot is now consumed immediately after
+`resolveToken`, redefining the published budget from *accepted* to *authenticated* calls.
+`tests/integration/api-guard.test.ts` pins the order. **New evidence for argument 1**, from
+`RATE-GUESS`'s measurement: one key sustains 350–1,550 upserts/s and degrades on that single row's
+lock, so a pre-auth limiter keyed on a shared proxy address would serialise precisely where it is
+least affordable.
+
+**`META-OPERATOR-TEXT` — four `meta` fields still publish free text somebody typed.**
+Surfaced 2026-09-07 by building the `META_KEYS` registry, which required reading all 65 `recordEvent`
+call sites. **Considered and deliberately left open** in the same pass that closed the staff-identity
+exposure, so this is a scoped decision rather than an oversight:
+
+- `document_file.uploaded` → `filename`. The operator's original filename, and in practice often a
+  customer or deal name (`acme-dpa-signed.pdf`). The same class as `ruleSchema.note`, which *was*
+  closed — the difference is that a note has a live home on `access_rule` to be read from, and a
+  filename's only home is the audit row.
+- `event_endpoint.*` and `api_token.created` → `name`. Unvalidated operator labels.
+  `event_endpoint.name` is already kept out of *telemetry* labels on the reasoning that "unvalidated
+  free text in a metric label is how an address ends up in a monitoring platform" — the argument is
+  stronger, not weaker, for a published and unerasable column.
+- `subprocessor.updated` → `dpaUrl`, which in some deployments is a pre-signed link.
+
+**`META-ID-LISTS` — the id-list convention is applied inconsistently.** From the same pass.
+`groupIds`, `labelIds` and `requirements` are published as id lists in several places, while the
+`update` and `control` editors deliberately strip id sets in favour of counts *because* "the audit log
+must not accumulate id lists it cannot query on". Three sites keep them. Either the convention is
+right and those sites should follow it, or it is wrong and the two editors are losing information.
+
+**`WITHHOLD-MARKER` — a consumer is not told that a key was withheld.** From 2026-09-07's
+withholding work, recorded in the inbound-API spec §12.4. At the *write* the names of dropped keys are
+recorded on the event (`metaKeysDropped`); at the *read* nothing distinguishes "this event has no
+`errorDescription`" from "it has one you cannot see". Publishing the withheld *names* would be
+harmless, but no consumer has asked, and inventing the field before there is a reader is how a
+surface grows.
 
 ### Product gaps
 
-**`INVITE` — invite-driven requests are modelled but unreachable.** Open since Phase 2.
-`access_request.source` admits `'invite'` and `access_grant.request_id` is nullable for a
-staff-initiated grant, but nothing writes either and there is no admin surface. Spec §9.4's "bulk
-invitation covers the reverse direction" is schema only.
-
 **`RETURN-VISIT` — a returning requester whose session lapsed has no self-service way back in.**
-Open since Phase 2. `sign_in` magic links work and the staff decision route mints them, but the
-`/access` subtree redirects a lapsed requester to `/request`, where filing a fresh request is the only
-offer. Spec §9.9 describes the behaviour and half of it exists. **Verified still open on 2026-09-06** —
-the only `sign_in` link in the portal is the *staff* one in the layout.
+Open since Phase 2. `sign_in` magic links work and both the staff decision route and the new invite
+route mint them, but the `/access` subtree redirects a lapsed requester to `/request`, where filing a
+fresh request is the only offer. Design §9.9 describes the fast path — "a known requester holding a
+valid NDA acceptance takes a fast path: re-verification by magic link, with no new approval where the
+rules allow" — and half of it exists. **Re-verified open on 2026-09-07**: the only sign-in link in the
+portal is the *staff* one in the layout. Whatever is built must keep the enumeration property — the
+response has to be byte-identical whether or not the address is known — and must be rate-limited
+alongside the request endpoint.
 
-**`PAGE-COUNT` — `document_file.page_count` is never stored.** Open since 3c. `assertPdfPages` reads
-the count to enforce the cap and discards it.
+**`REQUEST-INDEX` — whether `/request` should be indexable is undecided.** The sibling of
+`SUBSCRIBE-INDEX`, which was decided on 2026-09-07 in favour of indexing. `/request` still carries
+`noindex, nofollow`, which also suppresses its canonical and hreflang alternates and keeps it out of
+the sitemap. It is not token-bearing, so the argument that settled the two `subscribe` siblings does
+not reach it either way. A decision for the repository owner.
 
-**`SUBSCRIBE-INDEX` — whether `/subscribe` should be indexable is undecided.** Phase 4 §2.3. It is a
-`PORTAL_SECTIONS` entry, so every indexed portal page links to it, and it carries `noindex, nofollow`
-— which also suppresses its canonical and hreflang alternates and keeps it out of the sitemap. The
-spec asks for `noindex` only on the two token-bearing pages. This is a decision about what search
-engines see, which belongs to the repository owner.
+**`INVITE-BULK` — invitation is single-recipient.** Decided on 2026-09-07: ship one at a time, with
+the primitive shaped so bulk is a loop over it (`inviteRequester` is one transaction per invitee, and
+its docstring says so). Design §9.4 says "bulk invitation covers the reverse direction", and the
+direction is now covered; the batch is not. What bulk adds is where the sharp edges are — partial
+failure, per-recipient audit events, and one paste mailing a document set to the wrong company.
 
-**`PORTAL-VISUAL` — the portal never received the admin area's visual design pass.** Spec
-`2026-09-06-admin-visual-design.md` §9. The admin area now has a token layer, primitives, and dark
-mode; the portal inherits the tokens (`src/app.css`) but keeps its pre-existing markup and
-components. What a portal pass still owes: adopt the ten `ui/` primitives in place of the portal's
-own ad hoc markup; merge `portal/Badge.svelte` into `ui/Badge.svelte` rather than keeping two badge
-components; decide how `--tc-primary` (an operator's arbitrary branding colour) composes with
-`--ui-accent` (the token layer's own accent) when an operator has set both — nothing today resolves
-that conflict; and give the portal a `prefers-color-scheme` dark palette that survives three
-operator-chosen colours, since `--tc-primary`, background, and text are each independently free-form
-hex values today. **The new `admin-palette.test.ts` guard does not scan
-`src/lib/components/portal`** — it was written to cover the admin area this pass touched, and that
-directory still contains raw palette classes (`bg-emerald-50 text-emerald-900 ring-emerald-200` in
-at least one component), so the portal must not be assumed clean on the strength of the guard test
-passing.
+**`INVITE-WAIVERS` — an invitation cannot waive an agreement.** From 2026-09-07. The server records
+the full proposal as `required`. The reasoning, in the code: an approver waives because they weighed a
+request against a paper NDA already on file, and an invitation weighs nothing. Adding the control is a
+product decision, not a gap in the implementation.
+
+**`INVITE-COUNT-ZERO` — a group- or tier-scoped invitation that is waiting on an agreement mails
+"0 document(s)".** From 2026-09-07. The count comes from `countGrantDocuments`, which counts what a
+*live* grant confers, and an inert grant confers nothing yet. It is the same shape
+`mail_request_acceptance_required_body` already has, so it is not new — but the invite is a colder
+first contact than an approval, and "access to 0 documents" is a poor one. The fix needs a
+non-live variant of `grantCoversDocument`.
 
 ### Performance, all on hot paths
 
-**`AGREEMENT-PROBE` — the delivery re-check costs a query even when nothing is gated.** 3c.
-`narrowByAgreements` asks `requirementsByDocument` before it can know the answer is empty, so every
-gated download and every portal list pays a round trip to learn that no document carries an
-agreement — the state a deployment is in until an operator configures one. Both callers already join
-`document`; folding `document.tier` and the two group joins into that select would make it free.
-
-**`GRANT-COUNT` — `countGrantDocuments` fetches rows to count them.** 3c. For a tier-wide grant that
-is the whole catalogue over the wire to produce an integer, once per due grant in a six-hourly job.
-The fix needs `AGREEMENT-PROBE` first.
-
-**`VERSION-BODY` — `effectiveVersion` fetches every candidate version's full `bodyMd`.** 3c.
-Locale-completeness needs only `(versionId, locale)`; the body is needed only to render. Pre-existing
-code that `validAcceptance` put on the download path.
-
 **`LABELS-FULL-SCAN` — `labelIdsForDomain` reads the whole `domain_label` table.** D2. On the
-verification path, deliberately: the wildcard rule lives once in `patternMatches` and a `LIKE` in SQL
-would be a second implementation that drifts. Bounded by the operator's label list times the domains
-a CRM has asserted, so it is a scaling question, not a bug.
+verification path, deliberately: the wildcard rule lives once in `patternMatches`, and a `LIKE` in SQL
+would be a second implementation that drifts — which `TIER-WIDEN`'s closure makes more valuable, not
+less, since the engine now has one more property that a second implementation could fail to share.
+Bounded by the operator's label list times the domains a CRM has asserted, so it is a scaling
+question, not a bug.
 
-**`AUDIT-COUNT` — the audit-sink coverage panel runs `count(*)` on `audit_event`.** B1 §4.1. That
-table is append-only and grows with the deployment's age.
-
-**`NAV-BADGE` — the sink backlog badge is a query on every admin page render.** B1 §4.2.
+**`ACTIVITY-COST` — the cost of the request the rate limit *admits* has never been measured.**
+Named by `RATE-GUESS`'s measurement on 2026-09-07, which deliberately stopped at the limiter. At the
+default 120 calls/minute, one token may pull up to **60,000 audit rows per minute** through
+`/api/v1/activity` at `limit=500`, each page a keyset scan over an append-only table plus a
+`touchToken` upsert. The limiter costs 1ms; this is where the surface's real expense lives, and
+`tests/bench/ratelimit.bench.ts` is the pattern to follow (`pnpm bench`, deliberately not in CI).
 
 ### Test suite
 
-**`SMTP-ATTACH` — nothing proves the SMTP adapter attaches the acceptance record.** 3c and 3d.
-`createSmtpMailer`'s pass-through to nodemailer is unexercised; `mail-queue.test.ts` proves the *queue*
-resolves a storage key at send time against a fake adapter. **Verified still open on 2026-09-06** —
-no test imports `createSmtpMailer` at all.
-
-**`SYSLOG-RESET` — no test pins the reset-after-write mapping `self-hosting.md` §13 promises.**
-B2. A receiver that resets *after* taking a batch reports `network`, so every batch is delivered,
-recorded failed, retried forever and duplicated into the SIEM. Traced by hand, never asserted; it
-rests on the `ended` flag gating the `end` and `close` handlers. The integration suite covers only a
-reset arriving *during* the write.
-
-**`UPLOAD-E2E` — no end-to-end test covers the admin file upload.** Open since Phase 2. The page-count
-and size caps are unit-tested and the route that applies them has never been driven by a browser.
-
-**`UNSCOPED-DELETES` — integration files sweep tables wholesale in a shared database.** D2 §5.
-`nda-delivery.test.ts`'s `reset()` deletes every `staff_user`, `api_token`, `api_token_read`,
-`api_token_label` and `domain_label` row; `labels.test.ts` and `api-reads.test.ts` leak rows and clean
-up little or nothing. The order is correct at HEAD and was walked FK by FK, but it is load-bearing:
-this cost three separate order-dependent failures during D2, and one new NO-ACTION foreign key onto
-`api_token` or `staff_user` reopens the class. `facts.test.ts` and `rule-label-decision.test.ts` show
-the scoped pattern.
-
 **`AUTH-FLAKE` — `auth.spec.ts:92` fails occasionally under full-suite load, undiagnosed.**
-Phase 4 §6.2 disproved the contention hypothesis and ruled out silent retries (`retries` is 0). It
-did not reproduce in three full runs or twenty single-worker repeats. The next attempt should capture
-the received URL from a real full-suite failure before changing anything. Note `--repeat-each` is not
-a valid stressor for this suite — workers collide on the shared `admin` fixture account.
+Phase 4 §6.2 disproved the contention hypothesis and ruled out silent retries (`retries` is 0). It did
+not reproduce in three full runs or twenty single-worker repeats. The next attempt should capture the
+received URL from a real full-suite failure before changing anything. `--repeat-each` is not a valid
+stressor for this suite — workers collide on the shared `admin` fixture account. **Note for the next
+attempt:** the e2e servers now run `build/index.js` with `ORIGIN` set, and each test gets its own
+client address, so the environment this was last chased in no longer exists. Re-establish the failure
+before trusting any earlier reasoning about it.
 
-**`MAIL-SPAN-FLAKE` — `mail-queue.test.ts`'s span-count assertion is intra-file order sensitive.**
-D2. A module-level `recordingSpans()` accumulator; surfaces only under a combined file+test shuffle.
+**`AGREEMENTS-SPEC-FLAKE` — `admin-agreements.spec.ts:59` failed once in five full e2e runs.**
+Found 2026-09-07. "Publishing is refused while a locale has no body" timed out waiting for
+`version-incomplete`, i.e. the publish appears to have succeeded. It passed in isolation and in the
+other four full runs. Deliberately not chased on one occurrence — and recorded rather than dismissed,
+because a publish that succeeds when a locale is incomplete is a correctness claim, not a UI timing
+detail. Reproduce before theorising.
 
-**`FLOOD-FLAKE` — `request.spec.ts`'s flood case is intermittent under the full suite.** 3c,
-partially mitigated. The limiter is keyed on the client address, which every worker shares, and four
-specs now clear the table with `not(like(key, 'request:email:%'))` — which spares the flood's own
-buckets but still deletes everyone else's. The real fix is per-spec buckets rather than a shared
-address key.
+**`TELEMETRY-PROVIDER-TIMEOUT` — `telemetry-provider.test.ts`'s idempotence case timed out once.**
+Found 2026-09-07, under a machine running twelve agents, several Testcontainers stacks and an e2e
+build at once. It passes 5/5 in isolation and nothing in the working tree touched it or the module it
+covers, so a 5-second timeout on an awaited SDK import under that load is the parsimonious
+explanation. **A watch item, not a diagnosis** — if it recurs on a quiet machine it is real.
+
+**`EGRESS-FANOUT-FLAKE` — `egress-fanout.test.ts` failed six cases in one shuffled full run.**
+Found 2026-09-07 and **not attributed**. It passes alone (10/10), passes paired with the file whose
+agent saw it (27/27), and six consecutive shuffled full-suite runs afterwards were green (530/530
+each). Recorded as unexplained rather than unreproducible, which is the honest distinction. The file
+opens a held transaction on a second connection and gates on it, so a timing cascade inside the file
+is the likely shape — and its own `beforeEach` asserts that other files' `audit_event` rows are
+harmless to it, which is an assumption worth re-testing before anything else.
+
+**`NDA-TEMPLATES-SWEEP` — the last table-wide sweep in the integration suite.**
+`tests/integration/nda-templates.test.ts` still deletes `nda_template_version` and `nda_template`
+wholesale in `beforeEach`/`afterAll`, and its fixed slugs (`mutual`, `reseller`) depend on that sweep.
+`UNSCOPED-DELETES` scoped the other four files on 2026-09-07 and proved it by counting rows across
+sixteen tables afterwards (all zero); this one was left because scoping it means giving every case a
+unique slug, and it never failed across twelve shuffled seeds. One instance of a closed class.
+
+**`UPLOAD-REPLACE-E2E` — nothing drives a replacement upload.** From 2026-09-07. `UPLOAD-E2E` turned
+out to be already covered, but the version-2 path is not: no test uploads a second file to the same
+document and asserts the previous row's `is_current` flips to false. That flag is what decides which
+bytes a grant holder receives, so it is worth a browser.
 
 **`TWO-SERVERS` — the e2e run starts two application servers against one database.** Open since
 Phase 2. The `origin` project's server exists only to prove canonical URLs come from `BASE_URL`, but
@@ -197,43 +205,35 @@ first thing to suspect when something does.
 
 ### Environment and tooling
 
-**`OPENSSL` — `openssl` is an undeclared prerequisite of the integration suite.** B2.
-`tests/helpers/syslog-server.ts` shells out to `openssl req -x509` for the syslog adapter's 14 TLS
-tests. Nothing in `package.json` or the CI workflow names it. Present on `ubuntu-latest`, so CI is
-green — but a runner without it, or with a build old enough to reject `-addext`, fails the whole file
-with an `execFileSync` error that reads as a broken adapter. Either declare it or generate the
-certificate in Node. A checked-in fixture certificate is the third option and the worst one: it
-expires.
-
-**`BOM-LINT` — a literal U+FEFF has slipped into source three times.** B2. The syslog format prefixes
-its payload with a UTF-8 BOM (RFC 5424 §6.4) and the rule is to write it as `\ufeff`, never as the
-character. Three occurrences during B2, every one caught, twice only by a deliberate byte-scan. An
-eslint rule turns the fourth into a failed lint instead of a fourth catch — or a miss.
-
-**`DEV-PG-PORT` — the dev Postgres container publishes no host port, and `.env` reaches a stale one.**
-Phase 4 §2.5, confirmed still present in §6.4. `matchory-trust-center-postgres-1` publishes nothing;
-a leftover `phase-3a-scope-is-a-set-postgres-1` container answers on `127.0.0.1:5433`, which is where
-`DATABASE_URL` points. Integration tests use Testcontainers and e2e mints its own database, so no
-test is affected — but `docker rm` of a long-finished phase's container is reasonable housekeeping and
-would silently break the dev environment, with a symptom pointing at nothing obvious.
-
 **`S3-VERIFY` — the audit sink's object-lock premises are unverified against real Amazon S3.**
-B1, and the oldest item here. Both hold against MinIO (`specs/2026-09-04-audit-sink-spike.md`) and both
-are what the S3 Object Lock documentation specifies, which is weaker than having run them. Against a
-bucket with object lock and a governance default: PUT an object; **PUT the same key again — it must
-add a version, not be refused**, because §5.2's deterministic key and the whole retry path depend on
-it; `list-object-versions` shows two; attempt a delete without `s3:BypassGovernanceRetention` (refused)
-and with it (succeeds). Then replace the "not verified against Amazon" wording in the design's §16, its
-Sources list, and `self-hosting.md` §13. Minutes, once credentials exist.
+B1, and the oldest item here. **Parked by decision on 2026-09-07**, because it needs credentials this
+project does not have; the "not verified against Amazon" wording stays in the design's §16 and
+`self-hosting.md` §13 until it is done. Both premises hold against MinIO
+(`specs/2026-09-04-audit-sink-spike.md`) and both are what the S3 Object Lock documentation specifies,
+which is weaker than having run them. Against a bucket with object lock and a governance default: PUT
+an object; **PUT the same key again — it must add a version, not be refused**, because §5.2's
+deterministic key and the whole retry path depend on it; `list-object-versions` shows two; attempt a
+delete without `s3:BypassGovernanceRetention` (refused) and with it (succeeds). Minutes, once
+credentials exist.
+
+**`E2E-DB-LEAK` — throwaway e2e databases accumulate in the dev Postgres.** Found 2026-09-07: eight
+`trustcenter_e2e_*` databases left by runs killed before `globalTeardown`. Cosmetic and pre-existing,
+but it is unbounded, and the teardown is the only thing that drops them. A sweep of stale ones at
+provision time would close it.
+
+**`MAILPIT-PIN` — the Mailpit image tag now lives in two places.** From 2026-09-07's `SMTP-ATTACH`
+work, which starts `axllent/mailpit:v1.31.0` in a Testcontainer. `compose.dev.yaml` pins the same tag.
+They must move together, and nothing enforces that.
 
 ### History and records
 
 **`A-MERGE-LABEL` — subsystem A's merge commit calls it "subsystem D".** `a9c56a3` reads
 `Merge branch 'feat/event-egress' — subsystem D: event egress`. The decomposition
 (`specs/2026-08-31-integrations-decomposition.md` §4) assigns **A** to event egress and **D** to the
-inbound API. A reader following the letters looks for event egress under D and finds the inbound API.
-`main` is still unpushed as of 2026-09-06, so this remains rewritable; once pushed, leave it and
-correct it in prose.
+inbound API, so a reader following the letters looks for event egress under D and finds the inbound
+API. `main` is still unpushed, so this remains rewritable — but rewriting that message rewrites every
+commit after it, all of which would need re-signing. **Time-sensitive: it stops being a chore and
+becomes a published-history decision the moment `main` is pushed.**
 
 **`UNSIGNED` — eleven commits in the published history are unsigned.** 3d. `59f6bf4` through
 `938eb0e`, from 3b's signing stall, on explicit instruction after the second Secretive refusal. They
@@ -249,23 +249,30 @@ argument in a spec.
 - **Subsystem E — SCIM.** Staff provisioning and deprovisioning;
   `specs/2026-08-31-integrations-decomposition.md` §4. The last subsystem in the decomposition and the
   next thing on the roadmap.
+- **Phases 5, 6 and 7 of the original design.** Analytics and content operations, the answer library,
+  and v1.0 hardening — `specs/2026-08-28-trust-center-design.md` §11. They were never on this list,
+  which was an omission: they are the largest open work in the project. Phase 5's dashboard, content
+  owners, staleness and CSV export are unbuilt (`admin/+page.svelte` is a stub); Phase 6's `answer`
+  table exists from Phase 1 as the FAQ, without the full-text search, tags, owners, review dates or
+  usage counters; Phase 7's `SignatureAdapter`, WCAG 2.2 AA pass, `security.txt` and disclosure page
+  do not exist. Each needs a design document before it needs a plan.
 - **Per-domain token scoping.** Inbound API spec §13, reconsidered and deferred again during D2's
-  planning on 2026-09-05. §12.2's containment — `RULE_PATTERN` admits no
-  catch-all — and §5.3's label authority stand in its place.
+  planning. §12.2's containment — `RULE_PATTERN` admits no catch-all — and §5.3's label authority
+  stand in its place.
 - **The company-cohort axis.** Inbound API spec §12.1 is the argument for revisiting it: a label binds
   to whoever controls a domain, not to a company. It fixes subdomain takeover, silent loss on a domain
   change, and two companies sharing a domain.
 - **Attribute facts with predicates** (`arr >= 100000`). Inbound API spec §13. A predicate language is
   a large permanent surface and every operator-facing form has to render it.
 - **Public-suffix awareness in `RULE_PATTERN`.** Inbound API spec §12.2. `*.co.uk`, `*.vercel.app` and
-  `*.github.io` are valid rule *and* fact patterns. Pre-dates D; D made it reachable by a token rather
-  than only by a staff form, which raises its priority without making it D's to fix.
+  `*.github.io` are valid rule *and* fact patterns.
 - **Per-request read evidence** — timing and caller IP. Inbound API spec §13; §8.2's ledger is per
   token per day.
 - **The syslog adapter buffers a whole batch before writing it.** B2. At the 8 MiB ceiling the framed
-  array and its concatenation exist at once. Worth doing only alongside `SYSLOG-RESET`, because
-  `ended = true` is set in the single write callback that separates a graceful mid-batch FIN from a
-  completed write — the one part of that subsystem that has already been wrong once.
+  array and its concatenation exist at once. Worth doing only alongside a change to the write path,
+  because `ended = true` is set in the single write callback that separates a graceful mid-batch FIN
+  from a completed write — and `SYSLOG-RESET`'s closure on 2026-09-07 showed by mutation that this is
+  the one flag the whole reason-mapping rests on.
 
 ---
 
@@ -274,8 +281,53 @@ argument in a spec.
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
 
-**Closed by the 2026-09-06 consolidation**, all inherited from the phase 1–3 records and all
-confirmed shipped by reading the code:
+### Closed 2026-09-07
+
+Nineteen items in one pass, across twelve agents. Where an item was closed by *proving* the code
+already correct, that is said rather than glossed.
+
+| Item | How it closed |
+| --- | --- |
+| `META-FREEZE` | `META_KEYS` in `src/lib/server/audit/meta-keys.ts`, 87 action names, enforced in `recordEvent` — the only writer. An undeclared key is dropped, its *name* recorded on the event, and `MetaKeyNotDeclared` thrown outside production. |
+| `META-EDITORS` | Closed by exact static equality, both directions, against the nine editors' Zod schemas — resolving `...rest` spreads so it grows with the schema. Twelve keys had been publishing with no key-level approval at all under the old blanket entry. |
+| `META-NOTE` | `ruleAuditMeta()` publishes `noteLength`, never the note body. The note still lives on `access_rule`, which is what the audit column is not. |
+| `TIER-WIDEN` | A shadowing rule's tier set is now a ceiling. The backlog's partial-order objection was answered, not routed around: the subset lattice has a **meet**, so the ceiling is total. Exhaustive sweeps: 448 → 0 widenings over two-rule universes, 22,070 → 0 over three-rule. `RULE_PATTERN` and `blanketNeedsAHuman` untouched. Design §6.5 rewritten. |
+| `NO-STORE-4XX` | Stamped in `hooks.server.ts` on `/api/v1` only; `/api/branding/logo` and both delivery routes deliberately excluded. Spec §2's sentence restored rather than softened again. |
+| `FONT-COVERAGE` | Both PDFs. The premise was wrong (see the note above). Unrepresentable runs now render as their code points — `[U+7530 U+4E2D U+592A U+90CE]` — capped at six per run, the watermark line shrunk to fit, the record's escapes wrapped as words. Stored name and template SHA-256 verified untouched. |
+| `RATE-GUESS` | `API_RATE_LIMIT_PER_MINUTE`, 1–60,000, default 120 — and measured: one key sustains 350–1,550 upserts/s, peaking at 8 concurrent callers, so 120/min is 0.1–0.6% of a single bucket. 120 survives as a policy on the work an admitted call does, *not* as a limiter-cost bound. Spec §3.6. |
+| Staff identities in `meta` | Withheld from `activity:read` **and** event egress, kept in the ledger and the admin audit page. Egress was verified reachable first — the red phase printed a real POST body carrying the email and OIDC sub. A test now fails if the list is applied to the audit sink "for consistency". |
+| `PORTAL-VISUAL` | Accent ramp derived from `--tc-primary` in linear-light sRGB, closed-form; 7 named hexes plus a 512-colour sweep of the sRGB cube, 0 contrast violations, ink/accent ≥ 5.8:1 for any operator hex. `portal/Badge` merged into `ui/Badge` (all 20 admin importers checked). Palette guard widened to the portal, floor 55 → 75 files. |
+| `SUBSCRIBE-INDEX` | Decided: indexed, canonical and hreflang alternates restored, added to the sitemap. The two token-bearing siblings keep `noindex`. |
+| `INVITE` | `/admin/grants/new`. A grant with `request_id` null, a `sign_in` magic link, inert until every recorded agreement is accepted, and a dedicated `invite` mail template in both locales. A deny rule warns and requires confirmation, recorded as `confirmedDenyRuleId` — an id, so a confirmation cannot clear a different rule. `source = 'invite'` stays unreachable, now deliberately. |
+| `PAGE-COUNT` | `drizzle/0031`, nullable, taken from the call that already enforced the cap. `assertPdfPages` collapsed into `readPdfPageCount`. |
+| `SMTP-ATTACH` | A real Mailpit Testcontainer: byte identity checked against Mailpit's own SHA256 *and* a readback, four mutations proving the assertions sensitive. `MailNotConfigured` pinned for the first time, including that a *different* failure still rethrows. |
+| `SYSLOG-RESET` | The implementation already honoured §13 — proved by mutating the `ended` gate and watching the new test fail, not by reading. |
+| `OPENSSL` | A preflight naming `openssl` and the `-addext` requirement, a CI step, and a README declaration. No dependency added. |
+| `UNSCOPED-DELETES` | Three files scoped, proved by a probe counting rows across sixteen tables afterwards — all zero. Found by running: `nda_template_version.template_id` is `RESTRICT`, not cascade. The dead sweep in `tests/helpers/admin.ts` went too. |
+| `MAIL-SPAN-FLAKE` | **Not a missing reset.** A surplus span was a surplus *send*: `expiry.test.ts` leaves a `pending` row whose `next_attempt_at` is past, and the next file's `drainOutbox` claims it. Needed both a file and a test shuffle to show. Twelve seeds green after. |
+| `FLOOD-FLAKE` | Root cause measured: under `vite preview` every worker shared one address bucket — the whole suite produced a single `request:ip` row. Each test now mints its own address, which forced the e2e servers onto `build/index.js` (the Dockerfile's own entry), with `ORIGIN` and `BODY_SIZE_LIMIT` following. |
+| `BOM-LINT` | `local/no-literal-bom` in `eslint.config.js`, verified firing on a string, a template literal, a comment, a file-leading BOM and Svelte markup. |
+| `NAV-BADGE` | 60-second per-replica memo behind the existing guards, caching the healthy `null` too. Still zero queries while the sink is off, which is the default. |
+| `AUDIT-COUNT` | The unbounded `count(*)` is gone. The panel now reports **how many events sit above the last batched sequence** — exact, an index range scan bounded by the gap rather than by the ledger's age (measured on 2M rows: 9 buffers / 0.13 ms at a gap of 900, against 1,573 buffers / 56.7 ms for the whole-ledger count, which only ever grew). The head stays its own index-only backward scan at 4 buffers. With no batch cut the panel says the whole log is outstanding rather than counting it, so a deployment that never enabled a sink is not handed an alarming figure. `ledgerCount`, its cache and the five tests that pinned it were removed rather than left dead behind a cache; the exact total survives where it belongs, inside the signed attestation. |
+
+**Also closed 2026-09-07, and not previously on the list:**
+
+| Item | How it closed |
+| --- | --- |
+| `TELEMETRY-METER-ORDER` | `recordingMetrics()` lacked the per-test `beforeEach` reset that `recordingSpans()` had, so the first case in a file passed only because it ran first. Fixed in the helper; seven redundant manual resets removed; eight shuffle seeds green. |
+| `VARY-API` | `Vary: Accept-Language` was appended to every unprefixed path — `/sitemap.xml`, `/robots.txt`, `/branding.css` and all of `/api` — on a predicate whose comment had been untrue since the API shipped. Now on the negotiated redirect only, with four cases proved to bite by mutating the predicate back. |
+| `ORIGIN` undocumented | `ORIGIN` and `PROTOCOL_HEADER` were documented nowhere and set nowhere, so serving the container over plain HTTP refuses every form POST as a CSRF mismatch while `GET`s keep working. `self-hosting.md` §8. |
+| `self-hosting.md` on the API | Its "What the API never returns" section told operators an `activity:read` token **can name staff members** and described a "known gap — the nine content editors". Both became false on 2026-09-07; rewritten. |
+
+**Closed earlier, verified on 2026-09-07 as already shipped** — see the reliability note above:
+`AGREEMENT-PROBE` (`538aaac`), `GRANT-COUNT` (`2cb288e`), `VERSION-BODY` (`58f7948`), `UPLOAD-E2E`
+(`db401cb`, `dacc7e8`), `DEV-PG-PORT` (`compose.dev.yaml` publishes `${POSTGRES_PORT:-5432}`). The
+three performance items left a real coverage gap, which is now closed: mutation testing showed **493
+integration tests did not notice a document behind an unsigned agreement being handed over.**
+
+### Closed by the 2026-09-06 consolidation
+
+All inherited from the phase 1–3 records and all confirmed shipped by reading the code:
 
 | Item | Where it landed |
 | --- | --- |
@@ -301,5 +353,3 @@ confirmed shipped by reading the code:
 | `setting.test.ts` intermittent failure | Phase 4 §6.2, `beforeEach` clean slate |
 | `access-portal.spec.ts:149` intermittent failure | Phase 4 §6.3 |
 | The `nda-delivery` order-dependent FK failures (three of them) | D2, `2651298` / `c0df8c9` / `93df72b` |
-| "The B1 plan's checkboxes were never ticked" | moot — `docs/superpowers/plans/` was deleted on 2026-09-06 |
-| "Subsystem A has no carry-over document" | moot — all twelve carry-overs were deleted on 2026-09-06, so A's record is now in the same place as every other subsystem's: the specs, this file, and git history |

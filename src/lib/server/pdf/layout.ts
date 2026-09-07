@@ -1,4 +1,5 @@
 import { rgb, type PDFDocument, type PDFFont, type PDFPage } from 'pdf-lib';
+import { coverageOf, degradeToCoverage } from './text';
 import type { Root, RootContent } from 'mdast';
 import type { Faces } from './fonts';
 
@@ -85,6 +86,17 @@ class Cursor {
 	/** A list marker waiting for the line it belongs beside. */
 	private marker: { text: string; x: number } | undefined;
 
+	/**
+	 * One coverage set per face, built on first use.
+	 *
+	 * `getCharacterSet()` assembles an array of every mapped code point — 1614
+	 * of them for the bundled face — and every word of every line asks about the
+	 * face that draws it. Per face rather than per document because the four
+	 * files are the operator's and need not agree: a set whose italic covers
+	 * less than its regular would otherwise box the emphasised words only.
+	 */
+	private readonly coverages = new Map<PDFFont, ReadonlySet<number>>();
+
 	constructor(
 		private readonly pdf: PDFDocument,
 		readonly faces: Faces
@@ -95,6 +107,12 @@ class Cursor {
 
 	get width(): number {
 		return PAGE[0] - MARGIN.side * 2;
+	}
+
+	coverage(font: PDFFont): ReadonlySet<number> {
+		let set = this.coverages.get(font);
+		if (!set) this.coverages.set(font, (set = coverageOf(font)));
+		return set;
 	}
 
 	/** Vertical space, collapsed at the top of a page so blocks do not sag. */
@@ -111,7 +129,12 @@ class Cursor {
 
 	/** Places `text` on the next line drawn, at `x`, rather than on its own. */
 	pendMarker(text: string, x: number): void {
-		this.marker = { text, x };
+		// Degraded like everything else drawn, even though a marker is this
+		// engine's own literal rather than anything anybody typed: the face is
+		// the operator's, and a bullet it has no glyph for would be one more
+		// anonymous box. The claim this file makes is that no character reaches
+		// the page unrepresented, not that most of them do not.
+		this.marker = { text: degradeToCoverage(text, this.coverage(this.faces.regular)), x };
 	}
 
 	line(pieces: Piece[], size: number, leading: number, indent: number): void {
@@ -184,6 +207,11 @@ function pieces(nodes: RootContent[], faces: Faces, bold = false, italic = false
 /**
  * Wraps styled pieces onto lines, carrying `x` across a run boundary so a bold
  * word mid-sentence does not restart the line.
+ *
+ * Also the one place every string this engine draws is degraded to the coverage
+ * of the face drawing it — `Cursor.line` is called from nowhere else, so the
+ * title, the lead, the body and the signature block are all covered by it and
+ * no future caller can route around it (spec §6.4).
  */
 function wrap(
 	source: Piece[],
@@ -203,6 +231,8 @@ function wrap(
 	};
 
 	for (const piece of source) {
+		const coverage = cursor.coverage(piece.font);
+
 		for (const token of piece.text.split(/(\s+)/)) {
 			if (token.length === 0) continue;
 			if (token === '\n') {
@@ -214,16 +244,56 @@ function wrap(
 			// A space that would start a line is the wrap point itself, not text.
 			if (blank && line.length === 0) continue;
 
-			const text = blank ? ' ' : token;
-			const advance = piece.font.widthOfTextAtSize(text, size);
-			if (!blank && width + advance > available && line.length > 0) flush();
+			// Degraded word by word, after the split and before the measurement.
+			//
+			// After, because U+000A is *not* in the bundled face's coverage: a
+			// whole line put through the degrader would draw `[U+000A]` wherever
+			// an agreement body has a soft wrap in it. A whitespace token is a
+			// space on the page whatever it was in the source, so it is exempt.
+			//
+			// Before, because degrading lengthens by about seven characters per
+			// character, and a width measured on the original would build lines
+			// that no longer fit the column.
+			//
+			// Word by word is also what makes an escape unbreakable at no cost:
+			// the interior spaces of `[U+7530 U+4E2D]` were never wrap points,
+			// because the escape did not exist when the split ran. What it costs
+			// is that undrawable characters either side of a space are named as
+			// two escapes rather than one.
+			const degraded = blank ? ' ' : degradeToCoverage(token, coverage);
 
-			line.push({ text, font: piece.font });
-			width += advance;
+			for (const text of atMostOneColumn(degraded, piece.font, size, available)) {
+				const advance = piece.font.widthOfTextAtSize(text, size);
+				if (!blank && width + advance > available && line.length > 0) flush();
+
+				line.push({ text, font: piece.font });
+				width += advance;
+			}
 		}
 	}
 
 	flush();
+}
+
+/**
+ * `token`, split only if no line could ever hold it whole.
+ *
+ * One piece normally: a word wraps whole, and an over-long word without an
+ * interior space still overflows exactly as it did before — this is not the
+ * place to hyphenate. The case that matters is a degraded escape, the only
+ * token this engine produces with a space inside it. A full one measures 231pt
+ * at body size, which the 483pt column holds twice over but a list nested
+ * twenty deep does not. Broken at its code-point boundaries it loses the
+ * bracket pair and keeps every code point — the same trade the watermark's
+ * `fitSize` makes, because a degradation inside the page beats one off the edge
+ * of it.
+ *
+ * The lookbehind keeps the separating space on the preceding part, so parts
+ * that do land on one line read as the escape they came from.
+ */
+function atMostOneColumn(token: string, font: PDFFont, size: number, available: number): string[] {
+	if (font.widthOfTextAtSize(token, size) <= available) return [token];
+	return token.split(/(?<= )/);
 }
 
 function blocks(nodes: RootContent[], cursor: Cursor, indent: number): void {

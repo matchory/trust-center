@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
-import { eq, like, not } from 'drizzle-orm';
+import { expect, test, type Page } from './fixtures';
+import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { accessRequest, outboundEmail, rateLimit } from '../../src/lib/server/db/schema';
+import { accessRequest, outboundEmail } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import { awaitHydration } from '../helpers/hydration';
 import type { ApiCapability } from '../../src/lib/api-types';
@@ -76,12 +76,6 @@ async function createLabelViaAdmin(page: Page, key: string): Promise<void> {
  */
 async function requestAndVerify(page: Page, domain: string): Promise<string | undefined> {
 	const email = `e2e-${randomUUID().slice(0, 8)}@${domain}`;
-
-	// The client-address bucket is shared by the whole e2e run (one database
-	// for every spec file — tests/setup/e2e-db.ts); cleared here the way
-	// request.spec.ts and seedRequestForAgreement both do, sparing the
-	// per-email buckets since each address here is used exactly once.
-	await db.delete(rateLimit).where(not(like(rateLimit.key, 'request:email:%')));
 
 	await page.goto('/de/request');
 	await awaitHydration(page);

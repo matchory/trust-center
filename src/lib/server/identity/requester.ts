@@ -94,6 +94,55 @@ export async function upsertRequester(
 	return row;
 }
 
+/**
+ * The identity an *invitation* names (spec §9.4's reverse direction). Verified
+ * identities are `upsertRequester`'s business; this one is not verified yet, and
+ * the difference is the whole reason it is a second function.
+ *
+ * Verification is what creates a requester (§9.2), so that nobody can request
+ * access as somebody else. An invite inverts that: a staff member asserts the
+ * address, and the row therefore exists before anybody has proven control of the
+ * mailbox. What still holds the line is that **a requester session only ever
+ * comes from consuming a magic link** — `createRequesterSession` is called from
+ * the verify route and nowhere else — so an invited requester who never follows
+ * their link has an identity and no way to exercise anything. `firstSeenAt` on
+ * such a row records the invitation rather than a verification, which is why
+ * this is not simply `upsertRequester` with a different caller.
+ *
+ * An existing row is returned **untouched**. `upsertRequester` refreshes name,
+ * company and locale because the person themselves just typed them; here they
+ * were typed by an operator, and overwriting a self-declared identity with a
+ * third party's guess is a silent correction of the wrong record.
+ */
+export async function findOrCreateInvitedRequester(
+	db: Db,
+	input: { email: string; name: string; company: string; locale: string }
+): Promise<Requester> {
+	const email = input.email.trim().toLowerCase();
+
+	// Insert first rather than select-then-insert: two operators inviting the
+	// same address concurrently would both find nothing and one would get a
+	// unique violation.
+	const [inserted] = await db
+		.insert(requester)
+		.values({
+			email,
+			name: input.name.trim(),
+			company: input.company.trim(),
+			companyDomain: domainOf(email),
+			locale: input.locale
+		})
+		.onConflictDoNothing({ target: requester.email })
+		.returning();
+
+	if (inserted) return inserted;
+
+	const [existing] = await db.select().from(requester).where(eq(requester.email, email)).limit(1);
+	if (!existing) throw new Error('failed to resolve invited requester');
+
+	return existing;
+}
+
 export async function createRequesterSession(
 	db: Db,
 	input: { requesterId: string; ttlHours: number; ip?: string | null; ua?: string | null }

@@ -47,7 +47,14 @@ export const GET: RequestHandler = async ({ setHeaders }) => {
 		...(controls.length > 0 ? ['/controls'] : []),
 		...(subprocessors.current.length + subprocessors.former.length > 0 ? ['/subprocessors'] : []),
 		...(answers.length > 0 ? ['/faq'] : []),
-		...(updates.length > 0 ? ['/updates'] : [])
+		...(updates.length > 0 ? ['/updates'] : []),
+		// Unconditional, unlike the content sections: the subscribe form exists
+		// whether or not anything has been published, and it is the one portal
+		// page a visitor might search for by name (backlog `SUBSCRIBE-INDEX`).
+		// Its two token-bearing siblings stay out — they are `noindex`, and a
+		// sitemap entry for a page carrying a credential in its query string
+		// would be the worst of both.
+		'/subscribe'
 	];
 	void certifications; // rendered on '/', which is always listed
 

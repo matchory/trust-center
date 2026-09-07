@@ -88,6 +88,12 @@ export const documentFile = pgTable(
 		sizeBytes: integer('size_bytes').notNull(),
 		filename: text('filename').notNull(),
 		contentType: text('content_type').notNull(),
+		// Nullable, and staying that way: the count is a by-product of the
+		// upload guard (`readPdfPageCount`), so a row written before this column
+		// existed has none, and back-filling would mean re-reading every stored
+		// PDF. A non-PDF file has no count to record either. Readers must treat
+		// null as "unknown", never as zero.
+		pageCount: integer('page_count'),
 		validFrom: timestamp('valid_from', { withTimezone: true }),
 		validUntil: timestamp('valid_until', { withTimezone: true }),
 		isCurrent: boolean('is_current').notNull().default(false),

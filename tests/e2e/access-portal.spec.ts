@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { submitRequest } from '../../src/lib/server/access/requests';
 import { seedRule } from '../setup/fixtures';
@@ -79,8 +79,8 @@ test.afterAll(async () => {
 
 /**
  * Submits through the server module rather than the form. The form has its own
- * coverage in request.spec.ts, and driving it here would spend the submission
- * limiter's shared per-address budget — which that spec asserts on.
+ * coverage in request.spec.ts, and what every case here is about starts after
+ * verification.
  */
 async function signIn(page: Page, domain: string): Promise<string> {
 	const email = `portal-${randomUUID()}@${domain}`;

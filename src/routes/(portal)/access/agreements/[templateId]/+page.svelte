@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import AgreementBody from '$lib/components/AgreementBody.svelte';
-	import SectionHeading from '$lib/components/portal/SectionHeading.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -20,10 +23,10 @@
 	noindex
 />
 
-<SectionHeading title={data.name} />
+<PageHeader size="lg" title={data.name} />
 
 {#if !data.agreement}
-	<p data-testid="agreement-unavailable" class="max-w-prose text-neutral-700">
+	<p data-testid="agreement-unavailable" class="max-w-prose">
 		{m.agreement_unavailable()}
 	</p>
 {:else}
@@ -32,7 +35,9 @@
 	     differ. -->
 	<!-- The test id lives on the renderer, not here: two elements carrying it
 	     resolve to two matches and every assertion on it becomes ambiguous. -->
-	<article class="max-w-prose rounded-lg border bg-white p-6">
+	<!-- An <article>, not a `Panel`: this is a self-contained document, and the
+	     primitive renders a <section>. It borrows the panel's tokens instead. -->
+	<article class="max-w-prose rounded-md border border-line bg-panel p-6">
 		<AgreementBody root={data.agreement.root} />
 	</article>
 
@@ -46,36 +51,28 @@
 		     the body. An operator authoring their own agreement will not include
 		     it and nothing would check, so putting it in the template body would
 		     evaporate the guarantee for every deployment but ours. -->
-		<p data-testid="agreement-erasure-notice" class="text-sm text-neutral-600">
+		<p data-testid="agreement-erasure-notice" class="text-sm text-ink-muted">
 			{m.agreement_erasure_notice()}
 		</p>
 
-		<label class="block">
-			<span class="mb-1 block text-sm font-medium">{m.agreement_typed_name()}</span>
-			<input
-				name="typedName"
-				required
-				autocomplete="name"
-				data-testid="agreement-typed-name"
-				class="w-full rounded border px-3 py-2"
-			/>
-		</label>
+		<Field label={m.agreement_typed_name()}>
+			<Input name="typedName" required autocomplete="name" data-testid="agreement-typed-name" />
+		</Field>
 
+		<!-- Not `Field`'s `error`: each of these carries its own test id, and the
+		     three are alternatives rather than one message. -->
 		{#if form?.moved}
-			<p data-testid="agreement-moved" class="text-sm text-red-700">{m.agreement_moved()}</p>
+			<p data-testid="agreement-moved" class="text-sm text-danger">{m.agreement_moved()}</p>
 		{:else if form?.nameRequired}
-			<p data-testid="agreement-name-required" class="text-sm text-red-700">
+			<p data-testid="agreement-name-required" class="text-sm text-danger">
 				{m.agreement_typed_name_required()}
 			</p>
 		{:else if form?.failed}
-			<p data-testid="agreement-error" class="text-sm text-red-700">{m.agreement_unavailable()}</p>
+			<p data-testid="agreement-error" class="text-sm text-danger">{m.agreement_unavailable()}</p>
 		{/if}
 
-		<button
-			data-testid="agreement-accept"
-			class="rounded bg-neutral-900 px-4 py-2 text-sm text-white"
-		>
+		<Button type="submit" variant="primary" data-testid="agreement-accept">
 			{m.agreement_accept()}
-		</button>
+		</Button>
 	</form>
 {/if}

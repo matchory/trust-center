@@ -11,7 +11,7 @@
 <span
 	data-testid="fallback-notice"
 	lang={locale}
-	class="text-xs text-neutral-500 italic"
+	class="text-xs text-ink-muted italic"
 	title={m.content_fallback_notice({ language })}
 >
 	{m.content_fallback_notice({ language })}

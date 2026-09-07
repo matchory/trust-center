@@ -21,6 +21,20 @@
 
 	const filesFor = (locale: string) => data.document.files.filter((file) => file.locale === locale);
 
+	/**
+	 * The page count joins the version and size rather than taking a column of
+	 * its own — the list is a row of metadata, and a fourth column of mostly
+	 * three-character values would cost more width than it explains. It is
+	 * omitted when null, which is what every file stored before the column
+	 * existed carries: "0 pages" would read as an empty PDF, not as no answer.
+	 */
+	const fileMeta = (file: (typeof data.document.files)[number]) =>
+		[
+			`v${file.version}`,
+			formatBytes(file.sizeBytes, data.locale),
+			...(file.pageCount === null ? [] : [m.admin_file_pages({ count: file.pageCount })])
+		].join(' · ');
+
 	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
 		draft: 'warn',
 		published: 'ok',
@@ -149,9 +163,7 @@
 				{#each filesFor(locale) as file (file.id)}
 					<li class="flex flex-wrap items-center gap-3 py-2">
 						<span class="font-mono">{file.filename}</span>
-						<span class="text-ink-muted"
-							>v{file.version} · {formatBytes(file.sizeBytes, data.locale)}</span
-						>
+						<span class="text-ink-muted">{fileMeta(file)}</span>
 						{#if file.validUntil}
 							<span class="text-ink-muted">{formatDate(file.validUntil, data.locale)}</span>
 						{/if}

@@ -1,6 +1,9 @@
 <script lang="ts">
-	import SectionHeading from '$lib/components/portal/SectionHeading.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -20,7 +23,8 @@
 	noindex
 />
 
-<SectionHeading
+<PageHeader
+	size="lg"
 	title={m.access_title()}
 	description={data.expiresAt
 		? m.access_intro({ expiresAt: formatDate(data.expiresAt, data.locale) })
@@ -30,10 +34,13 @@
 {#if data.outstanding.length > 0}
 	<!-- §9.1: one step is left, said where the requester actually looks. The
 	     approval mail says it too, but a mailbox is not where somebody goes when
-	     they wonder why their documents are not here. -->
+	     they wonder why their documents are not here.
+
+	     A status callout is the one thing `Panel` cannot be: it is a neutral
+	     surface by design, and this has to read as unfinished business. -->
 	<p
 		data-testid="grant-pending-acceptance"
-		class="max-w-prose rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm"
+		class="mb-6 max-w-prose rounded-md border border-warn bg-warn-surface p-4 text-sm text-warn"
 	>
 		{m.access_pending_acceptance({ count: data.outstanding.length })}
 		<a
@@ -47,69 +54,75 @@
 {#if data.documents.length === 0}
 	<!-- Also what a requester whose request is still pending sees: there is
 	     nothing to show them yet, and the mail tells them when there is. -->
-	<p data-testid="access-empty" class="max-w-prose text-neutral-700">{m.access_empty()}</p>
+	<EmptyState data-testid="access-empty" message={m.access_empty()} />
 {:else}
-	<ul class="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white">
-		{#each data.documents as doc (doc.documentId)}
-			<li
-				class="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
-				data-testid="access-document-{doc.slug}"
-			>
-				<div class="min-w-0 flex-1">
-					<p class="font-medium">{doc.title}</p>
-					{#if doc.summary}<p class="mt-1 text-sm text-neutral-600">{doc.summary}</p>{/if}
-				</div>
+	<Panel flush>
+		<ul class="divide-y divide-line">
+			{#each data.documents as doc (doc.documentId)}
+				<li
+					class="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
+					data-testid="access-document-{doc.slug}"
+				>
+					<div class="min-w-0 flex-1">
+						<p class="font-medium">{doc.title}</p>
+						{#if doc.summary}<p class="mt-1 text-sm text-ink-muted">{doc.summary}</p>{/if}
+					</div>
 
-				{#if doc.fileId}
-					<span class="text-sm text-neutral-500">
-						{m.documents_version({ version: doc.version ?? 0 })}
-					</span>
-					<a
-						data-testid="access-download-{doc.slug}"
-						href={localizePath(`/access/documents/${doc.fileId}`, data.locale)}
-						class="rounded bg-[var(--tc-primary,#171717)] px-3 py-1.5 text-sm font-medium text-white"
-					>
-						{m.documents_download()}
-					</a>
-				{:else}
-					<span class="text-sm text-neutral-400">{m.documents_no_file()}</span>
-				{/if}
-			</li>
-		{/each}
-	</ul>
+					{#if doc.fileId}
+						<span class="text-sm text-ink-muted">
+							{m.documents_version({ version: doc.version ?? 0 })}
+						</span>
+						<Button
+							variant="primary"
+							data-testid="access-download-{doc.slug}"
+							href={localizePath(`/access/documents/${doc.fileId}`, data.locale)}
+						>
+							{m.documents_download()}
+						</Button>
+					{:else}
+						<span class="text-sm text-ink-muted">{m.documents_no_file()}</span>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	</Panel>
 {/if}
 
 {#if data.records.length > 0}
 	<!-- §10.3: the record reaches them by mail, and it is also here — a mailbox
-	     they no longer have is not where evidence of a contract should live. -->
-	<SectionHeading title={m.access_records_title()} />
+	     they no longer have is not where evidence of a contract should live.
 
-	<ul class="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white">
-		{#each data.records as record (record.acceptanceId)}
-			<li
-				class="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
-				data-testid="access-record-{record.slug}"
-			>
-				<div class="min-w-0 flex-1">
-					<p class="font-medium">{record.name}</p>
-					<p class="mt-1 text-sm text-neutral-600">
-						{m.access_record_accepted_at({
-							acceptedAt: formatDate(record.acceptedAt, data.locale)
-						})}
-					</p>
-				</div>
+	     `Panel`'s heading rather than a second `PageHeader`: this section used
+	     `SectionHeading` too, which put a second <h1> on the page. -->
+	<div class="mt-10">
+		<Panel flush title={m.access_records_title()}>
+			<ul class="divide-y divide-line">
+				{#each data.records as record (record.acceptanceId)}
+					<li
+						class="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
+						data-testid="access-record-{record.slug}"
+					>
+						<div class="min-w-0 flex-1">
+							<p class="font-medium">{record.name}</p>
+							<p class="mt-1 text-sm text-ink-muted">
+								{m.access_record_accepted_at({
+									acceptedAt: formatDate(record.acceptedAt, data.locale)
+								})}
+							</p>
+						</div>
 
-				<span class="text-sm text-neutral-500">
-					{m.documents_version({ version: record.version })}
-				</span>
-				<a
-					data-testid="access-record-download-{record.slug}"
-					href={localizePath(`/access/records/${record.acceptanceId}`, data.locale)}
-					class="rounded border border-neutral-300 px-3 py-1.5 text-sm font-medium"
-				>
-					{m.access_record_link()}
-				</a>
-			</li>
-		{/each}
-	</ul>
+						<span class="text-sm text-ink-muted">
+							{m.documents_version({ version: record.version })}
+						</span>
+						<Button
+							data-testid="access-record-download-{record.slug}"
+							href={localizePath(`/access/records/${record.acceptanceId}`, data.locale)}
+						>
+							{m.access_record_link()}
+						</Button>
+					</li>
+				{/each}
+			</ul>
+		</Panel>
+	</div>
 {/if}

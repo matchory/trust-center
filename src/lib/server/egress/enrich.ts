@@ -10,6 +10,7 @@ import {
 	ndaTemplateVersion,
 	requester
 } from '../db/schema';
+import { withholdMeta } from '../audit/meta-keys';
 import type { AuditEventRow } from '../audit';
 import { localizePath, pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
@@ -348,7 +349,34 @@ function summaryFor(action: string, company?: string): string {
 	return company ? `${sentence} — ${company}` : sentence;
 }
 
+/**
+ * An endpoint may be a third-party chat or automation service, so it is a
+ * *consumer* in the sense `WITHHELD_META_KEYS` uses — the same side of the line
+ * as `activity:read`, and the opposite side from the audit sink, which ships the
+ * operator's own ledger to the operator's own bucket verbatim.
+ *
+ * Applied here, at the one seam every model passes through, rather than in the
+ * fallback branch that happens to carry `meta` today: nothing is withheld from
+ * an action nobody has withheld anything from, and a path added later inherits
+ * the withhold instead of having to remember it. `staff.*` can genuinely arrive
+ * — `isValidPattern` accepts `staff.*` as a filter and `fanOut` has no action
+ * allow-list — and no enricher claims those actions, so they take the fallback.
+ */
 export async function enrichEvent(
+	db: Db,
+	row: AuditEventRow,
+	context: EnrichContext
+): Promise<EnrichOutcome> {
+	const outcome = await buildModel(db, row, context);
+	if (outcome.kind === 'skip') return outcome;
+
+	return {
+		kind: 'model',
+		model: { ...outcome.model, data: withholdMeta(row.action, outcome.model.data) }
+	};
+}
+
+async function buildModel(
 	db: Db,
 	row: AuditEventRow,
 	context: EnrichContext
@@ -388,10 +416,12 @@ export async function enrichEvent(
 		};
 	}
 
-	// The fallback carries `meta` verbatim and neither `ip` nor `ua`. §6.6
-	// already guarantees `meta` holds no requester personal data, so this is
-	// safe by construction rather than by filtering — and a filter is a thing
-	// somebody later forgets to extend (spec §4.2).
+	// The fallback carries `meta` and neither `ip` nor `ua`. §6.6 already
+	// guarantees `meta` holds no requester personal data, so no filter stands
+	// between this and a requester's identity — a filter is a thing somebody
+	// later forgets to extend (spec §4.2). The one thing it does pass through is
+	// `enrichEvent`'s withhold of keys that are deliberately written and never
+	// published, which is a declared list rather than a judgement made here.
 	return {
 		kind: 'model',
 		model: {

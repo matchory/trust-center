@@ -1,7 +1,8 @@
 <script lang="ts">
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
-	import SectionHeading from '$lib/components/portal/SectionHeading.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { formatDate } from '$lib/format';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -24,19 +25,26 @@
 	defaultLocale={data.defaultLocale}
 />
 
-<SectionHeading title={m.nav_subprocessors()} description={m.subprocessors_intro()} />
+<PageHeader size="lg" title={m.nav_subprocessors()} description={m.subprocessors_intro()} />
 
 {#if data.current.length === 0 && data.former.length === 0}
-	<p data-testid="subprocessors-empty" class="text-neutral-600">{m.subprocessors_empty()}</p>
+	<EmptyState data-testid="subprocessors-empty" message={m.subprocessors_empty()} />
 {/if}
 
 {#snippet table(rows: typeof data.current, heading: string, testId: string)}
 	<section class="mb-10" data-testid={testId}>
 		<h2 class="mb-3 text-xl font-medium">{heading}</h2>
 
-		<div class="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
+		<!-- Not `admin/DataTable`: that component takes rows of scalars with a
+		     search box and a row-actions column, and these cells stack four
+		     values apiece. The radius clips because the wrapper scrolls —
+		     `overflow-x: auto` makes the element a clipping box, which
+		     `rounded border` on a `<table>` never is (spec §1). -->
+		<div class="overflow-x-auto rounded-md border border-line bg-panel">
 			<table class="w-full text-sm">
-				<thead class="border-b bg-neutral-50 text-left">
+				<thead
+					class="border-b border-line bg-panel-muted text-left text-[11px] font-medium tracking-[0.06em] text-ink-muted uppercase"
+				>
 					<tr>
 						<th class="p-3">{m.admin_name()}</th>
 						<th class="p-3">{m.subprocessors_country()}</th>
@@ -46,20 +54,20 @@
 						<th class="p-3">{m.subprocessors_dpa()}</th>
 					</tr>
 				</thead>
-				<tbody class="divide-y">
+				<tbody class="divide-y divide-line">
 					{#each rows as row (row.id)}
 						<tr data-testid="subprocessor-{row.slug}">
 							<td class="p-3">
 								<span class="font-medium">{row.name}</span>
 								{#if row.isPurposeFallback}<FallbackNotice locale={row.purposeLocale} />{/if}
-								<span class="block text-xs text-neutral-500">{row.legalEntity}</span>
+								<span class="block text-xs text-ink-muted">{row.legalEntity}</span>
 								{#if row.startedAt}
-									<span class="block text-xs text-neutral-500"
+									<span class="block text-xs text-ink-muted"
 										>{m.subprocessors_since({ date: formatDate(row.startedAt, data.locale) })}</span
 									>
 								{/if}
 								{#if row.endedAt}
-									<span class="block text-xs text-neutral-500"
+									<span class="block text-xs text-ink-muted"
 										>{m.subprocessors_until({ date: formatDate(row.endedAt, data.locale) })}</span
 									>
 								{/if}
@@ -74,7 +82,7 @@
 										href={row.dpaUrl}
 										rel="noreferrer noopener external"
 										target="_blank"
-										class="underline"
+										class="text-accent underline"
 									>
 										{m.subprocessors_dpa()}
 									</a>

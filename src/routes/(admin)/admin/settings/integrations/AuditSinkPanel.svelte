@@ -42,6 +42,24 @@
 		unknown: 'text-warn'
 	};
 
+	/**
+	 * The uncovered tail: how many recorded events are above the highest
+	 * sequence any batch covers. Null is not zero and must not read like it —
+	 * it means no batch covers anything yet, so the whole log is outstanding and
+	 * there is no boundary to count from (§10).
+	 */
+	function tailLine(): string {
+		const tail = status.coverage.unshippedTail;
+
+		if (tail === null) return m.admin_auditsink_coverage_unshipped_unknown();
+		if (tail === 0) return m.admin_auditsink_coverage_shipped_all();
+
+		return m.admin_auditsink_coverage_unshipped({
+			count: tail,
+			seq: status.coverage.batchedMaxSeq
+		});
+	}
+
 	function errorLine(sink: Sink): string {
 		if (!sink.lastError) return m.admin_auditsink_no_error();
 
@@ -70,10 +88,7 @@
 				<dt>{m.admin_auditsink_coverage()}</dt>
 				<dd class="grid gap-0.5 tabular" data-testid="auditsink-coverage">
 					<span class="text-ink-muted">
-						{m.admin_auditsink_coverage_events({
-							count: status.coverage.eventCount,
-							seq: status.coverage.eventMaxSeq
-						})}
+						{m.admin_auditsink_coverage_events({ seq: status.coverage.eventMaxSeq })}
 					</span>
 					<span class="text-ink-muted">
 						{m.admin_auditsink_coverage_batches({
@@ -81,6 +96,11 @@
 							seq: status.coverage.batchedMaxSeq
 						})}
 					</span>
+					<!-- Muted like every other coverage line, deliberately: a large tail
+					     on a deployment whose sink is off is the operator's own
+					     configuration, not a fault, and the six-hour nav badge is this
+					     subsystem's one alarm (spec §9). -->
+					<span class="text-ink-muted" data-testid="auditsink-tail">{tailLine()}</span>
 					<span class="text-ink-muted">
 						{status.coverage.lastBatchAt
 							? m.admin_auditsink_last_batch({ at: when(status.coverage.lastBatchAt) })

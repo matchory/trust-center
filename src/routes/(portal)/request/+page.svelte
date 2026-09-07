@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import SectionHeading from '$lib/components/portal/SectionHeading.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Textarea from '$lib/components/ui/Textarea.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -28,64 +32,58 @@
 />
 
 {#if form?.submitted}
-	<SectionHeading title={m.request_submitted_title()} />
-	<p data-testid="request-submitted" class="max-w-prose text-neutral-700">
+	<PageHeader size="lg" title={m.request_submitted_title()} />
+	<p data-testid="request-submitted" class="max-w-prose">
 		{m.request_submitted_body()}
 	</p>
 {:else}
-	<SectionHeading title={m.request_title()} description={m.request_intro()} />
+	<PageHeader size="lg" title={m.request_title()} description={m.request_intro()} />
 
 	<form method="POST" use:enhance class="max-w-xl space-y-4">
-		<label class="block">
-			<span class="mb-1 block text-sm font-medium">{m.request_email()}</span>
-			<input
-				name="email"
-				type="email"
-				required
-				autocomplete="email"
-				class="w-full rounded border px-3 py-2"
-			/>
-			{#if form?.field === 'email'}
-				<p class="mt-1 text-sm text-red-700">{m.request_error_email()}</p>
-			{/if}
-		</label>
+		<Field
+			label={m.request_email()}
+			error={form?.field === 'email' ? m.request_error_email() : null}
+		>
+			<Input name="email" type="email" required autocomplete="email" />
+		</Field>
 
-		<label class="block">
-			<span class="mb-1 block text-sm font-medium">{m.request_name()}</span>
-			<input name="name" required autocomplete="name" class="w-full rounded border px-3 py-2" />
-			{#if form?.field === 'name'}
-				<p class="mt-1 text-sm text-red-700">{m.request_error_required()}</p>
-			{/if}
-		</label>
+		<Field
+			label={m.request_name()}
+			error={form?.field === 'name' ? m.request_error_required() : null}
+		>
+			<Input name="name" required autocomplete="name" />
+		</Field>
 
-		<label class="block">
-			<span class="mb-1 block text-sm font-medium">{m.request_company()}</span>
-			<input
-				name="company"
-				required
-				autocomplete="organization"
-				class="w-full rounded border px-3 py-2"
-			/>
-			{#if form?.field === 'company'}
-				<p class="mt-1 text-sm text-red-700">{m.request_error_required()}</p>
-			{/if}
-		</label>
+		<Field
+			label={m.request_company()}
+			error={form?.field === 'company' ? m.request_error_required() : null}
+		>
+			<Input name="company" required autocomplete="organization" />
+		</Field>
 
-		<label class="block">
-			<span class="mb-1 block text-sm font-medium">{m.request_justification()}</span>
-			<textarea name="justification" rows="3" class="w-full rounded border px-3 py-2"></textarea>
-		</label>
+		<Field label={m.request_justification()}>
+			<Textarea name="justification" rows={3} />
+		</Field>
 
 		<fieldset>
 			<legend class="mb-2 text-sm font-medium">{m.request_documents()}</legend>
 
 			{#each data.tiers as tier (tier)}
 				<label class="mb-2 flex items-center gap-2">
-					<input data-testid="request-tier-{tier}" type="checkbox" name="tiers" value={tier} />
+					<!-- No checkbox primitive: `Input` carries a text field's border and
+					     padding, which a checkbox must not have. `accent-accent` is the
+					     one thing a native checkbox lets us colour. -->
+					<input
+						data-testid="request-tier-{tier}"
+						type="checkbox"
+						name="tiers"
+						value={tier}
+						class="accent-accent"
+					/>
 					<span>
 						{TIER_LABEL[tier]?.() ?? tier}
 						{#if tier === 'nda'}
-							<span data-testid="request-tier-nda-agreement" class="text-sm text-neutral-600">
+							<span data-testid="request-tier-nda-agreement" class="text-sm text-ink-muted">
 								— {m.request_requires_agreement()}
 							</span>
 						{/if}
@@ -95,13 +93,13 @@
 
 			{#each data.documents as doc (doc.id)}
 				<label class="flex items-center gap-2">
-					<input type="checkbox" name="documentIds" value={doc.id} />
+					<input type="checkbox" name="documentIds" value={doc.id} class="accent-accent" />
 					<span>
 						{doc.title}
 						{#if doc.requiresAgreement}
 							<span
 								data-testid="request-document-agreement-{doc.slug}"
-								class="text-sm text-neutral-600"
+								class="text-sm text-ink-muted"
 							>
 								— {m.request_requires_agreement()}
 							</span>
@@ -109,16 +107,14 @@
 					</span>
 				</label>
 			{:else}
-				<p class="text-sm text-neutral-600">{m.request_none_available()}</p>
+				<p class="text-sm text-ink-muted">{m.request_none_available()}</p>
 			{/each}
 
 			{#if form?.field === 'throttled'}
-				<p class="mt-2 text-sm text-red-700">{m.request_error_throttled()}</p>
+				<p class="mt-2 text-sm text-danger">{m.request_error_throttled()}</p>
 			{/if}
 		</fieldset>
 
-		<button type="submit" class="rounded bg-neutral-900 px-4 py-2 text-white hover:bg-neutral-700">
-			{m.request_submit()}
-		</button>
+		<Button type="submit" variant="primary">{m.request_submit()}</Button>
 	</form>
 {/if}

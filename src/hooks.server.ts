@@ -7,6 +7,11 @@ import {
 	type HandleServerError,
 	type ServerInit
 } from '@sveltejs/kit';
+// Two pure functions, and no part of `requireToken`. Spec §2.1 keeps API
+// *identity resolution* out of `hooks` — a token lookup on every page load for
+// the benefit of two routes — and importing the module the response headers are
+// declared in costs nothing on the critical path.
+import { applyApiHeaders, isApiV1Path } from '$lib/server/api/guard';
 import {
 	SESSION_COOKIE,
 	STAFF_COOKIE_OPTIONS,
@@ -206,10 +211,31 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 					)
 		});
 
-		// Only the unprefixed responses vary by Accept-Language — and those are
-		// all redirects issued by the root layout. Every content URL carries its
-		// locale in the path and stays unconditionally cacheable.
-		if (route.kind === 'unprefixed') response.headers.append('Vary', 'Accept-Language');
+		// Only the root layout's locale negotiation varies by Accept-Language, and
+		// it answers with a redirect — so the header belongs on those responses
+		// and on no others. Every content URL carries its locale in the path and
+		// stays unconditionally cacheable.
+		//
+		// `unprefixed` alone was too wide a predicate, and had been since the API
+		// shipped: it also covers `/sitemap.xml`, `/robots.txt`, `/branding.css`
+		// and all of `/api`, none of which read the header — and a `Vary` on a
+		// publicly cacheable document fragments a shared cache along a dimension
+		// that cannot change the body. An `/auth` redirect still picks the header
+		// up, which is inert: those are one-shot and uncacheable anyway.
+		if (route.kind === 'unprefixed' && response.status >= 300 && response.status < 400) {
+			response.headers.append('Vary', 'Accept-Language');
+		}
+
+		// Spec §2's "never cached" for the authenticated API, applied where
+		// thrown responses are shaped rather than at each success return: a
+		// rejection raised through `error()` is built by the framework, so no
+		// per-route return can reach it and every 4xx shipped without the
+		// directive (backlog NO-STORE-4XX). The per-route returns stay — this is
+		// a floor under them, not a replacement.
+		//
+		// Scoped to `/api/v1`: the portal's HTML is deliberately cacheable, and
+		// so is `/api/branding/logo`. See `isApiV1Path` for what it excludes.
+		if (isApiV1Path(event.url.pathname)) applyApiHeaders(response.headers);
 
 		return response;
 	});

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import type { ApiCapability } from '../../src/lib/api-types';
 

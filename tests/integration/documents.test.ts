@@ -12,6 +12,8 @@ import {
 	setDocumentTranslation,
 	updateDocument
 } from '../../src/lib/server/content/documents';
+import { readPdfPageCount } from '../../src/lib/server/upload';
+import { blankPdf } from '../helpers/pdf';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -251,6 +253,56 @@ describe('document repository', () => {
 		// Superseded versions are retained: spec section 9 records which file
 		// version was actually retrieved, so the row must outlive the upload.
 		expect(admin?.files).toHaveLength(2);
+	});
+
+	it('stores the page count the upload guard already read', async () => {
+		const { documentId } = await seedPublishedDocument();
+		// The route persists exactly this value: the count `readPdfPageCount`
+		// computed to enforce the cap, never a second parse of the same bytes.
+		const pageCount = await readPdfPageCount(await blankPdf(3), 10);
+
+		await addDocumentFile(db, {
+			documentId,
+			locale: 'de',
+			storageKey: 'ab/cd/33333333-3333-4333-8333-333333333333',
+			sha256: 'c'.repeat(64),
+			sizeBytes: 1024,
+			filename: 'avv-de.pdf',
+			contentType: 'application/pdf',
+			pageCount,
+			validFrom: null,
+			validUntil: null,
+			uploadedByStaffId: null
+		});
+
+		const admin = await getDocumentForAdmin(db, documentId);
+
+		expect(pageCount).toBe(3);
+		expect(admin?.files[0]?.pageCount).toBe(3);
+	});
+
+	it('leaves the page count null for a file that has none', async () => {
+		// Nothing counts pages in a non-PDF, and no row written before this
+		// column existed has a count either — hence nullable, and hence a
+		// caller that has nothing to record simply omits it.
+		const { documentId } = await seedPublishedDocument();
+
+		await addDocumentFile(db, {
+			documentId,
+			locale: 'de',
+			storageKey: 'ab/cd/44444444-4444-4444-8444-444444444444',
+			sha256: 'd'.repeat(64),
+			sizeBytes: 64,
+			filename: 'controls.csv',
+			contentType: 'text/csv',
+			validFrom: null,
+			validUntil: null,
+			uploadedByStaffId: null
+		});
+
+		const admin = await getDocumentForAdmin(db, documentId);
+
+		expect(admin?.files[0]?.pageCount).toBeNull();
 	});
 
 	it('rejects a duplicate slug', async () => {

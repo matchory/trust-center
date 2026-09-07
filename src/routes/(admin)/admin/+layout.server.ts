@@ -22,6 +22,10 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders }) => {
 		// One indexed query, and none at all while the sink is off — which is the
 		// default. A stuck sink must be visible to an operator who never opens
 		// the integrations page (audit sink spec §9, §10).
+		//
+		// The query is memoised per replica for a minute, so this is no longer
+		// one query per admin page render (B1 §4.2); `BACKLOG_CACHE_MS` records
+		// why a minute of staleness cannot mislead on a six-hour threshold.
 		auditSinkBacklog: await auditSinkBacklog(getDb())
 		// Branding is deliberately *not* returned here: the root layout's load
 		// already queries it, and layout data is merged into this one's, so the
