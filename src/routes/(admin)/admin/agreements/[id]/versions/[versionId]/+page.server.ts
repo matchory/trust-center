@@ -15,7 +15,7 @@ import {
 	VersionImmutable,
 	VersionIncomplete
 } from '$lib/server/nda/templates';
-import { assertPdfPages, readUpload, UploadRejected } from '$lib/server/upload';
+import { readPdfPageCount, readUpload, UploadRejected } from '$lib/server/upload';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -130,7 +130,9 @@ export const actions: Actions = {
 			// parsing a thousand-page PDF is what the page cap limits, and this
 			// is the second route that reads one.
 			if (upload.contentType === 'application/pdf') {
-				await assertPdfPages(upload.bytes, getConfig().maxPdfPages);
+				// The count itself is discarded: a template version has no column for
+				// it, and this route wants only the cap.
+				await readPdfPageCount(upload.bytes, getConfig().maxPdfPages);
 			}
 
 			const imported = await importAgreementBody(upload);

@@ -241,6 +241,8 @@ export interface AdminDocumentFile {
 	filename: string;
 	contentType: string;
 	sizeBytes: number;
+	/** Null for a non-PDF file and for every row stored before page counts were. */
+	pageCount: number | null;
 	sha256: string;
 	storageKey: string;
 	validFrom: Date | null;
@@ -396,6 +398,8 @@ export interface NewDocumentFile {
 	sizeBytes: number;
 	filename: string;
 	contentType: string;
+	/** What the upload guard counted; omitted by a caller that has no count. */
+	pageCount?: number | null;
 	validFrom: Date | null;
 	validUntil: Date | null;
 	uploadedByStaffId: string | null;
