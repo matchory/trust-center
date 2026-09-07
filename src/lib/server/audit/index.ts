@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, lte, sql, type SQL } from 'drizzle-orm';
 import { auditEvent } from '../db/schema';
 import type { Db } from '../db';
 import { activeTraceId } from '../telemetry';
@@ -151,8 +151,16 @@ export interface AuditFilter {
  */
 export const MAX_LIMIT = 500;
 
-export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEventRow[]> {
-	const conditions = [];
+/**
+ * What an `AuditFilter` means, in one place. The page and the CSV export read
+ * the same table through the same filter object, and the export used to spell
+ * the predicate out a second time in raw SQL — where it honoured five of these
+ * nine fields and silently dropped the rest. A filter the page narrows by and
+ * the export ignores hands an operator a wider slice of a table carrying every
+ * actor's IP than the screen they exported from.
+ */
+function auditConditions(filter: AuditFilter): SQL[] {
+	const conditions: SQL[] = [];
 	if (filter.action) conditions.push(eq(auditEvent.action, filter.action));
 	if (filter.actorType) conditions.push(eq(auditEvent.actorType, filter.actorType));
 	if (filter.actorId) conditions.push(eq(auditEvent.actorId, filter.actorId));
@@ -163,6 +171,11 @@ export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEve
 	// Keyset rather than OFFSET: the log only grows, and OFFSET over a growing
 	// table both slows down and skips rows as new events arrive mid-paging.
 	if (filter.beforeSeq !== undefined) conditions.push(lt(auditEvent.seq, filter.beforeSeq));
+	return conditions;
+}
+
+export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEventRow[]> {
+	const conditions = auditConditions(filter);
 
 	return db
 		.select()
@@ -170,4 +183,59 @@ export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEve
 		.where(conditions.length > 0 ? and(...conditions) : undefined)
 		.orderBy(desc(auditEvent.seq))
 		.limit(Math.min(filter.limit ?? 100, MAX_LIMIT));
+}
+
+/** The CSV export's row shape — every column the export publishes, and
+ * nothing else (no `id`, no `request_id`: not part of the export's contract). */
+export interface AuditExportRow {
+	seq: string;
+	at: string;
+	actorType: string;
+	actorId: string | null;
+	action: string;
+	subjectType: string | null;
+	subjectId: string | null;
+	ip: string | null;
+	ua: string | null;
+	meta: string | null;
+}
+
+/**
+ * The CSV export's projection: the same rows `queryEvents` would return, with
+ * every value read as text.
+ *
+ * The casts are the trap `auditsink/serialize.ts`'s AUDIT_SELECT and
+ * `api/activity.ts`'s readActivity both exist for — `seq` is a bigserial and
+ * `at` a timestamptz, and `meta` is jsonb whose arbitrary-precision numerics a
+ * JSON.parse/stringify round trip would silently narrow to a double. Casting in
+ * SQL means the driver hands back exactly the characters that reach the file.
+ *
+ * The predicate is `auditConditions`, shared with the page, so no field of
+ * `AuditFilter` can be honoured by one surface and ignored by the other. The
+ * one deliberate difference is the cap: MAX_LIMIT rather than `filter.limit`,
+ * because `audit_event` only grows and this table already has one answer to
+ * "how much can be asked for at once" — an export is not a second answer. An
+ * unfiltered export is therefore the newest MAX_LIMIT rows, in the page's own
+ * order, rather than a scan of the whole ledger.
+ */
+export async function queryEventsForExport(db: Db, filter: AuditFilter): Promise<AuditExportRow[]> {
+	const conditions = auditConditions(filter);
+
+	return db
+		.select({
+			seq: sql<string>`${auditEvent.seq}::text`,
+			at: sql<string>`to_char(${auditEvent.at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+			actorType: auditEvent.actorType,
+			actorId: auditEvent.actorId,
+			action: auditEvent.action,
+			subjectType: auditEvent.subjectType,
+			subjectId: auditEvent.subjectId,
+			ip: auditEvent.ip,
+			ua: auditEvent.ua,
+			meta: sql<string | null>`${auditEvent.meta}::text`
+		})
+		.from(auditEvent)
+		.where(conditions.length > 0 ? and(...conditions) : undefined)
+		.orderBy(desc(auditEvent.seq))
+		.limit(MAX_LIMIT);
 }

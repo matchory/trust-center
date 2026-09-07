@@ -269,6 +269,19 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'nda_acceptance.recorded': ['templateId', 'versionId'],
 	'nda_record.downloaded': ['slug', 'version'],
 
+	// --- Access reports --------------------------------------------------------
+	// The one document this product hands someone outside it (spec §4.1).
+	// `subjectId` is the company domain, not a person, so counts are all `meta`
+	// carries: a requester count is company data, and the report's own prose is
+	// not duplicated into a column that can never be corrected afterwards.
+	'access_report.generated': ['requesterCount', 'grantCount', 'downloadCount'],
+	// The CSV export leaves the box as a portable file too, same trigger as
+	// `access_report.generated` above, and the same discipline: the filter that
+	// produced it and how many rows it held, never the rows themselves — the
+	// export's own `ip`/`ua`/`actor_id` columns are exactly the requester
+	// personal data this file's module comment says `meta` must never carry.
+	'audit_export.generated': ['filterAction', 'filterActorType', 'from', 'to', 'rowCount'],
+
 	// --- Settings ------------------------------------------------------------
 	'settings.access.updated': [
 		'grantDefaultDays',

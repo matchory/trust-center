@@ -29,6 +29,12 @@ that its outbound webhooks moved to the integrations decomposition. The full rea
 `2026-09-02-phase-4-notifications-design.md`, which governs Phase 4 where the two differ. No other
 section changed.
 
+**Amended 2026-09-07 (Phase 5 planning):** Section 11 records that Phase 5's view counts are withdrawn
+— the portal is cached and records none — with demand (what people asked for) replacing them, and that
+most-asked questions moved to Phase 6, which is what can count them. The full reasoning is in
+`2026-09-07-analytics-design.md`, which governs Phase 5 where the two differ. No other section
+changed.
+
 ---
 
 ## 1. Summary
@@ -545,6 +551,15 @@ notice-coverage warning; see `2026-09-02-phase-4-notifications-design.md`.
 Dashboard over the audit log: views, downloads, request funnel, per-company activity, most-asked
 questions. Content owners with review intervals and a staleness dashboard. Certificate expiry
 warnings. CSV export and per-company access reports.
+
+**Amended 2026-09-07.** **Views are withdrawn.** The public portal is cached and cookie-free by
+design (§6.2, §10) and records no request that reaches it, so a view count would be wrong by an
+unknown factor — worse than not having one at all. **Demand replaces it**: what people asked for,
+read from `access_request_document`, which the portal's own gate already records honestly. **Most-
+asked questions moves to Phase 6**, which is the phase that builds the answer library those questions
+would be counted against — there is nothing to count them from before it exists. What Phase 5 built —
+the dashboard, per-company activity, CSV export, and per-company access reports — is unchanged from
+the paragraph above; see `2026-09-07-analytics-design.md`, which governs Phase 5 where the two differ.
 
 ### Phase 6 — Answer library · M
 

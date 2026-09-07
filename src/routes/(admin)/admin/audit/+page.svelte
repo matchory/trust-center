@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Input from '$lib/components/ui/Input.svelte';
 	import Select from '$lib/components/ui/Select.svelte';
@@ -62,6 +63,22 @@
 			<a href={localizePath('/admin/audit', data.locale)} class="px-1 py-1 underline"
 				>{m.admin_audit_clear()}</a
 			>
+			<!-- Current query string, not just the filter fields: what downloads
+			     must match what is on screen, `before` cursor included. -->
+			<Button
+				href={`${localizePath('/admin/audit/export', data.locale)}${page.url.search}`}
+				size="sm"
+				variant="ghost"
+				data-testid="audit-export"
+			>
+				{m.admin_audit_export()}
+			</Button>
+			<!-- Stated unconditionally rather than only past the cap: a downloaded
+			     file carries no "there is more" affordance, so a truncated export
+			     must never look identical to a complete one. -->
+			<span class="text-xs text-ink-muted" data-testid="audit-export-cap">
+				{m.admin_audit_export_cap({ count: data.exportCap })}
+			</span>
 		</div>
 	</Panel>
 </form>

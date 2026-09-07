@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import Badge from '$lib/components/ui/Badge.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
+	import GrantStateBadge from '$lib/components/admin/GrantStateBadge.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
 	import { formatDate } from '$lib/format';
@@ -11,22 +11,6 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-
-	const STATE_LABEL: Record<string, () => string> = {
-		active: () => m.admin_grant_state_active(),
-		expired: () => m.admin_grant_state_expired(),
-		revoked: () => m.admin_grant_state_revoked(),
-		pending_acceptance: () => m.admin_grant_state_pending_acceptance(),
-		unaccepted: () => m.admin_grant_state_unaccepted()
-	};
-
-	const STATE_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
-		active: 'ok',
-		expired: 'neutral',
-		revoked: 'danger',
-		pending_acceptance: 'warn',
-		unaccepted: 'warn'
-	};
 
 	let columns = $derived([
 		{ key: 'requester', header: m.admin_requester() },
@@ -75,9 +59,7 @@
 		{:else if key === 'expiresAt'}{row.expiresAt ? formatDate(row.expiresAt, data.locale) : '—'}
 		{:else if key === 'state'}
 			<div class="flex items-center gap-3">
-				<Badge tone={STATE_TONE[row.state] ?? 'neutral'} data-testid="grant-state-{row.id}">
-					{STATE_LABEL[row.state]?.() ?? row.state}
-				</Badge>
+				<GrantStateBadge state={row.state} data-testid="grant-state-{row.id}" />
 				<!-- §5.2: an inert grant whose agreement has stopped being
 				     renderable would otherwise fail silently — the requester waits
 				     on a page that cannot render while the deadline runs. -->
