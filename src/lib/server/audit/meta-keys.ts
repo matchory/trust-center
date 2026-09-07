@@ -102,6 +102,10 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedDenyRuleId'
 	],
 	'access_grant.revoked': [],
+	// No keys at all: the address that asked is the whole payload, and it is
+	// requester personal data, which §10 confines to ip/ua/actor_id — the three
+	// columns erasure can clear.
+	'requester.sign_in_requested': [],
 	'requester.signed_in': [],
 	'requester.signed_out': [],
 	'requester.purged': ['eventsPseudonymized'],

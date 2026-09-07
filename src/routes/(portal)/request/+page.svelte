@@ -31,20 +31,66 @@
 	noindex
 />
 
+{#snippet resumeForm()}
+	<section class="max-w-xl space-y-4 border-t border-line pt-6">
+		<div>
+			<h2 class="text-lg font-medium">{m.resume_heading()}</h2>
+			<p class="mt-1 max-w-prose text-sm text-ink-muted">{m.resume_intro()}</p>
+		</div>
+
+		<form method="POST" action="?/resume" use:enhance class="space-y-4">
+			<Field
+				label={m.resume_email()}
+				error={form?.resumeField === 'email' ? m.resume_error_email() : null}
+			>
+				<Input name="email" type="email" required autocomplete="email" data-testid="resume-email" />
+			</Field>
+
+			{#if form?.resumeField === 'throttled'}
+				<p data-testid="resume-throttled" class="text-sm text-danger">
+					{m.resume_error_throttled()}
+				</p>
+			{/if}
+
+			<Button type="submit" variant="secondary" data-testid="resume-send">{m.resume_send()}</Button>
+		</form>
+	</section>
+{/snippet}
+
 {#if form?.submitted}
 	<PageHeader size="lg" title={m.request_submitted_title()} />
 	<p data-testid="request-submitted" class="max-w-prose">
 		{m.request_submitted_body()}
 	</p>
+{:else if form?.resumed}
+	<PageHeader size="lg" title={m.resume_submitted_title()} />
+	<p data-testid="resume-submitted" class="max-w-prose">
+		{m.resume_submitted_body()}
+	</p>
 {:else}
-	<PageHeader size="lg" title={m.request_title()} description={m.request_intro()} />
+	{#if data.resume}
+		<!--
+			Arrived here from the /access redirect, so lead with the account of what
+			happened and with the form that fixes it. Filing a second request is the
+			answer to a different question, and it is still below.
+		-->
+		<PageHeader size="lg" title={m.resume_notice_title()} />
+		<p data-testid="resume-notice" class="max-w-prose">{m.resume_notice_body()}</p>
 
-	<form method="POST" use:enhance class="max-w-xl space-y-4">
+		{@render resumeForm()}
+
+		<h2 class="mt-10 text-lg font-medium">{m.request_title()}</h2>
+		<p class="mt-1 max-w-prose text-sm text-ink-muted">{m.request_intro()}</p>
+	{:else}
+		<PageHeader size="lg" title={m.request_title()} description={m.request_intro()} />
+	{/if}
+
+	<form method="POST" action="?/request" use:enhance class="max-w-xl space-y-4">
 		<Field
 			label={m.request_email()}
 			error={form?.field === 'email' ? m.request_error_email() : null}
 		>
-			<Input name="email" type="email" required autocomplete="email" />
+			<Input name="email" type="email" required autocomplete="email" data-testid="request-email" />
 		</Field>
 
 		<Field
@@ -115,6 +161,12 @@
 			{/if}
 		</fieldset>
 
-		<Button type="submit" variant="primary">{m.request_submit()}</Button>
+		<Button type="submit" variant="primary" data-testid="request-submit"
+			>{m.request_submit()}</Button
+		>
 	</form>
+
+	{#if !data.resume}
+		{@render resumeForm()}
+	{/if}
 {/if}

@@ -79,11 +79,11 @@ async function requestAndVerify(page: Page, domain: string): Promise<string | un
 
 	await page.goto('/de/request');
 	await awaitHydration(page);
-	await page.fill('input[name="email"]', email);
+	await page.getByTestId('request-email').fill(email);
 	await page.fill('input[name="name"]', 'E2E Person');
 	await page.fill('input[name="company"]', 'Acme');
 	await page.getByTestId('request-tier-request').check();
-	await page.click('button[type="submit"]');
+	await page.getByTestId('request-submit').click();
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 
 	const [submitted] = await db

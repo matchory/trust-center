@@ -113,7 +113,7 @@ async function signIn(page: Page, domain: string): Promise<string> {
 
 test('an anonymous visitor is bounced out of the gated subtree', async ({ page }) => {
 	await page.goto('/de/access');
-	await expect(page).toHaveURL(/\/de\/request$/);
+	await expect(page).toHaveURL(/\/de\/request\?resume=1$/);
 });
 
 test('a verified requester lands on the portal and sees the granted document', async ({
@@ -188,7 +188,7 @@ test('signing out revokes the session immediately, at the server', async ({ page
 
 	await context.addCookies([stolen]);
 	await page.goto('/de/access');
-	await expect(page).toHaveURL(/\/de\/request$/);
+	await expect(page).toHaveURL(/\/de\/request\?resume=1$/);
 });
 
 test('a spent verification link cannot be replayed', async ({ page }) => {

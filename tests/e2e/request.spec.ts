@@ -39,11 +39,11 @@ test.afterAll(async () => {
 
 async function fillAndSubmit(page: Page, email: string) {
 	await page.goto('/de/request');
-	await page.fill('input[name="email"]', email);
+	await page.getByTestId('request-email').fill(email);
 	await page.fill('input[name="name"]', 'E2E Person');
 	await page.fill('input[name="company"]', 'Acme');
 	await page.getByTestId('request-tier-request').check();
-	await page.click('button[type="submit"]');
+	await page.getByTestId('request-submit').click();
 }
 
 test('a visitor submits a request and is told to check their email', async ({ page }) => {
@@ -86,13 +86,13 @@ test('the request form is not indexed and carries no canonical URL', async ({ pa
 test('a malformed email is rejected without claiming anything was sent', async ({ page }) => {
 	await page.goto('/de/request');
 	// Bypass the browser's own validation so the server's is what answers.
-	await page.locator('input[name="email"]').evaluate((node) => node.removeAttribute('type'));
+	await page.getByTestId('request-email').evaluate((node) => node.removeAttribute('type'));
 
-	await page.fill('input[name="email"]', 'not-an-email');
+	await page.getByTestId('request-email').fill('not-an-email');
 	await page.fill('input[name="name"]', 'E2E Person');
 	await page.fill('input[name="company"]', 'Acme');
 	await page.getByTestId('request-tier-request').check();
-	await page.click('button[type="submit"]');
+	await page.getByTestId('request-submit').click();
 
 	await expect(page.getByTestId('request-submitted')).toHaveCount(0);
 });

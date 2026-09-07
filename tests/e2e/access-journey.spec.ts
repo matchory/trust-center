@@ -110,11 +110,11 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 	// 3. Submit the form for that one document, not the whole tier.
 	await page.goto('/de/request');
 	await awaitHydration(page);
-	await page.fill('input[name="email"]', email);
+	await page.getByTestId('request-email').fill(email);
 	await page.fill('input[name="name"]', 'Journey Person');
 	await page.fill('input[name="company"]', 'Acme');
 	await page.check(`input[name="documentIds"][value="${documentId}"]`);
-	await page.click('button[type="submit"]');
+	await page.getByTestId('request-submit').click();
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 
 	// 4. The verification mail is queued, not sent inline — read the token out

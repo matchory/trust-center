@@ -104,16 +104,6 @@ surface grows.
 
 ### Product gaps
 
-**`RETURN-VISIT` — a returning requester whose session lapsed has no self-service way back in.**
-Open since Phase 2. `sign_in` magic links work and both the staff decision route and the new invite
-route mint them, but the `/access` subtree redirects a lapsed requester to `/request`, where filing a
-fresh request is the only offer. Design §9.9 describes the fast path — "a known requester holding a
-valid NDA acceptance takes a fast path: re-verification by magic link, with no new approval where the
-rules allow" — and half of it exists. **Re-verified open on 2026-09-07**: the only sign-in link in the
-portal is the *staff* one in the layout. Whatever is built must keep the enumeration property — the
-response has to be byte-identical whether or not the address is known — and must be rate-limited
-alongside the request endpoint.
-
 **`REQUEST-INDEX` — whether `/request` should be indexable is undecided.** The sibling of
 `SUBSCRIBE-INDEX`, which was decided on 2026-09-07 in favour of indexing. `/request` still carries
 `noindex, nofollow`, which also suppresses its canonical and hreflang alternates and keeps it out of
@@ -306,6 +296,7 @@ already correct, that is said rather than glossed.
 | `MAIL-SPAN-FLAKE` | **Not a missing reset.** A surplus span was a surplus *send*: `expiry.test.ts` leaves a `pending` row whose `next_attempt_at` is past, and the next file's `drainOutbox` claims it. Needed both a file and a test shuffle to show. Twelve seeds green after. |
 | `FLOOD-FLAKE` | Root cause measured: under `vite preview` every worker shared one address bucket — the whole suite produced a single `request:ip` row. Each test now mints its own address, which forced the e2e servers onto `build/index.js` (the Dockerfile's own entry), with `ORIGIN` and `BODY_SIZE_LIMIT` following. |
 | `BOM-LINT` | `local/no-literal-bom` in `eslint.config.js`, verified firing on a string, a template literal, a comment, a file-leading BOM and Svelte markup. |
+| `RETURN-VISIT` | A resume form on `/request`, and a redirect that says why it happened. `requestSignInLink` issues a `sign_in` link to any known address and `null` to any other, writing no row and recording no event for the latter, so there is nothing to observe. The limiter is charged **before** the lookup, so an unknown address costs exactly what a known one does — pinned by a case proved to bite by mutation. The mail goes in the requester's stored locale. |
 | `NAV-BADGE` | 60-second per-replica memo behind the existing guards, caching the healthy `null` too. Still zero queries while the sink is off, which is the default. |
 | `AUDIT-COUNT` | The unbounded `count(*)` is gone. The panel now reports **how many events sit above the last batched sequence** — exact, an index range scan bounded by the gap rather than by the ledger's age (measured on 2M rows: 9 buffers / 0.13 ms at a gap of 900, against 1,573 buffers / 56.7 ms for the whole-ledger count, which only ever grew). The head stays its own index-only backward scan at 4 buffers. With no batch cut the panel says the whole log is outstanding rather than counting it, so a deployment that never enabled a sink is not handed an alarming figure. `ledgerCount`, its cache and the five tests that pinned it were removed rather than left dead behind a cache; the exact total survives where it belongs, inside the signed attestation. |
 

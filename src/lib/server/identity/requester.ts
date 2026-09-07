@@ -15,6 +15,8 @@ import {
 } from '../db/schema';
 import type { ScopeTier } from '../../access-types';
 import type { GrantState } from '../../nda-types';
+import { recordEvent } from '../audit';
+import { issueMagicLink } from './magic-link';
 import type { Db } from '../db';
 
 export const REQUESTER_SESSION_COOKIE = '__Secure-tc_requester_session';
@@ -141,6 +143,60 @@ export async function findOrCreateInvitedRequester(
 	if (!existing) throw new Error('failed to resolve invited requester');
 
 	return existing;
+}
+
+/**
+ * The self-service way back in for a requester whose session has lapsed
+ * (spec §9.9). Issues nothing but an identity link: a `sign_in` token mints no
+ * grant and evaluates no rule, so this cannot widen anyone's access — it only
+ * restores the ability to see what they already hold.
+ *
+ * Returns `null` for an address it does not know, and the caller must answer
+ * the same either way. §9.1's enumeration resistance is a property of the
+ * *response*, not of this function, but it rests on this one: an unknown
+ * address writes no row and records no event, so there is nothing to observe
+ * afterwards either.
+ *
+ * The mail goes in the requester's stored locale rather than the one browsing:
+ * it is a preference they set when they last identified themselves, and it
+ * keeps this mail consistent with the approval and expiry mails, which read the
+ * same column.
+ */
+export async function requestSignInLink(
+	db: Db,
+	input: { email: string; ttlMinutes: number; ip: string | null; ua: string | null }
+): Promise<{ token: string; expiresAt: Date; requesterId: string; locale: string } | null> {
+	// Lower-cased to match, because `requester.email` is stored lower-cased by
+	// `upsertRequester` and carries a UNIQUE constraint on exactly that form.
+	const email = input.email.trim().toLowerCase();
+
+	const [row] = await db
+		.select({ id: requester.id, locale: requester.locale })
+		.from(requester)
+		.where(eq(requester.email, email))
+		.limit(1);
+
+	if (!row) return null;
+
+	const { token, expiresAt } = await issueMagicLink(db, {
+		purpose: 'sign_in',
+		ttlMinutes: input.ttlMinutes,
+		requesterId: row.id
+	});
+
+	await recordEvent(db, {
+		// `system`, not `requester`: a lapsed session is not proof of anything,
+		// and nobody has proven control of that mailbox yet. Following the link
+		// is what does, and that records `requester.signed_in`.
+		actor: { type: 'system', id: null },
+		action: 'requester.sign_in_requested',
+		subjectType: 'requester',
+		subjectId: row.id,
+		ip: input.ip ?? undefined,
+		ua: input.ua ?? undefined
+	});
+
+	return { token, expiresAt, requesterId: row.id, locale: row.locale };
 }
 
 export async function createRequesterSession(
