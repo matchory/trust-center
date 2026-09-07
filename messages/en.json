@@ -111,6 +111,7 @@
 	"admin_confirm_delete": "Really delete? This cannot be undone.",
 	"admin_contact_email": "Contact email",
 	"admin_dashboard_companies": "Companies",
+	"admin_dashboard_companies_requests": "Requests",
 	"admin_dashboard_demand": "Most requested",
 	"admin_dashboard_downloads": "Downloads",
 	"admin_dashboard_downloads_gated": "Gated",

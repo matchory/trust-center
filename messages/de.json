@@ -111,6 +111,7 @@
 	"admin_confirm_delete": "Wirklich löschen? Dies kann nicht rückgängig gemacht werden.",
 	"admin_contact_email": "Kontakt-E-Mail",
 	"admin_dashboard_companies": "Unternehmen",
+	"admin_dashboard_companies_requests": "Anfragen",
 	"admin_dashboard_demand": "Am häufigsten angefragt",
 	"admin_dashboard_downloads": "Downloads",
 	"admin_dashboard_downloads_gated": "Freigabepflichtig",

@@ -95,7 +95,8 @@
 				{#each data.companies as row (row.domain)}
 					<dt>{row.domain}</dt>
 					<dd>
-						{m.nav_requests()}: {row.requests} · {m.admin_dashboard_downloads()}: {row.downloads}
+						{m.admin_dashboard_companies_requests()}: {row.requests} · {m.admin_dashboard_downloads()}:
+						{row.downloads}
 					</dd>
 				{/each}
 			</DescriptionList>
