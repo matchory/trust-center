@@ -16,7 +16,12 @@ import type { RequestHandler } from './$types';
  * ever be written against is a fact that can decide nothing (spec §5.1).
  */
 const assertSchema = z.object({
-	pattern: z.string().trim().toLowerCase().regex(RULE_PATTERN),
+	// 253 is a DNS name's maximum length, and `RULE_PATTERN` bounds the shape
+	// but not the size: without this a token could write megabyte patterns into
+	// `domain_label`, which `labelIdsForDomain` reads whole on every
+	// verification (backlog `LABELS-FULL-SCAN`, whose boundedness argument
+	// assumes a well-behaved caller).
+	pattern: z.string().trim().toLowerCase().max(253).regex(RULE_PATTERN),
 	labels: z.array(z.string().trim().toLowerCase()).max(50)
 });
 

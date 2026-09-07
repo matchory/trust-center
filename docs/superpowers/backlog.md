@@ -62,6 +62,32 @@ is the operator answer and is documented. A CJK or emoji name currently breaks a
 D1 §5.2. No load test, no consumer, no observed polling rate informed it, and there is no environment
 variable — changing it is a code change and a release.
 
+**`RATE-PREAUTH` — an unauthenticated `/api/v1` caller consumes no rate-limit slot.**
+From the 2026-09-06 review. Every other public surface — `request`, `subscribe`, `access/verify`,
+`access/agreements/[templateId]`, `access/records/[acceptanceId]`, `delivery/serve` — takes an
+IP-keyed slot before doing any work; `requireToken` resolves the credential first, so a caller whose
+credential resolves to nothing is throttled by nothing. **Open deliberately, and the reasons are the
+item**: closing it would be a decision against two arguments, not a repair.
+
+1. **An IP-keyed limiter buys less here than on the other surfaces.** A malformed credential costs
+   nothing (`parseToken` returns before the query) and an unknown one costs a single indexed lookup
+   on `api_token.lookup` plus a SHA-256 — the digest is a plain hash, not a KDF, so there is no
+   computational amplification to bound. `consumeRateLimit` is itself an upsert on one row per key,
+   so a pre-auth limiter adds a *write* to bound a *read* of the same order, and a flood from one
+   source serialises on that row either way. This is a proxy/WAF concern before it is an application
+   one.
+2. **And IP-keying this surface carries an availability hazard the others do not.** `ADDRESS_HEADER`
+   is optional and unset by default (`docs/self-hosting.md` §8), so a deployment behind a proxy
+   without it reports the proxy's address for every caller — putting every machine integration into
+   one bucket. At 5/hour on the request form that throttles a rare human action; on an API at
+   120/min it would throttle a customer's whole integration estate together.
+
+The third part of this finding **is fixed** (2026-09-06): the slot was also consumed after the
+capability check, so a valid token hammering a route outside its capabilities was throttled by
+nothing at all. `consumeRateLimit` now runs immediately after `resolveToken`, which redefines the
+published budget from *accepted* to *authenticated* calls — spec §3.6 amended to say so, and
+`tests/integration/api-guard.test.ts` pins the order.
+
 ### Product gaps
 
 **`INVITE` — invite-driven requests are modelled but unreachable.** Open since Phase 2.
@@ -83,6 +109,21 @@ the count to enforce the cap and discards it.
 — which also suppresses its canonical and hreflang alternates and keeps it out of the sitemap. The
 spec asks for `noindex` only on the two token-bearing pages. This is a decision about what search
 engines see, which belongs to the repository owner.
+
+**`PORTAL-VISUAL` — the portal never received the admin area's visual design pass.** Spec
+`2026-09-06-admin-visual-design.md` §9. The admin area now has a token layer, primitives, and dark
+mode; the portal inherits the tokens (`src/app.css`) but keeps its pre-existing markup and
+components. What a portal pass still owes: adopt the ten `ui/` primitives in place of the portal's
+own ad hoc markup; merge `portal/Badge.svelte` into `ui/Badge.svelte` rather than keeping two badge
+components; decide how `--tc-primary` (an operator's arbitrary branding colour) composes with
+`--ui-accent` (the token layer's own accent) when an operator has set both — nothing today resolves
+that conflict; and give the portal a `prefers-color-scheme` dark palette that survives three
+operator-chosen colours, since `--tc-primary`, background, and text are each independently free-form
+hex values today. **The new `admin-palette.test.ts` guard does not scan
+`src/lib/components/portal`** — it was written to cover the admin area this pass touched, and that
+directory still contains raw palette classes (`bg-emerald-50 text-emerald-900 ring-emerald-200` in
+at least one component), so the portal must not be assumed clean on the strength of the guard test
+passing.
 
 ### Performance, all on hot paths
 

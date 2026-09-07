@@ -15,10 +15,18 @@
 	{/if}
 </svelte:head>
 
+<!-- app.css is imported by the root layout, so it reaches the portal too: its
+     dark-mode media query re-aliases --ui-ink to a light colour, and this
+     link sits before the wrapper div below that is what insulates the rest
+     of the portal from those tokens. Tailwind preflight makes `a` inherit
+     colour, so without an explicit focus colour this went to ~1.05:1 against
+     focus:bg-white under OS dark mode — the keyboard affordance disappeared
+     for every dark-mode visitor. focus:bg-panel/focus:text-ink track the
+     theme in both directions instead of hardcoding a colour pair. -->
 <a
 	data-testid="skip-to-content"
 	href="#content"
-	class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded focus:bg-white focus:px-3 focus:py-2 focus:shadow"
+	class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded focus:bg-panel focus:px-3 focus:py-2 focus:text-ink focus:shadow"
 >
 	{m.portal_skip_to_content()}
 </a>

@@ -1,4 +1,7 @@
 <script lang="ts">
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -14,20 +17,29 @@
 		{ key: 'published', header: m.admin_published() },
 		{ key: 'status', header: m.admin_status() }
 	]);
+
+	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
+		implemented: 'ok',
+		in_progress: 'warn',
+		planned: 'neutral',
+		not_applicable: 'neutral'
+	};
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<h1 class="text-2xl font-semibold">{m.nav_controls()}</h1>
-	<a
-		href={localizePath('/admin/controls/groups', data.locale)}
-		class="ml-auto rounded border px-3 py-1.5 text-sm">{m.admin_groups()}</a
-	>
-	<a
-		href={localizePath('/admin/controls/new', data.locale)}
-		data-testid="controls-new"
-		class="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">{m.admin_new()}</a
-	>
-</div>
+<PageHeader title={m.nav_controls()}>
+	{#snippet actions()}
+		<Button href={localizePath('/admin/controls/groups', data.locale)}>
+			{m.admin_groups()}
+		</Button>
+		<Button
+			variant="primary"
+			href={localizePath('/admin/controls/new', data.locale)}
+			data-testid="controls-new"
+		>
+			{m.admin_new()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <DataTable
 	rows={data.controls}
@@ -43,9 +55,11 @@
 			>
 				{item.titles[data.locale] ?? item.titles[data.defaultLocale] ?? item.slug}
 			</a>
-			<span class="ml-2 font-mono text-xs text-neutral-400">{item.slug}</span>
+			<span class="ml-2 font-mono text-xs text-ink-muted">{item.slug}</span>
 		{:else if key === 'group'}{groupName(item.groupId)}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}
-		{:else if key === 'status'}{item.status}{/if}
+		{:else if key === 'status'}
+			<Badge tone={STATUS_TONE[item.status] ?? 'neutral'}>{item.status}</Badge>
+		{/if}
 	{/snippet}
 </DataTable>

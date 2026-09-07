@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import FormField from '$lib/components/admin/FormField.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Textarea from '$lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '$lib/components/admin/LocaleTabs.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -14,86 +20,63 @@
 	const dateValue = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : '');
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<h1 class="text-2xl font-semibold">{data.certification.framework}</h1>
-	<span class="font-mono text-sm text-neutral-500">{data.certification.slug}</span>
-</div>
+<PageHeader title={data.certification.framework} />
 
-<form
-	method="POST"
-	action="?/saveMeta"
-	use:enhance
-	class="mb-8 grid max-w-lg gap-3 rounded border bg-white p-4"
->
-	<FormField label={m.admin_slug()}>
-		<input name="slug" value={data.certification.slug} class="rounded border px-2 py-1" />
-	</FormField>
+<p class="mb-8 font-mono text-sm text-ink-muted">{data.certification.slug}</p>
 
-	<FormField label={m.admin_framework()}>
-		<input name="framework" value={data.certification.framework} class="rounded border px-2 py-1" />
-	</FormField>
+<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<Field label={m.admin_slug()}>
+				<Input name="slug" value={data.certification.slug} />
+			</Field>
 
-	<FormField label={m.admin_issuer()}>
-		<input name="issuer" value={data.certification.issuer} class="rounded border px-2 py-1" />
-	</FormField>
+			<Field label={m.admin_framework()}>
+				<Input name="framework" value={data.certification.framework} />
+			</Field>
 
-	<FormField label={m.admin_valid_from()}>
-		<input
-			type="date"
-			name="validFrom"
-			value={dateValue(data.certification.validFrom)}
-			class="rounded border px-2 py-1"
-		/>
-	</FormField>
+			<Field label={m.admin_issuer()}>
+				<Input name="issuer" value={data.certification.issuer} />
+			</Field>
 
-	<FormField label={m.admin_valid_until()}>
-		<input
-			type="date"
-			name="validUntil"
-			value={dateValue(data.certification.validUntil)}
-			class="rounded border px-2 py-1"
-		/>
-	</FormField>
+			<Field label={m.admin_valid_from()}>
+				<Input type="date" name="validFrom" value={dateValue(data.certification.validFrom)} />
+			</Field>
 
-	<FormField label={m.admin_certificate()}>
-		<select
-			name="certificateDocumentId"
-			data-testid="certification-document"
-			class="rounded border px-2 py-1"
-		>
-			<option value="">—</option>
-			{#each data.documents as doc (doc.id)}
-				<option value={doc.id} selected={doc.id === data.certification.certificateDocumentId}>
-					{doc.titles[data.locale] ?? doc.slug}
-				</option>
-			{/each}
-		</select>
-	</FormField>
+			<Field label={m.admin_valid_until()}>
+				<Input type="date" name="validUntil" value={dateValue(data.certification.validUntil)} />
+			</Field>
 
-	<label class="flex items-center gap-2 text-sm">
-		<input
-			type="checkbox"
-			name="published"
-			data-testid="certification-published"
-			checked={data.certification.published}
-		/>
-		{m.admin_published()}
-	</label>
+			<Field label={m.admin_certificate()}>
+				<Select name="certificateDocumentId" data-testid="certification-document">
+					<option value="">—</option>
+					{#each data.documents as doc (doc.id)}
+						<option value={doc.id} selected={doc.id === data.certification.certificateDocumentId}>
+							{doc.titles[data.locale] ?? doc.slug}
+						</option>
+					{/each}
+				</Select>
+			</Field>
 
-	<FormField label={m.admin_position()}>
-		<input
-			name="position"
-			type="number"
-			value={data.certification.position}
-			class="rounded border px-2 py-1"
-		/>
-	</FormField>
+			<label class="flex items-center gap-2 text-sm">
+				<input
+					type="checkbox"
+					name="published"
+					data-testid="certification-published"
+					checked={data.certification.published}
+				/>
+				{m.admin_published()}
+			</label>
 
-	<button
-		data-testid="certification-save-meta"
-		class="justify-self-start rounded bg-neutral-900 px-3 py-1.5 text-white"
-		>{m.admin_save()}</button
-	>
+			<Field label={m.admin_position()}>
+				<Input name="position" type="number" value={data.certification.position} />
+			</Field>
+
+			<Button variant="primary" data-testid="certification-save-meta" class="justify-self-start">
+				{m.admin_save()}
+			</Button>
+		</div>
+	</Panel>
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
@@ -103,36 +86,38 @@
 		translated={(locale) => translationFor(locale) !== null}
 	>
 		{#snippet children(locale)}
-			<div class="grid gap-3 rounded border bg-white p-4">
-				<FormField label={m.admin_scope()}>
-					<textarea
-						data-testid="translation-scope-{locale}"
-						name="scope.{locale}"
-						rows="3"
-						class="rounded border px-2 py-1">{translationFor(locale)?.scope ?? ''}</textarea
-					>
-				</FormField>
+			<Panel>
+				<div class="grid gap-3">
+					<Field label={m.admin_scope()}>
+						<Textarea
+							data-testid="translation-scope-{locale}"
+							name="scope.{locale}"
+							rows={3}
+							value={translationFor(locale)?.scope ?? ''}
+						/>
+					</Field>
 
-				{#if form?.field === 'scope' && form?.locale === locale}
-					<p class="text-sm text-red-700">{m.admin_error_required()}</p>
-				{/if}
-			</div>
+					{#if form?.field === 'scope' && form?.locale === locale}
+						<p class="text-sm text-danger">{m.admin_error_required()}</p>
+					{/if}
+				</div>
+			</Panel>
 		{/snippet}
 	</LocaleTabs>
 
-	<button data-testid="translation-save" class="mt-3 rounded bg-neutral-900 px-3 py-1.5 text-white">
+	<Button variant="primary" data-testid="translation-save" class="mt-3">
 		{m.admin_save()}
-	</button>
+	</Button>
 </form>
 
 <form method="POST" action="?/remove" use:enhance class="mt-10">
-	<button
+	<Button
+		variant="danger"
 		data-testid="certification-delete"
-		class="rounded border border-red-300 px-3 py-1.5 text-sm text-red-700"
 		onclick={(event) => {
 			if (!confirm(m.admin_confirm_delete())) event.preventDefault();
 		}}
 	>
 		{m.admin_delete()}
-	</button>
+	</Button>
 </form>

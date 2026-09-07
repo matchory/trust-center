@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -23,6 +27,15 @@
 	// Revoked outranks expired: a revoked token stays revoked once its expiry
 	// passes, and showing the expiry would suggest it lapsed on its own rather
 	// than being taken away.
+	function statusTone(row: {
+		revokedAt: Date | null;
+		expiresAt: Date | null;
+	}): 'ok' | 'danger' | 'neutral' {
+		if (row.revokedAt) return 'danger';
+		if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) return 'neutral';
+		return 'ok';
+	}
+
 	function statusLabel(row: { revokedAt: Date | null; expiresAt: Date | null }): string {
 		if (row.revokedAt) return m.admin_grant_state_revoked();
 		if (row.expiresAt && row.expiresAt.getTime() <= Date.now())
@@ -33,22 +46,22 @@
 	}
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<div>
-		<h1 class="text-2xl font-semibold">{m.nav_tokens()}</h1>
-		<p class="mt-1 max-w-2xl text-sm text-neutral-600">{m.admin_tokens_intro()}</p>
-	</div>
-	<a
-		href={localizePath('/admin/tokens/new', data.locale)}
-		data-testid="token-new"
-		class="ml-auto rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">{m.admin_new()}</a
-	>
-</div>
+<PageHeader title={m.nav_tokens()} description={m.admin_tokens_intro()}>
+	{#snippet actions()}
+		<Button
+			href={localizePath('/admin/tokens/new', data.locale)}
+			variant="primary"
+			data-testid="token-new"
+		>
+			{m.admin_new()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 {#if data.tokens.length === 0}
-	<p data-testid="tokens-empty" class="rounded border bg-white p-4 text-sm text-neutral-600">
-		{m.admin_tokens_empty()}
-	</p>
+	<div data-testid="tokens-empty" class="rounded-md border border-line bg-panel">
+		<EmptyState message={m.admin_tokens_empty()} />
+	</div>
 {:else}
 	<DataTable
 		rows={data.tokens}
@@ -64,7 +77,9 @@
 			{:else if key === 'labels'}
 				<span class="font-mono text-xs">{row.labels.join(', ') || '—'}</span>
 			{:else if key === 'status'}
-				<span data-testid="token-state-{row.id}">{statusLabel(row)}</span>
+				<Badge tone={statusTone(row)} data-testid="token-state-{row.id}">
+					{statusLabel(row)}
+				</Badge>
 			{:else if key === 'created'}{day(row.createdAt)}
 			{:else if key === 'lastUsed'}
 				<!-- Coarsened to five minutes by the writer (spec §3.5), so this is
@@ -74,9 +89,7 @@
 				{#if !row.revokedAt}
 					<form method="POST" action="?/revoke" use:enhance>
 						<input type="hidden" name="id" value={row.id} />
-						<button data-testid="token-revoke-{row.id}" class="rounded border px-2 py-1 text-xs"
-							>{m.admin_revoke()}</button
-						>
+						<Button size="sm" data-testid="token-revoke-{row.id}">{m.admin_revoke()}</Button>
 					</form>
 				{/if}
 			{/if}

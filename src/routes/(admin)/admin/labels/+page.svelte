@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
-	import FormField from '$lib/components/admin/FormField.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import { formatDate } from '$lib/format';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -30,44 +35,44 @@
 	);
 </script>
 
-<h1 class="mb-2 text-2xl font-semibold">{m.nav_labels()}</h1>
-<p class="mb-6 max-w-2xl text-sm text-neutral-600">{m.admin_labels_intro()}</p>
+<PageHeader title={m.nav_labels()} description={m.admin_labels_intro()} />
 
-<form
-	method="POST"
-	action="?/create"
-	use:enhance
-	class="mb-8 grid max-w-lg gap-3 rounded border bg-white p-4"
->
-	<FormField label={m.admin_label_key()}>
-		<input data-testid="label-key" name="key" required class="rounded border px-2 py-1 font-mono" />
-		<span class="text-xs text-neutral-500">{m.admin_label_key_hint()}</span>
-	</FormField>
+<form method="POST" action="?/create" use:enhance class="mb-8 grid max-w-lg gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<Field label={m.admin_label_key()} hint={m.admin_label_key_hint()}>
+				<Input
+					data-testid="label-key"
+					name="key"
+					required
+					class="font-mono"
+					invalid={form?.field === 'key'}
+				/>
+			</Field>
 
-	<FormField label={m.admin_label_description()}>
-		<input data-testid="label-description" name="description" class="rounded border px-2 py-1" />
-	</FormField>
+			<Field label={m.admin_label_description()}>
+				<Input data-testid="label-description" name="description" />
+			</Field>
 
-	{#if form?.field === 'key'}
-		<p data-testid="error-key" class="text-sm text-red-700">{m.admin_label_key_hint()}</p>
-	{/if}
+			{#if form?.field === 'key'}
+				<p data-testid="error-key" class="text-sm text-danger">{m.admin_label_key_hint()}</p>
+			{/if}
 
-	<button
-		data-testid="label-create"
-		class="justify-self-start rounded bg-neutral-900 px-3 py-1.5 text-white"
-	>
-		{m.admin_new()}
-	</button>
+			<Button variant="primary" data-testid="label-create" class="justify-self-start">
+				{m.admin_new()}
+			</Button>
+		</div>
+	</Panel>
 </form>
 
 {#if form?.message === 'in_use'}
-	<p data-testid="label-in-use" class="mb-2 text-sm text-red-700">{m.admin_label_in_use()}</p>
+	<p data-testid="label-in-use" class="mb-2 text-sm text-danger">{m.admin_label_in_use()}</p>
 {/if}
 
 {#if data.labels.length === 0}
-	<p data-testid="labels-empty" class="rounded border bg-white p-4 text-sm text-neutral-600">
-		{m.admin_labels_empty()}
-	</p>
+	<div data-testid="labels-empty" class="rounded-md border border-line bg-panel">
+		<EmptyState message={m.admin_labels_empty()} />
+	</div>
 {:else}
 	<DataTable
 		{rows}
@@ -85,9 +90,9 @@
 			{:else if key === 'delete'}
 				<form method="POST" action="?/delete" use:enhance>
 					<input type="hidden" name="id" value={row.recordId} />
-					<button data-testid="label-delete-{row.key}" class="rounded border px-2 py-1 text-xs">
+					<Button size="sm" data-testid="label-delete-{row.key}">
 						{m.admin_delete()}
-					</button>
+					</Button>
 				</form>
 			{/if}
 		{/snippet}

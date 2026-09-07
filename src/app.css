@@ -1,1 +1,199 @@
 @import 'tailwindcss';
+
+/* Colour swaps through the indirection below, so a `dark:` utility is needed
+   only for the residue — an image's opacity, a border that should vanish
+   rather than change hue. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* `inline`, never a bare `@theme`: a bare block inlines each value into the
+   utility it generates, so `bg-canvas` would compile to a literal hex and the
+   two dark selectors at the bottom of this file would repaint nothing.
+   Spec §2.1.
+
+   Colours only. Tailwind v4 already ships --font-sans, --font-mono,
+   --radius-sm and --radius-md at exactly the values this design wants, and a
+   token whose value equals the default is a line that can only drift. */
+@theme inline {
+	--color-canvas: var(--ui-canvas);
+	--color-panel: var(--ui-panel);
+	--color-panel-muted: var(--ui-panel-muted);
+	--color-line: var(--ui-line);
+	--color-line-strong: var(--ui-line-strong);
+	--color-ink: var(--ui-ink);
+	--color-ink-muted: var(--ui-ink-muted);
+	--color-ink-faint: var(--ui-ink-faint);
+	--color-accent: var(--ui-accent);
+	--color-accent-hover: var(--ui-accent-hover);
+	--color-accent-ink: var(--ui-accent-ink);
+	--color-accent-surface: var(--ui-accent-surface);
+	--color-ok: var(--ui-ok);
+	--color-ok-surface: var(--ui-ok-surface);
+	--color-warn: var(--ui-warn);
+	--color-warn-surface: var(--ui-warn-surface);
+	--color-danger: var(--ui-danger);
+	--color-danger-surface: var(--ui-danger-surface);
+}
+
+/* `--ui-`, never branding's namespace: this file loads next to /branding.css
+   on every portal page. A shared property name would be two declarations
+   resolved by stylesheet order. */
+:root {
+	/* Both ramps, unconditionally. Every literal colour in this file is here. */
+	--ui-light-canvas: #f7f8fa;
+	--ui-light-panel: #ffffff;
+	--ui-light-panel-muted: #f1f3f6;
+	--ui-light-line: #e2e5ea;
+	--ui-light-line-strong: #cbd1da;
+	--ui-light-ink: #14181f;
+	--ui-light-ink-muted: #55606e;
+	--ui-light-ink-faint: #8a94a3;
+	--ui-light-accent: #2e5aac;
+	--ui-light-accent-hover: #274c91;
+	--ui-light-accent-ink: #ffffff;
+	--ui-light-accent-surface: #e8eef9;
+	--ui-light-ok: #067647;
+	--ui-light-ok-surface: #e6f4ec;
+	--ui-light-warn: #b54708;
+	--ui-light-warn-surface: #fdf0e3;
+	--ui-light-danger: #b42318;
+	--ui-light-danger-surface: #fdecea;
+
+	--ui-dark-canvas: #0e1116;
+	--ui-dark-panel: #161a21;
+	--ui-dark-panel-muted: #1d222b;
+	--ui-dark-line: #262c36;
+	--ui-dark-line-strong: #38404d;
+	--ui-dark-ink: #e6eaf0;
+	--ui-dark-ink-muted: #9aa5b4;
+	--ui-dark-ink-faint: #6b7684;
+	--ui-dark-accent: #7ca2e8;
+	--ui-dark-accent-hover: #9bb8ef;
+	--ui-dark-accent-ink: #0e1116;
+	--ui-dark-accent-surface: #1b2740;
+	--ui-dark-ok: #4ed08c;
+	--ui-dark-ok-surface: #12291f;
+	--ui-dark-warn: #e5a254;
+	--ui-dark-warn-surface: #2b2013;
+	--ui-dark-danger: #f27a72;
+	--ui-dark-danger-surface: #2e1817;
+
+	/* The active ramp. Light by default; the two selectors below re-alias. */
+	--ui-canvas: var(--ui-light-canvas);
+	--ui-panel: var(--ui-light-panel);
+	--ui-panel-muted: var(--ui-light-panel-muted);
+	--ui-line: var(--ui-light-line);
+	--ui-line-strong: var(--ui-light-line-strong);
+	--ui-ink: var(--ui-light-ink);
+	--ui-ink-muted: var(--ui-light-ink-muted);
+	--ui-ink-faint: var(--ui-light-ink-faint);
+	--ui-accent: var(--ui-light-accent);
+	--ui-accent-hover: var(--ui-light-accent-hover);
+	--ui-accent-ink: var(--ui-light-accent-ink);
+	--ui-accent-surface: var(--ui-light-accent-surface);
+	--ui-ok: var(--ui-light-ok);
+	--ui-ok-surface: var(--ui-light-ok-surface);
+	--ui-warn: var(--ui-light-warn);
+	--ui-warn-surface: var(--ui-light-warn-surface);
+	--ui-danger: var(--ui-light-danger);
+	--ui-danger-surface: var(--ui-light-danger-surface);
+}
+
+/* An explicit choice, written by hooks.server.ts from the theme cookie. */
+[data-theme='dark'] {
+	--ui-canvas: var(--ui-dark-canvas);
+	--ui-panel: var(--ui-dark-panel);
+	--ui-panel-muted: var(--ui-dark-panel-muted);
+	--ui-line: var(--ui-dark-line);
+	--ui-line-strong: var(--ui-dark-line-strong);
+	--ui-ink: var(--ui-dark-ink);
+	--ui-ink-muted: var(--ui-dark-ink-muted);
+	--ui-ink-faint: var(--ui-dark-ink-faint);
+	--ui-accent: var(--ui-dark-accent);
+	--ui-accent-hover: var(--ui-dark-accent-hover);
+	--ui-accent-ink: var(--ui-dark-accent-ink);
+	--ui-accent-surface: var(--ui-dark-accent-surface);
+	--ui-ok: var(--ui-dark-ok);
+	--ui-ok-surface: var(--ui-dark-ok-surface);
+	--ui-warn: var(--ui-dark-warn);
+	--ui-warn-surface: var(--ui-dark-warn-surface);
+	--ui-danger: var(--ui-dark-danger);
+	--ui-danger-surface: var(--ui-dark-danger-surface);
+}
+
+/* "System": no attribute is written, so the OS decides — but an explicit
+   `light` must still win, which is what the :not() is for. */
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		--ui-canvas: var(--ui-dark-canvas);
+		--ui-panel: var(--ui-dark-panel);
+		--ui-panel-muted: var(--ui-dark-panel-muted);
+		--ui-line: var(--ui-dark-line);
+		--ui-line-strong: var(--ui-dark-line-strong);
+		--ui-ink: var(--ui-dark-ink);
+		--ui-ink-muted: var(--ui-dark-ink-muted);
+		--ui-ink-faint: var(--ui-dark-ink-faint);
+		--ui-accent: var(--ui-dark-accent);
+		--ui-accent-hover: var(--ui-dark-accent-hover);
+		--ui-accent-ink: var(--ui-dark-accent-ink);
+		--ui-accent-surface: var(--ui-dark-accent-surface);
+		--ui-ok: var(--ui-dark-ok);
+		--ui-ok-surface: var(--ui-dark-ok-surface);
+		--ui-warn: var(--ui-dark-warn);
+		--ui-warn-surface: var(--ui-dark-warn-surface);
+		--ui-danger: var(--ui-dark-danger);
+		--ui-danger-surface: var(--ui-dark-danger-surface);
+	}
+}
+
+/* Native controls (date pickers, selects, checkboxes, radios, scrollbars)
+   render in light appearance regardless of our tokens unless `color-scheme`
+   says otherwise — the audit page's date inputs are a black-on-`#161a21`
+   calendar glyph without this. Scoped to `.admin-shell`, not `:root`: the
+   portal's wrapper forces light surfaces unconditionally, and "system" writes
+   no attribute, so `:root` alone cannot tell an admin page from a portal one. */
+.admin-shell {
+	color-scheme: light;
+}
+
+[data-theme='dark'] .admin-shell {
+	color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) .admin-shell {
+		color-scheme: dark;
+	}
+}
+
+@layer base {
+	body {
+		background-color: var(--ui-canvas);
+		color: var(--ui-ink);
+	}
+
+	/* There is no focus indicator anywhere in the admin area today, which makes
+	   keyboard operation of a console that grants document access invisible.
+	   One rule here rather than a class every call site must remember.
+
+	   Scoped to `.admin-shell`, and it must stay scoped: the accent follows
+	   `prefers-color-scheme`, but the portal's surface does not — that is one
+	   of the operator's own colours, set in the branding namespace. A global
+	   rule therefore drew the dark ramp's #7ca2e8 ring on a near-white page
+	   for every OS-dark visitor, about 2.5:1, under the 3:1 WCAG 1.4.11 asks
+	   of a focus indicator. The portal keeps the browser's own indicator until
+	   it gets its own pass (backlog `PORTAL-VISUAL`); it cannot borrow the
+	   operator's brand colour for one, for the reason the admin layout's
+	   `load` gives. */
+	.admin-shell :focus-visible {
+		outline: 2px solid var(--ui-accent);
+		outline-offset: 2px;
+	}
+
+	/* Columns of dates, counts and expiry timestamps shift as their digits
+	   change without this. */
+	table,
+	time,
+	.tabular {
+		font-variant-numeric: tabular-nums;
+	}
+}

@@ -212,6 +212,27 @@ test('refuses a label the token may not assert', async ({ page, request }) => {
 	expect(await read.json()).toMatchObject({ labels: [] });
 });
 
+test('refuses a pattern longer than a DNS name', async ({ page, request }) => {
+	await signInAsAdmin(page);
+
+	const stamp = randomUUID().slice(0, 8);
+	const key = `len-${stamp}`;
+	await createLabelViaAdmin(page, key);
+	const token = await mintTokenViaAdmin(page, ['facts:write'], [key]);
+
+	// `RULE_PATTERN` bounds the shape and not the size, and this pattern
+	// satisfies it: length is the only thing refusing it. Unbounded, a
+	// `facts:write` token could store megabyte patterns in `domain_label` —
+	// the table `labelIdsForDomain` reads whole, in process, on every
+	// magic-link verification.
+	const response = await request.put('/api/v1/facts', {
+		headers: { authorization: `Bearer ${token}` },
+		data: { pattern: `${'a'.repeat(260)}.example`, labels: [key] }
+	});
+
+	expect(response.status()).toBe(400);
+});
+
 test('refuses a facts call from an activity:read token', async ({ page, request }) => {
 	await signInAsAdmin(page);
 	const token = await mintTokenViaAdmin(page, ['activity:read']);

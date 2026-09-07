@@ -1,4 +1,6 @@
 <script lang="ts" generics="Row extends { id: string }">
+	import Input from '$lib/components/ui/Input.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 
 	interface Column {
@@ -30,28 +32,51 @@
 	);
 </script>
 
-<input
-	data-testid="{testIdPrefix}-search"
-	bind:value={query}
-	placeholder={m.admin_search()}
-	class="mb-3 rounded border px-2 py-1 text-sm"
-/>
+<div class="flex items-center gap-3 pb-3">
+	<Input
+		data-testid="{testIdPrefix}-search"
+		bind:value={query}
+		placeholder={m.admin_search()}
+		class="w-64"
+	/>
+	<span class="text-xs text-ink-muted tabular">
+		{m.admin_result_count({ count: visible.length, total: rows.length })}
+	</span>
+</div>
 
-<table class="w-full rounded border bg-white text-sm">
-	<thead class="border-b bg-neutral-50 text-left">
-		<tr>
-			{#each columns as column (column.key)}<th class="p-3">{column.header}</th>{/each}
-		</tr>
-	</thead>
-	<tbody class="divide-y">
-		{#each visible as row (row.id)}
-			<tr data-testid="{testIdPrefix}-{row.id}">
+<!-- The radius lives on this wrapper, not on the table: `rounded` on a <table>
+     does not clip its children, which is why every list view had square corners
+     and a header background overrunning the curve. -->
+<div class="overflow-hidden rounded-md border border-line bg-panel">
+	<table class="w-full text-left text-[13px]">
+		<thead class="bg-panel-muted">
+			<tr>
 				{#each columns as column (column.key)}
-					<td class="p-3">{@render cell(row, column.key)}</td>
+					<th
+						class="px-3 py-2.5 text-[11px] font-medium tracking-[0.06em] text-ink-muted uppercase"
+					>
+						{column.header}
+					</th>
 				{/each}
 			</tr>
-		{:else}
-			<tr><td colspan={columns.length} class="p-4 text-neutral-500">{m.admin_no_entries()}</td></tr>
-		{/each}
-	</tbody>
-</table>
+		</thead>
+		<tbody>
+			{#each visible as row (row.id)}
+				<tr
+					data-testid="{testIdPrefix}-{row.id}"
+					class="border-t border-line hover:bg-panel-muted/60"
+				>
+					{#each columns as column (column.key)}
+						<td class="px-3 py-2.5 align-middle text-ink">{@render cell(row, column.key)}</td>
+					{/each}
+				</tr>
+			{:else}
+				<tr class="border-t border-line">
+					<td colspan={columns.length}>
+						<EmptyState message={m.admin_no_entries()} />
+					</td>
+				</tr>
+			{/each}
+		</tbody>
+	</table>
+</div>

@@ -1,97 +1,87 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import FormField from '$lib/components/admin/FormField.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Textarea from '$lib/components/ui/Textarea.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 </script>
 
-<h1 class="mb-6 text-2xl font-semibold">
-	{data.group.names[data.locale] ?? data.group.slug}
-</h1>
+<PageHeader title={data.group.names[data.locale] ?? data.group.slug} />
 
-<form
-	method="POST"
-	action="?/saveMeta"
-	use:enhance
-	class="mb-8 grid gap-3 rounded border bg-white p-4"
->
-	<FormField label={m.admin_slug()}>
-		<input name="slug" value={data.group.slug} required class="rounded border px-2 py-1" />
-	</FormField>
-	<FormField label={m.admin_position()}>
-		<input
-			name="position"
-			type="number"
-			value={data.group.position}
-			class="rounded border px-2 py-1"
-		/>
-	</FormField>
-	<FormField label={m.admin_group_agreement()}>
-		<select name="ndaTemplateId" data-testid="group-agreement" class="rounded border px-2 py-1">
-			<option value="" selected={data.group.ndaTemplateId === null}>
-				{m.admin_agreement_default_template_none()}
-			</option>
-			{#each data.templates as template (template.id)}
-				<option value={template.id} selected={template.id === data.group.ndaTemplateId}>
-					{template.names[data.locale] ?? template.slug}
-				</option>
+<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<Field label={m.admin_slug()}>
+				<Input name="slug" value={data.group.slug} required />
+			</Field>
+			<Field label={m.admin_position()}>
+				<Input name="position" type="number" value={data.group.position} />
+			</Field>
+			<Field label={m.admin_group_agreement()}>
+				<Select name="ndaTemplateId" data-testid="group-agreement">
+					<option value="" selected={data.group.ndaTemplateId === null}>
+						{m.admin_agreement_default_template_none()}
+					</option>
+					{#each data.templates as template (template.id)}
+						<option value={template.id} selected={template.id === data.group.ndaTemplateId}>
+							{template.names[data.locale] ?? template.slug}
+						</option>
+					{/each}
+				</Select>
+			</Field>
+			<Button data-testid="group-save-meta" class="justify-self-start">{m.admin_save()}</Button>
+		</div>
+	</Panel>
+</form>
+
+<form method="POST" action="?/saveTranslations" use:enhance class="mb-8 grid gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			{#each data.locales as locale (locale)}
+				<Field label={`${m.admin_name()} (${locale})`}>
+					<Input
+						data-testid="group-name-{locale}"
+						name="name.{locale}"
+						value={data.group.names[locale] ?? ''}
+						placeholder={m.admin_not_translated()}
+					/>
+				</Field>
+				<Field label={`${m.admin_group_description()} (${locale})`}>
+					<Textarea
+						data-testid="group-description-{locale}"
+						name="description.{locale}"
+						rows={2}
+						value={data.group.descriptions[locale] ?? ''}
+					/>
+				</Field>
 			{/each}
-		</select>
-	</FormField>
-	<button
-		data-testid="group-save-meta"
-		class="justify-self-start rounded border px-3 py-1.5 text-sm">{m.admin_save()}</button
-	>
+			<Button data-testid="group-save" class="justify-self-start">{m.admin_save()}</Button>
+		</div>
+	</Panel>
 </form>
 
-<form
-	method="POST"
-	action="?/saveTranslations"
-	use:enhance
-	class="mb-8 grid gap-3 rounded border bg-white p-4"
->
-	{#each data.locales as locale (locale)}
-		<FormField label={`${m.admin_name()} (${locale})`}>
-			<input
-				data-testid="group-name-{locale}"
-				name="name.{locale}"
-				value={data.group.names[locale] ?? ''}
-				placeholder={m.admin_not_translated()}
-				class="rounded border px-2 py-1"
-			/>
-		</FormField>
-		<FormField label={`${m.admin_group_description()} (${locale})`}>
-			<textarea
-				data-testid="group-description-{locale}"
-				name="description.{locale}"
-				rows="2"
-				class="rounded border px-2 py-1">{data.group.descriptions[locale] ?? ''}</textarea
-			>
-		</FormField>
-	{/each}
-	<button data-testid="group-save" class="justify-self-start rounded border px-3 py-1.5 text-sm">
-		{m.admin_save()}
-	</button>
-</form>
-
-<section class="mb-8 rounded border bg-white p-4">
-	<h2 class="mb-2 font-medium">{m.admin_group_members()}</h2>
-	<p class="text-sm text-neutral-500">
-		{m.admin_group_members_count({ count: data.group.documentCount })} ·
-		{m.admin_group_members_hint()}
-	</p>
+<section class="mb-8">
+	<Panel>
+		<h2 class="mb-2 font-medium">{m.admin_group_members()}</h2>
+		<p class="text-sm text-ink-muted">
+			{m.admin_group_members_count({ count: data.group.documentCount })} ·
+			{m.admin_group_members_hint()}
+		</p>
+	</Panel>
 </section>
 
 <form method="POST" action="?/remove" use:enhance>
 	{#if form?.message === 'in_use'}
-		<p data-testid="group-in-use" class="mb-2 text-sm text-red-700">{m.admin_group_in_use()}</p>
+		<p data-testid="group-in-use" class="mb-2 text-sm text-danger">{m.admin_group_in_use()}</p>
 	{/if}
-	<button
-		data-testid="group-delete"
-		class="rounded border border-red-300 px-3 py-1.5 text-sm text-red-700"
-	>
+	<Button variant="danger" data-testid="group-delete">
 		{m.admin_delete()}
-	</button>
+	</Button>
 </form>

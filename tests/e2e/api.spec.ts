@@ -15,7 +15,8 @@ import type { ApiCapability } from '../../src/lib/api-types';
  */
 async function mintTokenViaAdmin(
 	page: Page,
-	capabilities: ApiCapability[]
+	capabilities: ApiCapability[],
+	expiresAt?: string
 ): Promise<{ token: string; name: string }> {
 	await gotoAdmin(page, '/de/admin/tokens/new');
 
@@ -24,6 +25,7 @@ async function mintTokenViaAdmin(
 	for (const capability of capabilities) {
 		await page.getByTestId(`token-capability-${capability}`).check();
 	}
+	if (expiresAt) await page.getByTestId('token-expires').fill(expiresAt);
 	await submitAndWait(page, 'token-create', '/admin/tokens/new');
 
 	const token = (await page.getByTestId('token-value').innerText()).trim();
@@ -79,6 +81,24 @@ test('refuses a cursor the caller made up', async ({ page, request }) => {
 		headers: { authorization: `Bearer ${token}` }
 	});
 	expect(response.status()).toBe(400);
+});
+
+test('a token whose expiry is today still authenticates today', async ({ page, request }) => {
+	await signInAsAdmin(page);
+
+	// `<input type="date">` submits `YYYY-MM-DD`, and `resolveToken` requires
+	// `expires_at > now()`. Read as midnight UTC, an expiry of today mints a
+	// credential the page displays once and that never authenticates at all —
+	// the failure this test exists for. The UTC date, because the instant the
+	// form stores is the UTC end of the day the admin named.
+	const today = new Date().toISOString().slice(0, 10);
+	const { token } = await mintTokenViaAdmin(page, ['activity:read'], today);
+
+	const response = await request.get('/api/v1/activity?limit=1', {
+		headers: { authorization: `Bearer ${token}` }
+	});
+
+	expect(response.status()).toBe(200);
 });
 
 test('refuses a token without the capability', async ({ page, request }) => {

@@ -22,10 +22,17 @@ const mintSchema = z.object({
 	// nothing, and the CHECK on api_token would reject it anyway — better a
 	// field error than a 500 from the database.
 	capabilities: z.array(z.enum(API_CAPABILITIES)).min(1),
+	// End of the chosen day, not its start. `<input type="date">` submits
+	// `YYYY-MM-DD`, and `new Date('2026-12-31')` is midnight UTC — so a token
+	// given an expiry of today would be rejected by `resolveToken` the moment it
+	// was minted, and one given tomorrow would die overnight. `expires_at` is
+	// compared against `now()`, which is what makes this different from the
+	// other date fields in the admin area; /admin/audit's `day(value, true)`
+	// takes the same end-of-day reading for the same reason.
 	expiresAt: z
 		.string()
 		.trim()
-		.transform((value) => (value ? new Date(value) : null))
+		.transform((value) => (value ? new Date(`${value}T23:59:59.999Z`) : null))
 		.refine((value) => value === null || !Number.isNaN(value.getTime()), 'invalid date'),
 	labelIds: z.array(z.string().uuid()).default([])
 });

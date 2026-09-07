@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import { formatDate } from '$lib/format';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -31,13 +35,12 @@
 	);
 </script>
 
-<h1 class="mb-2 text-2xl font-semibold">{m.nav_facts()}</h1>
-<p class="mb-6 max-w-2xl text-sm text-neutral-600">{m.admin_facts_intro()}</p>
+<PageHeader title={m.nav_facts()} description={m.admin_facts_intro()} />
 
 {#if data.facts.length === 0}
-	<p data-testid="facts-empty" class="rounded border bg-white p-4 text-sm text-neutral-600">
-		{m.admin_facts_empty()}
-	</p>
+	<div data-testid="facts-empty" class="rounded-md border border-line bg-panel">
+		<EmptyState message={m.admin_facts_empty()} />
+	</div>
 {:else}
 	<DataTable
 		{rows}
@@ -49,9 +52,9 @@
 			{#if key === 'pattern'}
 				<span class="font-mono text-xs">{row.pattern}</span>
 				{#if row.satisfiesNoRule}
-					<p data-testid="fact-warning-{row.id}" class="mt-1 text-xs text-red-700">
+					<Badge tone="warn" class="mt-1" data-testid="fact-warning-{row.id}">
 						{m.admin_fact_no_rule()}
-					</p>
+					</Badge>
 				{/if}
 			{:else if key === 'label'}
 				<span class="font-mono text-xs">{row.label}</span>
@@ -62,9 +65,9 @@
 			{:else if key === 'delete'}
 				<form method="POST" action="?/delete" use:enhance>
 					<input type="hidden" name="id" value={row.id} />
-					<button data-testid="fact-delete-{row.id}" class="rounded border px-2 py-1 text-xs">
+					<Button size="sm" data-testid="fact-delete-{row.id}">
 						{m.admin_delete()}
-					</button>
+					</Button>
 				</form>
 			{/if}
 		{/snippet}

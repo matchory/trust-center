@@ -32,8 +32,8 @@ export function bearerToken(header: string | null): string | null {
 const RATE_LIMIT = { limit: 120, windowSeconds: 60 };
 
 /**
- * Resolves the presented credential, checks the capability and consumes a rate
- * limit slot. Throws on every failure and returns only for a call that may
+ * Resolves the presented credential, consumes a rate limit slot and checks the
+ * capability. Throws on every failure and returns only for a call that may
  * proceed.
  *
  * Called from the handlers rather than from `hooks.server.ts` (spec §2.1):
@@ -54,10 +54,14 @@ export async function requireToken(
 	const token = await resolveToken(db, presented);
 	if (!token) error(401, 'unauthorized');
 
-	// 403 rather than 401: the credential is good and the answer will not change
-	// by presenting it again, which is what the two statuses are for.
-	if (!token.capabilities.includes(capability)) error(403, 'forbidden');
-
+	// Before the capability check, not after (spec §3.6, amended 2026-09-06).
+	// The limit therefore counts *authenticated* calls rather than accepted
+	// ones, which is what makes it a limit at all: a token that keeps calling a
+	// route its capabilities do not cover was otherwise throttled by nothing,
+	// and could spin an indexed lookup and a digest per request forever.
+	//
+	// The credential is resolved first regardless, because the bucket is keyed
+	// by token: there is no identity to charge before `resolveToken` returns.
 	const limit = await consumeRateLimit(db, {
 		key: rateLimitKey('api', token.id),
 		...RATE_LIMIT
@@ -65,6 +69,10 @@ export async function requireToken(
 	if (!limit.allowed) {
 		error(429, `rate limited; retry after ${limit.retryAfterSeconds}s`);
 	}
+
+	// 403 rather than 401: the credential is good and the answer will not change
+	// by presenting it again, which is what the two statuses are for.
+	if (!token.capabilities.includes(capability)) error(403, 'forbidden');
 
 	await touchToken(db, token.id);
 

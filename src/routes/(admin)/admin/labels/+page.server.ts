@@ -74,14 +74,19 @@ export const actions: Actions = {
 
 		const db = getDb();
 
+		let deleted: boolean;
 		try {
-			await deleteLabel(db, parsed.data);
+			deleted = await deleteLabel(db, parsed.data);
 		} catch (cause) {
 			// The same shape a group in use uses: 409, and the form says why.
 			if (cause instanceof LabelInUse)
 				return fail<AdminActionFailure>(409, { field: 'label', message: 'in_use' });
 			throw cause;
 		}
+
+		// Nothing transitioned, so nothing is narrated — the log is append-only
+		// and an event describing a deletion that did not happen is permanent.
+		if (!deleted) return { deleted: false };
 
 		await recordEvent(db, {
 			action: 'label.deleted',

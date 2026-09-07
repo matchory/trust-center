@@ -25,5 +25,10 @@
 </script>
 
 {#if message}
-	<p data-testid="endpoint-error" class="text-sm text-red-700">{message()}</p>
+	<p
+		data-testid="endpoint-error"
+		class="rounded-md border border-danger bg-danger-surface p-3 text-sm text-danger"
+	>
+		{message()}
+	</p>
 {/if}

@@ -139,3 +139,38 @@ describe('activity window', () => {
 		expect(page.events.length).toBeLessThanOrEqual(500);
 	});
 });
+
+// `action` reaches a LIKE, and `_` and `%` are that operator's metacharacters.
+// Unescaped, the prefix match spec §7.1 documents becomes a pattern the caller
+// can widen — and a consumer cannot tell that the extra rows are not its own
+// filter's answer. Action names in this codebase contain `_` (`api_token.created`).
+describe('action filter', () => {
+	it('reads an underscore literally, not as "any character"', async () => {
+		const marker = `filter-${crypto.randomUUID().slice(0, 8)}`;
+		for (const infix of ['_a', '-a']) {
+			await recordEvent(db, {
+				action: `${marker}${infix}.event`,
+				actor: { type: 'system', id: null },
+				subjectId: infix
+			});
+		}
+
+		const page = await readActivity(db, { cursor: null, action: `${marker}_a` });
+
+		expect(page.events.map((event) => event.subjectId)).toEqual(['_a']);
+	});
+
+	it('does not let a wildcard in the parameter widen the match', async () => {
+		const marker = `filter-${crypto.randomUUID().slice(0, 8)}`;
+		await recordEvent(db, {
+			action: `${marker}.event`,
+			actor: { type: 'system', id: null }
+		});
+
+		// A substring match, had the `%` reached LIKE unescaped. Escaped, the
+		// honest answer is nothing: no action begins with a literal `%`.
+		const page = await readActivity(db, { cursor: null, action: `%${marker}` });
+
+		expect(page.events).toEqual([]);
+	});
+});

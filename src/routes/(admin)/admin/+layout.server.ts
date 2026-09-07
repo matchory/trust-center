@@ -14,11 +14,24 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders }) => {
 	return {
 		staff: locals.staff,
 		locale: locals.locale,
+		// "System" is stored as no cookie at all, so null resolves to it here
+		// rather than being a third state the control has to render.
+		theme: locals.theme ?? 'system',
 		locales,
 		defaultLocale,
 		// One indexed query, and none at all while the sink is off — which is the
 		// default. A stuck sink must be visible to an operator who never opens
 		// the integrations page (audit sink spec §9, §10).
 		auditSinkBacklog: await auditSinkBacklog(getDb())
+		// Branding is deliberately *not* returned here: the root layout's load
+		// already queries it, and layout data is merged into this one's, so the
+		// sidebar reads `data.branding` from there. Returning it again cost a
+		// second `getBranding` query on every admin page load.
+		//
+		// What the sidebar takes from it is the logo and the name only.
+		// `/branding.css` is not loaded in the admin area at all: --tc-primary is
+		// any six-digit hex an operator can set, including values that fail
+		// contrast as a 2px focus ring or as button text. The portal is where an
+		// operator's brand belongs (spec §2.4).
 	};
 };

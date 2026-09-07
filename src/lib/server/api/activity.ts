@@ -106,7 +106,15 @@ export async function readActivity(
 	const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
 	const horizon = await currentHorizon(db);
 	const cursor = input.cursor ?? { xmin: 0n, seq: 0n };
-	const actionPrefix = input.action ? `${input.action}%` : null;
+	// `%` and `_` are LIKE metacharacters and action names contain `_`
+	// (`api_token.created`). Escaped so the filter is the prefix match §7.1
+	// documents rather than a pattern the caller can widen — a `%` anywhere in
+	// the parameter would turn it into a substring match and hand back rows the
+	// consumer did not ask for, with nothing saying so. Backslash is LIKE's
+	// default escape character, so no ESCAPE clause is needed.
+	const actionPrefix = input.action
+		? `${input.action.replace(/[\\%_]/g, (char) => `\\${char}`)}%`
+		: null;
 
 	// `at` is formatted in Postgres, not by the driver, and to microseconds:
 	// `db.execute` hands a timestamptz back as its Postgres text form
