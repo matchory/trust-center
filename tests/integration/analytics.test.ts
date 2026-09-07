@@ -217,6 +217,32 @@ describe('companyDetail', () => {
 	});
 
 	/**
+	 * Fix round 1, spec §4: naming the people and naming the downloads and never
+	 * joining them defeats the report's whole purpose — "who at your company
+	 * accessed which documents, and when." Each download must carry the
+	 * requester who made it.
+	 */
+	it('attributes a download to the requester who made it', async () => {
+		const person = await seedRequester();
+		const doc = await seedDocument(`analytics-attributed-${randomUUID()}`);
+
+		await db.insert(auditEvent).values({
+			actorType: 'requester',
+			actorId: person,
+			action: 'document.downloaded',
+			subjectType: 'document_file',
+			subjectId: randomUUID(),
+			meta: { documentId: doc, tier: 'request', watermarked: true, marker }
+		});
+
+		const detail = await companyDetail(db, 'acme.example');
+		const row = detail.downloads.find((entry) => entry.slug.startsWith('analytics-attributed-'));
+
+		expect(row?.requesterId).toBe(person);
+		expect(row?.requesterName).toBe('A Person');
+	});
+
+	/**
 	 * Spec §4.1, and the test this whole subsystem most needs. Erasure empties
 	 * `company_domain` and nulls `actor_id`, so an erased requester leaves the
 	 * company entirely while their downloads stay in the ledger unattributed.

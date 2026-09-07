@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import { companyDetail } from '$lib/server/analytics';
 import { renderReport } from '$lib/server/analytics/report';
 import { requireAdminRole } from '$lib/server/admin/guard';
+import { recordEvent } from '$lib/server/audit';
 import { getBranding } from '$lib/server/content/branding';
 import { getConfig } from '$lib/server/config';
 import { getDb } from '$lib/server/db/instance';
@@ -15,16 +16,37 @@ const DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+
 export const GET: RequestHandler = async ({ params, locals }) => {
 	// The guard lives here, not on the button. A missing button is an
 	// affordance; this is the gate (spec §4).
-	requireAdminRole(locals, 'Generating an access report is restricted to administrators.');
+	const staff = requireAdminRole(
+		locals,
+		'Generating an access report is restricted to administrators.'
+	);
 	if (!DOMAIN.test(params.domain)) error(404, 'Not found');
 
 	const db = getDb();
 	const config = getConfig();
 	const domain = params.domain.toLowerCase();
 	const generatedAt = new Date();
+	const detail = await companyDetail(db, domain);
+
+	// This is the one artifact that names identified people and leaves the
+	// building (spec §6.1: "if [the subsystem writes events,] the declaration
+	// is part of the change" — this is that change). Counts only: a requester
+	// count is company data, not personal data, and the report's own text is
+	// not repeated into a column that can never be corrected.
+	await recordEvent(db, {
+		action: 'access_report.generated',
+		actor: { type: 'staff', id: staff.id },
+		subjectType: 'company',
+		subjectId: domain,
+		meta: {
+			requesterCount: detail.requesters.length,
+			grantCount: detail.grants.length,
+			downloadCount: detail.downloads.length
+		}
+	});
 
 	const bytes = await renderReport({
-		detail: await companyDetail(db, domain),
+		detail,
 		organization: (await getBranding(db)).organizationName,
 		generatedAt,
 		baseUrl: config.baseUrl,
@@ -43,9 +65,10 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 			headers: {
 				'content-type': 'application/pdf',
 				'content-disposition': `attachment; filename="access-report-${domain}-${day}.pdf"`,
-				// Personal data assembled per request. The admin area is noindex'd by
-				// its layout, but a cache directive is what stops an intermediary
-				// holding it.
+				// Personal data assembled per request. Layout loads never run for a
+				// `+server.ts` endpoint, so the admin layout's noindex affords this
+				// response nothing — this header is the only thing stopping an
+				// intermediary from holding a copy.
 				'cache-control': 'no-store'
 			}
 		}

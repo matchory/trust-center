@@ -269,6 +269,13 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'nda_acceptance.recorded': ['templateId', 'versionId'],
 	'nda_record.downloaded': ['slug', 'version'],
 
+	// --- Access reports --------------------------------------------------------
+	// The one document this product hands someone outside it (spec §4.1).
+	// `subjectId` is the company domain, not a person, so counts are all `meta`
+	// carries: a requester count is company data, and the report's own prose is
+	// not duplicated into a column that can never be corrected afterwards.
+	'access_report.generated': ['requesterCount', 'grantCount', 'downloadCount'],
+
 	// --- Settings ------------------------------------------------------------
 	'settings.access.updated': [
 		'grantDefaultDays',

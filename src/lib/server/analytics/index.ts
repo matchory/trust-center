@@ -129,7 +129,13 @@ export type CompanyDetail = {
 	domain: string;
 	requesters: { id: string; name: string; email: string; firstSeenAt: Date }[];
 	grants: { id: string; grantedAt: Date; expiresAt: Date | null; revokedAt: Date | null }[];
-	downloads: { slug: string; at: Date; version: number | null }[];
+	downloads: {
+		slug: string;
+		at: Date;
+		version: number | null;
+		requesterId: string;
+		requesterName: string;
+	}[];
 };
 
 export async function companies(
@@ -200,7 +206,12 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 		.select({
 			slug: document.slug,
 			at: auditEvent.at,
-			version: sql<number | null>`(${auditEvent.meta}->>'version')::int`
+			version: sql<number | null>`(${auditEvent.meta}->>'version')::int`,
+			// Text, not a foreign key — `auditEvent.actorId` names no `references()`,
+			// because `purgeRequester` must be free to null it without a constraint
+			// getting in the way. Safe as a plain string here for the same reason
+			// the `inArray` below is: this column already carries the id as text.
+			requesterId: sql<string>`${auditEvent.actorId}`
 		})
 		.from(auditEvent)
 		.innerJoin(document, sql`${document.id}::text = ${auditEvent.meta}->>'documentId'`)
@@ -213,5 +224,12 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 		.where(and(eq(auditEvent.action, 'document.downloaded'), inArray(auditEvent.actorId, ids)))
 		.orderBy(desc(auditEvent.at));
 
-	return { domain, requesters, grants, downloads: rows };
+	// The report's whole purpose (spec §4) is naming who took what, so the
+	// join back to a name happens here rather than leaving two lists for a
+	// caller to reconcile. Every `requesterId` above is drawn from `ids`, which
+	// is exactly the set `requesters` was built from, so the lookup cannot miss.
+	const nameById = new Map(requesters.map((r) => [r.id, r.name]));
+	const downloads = rows.map((row) => ({ ...row, requesterName: nameById.get(row.requesterId)! }));
+
+	return { domain, requesters, grants, downloads };
 }
