@@ -102,6 +102,13 @@ recorded on the event (`metaKeysDropped`); at the *read* nothing distinguishes "
 harmless, but no consumer has asked, and inventing the field before there is a reader is how a
 surface grows.
 
+**`CSV-FORMULA` — the audit CSV export does not escape formula-leading characters.** From the
+analytics plan, 2026-09-07. A `meta` value beginning with `=`, `+`, `-` or `@` opens as a formula
+when the file is opened in Excel — the classic CSV-injection surface. `csvField()` in
+`audit/export/+server.ts` is RFC 4180 correct, which is what was asked (quote every field, double an
+embedded quote), and RFC 4180 has no opinion on spreadsheet formula prefixes. This file is handed to
+auditors, who open it in exactly the tool that treats a leading `=` as a formula.
+
 ### Product gaps
 
 **`REQUEST-INDEX` — whether `/request` should be indexable is undecided.** The sibling of
@@ -127,6 +134,24 @@ product decision, not a gap in the implementation.
 `mail_request_acceptance_required_body` already has, so it is not new — but the invite is a colder
 first contact than an approval, and "access to 0 documents" is a poor one. The fix needs a
 non-live variant of `grantCoversDocument`.
+
+**`REPORT-ACCEPTANCES` — the access report omits agreement acceptances and grant scope.** From the
+analytics plan, 2026-09-07. Design §4 lists both — template, version and SHA-256 for each acceptance;
+tiers, groups and term length for each grant's scope — among what the report contains, but
+`CompanyDetail` (`src/lib/server/analytics/index.ts`) carries neither, and `reportBody()` says so in
+the PDF's own "Scope of this report" section rather than silently under-reporting. Closing it needs its
+own query against `nda_acceptance` and the grant-scope join tables, plus its own tests — `companyDetail`
+was built to answer requesters, grants and downloads, not acceptances. A completeness gap, honestly
+disclosed rather than a silent one, and the disclosure is not a reason to leave it.
+
+**`DASHBOARD-EMPTY-FUNNEL` — the funnel panel renders five labelled zero counters rather than an
+empty state.** From the analytics plan, 2026-09-07. Every other dashboard panel
+(`admin_dashboard_downloads`, `_demand`, `_companies`) falls back to `EmptyState` when its window
+holds nothing; the funnel panel never does, because it always has exactly five rows to show — three
+of the five other panels' cards are lists that can be empty, and the funnel is five named cumulative
+counters that cannot. Judged correct during review (a list of labelled zeros — Submitted 0, Verified 0,
+Approved 0, Denied 0, Granted 0 — is self-explanatory where a blank list is not) and recorded here
+only so the choice is visible rather than reading as an oversight.
 
 ### Performance, all on hot paths
 
@@ -193,6 +218,17 @@ Phase 2. The `origin` project's server exists only to prove canonical URLs come 
 it runs migrations and the full job runner too. Nothing has gone wrong because of it, and it is the
 first thing to suspect when something does.
 
+**`ACTOR-ID-UNTESTED` — the erasure test cannot isolate which mechanism removes a purged requester
+from a company.** From the analytics plan, 2026-09-07. `purgeRequester` blanks `requester.company_domain`
+to `''` and nulls the requester's past `audit_event.actor_id` rows in one transaction, and
+`tests/integration/analytics.test.ts`'s erasure case (rightly) calls only that one function — it is
+what a real purge does. But that means no test distinguishes the two guarantees spec §4.1 now names
+separately: the domain filter, which is what actually excludes the requester from `companyDetail`, and
+the `actor_id` nulling, which is independent defence-in-depth that currently does no work the domain
+filter is not already doing. Isolating the second guarantee would mean writing a case that nulls
+`actor_id` without also blanking `company_domain` — i.e. bypassing `purgeRequester` rather than calling
+it, which is exactly the shape of test that invents a state the real code path never produces.
+
 ### Environment and tooling
 
 **`S3-VERIFY` — the audit sink's object-lock premises are unverified against real Amazon S3.**
@@ -241,8 +277,6 @@ argument in a spec.
 - **Phases 5, 6 and 7 of the original design**, decomposed on 2026-09-07 into four deliveries rather
   than three — `specs/2026-08-28-trust-center-design.md` §11. They were never on this list, which was
   an omission: they are the largest open work in the project.
-  - **Phase 5a — analytics and the access report.** Has a design:
-    `specs/2026-09-07-analytics-design.md`. Leaves this list when it has a plan.
   - **Phase 5b — content operations.** Owners, review intervals, the staleness dashboard, certificate
     expiry warnings. Shares nothing with 5a but a phase number: it adds columns to the content types
     and a job, and reads no audit events. Needs its own design.
@@ -318,6 +352,7 @@ already correct, that is said rather than glossed.
 | `VARY-API` | `Vary: Accept-Language` was appended to every unprefixed path — `/sitemap.xml`, `/robots.txt`, `/branding.css` and all of `/api` — on a predicate whose comment had been untrue since the API shipped. Now on the negotiated redirect only, with four cases proved to bite by mutating the predicate back. |
 | `ORIGIN` undocumented | `ORIGIN` and `PROTOCOL_HEADER` were documented nowhere and set nowhere, so serving the container over plain HTTP refuses every form POST as a CSRF mismatch while `GET`s keep working. `self-hosting.md` §8. |
 | `self-hosting.md` on the API | Its "What the API never returns" section told operators an `activity:read` token **can name staff members** and described a "known gap — the nine content editors". Both became false on 2026-09-07; rewritten. |
+| Phase 5a — analytics and the access report | Shipped per `docs/superpowers/plans/2026-09-07-analytics.md` and `specs/2026-09-07-analytics-design.md`: the dashboard (downloads, funnel, demand, companies), the company page, the admin-only PDF access report with §4.1's erasure wording, and the admin-only CSV export. Measured at a 2,000,000-row `audit_event` ledger (spec §7.1): `companies` (~173 ms) and `companyDetail` (~250 ms, almost entirely one full-table scan) exceed the 50 ms threshold §8 names for the deferred rollup. Reported to the repository owner rather than optimised — the rollup decision is theirs, not this task's. Four further gaps this plan surfaced are new items under Open: `REPORT-ACCEPTANCES`, `CSV-FORMULA`, `ACTOR-ID-UNTESTED`, `DASHBOARD-EMPTY-FUNNEL`. |
 
 **Closed earlier, verified on 2026-09-07 as already shipped** — see the reliability note above:
 `AGREEMENT-PROBE` (`538aaac`), `GRANT-COUNT` (`2cb288e`), `VERSION-BODY` (`58f7948`), `UPLOAD-E2E`

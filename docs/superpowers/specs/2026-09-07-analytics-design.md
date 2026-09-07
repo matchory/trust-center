@@ -128,6 +128,16 @@ both being true:
 2. Their downloads **remain in the ledger** with a null `actor_id`, so they are attributable to no
    requester and therefore to no company.
 
+**The mechanism that actually does (1) is the `company_domain` filter, not the `actor_id` nulling.**
+`companyDetail`'s `requesters` query filters on `requester.company_domain`, and an erased requester's
+is `''` — so they never make it into the `ids` list `companyDetail`'s `grants` and `downloads` queries
+are built from in the first place, whatever their `actor_id` says. The nulled `actor_id` in (2) is an
+independent, second guarantee: it is what stops an erased requester's *own past downloads* from
+re-attributing to them if `ids` construction is ever loosened — say, to look a requester up by email
+rather than by domain membership — and it currently does no work `company_domain` is not already
+doing. Worth writing down, because a comment crediting the wrong mechanism is how someone later removes
+the filter that is doing the work.
+
 Together: the global download total is unchanged by an erasure, and the company's attributed total
 drops. That is by design — the event is the compliance record and the identity is the personal data —
 but a recipient who counts rows will find the per-person figures do not sum to the total, and will
@@ -197,6 +207,53 @@ changes, the declaration is part of the change.
   realistic ledger size before the work is called done, in the manner of the audit-sink work. If any
   dashboard query exceeds **50 ms** at 2,000,000 events within a 30-day window, that is the signal to
   revisit §8's deferred rollup — not taste.
+
+### 7.1 Measured, 2026-09-07
+
+A throwaway database, migrated and dropped afterwards, seeded with 2,000,000 `audit_event` rows —
+inserted in ascending `at` order so physical position tracks time the way a real append-only ledger's
+does (a first attempt that let `at` and insertion order diverge measured Heap Blocks in the tens of
+thousands for an 82,000-row window and was discarded as unrepresentative). Alongside it: 200
+documents, 55,000 requesters, 150,000 access requests, 300,000 `access_request_document` rows, and
+40,000 access grants, so every join a dashboard query makes lands on comparable volume rather than an
+otherwise-empty table. One domain, `megacorp.example`, holds 5,000 of the 55,000 requesters and a
+concentrated share of the downloads — unambiguously the busiest company, and `companyDetail`'s
+subject below. Default `postgres:18-alpine` settings throughout (`work_mem` 4 MB, `shared_buffers`
+128 MB) — the same defaults `compose.dev.yaml` ships, and what an operator who has not tuned Postgres
+runs with.
+
+`EXPLAIN (ANALYZE, BUFFERS)`, each at a 30-day window:
+
+| Function | Statement | Shared buffers (hit + read) | Disk-spill temp | Execution time |
+| --- | --- | --- | --- | --- |
+| `downloads` | totals | 3,257 | — | 17.9 ms |
+| `downloads` | top 10 | 3,287 | 2,581 | 40.3 ms |
+| `downloads` | **total** | 6,544 | 2,581 | **58.2 ms** |
+| `funnel` | requests | 60 | — | 1.4 ms |
+| `funnel` | grants | 455 | — | 4.4 ms |
+| `funnel` | **total** | 515 | — | **5.9 ms** |
+| `demand` | (single statement) | 3,971 | — | **26.4 ms** |
+| `companies` | (single statement) | 5,712 (+888 written) | 4,012 | **172.7 ms** |
+| `companyDetail` | requesters | 898 | — | 3.6 ms |
+| `companyDetail` | grants | 1,350 | — | 7.2 ms |
+| `companyDetail` | downloads | 64,780 (+190 written) | 4,205 | 238.9 ms |
+| `companyDetail` | **total** | 67,028 | 4,205 | **249.8 ms** |
+
+**Three of the five exceed 50 ms.** `downloads` at 58.2 ms — marginally, and only once its two
+sequential statements (§3.1 issues them one after the other, not concurrently) are summed; each alone
+is under 50 ms. `companies` at 172.7 ms. `companyDetail` at 249.8 ms, almost all of it inside its one
+download-attribution statement.
+
+`companyDetail`'s downloads query is the sharpest finding: at 2,000,000 rows it runs a **Parallel Seq
+Scan of the whole table**, not the subject-bound read §2's and §4's comments describe it as. Postgres
+does not use `audit_event_actor_idx` (on `actor_type, actor_id`) to seek the busiest company's 5,000
+requester ids; it reads and filters every row instead. `companies` spends most of its 172.7 ms sorting
+all 55,000 requesters and ~74,000 matching download events for a merge join, because `requester` carries
+no index on `company_domain` — the column §3.4's `GROUP BY` and both its joins rest on.
+
+Per this section's own rule: **this is reported rather than optimised.** Whether to build §8's
+deferred rollup, add an index, or accept the cost at today's volume is a decision for the repository
+owner, not one this task makes for them.
 
 ---
 

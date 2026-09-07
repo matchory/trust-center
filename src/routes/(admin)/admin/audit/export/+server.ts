@@ -6,7 +6,7 @@ import {
 	type AuditExportRow
 } from '$lib/server/audit';
 import { getDb } from '$lib/server/db/instance';
-import { filterFrom } from '../+page.server';
+import { filterFrom } from '../filter';
 import type { RequestHandler } from './$types';
 
 const COLUMNS = [
