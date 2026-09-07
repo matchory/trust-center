@@ -238,13 +238,23 @@ argument in a spec.
 - **Subsystem E — SCIM.** Staff provisioning and deprovisioning;
   `specs/2026-08-31-integrations-decomposition.md` §4. The last subsystem in the decomposition and the
   next thing on the roadmap.
-- **Phases 5, 6 and 7 of the original design.** Analytics and content operations, the answer library,
-  and v1.0 hardening — `specs/2026-08-28-trust-center-design.md` §11. They were never on this list,
-  which was an omission: they are the largest open work in the project. Phase 5's dashboard, content
-  owners, staleness and CSV export are unbuilt (`admin/+page.svelte` is a stub); Phase 6's `answer`
-  table exists from Phase 1 as the FAQ, without the full-text search, tags, owners, review dates or
-  usage counters; Phase 7's `SignatureAdapter`, WCAG 2.2 AA pass, `security.txt` and disclosure page
-  do not exist. Each needs a design document before it needs a plan.
+- **Phases 5, 6 and 7 of the original design**, decomposed on 2026-09-07 into four deliveries rather
+  than three — `specs/2026-08-28-trust-center-design.md` §11. They were never on this list, which was
+  an omission: they are the largest open work in the project.
+  - **Phase 5a — analytics and the access report.** Has a design:
+    `specs/2026-09-07-analytics-design.md`. Leaves this list when it has a plan.
+  - **Phase 5b — content operations.** Owners, review intervals, the staleness dashboard, certificate
+    expiry warnings. Shares nothing with 5a but a phase number: it adds columns to the content types
+    and a job, and reads no audit events. Needs its own design.
+  - **Phase 6 — the answer library.** The `answer` table exists from Phase 1 as the FAQ, without the
+    per-locale full-text search, tags, owners, review dates or usage counters. It is also what can
+    satisfy §11's "most-asked questions" bullet, which 5a relocated here because nothing counts
+    question usage until this exists.
+  - **Phase 7 — v1.0 hardening**, minus one piece. The WCAG 2.2 AA pass and the security hardening
+    review audit *screens*, so they must come after 5 and 6 or every surface those add is audited
+    twice. `security.txt` and the disclosure page are independent of that ordering and can land at any
+    time. A real `SignatureAdapter` is **not** hardening — it is an outbound integration with an
+    inbound webhook, and belongs with the integrations decomposition, with its own design.
 - **Per-domain token scoping.** Inbound API spec §13, reconsidered and deferred again during D2's
   planning. §12.2's containment — `RULE_PATTERN` admits no catch-all — and §5.3's label authority
   stand in its place.
