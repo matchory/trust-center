@@ -22,7 +22,8 @@
 		"format": "prettier --write .",
 		"test:unit": "vitest run --config vitest.config.ts",
 		"test:integration": "vitest run --config vitest.integration.config.ts",
-		"test:e2e": "node --env-file-if-exists=.env node_modules/@playwright/test/cli.js test"
+		"test:e2e": "node --env-file-if-exists=.env node_modules/@playwright/test/cli.js test",
+		"bench": "vitest run --config tests/bench/vitest.bench.config.ts"
 	},
 	"devDependencies": {
 		"@inlang/paraglide-js": "^2.24.1",
