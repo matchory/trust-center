@@ -42,6 +42,81 @@ describe('activity window', () => {
 		expect(page.events.some((event) => event.actorType === 'requester')).toBe(true);
 	});
 
+	// The same doctrine as the test above, one column further in. `ip`, `ua` and
+	// `actor_id` are withheld because they are personal *columns*; these keys are
+	// withheld because they are personal *values* inside a column that is
+	// otherwise published verbatim. The write stays — an access review needs the
+	// IdP claims of a login it refused, and the ledger cannot be corrected
+	// afterwards — so the withhold is in the projection, not at the call site
+	// (spec §7.2, §12.4; `WITHHELD_META_KEYS`).
+	it('withholds a staff.login.denied IdP claim while the ledger keeps it', async () => {
+		const marker = `denied-${crypto.randomUUID()}`;
+		const claims = {
+			oidcSub: `sub-${marker}`,
+			email: `refused-${marker}@partner.example`,
+			groups: [`grp-${marker}`],
+			reason: 'no_role'
+		};
+
+		await recordEvent(db, {
+			action: 'staff.login.denied',
+			actor: { type: 'staff-unresolved', id: null },
+			subjectId: marker,
+			meta: claims
+		});
+
+		const page = await readActivity(db, { cursor: null, action: 'staff.login.denied' });
+		const event = page.events.find((candidate) => candidate.subjectId === marker);
+		expect(event).toBeDefined();
+
+		// Serialised, because `meta` is spliced into the body as raw text rather
+		// than re-encoded: the assertion has to be against what a consumer
+		// actually receives.
+		const body = serializeActivityPage({ events: [event!], cursor: page.cursor });
+		expect(body).not.toContain(claims.oidcSub);
+		expect(body).not.toContain(claims.email);
+		expect(body).not.toContain(`grp-${marker}`);
+
+		const published = (JSON.parse(body) as { events: { meta: Record<string, unknown> }[] })
+			.events[0]!.meta;
+		expect(Object.keys(published).sort()).toEqual(['reason']);
+		// Per key, not per action: withholding three keys must not blank the
+		// event, or a consumer loses the fact that a login was refused at all.
+		expect(published.reason).toBe('no_role');
+
+		// And the ledger still has all three, which is the whole point of
+		// withholding at the read rather than at the write.
+		const [row] = (await db.execute(sql`
+			SELECT meta::text AS meta FROM audit_event WHERE subject_id = ${marker}
+		`)) as unknown as { meta: string }[];
+		expect(JSON.parse(row!.meta)).toEqual(claims);
+	});
+
+	it('withholds the IdP error description from a staff.login_failed event', async () => {
+		// Free text from the identity provider, unbounded and unreviewed; several
+		// IdPs put the attempted account identifier in it.
+		const marker = `failed-${crypto.randomUUID()}`;
+		await recordEvent(db, {
+			action: 'staff.login_failed',
+			actor: { type: 'staff-unresolved', id: null },
+			subjectId: marker,
+			meta: {
+				reason: 'idp_error',
+				error: 'access_denied',
+				errorDescription: `AADSTS50105: the user ${marker}@partner.example is not assigned`
+			}
+		});
+
+		const page = await readActivity(db, { cursor: null, action: 'staff.login_failed' });
+		const event = page.events.find((candidate) => candidate.subjectId === marker)!;
+		const published = JSON.parse(event.meta!) as Record<string, unknown>;
+
+		expect(Object.keys(published).sort()).toEqual(['error', 'reason']);
+		// The error *code* stays: it is a fixed IdP vocabulary, and it is what a
+		// consumer alerting on a login-failure burst needs to classify one.
+		expect(published.error).toBe('access_denied');
+	});
+
 	it('delivers a row whose transaction committed after a later seq was read', async () => {
 		// The whole reason the cursor is (xmin, seq) and not seq (spec §7.1.1).
 		// A slow transaction takes a low seq and commits last; a seq-only cursor

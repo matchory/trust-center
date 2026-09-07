@@ -1,8 +1,41 @@
 import { sql } from 'drizzle-orm';
 import { currentHorizon, MAX_LIMIT } from '../audit';
+import { WITHHELD_META_KEYS } from '../audit/meta-keys';
+import type { SQL } from 'drizzle-orm';
 import type { Db } from '../db';
 
 const DEFAULT_LIMIT = 100;
+
+/**
+ * `meta`, minus the keys its action never publishes (`WITHHELD_META_KEYS`).
+ *
+ * **In the projection, not in the serializer** — the same construction §7.2
+ * uses for `ip`, `ua` and `actor_id`: the withheld values never leave Postgres,
+ * so no later change to `serializeActivityPage` or to `ActivityRow` can
+ * reintroduce them.
+ *
+ * Removed with jsonb's `-` operator, chained one key at a time, rather than in
+ * JavaScript: this column is read as *text* on purpose, because the driver
+ * parses jsonb numerics into IEEE doubles (spec §4.1). Parsing it to filter a
+ * key out and re-encoding it is exactly the corruption the text projection
+ * exists to prevent.
+ *
+ * Built from the registry rather than written out, so adding a withheld key is
+ * the one-line change adding a declared key is.
+ */
+const PUBLISHED_META: SQL = (() => {
+	const entries = Object.entries(WITHHELD_META_KEYS);
+	if (entries.length === 0) return sql`meta::text`;
+
+	let cases = sql`CASE action`;
+	for (const [action, keys] of entries) {
+		let stripped = sql`meta`;
+		for (const key of keys) stripped = sql`${stripped} - ${key}::text`;
+		cases = sql`${cases} WHEN ${action}::text THEN ${stripped}`;
+	}
+
+	return sql`(${cases} ELSE meta END)::text`;
+})();
 
 export interface ActivityRow {
 	// Serialised as a string, not a number: `seq` is bigserial and outruns a JS
@@ -15,12 +48,16 @@ export interface ActivityRow {
 	subjectId: string | null;
 	requestId: string | null;
 	/**
-	 * Raw jsonb text, exactly as Postgres stores it — not a parsed object. The
-	 * driver parses jsonb numerics into IEEE doubles, so a value like
-	 * 1234567890123456789 comes back as 1234567890123456800 and 0.1 arithmetic
-	 * silently replaces arbitrary precision (spec §4.1). `serializeActivityPage`
-	 * splices this in verbatim rather than round-tripping it, the way
-	 * `auditsink/serialize.ts` does with the same column.
+	 * Raw jsonb text — not a parsed object. The driver parses jsonb numerics into
+	 * IEEE doubles, so a value like 1234567890123456789 comes back as
+	 * 1234567890123456800 and 0.1 arithmetic silently replaces arbitrary
+	 * precision (spec §4.1). `serializeActivityPage` splices this in verbatim
+	 * rather than round-tripping it, the way `auditsink/serialize.ts` does with
+	 * the same column.
+	 *
+	 * The stored column minus the keys its action never publishes — the removal
+	 * happens in Postgres, in `PUBLISHED_META`, for the same reason the text is
+	 * never parsed here.
 	 */
 	meta: string | null;
 }
@@ -97,7 +134,8 @@ export function decodeCursor(raw: string | null): { xmin: bigint; seq: bigint } 
  * **`ip`, `ua` and `actor_id` are absent from the projection, not from a later
  * serializer** (spec §7.2). The personal columns never leave Postgres, so a
  * column added to `audit_event` tomorrow is withheld by construction rather
- * than published until somebody notices.
+ * than published until somebody notices. `PUBLISHED_META` extends that one
+ * level in, to the keys inside `meta` that are written but never published.
  */
 export async function readActivity(
 	db: Db,
@@ -131,7 +169,7 @@ export async function readActivity(
 		       subject_type AS "subjectType",
 		       subject_id AS "subjectId",
 		       request_id AS "requestId",
-		       meta::text AS meta
+		       ${PUBLISHED_META} AS meta
 		FROM audit_event
 		WHERE xmin::text::bigint < ${horizon}
 		  AND (xmin::text::bigint, seq) > (${cursor.xmin}, ${cursor.seq})
