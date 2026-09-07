@@ -1,5 +1,6 @@
 import { PDFDocument } from 'pdf-lib';
 import { parseAgreementBody } from '../../markdown/subset';
+import { grantState } from '../access/grants';
 import { embedFaces } from '../pdf/fonts';
 import { layoutAgreement } from '../pdf/layout';
 import type { CompanyDetail } from './index';
@@ -12,7 +13,12 @@ function formatAt(date: Date): string {
 
 /**
  * Backslash-escapes every Markdown-significant character in a value nobody on
- * our side chose — a requester's own name, or a document slug.
+ * our side chose — a requester's own name or address, a document slug, the
+ * company domain. Applied to *every* such value, including the ones a validator
+ * two modules away happens to keep safe today (Zod's `email`, `COMPANY_DOMAIN`
+ * in `analytics/index.ts`): the property this report needs is "no field can
+ * make the document ungenerable", and that must not depend on remembering which
+ * fields are pre-validated.
  *
  * `reportBody`'s whole output goes through `parseAgreementBody`, unlike
  * `nda/record.ts`'s `closing.fields`, which sidestep this by never being
@@ -35,26 +41,55 @@ function requesterList(detail: CompanyDetail): string {
 	}
 	return detail.requesters
 		.map(
-			(r) => `- **${escapeInline(r.name)}** (${r.email}) — first seen ${formatAt(r.firstSeenAt)}`
+			(r) =>
+				`- **${escapeInline(r.name)}** (${escapeInline(r.email)}) — ` +
+				`first seen ${formatAt(r.firstSeenAt)}`
 		)
 		.join('\n');
 }
 
-/** `revoked` and `expired` both need `generatedAt`: a grant with a past expiry and no explicit revocation is not live, and a reader scanning the list for "still active" must not have to compare dates by hand. */
-function grantStatus(grant: CompanyDetail['grants'][number], generatedAt: Date): string {
-	if (grant.revokedAt) return `revoked ${formatAt(grant.revokedAt)}`;
-	if (grant.expiresAt) {
-		return grant.expiresAt <= generatedAt
-			? `expired ${formatAt(grant.expiresAt)}`
-			: `expires ${formatAt(grant.expiresAt)}`;
+/**
+ * What a grant's state means, in words, for a reader who has never seen this
+ * product's enum.
+ *
+ * The state itself is *not* derived here: `grantState()` (`access/grants.ts`)
+ * is this codebase's single source of truth, and its documented priority order
+ * is what makes `expires_at IS NULL` mean exactly one thing — a grant waiting
+ * on an acceptance, conferring access to nothing. This function used to derive
+ * it a second time and rendered that case as "no expiry set", telling an
+ * auditor an inert grant was open-ended access, in the one document that leaves
+ * the building. Every agreement-gated grant sits in that state until it is
+ * accepted, so it was the headline flow that read wrongest.
+ */
+function grantWording(grant: CompanyDetail['grants'][number], generatedAt: Date): string {
+	// Each `!` below restates what the branch already guarantees: `grantState`
+	// returns `revoked` only for a revoked row, and `expired`/`active` only for
+	// one with an expiry.
+	switch (grantState(grant, generatedAt)) {
+		case 'revoked':
+			return `revoked ${formatAt(grant.revokedAt!)}`;
+		case 'expired':
+			return `expired ${formatAt(grant.expiresAt!)}`;
+		case 'active':
+			return `expires ${formatAt(grant.expiresAt!)}`;
+		case 'pending_acceptance':
+			return (
+				'not yet in force — it confers no access until the agreement is accepted' +
+				(grant.acceptanceDueAt ? `, due by ${formatAt(grant.acceptanceDueAt)}` : '')
+			);
+		case 'unaccepted':
+			return (
+				'never came into force — the agreement was not accepted' +
+				(grant.acceptanceDueAt ? ` by ${formatAt(grant.acceptanceDueAt)}` : '') +
+				', so no access was ever conferred'
+			);
 	}
-	return 'no expiry set';
 }
 
 function grantList(detail: CompanyDetail, generatedAt: Date): string {
 	if (detail.grants.length === 0) return 'No access grant has been issued to this domain.';
 	return detail.grants
-		.map((g) => `- Granted ${formatAt(g.grantedAt)} — ${grantStatus(g, generatedAt)}`)
+		.map((g) => `- Granted ${formatAt(g.grantedAt)} — ${grantWording(g, generatedAt)}`)
 		.join('\n');
 }
 
@@ -80,11 +115,13 @@ function downloadList(detail: CompanyDetail): string {
  * unit-testable with no database and no PDF engine.
  */
 export function reportBody(detail: CompanyDetail, generatedAt: Date, baseUrl: string): string {
-	return `Access report for **${detail.domain}**, generated ${formatAt(generatedAt)} via ${baseUrl}.
+	const domain = escapeInline(detail.domain);
+
+	return `Access report for **${domain}**, generated ${formatAt(generatedAt)} via ${baseUrl}.
 
 ## Scope of this report
 
-This report lists, for **${detail.domain}** as recorded up to the generation timestamp above: the requesters known at this domain, the access grants issued to them, and the document downloads attributed to them. It does not include agreement acceptances (which template, which version, and their hash) or the scope of what was granted (tiers, groups, term length) — those are tracked separately and are not part of this report.
+This report lists, for **${domain}** as recorded up to the generation timestamp above: the requesters known at this domain, the access grants issued to them, and the document downloads attributed to them. It does not include agreement acceptances (which template, which version, and their hash) or the scope of what was granted (tiers, groups, term length) — those are tracked separately and are not part of this report. A download of a document that has since been deleted from this trust centre is still listed: it is named by that document's internal identifier, because its title no longer exists to be looked up.
 
 Anyone who has exercised their right to erasure, whether before or after this report was generated, does not appear above: their company affiliation is cleared, so they no longer show up among this domain's requesters, and separately the person recorded against their past downloads is cleared too. Those download events are not deleted — they remain in this trust centre's audit log, no longer linked to any person. As a result, the list of downloads below is not the complete history of downloads ever made for this domain: some downloads in this trust centre's own log belong to no name here. This report gives no count of such requesters, because that count would itself be information about people who asked to be forgotten.
 

@@ -7,7 +7,19 @@ const detail = {
 	requesters: [
 		{ id: 'r1', name: 'A Person', email: 'a@acme.example', firstSeenAt: new Date('2026-01-02') }
 	],
-	grants: [{ id: 'g1', grantedAt: new Date('2026-01-03'), expiresAt: null, revokedAt: null }],
+	// A null `expires_at` is not open-ended access: it is a grant waiting on an
+	// acceptance, and the schema's CHECK guarantees the deadline that separates
+	// `pending_acceptance` from `unaccepted`. This is the shape the product's
+	// headline flow produces, so it is the base fixture.
+	grants: [
+		{
+			id: 'g1',
+			grantedAt: new Date('2026-01-03'),
+			expiresAt: null,
+			acceptanceDueAt: new Date('2026-02-10'),
+			revokedAt: null
+		}
+	],
 	downloads: [
 		{
 			slug: 'soc2',
@@ -121,6 +133,7 @@ describe('reportBody', () => {
 					id: 'g1',
 					grantedAt: new Date('2026-01-03'),
 					expiresAt: new Date('2026-01-20'),
+					acceptanceDueAt: null,
 					revokedAt: null
 				}
 			]
@@ -138,6 +151,7 @@ describe('reportBody', () => {
 					id: 'g1',
 					grantedAt: new Date('2026-01-03'),
 					expiresAt: new Date('2026-03-01'),
+					acceptanceDueAt: null,
 					revokedAt: null
 				}
 			]
@@ -146,6 +160,77 @@ describe('reportBody', () => {
 		const body = reportBody(active, new Date('2026-02-01'), 'https://trust.example.com');
 		expect(body).toContain('expires 2026-03-01');
 		expect(body).not.toContain('expired 2026-03-01');
+	});
+
+	/**
+	 * The defect this document could do the most damage with. A grant with no
+	 * `expires_at` is *inert* — `grantState()` and the schema's own CHECK both say
+	 * it is waiting on an acceptance and confers access to nothing — and the
+	 * report rendered it as "no expiry set", which an auditor reads as
+	 * open-ended access. Every agreement-gated grant sits in this state until it
+	 * is accepted, so this was the headline flow.
+	 */
+	it('says an unaccepted grant confers no access, never that it has no expiry', () => {
+		const body = reportBody(detail, new Date('2026-02-01'), 'https://trust.example.com');
+
+		expect(body).not.toContain('no expiry set');
+		expect(body).toContain('not yet in force');
+		expect(body).toContain('confers no access until the agreement is accepted');
+		expect(body).toContain('due by 2026-02-10');
+	});
+
+	// Past its deadline the grant is not merely waiting — it never came into
+	// force, and it never will. The two must not read the same.
+	it('distinguishes a grant past its acceptance deadline from one still awaiting it', () => {
+		const lapsedDeadline = {
+			...detail,
+			grants: [
+				{
+					id: 'g1',
+					grantedAt: new Date('2026-01-03'),
+					expiresAt: null,
+					acceptanceDueAt: new Date('2026-01-10'),
+					revokedAt: null
+				}
+			]
+		};
+
+		const body = reportBody(lapsedDeadline, new Date('2026-02-01'), 'https://trust.example.com');
+		expect(body).toContain('never came into force');
+		expect(body).toContain('was not accepted by 2026-01-10');
+		expect(body).not.toContain('not yet in force');
+	});
+
+	// Revocation wins over every other state, which is `grantState()`'s
+	// documented priority order and not this module's own opinion.
+	it('reports a revoked grant as revoked even though it has no expiry', () => {
+		const revoked = {
+			...detail,
+			grants: [
+				{
+					id: 'g1',
+					grantedAt: new Date('2026-01-03'),
+					expiresAt: null,
+					acceptanceDueAt: new Date('2026-02-10'),
+					revokedAt: new Date('2026-01-15')
+				}
+			]
+		};
+
+		const body = reportBody(revoked, new Date('2026-02-01'), 'https://trust.example.com');
+		expect(body).toContain('revoked 2026-01-15');
+		expect(body).not.toContain('not yet in force');
+	});
+
+	// A document deleted after it was downloaded is named by its id, and the
+	// report has to say so — otherwise the reader takes `deleted document <uuid>`
+	// for a slug, and the only stated reason a download can look odd is erasure,
+	// which is the wrong cause.
+	it('discloses that a since-deleted document is named by its identifier', () => {
+		const body = reportBody(detail, new Date('2026-02-01'), 'https://trust.example.com');
+
+		expect(body).toContain('has since been deleted from this trust centre is still listed');
+		expect(body).toContain("named by that document's internal identifier");
 	});
 
 	/**

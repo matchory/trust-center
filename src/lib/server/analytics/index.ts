@@ -22,34 +22,81 @@ export function windowStart(days: AnalyticsWindow, now = new Date()): Date {
 	return new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 }
 
+/**
+ * A company domain arriving as a path segment, which is validated rather than
+ * trusted: an empty segment would match exactly the erased requesters whose
+ * `company_domain` is `''`, and assemble a report about the people who asked to
+ * be forgotten.
+ *
+ * `RULE_PATTERN` minus the wildcard, and deliberately one constant rather than
+ * a copy per route — the third copy is how a route ends up with the loose
+ * version. At least two dot-separated labels, so a single label like
+ * `localhost` and an empty segment are both refused. Pinned by
+ * tests/unit/analytics-domain.test.ts.
+ */
+export const COMPANY_DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
+
+/**
+ * The name a download row carries. `document` rows are hard-deleted
+ * (`content/documents.ts`), so an `innerJoin` to `document` silently drops
+ * every download whose document was removed afterwards — and the report exists
+ * to be *complete for its subject* (spec §4): a download that happened must not
+ * vanish because somebody tidied up the document later. Hence a `leftJoin`
+ * everywhere, with the event's own `documentId` as the fallback name.
+ *
+ * The `deleted document` prefix is not decoration: a bare uuid reads as a slug,
+ * and a reader must be able to tell a document's name from a reference to one
+ * that no longer exists. `concat` rather than `||` so the expression is never
+ * null — a null reaching the report's `escapeInline` would make the document
+ * ungenerable for exactly the company it is about.
+ */
+const documentName = sql<string>`coalesce(
+	${document.slug},
+	concat('deleted document ', ${auditEvent.meta}->>'documentId')
+)`;
+
+/** The join every download read uses. See `documentName` for why it is left. */
+const documentOfEvent = sql`${document.id}::text = ${auditEvent.meta}->>'documentId'`;
+
 export async function downloads(
 	db: Db,
 	days: AnalyticsWindow
 ): Promise<{ publicCount: number; gatedCount: number; top: { slug: string; count: number }[] }> {
 	const since = windowStart(days);
 
-	// `meta.tier` rather than a join: the event records the tier it served under,
-	// and a document's tier can change afterwards. What happened is what the
-	// ledger said at the time.
-	const [totals] = await db
-		.select({
-			publicCount: sql<number>`count(*) FILTER (WHERE ${auditEvent.meta}->>'tier' = 'public')::int`,
-			gatedCount: sql<number>`count(*) FILTER (WHERE ${auditEvent.meta}->>'tier' <> 'public')::int`
-		})
-		.from(auditEvent)
-		.where(and(eq(auditEvent.action, 'document.downloaded'), gte(auditEvent.at, since)));
+	// Two independent statements over the same range, so they go together: run
+	// sequentially their latencies add, and spec §7.1 measured exactly that —
+	// each under the threshold, the pair over it. `admin/+page.server.ts`
+	// batches its four queries the same way.
+	const [[totals], top] = await Promise.all([
+		// `meta.tier` rather than a join: the event records the tier it served
+		// under, and a document's tier can change afterwards. What happened is
+		// what the ledger said at the time.
+		db
+			.select({
+				publicCount: sql<number>`count(*) FILTER (WHERE ${auditEvent.meta}->>'tier' = 'public')::int`,
+				gatedCount: sql<number>`count(*) FILTER (WHERE ${auditEvent.meta}->>'tier' <> 'public')::int`
+			})
+			.from(auditEvent)
+			.where(and(eq(auditEvent.action, 'document.downloaded'), gte(auditEvent.at, since))),
 
-	const top = await db
-		.select({
-			slug: document.slug,
-			count: sql<number>`count(*)::int`
-		})
-		.from(auditEvent)
-		.innerJoin(document, sql`${document.id}::text = ${auditEvent.meta}->>'documentId'`)
-		.where(and(eq(auditEvent.action, 'document.downloaded'), gte(auditEvent.at, since)))
-		.groupBy(document.slug)
-		.orderBy(desc(sql`count(*)`))
-		.limit(10);
+		db
+			.select({
+				// Named by `documentName`, not by `document.slug`: the totals above
+				// join nothing and therefore count every download, and this ranking
+				// has to agree with them (spec §4.1's disclosure names erasure as the
+				// reason a download can be missing — a deleted document must not
+				// become a second, unnamed reason).
+				slug: documentName,
+				count: sql<number>`count(*)::int`
+			})
+			.from(auditEvent)
+			.leftJoin(document, documentOfEvent)
+			.where(and(eq(auditEvent.action, 'document.downloaded'), gte(auditEvent.at, since)))
+			.groupBy(documentName)
+			.orderBy(desc(sql`count(*)`))
+			.limit(10)
+	]);
 
 	return {
 		publicCount: totals?.publicCount ?? 0,
@@ -128,7 +175,19 @@ export async function demand(
 export type CompanyDetail = {
 	domain: string;
 	requesters: { id: string; name: string; email: string; firstSeenAt: Date }[];
-	grants: { id: string; grantedAt: Date; expiresAt: Date | null; revokedAt: Date | null }[];
+	/**
+	 * `acceptanceDueAt` is carried because it is an input to `grantState()`, the
+	 * one place in this codebase that says what a grant is. Without it a reader
+	 * of this type has to invent the rule, and the report did — calling an inert
+	 * grant "no expiry set", which reads as open-ended access.
+	 */
+	grants: {
+		id: string;
+		grantedAt: Date;
+		expiresAt: Date | null;
+		acceptanceDueAt: Date | null;
+		revokedAt: Date | null;
+	}[];
 	downloads: {
 		slug: string;
 		at: Date;
@@ -161,6 +220,15 @@ export async function companies(
 		.leftJoin(
 			auditEvent,
 			and(
+				// `actor_type` first, and not optional. `actor_id` is bare text shared
+				// by staff, requester, api_token and system actors, so matching it
+				// alone is only correct by the accident that uuids do not collide
+				// across tables — and `purge.ts` (the module that must reach every
+				// event this one attributes) states ownership as the pair. It is also
+				// what makes `audit_event_actor_idx` usable: the index is composite on
+				// (actor_type, actor_id), so without the leading column this join
+				// seq-scans the whole ledger.
+				eq(auditEvent.actorType, 'requester'),
 				eq(auditEvent.actorId, sql`${requester.id}::text`),
 				eq(auditEvent.action, 'document.downloaded'),
 				gte(auditEvent.at, since)
@@ -196,6 +264,7 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 			id: accessGrant.id,
 			grantedAt: accessGrant.grantedAt,
 			expiresAt: accessGrant.expiresAt,
+			acceptanceDueAt: accessGrant.acceptanceDueAt,
 			revokedAt: accessGrant.revokedAt
 		})
 		.from(accessGrant)
@@ -204,7 +273,7 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 
 	const rows = await db
 		.select({
-			slug: document.slug,
+			slug: documentName,
 			at: auditEvent.at,
 			version: sql<number | null>`(${auditEvent.meta}->>'version')::int`,
 			// Text, not a foreign key — `auditEvent.actorId` names no `references()`,
@@ -214,14 +283,26 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 			requesterId: sql<string>`${auditEvent.actorId}`
 		})
 		.from(auditEvent)
-		.innerJoin(document, sql`${document.id}::text = ${auditEvent.meta}->>'documentId'`)
+		.leftJoin(document, documentOfEvent)
+		// `actor_type` and `actor_id` together, which is how `purge.ts` states
+		// event ownership — and the two modules must agree, because the erasure
+		// boundary *is* the claim that purge reaches everything analytics
+		// attributes. `actor_id` alone also cannot use the composite
+		// `audit_event_actor_idx`, which made this the slowest read on the branch.
+		//
 		// `actor_id` is text and the ids are uuid strings, so this is a plain
 		// inArray. What actually removes an erased requester from this query is
 		// the domain filter above: their company_domain is blanked to '', so they
 		// never make it into `ids` in the first place. The nulled actor_id below
 		// is a second, independent guarantee — it matters only if `ids`
 		// construction is ever loosened to admit them again.
-		.where(and(eq(auditEvent.action, 'document.downloaded'), inArray(auditEvent.actorId, ids)))
+		.where(
+			and(
+				eq(auditEvent.action, 'document.downloaded'),
+				eq(auditEvent.actorType, 'requester'),
+				inArray(auditEvent.actorId, ids)
+			)
+		)
 		.orderBy(desc(auditEvent.at));
 
 	// The report's whole purpose (spec §4) is naming who took what, so the

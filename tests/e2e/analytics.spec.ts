@@ -42,7 +42,15 @@ test('the access report is a PDF naming the company, for an admin', async ({ pag
 	const response = await page.request.get('/de/admin/companies/acme.example/report');
 	expect(response.status()).toBe(200);
 	expect(response.headers()['content-type']).toContain('application/pdf');
-	expect(await drawnText(await response.body())).toContain('acme.example');
+	// The domain alone would pass on a PDF carrying nothing but a title. Spec §7
+	// asks for the scope statement too, because that paragraph is what makes the
+	// document evidence rather than a list: it says what the report covers, what
+	// it leaves out, and why a name can be missing from it. Whitespace is
+	// collapsed first — the layout engine emits one drawn run per line, so a
+	// sentence that wraps arrives with a newline inside it.
+	const text = (await drawnText(await response.body())).replace(/\s+/g, ' ');
+	expect(text).toContain('acme.example');
+	expect(text).toContain('the requesters known at this domain');
 });
 
 // The case that matters most: the button's absence on the company page is

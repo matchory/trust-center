@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessRequest,
@@ -42,8 +42,11 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-	// audit_event rows cannot be deleted (drizzle/0003-0004 block DELETE), which
-	// is why every assertion below counts only rows carrying this file's marker.
+	// audit_event rows cannot be deleted (drizzle/0003-0004 block DELETE), so
+	// this file's download events outlive it. Nothing below reads `marker` —
+	// isolation comes from the unique slug each fixture document is seeded with,
+	// and from asserting on deltas rather than on absolute totals. `marker`
+	// stays in the seeded `meta` as a way to find these rows by hand.
 	// Children before parents: access_request_document before access_request,
 	// access_request before requester.
 	await db
@@ -135,14 +138,21 @@ describe('downloads', () => {
 
 	// The bound is the whole design (spec §2): a scan that is not bounded by the
 	// window is one bounded by the deployment's age.
+	//
+	// Asserted as a `publicCount` delta, not as absence from `result.top`: `top`
+	// is `LIMIT 10` ordered by count, so once ten other documents have a
+	// download inside the window, an out-of-window row is absent from it however
+	// the bound behaves — the assertion would go quietly vacuous. A count that
+	// must not move cannot.
 	it('excludes an event one second outside the window', async () => {
 		const doc = await seedDocument(`analytics-old-${randomUUID()}`);
 		const outside = new Date(windowStart(7).getTime() - 1000);
 
+		const before = await downloads(db, 7);
 		await seedDownload(doc, 'public', outside);
+		const after = await downloads(db, 7);
 
-		const result = await downloads(db, 7);
-		expect(result.top.some((entry) => entry.slug.startsWith('analytics-old-'))).toBe(false);
+		expect(after.publicCount).toBe(before.publicCount);
 	});
 });
 
@@ -239,6 +249,35 @@ describe('companyDetail', () => {
 		const row = detail.downloads.find((entry) => entry.slug.startsWith('analytics-attributed-'));
 
 		expect(row?.requesterId).toBe(person);
+		expect(row?.requesterName).toBe('A Person');
+	});
+
+	/**
+	 * `document` rows are hard-deleted, and an `innerJoin` dropped the download
+	 * with them — so the report was silently incomplete for its subject while
+	 * its own disclosure paragraph named erasure as the only reason a download
+	 * could be missing. The row survives, named by the id the event itself
+	 * carries, and prefixed so nobody reads a bare uuid as a document's name.
+	 */
+	it('keeps a download whose document was deleted afterwards, named by its id', async () => {
+		const person = await seedRequester();
+		const doc = await seedDocument(`analytics-deleted-${randomUUID()}`);
+
+		await db.insert(auditEvent).values({
+			actorType: 'requester',
+			actorId: person,
+			action: 'document.downloaded',
+			subjectType: 'document_file',
+			subjectId: randomUUID(),
+			meta: { documentId: doc, tier: 'request', watermarked: true, marker }
+		});
+
+		await db.delete(document).where(eq(document.id, doc));
+
+		const detail = await companyDetail(db, 'acme.example');
+		const row = detail.downloads.find((entry) => entry.slug.endsWith(doc));
+
+		expect(row?.slug).toBe(`deleted document ${doc}`);
 		expect(row?.requesterName).toBe('A Person');
 	});
 
