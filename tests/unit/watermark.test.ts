@@ -69,6 +69,70 @@ describe('stampPdf', () => {
 		expect(await drawnText(stamped)).toContain('Šimon Čech');
 	});
 
+	it('draws the fully representable stamp exactly as it always did', async () => {
+		// The degradation pass must be invisible on the overwhelming majority of
+		// stamps: this is the whole footer, character for character.
+		const drawn = await drawnText(await stampPdf(await blankPdf(1), FONT_DIR, recipient));
+
+		expect(drawn.split('\n')).toContain(
+			'A Person · Acme GmbH · a.person@acme.example · 2026-08-29 10:00:00 UTC'
+		);
+	});
+
+	it('degrades a name beyond the face coverage instead of failing the download', async () => {
+		// FONT-COVERAGE: a CJK recipient used to be stamped as four identical
+		// `.notdef` boxes reading back as U+FFFF — no auditor could tell which
+		// characters were lost, and an operator face with an empty `.notdef`
+		// would have dropped them silently (spec §6.4).
+		const stamped = await stampPdf(await blankPdf(2), FONT_DIR, {
+			name: '田中太郎',
+			company: '株式会社アクメ',
+			email: 'tanaka@acme.example',
+			at: new Date('2026-06-01T00:00:00Z'),
+			notice: '機密'
+		});
+
+		const drawn = await drawnText(stamped);
+		expect((await PDFDocument.load(stamped)).getPageCount()).toBe(2);
+		expect(drawn).toContain('[U+7530 U+4E2D U+592A U+90CE]');
+		expect(drawn).toContain('[U+6A5F U+5BC6]');
+		expect(drawn).toContain('tanaka@acme.example');
+	});
+
+	it('keeps the part of a name the face can draw', async () => {
+		const drawn = await drawnText(
+			await stampPdf(await blankPdf(), FONT_DIR, { ...recipient, name: 'Li 李 Wei' })
+		);
+
+		expect(drawn).toContain('Li [U+674E] Wei');
+	});
+
+	it('draws no character the face has no glyph for', async () => {
+		// U+FFFF is what pdf-lib's `ToUnicode` map carries for `.notdef`, so its
+		// absence is the proof that nothing reached the page unrepresented.
+		const drawn = await drawnText(
+			await stampPdf(await blankPdf(), FONT_DIR, {
+				...recipient,
+				name: 'สมชาย',
+				company: 'محمد',
+				notice: '🙂'
+			})
+		);
+
+		expect(drawn).not.toContain('￿');
+	});
+
+	it('still attributes the file when the name degrades to nothing drawable', async () => {
+		// A stamp naming a company and an address but nobody is worse than a
+		// failed download: the email local part is the weaker identifier that is
+		// always there.
+		const drawn = await drawnText(
+			await stampPdf(await blankPdf(), FONT_DIR, { ...recipient, name: '' })
+		);
+
+		expect(drawn).toContain('a.person · Acme GmbH · a.person@acme.example');
+	});
+
 	it('stamps every page, not only the first', async () => {
 		// Cropping the stamped page out is the obvious attack on a first-page
 		// watermark, so each page carries its own.
