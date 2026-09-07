@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { CLIENT_ADDRESS_HEADER } from './tests/e2e/fixtures';
 import { provisionE2eDatabase } from './tests/setup/e2e-db';
 
 const PREVIEW = 'http://localhost:4173';
@@ -34,15 +35,15 @@ export default defineConfig({
 		}
 	],
 
-	// Run against a production preview build rather than `vite dev`, for parity
-	// with what actually ships.
+	// Run the server that actually ships — `build/index.js`, the same entry the
+	// Dockerfile's CMD names — rather than `vite dev` or `vite preview`. Parity
+	// was always the intent; it also makes ADDRESS_HEADER below work at all,
+	// since `vite preview` reads the socket address and nothing else.
 	webServer: [
 		{
 			// CI has already run `pnpm build`; rebuilding here doubles the slowest
 			// step of the workflow for nothing.
-			command: process.env.CI
-				? 'pnpm preview --port 4173 --strictPort'
-				: 'pnpm build && pnpm preview --port 4173 --strictPort',
+			command: process.env.CI ? 'node build/index.js' : 'pnpm build && node build/index.js',
 			url: PREVIEW,
 			reuseExistingServer: !process.env.CI,
 			timeout: 60_000,
@@ -57,7 +58,25 @@ export default defineConfig({
 			// HMAC secret can reach a page, so it is worth exercising in a browser.
 			// EVENT_EGRESS_ENABLED stays unset and therefore false, so no
 			// deployment under test actually calls out.
+			// ADDRESS_HEADER makes the client address the one `./tests/e2e/fixtures`
+			// mints per test, instead of the one loopback address every worker
+			// connects from — which
+			// is what gives each case its own bucket in every address-keyed
+			// limiter. Deployments set this behind a proxy (docs/self-hosting.md
+			// §8); here Playwright is the proxy.
+			// ORIGIN, because adapter-node assumes `https` when neither it nor
+			// PROTOCOL_HEADER is set — which is right behind a TLS-terminating
+			// proxy and wrong here, and would 403 every form POST as a CSRF
+			// mismatch against the browser's `http://localhost` Origin.
+			// BODY_SIZE_LIMIT mirrors the Dockerfile's 32M rather than taking the
+			// adapter's 512K default: the over-size upload case posts more than
+			// half a megabyte on purpose, and must reach the route's own refusal
+			// rather than the adapter's.
 			env: {
+				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
+				ORIGIN: PREVIEW,
+				PORT: '4173',
+				BODY_SIZE_LIMIT: '32M',
 				BASE_URL: PREVIEW,
 				DATABASE_URL: databaseUrl,
 				MAX_PDF_PAGES: '5',
@@ -66,11 +85,21 @@ export default defineConfig({
 			}
 		},
 		{
-			command: 'pnpm preview --port 4174 --strictPort',
+			command: 'node build/index.js',
 			url: ORIGIN_PREVIEW,
 			reuseExistingServer: !process.env.CI,
 			timeout: 60_000,
-			env: { BASE_URL: CONFIGURED_ORIGIN, DATABASE_URL: databaseUrl }
+			// ADDRESS_HEADER for the same reason as above, so that a case moved
+			// between the two projects does not quietly change which bucket it
+			// spends. ORIGIN is where this server is really reached — the whole
+			// point of the project is that BASE_URL disagrees with it.
+			env: {
+				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
+				ORIGIN: ORIGIN_PREVIEW,
+				PORT: '4174',
+				BASE_URL: CONFIGURED_ORIGIN,
+				DATABASE_URL: databaseUrl
+			}
 		}
 	]
 });

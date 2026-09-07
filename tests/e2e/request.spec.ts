@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test';
-import { desc, eq, like, not } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { requestTiers } from '../../src/lib/server/access/scope';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -8,6 +7,8 @@ import {
 	outboundEmail,
 	rateLimit
 } from '../../src/lib/server/db/schema';
+import { rateLimitKey } from '../../src/lib/server/ratelimit';
+import { expect, test, type Page } from './fixtures';
 
 // The queue and the audit trail are the parts a browser cannot see, and they
 // are the parts that matter: a request that renders a confirmation but queues
@@ -29,21 +30,14 @@ test.afterAll(async () => {
 	await closeDb();
 });
 
-// Every request in this file comes from the same address, and the submission
-// limiter allows five per hour per address — correct in production, and enough
-// to throttle this file into failing after its fifth test. Cleared per test so
-// each one starts from a known state; the limiter itself has its own coverage
-// in tests/integration/ratelimit.test.ts and in the case below.
-//
-// Every address bucket, and nothing else. A full run submits far more than the
-// five-per-hour the address limiter allows, so specs must clear it. The email
-// buckets are spared because the flood case below asserts one of them, and a
-// delete landing mid-flood is what made that case fail only in full runs.
-test.beforeEach(async () => {
-	await db.delete(rateLimit).where(not(like(rateLimit.key, 'request:email:%')));
-});
+// The submission limiter allows five per hour per client address, and this file
+// submits about a dozen times. Nothing resets it: `./fixtures` gives every case
+// its own address, so every case starts from an empty bucket and the reset that
+// used to stand here — a delete of every spec's buckets — is gone with the flake
+// it caused. The limiter's own coverage is in tests/integration/ratelimit.test.ts
+// and in the case at the bottom of this file.
 
-async function fillAndSubmit(page: import('@playwright/test').Page, email: string) {
+async function fillAndSubmit(page: Page, email: string) {
 	await page.goto('/de/request');
 	await page.fill('input[name="email"]', email);
 	await page.fill('input[name="name"]', 'E2E Person');
@@ -172,31 +166,36 @@ test('the form offers the nda tier and says an agreement is required', async ({ 
 	await expect(page.getByTestId('request-tier-nda-agreement')).toBeVisible();
 });
 
-test('the submission limiter refuses a flood to one address', async ({ page }) => {
-	// One email, six times: the *email* limiter is what this asserts. It used to
-	// flood six different emails against the address limiter, whose bucket every
-	// spec in the run shares and several reset — see the fixture above. The
-	// address limiter keeps its coverage in tests/integration/ratelimit.test.ts.
+test('the submission limiter refuses a flood to one address', async ({ page, clientAddress }) => {
+	// One email, six times, from an address no other case uses. Both limiters
+	// therefore stand at five and both would refuse the sixth — the *email* one
+	// answers because the route consumes it first, which the counts below pin.
 	const email = `e2e-flood-${Date.now()}@acme.example`;
 
-	// Cleared before *every* submission here, not once in `beforeEach`. The
-	// address bucket is shared with every spec running in parallel, so a single
-	// clear leaves two ways to fail: a concurrent submission eats the allowance
-	// and one of the five confirmations never appears, or the address limiter
-	// rather than the email one produces the refusal at the end. Clearing each
-	// time leaves the email bucket as the only limiter that can trip.
-	const submit = async () => {
-		await db.delete(rateLimit).where(not(like(rateLimit.key, 'request:email:%')));
-		await fillAndSubmit(page, email);
-	};
-
 	for (let i = 0; i < 5; i++) {
-		await submit();
+		await fillAndSubmit(page, email);
 		await expect(page.getByTestId('request-submitted')).toBeVisible();
 	}
 
-	await submit();
+	await fillAndSubmit(page, email);
 
 	await expect(page.getByTestId('request-submitted')).toHaveCount(0);
 	await expect(page.getByText(/Zu viele Anfragen|Too many requests/)).toBeVisible();
+
+	// The buckets this case actually spent, and the guard on the isolation it
+	// now relies on: the address one is found under *this case's* synthetic
+	// address, which is only true if `ADDRESS_HEADER` reached the server under
+	// test. Without that the row would sit under the loopback address every
+	// worker shares — and this assertion is what says so, rather than the suite
+	// quietly going back to one bucket and this case back to failing one run in
+	// however many.
+	const bucket = async (key: string) => {
+		const [row] = await db.select().from(rateLimit).where(eq(rateLimit.key, key));
+		return row?.count;
+	};
+
+	// Six: the refusal counted, which is what makes the limit a limit.
+	expect(await bucket(rateLimitKey('request:email', email))).toBe(6);
+	// Five, not six: the sixth submission never reached the address check.
+	expect(await bucket(rateLimitKey('request:ip', clientAddress))).toBe(5);
 });

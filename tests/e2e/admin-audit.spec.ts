@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { gotoAdmin, signInAsAdmin, signInAsApprover } from '../helpers/admin';
 
 test('an admin reads the audit log and narrows it by action', async ({ page }) => {

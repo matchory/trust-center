@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { accessRule, apiToken, domainLabel, label } from '../../src/lib/server/db/schema';
+import {
+	accessRule,
+	apiToken,
+	domainLabel,
+	label,
+	staffUser
+} from '../../src/lib/server/db/schema';
 import { eq, inArray } from 'drizzle-orm';
 import { rejectionCause } from '../helpers/db';
 import { seedStaff } from '../setup/fixtures';
@@ -24,24 +30,47 @@ beforeAll(() => {
 	({ db, close } = createDb(url));
 });
 
-// Every access_rule this file inserts, so it can be swept up in afterAll: the
+// Everything this file inserts, so afterAll can remove exactly that: the
 // integration suite shares one Postgres with fileParallelism disabled, and an
 // unconditional auto_approve rule left behind is visible to every file that
 // runs after this one — including the verification and delivery suites, which
-// read the whole table through matchRule().
+// read the whole table through matchRule(). The labels, facts, tokens and
+// staff rows leaked just as freely; they were merely quieter about it until
+// some other file's table-wide delete tripped over one.
 const createdRuleIds: string[] = [];
+const createdLabelIds: string[] = [];
+const createdTokenIds: string[] = [];
+const createdStaffIds: string[] = [];
 
 afterAll(async () => {
-	// Children before parents: access_rule references label.
-	if (createdRuleIds.length > 0) {
-		await db.delete(accessRule).where(inArray(accessRule.id, createdRuleIds));
-	}
+	// Children before parents, every clause bounded by an id above. The
+	// referencing set, enumerated rather than discovered one failure at a time:
+	// `access_rule.required_label_id` is RESTRICT (23001), so the rules go
+	// first; `domain_label.label_id` would cascade with its label, but
+	// `domain_label.asserted_by` has *no* cascade onto `api_token` (23503), so
+	// the facts go before the tokens; and `api_token.created_by` has no cascade
+	// onto `staff_user`, so the tokens go before the staff rows. This file
+	// writes no `api_token_label` rows — it inserts tokens directly, with no
+	// label scope.
+	await db.delete(accessRule).where(inArray(accessRule.id, createdRuleIds));
+	await db.delete(domainLabel).where(inArray(domainLabel.labelId, createdLabelIds));
+	await db.delete(apiToken).where(inArray(apiToken.id, createdTokenIds));
+	await db.delete(label).where(inArray(label.id, createdLabelIds));
+	await db.delete(staffUser).where(inArray(staffUser.id, createdStaffIds));
 	await close();
 });
 
 async function seedLabel(key = `k-${randomUUID().slice(0, 8)}`): Promise<string> {
 	const [row] = await db.insert(label).values({ key }).returning({ id: label.id });
+	createdLabelIds.push(row!.id);
 	return row!.id;
+}
+
+/** `createLabel`, remembering the id so `afterAll` deletes exactly it. */
+async function newLabel(input: { key: string; description: string | null }): Promise<string> {
+	const id = await createLabel(db, input);
+	createdLabelIds.push(id);
+	return id;
 }
 
 async function seedRule(requiredLabelId: string): Promise<string> {
@@ -58,6 +87,9 @@ async function seedRule(requiredLabelId: string): Promise<string> {
 }
 
 async function seedApiToken(): Promise<string> {
+	const createdBy = await seedStaff(db);
+	createdStaffIds.push(createdBy);
+
 	const [row] = await db
 		.insert(apiToken)
 		.values({
@@ -65,9 +97,10 @@ async function seedApiToken(): Promise<string> {
 			lookup: `l-${randomUUID()}`,
 			tokenHash: 'x'.repeat(64),
 			capabilities: ['facts:write'],
-			createdBy: await seedStaff(db)
+			createdBy
 		})
 		.returning({ id: apiToken.id });
+	createdTokenIds.push(row!.id);
 	return row!.id;
 }
 
@@ -79,7 +112,7 @@ describe('label schema', () => {
 	// auto-generated name and proved nothing.
 	it('refuses two labels sharing a key', async () => {
 		const key = `dup-${randomUUID().slice(0, 8)}`;
-		await db.insert(label).values({ key });
+		await seedLabel(key);
 
 		const cause = await rejectionCause(db.insert(label).values({ key }));
 		expect(cause).toContain('violates unique constraint');
@@ -132,14 +165,14 @@ describe('label schema', () => {
 describe('label store', () => {
 	it('creates a label and finds it by key', async () => {
 		const key = `store-${randomUUID().slice(0, 8)}`;
-		const id = await createLabel(db, { key, description: 'A customer' });
+		const id = await newLabel({ key, description: 'A customer' });
 
 		expect(await labelsByKey(db, [key])).toEqual(new Map([[key, id]]));
 	});
 
 	it('reports only the keys that exist, so the caller can 422 the rest', async () => {
 		const key = `known-${randomUUID().slice(0, 8)}`;
-		await createLabel(db, { key, description: null });
+		await newLabel({ key, description: null });
 
 		const found = await labelsByKey(db, [key, 'no-such-label']);
 
@@ -147,7 +180,7 @@ describe('label store', () => {
 	});
 
 	it('refuses to delete a label a rule requires', async () => {
-		const id = await createLabel(db, {
+		const id = await newLabel({
 			key: `used-${randomUUID().slice(0, 8)}`,
 			description: null
 		});
@@ -157,7 +190,7 @@ describe('label store', () => {
 	});
 
 	it('deletes a label nothing references', async () => {
-		const id = await createLabel(db, {
+		const id = await newLabel({
 			key: `free-${randomUUID().slice(0, 8)}`,
 			description: null
 		});
@@ -181,9 +214,9 @@ describe('labelIdsForDomain', () => {
 	// which spec §5.1 exists to prevent.
 	it('matches a domain against exact and wildcard facts, and not against a sibling', async () => {
 		const base = randomUUID().slice(0, 8);
-		const exact = await createLabel(db, { key: `exact-${base}`, description: null });
-		const wild = await createLabel(db, { key: `wild-${base}`, description: null });
-		const other = await createLabel(db, { key: `other-${base}`, description: null });
+		const exact = await newLabel({ key: `exact-${base}`, description: null });
+		const wild = await newLabel({ key: `wild-${base}`, description: null });
+		const other = await newLabel({ key: `other-${base}`, description: null });
 		const assertedBy = await seedApiToken();
 
 		await db.insert(domainLabel).values([
@@ -199,7 +232,7 @@ describe('labelIdsForDomain', () => {
 
 	it('does not match a bare domain against its own wildcard', async () => {
 		const base = randomUUID().slice(0, 8);
-		const wild = await createLabel(db, { key: `bare-${base}`, description: null });
+		const wild = await newLabel({ key: `bare-${base}`, description: null });
 
 		await db.insert(domainLabel).values({
 			pattern: `*.${base}.example`,

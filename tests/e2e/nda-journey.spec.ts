@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { addDocumentFile } from '../../src/lib/server/content/documents';
 import { createDb, type Db } from '../../src/lib/server/db';

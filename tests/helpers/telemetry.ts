@@ -70,7 +70,6 @@ export function recordingSpans(): () => ReadableSpan[] {
  */
 export function recordingMetrics(): {
 	points: (name: string) => Promise<DataPoint<unknown>[]>;
-	reset: () => Promise<void>;
 } {
 	const exporter = new InMemoryMetricExporter(AggregationTemporality.DELTA);
 	const reader = new PeriodicExportingMetricReader({
@@ -79,11 +78,26 @@ export function recordingMetrics(): {
 		exportIntervalMillis: 600_000
 	});
 
+	async function reset(): Promise<void> {
+		// Flush before clearing: under delta temporality an unflushed aggregation
+		// is still pending in the reader, and clearing only the exporter's buffer
+		// would let it surface in the next collect.
+		await reader.forceFlush();
+		exporter.reset();
+	}
+
 	beforeAll(() => {
 		metrics.disable();
 		metrics.setGlobalMeterProvider(new MeterProvider({ readers: [reader] }));
 		resetInstruments();
 	});
+
+	// Per test, exactly as `recordingSpans` does it. Left to each case to
+	// remember, a clean slate is something the *first* case in a file never asks
+	// for — so it passes only because it ran first, and any reordering turns a
+	// green file red. That is not hypothetical: it was `--sequence.shuffle`
+	// seed 3 over the two telemetry files, and it read as a metrics bug.
+	beforeEach(reset);
 
 	afterAll(() => metrics.disable());
 
@@ -103,14 +117,6 @@ export function recordingMetrics(): {
 					// every one, which is all a caller reads.
 					.flatMap((metric) => metric.dataPoints as DataPoint<unknown>[])
 			);
-		},
-
-		async reset() {
-			// Flush before clearing: under delta temporality an unflushed
-			// aggregation is still pending in the reader, and clearing only the
-			// exporter's buffer would let it surface in the next collect.
-			await reader.forceFlush();
-			exporter.reset();
 		}
 	};
 }

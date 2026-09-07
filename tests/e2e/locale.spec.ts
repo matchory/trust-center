@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { awaitHydration } from '../helpers/hydration';
 
 test('redirects the unprefixed root to the negotiated locale', async ({ browser }) => {

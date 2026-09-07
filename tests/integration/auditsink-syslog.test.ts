@@ -148,6 +148,33 @@ describe('the syslog adapter', () => {
 		});
 	});
 
+	it('reports network when the receiver resets after taking the whole batch', async () => {
+		// docs/self-hosting.md §13, "What shipping to a SIEM cannot promise": a
+		// receiver that ends a batch with `SO_LINGER 0` or an abrupt `destroy()`
+		// "arrives here as a connection reset (ECONNRESET) after every byte was
+		// already written. It is recorded as `network`, not `timeout`" — and,
+		// crucially, not as delivered. A reset after our FIN can equally mean
+		// the receiver rejected the batch, so the batch must be retried as
+		// undelivered; recording it delivered-then-failed would ship every
+		// batch, record every one failed, retry forever and duplicate one copy
+		// into the SIEM per retry. It rests on the `ended` flag gating the
+		// `end` and `close` handlers in syslog.ts, which nothing else pins.
+		running = await startSyslogServer({ tls: server });
+		running.resetOnClientEnd();
+
+		const sink = batch();
+		await expect(adapterFor(running.port).ship(sink)).rejects.toMatchObject({
+			reason: 'network'
+		});
+		// What separates this from the mid-batch reset above, and the reason a
+		// small batch is enough here: the receiver parsed every message,
+		// manifest included, before the reset. Under TLS as well, so `secure`
+		// is true when it lands and `phaseReason` leaves it `network` rather
+		// than mislabelling it `tls`.
+		expect(running.messages).toHaveLength(3);
+		expect(running.messages[2]).toContain(` ${sink.id} manifest - `);
+	});
+
 	it('reports tls when the receiver drops the connection before the handshake', async () => {
 		// The phase is the only evidence here: the socket reports a bare reset
 		// with no TLS code, and `network` would send an operator to their

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 test('an operator picks a theme and it survives a reload', async ({ page }) => {
