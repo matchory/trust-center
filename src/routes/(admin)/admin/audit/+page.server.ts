@@ -1,5 +1,5 @@
 import { requireAdminRole } from '$lib/server/admin/guard';
-import { ACTOR_TYPES, queryEvents, type AuditFilter } from '$lib/server/audit';
+import { ACTOR_TYPES, MAX_LIMIT, queryEvents, type AuditFilter } from '$lib/server/audit';
 import { getDb } from '$lib/server/db/instance';
 import type { PageServerLoad } from './$types';
 
@@ -83,6 +83,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			to: text(params, 'to')
 		},
 		actorTypes: ACTOR_TYPES,
-		older
+		older,
+		// A downloaded file carries no "there is more" affordance the way this
+		// page's own `older` button does, so the export's cap has to be stated
+		// next to the link rather than discovered by counting rows afterwards.
+		exportCap: MAX_LIMIT
 	};
 };

@@ -73,6 +73,12 @@
 			>
 				{m.admin_audit_export()}
 			</Button>
+			<!-- Stated unconditionally rather than only past the cap: a downloaded
+			     file carries no "there is more" affordance, so a truncated export
+			     must never look identical to a complete one. -->
+			<span class="text-xs text-ink-muted" data-testid="audit-export-cap">
+				{m.admin_audit_export_cap({ count: data.exportCap })}
+			</span>
 		</div>
 	</Panel>
 </form>

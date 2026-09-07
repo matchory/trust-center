@@ -59,6 +59,7 @@
 	"admin_audit_clear": "Clear",
 	"admin_audit_details": "Details",
 	"admin_audit_export": "Export CSV",
+	"admin_audit_export_cap": "Exports the newest {count} matching events.",
 	"admin_audit_from": "From",
 	"admin_audit_intro": "Every recorded event, newest first. Filters are part of the URL, so a filtered view can be handed to an auditor as a link.",
 	"admin_audit_ip": "IP",
