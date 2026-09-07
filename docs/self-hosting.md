@@ -87,10 +87,13 @@ refusal is recorded in the audit log.
 | `AUDIT_SINK_SYSLOG_CLIENT_KEY` | no | — | PEM private key for that client certificate. See §13. |
 | `AUDIT_SINK_SYSLOG_FACILITY` | no | `local0` | Syslog facility the messages claim. One of `user`, `daemon`, `auth`, `syslog`, `authpriv`, `ftp`, `local0`–`local7`. See §13. |
 | `AUDIT_SINK_SYSLOG_MAX_MESSAGE_BYTES` | no | `8192` | Largest single framed message, matching rsyslog's default. A row above it fails the batch rather than being truncated. See §13. |
+| `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v1` calls one token may make per minute — per token, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
 | `PORT` | no | `3000` | Port the server listens on. |
 | `BODY_SIZE_LIMIT` | no | `32M` | Largest request body `adapter-node` accepts, uploads included. |
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
 | `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. |
+| `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
+| `PROTOCOL_HEADER` | alternative to `ORIGIN` | — | Header carrying the original scheme. Set to `X-Forwarded-Proto`. See §8. |
 
 `POSTGRES_PASSWORD` is read by `compose.yaml` only, to build
 `DATABASE_URL` and to initialise the bundled Postgres.
@@ -478,8 +481,24 @@ put four TTFs named `regular.ttf`, `bold.ttf`, `italic.ttf` and `bold-italic.ttf
 into a directory and point `NDA_FONT_DIR` at it. Four faces, not one: the
 Markdown subset admits bold and italic, and therefore both at once, and a
 bold-italic run with no face to draw it is a silent substitution inside a
-contract. A name outside the loaded font's coverage currently fails the download
-rather than degrading, so supply the faces before you need them.
+contract.
+
+Text outside the loaded font's coverage does not fail anything. Each run of
+characters the face cannot draw is replaced **in the rendering** by the code
+points themselves — `[U+7530 U+4E2D U+592A U+90CE]`, at most six named per run —
+so the output stays legible, stays attributable, and says plainly which
+characters it could not draw. This applies to both PDFs the product generates:
+the per-recipient **watermark** on a gated download, and the **acceptance
+record** emailed to both parties, where the signatory's name, the agreement title
+and the company are all affected.
+
+That degradation is deliberately visible. Before, such text was drawn as
+anonymous `.notdef` boxes — which looks like a watermark rather than like a
+problem, and would have vanished altogether under a face whose `.notdef` is
+empty. Nothing stored or hashed ever degrades: the recorded name is the name the
+signatory typed, and the template SHA-256 is taken over the template body, not
+over the rendering. Supply the four faces before you need them and you will never
+see an escape.
 
 ## 8. Reverse proxy
 
@@ -490,6 +509,28 @@ The container serves plain HTTP. Terminate TLS in front of it and forward both
 you trust.** Without them every audit event records the proxy's address instead
 of the visitor's, which makes the download trail worthless — and that trail is
 most of why this product exists.
+
+### If you serve plain HTTP, set `ORIGIN`
+
+`adapter-node` compares every form POST against the origin it believes it is
+serving, and with neither `ORIGIN` nor `PROTOCOL_HEADER` set it **assumes
+`https`** plus the `Host` header. Behind a TLS-terminating proxy — the setup
+above — that assumption is correct and there is nothing to configure.
+
+Serve the container over plain HTTP without either variable and every form
+submission is refused as a CSRF origin mismatch: the access request form, the
+magic-link verification POST, and every admin form. `GET`s are unaffected, so the
+portal looks perfectly healthy and nothing can be submitted, which is a hard
+failure to read from the outside. Either:
+
+- `ORIGIN=http://trust.example.com` — pin the origin outright; or
+- `PROTOCOL_HEADER=X-Forwarded-Proto` — derive the scheme from the proxy, which is
+  the better choice when one deployment answers on more than one hostname.
+
+**`BASE_URL` will not do this for you.** It is this application's own setting, for
+canonical URLs, the sitemap and the OIDC redirect; the adapter never reads it. The
+two can disagree, and when they do, `BASE_URL` is what appears in links while
+`ORIGIN` is what decides whether a POST is accepted.
 
 ### Caddy
 
@@ -1130,8 +1171,18 @@ trace anywhere. **A gap in the attestation series is the signal.** An auditor
 should ask what happened during it.
 
 To check coverage, compare the newest attestation's `event_count` and `max_seq`
-against the batches you hold. The admin panel shows the same comparison for the
-live database.
+against the batches you hold. The attestation is the only place an exact ledger
+total is recorded, and it is deliberately the place: it is part of a signed
+record, taken on the attestation interval rather than on every page render.
+
+The admin panel answers the live question instead — the log's head, what the
+batches cover, and **how many recorded events sit above the last batched
+sequence**. That last figure is the one to act on: it is exact for what it names,
+it costs an index range scan bounded by the gap rather than by the ledger's age,
+and it falls to zero when the sink catches up. With no batch cut at all the panel
+says the whole log is outstanding rather than counting it, so a deployment that
+never enabled a sink is not shown an alarming number for a configuration
+choice.
 
 ### At-least-once, and how to deduplicate
 
@@ -1353,7 +1404,9 @@ panel against a receiver whose own logs show nothing wrong. Deduplicating on
 **Settings → Integrations** carries a read-only panel: per sink, whether it is
 configured, the object-lock status, how many batches are waiting and since when,
 what shipped last, the error it is still carrying, and the digest-mismatch
-count. Above them, coverage.
+count. Above them, coverage: the log's head, what the batches cover, and how many
+recorded events are above the last batched sequence — with no batch cut, it says
+the whole log is outstanding rather than counting it.
 
 A digest mismatch is **expected** after an erasure request and is not an alarm:
 the batch was rebuilt without the erased rows, so its bytes no longer match the
@@ -1376,9 +1429,11 @@ while their sink is switched off, so batches left pending stay visible.
 ## 14. The inbound API
 
 Always reachable, and useless without a credential. There is no environment
-variable to set: `/api/v1/activity` exists in every deployment, and answers
-nothing until an administrator mints a token. Nothing is enabled by minting one
-either — a token only reads what the audit log already holds.
+variable that turns it on: `/api/v1/activity` exists in every deployment, and
+answers nothing until an administrator mints a token. Nothing is enabled by
+minting one either — a token only reads what the audit log already holds. The
+one variable this surface reads is `API_RATE_LIMIT_PER_MINUTE`, below, and it
+changes how hard a token may poll rather than what a token may see.
 
 ### Minting a token
 
@@ -1404,6 +1459,39 @@ There are two capabilities, and a token can do nothing outside them:
 A `facts:write` token carries one more thing: **the labels it may assert**,
 ticked on the same form. A token with no labels ticked can call the facts
 endpoint and change nothing. See *Labels and facts* below before you mint one.
+
+### The rate limit
+
+One token may make `API_RATE_LIMIT_PER_MINUTE` authenticated calls a minute —
+120 unless you say otherwise, counted **per token** rather than per deployment.
+Past it every call answers `429` and names the seconds left in the window. The
+window is a fixed minute; only the budget is a setting.
+
+The counter is one row in Postgres, keyed by a hash of the token id, so it
+holds across replicas and across restarts rather than resetting per process on
+every deploy. It counts *authenticated* calls, not accepted ones: a token
+asking for something its capabilities do not cover is charged for the attempt.
+
+**Raise it freely if your automation polls harder than that.** 120 is not a
+ceiling the mechanism imposes — that was measured, and one counter row sustained
+between several hundred and about 1,500 increments a second on a developer
+laptop, so the default spends well under 1% of what a single token's own counter
+can serve. What the default bounds is the work an admitted call goes on to do,
+not the counting of it. The method, the hardware and the numbers are in
+`docs/superpowers/specs/2026-09-05-inbound-api-design.md` §3.6.
+
+The accepted range is 1 to 60,000. There is no value that switches the limiter
+off, and the top of the range is where the counter row itself becomes the queue
+— a larger number could not be served anyway.
+
+One thing worth knowing before raising it a long way: because the counter is
+one row *per token*, concurrent calls on the **same** token serialise on that
+row. Against a single row, 16 callers at once still got through at about 1,500
+calls a second but each paid a p99 of ~45ms inside the limiter alone; at 64
+callers throughput fell and p99 passed half a second. Several tokens polling in
+parallel do not have this problem — they are different rows. One token driving
+heavy concurrency does, so prefer a token per consumer over one shared
+credential.
 
 ### `GET /api/v1/activity`
 
@@ -1450,7 +1538,8 @@ Rejections are `401` for a credential that is missing, malformed, unknown,
 revoked or expired — deliberately one answer, because distinguishing them tells
 a caller which credentials nearly worked — `403` for a valid token without the
 capability, `400` for an unusable `cursor` or `limit`, and `429` when a token
-exceeds 120 requests per minute. Responses are `no-store` and set no cookie.
+exceeds its per-minute budget — `API_RATE_LIMIT_PER_MINUTE`, 120 by default; see
+*The rate limit* above. Responses are `no-store` and set no cookie.
 
 **The contract is additive.** New action names appear whenever this product
 grows a feature, without a `/v2` and without warning. A consumer must ignore
@@ -1466,30 +1555,43 @@ to the audit log later is withheld by default rather than published until
 somebody notices. `actorType` tells you a staff member approved a request; no
 column tells you which one.
 
-**`meta` is a different matter, and you should read this before issuing an
-`activity:read` token.** Every event's `meta` is returned exactly as it was
-written, with no filter on action name, and a few actions put identifying
-detail there deliberately. The one that matters is `staff.login.denied`. When a
-sign-in is refused because the account belongs to no authorised IdP group, that
-event's `meta` carries the OIDC subject, the email address and the group
-memberships the IdP claimed — deliberately, because "who tried to get in, and
-what did your directory say about them" is precisely the question an access
-review asks long after there is any `staff_user` row to join to.
+**`meta` is filtered too, per action.** Two kinds of key never leave this
+deployment through the API.
 
-So an `activity:read` token **can name staff members**, by polling
-`?action=staff.login`. It cannot name requesters: requester personal data
-appears in the audit log only in the three columns above, which are the ones
-the API does not select, and that is an invariant the schema is built around
-rather than a habit. Treat an `activity:read` token as a credential that reads
-your staff sign-in trail, and give it to the system that needs it rather than
-to everyone who asks.
+The first is a set of keys **withheld from the API but kept in the ledger**. The
+case that motivates it is `staff.login.denied`: when a sign-in is refused because
+the account belongs to no authorised IdP group, that event records the OIDC
+subject, the email address and the group memberships the IdP claimed —
+deliberately, because "who tried to get in, and what did your directory say about
+them" is exactly the question an access review asks long after there is any
+`staff_user` row to join to. `staff.login_failed` likewise records the IdP's own
+error description, which some directories fill with the account that was
+attempted.
 
-A test in the suite enumerates every `meta` key any part of this application
-writes, against an approved list, so a key added in a later release is a
-deliberate change rather than an accident. That guard has a known gap — the
-nine content editors spread a validated form into `meta`, and a new field in
-one of those forms is published without failing anything. Content fields, not
-personal data, but the guard does not know that on your behalf.
+Those belong in your record and not in a third party's automation, so the audit
+row keeps them and the API projection drops them. **An `activity:read` token
+therefore cannot enumerate your staff.** It still sees that a login was refused
+and why (`reason`, and the IdP's error *code*), which is what burst-alerting
+needs. Your own surfaces are unaffected: the admin audit page reads the full row
+behind a staff session, and the audit sink ships the ledger **verbatim** to your
+S3, syslog or OTLP endpoint — a sink that omitted what the ledger holds would not
+be the record it claims to be. Event egress applies the same withholding as the
+API, because an endpoint may be a third-party chat or automation service.
+
+The second is anything **undeclared**. Each action name declares exactly which
+`meta` keys it may carry; a key that is not declared is not written at all, and
+the *name* of the dropped key is recorded on the event so an auditor can find
+every row that lost a field. Two tests enforce it: one resolves every write site
+in the application — the nine content editors included, by reading their
+validation schemas — and fails if a declaration and a call site disagree in
+either direction; the other fails if a withheld key is not also a declared one.
+Adding a field to a content editor's form no longer publishes it silently, which
+until recently it did.
+
+Requesters were never nameable through the API and still are not: requester
+personal data appears in the audit log only in the three columns above, which are
+the ones the API does not select, and that is an invariant the schema is built
+around rather than a habit.
 
 ### What read evidence lets you claim, and what it does not
 

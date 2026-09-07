@@ -17,8 +17,10 @@ References of the form "note §9 D" are to the decomposition note, "P3 §10.1" t
 incomplete in another, and both corrections change behaviour a later reader would otherwise
 re-derive from a defect. §6.2's rule was too narrow: it reasoned only about `deny`, so a filtered
 rule that masks a refusal, and a filtered `review` that is itself the refusal, both escaped it —
-§6.2 now carries the general rule the code implements, and its heading changed with it. §6 also has
-a residual on the tier axis that no ordering of actions closes, recorded as the new §6.5. Two
+§6.2 now carries the general rule the code implements, and its heading changed with it. §6 also had
+a residual on the tier axis that no ordering of actions closes, recorded as the new §6.5 — **closed
+2026-09-07**, where §6.5 now carries the semantics (a shadowing rule's tier set is a ceiling on the
+winner's), the two alternatives that were rejected, and what §6.1 behaviour that changes. Two
 smaller corrections ride along: §13's per-domain scoping bullet records a decision instead of asking
 for one, and §2's "every response" sentence is narrowed to what the code actually does. Nothing
 below is rewritten in place without saying so.
@@ -74,16 +76,29 @@ unchanged, and there is no CSRF surface to reason about.
 **Outside the locale layer.** `/api/v1/**` is not locale-prefixed and `hooks.ts`'s `reroute` never
 rewrites it, exactly as `/api/documents/{fileId}` already works.
 
-**Never cached.** Every response carrying a body this API built carries `Cache-Control: no-store`.
+**Never cached.** Every `/api/v1` response carries `Cache-Control: no-store`, whatever its status.
 The portal's `/api` subtree is cacheable by design; an authenticated subtree that inherited that
 would serve one caller's activity to another through a shared cache.
 
-**Amended 2026-09-06 (D2).** "Every response" was stronger than the code and is narrowed here rather
-than left to be discovered. `API_HEADERS` is attached by the handlers, and a rejection raised through
-SvelteKit's `error()` — 400, 401, 403, 422, 429 — is built by the framework and carries none of them.
-That is an accuracy fix and not a security one: none of those status codes is heuristically cacheable
-under RFC 7231 §6.1, so a shared cache stores none of them without an explicit directive telling it
-to. Phase 4 hit the identical gap for a 404 elsewhere.
+**Amended 2026-09-06 (D2), restored 2026-09-07.** "Every response" was briefly narrowed to the
+responses the handlers build, because `API_HEADERS` was attached at each success return and a
+rejection raised through SvelteKit's `error()` — 400, 401, 403, 422, 429 — is built by the
+framework, past the point any handler runs. The sentence has been restored by fixing the code:
+`hooks.server.ts` stamps `API_HEADERS` onto any `/api/v1` response that does not already carry them,
+after `resolve` returns, which is the one place a thrown response is reachable. The per-route returns
+stay — the stamp is a floor under them.
+
+That the gap was never a leak still holds: none of those status codes is heuristically cacheable
+under RFC 7231 §6.1, so a shared cache stored none of them without an explicit directive telling it
+to. It was fixed because a stated property of the API surface that is not true is what an enterprise
+reviewer checks, and Phase 4 hit the identical gap for a 404 elsewhere.
+
+The stamp is scoped to `/api/v1` and matched on the path, not `event.route.id` — SvelteKit's 404 for
+an unmatched path under the prefix carries `route.id: null`, and that response is exactly the one
+no per-route return can reach. It deliberately stops short of the rest of `/api`:
+`/api/branding/logo` answers `public, max-age=3600` by design, and `/api/documents/{fileId}` sets its
+own `no-store` where it has a body to protect. Widening the predicate to `/api/**` would change the
+caching of a public endpoint to fix an authenticated one.
 
 ### 2.1 Identity resolution stays out of `hooks.server.ts`
 
@@ -192,6 +207,109 @@ SHA-256, `consumeRateLimit` is itself an upsert on one row per key — so a pre-
 a write to bound a read of the same order — and keying it by address would collapse every machine
 caller behind a proxy with no `ADDRESS_HEADER` into a single bucket, which on this surface is an
 availability hazard rather than a defence.
+
+**Amended 2026-09-07 (`RATE-GUESS`): the budget is a setting, and the number is no longer a guess.**
+Everything above talks about "the published 120/minute" as if it had been chosen. It had not. There
+was no load test, no consumer and no observed polling rate behind it, and it was a literal in
+`guard.ts` — so an operator whose automation polls harder than twice a second needed a fork and a
+release. For a self-hosted product whose whole integration story is "run your own automation beside
+it", that is a support ticket with a release attached.
+
+`API_RATE_LIMIT_PER_MINUTE` is now the budget: 1 to 60,000, default 120, validated at boot like
+every other setting. Two things stay fixed on purpose. The **window** is a minute, because
+"120 requests per minute" is the published unit and a settable window would make the unit depend on
+the deployment. And **no value disables the limiter** — 0 is refused rather than read as "unlimited",
+because an operator who means "unlimited" and gets "429 on every authenticated call" has no way to
+tell the difference from the outside.
+
+#### What it costs
+
+`tests/bench/ratelimit.bench.ts`, run through its own config so neither standard suite collects it —
+a benchmark whose numbers depend on the host is a flaky test on a CI runner, not a check:
+
+```
+npx vitest run --config tests/bench/vitest.bench.config.ts
+```
+
+**Method.** The integration suite's Testcontainers Postgres (`tests/setup/pg.ts`), migrated from
+`drizzle/`, so the measurement runs against the shipped table and index rather than a hand-built
+one. `consumeRateLimit` is called with a limit far above the run so every call performs the whole
+upsert. Each phase is 5,000 calls spread over N callers that each await their own call before
+issuing the next, which is the shape an HTTP handler has; latency is measured around the awaited
+call, throughput is calls divided by wall clock. `postgres-js` is opened with `max` equal to the
+concurrency, so N callers really are N connections. The whole database is warmed with 5,000
+discarded calls before anything is recorded — see the trap at the end.
+
+**Hardware.** Apple M3 Pro, 12 cores, 36 GiB, macOS 26.6.2; Node v26.4.0; Postgres 18.6
+(`postgres:18-alpine`) under OrbStack 29.4.0 with 12 CPUs and 16 GiB. **The host was not idle** —
+other work was running in the same tree throughout — which is why three runs of the same
+configuration are reported rather than one, and why the spread between them is part of the result.
+
+**Sequential, one connection, one caller** — the floor, and what a single polling consumer sees:
+
+| phase | calls/s (3 runs) | p50 ms | p99 ms |
+| --- | --- | --- | --- |
+| one key throughout | 847 / 799 / 468 | 0.95 / 1.04 / 1.57 | 4.4 / 4.3 / 9.2 |
+| a fresh key per call | 915 / 487 / 358 | 1.00 / 1.55 / 1.34 | 2.2 / 9.1 / 20.0 |
+
+**Concurrent, all on one key** — the case that matters, because the bucket is one row per token and
+one busy token is one row:
+
+| callers | calls/s (3 runs) | p50 ms | p99 ms |
+| --- | --- | --- | --- |
+| 1 | 703 / 407 / 461 | 1.2 / 1.9 / 1.3 | 5.6 / 12.1 / 11.3 |
+| 2 | 1113 / 1071 / 1238 | 1.4 / 1.5 / 1.4 | 6.8 / 5.6 / 4.6 |
+| 4 | 1255 / 1156 / 1032 | 2.6 / 2.8 / 3.2 | 14.1 / 11.1 / 14.3 |
+| 8 | 1355 / 901 / 557 | 4.1 / 5.9 / 6.6 | 27.4 / 48.8 / 131.7 |
+| 16 | 1558 / 407 / 1385 | 7.3 / 19.1 / 7.5 | 44.9 / 289.6 / 64.9 |
+| 32 | 854 / 358 / 1063 | 21.9 / 37.1 / 20.4 | 217.3 / 855.3 / 145.6 |
+| 64 | 707 / 366 / 614 | 51.3 / 98.3 / 65.9 | 678.3 / 1187.5 / 538.5 |
+
+**Concurrent, spread across distinct keys** — the contrast, so the row lock can be told apart from
+the statement: 656 / 207 / 691 calls/s at one caller, then 1,584 / 1,928 / 472 at eight,
+6,070 / 5,457 / 2,386 at 32 and 6,838 / 5,239 / 2,594 at 64.
+
+**What the numbers say.** One call is about a millisecond of one connection, and one *key* tops out
+somewhere between 350 and 1,550 calls a second — throughput stops climbing past roughly eight
+callers and latency then grows linearly, which is queueing on one row's lock and nothing else.
+Distinct keys keep scaling to several thousand a second on the same pool, so the ceiling is the row,
+not the table, the index or the statement.
+
+#### So is 120 right?
+
+**Yes, and it survives on a wider margin than anyone intended — but not for the reason it was
+picked.** 120/minute is two calls a second. Against a single-row capacity of 350–1,550 a second
+that is 0.1–0.6% of the bucket the call has to pass through, and it is the *worst* of the three runs
+that gives the tightest of those figures. The limiter is nowhere near being the constraint at the
+default, and it takes a budget three orders of magnitude larger before it becomes one. So the number
+was never dangerous; it was simply unexplained.
+
+What that also means is that the limiter's cost is **not** the argument for keeping 120. Nothing
+about `consumeRateLimit` justifies any particular budget — it would carry 60,000/minute for a single
+token on this hardware. What 120 bounds is the work the admitted call goes on to do, and it is kept
+because it is a defensible opening policy for an unmeasured consumer, not because the counter needs
+it. The change that closes the item is that it is now a number an operator can raise from the
+environment, with the measurement written down so raising it is an informed decision rather than a
+hope.
+
+The 60,000 ceiling is chosen from the same measurement: 1,000 calls a second per token sits at the
+top of the observed single-row band, so above it the row is the queue rather than the setting, and a
+larger value would be a typo rather than a policy. It is deliberately optimistic — a deployment
+whose Postgres is busier than this laptop will hit the row before it hits 60,000 — and that is the
+right side to err on for a ceiling whose job is catching a fat finger.
+
+**What was not measured, and stays a guess.** The cost of the request the slot admits.
+`/api/v1/activity` at `limit=500` is a keyset page over `audit_event` plus a `touchToken` upsert, and
+120/minute per token permits up to 60,000 audit rows a minute out of one credential. That is where
+the real cost of this surface lives, and it is the number worth measuring next; `RATE-GUESS` covered
+the limiter, which is what it named.
+
+**One trap for whoever reruns this.** The first measured phase after the migrations run reads 2–3×
+slower than the same phase later in the file — 301 calls/s and p95 9.9ms against 890–1,040 and
+1.4–1.7ms on the first attempt, which invited exactly the wrong conclusion about sequential calls
+being expensive. It is the container still checkpointing and autovacuuming, not the workload. A
+per-phase warmup did not fix it because what needed warming was the database; the file now warms the
+whole run once in `beforeAll`, and any reordering of the phases must keep that.
 
 ---
 
@@ -337,6 +455,13 @@ the candidate set narrows, which is why this is a filter and not a change to the
 no interaction with `honouredTiers`: `PHASE_TIERS` now equals `SCOPE_TIERS`
 (`src/lib/server/access/scope.ts:17`), so it normalises order and no longer clamps anything.
 
+**Read this with §6.2 and §6.5.** The fall-through above is still what happens — the lower-priority
+rule still wins and still names the decision — but two guards constrain the *outcome* of winning: a
+filtered rule that is stricter on the action axis sends the decision to a human (§6.2), and a filtered
+rule's tier set is a ceiling on the winner's (§6.5). Both exist because the filter is monotone the
+wrong way, which §6.1's argument reasoned about only in the approve direction and only on the action
+axis.
+
 ### 6.2 A filtered-out refusal degrades to `review` rather than falling through
 
 §6.1 is safe in the approve direction and unsafe in the deny direction, because the filter is monotone
@@ -415,11 +540,11 @@ So the decision event's `meta` gains `labelFiltered: [ruleId, …]`, following t
 verbatim. It is configuration data, not personal data, so the audit invariant holds — and per §7.2 it
 is visible to `activity:read`, which is precisely the caller who wants it.
 
-### 6.5 A retraction can still widen on the tier axis — known, bounded, and not closed
+### 6.5 A shadowing rule's tier set is a ceiling — the tier axis, closed
 
-**Added 2026-09-06 (D2, Task 3).** §6.2 as amended orders the three *actions*, and that closes the
-action axis completely. It does not order tier sets, and a retraction can still widen within
-`auto_approve`:
+**Added 2026-09-06 (D2, Task 3) as a known residual; closed 2026-09-07.** §6.2 as amended orders the
+three *actions*, and that closes the action axis completely. It does not order tier sets, and a
+retraction could still widen within `auto_approve`:
 
 ```
 priority 10   *.acme.example   auto_approve   tiers: []            requires: customer
@@ -432,22 +557,64 @@ not *stricter* than the winner. This is §6.1's approve-direction fall-through �
 document argues for at length — seen from the tier axis instead of the action axis, and it was present
 byte-for-byte before and after Task 3's fix. The fix neither introduced it nor missed it.
 
-**It is recorded rather than fixed, deliberately.** Ordering actions is a total order and a mechanical
-change. "Did the winner grant something the filtered rule would not have" is a partial order over
-tier sets, and choosing to degrade on it changes behaviour §6.1 endorses, in configurations an
-operator may have written on purpose. That is a design decision, and inventing one inside a fix round
-puts it where nobody can see it.
+**The rule, as of 2026-09-07.** A **shadowing rule** is a rule that matched the domain, was filtered
+out for an unmet label, and would have beaten the winner head-to-head had its label held — the same
+set §6.2's refusal check already asks about, now named once and used twice. Its tier set is a
+**ceiling** on the winner's: the decision's tiers are the winner's set intersected with every
+shadowing rule's.
 
-**What bounds it.** P3 §10.1's `blanketNeedsAHuman` (`src/lib/server/access/verify.ts`) sits
-downstream of `decideFromRules` and sends *any* agreement-gated blanket to a human regardless of which
-rule minted it — so the widened grant above reaches a person whenever the tier it widens into carries
-an agreement. What is left uncovered is a blanket over a tier with no agreement attached, which is a
-tier an operator has already decided a stranger may take without one. The instance is also visible:
-`labelFiltered` (§6.4) names the rule that was filtered out, in the same event.
+In the configuration above, the retraction now decides `auto_approve` by p20 and grants `[]`, because
+`['request'] ∩ [] = []`. The invariant is stated positively: **for label sets `L' ⊆ L`, the blanket
+`decideFromRules` hands out with no human involved is never larger under `L'` than under `L`** — where
+a `deny` and a `review` hand out nothing, which is the same convention §6.2's count uses.
 
-The residual stands until a later delivery settles the tier axis. An operator who writes a
-label-gated *narrow* `auto_approve` above a broad unconditional one should know that retraction gives
-that domain more tiers, not fewer.
+**Why the intersection, and not the two alternatives.**
+
+- *Not a degradation to `review`* (§6.2's answer on the action axis). No refusal was silenced here — a
+  *narrowing* was. The proportionate response is to reapply the narrowing, not to escalate a
+  domain an operator deliberately allow-listed to a human queue. Degrading would also throw away the
+  lower-priority rule's decision entirely, which is the masking §6.1 argues against.
+- *Not making a matched-but-filtered rule terminal.* That is strictly worse in both directions: it
+  masks a `deny` an operator wrote below the filtered rule (`p10 auto_approve requires: customer`
+  above `p20 deny` would answer `review` instead of `deny`), and it makes every label-gated rule a
+  gate on the whole domain rather than on its own decision.
+
+**What answers the objection this section previously recorded.** The objection was that tier sets are
+only a partial order, so degrading on one is a design decision rather than a mechanical change. Both
+halves stand — it *is* a design decision, and this section is where it is now made — but no order is
+required. The subset lattice has a **meet**, so the ceiling is total and there is no comparison to
+invent: intersection is defined for every pair of tier sets, and `matchRule`'s existing total order
+still decides *which* rules contribute one.
+
+**What behaviour §6.1 endorses actually changed.** §6.1's fall-through is untouched in the sense that
+matters: the lower-priority rule still enters the contest, still wins it, and is still the `ruleId` the
+decision names. What changed is that a filtered rule now constrains the *tiers* of the rule that
+displaced it, in exactly the configurations where not constraining them would widen — a narrow
+label-gated `auto_approve` above a broader one. The common configuration, where a label *earns* extra
+tiers, is a superset and the ceiling never binds.
+
+The cost is stated plainly: a stateless decision cannot tell "retracted" from "never asserted" — §5.2
+keeps assertion declarative and no assertion history exists — so the ceiling binds for a domain that
+never carried the label either. An operator who genuinely wants the broad rule's full tier set for an
+unlabelled domain writes the narrow rule at a priority *below* the broad one, where it never wins the
+head-to-head and therefore never shadows.
+
+**What still bounds it downstream, unchanged.** P3 §10.1's `blanketNeedsAHuman`
+(`src/lib/server/access/verify.ts`) still sits downstream of `decideFromRules` and still sends *any*
+agreement-gated blanket to a human regardless of which rule minted it. It was the bound while this was
+a residual and it remains the backstop now that the residual is closed; nothing here replaces it.
+`labelFiltered` (§6.4) still names every filtered rule in the same event, which is what makes a clamped
+tier set reconstructible from the log — `ruleId` names the rule that decided, `labelFiltered` names the
+rules that capped it.
+
+**Verified the way §6.2 was.** `tests/unit/rule-tier-monotonicity.test.ts` demonstrates the
+configuration above in both states, and sweeps every two-rule universe over two patterns, two
+priorities, three actions, four tier sets and three label requirements against both a bare domain and
+a subdomain, plus every three-rule combination over a coarser space — every asserted label set against
+every subset of it. Before the ceiling: **448** retraction-widenings over the two-rule universes and
+**22,070** over the three-rule ones. After it: **0** of both, with the action axis still at the 0 §6.2
+established. `tests/integration/rule-label-decision.test.ts` asserts the same through `verifyRequest`
+on the *grant's* tiers, past `honouredTiers`, past the request's own set and past §10.1's guard.
 
 ---
 
@@ -502,6 +669,62 @@ the person. `subject_id` and `meta` are safe to expose by the standing invariant
 data appears in `audit_event` only in those three columns, never in `meta` and never in `subject_id`.
 **D is now a second reason that invariant must hold** — breaking it no longer merely widens what
 erasure must clear, it publishes.
+
+**Amended 2026-09-07 (META-WITHHOLD). The allowlist now has a per-key exception, and `meta` is no
+longer served verbatim.** The paragraph above is correct about *requester* data and was never a claim
+about staff data: §10 confines its restriction to requesters, so `staff.login.denied` deliberately
+records the refused login's `oidcSub`, `email` and `groups`, and `staff.login_failed` records the
+IdP's own `error_description`. That was decided before this API existed. With §7.3's "every action is
+exposed" it means any `activity:read` token can enumerate the staff directory, the IdP's group names,
+and — since several IdPs put the attempted account identifier in `error_description` — every mistyped
+address, from unbounded free text nobody reviewed.
+
+The write stands and the publication stops. `WITHHELD_META_KEYS`, in
+`src/lib/server/audit/meta-keys.ts` beside the `META_KEYS` declaration it withholds from, names the
+keys each action writes but never publishes:
+
+| action               | withheld from consumers      |
+| -------------------- | ---------------------------- |
+| `staff.login.denied` | `oidcSub`, `email`, `groups` |
+| `staff.login_failed` | `errorDescription`           |
+
+Three properties matter, and each is a mechanism rather than an intention:
+
+- **Withheld in the projection, not in the serializer** — `PUBLISHED_META` in
+  `src/lib/server/api/activity.ts` removes the keys with jsonb's `-` operator inside the `SELECT`, so
+  the values never leave Postgres. That is this section's own construction, one level in: applied to
+  keys rather than to columns. It is done in SQL rather than in JavaScript because this column is read
+  as *text* on purpose (§4.1) and parsing it to filter a key out would reintroduce the numeric
+  corruption the text projection exists to prevent.
+- **Per key, not per action** — a withheld key does not blank the event. A consumer still sees that a
+  login was refused, with `reason` and `role`, and still sees the IdP's `error` *code*, which is a
+  fixed vocabulary and is what alerting on a login-failure burst needs.
+- **The two declarations cannot drift** — check E in `tests/unit/audit-meta-keys.test.ts` fails if a
+  withheld action or key is not one `META_KEYS` declares. Combined with checks A and D, there is no
+  single-sided rename that stays green: at the call site A fails, in the declaration D fails, in the
+  withhold list alone E fails.
+
+**Which surfaces this binds, and which it deliberately does not.** There are four readers of
+`audit_event.meta` and they are not equivalent. Withholding is about *publishing to a consumer*, not
+about the field being sensitive in itself:
+
+- **`activity:read`** — a scoped token, often a third party's automation. Withheld. This is the
+  surface the decision was made for.
+- **Event egress** (`src/lib/server/egress/enrich.ts`) — withheld, for the same reason: an endpoint
+  may be a third-party chat or automation service. These actions genuinely reach it — `isValidPattern`
+  accepts `staff.*` as an operator filter, `fanOut` has no action allow-list, and no enricher claims
+  those names, so they take the fallback path that carries `meta` verbatim into `data`. The removal is
+  applied at the one seam every `EventModel` passes through, not in that branch, so a path added later
+  inherits it.
+- **The audit sink** (`src/lib/server/auditsink/**`) — **not** withheld, deliberately. It ships the
+  ledger verbatim and digest-attested to the operator's own S3/WORM bucket, syslog or OTLP endpoint.
+  It is not a consumer; it is the ledger in a second location, and a sink that omits what the ledger
+  holds is not the record it claims to be — while the digest chain would not notice, because it covers
+  whatever bytes were shipped. `tests/integration/meta-withhold.test.ts` asserts the sink still
+  carries all three keys, so applying the list here "for consistency" fails a test.
+- **The admin audit page** — **not** withheld. Staff, behind the `locals.staff` guard. The incident
+  responder investigating a refused-login burst is who these fields were kept for; withholding them
+  from that page would mean the fields are written for nobody.
 
 ### 7.3 The interface contract
 
@@ -737,6 +960,80 @@ they are now *named and explicitly approved* rather than invisible, which is the
 deferral a reader can see and a hole nobody knows about. `docs/superpowers/backlog.md` records the
 nine and what closing it would cost.
 
+**Amended 2026-09-07 (META-FREEZE, META-EDITORS, META-NOTE). The freeze exists.**
+`src/lib/server/audit/meta-keys.ts` declares, per action name, exactly which `meta` keys that action
+may carry, and `recordEvent` applies it to every write — so the deferral above is closed and the
+paragraph before it no longer describes the guard.
+
+What it guarantees, precisely:
+
+- **A key no action declares is never written.** `recordEvent` reduces `meta` to the declared set
+  before the insert. There is no call site that can opt out, because `recordEvent` is the only writer
+  of the column.
+- **An undeclared key is dropped, not refused.** Rejecting the write would turn a mislabelled key into
+  a failed operator action — a decision already made, an upload already stored — on a ledger that
+  cannot be corrected afterwards. So the row is written without the key, the *names* of the dropped
+  keys (never their values) are recorded in that row under `metaKeysDropped`, and
+  `MetaKeyNotDeclared` is logged always and thrown everywhere but the shipped production container.
+  An auditor can therefore find every event that lost a field, permanently, and a developer cannot
+  miss having caused one.
+- **An action name the file has never seen passes `meta` through untouched**, and that is where the
+  two halves of the guard divide. An unknown name is a shape nobody has frozen yet;
+  `tests/unit/audit-meta-keys.test.ts` is what refuses to let one reach `main`, because every action
+  name any `recordEvent` call site in `src/` can write must appear in the declaration or the test
+  fails. Dropping `meta` for unknown actions would buy nothing that test does not already buy, and
+  would break `recordEvent` as a fixture — the integration suite writes synthetic action names to
+  exercise the append-only triggers and the egress cursor.
+- **The nine content editors are enumerated, not approved.** The static guard resolves each
+  `saveMetaAction` call site's Zod schema — following a named import for the three shared ones — and
+  its `meta` override where it has one, then requires the declaration to match what that produces
+  *exactly, in both directions*. Adding a field to any of those nine schemas now fails the test, and
+  a declaration the editor stopped emitting fails it too. That is the hole the 2026-09-06 amendment
+  above described, and it is closed.
+- **Declaring a new key is one line** — the key's name in that action's array — which is the property
+  §10's snapshot test was reaching for and could not deliver for the nine.
+
+One payload changed rather than being frozen as found. `ruleSchema.note` is 500 characters an
+operator can type anything into, including a customer name or a deal detail, and it was reaching
+`meta` on `access_rule.created`, `.updated` and `.deleted`. `meta` is served verbatim, can never be
+redacted, and is outside the erasure path, so the note body is no longer published: the three events
+carry `noteLength` instead (`0` for no note), which keeps the audit fact without the free text.
+`ruleSchema` is unchanged and the note is still stored, shown and editable on `access_rule` — which
+is exactly what the audit column is not. `src/routes/(admin)/admin/rules/audit-meta.ts` is the one
+place the three events' payload is built, and records why.
+
+**Amended 2026-09-07 (META-WITHHOLD). A declared key can now be written and never published.**
+Enumerating what `meta` publishes — which is what building the freeze required — surfaced two payloads
+that the freeze itself could not resolve, because the problem was not that they were undeclared. They
+were declared, deliberately, and reviewed: `staff.login.denied`'s `oidcSub`/`email`/`groups`, and
+`staff.login_failed`'s `errorDescription`. §10 places staff outside its restriction, so nothing was
+violated; what changed is that §7.3 later made every action a public interface, and an integration
+token enumerating the operator's staff directory is not what those keys were permitted for.
+
+The note above took the other available route — stop writing the value, keep the fact. That route is
+wrong here, and the difference is worth stating because it is the choice a future reader will face.
+The operator's note has a live home on `access_rule`, so dropping it from `meta` loses nothing an
+auditor needs. The refused login has no other home at all: no `staff_user` row exists, so `actor_id`
+is null by necessity, and an access review months later has nothing but `meta` to answer "which IdP
+identity was this". Dropping the claims would trade a real exposure for a real blind spot.
+
+So `WITHHELD_META_KEYS` — the withhold list §7.2 documents — is declared in
+`src/lib/server/audit/meta-keys.ts` next to `META_KEYS`. Two lists in one file, because they are one
+decision: "what may be written" and "what is never published", where a reader cannot find either
+without the other and check E fails when they disagree. `META_KEYS` remains the freeze on the *write*;
+withholding is a property of the *read*, and neither implies the other:
+
+- A key on the withhold list must be declared. Withholding a key no action writes protects nothing
+  and reads as a protection that exists.
+- A declared key is published unless it is withheld. The default stays the honest one — §7.3's
+  argument that a curated subset goes stale silently applies inside `meta` too.
+
+What this does **not** add is a marker on the wire. A consumer is not told that a key was withheld,
+the way `metaKeysDropped` tells an auditor that a key was dropped at the write. The names would be
+harmless to publish — a key name is a code identifier — but no consumer has asked, and the list is
+documented here. Reconsider it if a consumer ever needs to distinguish "this event had no
+`errorDescription`" from "it had one and you cannot see it".
+
 ---
 
 ## 13. Deferred
@@ -763,7 +1060,9 @@ nine and what closing it would cost.
 - **Public-suffix awareness in `RULE_PATTERN`** (§12.2). Pre-exists D; D makes it reachable by a token
   rather than only by a staff form, which raises its priority without making it D's to fix.
 - **Webhooks inbound.** D is polled and pushed to; it does not call out. Egress is A's.
-- **Freezing `meta` per action name** (§12.4). §10's snapshot test is the interim guard.
+- ~~**Freezing `meta` per action name** (§12.4).~~ **Delivered 2026-09-07**, and no longer deferred:
+  `src/lib/server/audit/meta-keys.ts` is the declaration and `recordEvent` enforces it. §12.4 states
+  what it guarantees.
 
 ---
 

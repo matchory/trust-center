@@ -12,7 +12,7 @@ Setup: `cp .env.example .env`, then `pnpm dev:up` (Postgres, Mailpit, dev OIDC p
 | `pnpm check`                           | compiles Paraglide messages, then `svelte-check`                                  |
 | `pnpm test:unit`                       | Node environment, no database, `tests/unit/**`                                    |
 | `pnpm test:integration`                | Testcontainers Postgres, `tests/integration/**`                                   |
-| `pnpm test:e2e`                        | Playwright against a production preview build                                     |
+| `pnpm test:e2e`                        | Playwright against the built adapter-node server (`build/index.js`)               |
 | `pnpm db:generate` / `pnpm db:migrate` | drizzle-kit; there is no `push` script, and none should be added (see Migrations) |
 
 Running one test:
@@ -23,7 +23,9 @@ pnpm test:integration tests/integration/audit.test.ts -t 'append-only'
 pnpm test:e2e tests/e2e/portal.spec.ts --project=app  # --project=origin runs origin.spec.ts only
 ```
 
-Locally `pnpm test:e2e` rebuilds first (`pnpm build && pnpm preview`); under `CI=1` it assumes the build already happened. It also needs `pnpm dev:up` running — it mints its own throwaway database _inside_ the dev Postgres and signs in against the dev IdP.
+Locally `pnpm test:e2e` rebuilds first (`pnpm build && node build/index.js`); under `CI=1` it assumes the build already happened. It also needs `pnpm dev:up` running — it mints its own throwaway database _inside_ the dev Postgres and signs in against the dev IdP.
+
+**The e2e servers run `build/index.js`, the same entry the Dockerfile's CMD names — not `vite preview`.** Parity was always the intent, but the forcing reason is that `vite preview` reads the socket address and ignores `ADDRESS_HEADER` entirely, so a per-worker client address is unreachable under it. Two settings follow from running the real adapter and are easy to mistake for unrelated breakage: `ORIGIN`, without which adapter-node assumes `https` and refuses every form POST as a CSRF mismatch; and `BODY_SIZE_LIMIT`, without which the adapter's 512K default preempts the upload route's own refusal.
 
 CI (`.github/workflows/ci.yml`) runs lint → check → build → unit → integration → e2e → Docker image smoke test. `pnpm check` and `pnpm build` deliberately run with **no `.env`**, proving the build needs neither secrets nor a database.
 
@@ -115,6 +117,8 @@ Each of these was found the expensive way. They are here rather than in a phase 
 - **Enumerate the referencing set before writing a cleanup.** Three tables reference `api_token` (`api_token_read` and `domain_label.asserted_by` with no cascade, `api_token_label` with one), and `access_rule.required_label_id` references `label` under `RESTRICT` — so `access_rule` must go before the labels its rules point at. Patching one foreign key per failure took three rounds and three sessions during D2.
 - Prefer deletes **scoped to rows the file created** over table-wide sweeps. `facts.test.ts` and `rule-label-decision.test.ts` show the pattern; the suite shares one database, so an unscoped delete turns one file's leftovers into another file's failure.
 - **`vitest` orders files by size descending by default.** A suite that passes because of that ordering passes for no reason at all — `--sequence.shuffle` is what tells you.
+- **Shuffling files and tests together is `--sequence.shuffle.files --sequence.shuffle.tests --sequence.seed=N`.** Writing `--sequence.shuffle --sequence.shuffle.tests` crashes vitest 4 before it runs anything (`TypeError: Cannot create property 'tests' on boolean 'true'`), which reads as a broken config rather than a bad flag. Both dimensions matter: `MAIL-SPAN-FLAKE` needed a file shuffle to leak a row from `expiry.test.ts` _and_ a test shuffle to run the case that noticed before the case that was accidentally cleaning up.
+- **A leftover row is a leftover _action_.** That flake was a surplus `mail send` span, and the surplus span was a surplus send: a `pending` row left behind with `next_attempt_at` in the past gets claimed by the next file's `drainOutbox`. When a count assertion is one too high, look for work the queue picked up, not just for state the exporter kept.
 - The e2e suite has no `storageState`. A staff session is a real OIDC browser flow via `signInAsAdmin(page)`; an `APIRequestContext` has no session.
 - `--repeat-each` is not a valid stressor here: workers collide on the shared `admin` fixture account, and spec files build fixtures with fixed slugs. Repeat whole runs instead.
 
@@ -135,6 +139,13 @@ Each of these was found the expensive way. They are here rather than in a phase 
 
 - `noUncheckedIndexedAccess` is on, so `regex.exec(...)[1]` is `string | undefined`; the repo asserts with `!` (`parseToken`, `decodeCursor`).
 - `adapter-node` is configured **inside `vite.config.ts`'s `sveltekit({...})` call**. There is deliberately no `svelte.config.js` — adding one makes SvelteKit warn and ignore the inline config.
-- The syslog format's BOM is written as the escape `\ufeff`, never as the character. A literal U+FEFF is invisible in every editor and diff viewer and has slipped in three times.
+- The syslog format's BOM is written as the escape `\ufeff`, never as the character. A literal U+FEFF is invisible in every editor and diff viewer and has slipped in three times. `eslint`'s `local/no-literal-bom` now fails the lint instead of trusting a byte-scan.
+
+**Styling, tokens and branding**
+
+- **`/branding.css` loads _before_ `app.css`.** SvelteKit's `Head.build()` emits component `svelte:head` output ahead of its own stylesheet links, so an operator override written as a plain `:root` block loses the equal-specificity tie to the token layer. `brandingCss()` emits **`:root:root`** for exactly this reason \u2014 do not "simplify" it.
+- **Override the `--ui-light-*` / `--ui-dark-*` ramp, never the active `--ui-accent` alias.** `app.css` re-aliases the active token under two dark-mode selectors, so an override of the alias is silently dropped in dark mode. Overriding the ramp leaves the mode switch in one place and needs no JavaScript.
+- `tests/unit/theme-tokens.test.ts` forbids `--tc-` in `app.css`. That is why the portal's operator colours arrive through `branding.css` rather than through a `.portal-shell` variable block, and it is a deliberate boundary: the token layer must be readable without knowing what an operator configured.
+- An operator's three brand hexes (`--tc-primary`, `--tc-surface`, `--tc-ink`) define the **light** theme only. Dark mode derives from the token layer plus the accent ramp, because two free-form hex values carry no information about how they behave on a dark ground.
 
 **And one about verification itself.** Reading a diff tells you what the code says, not what it does. Twice during D2 a conclusion was offered that had not been earned: an intermittent failure called "not reproduced" on the strength of one green run — it reproduced at roughly one run in three — and a stalled agent's edits inspected, judged correct and endorsed, after which actually running them found a deterministic failure. Run it.
