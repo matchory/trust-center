@@ -2,6 +2,7 @@ import { and, desc, eq, gte, lt, lte, sql } from 'drizzle-orm';
 import { auditEvent } from '../db/schema';
 import type { Db } from '../db';
 import { activeTraceId } from '../telemetry';
+import { applyMetaFreeze, reportUndeclaredMetaKeys } from './meta-keys';
 
 /**
  * `id` is typed per actor type so the two identifier spaces this system has
@@ -98,8 +99,15 @@ export async function currentHorizon(db: Db): Promise<bigint> {
 /**
  * Appends an event to the audit log. There is deliberately no update or
  * delete counterpart: the log is append-only.
+ *
+ * `meta` passes through the freeze in `./meta-keys.ts` on the way in, which is
+ * why the freeze cannot be bypassed by a call site: `meta` is a published,
+ * unerasable shape (inbound API spec §12.4) and this is the one function that
+ * writes it.
  */
 export async function recordEvent(db: Db, input: AuditEventInput): Promise<void> {
+	const frozen = applyMetaFreeze(input.action, input.meta);
+
 	await db.insert(auditEvent).values({
 		action: input.action,
 		actorType: input.actor.type,
@@ -113,8 +121,14 @@ export async function recordEvent(db: Db, input: AuditEventInput): Promise<void>
 		// request slow" become the same query. An explicit value still wins, and
 		// with tracing off this stays null rather than becoming a constant.
 		requestId: input.requestId ?? activeTraceId() ?? null,
-		meta: input.meta ?? null
+		meta: frozen.meta
 	});
+
+	// After the insert, not before: in development this throws, and the row a
+	// production container would have written — minus the undeclared key, plus
+	// `metaKeysDropped` naming it — is the row worth having while you fix the
+	// declaration.
+	if (frozen.dropped.length > 0) reportUndeclaredMetaKeys(input.action, frozen.dropped);
 }
 
 export interface AuditFilter {

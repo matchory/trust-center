@@ -6,6 +6,7 @@ import { saveMetaAction } from '$lib/server/admin/actions';
 import { recordEvent } from '$lib/server/audit';
 import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
+import { ruleAuditMeta } from '../audit-meta';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -17,8 +18,10 @@ export const load: PageServerLoad = async ({ params }) => {
 
 export const actions: Actions = {
 	// `access_rule` has no translations and no published state, so this is
-	// `saveMetaAction` at its plainest: parse, update, record `access_rule.updated`
-	// with the whole rule in `meta`.
+	// `saveMetaAction` at its plainest: parse, update, record
+	// `access_rule.updated` with the rule in `meta` — everything but the note
+	// body, for the reason `ruleAuditMeta` records. The explicit `meta` is what
+	// keeps a field added to `ruleSchema` out of a published column by default.
 	saveMeta: saveMetaAction({
 		type: 'access_rule',
 		schema: ruleSchema,
@@ -31,6 +34,7 @@ export const actions: Actions = {
 			note: form.get('note') ?? ''
 		}),
 		update: (db, id, data) => updateRule(db, id, data),
+		meta: ruleAuditMeta,
 		fallbackField: 'pattern'
 	}),
 
@@ -49,14 +53,7 @@ export const actions: Actions = {
 			subjectType: 'access_rule',
 			subjectId: event.params.id,
 			ip: clientIp(event) ?? undefined,
-			meta: {
-				pattern: rule.pattern,
-				action: rule.action,
-				tiers: rule.tiers,
-				priority: rule.priority,
-				requiredLabelId: rule.requiredLabelId,
-				note: rule.note
-			}
+			meta: ruleAuditMeta(rule)
 		});
 
 		redirect(303, localizePath('/admin/rules', event.locals.locale));
