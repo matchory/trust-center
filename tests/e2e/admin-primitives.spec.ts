@@ -50,17 +50,23 @@ test('a filter matching nothing keeps the header and says so', async ({ page }) 
 
 	await page.getByTestId('audit-search').fill('zzzzzz-no-such-entry');
 
-	await expect(page.getByTestId('table-no-matches')).toBeVisible();
+	await expect(page.getByTestId('audit-no-matches')).toBeVisible();
 	await expect(page.getByRole('columnheader').first()).toBeVisible();
 });
 
 /**
- * The states sheet is a development reference and must not exist in a built
- * server. The e2e suite runs against `build/index.js`, so this asserts the
- * production behaviour — which is the half that matters, and the half a dev
- * server cannot check.
+ * The states sheet is a development reference and must be unreachable through a
+ * shipped console. That is a **runtime** refusal, not a build-time exclusion:
+ * `import.meta.env.DEV` in the page's `load` dead-codes the branch inside that
+ * file only, and SvelteKit still compiles `+page.svelte` into its own client
+ * chunk and lists the route path in the client manifest — confirmed by building
+ * this branch and grepping `build/client/`. So what is asserted here is the 404,
+ * which is exactly what `+page.server.ts` promises and all it promises.
+ *
+ * The e2e suite runs against `build/index.js`, so this exercises the production
+ * branch of that guard — the half a dev server cannot check.
  */
-test('the states sheet is absent from a production build', async ({ page }) => {
+test('the states sheet 404s in a production build', async ({ page }) => {
 	await signInAsAdmin(page);
 
 	const response = await page.goto('/en/admin/_states');

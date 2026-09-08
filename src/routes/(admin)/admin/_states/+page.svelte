@@ -16,6 +16,7 @@
 	import { ACCESS_REQUEST_STATUSES } from '$lib/access-types';
 	import type { ScopeTier } from '$lib/access-types';
 	import { GRANT_DISPLAY_STATES } from '$lib/nda-types';
+	import type { AdminColumn } from '$lib/admin/table';
 
 	// Plain English, not paraglide: this page is dev-only, and twenty
 	// untranslated keys in both catalogs would be noise in the files an
@@ -26,13 +27,32 @@
 	// with no prop to set it, so the reader types the non-matching query
 	// themselves rather than the page forcing one.
 	const demoRows = [
-		{ id: '1', name: 'NDA template', kind: 'nda' },
-		{ id: '2', name: 'Security overview', kind: 'public' },
-		{ id: '3', name: 'SOC 2 report', kind: 'request' }
+		{ id: '1', name: 'NDA template', kind: 'nda', updated: '2026-09-01', problem: null },
+		{ id: '2', name: 'Security overview', kind: 'public', updated: '2026-08-14', problem: null },
+		{
+			id: '3',
+			name: 'SOC 2 report',
+			kind: 'request',
+			updated: '2026-07-30',
+			problem: 'The signed agreement this grant rests on expired on 30 July.'
+		}
 	];
-	const demoColumns = [
+
+	// `hideBelow` on the third column, and a `problem` on one row: both props are
+	// otherwise unrendered anywhere in the app, so the measured claim in
+	// `DataTable` about a colspan that counts hidden columns has nothing to be
+	// checked against. Narrow the window past `md` and the row above this one
+	// loses a cell while the problem row stays flush.
+	const demoColumns: AdminColumn[] = [
 		{ key: 'name', header: 'Name' },
-		{ key: 'kind', header: 'Kind' }
+		{ key: 'kind', header: 'Kind' },
+		{ key: 'updated', header: 'Updated', hideBelow: 'md' }
+	];
+
+	const demoSegments = [
+		{ value: 'all', label: 'All', count: 3, href: '#' },
+		{ value: 'public', label: 'Public', count: 1, href: '#' },
+		{ value: 'gated', label: 'Gated', count: 2, href: '#' }
 	];
 
 	const scopeTiers: ScopeTier[] = ['request'];
@@ -153,11 +173,19 @@
 				rows={demoRows}
 				columns={demoColumns}
 				testIdPrefix="states-demo"
+				segments={demoSegments}
+				activeSegment="all"
+				hasProblem={(row) => row.problem !== null}
 				searchText={(row) => row.name}
 			>
 				{#snippet cell(row, key)}
 					{#if key === 'name'}{row.name}
-					{:else if key === 'kind'}{row.kind}{/if}
+					{:else if key === 'kind'}{row.kind}
+					{:else if key === 'updated'}{row.updated}{/if}
+				{/snippet}
+
+				{#snippet problem(row)}
+					<span class="text-danger">{row.problem}</span>
 				{/snippet}
 			</DataTable>
 			<p class="text-sm text-ink-muted">
@@ -209,7 +237,7 @@
 	<div class="grid gap-2">
 		<p class="text-xs text-ink">The quick brown fox — text-xs, 10px, weight 500</p>
 		<p class="text-sm text-ink">The quick brown fox — text-sm, 12.5px, weight 500</p>
-		<p class="text-base text-ink">The quick brown fox — text-base, 13.5px, weight 300</p>
+		<p class="text-base text-ink">The quick brown fox — text-base, 13.5px, inherited weight</p>
 		<p class="text-lg text-ink">The quick brown fox — text-lg, 14.5px, weight 600</p>
 		<p class="text-2xl text-ink">The quick brown fox — text-2xl, 28px, weight 600</p>
 		<p class="font-mono text-sm text-ink">2026-09-08T14:32:07Z · admin.grant.revoked</p>
