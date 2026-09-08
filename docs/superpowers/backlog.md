@@ -143,13 +143,6 @@ attempt:** the e2e servers now run `build/index.js` with `ORIGIN` set, and each 
 client address, so the environment this was last chased in no longer exists. Re-establish the failure
 before trusting any earlier reasoning about it.
 
-**`AGREEMENTS-SPEC-FLAKE` — `admin-agreements.spec.ts:59` failed once in five full e2e runs.**
-Found 2026-09-07. "Publishing is refused while a locale has no body" timed out waiting for
-`version-incomplete`, i.e. the publish appears to have succeeded. It passed in isolation and in the
-other four full runs. Deliberately not chased on one occurrence — and recorded rather than dismissed,
-because a publish that succeeds when a locale is incomplete is a correctness claim, not a UI timing
-detail. Reproduce before theorising.
-
 **`EGRESS-FANOUT-FLAKE` — `egress-fanout.test.ts` failed six cases in one shuffled full run.**
 Found 2026-09-07 and **not attributed**. It passes alone (10/10), passes paired with the file whose
 agent saw it (27/27), and six consecutive shuffled full-suite runs afterwards were green (530/530
@@ -254,6 +247,33 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-09-08
+
+**`AGREEMENTS-SPEC-FLAKE` — reproduced, attributed, and it is not the correctness defect it looked
+like.** The entry was right to record it rather than dismiss it, and right that it needed reproducing
+first: "a publish that succeeds when a locale is incomplete is a correctness claim."
+
+Reproduced at **1 failure in 18 full e2e runs**, and **0 in 12 isolated runs of the spec alone** —
+which is the signature of a client-side settle race, not of a server that published something it
+should have refused.
+
+**The publish was refused. The refusal was overwritten before it could render.** `submitAndWait`
+resolves on the POST response, not on the `invalidateAll` + `applyAction` that `use:enhance` runs
+after it. This case fired `?/saveBody` and then `?/publish` back to back, both actions write the same
+`form` store, and `version-incomplete` renders on `form?.field === 'publish'` alone — so a
+late-landing *save* result replaced the *publish* result and the element never appeared. The sibling
+case ("a version cannot be published twice") already documents this exact race and guards against it
+by waiting for a settled badge; this one never did.
+
+Fixed the same way — the case now waits for the saved body to appear in the preview before
+publishing. It also gained the assertion the flake made everyone want: that the version is still
+`Entwurf` afterwards. `version-incomplete` alone only says the refusal was *displayed*; the badge says
+the publish did not happen, and nothing previously told those two apart. Asserted as the positive
+`Entwurf` rather than `not.toHaveText(/wirksam/)`, because a negated matcher is satisfied by an
+element that is missing entirely.
+
+Proved to bite by deleting the `VersionIncomplete` guard from `publishVersion` and rebuilding: the
+case fails, and only it. 12 full e2e runs green afterwards — which is evidence, not proof, for a
+failure that ran at 1 in 18; the mechanism above is what the confidence actually rests on.
 
 **`TELEMETRY-PROVIDER-TIMEOUT` — diagnosed, and it was not the SDK import.** The entry named the
 measurement to take (time the awaited import); taking it disproved the hypothesis it was meant to
