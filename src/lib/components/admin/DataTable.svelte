@@ -15,6 +15,7 @@
 		segments = null,
 		activeSegment = '',
 		problem = null,
+		hasProblem = () => true,
 		search = true
 	}: {
 		rows: readonly Row[];
@@ -36,6 +37,15 @@
 		 * snippet emits something.
 		 */
 		problem?: import('svelte').Snippet<[Row]> | null;
+		/**
+		 * Which rows have one. Spec §5.3 calls `problem` a *per-row* snippet, but
+		 * a snippet cannot be asked whether it would render anything, so guarding
+		 * on the prop alone put an empty bordered sub-row under **every** row.
+		 * Nothing outside this component rendered `problem` until the states
+		 * sheet, so nothing noticed. The default keeps the whole-table case (every
+		 * row has a problem) a one-prop call.
+		 */
+		hasProblem?: (row: Row) => boolean;
 		/** A1 embeds a table with no filter; A5 filters server-side. */
 		search?: boolean;
 	} = $props();
@@ -67,6 +77,10 @@
 			return columnDefs;
 		},
 		get data() {
+			// The cast widens `readonly Row[]` to `Row[]`, which table-core's
+			// `data` demands. Safe because it never writes to the array: the row
+			// model is built by mapping over it, and no feature enabled in
+			// `TABLE_FEATURES` reorders or splices it in place.
 			return rows as Row[];
 		},
 		state: {
@@ -83,8 +97,12 @@
 		globalFilterFn: (row, _columnId, value) =>
 			searchText(row.original).toLowerCase().includes(String(value).trim().toLowerCase()),
 		/**
-		 * Only the first column is eligible: without this the predicate runs once
-		 * per column per row and returns the same answer every time.
+		 * Belt and braces. Only the first column carries an `accessorFn` above, so
+		 * table-core's own `!!column.accessorFn` gate already restricts eligibility
+		 * to it — this pins that to the first column explicitly, so a later change
+		 * to the column defs (an accessor added for sorting, say) cannot silently
+		 * widen the predicate and run the filter once per column per row for the
+		 * same answer every time.
 		 */
 		getColumnCanGlobalFilter: (column) => column.id === columns[0]?.key
 	});
@@ -95,7 +113,7 @@
 {#if segments || search}
 	<div class="flex flex-wrap items-center gap-3 pb-3">
 		{#if segments}
-			<SegmentedFilter {segments} active={activeSegment} />
+			<SegmentedFilter {segments} active={activeSegment} testIdPrefix="{testIdPrefix}-segment" />
 		{/if}
 		{#if search}
 			<Input
@@ -143,7 +161,7 @@
 						</td>
 					{/each}
 				</tr>
-				{#if problem}
+				{#if problem && hasProblem(row.original)}
 					<!-- `-problem`, not the row's own id: `DataTable` composes row ids as
 					     `{testIdPrefix}-{row.id}` with no `-row-` segment, so reusing it
 					     would make every existing row assertion a strict-mode violation
@@ -175,7 +193,7 @@
 							     point: it says the columns still exist and the list is not
 							     broken. -->
 							<p
-								data-testid="table-no-matches"
+								data-testid="{testIdPrefix}-no-matches"
 								class="px-4 py-6 text-center text-base text-ink-muted"
 							>
 								{m.admin_no_matches({ query })}

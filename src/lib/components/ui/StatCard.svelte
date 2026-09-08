@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
+	import type { HTMLAttributes } from 'svelte/elements';
 
 	/**
 	 * A1's KPI tile. `tone` is the tile's *severity*, not its subject: A1 fills
@@ -7,13 +8,18 @@
 	 * that report a problem, so a glance at the row says whether anything needs
 	 * a person.
 	 */
+	// `class` is pulled out of the rest props on purpose — see `Input.svelte`:
+	// a literal `class=` written after `{...rest}` wins over a caller's, so
+	// spreading and then setting the attribute would silently discard it.
 	let {
 		label,
 		value,
 		tone = 'neutral',
 		detail = null,
 		href = null,
-		icon = null
+		icon = null,
+		class: className = '',
+		...rest
 	}: {
 		label: string;
 		value: string | number;
@@ -21,7 +27,7 @@
 		detail?: string | null;
 		href?: string | null;
 		icon?: Component | null;
-	} = $props();
+	} & HTMLAttributes<HTMLElement> = $props();
 
 	const SURFACE = {
 		neutral: 'border-line bg-panel text-ink',
@@ -40,8 +46,11 @@
 
 <svelte:element
 	this={href ? 'a' : 'div'}
+	{...rest}
 	{href}
-	class="grid content-start gap-2 rounded-md border px-4 py-3 {SURFACE[tone]}"
+	class="grid content-start gap-2 rounded-md border px-4 py-3 {SURFACE[tone]}{className
+		? ` ${className}`
+		: ''}"
 >
 	<div class="flex items-start gap-2">
 		<span class="text-lg">{label}</span>
