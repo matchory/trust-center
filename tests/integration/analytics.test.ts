@@ -3,11 +3,19 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	accessGrant,
+	accessGrantDocument,
+	accessGrantGroup,
+	accessGrantTier,
+	accessGroup,
 	accessRequest,
 	accessRequestDocument,
 	auditEvent,
 	document,
 	documentCategory,
+	ndaAcceptance,
+	ndaTemplate,
+	ndaTemplateVersion,
 	requester
 } from '../../src/lib/server/db/schema';
 import {
@@ -33,6 +41,8 @@ const createdDocumentIds: string[] = [];
 const createdCategoryIds: string[] = [];
 const createdRequestIds: string[] = [];
 const createdRequesterIds: string[] = [];
+const createdGroupIds: string[] = [];
+const createdTemplateIds: string[] = [];
 const marker = randomUUID();
 
 beforeAll(() => {
@@ -53,9 +63,24 @@ afterAll(async () => {
 		.delete(accessRequestDocument)
 		.where(inArray(accessRequestDocument.requestId, createdRequestIds));
 	await db.delete(accessRequest).where(inArray(accessRequest.id, createdRequestIds));
+	// Deleting the requesters cascades their grants (and with them every
+	// access_grant_tier / _group / _document row) and their acceptances, which is
+	// what lets the group and template rows below go at all: access_grant_group
+	// references access_group under RESTRICT, and nda_acceptance references
+	// nda_template_version under RESTRICT. Enumerated before writing rather than
+	// discovered one failure at a time (CLAUDE.md).
 	await db.delete(requester).where(inArray(requester.id, createdRequesterIds));
 	await db.delete(document).where(inArray(document.id, createdDocumentIds));
 	await db.delete(documentCategory).where(inArray(documentCategory.id, createdCategoryIds));
+	await db.delete(accessGroup).where(inArray(accessGroup.id, createdGroupIds));
+	// Versions before templates, and both scoped: `nda-templates.test.ts` still
+	// sweeps these two tables wholesale (backlog NDA-TEMPLATES-SWEEP), and a
+	// version left behind here would make that file's delete fail on the
+	// RESTRICT rather than this one.
+	await db
+		.delete(ndaTemplateVersion)
+		.where(inArray(ndaTemplateVersion.templateId, createdTemplateIds));
+	await db.delete(ndaTemplate).where(inArray(ndaTemplate.id, createdTemplateIds));
 	await close();
 });
 
@@ -103,6 +128,90 @@ async function seedRequest(requesterId: string, status: string): Promise<string>
 		)
 		.returning({ id: accessRequest.id });
 	createdRequestIds.push(row!.id);
+	return row!.id;
+}
+
+async function seedGroup(slug: string): Promise<string> {
+	const [row] = await db
+		.insert(accessGroup)
+		.values({ slug, position: 0 })
+		.returning({ id: accessGroup.id });
+	createdGroupIds.push(row!.id);
+	return row!.id;
+}
+
+/** A published template with one version — the shape an acceptance references. */
+async function seedTemplateVersion(
+	slug: string,
+	version: number
+): Promise<{ templateId: string; versionId: string }> {
+	const [template] = await db
+		.insert(ndaTemplate)
+		.values({ slug })
+		.returning({ id: ndaTemplate.id });
+	createdTemplateIds.push(template!.id);
+
+	const [row] = await db
+		.insert(ndaTemplateVersion)
+		.values({ templateId: template!.id, version, effectiveFrom: new Date() })
+		.returning({ id: ndaTemplateVersion.id });
+	return { templateId: template!.id, versionId: row!.id };
+}
+
+/**
+ * A grant with its three scope sets. `expiresAt` is set rather than left null
+ * because `access_grant_inert_check` requires one of the two, and a live grant
+ * is the case these scope assertions are about.
+ */
+async function seedGrant(
+	requesterId: string,
+	scope: { tiers?: string[]; groupIds?: string[]; documentIds?: string[] } = {}
+): Promise<string> {
+	const [row] = await db
+		.insert(accessGrant)
+		.values({
+			requesterId,
+			termDays: 90,
+			expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
+		})
+		.returning({ id: accessGrant.id });
+	const grantId = row!.id;
+
+	if (scope.tiers?.length) {
+		await db.insert(accessGrantTier).values(scope.tiers.map((tier) => ({ grantId, tier })));
+	}
+	if (scope.groupIds?.length) {
+		await db
+			.insert(accessGrantGroup)
+			.values(scope.groupIds.map((groupId) => ({ grantId, groupId })));
+	}
+	if (scope.documentIds?.length) {
+		await db
+			.insert(accessGrantDocument)
+			.values(scope.documentIds.map((documentId) => ({ grantId, documentId })));
+	}
+	return grantId;
+}
+
+async function seedAcceptance(
+	requesterId: string,
+	versionId: string,
+	sha256: string
+): Promise<string> {
+	const [row] = await db
+		.insert(ndaAcceptance)
+		.values({
+			requesterId,
+			versionId,
+			typedName: 'A Person',
+			email: `analytics-${randomUUID()}@acme.example`,
+			company: 'Acme GmbH',
+			// Denormalized at acceptance time and never blanked by a purge, which
+			// is the whole point of the erasure case below.
+			companyDomain: 'acme.example',
+			templateSha256: sha256
+		})
+		.returning({ id: ndaAcceptance.id });
 	return row!.id;
 }
 
@@ -322,5 +431,97 @@ describe('companyDetail', () => {
 		expect(detail.requesters.some((row) => row.id === person)).toBe(false);
 		// And their download is no longer attributed to the company.
 		expect(detail.downloads.some((row) => row.slug.startsWith('analytics-erasure-'))).toBe(false);
+	});
+
+	// Design §4: "each access grant, with its scope". All three sets on one
+	// grant, because `access.ts` is explicit that none implies another — a query
+	// that read only tiers would pass a fixture carrying only tiers.
+	it('carries all three of a grant’s scope sets, groups named by slug', async () => {
+		const person = await seedRequester();
+		const groupSlug = `analytics-grp-${randomUUID()}`;
+		const groupId = await seedGroup(groupSlug);
+		const docA = await seedDocument(`analytics-scope-a-${randomUUID()}`);
+		const docB = await seedDocument(`analytics-scope-b-${randomUUID()}`);
+
+		const grantId = await seedGrant(person, {
+			tiers: ['request'],
+			groupIds: [groupId],
+			documentIds: [docA, docB]
+		});
+
+		const detail = await companyDetail(db, 'acme.example');
+		const grant = detail.grants.find((row) => row.id === grantId);
+
+		expect(grant).toBeDefined();
+		expect(grant!.tiers).toEqual(['request']);
+		// The slug, not the uuid: an auditor can read one and not the other.
+		expect(grant!.groupSlugs).toEqual([groupSlug]);
+		expect(grant!.documentCount).toBe(2);
+	});
+
+	it('carries an acceptance with its template, version and hash', async () => {
+		const person = await seedRequester();
+		const slug = `analytics-tpl-${randomUUID()}`;
+		const { versionId } = await seedTemplateVersion(slug, 3);
+		const sha = randomUUID().replace(/-/g, '').repeat(2);
+		const acceptanceId = await seedAcceptance(person, versionId, sha);
+
+		const detail = await companyDetail(db, 'acme.example');
+		const acceptance = detail.acceptances.find((row) => row.id === acceptanceId);
+
+		expect(acceptance).toBeDefined();
+		expect(acceptance!.templateSlug).toBe(slug);
+		expect(acceptance!.version).toBe(3);
+		expect(acceptance!.templateSha256).toBe(sha);
+		expect(acceptance!.typedName).toBe('A Person');
+	});
+
+	/**
+	 * The reason `companyDetail` filters acceptances by requester id and not by
+	 * `nda_acceptance.company_domain`, proved rather than argued.
+	 *
+	 * That column exists, is indexed, and is the obvious filter — and it is a
+	 * trap. `purgeRequester` blanks `requester.company_domain` but deliberately
+	 * leaves `nda_acceptance`'s identity columns standing (Art. 17(3)(e), stated
+	 * in purge.ts), `company_domain` among them. So the acceptance row still says
+	 * `acme.example` after the purge, and a domain-keyed query would put an
+	 * erased person's typed name into the one document spec §4.1 promises they
+	 * are absent from.
+	 *
+	 * The assertion that the row survives is what makes the other one mean
+	 * something: without it this passes identically against an implementation
+	 * that simply deleted the acceptance, which is the behaviour purge.ts
+	 * explicitly refuses.
+	 */
+	it('drops an erased requester’s acceptance from the report while the record survives', async () => {
+		const person = await seedRequester();
+		const staffId = await seedStaff(db);
+		const { versionId } = await seedTemplateVersion(`analytics-tpl-${randomUUID()}`, 1);
+		const acceptanceId = await seedAcceptance(person, versionId, 'b'.repeat(64));
+
+		expect(
+			(await companyDetail(db, 'acme.example')).acceptances.some((row) => row.id === acceptanceId)
+		).toBe(true);
+
+		await purgeRequester(db, {
+			requesterId: person,
+			staffUserId: staffId,
+			ip: null,
+			storage: noStorage
+		});
+
+		const [surviving] = await db
+			.select({ domain: ndaAcceptance.companyDomain, typedName: ndaAcceptance.typedName })
+			.from(ndaAcceptance)
+			.where(eq(ndaAcceptance.id, acceptanceId));
+
+		// The record is retained in full, domain column included — this is what
+		// makes a domain-keyed filter a leak rather than a style preference.
+		expect(surviving?.domain).toBe('acme.example');
+		expect(surviving?.typedName).toBe('A Person');
+
+		// And it is absent from the report all the same.
+		const detail = await companyDetail(db, 'acme.example');
+		expect(detail.acceptances.some((row) => row.id === acceptanceId)).toBe(false);
 	});
 });

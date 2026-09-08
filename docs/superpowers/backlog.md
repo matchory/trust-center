@@ -128,15 +128,6 @@ product decision, not a gap in the implementation.
 first contact than an approval, and "access to 0 documents" is a poor one. The fix needs a
 non-live variant of `grantCoversDocument`.
 
-**`REPORT-ACCEPTANCES` — the access report omits agreement acceptances and grant scope.** From the
-analytics plan, 2026-09-07. Design §4 lists both — template, version and SHA-256 for each acceptance;
-tiers, groups and term length for each grant's scope — among what the report contains, but
-`CompanyDetail` (`src/lib/server/analytics/index.ts`) carries neither, and `reportBody()` says so in
-the PDF's own "Scope of this report" section rather than silently under-reporting. Closing it needs its
-own query against `nda_acceptance` and the grant-scope join tables, plus its own tests — `companyDetail`
-was built to answer requesters, grants and downloads, not acceptances. A completeness gap, honestly
-disclosed rather than a silent one, and the disclosure is not a reason to leave it.
-
 **`DASHBOARD-EMPTY-FUNNEL` — the funnel panel renders five labelled zero counters rather than an
 empty state.** From the analytics plan, 2026-09-07. Every other dashboard panel
 (`admin_dashboard_downloads`, `_demand`, `_companies`) falls back to `EmptyState` when its window
@@ -180,11 +171,29 @@ other four full runs. Deliberately not chased on one occurrence — and recorded
 because a publish that succeeds when a locale is incomplete is a correctness claim, not a UI timing
 detail. Reproduce before theorising.
 
-**`TELEMETRY-PROVIDER-TIMEOUT` — `telemetry-provider.test.ts`'s idempotence case timed out once.**
-Found 2026-09-07, under a machine running twelve agents, several Testcontainers stacks and an e2e
-build at once. It passes 5/5 in isolation and nothing in the working tree touched it or the module it
-covers, so a 5-second timeout on an awaited SDK import under that load is the parsimonious
-explanation. **A watch item, not a diagnosis** — if it recurs on a quiet machine it is real.
+**`TELEMETRY-PROVIDER-TIMEOUT` — `telemetry-provider.test.ts`'s idempotence case times out
+intermittently.** Found 2026-09-07, under a machine running twelve agents, several Testcontainers
+stacks and an e2e build at once. It passes 5/5 in isolation and nothing in the working tree touched it
+or the module it covers, so a 5-second timeout on an awaited SDK import under that load was the
+parsimonious explanation. **It recurred on 2026-09-08 on a far quieter machine — 3 failures in 6
+consecutive full unit runs — which was this entry's own test for "real", so it is no longer a watch
+item.** It is still not attributed, and the 2026-09-08 pass ruled out the obvious suspect rather than
+finding the cause:
+
+- Not the working tree that surfaced it. The tree under test touched analytics, the audit meta
+  registry and the CSV export, none of which the telemetry module imports.
+- **Not simply "the tree with the change is slower".** The same tree then passed 5/5 consecutive full
+  runs an hour later with nothing edited between, and `HEAD` passed 6/6 shuffled full runs. The
+  variable is the machine, not the diff — which is what makes a bisect against the working tree the
+  wrong next move.
+- The failing case is the one that awaits the real SDK import (`startTelemetry(on)`), against
+  vitest's 5-second default. Every other case in the file takes the no-endpoint path and loads no SDK.
+
+**The next attempt should measure the import rather than the test**: time the awaited
+`import('@opentelemetry/sdk-node')` on a cold module graph under a full run, and decide whether the
+5-second default is simply too tight for a dynamic import of that size on a loaded machine. If it is,
+this is a test-timeout defect and not a product one — but that is a measurement nobody has taken, and
+raising the timeout before taking it would only make the symptom rarer.
 
 **`EGRESS-FANOUT-FLAKE` — `egress-fanout.test.ts` failed six cases in one shuffled full run.**
 Found 2026-09-07 and **not attributed**. It passes alone (10/10), passes paired with the file whose
@@ -295,6 +304,36 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-09-08
+
+**`REPORT-ACCEPTANCES` — the access report now carries acceptances and grant scope.** Design §4's
+third and fourth bullets, both of which `reportBody()` had been disclaiming in the PDF's own "Scope of
+this report". `CompanyDetail` gained `acceptances` (template slug, version, template SHA-256 and the
+signatory's typed name) and three scope fields per grant (`tiers`, `groupSlugs`, `documentCount`), and
+the scope statement's disclaimer is gone — a statement that under-claims is as wrong as one that
+over-claims, and a unit case now forbids the old sentence returning.
+
+**The one real decision was which column to filter acceptances on, and it is a trap worth recording.**
+`nda_acceptance.company_domain` exists, is indexed, and is the obvious filter — and it is wrong.
+`purgeRequester` blanks `requester.company_domain` but deliberately leaves `nda_acceptance`'s identity
+columns standing under the Art. 17(3)(e) exemption, `company_domain` among them. So an erased person's
+acceptance row still reads `acme.example` after the purge, and a domain-keyed query would put their
+typed name into the one document spec §4.1 promises they are absent from. The query filters on the
+`ids` list instead, the same mechanism grants and downloads already relied on.
+
+That is proved rather than argued: an integration case purges a requester, asserts the acceptance row
+*survives in full* — domain column included, which is what makes the domain filter a leak rather than
+a style preference — and then asserts it is absent from `companyDetail`. Swapping the filter to
+`company_domain` fails exactly that case.
+
+The company page does **not** render acceptances, and drops the field explicitly rather than spreading
+`detail`: a load's return value is serialised to the browser whether a component reads it or not, and
+an acceptance carries a typed name and a template hash.
+
+Coverage: 6 unit cases (including the scope-statement regression guard and a hostile `typed_name`,
+which reaches the report through a different field than the requester name and is exactly how escaping
+gets forgotten for one of them), 3 integration cases, and the e2e report case extended to assert the
+new sections survive PDF layout — proved to bite by deleting the section and watching only that case
+fail. `access_report.generated` gained `acceptanceCount`.
 
 **`CSV-FORMULA` — the audit CSV export emitted live formulas.** Closed by reproducing it first, and
 the reproduction corrected the entry: it named `meta` as the carrier, and `meta` cannot be one —

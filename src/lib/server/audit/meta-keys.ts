@@ -274,7 +274,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `subjectId` is the company domain, not a person, so counts are all `meta`
 	// carries: a requester count is company data, and the report's own prose is
 	// not duplicated into a column that can never be corrected afterwards.
-	'access_report.generated': ['requesterCount', 'grantCount', 'downloadCount'],
+	'access_report.generated': ['requesterCount', 'grantCount', 'acceptanceCount', 'downloadCount'],
 	// The CSV export leaves the box as a portable file too, same trigger as
 	// `access_report.generated` above, and the same discipline: the filter that
 	// produced it and how many rows it held, never the rows themselves — the

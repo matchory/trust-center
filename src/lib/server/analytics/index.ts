@@ -1,14 +1,23 @@
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import {
 	accessGrant,
+	accessGrantDocument,
+	accessGrantGroup,
+	accessGrantTier,
+	accessGroup,
 	accessRequest,
 	accessRequestDocument,
 	auditEvent,
 	document,
+	ndaAcceptance,
+	ndaTemplate,
+	ndaTemplateVersion,
 	requester
 } from '../db/schema';
+import { groupByKey } from '../collections';
 import type { Db } from '../db';
 import type { AnalyticsWindow } from '../../analytics-types';
+import type { ScopeTier } from '../../access-types';
 
 /**
  * Every dashboard query starts here. `audit_event` is append-only and never
@@ -188,6 +197,30 @@ export type CompanyDetail = {
 		expiresAt: Date | null;
 		acceptanceDueAt: Date | null;
 		revokedAt: Date | null;
+		/**
+		 * The three parallel sets `access.ts` defines a scope as — "and nothing
+		 * implies anything else". Tiers and groups are named, because an auditor
+		 * can read `soc2-bundle` and cannot read a uuid; documents are counted,
+		 * matching what `requesterDetail` shows an operator on the sibling screen
+		 * rather than inventing a second way to state the same thing.
+		 */
+		tiers: ScopeTier[];
+		groupSlugs: string[];
+		documentCount: number;
+	}[];
+	/**
+	 * Design §4's fourth bullet. `typedName` rather than the requester's name:
+	 * what an acceptance records is the name the signatory typed, and that — not
+	 * the profile field it may since have diverged from — is the thing the
+	 * template hash attests to.
+	 */
+	acceptances: {
+		id: string;
+		acceptedAt: Date;
+		typedName: string;
+		templateSlug: string;
+		version: number;
+		templateSha256: string;
 	}[];
 	downloads: {
 		slug: string;
@@ -251,7 +284,7 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 	// to a literal, so it read like a column filter while compiling to a
 	// constant. `company_domain` is `''` for every erased requester, and this is
 	// the line that keeps a report about them from being assembled (spec §4.1).
-	if (domain === '') return { domain, requesters: [], grants: [], downloads: [] };
+	if (domain === '') return { domain, requesters: [], grants: [], acceptances: [], downloads: [] };
 
 	const requesters = await db
 		.select({
@@ -265,11 +298,12 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 		.orderBy(requester.firstSeenAt);
 
 	const ids = requesters.map((row) => row.id);
-	if (ids.length === 0) return { domain, requesters: [], grants: [], downloads: [] };
+	if (ids.length === 0)
+		return { domain, requesters: [], grants: [], acceptances: [], downloads: [] };
 
-	// Both reads depend only on `ids`, so they go together — the same batching
-	// `downloads()` and `funnel()` do, and this is the slower pair.
-	const [grants, rows] = await Promise.all([
+	// All three reads depend only on `ids`, so they go together — the same
+	// batching `downloads()` and `funnel()` do, and this is the slower group.
+	const [grantRows, rows, acceptances] = await Promise.all([
 		db
 			.select({
 				id: accessGrant.id,
@@ -314,8 +348,78 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 					inArray(auditEvent.actorId, ids)
 				)
 			)
-			.orderBy(desc(auditEvent.at))
+			.orderBy(desc(auditEvent.at)),
+
+		// Scoped by requester id, and deliberately **not** by
+		// `nda_acceptance.company_domain` — even though that column exists, is
+		// indexed, and looks like the natural filter.
+		//
+		// `nda_acceptance` is the one table a purge leaves identity columns
+		// standing in: `purge.ts` states the Art. 17(3)(e) exemption and nulls
+		// only `record_pdf_key` there, so a purged requester's `typed_name`,
+		// `email` and `company_domain` all survive. Filtering on that column would
+		// therefore put an erased person's typed name into the one document spec
+		// §4.1 promises they are absent from — the exact failure the domain filter
+		// on `requesters` exists to prevent, reintroduced through a side door.
+		// `ids` excludes them by the same mechanism grants and downloads rely on.
+		//
+		// Both joins are inner and cannot drop a row: `version_id` and
+		// `template_id` are NOT NULL and both reference under RESTRICT, so the
+		// parents cannot be deleted out from under an acceptance.
+		db
+			.select({
+				id: ndaAcceptance.id,
+				acceptedAt: ndaAcceptance.acceptedAt,
+				typedName: ndaAcceptance.typedName,
+				templateSlug: ndaTemplate.slug,
+				version: ndaTemplateVersion.version,
+				templateSha256: ndaAcceptance.templateSha256
+			})
+			.from(ndaAcceptance)
+			.innerJoin(ndaTemplateVersion, eq(ndaTemplateVersion.id, ndaAcceptance.versionId))
+			.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
+			.where(inArray(ndaAcceptance.requesterId, ids))
+			.orderBy(desc(ndaAcceptance.acceptedAt))
 	]);
+
+	// Every grant's scope in three queries rather than three per grant, the
+	// batching `requesterDetail` established for the same three sets. No
+	// empty-id guard: `inArray(col, [])` renders as `false`, so a domain with no
+	// grants asks three questions that correctly return nothing.
+	//
+	// Named by slug, not by the translated name in `access_group_translation`:
+	// the report is one English document with no locale to pick, and it already
+	// names documents by slug for the same reason.
+	const grantIds = grantRows.map((grant) => grant.id);
+	const [tierRows, groupRows, documentRows] = await Promise.all([
+		db
+			.select({ grantId: accessGrantTier.grantId, tier: accessGrantTier.tier })
+			.from(accessGrantTier)
+			.where(inArray(accessGrantTier.grantId, grantIds))
+			.orderBy(asc(accessGrantTier.tier)),
+		db
+			.select({ grantId: accessGrantGroup.grantId, slug: accessGroup.slug })
+			.from(accessGrantGroup)
+			.innerJoin(accessGroup, eq(accessGroup.id, accessGrantGroup.groupId))
+			.where(inArray(accessGrantGroup.grantId, grantIds))
+			.orderBy(asc(accessGroup.slug)),
+		db
+			.select({ grantId: accessGrantDocument.grantId, count: sql<number>`count(*)::int` })
+			.from(accessGrantDocument)
+			.where(inArray(accessGrantDocument.grantId, grantIds))
+			.groupBy(accessGrantDocument.grantId)
+	]);
+
+	const tiersByGrant = groupByKey(tierRows, (row) => row.grantId);
+	const groupsByGrant = groupByKey(groupRows, (row) => row.grantId);
+	const documentsByGrant = new Map(documentRows.map((row) => [row.grantId, row.count]));
+
+	const grants = grantRows.map((grant) => ({
+		...grant,
+		tiers: (tiersByGrant.get(grant.id) ?? []).map((row) => row.tier as ScopeTier),
+		groupSlugs: (groupsByGrant.get(grant.id) ?? []).map((row) => row.slug),
+		documentCount: documentsByGrant.get(grant.id) ?? 0
+	}));
 
 	// The report's whole purpose (spec §4) is naming who took what, so the
 	// join back to a name happens here rather than leaving two lists for a
@@ -324,5 +428,5 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 	const nameById = new Map(requesters.map((r) => [r.id, r.name]));
 	const downloads = rows.map((row) => ({ ...row, requesterName: nameById.get(row.requesterId)! }));
 
-	return { domain, requesters, grants, downloads };
+	return { domain, requesters, grants, acceptances, downloads };
 }

@@ -21,7 +21,23 @@ const detail: CompanyDetail = {
 			grantedAt: new Date('2026-01-03'),
 			expiresAt: null,
 			acceptanceDueAt: new Date('2026-02-10'),
-			revokedAt: null
+			revokedAt: null,
+			// All three scope sets populated in the base fixture, because
+			// `access.ts` is explicit that none implies another: a fixture carrying
+			// only one would let a renderer that drops the other two pass.
+			tiers: ['request'],
+			groupSlugs: ['soc2-bundle'],
+			documentCount: 2
+		}
+	],
+	acceptances: [
+		{
+			id: 'a1',
+			acceptedAt: new Date('2026-01-03'),
+			typedName: 'A Person',
+			templateSlug: 'mutual-nda',
+			version: 3,
+			templateSha256: 'a'.repeat(64)
 		}
 	],
 	downloads: [
@@ -56,6 +72,18 @@ function flatten(node: Root | RootContent, out: string[]): string[] {
 	if (node.type === 'text') out.push(node.value);
 	if ('children' in node) for (const child of node.children) flatten(child, out);
 	return out;
+}
+
+/**
+ * The report as a reader receives it: parsed, then flattened to its text.
+ * Every value nobody on our side chose goes through `escapeInline`, so a slug
+ * or a name containing a Markdown-significant character — a hyphen is enough —
+ * is spelled with backslashes in the source and read back as itself. A case
+ * about what the document *says* has to assert here, not on the source.
+ */
+async function readerText(input = detail): Promise<string> {
+	const { parseAgreementBody } = await import('../../src/lib/markdown/subset');
+	return flatten(parseAgreementBody(render(input)), []).join('');
 }
 
 describe('reportBody', () => {
@@ -93,16 +121,19 @@ describe('reportBody', () => {
 		expect(body).toContain('whether before or after this report was generated');
 	});
 
-	// The first sentence must enumerate what the report covers and say plainly
-	// what it excludes, rather than claim "all activity" — agreement acceptances
-	// and grant scope are real activity this report does not carry (ruled as
-	// follow-up work, spec §4).
-	it('enumerates what it covers and says plainly what it excludes', () => {
+	// The first sentence must enumerate what the report covers rather than claim
+	// "all activity". It used to enumerate the two things the report did *not*
+	// carry; both now ship, so the disclaimer has to be gone — a scope statement
+	// that under-claims is as wrong as one that over-claims, and this is the
+	// assertion that would have caught the sentence being left behind.
+	it('enumerates what it covers, and no longer disclaims what it now carries', () => {
 		const body = render();
 
 		expect(body).not.toMatch(/covers all activity/i);
-		expect(body).toContain('agreement acceptances');
-		expect(body).toContain('scope of what was granted');
+		expect(body).toContain('the agreement acceptances attributed to them');
+		expect(body).toContain('the access grants issued to them and what each one covers');
+		expect(body).not.toMatch(/does not include agreement acceptances/i);
+		expect(body).not.toMatch(/scope of what was granted/i);
 	});
 
 	/**
@@ -197,6 +228,78 @@ describe('reportBody', () => {
 
 		expect(body).toContain('has since been deleted from this trust centre is still listed');
 		expect(body).toContain("named by that document's internal identifier");
+	});
+
+	// Design §4: "each access grant, with its scope". All three sets are named
+	// separately because none implies another — a grant carrying a tier and a
+	// group confers both, and a renderer that showed only one would describe the
+	// grant as narrower than it is.
+	// Asserted on the parsed text rather than the Markdown source: a slug goes
+	// through `escapeInline`, so `soc2-bundle` is spelled `soc2\-bundle` in the
+	// source and read back as itself. What the report promises is what the
+	// reader sees.
+	it('states all three parts of a grant’s scope', async () => {
+		const text = await readerText();
+
+		expect(text).toContain('tier request');
+		expect(text).toContain('group soc2-bundle');
+		expect(text).toContain('2 individually named documents');
+	});
+
+	// A grant with no scope row at all is representable, and an empty clause
+	// after "Scope:" reads as a rendering fault rather than as a fact.
+	it('says so plainly when a grant records no scope', () => {
+		const body = render(withGrant({ tiers: [], groupSlugs: [], documentCount: 0 }));
+
+		expect(body).toContain('Scope: no scope recorded.');
+	});
+
+	// Design §4: "each agreement acceptance, with the template, the version, and
+	// the template SHA-256". The hash is the half that makes the line evidence —
+	// it names the exact bytes agreed to — so it is asserted in full rather than
+	// by a prefix that a truncation would still satisfy.
+	it('names the template, the version and the full template hash', async () => {
+		const text = await readerText();
+
+		expect(text).toContain('mutual-nda');
+		expect(text).toContain('version 3');
+		expect(text).toContain('A Person');
+		expect(text).toContain('a'.repeat(64));
+	});
+
+	it('says an acceptance list is empty rather than omitting the section', () => {
+		const body = render({ ...detail, acceptances: [] });
+
+		expect(body).toContain('## Agreement acceptances');
+		expect(body).toContain('No agreement acceptance is currently attributed to this domain.');
+	});
+
+	// The erasure paragraph covers downloads, and had to grow to cover
+	// acceptances too: `purge.ts` leaves `nda_acceptance`'s identity columns
+	// standing under the Art. 17(3)(e) exemption, so an erased person's
+	// acceptance exists and is deliberately not listed. A reader who counts
+	// acceptances against agreements they know were signed must be told why the
+	// numbers differ, for the same reason §4.1 requires it of downloads.
+	it('discloses that an erased person’s acceptance is retained but unlisted', () => {
+		const body = render();
+
+		expect(body).toContain("an erased person's acceptance record is retained");
+		expect(body).toContain('it is not listed here and is not counted here');
+	});
+
+	// `typed_name` is free text the signatory themselves supplied, so it carries
+	// the same hazard as a requester's name one case below — and it reaches the
+	// report through a different field, which is exactly how the escaping gets
+	// forgotten for one of them.
+	it('escapes a hostile typed name on an acceptance', async () => {
+		const { parseAgreementBody } = await import('../../src/lib/markdown/subset');
+		const hostileName = 'A `Signer` <x> [y](z)';
+
+		const root = parseAgreementBody(
+			render({ ...detail, acceptances: [{ ...detail.acceptances[0]!, typedName: hostileName }] })
+		);
+
+		expect(flatten(root, []).join('')).toContain(hostileName);
 	});
 
 	/**

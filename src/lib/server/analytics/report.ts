@@ -86,10 +86,71 @@ function grantWording(grant: CompanyDetail['grants'][number], generatedAt: Date)
 	}
 }
 
+/**
+ * What the grant permitted, in words — design §4's "with its scope".
+ *
+ * The three sets are listed separately rather than merged into one phrase
+ * because `access.ts` is explicit that "nothing implies anything else": a grant
+ * naming a tier and a group confers both, and flattening them into a single
+ * count would tell a reader the grant was narrower than it is.
+ *
+ * A grant with no set at all is possible in the schema, and saying so plainly
+ * beats an empty clause that reads like a rendering bug.
+ */
+function grantScope(grant: CompanyDetail['grants'][number]): string {
+	const parts: string[] = [];
+
+	if (grant.tiers.length > 0) {
+		parts.push(
+			`${grant.tiers.length === 1 ? 'tier' : 'tiers'} ${grant.tiers.map((t) => `**${escapeInline(t)}**`).join(', ')}`
+		);
+	}
+	if (grant.groupSlugs.length > 0) {
+		parts.push(
+			`${grant.groupSlugs.length === 1 ? 'group' : 'groups'} ` +
+				grant.groupSlugs.map((slug) => `**${escapeInline(slug)}**`).join(', ')
+		);
+	}
+	if (grant.documentCount > 0) {
+		parts.push(
+			`${grant.documentCount} individually named ${grant.documentCount === 1 ? 'document' : 'documents'}`
+		);
+	}
+
+	return parts.length === 0 ? 'no scope recorded' : parts.join('; ');
+}
+
 function grantList(detail: CompanyDetail, generatedAt: Date): string {
 	if (detail.grants.length === 0) return 'No access grant has been issued to this domain.';
 	return detail.grants
-		.map((g) => `- Granted ${formatAt(g.grantedAt)} — ${grantWording(g, generatedAt)}`)
+		.map(
+			(g) =>
+				`- Granted ${formatAt(g.grantedAt)} — ${grantWording(g, generatedAt)}. ` +
+				`Scope: ${grantScope(g)}.`
+		)
+		.join('\n');
+}
+
+/**
+ * Each acceptance with the three things design §4 asks for — template, version
+ * and the template SHA-256 — plus the name the signatory typed, without which
+ * a per-company report lists agreements belonging to nobody.
+ *
+ * The hash is what makes the line evidence rather than an assertion: it names
+ * the exact bytes accepted, so a recipient holding the template can verify that
+ * what they were shown is what this report says was agreed.
+ */
+function acceptanceList(detail: CompanyDetail): string {
+	if (detail.acceptances.length === 0) {
+		return 'No agreement acceptance is currently attributed to this domain.';
+	}
+	return detail.acceptances
+		.map(
+			(a) =>
+				`- **${escapeInline(a.typedName)}** accepted **${escapeInline(a.templateSlug)}** ` +
+				`version ${a.version} on ${formatAt(a.acceptedAt)} — ` +
+				`template SHA-256 ${escapeInline(a.templateSha256)}`
+		)
 		.join('\n');
 }
 
@@ -121,9 +182,9 @@ export function reportBody(detail: CompanyDetail, generatedAt: Date, baseUrl: st
 
 ## Scope of this report
 
-This report lists, for **${domain}** as recorded up to the generation timestamp above: the requesters known at this domain, the access grants issued to them, and the document downloads attributed to them. It does not include agreement acceptances (which template, which version, and their hash) or the scope of what was granted (tiers, groups, term length) — those are tracked separately and are not part of this report. A download of a document that has since been deleted from this trust centre is still listed: it is named by that document's internal identifier, because its title no longer exists to be looked up.
+This report lists, for **${domain}** as recorded up to the generation timestamp above: the requesters known at this domain, the access grants issued to them and what each one covers, the agreement acceptances attributed to them, and the document downloads attributed to them. A download of a document that has since been deleted from this trust centre is still listed: it is named by that document's internal identifier, because its title no longer exists to be looked up. A grant's individually named documents are given as a count rather than by name, because a document removed from this trust centre also leaves the grants that named it.
 
-Anyone who has exercised their right to erasure, whether before or after this report was generated, does not appear above: their company affiliation is cleared, so they no longer show up among this domain's requesters, and separately the person recorded against their past downloads is cleared too. Those download events are not deleted — they remain in this trust centre's audit log, no longer linked to any person. As a result, the list of downloads below is not the complete history of downloads ever made for this domain: some downloads in this trust centre's own log belong to no name here. This report gives no count of such requesters, because that count would itself be information about people who asked to be forgotten.
+Anyone who has exercised their right to erasure, whether before or after this report was generated, does not appear above: their company affiliation is cleared, so they no longer show up among this domain's requesters, and separately the person recorded against their past downloads is cleared too. Those download events are not deleted — they remain in this trust centre's audit log, no longer linked to any person. As a result, the list of downloads below is not the complete history of downloads ever made for this domain: some downloads in this trust centre's own log belong to no name here. The same applies to the agreement acceptances: an erased person's acceptance record is retained, because an agreement that cannot identify who entered into it is not worth keeping, but it is not listed here and is not counted here. This report gives no count of such requesters, because that count would itself be information about people who asked to be forgotten.
 
 ## Requesters
 
@@ -132,6 +193,10 @@ ${requesterList(detail)}
 ## Access grants
 
 ${grantList(detail, generatedAt)}
+
+## Agreement acceptances
+
+${acceptanceList(detail)}
 
 ## Downloads
 
