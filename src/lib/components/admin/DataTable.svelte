@@ -149,11 +149,26 @@
 					     would make every existing row assertion a strict-mode violation
 					     across four spec files. -->
 					<tr data-testid="{testIdPrefix}-{row.id}-problem" class="border-t border-line">
+						<!-- `columns.length` counts hidden (`hideBelow`) columns too, so at a
+						     narrow viewport this colspan can exceed the columns the row above
+						     actually renders. Measured in Chromium (this repo's only e2e
+						     target — no `devices`/`browserName` override in
+						     playwright.config.ts): a `display:none` cell generates no
+						     table-cell box, so it does not enter the table's column count,
+						     and a colspan requesting more columns than the table has is
+						     clamped to the table's real column count — no phantom column, and
+						     this cell's rendered width matched the data row's exactly at both
+						     3-of-5 and 5-of-5 visible columns. `columns.length` is already the
+						     correct static upper bound; nothing to clamp by hand. -->
 						<td colspan={columns.length} class="px-3 py-2.5">{@render problem(row.original)}</td>
 					</tr>
 				{/if}
 			{:else}
 				<tr class="border-t border-line">
+					<!-- Same over-large-colspan question as the problem row above, and the
+					     same measured answer: the browser clamps it to the table's real
+					     (rendered) column count, so `columns.length` needs no adjustment
+					     for `hideBelow`. -->
 					<td colspan={columns.length}>
 						{#if rows.length > 0}
 							<!-- Filtered-empty. The header above stays, which is A10's
