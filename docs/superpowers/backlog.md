@@ -74,27 +74,6 @@ The third part of this finding was fixed on 2026-09-06: the slot is now consumed
 lock, so a pre-auth limiter keyed on a shared proxy address would serialise precisely where it is
 least affordable.
 
-**`META-OPERATOR-TEXT` — four `meta` fields still publish free text somebody typed.**
-Surfaced 2026-09-07 by building the `META_KEYS` registry, which required reading all 65 `recordEvent`
-call sites. **Considered and deliberately left open** in the same pass that closed the staff-identity
-exposure, so this is a scoped decision rather than an oversight:
-
-- `document_file.uploaded` → `filename`. The operator's original filename, and in practice often a
-  customer or deal name (`acme-dpa-signed.pdf`). The same class as `ruleSchema.note`, which *was*
-  closed — the difference is that a note has a live home on `access_rule` to be read from, and a
-  filename's only home is the audit row.
-- `event_endpoint.*` and `api_token.created` → `name`. Unvalidated operator labels.
-  `event_endpoint.name` is already kept out of *telemetry* labels on the reasoning that "unvalidated
-  free text in a metric label is how an address ends up in a monitoring platform" — the argument is
-  stronger, not weaker, for a published and unerasable column.
-- `subprocessor.updated` → `dpaUrl`, which in some deployments is a pre-signed link.
-
-**`META-ID-LISTS` — the id-list convention is applied inconsistently.** From the same pass.
-`groupIds`, `labelIds` and `requirements` are published as id lists in several places, while the
-`update` and `control` editors deliberately strip id sets in favour of counts *because* "the audit log
-must not accumulate id lists it cannot query on". Three sites keep them. Either the convention is
-right and those sites should follow it, or it is wrong and the two editors are losing information.
-
 **`WITHHOLD-MARKER` — a consumer is not told that a key was withheld.** From 2026-09-07's
 withholding work, recorded in the inbound-API spec §12.4. At the *write* the names of dropped keys are
 recorded on the event (`metaKeysDropped`); at the *read* nothing distinguishes "this event has no
@@ -170,30 +149,6 @@ Found 2026-09-07. "Publishing is refused while a locale has no body" timed out w
 other four full runs. Deliberately not chased on one occurrence — and recorded rather than dismissed,
 because a publish that succeeds when a locale is incomplete is a correctness claim, not a UI timing
 detail. Reproduce before theorising.
-
-**`TELEMETRY-PROVIDER-TIMEOUT` — `telemetry-provider.test.ts`'s idempotence case times out
-intermittently.** Found 2026-09-07, under a machine running twelve agents, several Testcontainers
-stacks and an e2e build at once. It passes 5/5 in isolation and nothing in the working tree touched it
-or the module it covers, so a 5-second timeout on an awaited SDK import under that load was the
-parsimonious explanation. **It recurred on 2026-09-08 on a far quieter machine — 3 failures in 6
-consecutive full unit runs — which was this entry's own test for "real", so it is no longer a watch
-item.** It is still not attributed, and the 2026-09-08 pass ruled out the obvious suspect rather than
-finding the cause:
-
-- Not the working tree that surfaced it. The tree under test touched analytics, the audit meta
-  registry and the CSV export, none of which the telemetry module imports.
-- **Not simply "the tree with the change is slower".** The same tree then passed 5/5 consecutive full
-  runs an hour later with nothing edited between, and `HEAD` passed 6/6 shuffled full runs. The
-  variable is the machine, not the diff — which is what makes a bisect against the working tree the
-  wrong next move.
-- The failing case is the one that awaits the real SDK import (`startTelemetry(on)`), against
-  vitest's 5-second default. Every other case in the file takes the no-endpoint path and loads no SDK.
-
-**The next attempt should measure the import rather than the test**: time the awaited
-`import('@opentelemetry/sdk-node')` on a cold module graph under a full run, and decide whether the
-5-second default is simply too tight for a dynamic import of that size on a loaded machine. If it is,
-this is a test-timeout defect and not a product one — but that is a measurement nobody has taken, and
-raising the timeout before taking it would only make the symptom rarer.
 
 **`EGRESS-FANOUT-FLAKE` — `egress-fanout.test.ts` failed six cases in one shuffled full run.**
 Found 2026-09-07 and **not attributed**. It passes alone (10/10), passes paired with the file whose
@@ -299,6 +254,71 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-09-08
+
+**`TELEMETRY-PROVIDER-TIMEOUT` — diagnosed, and it was not the SDK import.** The entry named the
+measurement to take (time the awaited import); taking it disproved the hypothesis it was meant to
+confirm. Timed separately under a full-suite run:
+
+| Step | Under full-suite load |
+| --- | --- |
+| The seven awaited SDK imports | 79–131 ms |
+| `startTelemetry` entire | 100–232 ms |
+| The second, guarded call | 1 ms |
+| **`shutdownTelemetry`** | **4.3–11.0 s** |
+
+Against a 5-second default, so the budget was being spent almost entirely on shutdown. **The cause is
+`startTelemetry`'s four observable queue-depth gauges** (mail, egress, and one per audit sink). A
+metric reader's shutdown performs a final collect, which invokes every observable callback, and each
+of those dynamically imports `db/instance` plus its domain module — deliberately, so that importing
+telemetry never reaches for a connection. In a unit run those imports are cold and go through Vite's
+module runner while sixty-odd other files compete for the machine, so what the case was really timing
+is four cold imports of the data layer.
+
+Building the same two providers with **no instruments registered** shuts down in ~1 ms, which is what
+rules out the exporters and the dead discard port that the file's own comments spend most of their
+length reasoning about.
+
+**A test-environment cost, not a product defect:** in a running deployment those modules are long
+since warm and the gauges query a live database. The case now carries an explicit 30-second timeout
+and the measurement above as its comment; the alternative — not registering the gauges — would test
+something other than what ships. Six consecutive full unit runs green afterwards, against 3 failures
+in 6 before.
+
+**One product observation, recorded rather than actioned:** `shutdownTelemetry` issues four database
+queries during process termination. That is fine while the database is reachable, which on SIGTERM it
+normally is. Worth knowing if shutdown ever needs to be fast on a deployment whose database is already
+gone.
+
+**`META-OPERATOR-TEXT` — decided: the four fields keep publishing what an operator typed.** Ruled by
+the repository owner on 2026-09-08, on the flagship case — the uploaded `filename`, which is the
+hardest of the four because in practice it often carries a customer or deal name
+(`acme-dpa-signed.pdf`) and its only home is the audit row. The audit invariant spec §10 states is
+about **requester** personal data, confined to `ip`, `ua` and `actor_id`; none of these four fields is
+requester data, and a record that cannot say which file was uploaded is not an audit trail.
+
+The other three follow, and one of them the entry had wrong. `event_endpoint.name` and
+`api_token.created`'s `name` are operator labels, strictly less sensitive than the filename that was
+just preserved. **`subprocessor.updated`'s `dpaUrl` is not the exposure the entry claimed**: it is
+rendered as a public `<a href>` on `/subprocessors` for every published row
+(`src/routes/(portal)/subprocessors/+page.svelte`), so whatever is in that column is already served to
+anonymous visitors. Publishing it to `activity:read` adds nothing. The "in some deployments a
+pre-signed link" concern is real, but it is a concern about putting a pre-signed link on a public
+page, not about the audit log — and it belongs to whoever writes that column, not here.
+
+**`META-ID-LISTS` — decided: the convention is right, and the two editors now follow it.** Ruled by
+the repository owner on 2026-09-08. The `control` and `update` editors published `evidenceCount` and
+`subprocessorCount` on the reasoning that "the audit log must not accumulate id lists it cannot query
+on", while `document.updated`, `api_token.created` and the access-decision events all published
+theirs — the log was inconsistent about the same kind of fact. A count is the lossy side of that
+inconsistency: "three documents became evidence for this control" cannot answer *which*, which is the
+question an audit of a compliance claim actually asks.
+
+`control.updated` / `.published` now publish `evidenceIds`, `update.updated` / `.published` publish
+`subprocessorIds` — renamed from the control form's `evidence` so that every id set in the published
+shape is spelled `...Ids`. No new guard was needed: `tests/unit/audit-meta-keys.test.ts` resolves each
+editor's `meta` override statically and compares it to `META_KEYS` in both directions, which was
+confirmed by leaving one declaration stale and watching two cases name the exact key, in both
+directions, unprompted.
 
 **`UPLOAD-REPLACE-E2E` — a replacement upload is now driven by a browser.**
 `tests/e2e/admin-upload.spec.ts` uploads a second file to the same document and locale and asserts

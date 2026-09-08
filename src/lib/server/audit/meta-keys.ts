@@ -210,8 +210,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `evidence` is a set of document ids the editor's `meta` override replaces
 	// with `evidenceCount`: ids are references, not control metadata.
 	'control.created': ['slug'],
-	'control.updated': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceCount'],
-	'control.published': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceCount'],
+	'control.updated': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceIds'],
+	'control.published': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceIds'],
 	'control.translation.updated': ['locales'],
 	'control.deleted': [],
 	'control_group.created': ['slug'],
@@ -253,8 +253,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// The subject type is `update_post` while the action reads `update.*`; the
 	// editor's `meta` override replaces `subprocessorIds` with a count.
 	'update.created': ['slug', 'kind'],
-	'update.updated': ['slug', 'kind', 'publishedAt', 'subprocessorCount'],
-	'update.published': ['slug', 'kind', 'publishedAt', 'subprocessorCount'],
+	'update.updated': ['slug', 'kind', 'publishedAt', 'subprocessorIds'],
+	'update.published': ['slug', 'kind', 'publishedAt', 'subprocessorIds'],
 	'update.translation.updated': ['locales'],
 	'update.deleted': [],
 

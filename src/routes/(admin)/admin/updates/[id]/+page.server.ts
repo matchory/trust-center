@@ -65,13 +65,20 @@ export const actions: Actions = {
 			await setUpdateSubprocessors(db, id, subprocessorIds);
 		},
 		isPublished: (data) => data.publishedAt !== null && data.publishedAt.getTime() <= Date.now(),
-		// Ids are references, not post metadata — the control editor made the same
-		// call, and the audit log must not accumulate id lists it cannot query on.
+		// The id list, not a count of it (backlog META-ID-LISTS, decided
+		// 2026-09-08) — same reversal as the control editor, which this one
+		// followed into the count in the first place. Which subprocessors an
+		// update named is the fact worth keeping: a count cannot answer whether a
+		// particular processor was disclosed in a particular post, which is what
+		// a customer asking about their own data actually wants.
+		//
+		// The override stays for `publishedAt`, which is a `Date` the rest of the
+		// published shape spells as an ISO string.
 		meta: ({ subprocessorIds, ...rest }) => ({
 			slug: rest.slug,
 			kind: rest.kind,
 			publishedAt: rest.publishedAt?.toISOString() ?? null,
-			subprocessorCount: subprocessorIds.length
+			subprocessorIds
 		}),
 		fallbackField: 'slug'
 	}),

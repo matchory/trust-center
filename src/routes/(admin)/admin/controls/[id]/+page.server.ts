@@ -56,9 +56,20 @@ export const actions: Actions = {
 			await setControlEvidence(db, id, evidence);
 		},
 		isPublished: (data) => data.published,
-		// Evidence ids are a set of document references, not control metadata;
-		// the previous implementation left them out of the audit meta too.
-		meta: ({ evidence, ...rest }) => ({ ...rest, evidenceCount: evidence.length }),
+		// The id list, not a count of it (backlog META-ID-LISTS, decided
+		// 2026-09-08). This used to publish `evidenceCount` on the reasoning that
+		// "the audit log must not accumulate id lists it cannot query on", while
+		// `document.updated`, `api_token.created` and the access-decision events
+		// all published theirs — so the log was inconsistent about the same kind
+		// of fact. The convention was ruled correct, and a count is the lossy
+		// side of it: "three documents became evidence for this control" cannot
+		// answer *which*, which is the question an audit of a compliance claim
+		// actually asks.
+		//
+		// Renamed from the form's `evidence` to `evidenceIds` rather than
+		// published as-is: these are `document.id` references, and the published
+		// shape names id sets `...Ids` everywhere else.
+		meta: ({ evidence, ...rest }) => ({ ...rest, evidenceIds: evidence }),
 		fallbackField: 'slug'
 	}),
 
