@@ -106,7 +106,7 @@ is one declaration rather than a size plus a `font-semibold` every call site mus
 descriptions, but `base` is the one step both surfaces share for different purposes: consequence 1
 below moves the portal's ~40 body-copy sites onto it, and clamping the step would render public
 trust-page prose at 300 — lighter *and* smaller, on the surface whose whole pitch is auditor
-legibility. The 300 belongs at the description call sites.
+legibility. A10's 300 for descriptions is therefore **not implemented anywhere**: the console's descriptions are `text-sm` (`PageHeader.svelte` at `size="md"`, which every admin call site uses, and `Panel.svelte`), not `text-base`, so there is no call site carrying the weight today. Whoever adopts `text-base` for descriptions in a later phase applies the 300 there. Tracked as `TYPE-DESCRIPTION-WEIGHT` in the backlog
 
 **Two consequences, both real work rather than side effects to discover later.**
 

@@ -116,6 +116,53 @@ counters that cannot. Judged correct during review (a list of labelled zeros —
 Approved 0, Denied 0, Granted 0 — is self-explanatory where a blank list is not) and recorded here
 only so the choice is visible rather than reading as an oversight.
 
+**`REDESIGN-MOCKUPS-MISSING` — the admin redesign spec's every figure reference is dangling.**
+Phase 1, 2026-09-08. `2026-09-08-admin-redesign-design.md` cites "A1" through "A10" throughout and
+the images are not in the repository — they exist only in the conversation that produced the design.
+Until they land under `docs/design/admin-redesign/`, the spec is unreadable by anyone but its author
+and phase 6's screenshot pass has nothing to compare against. Waiting on the files.
+
+**`PORTAL-TYPE-RESIDUE` — three things the phase-1 type retune left wrong on the public portal.**
+Phase 1, 2026-09-08. The ladder is shared by both surfaces (`app.css` loads from the root layout),
+and the sweep could only be scoped to what the portal owns. What remains: (1) portal **form controls
+sit at 12.5px against 13.5px prose**, because `Input`/`Select`/`Textarea`/`Field`/`Panel` are shared
+primitives carrying one class each — bumping them would enlarge the console's fields and panel
+titles, contradicting A10's 14.5px panel title, and doing it properly needs a size prop on `Field`
+and `Panel`; (2) the portal's `<h2>`s are **20px against a 30px page title** where they were 20 vs 30
+before — restored, but the proportion was never designed; (3) portal body copy is 13.5px where it was
+14px. All three belong to the portal pass `2026-09-06-admin-visual-design.md` §9 already owes.
+
+**`TYPE-DESCRIPTION-WEIGHT` — A10's 300 weight for descriptions is specified and unimplemented.**
+Phase 1, 2026-09-08. `--text-base--font-weight: 300` was removed because the portal's body copy uses
+`text-base` and would have rendered public prose at weight 300 (a change phase 1 was not supposed to
+make). The console's descriptions are `text-sm` today — `PageHeader` at `size="md"`, which every admin
+call site uses, and `Panel` — so nothing carries the 300 now. Whoever moves descriptions to
+`text-base` in a later phase applies the weight at those call sites.
+
+**`NOTICE-GLYPH-COLLISION` — `TriangleAlert` means `warn` in `Notice` and `danger` everywhere else.**
+Phase 1, 2026-09-08, found by the final review and deliberately not fixed in the fix wave. `Notice`'s
+three tones do separate in monochrome (`Info` / `TriangleAlert` / `OctagonAlert`), which was the
+blocking half. What remains is cross-component: `GrantStateBadge` maps `blocked` to tone `danger` with
+the triangle, and `Field`'s validation error draws the triangle inside a `text-danger` span. A triangle
+reads "something is wrong" either way, so this is coherence rather than misinformation — but it hardens
+once screens adopt `Notice` in phases 3–5, which is the moment to settle it.
+
+**`NAV-FIT-ZERO-MARGIN` — the sidebar assertion now passes on a rounding call.**
+Phase 1, 2026-09-08, measured: at 1440x900 the nav is `scrollHeight` 723 against a 722.5 box, and
+`admin-audit.spec.ts` passes only because it compares against `Math.ceil(box.height)`. Before this
+phase the margin was about 3px. A Chromium bump, a CI font-metric difference, or one more nav entry
+flips it. Phase 2's scrolling nav with a pinned header and footer is the designed fix and supersedes
+the assertion; until it lands, this is a live CI fragility rather than a future one.
+
+**`REDESIGN-DEFERRED-SURFACES` — global search, the notification bell, staff last-sign-in, and
+requester withdrawal.** Phase 1, 2026-09-08. The mockups draw the first three in the console header
+and the fourth as a request status; none has any data model behind it, and all four were deliberately
+left out rather than stubbed, because an inert search box is a promise the console does not keep.
+Search needs a cross-entity keyset query with its own exposure question (an approver must not find
+what their role hides); the bell needs a per-staff read model and a decision about what is worth
+interrupting somebody for; last-sign-in is an audit-surface decision, not a column; withdrawal needs a
+migration, a public route and an audit action. Each is a phase of its own.
+
 ### Performance, all on hot paths
 
 **`LABELS-FULL-SCAN` — `labelIdsForDomain` reads the whole `domain_label` table.** D2. On the
