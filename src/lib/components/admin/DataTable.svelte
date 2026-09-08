@@ -48,13 +48,11 @@
      does not clip its children, which is why every list view had square corners
      and a header background overrunning the curve. -->
 <div class="overflow-hidden rounded-md border border-line bg-panel">
-	<table class="w-full text-left text-[13px]">
+	<table class="w-full text-left text-sm">
 		<thead class="bg-panel-muted">
 			<tr>
 				{#each columns as column (column.key)}
-					<th
-						class="px-3 py-2.5 text-[11px] font-medium tracking-[0.06em] text-ink-muted uppercase"
-					>
+					<th class="px-3 py-2.5 text-xs tracking-[0.06em] text-ink-muted uppercase">
 						{column.header}
 					</th>
 				{/each}

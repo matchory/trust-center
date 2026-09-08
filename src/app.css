@@ -32,6 +32,32 @@
 	--color-warn-surface: var(--ui-warn-surface);
 	--color-danger: var(--ui-danger);
 	--color-danger-surface: var(--ui-danger-surface);
+
+	/* A10's scale, on Tailwind's own steps rather than a parallel set of names
+	   — so a call site reads `text-sm` and the size is stated once. `xl` and
+	   `3xl` are deliberately absent: the portal's page title is `3xl` and must
+	   stay 30px, which is why the console's 28px title takes `2xl` rather than
+	   growing `xl` (spec §2.3).
+
+	   These sit in the `inline` block because the test above forbids a bare
+	   `@theme`, and that guard protects the colour mechanism. Type needs no
+	   indirection — nothing redefines a font size per theme — so `inline` costs
+	   nothing here. */
+	--text-xs: 0.625rem;
+	--text-xs--line-height: 1.4;
+	--text-xs--font-weight: 500;
+	--text-sm: 0.78125rem;
+	--text-sm--line-height: 1.45;
+	--text-sm--font-weight: 500;
+	--text-base: 0.84375rem;
+	--text-base--line-height: 1.6;
+	--text-base--font-weight: 300;
+	--text-lg: 0.90625rem;
+	--text-lg--line-height: 1.35;
+	--text-lg--font-weight: 600;
+	--text-2xl: 1.75rem;
+	--text-2xl--line-height: 1.15;
+	--text-2xl--font-weight: 600;
 }
 
 /* `--ui-`, never branding's namespace: this file loads next to /branding.css

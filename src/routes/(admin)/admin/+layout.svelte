@@ -89,7 +89,7 @@
 						     announced to assistive tech despite not being a heading. -->
 						<p
 							id="nav-group-{group.key}"
-							class="px-2 text-[11px] font-medium tracking-[0.06em] text-ink-muted uppercase"
+							class="px-2 text-xs tracking-[0.06em] text-ink-muted uppercase"
 						>
 							{group.label()}
 						</p>

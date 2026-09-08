@@ -7,7 +7,7 @@
      makes a dense `dl` scannable. -->
 <dl
 	class="grid max-w-2xl grid-cols-[auto_1fr] gap-x-6 gap-y-2.5 text-sm
-		[&>dt]:text-[11px] [&>dt]:font-medium [&>dt]:tracking-[0.06em] [&>dt]:text-ink-muted [&>dt]:uppercase
+		[&>dt]:text-xs [&>dt]:font-medium [&>dt]:tracking-[0.06em] [&>dt]:text-ink-muted [&>dt]:uppercase
 		[&>dt]:self-center [&>dd]:text-ink"
 >
 	{@render children()}

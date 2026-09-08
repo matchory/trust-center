@@ -38,6 +38,11 @@ function declarations(body: string): Map<string, string> {
 }
 
 const aliases = declarations(block('@theme inline'));
+// The block gained the type scale in phase 1 (spec §2.3). The colour
+// assertions below are about the colour mechanism, so they read the colour
+// half; `type-scale.test.ts` owns the rest. Partitioning here rather than
+// loosening the count keeps "eighteen, and every one an indirection" exact.
+const colourAliases = new Map([...aliases].filter(([name]) => name.startsWith('--color-')));
 const root = declarations(block(':root {'));
 const explicitDark = declarations(block("[data-theme='dark'] {"));
 const systemDark = declarations(block(":root:not([data-theme='light']) {"));
@@ -52,9 +57,9 @@ describe('the token layer', () => {
 	});
 
 	it('declares eighteen colour aliases, each pointing at a --ui- property', () => {
-		expect(aliases.size).toBe(18);
+		expect(colourAliases.size).toBe(18);
 
-		for (const [name, value] of aliases) {
+		for (const [name, value] of colourAliases) {
 			expect(name).toMatch(/^--color-/);
 			expect(value).toMatch(/^var\(--ui-[a-z-]+\)$/);
 		}
@@ -68,7 +73,7 @@ describe('the token layer', () => {
 	});
 
 	it('gives every alias target a light ramp, a dark ramp and a light default', () => {
-		for (const value of aliases.values()) {
+		for (const value of colourAliases.values()) {
 			const token = value.slice('var('.length, -1);
 			const bare = token.replace('--ui-', '');
 
@@ -86,7 +91,7 @@ describe('the token layer', () => {
 		['the explicit dark selector', explicitDark],
 		['the prefers-color-scheme selector', systemDark]
 	])('%s aliases every token and states no colour of its own', (_label, dark) => {
-		const targets = [...aliases.values()].map((value) => value.slice('var('.length, -1));
+		const targets = [...colourAliases.values()].map((value) => value.slice('var('.length, -1));
 
 		expect([...dark.keys()].sort()).toEqual([...targets].sort());
 
