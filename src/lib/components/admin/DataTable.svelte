@@ -1,6 +1,7 @@
 <script lang="ts" generics="Row extends { id: string }">
 	import { createTable } from '@tanstack/svelte-table';
-	import { TABLE_FEATURES, type AdminColumn } from '$lib/admin/table';
+	import { TABLE_FEATURES, HIDE_BELOW, type AdminColumn } from '$lib/admin/table';
+	import SegmentedFilter from '$lib/components/ui/SegmentedFilter.svelte';
 	import Input from '$lib/components/ui/Input.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import { m } from '$lib/paraglide/messages.js';
@@ -10,7 +11,11 @@
 		columns,
 		searchText,
 		cell,
-		testIdPrefix = 'row'
+		testIdPrefix = 'row',
+		segments = null,
+		activeSegment = '',
+		problem = null,
+		search = true
 	}: {
 		rows: readonly Row[];
 		columns: readonly AdminColumn[];
@@ -20,6 +25,19 @@
 		searchText: (row: Row) => string;
 		cell: import('svelte').Snippet<[Row, string]>;
 		testIdPrefix?: string;
+		/** A1's embedded table has none; A2 and A4 do. */
+		segments?:
+			readonly { value: string; label: string; count?: number | null; href: string }[] | null;
+		activeSegment?: string;
+		/**
+		 * A4's full-width row beneath its own row: *a problem that stops a grant
+		 * working gets its own full-width row directly under the grant it belongs
+		 * to — never a red sentence squeezed into a cell.* Rendered only when the
+		 * snippet emits something.
+		 */
+		problem?: import('svelte').Snippet<[Row]> | null;
+		/** A1 embeds a table with no filter; A5 filters server-side. */
+		search?: boolean;
 	} = $props();
 
 	let query = $state('');
@@ -74,17 +92,24 @@
 	let visible = $derived(table.getRowModel().rows);
 </script>
 
-<div class="flex items-center gap-3 pb-3">
-	<Input
-		data-testid="{testIdPrefix}-search"
-		bind:value={query}
-		placeholder={m.admin_search()}
-		class="w-64"
-	/>
-	<span class="text-sm text-ink-muted tabular">
-		{m.admin_result_count({ count: visible.length, total: rows.length })}
-	</span>
-</div>
+{#if segments || search}
+	<div class="flex flex-wrap items-center gap-3 pb-3">
+		{#if segments}
+			<SegmentedFilter {segments} active={activeSegment} />
+		{/if}
+		{#if search}
+			<Input
+				data-testid="{testIdPrefix}-search"
+				bind:value={query}
+				placeholder={m.admin_search()}
+				class="w-64"
+			/>
+		{/if}
+		<span class="text-sm text-ink-muted tabular">
+			{m.admin_result_count({ count: visible.length, total: rows.length })}
+		</span>
+	</div>
+{/if}
 
 <!-- The radius lives on this wrapper, not on the table: `rounded` on a <table>
      does not clip its children, which is why every list view had square corners
@@ -94,7 +119,10 @@
 		<thead class="bg-panel-muted">
 			<tr>
 				{#each columns as column (column.key)}
-					<th class="px-3 py-2.5 text-xs tracking-[0.06em] text-ink-muted uppercase">
+					<th
+						class="px-3 py-2.5 text-xs tracking-[0.06em] text-ink-muted uppercase
+							{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
+					>
 						{column.header}
 					</th>
 				{/each}
@@ -107,15 +135,46 @@
 					class="border-t border-line hover:bg-panel-muted/60"
 				>
 					{#each columns as column (column.key)}
-						<td class="px-3 py-2.5 align-middle text-ink">
+						<td
+							class="px-3 py-2.5 align-middle text-ink
+								{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
+						>
 							{@render cell(row.original, column.key)}
 						</td>
 					{/each}
 				</tr>
+				{#if problem}
+					<!-- `-problem`, not the row's own id: `DataTable` composes row ids as
+					     `{testIdPrefix}-{row.id}` with no `-row-` segment, so reusing it
+					     would make every existing row assertion a strict-mode violation
+					     across four spec files. -->
+					<tr data-testid="{testIdPrefix}-{row.id}-problem" class="border-t border-line">
+						<td colspan={columns.length} class="px-3 py-2.5">{@render problem(row.original)}</td>
+					</tr>
+				{/if}
 			{:else}
 				<tr class="border-t border-line">
 					<td colspan={columns.length}>
-						<EmptyState message={m.admin_no_entries()} />
+						{#if rows.length > 0}
+							<!-- Filtered-empty. The header above stays, which is A10's
+							     point: it says the columns still exist and the list is not
+							     broken. -->
+							<p
+								data-testid="table-no-matches"
+								class="px-4 py-6 text-center text-base text-ink-muted"
+							>
+								{m.admin_no_matches({ query })}
+								<button
+									type="button"
+									class="text-accent underline underline-offset-4"
+									onclick={() => (query = '')}
+								>
+									{m.admin_clear_search()}
+								</button>
+							</p>
+						{:else}
+							<EmptyState message={m.admin_no_entries()} />
+						{/if}
 					</td>
 				</tr>
 			{/each}

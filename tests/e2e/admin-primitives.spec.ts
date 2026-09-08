@@ -29,3 +29,27 @@ test.describe('with JavaScript disabled', () => {
 		await expect(page.getByTestId(/^audit-[0-9a-f-]{36}$/).first()).toBeVisible();
 	});
 });
+
+/**
+ * A10 separates "no data at all" from "no rows match the filter", and gives the
+ * reason: keeping the header says the columns still exist and the list is not
+ * broken.
+ *
+ * The assertion is that the refusal **arrives** — never that the data rows are
+ * absent. `toHaveCount(0)` is satisfied the instant it is evaluated, before the
+ * filter has been applied, so an absence assertion here could not fail.
+ */
+test('a filter matching nothing keeps the header and says so', async ({ page }) => {
+	// The audit log rather than the documents list: the e2e database is minted
+	// empty per run, so `/admin/documents` would have zero rows and hit the
+	// *empty* branch instead of the *filtered-empty* one under test.
+	// `signInAsAdmin` itself writes a `staff.login.succeeded` event, so the
+	// audit log has rows by construction.
+	await signInAsAdmin(page);
+	await page.goto('/en/admin/audit');
+
+	await page.getByTestId('audit-search').fill('zzzzzz-no-such-entry');
+
+	await expect(page.getByTestId('table-no-matches')).toBeVisible();
+	await expect(page.getByRole('columnheader').first()).toBeVisible();
+});
