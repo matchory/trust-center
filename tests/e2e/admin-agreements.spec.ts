@@ -57,13 +57,39 @@ test('a body is previewed before it can be published, and a bad body is refused'
 });
 
 test('publishing is refused while a locale has no body', async ({ page }) => {
-	await draftVersion(page);
+	const url = await draftVersion(page);
 
 	await fillBody(page, 'de', '# Nur Deutsch');
 	await submitAndWait(page, 'version-save', '?/saveBody');
+
+	// Wait for the save's `use:enhance` settle before submitting again — the
+	// guard the sibling case below already carries, and its absence here is
+	// AGREEMENTS-SPEC-FLAKE. `submitAndWait` resolves on the POST response, not
+	// on the `invalidateAll` + `applyAction` that follows it, so the publish
+	// could be fired while the save's settle was still in flight. Both actions
+	// write the same `form` store, and the refusal below renders on
+	// `form?.field === 'publish'` alone — so a late-landing save result replaced
+	// the refusal and the element never appeared. Reproduced at roughly one full
+	// run in eighteen; 0/12 in isolation, which is what a settle race looks like.
+	// The preview is rendered from the saved body, so it is the settle signal.
+	await expect(page.getByTestId('agreement-body').getByText('Nur Deutsch')).toBeVisible();
+
 	await submitAndWait(page, 'version-publish', '?/publish');
 
 	await expect(page.getByTestId('version-incomplete')).toBeVisible();
+
+	// The claim this case is actually making, asserted where a rendering race
+	// cannot reach it: the version is still a draft. `version-incomplete` alone
+	// says the refusal was *displayed*; this says the publish did not happen.
+	// That distinction is the whole reason the flake was worth chasing — a
+	// publish succeeding with a locale unwritten would be a correctness defect,
+	// and nothing here could previously tell the two apart.
+	// Asserted as the positive `Entwurf`, never as `not.toHaveText(/wirksam/)`:
+	// a negated matcher is satisfied by an element that is missing entirely, so
+	// it would pass on a page that failed to render at all (CLAUDE.md, on
+	// absence assertions).
+	await gotoAdmin(page, url);
+	await expect(page.getByTestId('version-status')).toHaveText('Entwurf');
 });
 
 test('a version cannot be published twice', async ({ page }) => {

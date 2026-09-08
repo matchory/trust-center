@@ -81,6 +81,65 @@ test('an operator uploads a PDF and it becomes the current file', async ({ page 
 	await expect(page.getByText('report.pdf')).toBeVisible();
 });
 
+/**
+ * The version-2 path, which nothing drove before (backlog UPLOAD-REPLACE-E2E).
+ *
+ * `is_current` is what decides which bytes a grant holder receives: the portal's
+ * access page joins `document_file` on `is_current = true`, so a grant that
+ * references the *document* resolves to whichever row carries the flag. A
+ * replacement that inserted a new row without clearing the old one would leave
+ * the previous file being served, with nothing failing and nothing logged — and
+ * `addDocumentFile` clears the old row and inserts the new one inside one
+ * transaction precisely because the partial unique index allows only one current
+ * row per (document, locale) at any instant.
+ *
+ * The two uploads carry different page counts so the assertions can tell the
+ * rows apart by more than their order: "a row flipped" and "the *right* row is
+ * current" are different claims, and only the second one is worth a browser.
+ */
+test('a replacement upload supersedes the previous file', async ({ page }) => {
+	await signInAsAdmin(page);
+	const documentId = await emptyDocument(page);
+
+	await upload(page, 'v1.pdf', Buffer.from(await blankPdf(2)));
+	await upload(page, 'v2.pdf', Buffer.from(await blankPdf(3)));
+
+	const files = await db
+		.select()
+		.from(documentFile)
+		.where(eq(documentFile.documentId, documentId))
+		.orderBy(documentFile.version);
+
+	// Both rows are kept — a replacement supersedes, it does not delete. The
+	// previous version stays addressable by its own id.
+	expect(files).toHaveLength(2);
+
+	const [first, second] = files;
+	expect(first!.filename).toBe('v1.pdf');
+	expect(first!.version).toBe(1);
+	expect(first!.isCurrent, 'the superseded file must no longer be current').toBe(false);
+
+	expect(second!.filename).toBe('v2.pdf');
+	expect(second!.version).toBe(2);
+	expect(second!.isCurrent).toBe(true);
+	// Identifies the current row by its content rather than by its flag alone,
+	// so a swap that flipped the flag onto the wrong row cannot pass.
+	expect(second!.pageCount).toBe(3);
+
+	// The database's own invariant, stated as the portal reads it: the access
+	// page's join takes whatever single row carries the flag, so "exactly one,
+	// and it is v2" is the property a grant holder actually depends on.
+	expect(files.filter((file) => file.isCurrent)).toHaveLength(1);
+
+	// And the operator can see which one is live. The badge is what an operator
+	// checks before telling a customer the new document is up.
+	await gotoAdmin(page, `/de/admin/documents/${documentId}`);
+	await expect(page.getByRole('listitem').filter({ hasText: 'v2.pdf' })).toContainText('Aktuell');
+	await expect(page.getByRole('listitem').filter({ hasText: 'v1.pdf' })).not.toContainText(
+		'Aktuell'
+	);
+});
+
 test('an over-cap page count is refused with the reason, not a 500', async ({ page }) => {
 	await signInAsAdmin(page);
 	const documentId = await emptyDocument(page);

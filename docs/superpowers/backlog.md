@@ -74,40 +74,12 @@ The third part of this finding was fixed on 2026-09-06: the slot is now consumed
 lock, so a pre-auth limiter keyed on a shared proxy address would serialise precisely where it is
 least affordable.
 
-**`META-OPERATOR-TEXT` — four `meta` fields still publish free text somebody typed.**
-Surfaced 2026-09-07 by building the `META_KEYS` registry, which required reading all 65 `recordEvent`
-call sites. **Considered and deliberately left open** in the same pass that closed the staff-identity
-exposure, so this is a scoped decision rather than an oversight:
-
-- `document_file.uploaded` → `filename`. The operator's original filename, and in practice often a
-  customer or deal name (`acme-dpa-signed.pdf`). The same class as `ruleSchema.note`, which *was*
-  closed — the difference is that a note has a live home on `access_rule` to be read from, and a
-  filename's only home is the audit row.
-- `event_endpoint.*` and `api_token.created` → `name`. Unvalidated operator labels.
-  `event_endpoint.name` is already kept out of *telemetry* labels on the reasoning that "unvalidated
-  free text in a metric label is how an address ends up in a monitoring platform" — the argument is
-  stronger, not weaker, for a published and unerasable column.
-- `subprocessor.updated` → `dpaUrl`, which in some deployments is a pre-signed link.
-
-**`META-ID-LISTS` — the id-list convention is applied inconsistently.** From the same pass.
-`groupIds`, `labelIds` and `requirements` are published as id lists in several places, while the
-`update` and `control` editors deliberately strip id sets in favour of counts *because* "the audit log
-must not accumulate id lists it cannot query on". Three sites keep them. Either the convention is
-right and those sites should follow it, or it is wrong and the two editors are losing information.
-
 **`WITHHOLD-MARKER` — a consumer is not told that a key was withheld.** From 2026-09-07's
 withholding work, recorded in the inbound-API spec §12.4. At the *write* the names of dropped keys are
 recorded on the event (`metaKeysDropped`); at the *read* nothing distinguishes "this event has no
 `errorDescription`" from "it has one you cannot see". Publishing the withheld *names* would be
 harmless, but no consumer has asked, and inventing the field before there is a reader is how a
 surface grows.
-
-**`CSV-FORMULA` — the audit CSV export does not escape formula-leading characters.** From the
-analytics plan, 2026-09-07. A `meta` value beginning with `=`, `+`, `-` or `@` opens as a formula
-when the file is opened in Excel — the classic CSV-injection surface. `csvField()` in
-`audit/export/+server.ts` is RFC 4180 correct, which is what was asked (quote every field, double an
-embedded quote), and RFC 4180 has no opinion on spreadsheet formula prefixes. This file is handed to
-auditors, who open it in exactly the tool that treats a leading `=` as a formula.
 
 ### Product gaps
 
@@ -134,15 +106,6 @@ product decision, not a gap in the implementation.
 `mail_request_acceptance_required_body` already has, so it is not new — but the invite is a colder
 first contact than an approval, and "access to 0 documents" is a poor one. The fix needs a
 non-live variant of `grantCoversDocument`.
-
-**`REPORT-ACCEPTANCES` — the access report omits agreement acceptances and grant scope.** From the
-analytics plan, 2026-09-07. Design §4 lists both — template, version and SHA-256 for each acceptance;
-tiers, groups and term length for each grant's scope — among what the report contains, but
-`CompanyDetail` (`src/lib/server/analytics/index.ts`) carries neither, and `reportBody()` says so in
-the PDF's own "Scope of this report" section rather than silently under-reporting. Closing it needs its
-own query against `nda_acceptance` and the grant-scope join tables, plus its own tests — `companyDetail`
-was built to answer requesters, grants and downloads, not acceptances. A completeness gap, honestly
-disclosed rather than a silent one, and the disclosure is not a reason to leave it.
 
 **`DASHBOARD-EMPTY-FUNNEL` — the funnel panel renders five labelled zero counters rather than an
 empty state.** From the analytics plan, 2026-09-07. Every other dashboard panel
@@ -180,19 +143,6 @@ attempt:** the e2e servers now run `build/index.js` with `ORIGIN` set, and each 
 client address, so the environment this was last chased in no longer exists. Re-establish the failure
 before trusting any earlier reasoning about it.
 
-**`AGREEMENTS-SPEC-FLAKE` — `admin-agreements.spec.ts:59` failed once in five full e2e runs.**
-Found 2026-09-07. "Publishing is refused while a locale has no body" timed out waiting for
-`version-incomplete`, i.e. the publish appears to have succeeded. It passed in isolation and in the
-other four full runs. Deliberately not chased on one occurrence — and recorded rather than dismissed,
-because a publish that succeeds when a locale is incomplete is a correctness claim, not a UI timing
-detail. Reproduce before theorising.
-
-**`TELEMETRY-PROVIDER-TIMEOUT` — `telemetry-provider.test.ts`'s idempotence case timed out once.**
-Found 2026-09-07, under a machine running twelve agents, several Testcontainers stacks and an e2e
-build at once. It passes 5/5 in isolation and nothing in the working tree touched it or the module it
-covers, so a 5-second timeout on an awaited SDK import under that load is the parsimonious
-explanation. **A watch item, not a diagnosis** — if it recurs on a quiet machine it is real.
-
 **`EGRESS-FANOUT-FLAKE` — `egress-fanout.test.ts` failed six cases in one shuffled full run.**
 Found 2026-09-07 and **not attributed**. It passes alone (10/10), passes paired with the file whose
 agent saw it (27/27), and six consecutive shuffled full-suite runs afterwards were green (530/530
@@ -207,11 +157,6 @@ wholesale in `beforeEach`/`afterAll`, and its fixed slugs (`mutual`, `reseller`)
 `UNSCOPED-DELETES` scoped the other four files on 2026-09-07 and proved it by counting rows across
 sixteen tables afterwards (all zero); this one was left because scoping it means giving every case a
 unique slug, and it never failed across twelve shuffled seeds. One instance of a closed class.
-
-**`UPLOAD-REPLACE-E2E` — nothing drives a replacement upload.** From 2026-09-07. `UPLOAD-E2E` turned
-out to be already covered, but the version-2 path is not: no test uploads a second file to the same
-document and asserts the previous row's `is_current` flips to false. That flag is what decides which
-bytes a grant holder receives, so it is worth a browser.
 
 **`TWO-SERVERS` — the e2e run starts two application servers against one database.** Open since
 Phase 2. The `origin` project's server exists only to prove canonical URLs come from `BASE_URL`, but
@@ -250,19 +195,6 @@ provision time would close it.
 **`MAILPIT-PIN` — the Mailpit image tag now lives in two places.** From 2026-09-07's `SMTP-ATTACH`
 work, which starts `axllent/mailpit:v1.31.0` in a Testcontainer. `compose.dev.yaml` pins the same tag.
 They must move together, and nothing enforces that.
-
-### History and records
-
-**`A-MERGE-LABEL` — closed as won't-fix, 2026-09-07.** `a9c56a3` labels subsystem A's merge as
-"subsystem D", so a reader following the decomposition's letters looks for event egress under D and
-finds the inbound API. It was rewritable while `main` was unpushed, and the repository owner declined:
-correcting one commit message rewrites all 64 commits after it and re-signs every one of them, which
-is more churn than the confusion costs. **Correct it in prose if it ever matters** — the decomposition
-(`specs/2026-08-31-integrations-decomposition.md` §4) is the authority on which letter is which.
-
-**`UNSIGNED` — eleven commits in the published history are unsigned.** 3d. `59f6bf4` through
-`938eb0e`, from 3b's signing stall, on explicit instruction after the second Secretive refusal. They
-are on `origin/main`, so correcting them means rewriting published history — a decision, not a chore.
 
 ---
 
@@ -314,77 +246,166 @@ argument in a spec.
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
 
-### Closed 2026-09-07
+### Closed 2026-09-08
 
-Nineteen items in one pass, across twelve agents. Where an item was closed by *proving* the code
-already correct, that is said rather than glossed.
+**`AGREEMENTS-SPEC-FLAKE` — reproduced, attributed, and it is not the correctness defect it looked
+like.** The entry was right to record it rather than dismiss it, and right that it needed reproducing
+first: "a publish that succeeds when a locale is incomplete is a correctness claim."
 
-| Item | How it closed |
+Reproduced at **1 failure in 18 full e2e runs**, and **0 in 12 isolated runs of the spec alone** —
+which is the signature of a client-side settle race, not of a server that published something it
+should have refused.
+
+**The publish was refused. The refusal was overwritten before it could render.** `submitAndWait`
+resolves on the POST response, not on the `invalidateAll` + `applyAction` that `use:enhance` runs
+after it. This case fired `?/saveBody` and then `?/publish` back to back, both actions write the same
+`form` store, and `version-incomplete` renders on `form?.field === 'publish'` alone — so a
+late-landing *save* result replaced the *publish* result and the element never appeared. The sibling
+case ("a version cannot be published twice") already documents this exact race and guards against it
+by waiting for a settled badge; this one never did.
+
+Fixed the same way — the case now waits for the saved body to appear in the preview before
+publishing. It also gained the assertion the flake made everyone want: that the version is still
+`Entwurf` afterwards. `version-incomplete` alone only says the refusal was *displayed*; the badge says
+the publish did not happen, and nothing previously told those two apart. Asserted as the positive
+`Entwurf` rather than `not.toHaveText(/wirksam/)`, because a negated matcher is satisfied by an
+element that is missing entirely.
+
+Proved to bite by deleting the `VersionIncomplete` guard from `publishVersion` and rebuilding: the
+case fails, and only it. 12 full e2e runs green afterwards — which is evidence, not proof, for a
+failure that ran at 1 in 18; the mechanism above is what the confidence actually rests on.
+
+**`TELEMETRY-PROVIDER-TIMEOUT` — diagnosed, and it was not the SDK import.** The entry named the
+measurement to take (time the awaited import); taking it disproved the hypothesis it was meant to
+confirm. Timed separately under a full-suite run:
+
+| Step | Under full-suite load |
 | --- | --- |
-| `META-FREEZE` | `META_KEYS` in `src/lib/server/audit/meta-keys.ts`, 87 action names, enforced in `recordEvent` — the only writer. An undeclared key is dropped, its *name* recorded on the event, and `MetaKeyNotDeclared` thrown outside production. |
-| `META-EDITORS` | Closed by exact static equality, both directions, against the nine editors' Zod schemas — resolving `...rest` spreads so it grows with the schema. Twelve keys had been publishing with no key-level approval at all under the old blanket entry. |
-| `META-NOTE` | `ruleAuditMeta()` publishes `noteLength`, never the note body. The note still lives on `access_rule`, which is what the audit column is not. |
-| `TIER-WIDEN` | A shadowing rule's tier set is now a ceiling. The backlog's partial-order objection was answered, not routed around: the subset lattice has a **meet**, so the ceiling is total. Exhaustive sweeps: 448 → 0 widenings over two-rule universes, 22,070 → 0 over three-rule. `RULE_PATTERN` and `blanketNeedsAHuman` untouched. Design §6.5 rewritten. |
-| `NO-STORE-4XX` | Stamped in `hooks.server.ts` on `/api/v1` only; `/api/branding/logo` and both delivery routes deliberately excluded. Spec §2's sentence restored rather than softened again. |
-| `FONT-COVERAGE` | Both PDFs. The premise was wrong (see the note above). Unrepresentable runs now render as their code points — `[U+7530 U+4E2D U+592A U+90CE]` — capped at six per run, the watermark line shrunk to fit, the record's escapes wrapped as words. Stored name and template SHA-256 verified untouched. |
-| `RATE-GUESS` | `API_RATE_LIMIT_PER_MINUTE`, 1–60,000, default 120 — and measured: one key sustains 350–1,550 upserts/s, peaking at 8 concurrent callers, so 120/min is 0.1–0.6% of a single bucket. 120 survives as a policy on the work an admitted call does, *not* as a limiter-cost bound. Spec §3.6. |
-| Staff identities in `meta` | Withheld from `activity:read` **and** event egress, kept in the ledger and the admin audit page. Egress was verified reachable first — the red phase printed a real POST body carrying the email and OIDC sub. A test now fails if the list is applied to the audit sink "for consistency". |
-| `PORTAL-VISUAL` | Accent ramp derived from `--tc-primary` in linear-light sRGB, closed-form; 7 named hexes plus a 512-colour sweep of the sRGB cube, 0 contrast violations, ink/accent ≥ 5.8:1 for any operator hex. `portal/Badge` merged into `ui/Badge` (all 20 admin importers checked). Palette guard widened to the portal, floor 55 → 75 files. |
-| `SUBSCRIBE-INDEX` | Decided: indexed, canonical and hreflang alternates restored, added to the sitemap. The two token-bearing siblings keep `noindex`. |
-| `INVITE` | `/admin/grants/new`. A grant with `request_id` null, a `sign_in` magic link, inert until every recorded agreement is accepted, and a dedicated `invite` mail template in both locales. A deny rule warns and requires confirmation, recorded as `confirmedDenyRuleId` — an id, so a confirmation cannot clear a different rule. `source = 'invite'` stays unreachable, now deliberately. |
-| `PAGE-COUNT` | `drizzle/0031`, nullable, taken from the call that already enforced the cap. `assertPdfPages` collapsed into `readPdfPageCount`. |
-| `SMTP-ATTACH` | A real Mailpit Testcontainer: byte identity checked against Mailpit's own SHA256 *and* a readback, four mutations proving the assertions sensitive. `MailNotConfigured` pinned for the first time, including that a *different* failure still rethrows. |
-| `SYSLOG-RESET` | The implementation already honoured §13 — proved by mutating the `ended` gate and watching the new test fail, not by reading. |
-| `OPENSSL` | A preflight naming `openssl` and the `-addext` requirement, a CI step, and a README declaration. No dependency added. |
-| `UNSCOPED-DELETES` | Three files scoped, proved by a probe counting rows across sixteen tables afterwards — all zero. Found by running: `nda_template_version.template_id` is `RESTRICT`, not cascade. The dead sweep in `tests/helpers/admin.ts` went too. |
-| `MAIL-SPAN-FLAKE` | **Not a missing reset.** A surplus span was a surplus *send*: `expiry.test.ts` leaves a `pending` row whose `next_attempt_at` is past, and the next file's `drainOutbox` claims it. Needed both a file and a test shuffle to show. Twelve seeds green after. |
-| `FLOOD-FLAKE` | Root cause measured: under `vite preview` every worker shared one address bucket — the whole suite produced a single `request:ip` row. Each test now mints its own address, which forced the e2e servers onto `build/index.js` (the Dockerfile's own entry), with `ORIGIN` and `BODY_SIZE_LIMIT` following. |
-| `BOM-LINT` | `local/no-literal-bom` in `eslint.config.js`, verified firing on a string, a template literal, a comment, a file-leading BOM and Svelte markup. |
-| `RETURN-VISIT` | A resume form on `/request`, and a redirect that says why it happened. `requestSignInLink` issues a `sign_in` link to any known address and `null` to any other, writing no row and recording no event for the latter, so there is nothing to observe. The limiter is charged **before** the lookup, so an unknown address costs exactly what a known one does — pinned by a case proved to bite by mutation. The mail goes in the requester's stored locale. |
-| `NAV-BADGE` | 60-second per-replica memo behind the existing guards, caching the healthy `null` too. Still zero queries while the sink is off, which is the default. |
-| `AUDIT-COUNT` | The unbounded `count(*)` is gone. The panel now reports **how many events sit above the last batched sequence** — exact, an index range scan bounded by the gap rather than by the ledger's age (measured on 2M rows: 9 buffers / 0.13 ms at a gap of 900, against 1,573 buffers / 56.7 ms for the whole-ledger count, which only ever grew). The head stays its own index-only backward scan at 4 buffers. With no batch cut the panel says the whole log is outstanding rather than counting it, so a deployment that never enabled a sink is not handed an alarming figure. `ledgerCount`, its cache and the five tests that pinned it were removed rather than left dead behind a cache; the exact total survives where it belongs, inside the signed attestation. |
+| The seven awaited SDK imports | 79–131 ms |
+| `startTelemetry` entire | 100–232 ms |
+| The second, guarded call | 1 ms |
+| **`shutdownTelemetry`** | **4.3–11.0 s** |
 
-**Also closed 2026-09-07, and not previously on the list:**
+Against a 5-second default, so the budget was being spent almost entirely on shutdown. **The cause is
+`startTelemetry`'s four observable queue-depth gauges** (mail, egress, and one per audit sink). A
+metric reader's shutdown performs a final collect, which invokes every observable callback, and each
+of those dynamically imports `db/instance` plus its domain module — deliberately, so that importing
+telemetry never reaches for a connection. In a unit run those imports are cold and go through Vite's
+module runner while sixty-odd other files compete for the machine, so what the case was really timing
+is four cold imports of the data layer.
 
-| Item | How it closed |
-| --- | --- |
-| `TELEMETRY-METER-ORDER` | `recordingMetrics()` lacked the per-test `beforeEach` reset that `recordingSpans()` had, so the first case in a file passed only because it ran first. Fixed in the helper; seven redundant manual resets removed; eight shuffle seeds green. |
-| `VARY-API` | `Vary: Accept-Language` was appended to every unprefixed path — `/sitemap.xml`, `/robots.txt`, `/branding.css` and all of `/api` — on a predicate whose comment had been untrue since the API shipped. Now on the negotiated redirect only, with four cases proved to bite by mutating the predicate back. |
-| `ORIGIN` undocumented | `ORIGIN` and `PROTOCOL_HEADER` were documented nowhere and set nowhere, so serving the container over plain HTTP refuses every form POST as a CSRF mismatch while `GET`s keep working. `self-hosting.md` §8. |
-| `self-hosting.md` on the API | Its "What the API never returns" section told operators an `activity:read` token **can name staff members** and described a "known gap — the nine content editors". Both became false on 2026-09-07; rewritten. |
-| Phase 5a — analytics and the access report | Shipped per `docs/superpowers/plans/2026-09-07-analytics.md` and `specs/2026-09-07-analytics-design.md`: the dashboard (downloads, funnel, demand, companies), the company page, the admin-only PDF access report with §4.1's erasure wording, and the admin-only CSV export. Measured at a 2,000,000-row `audit_event` ledger (spec §7.1): `companies` (~173 ms) and `companyDetail` (~250 ms, almost entirely one full-table scan) exceed the 50 ms threshold §8 names for the deferred rollup. Reported to the repository owner rather than optimised — the rollup decision is theirs, not this task's. Four further gaps this plan surfaced are new items under Open: `REPORT-ACCEPTANCES`, `CSV-FORMULA`, `ACTOR-ID-UNTESTED`, `DASHBOARD-EMPTY-FUNNEL`. |
+Building the same two providers with **no instruments registered** shuts down in ~1 ms, which is what
+rules out the exporters and the dead discard port that the file's own comments spend most of their
+length reasoning about.
 
-**Closed earlier, verified on 2026-09-07 as already shipped** — see the reliability note above:
-`AGREEMENT-PROBE` (`538aaac`), `GRANT-COUNT` (`2cb288e`), `VERSION-BODY` (`58f7948`), `UPLOAD-E2E`
-(`db401cb`, `dacc7e8`), `DEV-PG-PORT` (`compose.dev.yaml` publishes `${POSTGRES_PORT:-5432}`). The
-three performance items left a real coverage gap, which is now closed: mutation testing showed **493
-integration tests did not notice a document behind an unsigned agreement being handed over.**
+**A test-environment cost, not a product defect:** in a running deployment those modules are long
+since warm and the gauges query a live database. The case now carries an explicit 30-second timeout
+and the measurement above as its comment; the alternative — not registering the gauges — would test
+something other than what ships. Six consecutive full unit runs green afterwards, against 3 failures
+in 6 before.
 
-### Closed by the 2026-09-06 consolidation
+**One product observation, recorded rather than actioned:** `shutdownTelemetry` issues four database
+queries during process termination. That is fine while the database is reachable, which on SIGTERM it
+normally is. Worth knowing if shutdown ever needs to be fast on a deployment whose database is already
+gone.
 
-All inherited from the phase 1–3 records and all confirmed shipped by reading the code:
+**`META-OPERATOR-TEXT` — decided: the four fields keep publishing what an operator typed.** Ruled by
+the repository owner on 2026-09-08, on the flagship case — the uploaded `filename`, which is the
+hardest of the four because in practice it often carries a customer or deal name
+(`acme-dpa-signed.pdf`) and its only home is the audit row. The audit invariant spec §10 states is
+about **requester** personal data, confined to `ip`, `ua` and `actor_id`; none of these four fields is
+requester data, and a record that cannot say which file was uploaded is not an audit trail.
 
-| Item | Where it landed |
-| --- | --- |
-| `BEFORE TRUNCATE` trigger on `audit_event` | `drizzle/0003`–`0004` |
-| `__Host-` prefix on the staff session cookie | `auth/session.ts` |
-| A CSP that enforces the no-third-party claim | `vite.config.ts`, `auto` mode |
-| An e2e assertion that the portal loads no third-party resources | `tests/e2e/security.spec.ts` |
-| CHECK constraints on `staff_user.role` and `audit_event.actor_type` | `drizzle/`, widened in D1 |
-| Revoke prior sessions on re-login | `revokeAllStaffSessions` in `auth/callback` |
-| Audit failed OIDC callbacks | `staff.login.denied` and siblings |
-| A project `handleError` hook | `hooks.server.ts` |
-| `noindex` on the admin shell | `x-robots-tag` in the admin layout |
-| Session cleanup job and its index | `jobs/index.ts` |
-| `seq` typed `.notNull()` | `db/schema/audit.ts` |
-| `vitePreprocess()` | `vite.config.ts` |
-| Scaffold residue (`src/lib/index.ts` and friends) | removed |
-| A distinct action name for translation edits | `translationAction()` |
-| Requester retention sweep | `jobs/index.ts` retention sweep |
-| `RuleDecision.tiers` computed and never read | closed by P3.18 — `verify.ts` intersects the rule's set with the request's |
-| Duplicate-slug creation 500s on Postgres 23505 | `uniqueViolationField` / `duplicateFail` |
-| `AdminRequestDetail` carrying both `tiers` and `requestedTiers` | one name now |
-| The notification tick's read-then-write race | Phase 4 §6.1, monotonic `last_notified_at < v.cursor` |
-| `setting.test.ts` intermittent failure | Phase 4 §6.2, `beforeEach` clean slate |
-| `access-portal.spec.ts:149` intermittent failure | Phase 4 §6.3 |
-| The `nda-delivery` order-dependent FK failures (three of them) | D2, `2651298` / `c0df8c9` / `93df72b` |
+The other three follow, and one of them the entry had wrong. `event_endpoint.name` and
+`api_token.created`'s `name` are operator labels, strictly less sensitive than the filename that was
+just preserved. **`subprocessor.updated`'s `dpaUrl` is not the exposure the entry claimed**: it is
+rendered as a public `<a href>` on `/subprocessors` for every published row
+(`src/routes/(portal)/subprocessors/+page.svelte`), so whatever is in that column is already served to
+anonymous visitors. Publishing it to `activity:read` adds nothing. The "in some deployments a
+pre-signed link" concern is real, but it is a concern about putting a pre-signed link on a public
+page, not about the audit log — and it belongs to whoever writes that column, not here.
+
+**`META-ID-LISTS` — decided: the convention is right, and the two editors now follow it.** Ruled by
+the repository owner on 2026-09-08. The `control` and `update` editors published `evidenceCount` and
+`subprocessorCount` on the reasoning that "the audit log must not accumulate id lists it cannot query
+on", while `document.updated`, `api_token.created` and the access-decision events all published
+theirs — the log was inconsistent about the same kind of fact. A count is the lossy side of that
+inconsistency: "three documents became evidence for this control" cannot answer *which*, which is the
+question an audit of a compliance claim actually asks.
+
+`control.updated` / `.published` now publish `evidenceIds`, `update.updated` / `.published` publish
+`subprocessorIds` — renamed from the control form's `evidence` so that every id set in the published
+shape is spelled `...Ids`. No new guard was needed: `tests/unit/audit-meta-keys.test.ts` resolves each
+editor's `meta` override statically and compares it to `META_KEYS` in both directions, which was
+confirmed by leaving one declaration stale and watching two cases name the exact key, in both
+directions, unprompted.
+
+**`UPLOAD-REPLACE-E2E` — a replacement upload is now driven by a browser.**
+`tests/e2e/admin-upload.spec.ts` uploads a second file to the same document and locale and asserts
+both rows survive, that `is_current` moved, and that it moved to the *right* row — the two uploads
+carry different page counts, so "a row flipped" and "the correct row is current" are distinguishable
+claims rather than one. It also asserts the operator-visible half: the `Aktuell` badge sits on v2 and
+not on v1.
+
+**The mutation is the interesting part.** Deleting the clearing step from `addDocumentFile` does not
+produce two current rows — `document_file_current_idx` rejects the second insert, so the replacement
+**silently does not happen**: one row, still v1, still current, and the grant holder keeps receiving
+the old bytes. Only the new case fails; the pre-existing single-upload case passes throughout, which
+is exactly why this gap survived. The database invariant and the transaction that maintains it are
+two halves of one guarantee, and now something fails when they part company.
+
+**`REPORT-ACCEPTANCES` — the access report now carries acceptances and grant scope.** Design §4's
+third and fourth bullets, both of which `reportBody()` had been disclaiming in the PDF's own "Scope of
+this report". `CompanyDetail` gained `acceptances` (template slug, version, template SHA-256 and the
+signatory's typed name) and three scope fields per grant (`tiers`, `groupSlugs`, `documentCount`), and
+the scope statement's disclaimer is gone — a statement that under-claims is as wrong as one that
+over-claims, and a unit case now forbids the old sentence returning.
+
+**The one real decision was which column to filter acceptances on, and it is a trap worth recording.**
+`nda_acceptance.company_domain` exists, is indexed, and is the obvious filter — and it is wrong.
+`purgeRequester` blanks `requester.company_domain` but deliberately leaves `nda_acceptance`'s identity
+columns standing under the Art. 17(3)(e) exemption, `company_domain` among them. So an erased person's
+acceptance row still reads `acme.example` after the purge, and a domain-keyed query would put their
+typed name into the one document spec §4.1 promises they are absent from. The query filters on the
+`ids` list instead, the same mechanism grants and downloads already relied on.
+
+That is proved rather than argued: an integration case purges a requester, asserts the acceptance row
+*survives in full* — domain column included, which is what makes the domain filter a leak rather than
+a style preference — and then asserts it is absent from `companyDetail`. Swapping the filter to
+`company_domain` fails exactly that case.
+
+The company page does **not** render acceptances, and drops the field explicitly rather than spreading
+`detail`: a load's return value is serialised to the browser whether a component reads it or not, and
+an acceptance carries a typed name and a template hash.
+
+Coverage: 6 unit cases (including the scope-statement regression guard and a hostile `typed_name`,
+which reaches the report through a different field than the requester name and is exactly how escaping
+gets forgotten for one of them), 3 integration cases, and the e2e report case extended to assert the
+new sections survive PDF layout — proved to bite by deleting the section and watching only that case
+fail. `access_report.generated` gained `acceptanceCount`.
+
+**`CSV-FORMULA` — the audit CSV export emitted live formulas.** Closed by reproducing it first, and
+the reproduction corrected the entry: it named `meta` as the carrier, and `meta` cannot be one —
+it serialises to `{…}`, and every other column is an id, an action name or a timestamp. **`ua` is the
+carrier**, and it is worse than the entry claimed, because a User-Agent is attacker-controlled free
+text arriving at an *unauthenticated* surface. `tests/integration/audit-export.test.ts` drives the
+whole chain — a subscribe POST carrying `User-Agent: =cmd|'/c calc'!A0`, then the export handler —
+and the red run produced the row verbatim:
+
+```
+"1","2026-09-08T06:45:37Z","system","","subscription.requested","subscription","ee65…","10.14.60.113","=cmd|'/c calc'!A0 MARKER-…","{""topicCount"": 1}"
+```
+
+That is stored injection from the public portal into whatever an auditor opens the file in. Quoting
+was never a mitigation: a spreadsheet strips a field's quotes *before* deciding the cell is a formula.
+
+`csvField` now prefixes a value leading with `=`, `+`, `-`, `@`, TAB or CR with an apostrophe, inside
+the quotes, with the quote-doubling still applied after it. It moved to a sibling
+`audit/export/csv.ts` — the `filter.ts` precedent — so the rule is testable as a rule.
+`tests/unit/audit-csv.test.ts` pins the trigger set and, as importantly, the fidelity cases: a trigger
+character anywhere but the front is left alone, and the export's own nine other column shapes are
+untouched. Proved by mutation: removing the guard fails 10 of 13 unit cases and the integration case;
+narrowing the set to `=+` alone fails exactly the `-` and `@` cases.
+
+The apostrophe costs fidelity, taken deliberately — the original is recovered by dropping it, and no
+column of this export legitimately begins with a trigger character, so only a hostile value pays.

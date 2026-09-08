@@ -210,8 +210,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `evidence` is a set of document ids the editor's `meta` override replaces
 	// with `evidenceCount`: ids are references, not control metadata.
 	'control.created': ['slug'],
-	'control.updated': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceCount'],
-	'control.published': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceCount'],
+	'control.updated': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceIds'],
+	'control.published': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceIds'],
 	'control.translation.updated': ['locales'],
 	'control.deleted': [],
 	'control_group.created': ['slug'],
@@ -253,8 +253,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// The subject type is `update_post` while the action reads `update.*`; the
 	// editor's `meta` override replaces `subprocessorIds` with a count.
 	'update.created': ['slug', 'kind'],
-	'update.updated': ['slug', 'kind', 'publishedAt', 'subprocessorCount'],
-	'update.published': ['slug', 'kind', 'publishedAt', 'subprocessorCount'],
+	'update.updated': ['slug', 'kind', 'publishedAt', 'subprocessorIds'],
+	'update.published': ['slug', 'kind', 'publishedAt', 'subprocessorIds'],
 	'update.translation.updated': ['locales'],
 	'update.deleted': [],
 
@@ -274,7 +274,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `subjectId` is the company domain, not a person, so counts are all `meta`
 	// carries: a requester count is company data, and the report's own prose is
 	// not duplicated into a column that can never be corrected afterwards.
-	'access_report.generated': ['requesterCount', 'grantCount', 'downloadCount'],
+	'access_report.generated': ['requesterCount', 'grantCount', 'acceptanceCount', 'downloadCount'],
 	// The CSV export leaves the box as a portable file too, same trigger as
 	// `access_report.generated` above, and the same discipline: the filter that
 	// produced it and how many rows it held, never the rows themselves — the

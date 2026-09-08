@@ -51,6 +51,15 @@ test('the access report is a PDF naming the company, for an admin', async ({ pag
 	const text = (await drawnText(await response.body())).replace(/\s+/g, ' ');
 	expect(text).toContain('acme.example');
 	expect(text).toContain('the requesters known at this domain');
+	// Design §4's four sections, through the real PDF engine rather than through
+	// `reportBody`'s string. The unit tests pin what the Markdown says; only this
+	// proves the two new sections survive layout into the artifact that leaves
+	// the building — a heading the engine silently dropped would pass every one
+	// of them.
+	expect(text).toContain('Agreement acceptances');
+	expect(text).toContain('the agreement acceptances attributed to them');
+	// The scope statement must no longer disclaim what the report now carries.
+	expect(text).not.toContain('does not include agreement acceptances');
 });
 
 // The case that matters most: the button's absence on the company page is

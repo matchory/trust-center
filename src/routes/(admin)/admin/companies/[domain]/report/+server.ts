@@ -43,6 +43,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 		meta: {
 			requesterCount: detail.requesters.length,
 			grantCount: detail.grants.length,
+			acceptanceCount: detail.acceptances.length,
 			downloadCount: detail.downloads.length
 		}
 	});

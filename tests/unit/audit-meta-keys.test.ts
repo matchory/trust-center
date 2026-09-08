@@ -482,7 +482,7 @@ interface EditorSite {
  * The keys a `saveMetaAction` call site's `meta` override publishes.
  *
  * Two of the three overrides in the tree destructure the parsed data and
- * re-spread the rest (`({ evidence, ...rest }) => ({ ...rest, evidenceCount })`),
+ * re-spread the rest (`({ evidence, ...rest }) => ({ ...rest, evidenceIds })`),
  * so a spread of the rest binding resolves to the schema's fields minus the
  * ones the pattern pulled out. That is what makes a field added to a schema
  * still *visible* here: `...rest` grows with the schema. The third names a

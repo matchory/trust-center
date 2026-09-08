@@ -7,6 +7,7 @@ import {
 } from '$lib/server/audit';
 import { getDb } from '$lib/server/db/instance';
 import { filterFrom } from '../filter';
+import { csvRow } from './csv';
 import type { RequestHandler } from './$types';
 
 /**
@@ -31,16 +32,6 @@ const COLUMNS: Record<keyof AuditExportRow, string> = {
 };
 
 const FIELDS = Object.keys(COLUMNS) as (keyof AuditExportRow)[];
-
-/** Quote every field, double any embedded quote — RFC 4180, applied
- * uniformly rather than only where a value happens to contain a comma. */
-function csvField(value: string | null): string {
-	return `"${(value ?? '').replace(/"/g, '""')}"`;
-}
-
-function csvRow(fields: readonly (string | null)[]): string {
-	return fields.map(csvField).join(',');
-}
 
 export const GET: RequestHandler = async ({ locals, url }) => {
 	// Admin only, matching the page. A +server.ts endpoint does not run the
