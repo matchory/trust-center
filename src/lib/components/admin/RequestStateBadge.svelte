@@ -47,7 +47,7 @@
 
 	const GLYPH: Record<AccessRequestStatus, Component | null> = {
 		unverified: null,
-		// A dot, like `active` — pending is the other high-frequency state.
+		// No glyph — `pending` gets a dot instead, via `Badge`'s `dot` prop below.
 		pending: null,
 		info_requested: Clock,
 		approved: CircleCheck,
@@ -71,6 +71,10 @@
 	let icon: Component | null = $derived(
 		aged ? Clock : byRule && status === 'denied' ? CircleSlash : GLYPH[status]
 	);
+	// `pending` is the other highest-frequency state, alongside `active`: a dot
+	// rather than a glyph. `Badge` prefers `icon` over `dot`, so an aged pending
+	// request (which sets `icon` to `Clock` above) shows the clock, not the dot.
+	let dot = $derived(status === 'pending');
 	let label = $derived(
 		byRule && status === 'approved'
 			? m.admin_request_state_auto_approved()
@@ -80,4 +84,4 @@
 	);
 </script>
 
-<Badge {tone} {icon} {...rest}>{label}</Badge>
+<Badge {tone} {icon} {dot} {...rest}>{label}</Badge>

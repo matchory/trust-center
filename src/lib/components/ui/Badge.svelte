@@ -5,6 +5,7 @@
 	let {
 		tone = 'neutral',
 		icon = null,
+		dot = false,
 		class: className = '',
 		children,
 		...rest
@@ -18,6 +19,13 @@
 		 * "a light is on" rather than as an assertion.
 		 */
 		icon?: Component | null;
+		/**
+		 * A prop, not inferred from `tone`: A10 gives a dot to exactly two states,
+		 * `Active` (tone `ok`) and `Pending` (tone `neutral`), so tone cannot decide
+		 * it. `icon` wins when both are given — an aged `Pending` shows the `Clock`
+		 * glyph instead.
+		 */
+		dot?: boolean;
 		children: import('svelte').Snippet;
 	} & HTMLAttributes<HTMLSpanElement> = $props();
 
@@ -41,7 +49,7 @@
 		<!-- aria-hidden: the label beside it already says the state, and a
 		     duplicate announcement is worse than none. -->
 		<Glyph size={12} class="mr-1 shrink-0" aria-hidden="true" />
-	{:else if tone !== 'neutral'}
+	{:else if dot}
 		<span class="mr-1.5 size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true"></span>
 	{/if}
 	{@render children()}

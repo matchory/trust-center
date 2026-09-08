@@ -37,11 +37,6 @@
 		blocked: 'danger'
 	};
 
-	/**
-	 * `null` for `active`, deliberately: A10 gives the two highest-frequency
-	 * states a dot rather than a glyph, because a dot reads as "a light is on"
-	 * rather than as an assertion. `Badge` renders the dot when no icon is given.
-	 */
 	const GLYPH: Record<GrantDisplayState, Component | null> = {
 		active: null,
 		expired: null,
@@ -50,6 +45,21 @@
 		unaccepted: Clock,
 		blocked: TriangleAlert
 	};
+
+	/**
+	 * `true` for `active` only: A10 gives it a dot rather than a glyph, because
+	 * a dot reads as "a light is on" rather than as an assertion. A separate map
+	 * rather than inferring it from `TONE` — `Badge`'s `dot` prop is explicit for
+	 * the same reason.
+	 */
+	const DOT: Record<GrantDisplayState, boolean> = {
+		active: true,
+		expired: false,
+		revoked: false,
+		pending_acceptance: false,
+		unaccepted: false,
+		blocked: false
+	};
 </script>
 
-<Badge tone={TONE[state]} icon={GLYPH[state]} {...rest}>{LABEL[state]()}</Badge>
+<Badge tone={TONE[state]} icon={GLYPH[state]} dot={DOT[state]} {...rest}>{LABEL[state]()}</Badge>
