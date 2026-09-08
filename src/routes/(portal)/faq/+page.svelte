@@ -27,7 +27,7 @@
 {:else}
 	{#each data.groups as group (group.category)}
 		<section class="mb-10" data-testid="faq-category-{group.category}">
-			<h2 class="mb-3 text-2xl font-medium">{group.category}</h2>
+			<h2 class="mb-3 text-xl font-medium">{group.category}</h2>
 
 			<Panel flush>
 				<dl class="divide-y divide-line">

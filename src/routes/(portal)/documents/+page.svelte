@@ -47,7 +47,7 @@
 		<!-- The heading stays outside the Panel: `Panel`'s title is a string prop,
 		     and a category name can carry a FallbackNotice beside it. -->
 		<section class="mb-10" data-testid="category-{category.slug}">
-			<h2 class="mb-3 flex items-baseline gap-2 text-2xl font-medium">
+			<h2 class="mb-3 flex items-baseline gap-2 text-xl font-medium">
 				{category.name}
 				{#if category.isNameFallback}<FallbackNotice locale={category.nameLocale} />{/if}
 			</h2>

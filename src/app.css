@@ -49,9 +49,15 @@
 	--text-sm: 0.78125rem;
 	--text-sm--line-height: 1.45;
 	--text-sm--font-weight: 500;
+	/* `base` states no weight, and is the only step that does not. A10 asks for
+	   300 on the console's page and panel *descriptions*, but `base` is the one
+	   step both surfaces share for different purposes: the portal's ~40 body-copy
+	   sites also read `text-base`, and clamping the step would render public
+	   trust-page prose at 300 — lighter and smaller, on the surface whose whole
+	   pitch is auditor legibility. The 300 therefore belongs at the description
+	   call sites, not on the step. */
 	--text-base: 0.84375rem;
 	--text-base--line-height: 1.6;
-	--text-base--font-weight: 300;
 	--text-lg: 0.90625rem;
 	--text-lg--line-height: 1.35;
 	--text-lg--font-weight: 600;

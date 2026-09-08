@@ -44,7 +44,7 @@
 {:else}
 	{#each data.groups as group (group.id)}
 		<section class="mb-10" data-testid="control-group-{group.slug}">
-			<h2 class="mb-1 flex items-baseline gap-2 text-2xl font-medium">
+			<h2 class="mb-1 flex items-baseline gap-2 text-xl font-medium">
 				{group.name}
 				{#if group.isNameFallback}<FallbackNotice locale={group.nameLocale} />{/if}
 			</h2>

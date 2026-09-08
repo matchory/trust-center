@@ -28,7 +28,7 @@
 
 {#if data.certifications.length > 0}
 	<section class="mb-12" data-testid="certifications">
-		<h2 class="mb-4 text-2xl font-medium">{m.nav_certifications()}</h2>
+		<h2 class="mb-4 text-xl font-medium">{m.nav_certifications()}</h2>
 		<ul class="grid gap-4 sm:grid-cols-2">
 			{#each data.certifications as item (item.id)}
 				{@const validity = fileValidity({ validFrom: item.validFrom, validUntil: item.validUntil })}

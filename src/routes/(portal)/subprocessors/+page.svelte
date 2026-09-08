@@ -33,7 +33,7 @@
 
 {#snippet table(rows: typeof data.current, heading: string, testId: string)}
 	<section class="mb-10" data-testid={testId}>
-		<h2 class="mb-3 text-2xl font-medium">{heading}</h2>
+		<h2 class="mb-3 text-xl font-medium">{heading}</h2>
 
 		<!-- Not `admin/DataTable`: that component takes rows of scalars with a
 		     search box and a row-actions column, and these cells stack four
