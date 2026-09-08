@@ -71,7 +71,9 @@ point, and also the gap §2.4 closes.
 `--ui-light-accent-surface` the pale teal A1's active nav item and `info` badges use.
 
 The dark ramp is **derived, not reused**: `#1f7a5a` against `--ui-dark-panel` (`#161a21`) is near
-2.6:1, so `--ui-dark-accent` is a lightened teal chosen to clear 4.5:1 there. All ten mockups are
+3.3:1 (measured during implementation; an earlier draft of this section estimated 2.6:1 and was
+wrong, though both fail the 4.5 bar), so `--ui-dark-accent` is a lightened teal chosen to clear
+4.5:1 there. All ten mockups are
 light, so the dark ramp has no drawn reference and §2.4's assertions are the only thing standing
 between it and a plausible-looking failure.
 
@@ -515,8 +517,16 @@ would be the only path to the secret and closing it by accident would lose it.
 
 ### 9.9 States sheet (`/admin/_states`)
 
-`error(404)` unless `import.meta.env.DEV`. Not in the nav, not in the production bundle, no auth
-surface added. It renders every primitive × variant × state **from the real components**, so a
+`error(404)` unless `import.meta.env.DEV`. Not in the nav, unreachable in a production build, no
+auth surface added.
+
+**A correction to an earlier draft of this section, established by building the branch and grepping
+the output:** the guard does **not** remove the page from the production bundle. `import.meta.env.DEV`
+eliminates dead code inside `+page.server.ts` only; it has no reachability relationship to the
+separately compiled `+page.svelte` chunk, which SvelteKit emits for every route under `src/routes`
+regardless of what the load function does. `build/client/` therefore contains the compiled markup and
+the route path in the client manifest. That is accepted rather than engineered around: the page holds
+no secrets, the admin layout's `locals.staff` guard still applies above it, and the route 404s. It renders every primitive × variant × state **from the real components**, so a
 drifted primitive is visible in one place rather than on whichever screen nobody re-checked.
 
 ---
@@ -591,5 +601,16 @@ withdrawal (§8.5.3), and the portal design pass the prior spec's §9 already li
 - **The one-primary assertion will fail before phase 3 lands.** That is expected and scheduled, not a
   regression to chase.
 - **TanStack invites client pagination.** §5.1 is the guard; the audit log is where it would hurt.
+- **A Svelte-source-shipping dependency breaks `pnpm dev` and nothing in the suite notices.**
+  Discovered during phase 1: `@lucide/svelte` ships compiled `.js` entries that re-export raw
+  `.svelte` files, and `vite-plugin-svelte` only auto-`noExternal`s `svelte` itself — so dev SSR
+  handed Node a `.svelte` file and 500'd every page importing an icon, including the public
+  `/request` and `/subscribe` forms. Production was unaffected because `vite build` bundles SSR
+  dependencies regardless, which is exactly why the e2e suite stayed green: **it runs the built
+  adapter-node server, so it cannot see a dev-only SSR break.** Fixed with `ssr.noExternal` in
+  `vite.config.ts`. The general lesson outlives the specific package: a green suite is evidence
+  about the production path only, and any future dependency shipping component source needs the
+  same entry.
+
 - **`Blocked` is only as honest as its shared predicate** (§4). If a second implementation of
   effectiveness appears anywhere, the badge and the download will eventually disagree.
