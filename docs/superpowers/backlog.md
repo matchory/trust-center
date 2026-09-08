@@ -210,11 +210,6 @@ wholesale in `beforeEach`/`afterAll`, and its fixed slugs (`mutual`, `reseller`)
 sixteen tables afterwards (all zero); this one was left because scoping it means giving every case a
 unique slug, and it never failed across twelve shuffled seeds. One instance of a closed class.
 
-**`UPLOAD-REPLACE-E2E` — nothing drives a replacement upload.** From 2026-09-07. `UPLOAD-E2E` turned
-out to be already covered, but the version-2 path is not: no test uploads a second file to the same
-document and asserts the previous row's `is_current` flips to false. That flag is what decides which
-bytes a grant holder receives, so it is worth a browser.
-
 **`TWO-SERVERS` — the e2e run starts two application servers against one database.** Open since
 Phase 2. The `origin` project's server exists only to prove canonical URLs come from `BASE_URL`, but
 it runs migrations and the full job runner too. Nothing has gone wrong because of it, and it is the
@@ -304,6 +299,20 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-09-08
+
+**`UPLOAD-REPLACE-E2E` — a replacement upload is now driven by a browser.**
+`tests/e2e/admin-upload.spec.ts` uploads a second file to the same document and locale and asserts
+both rows survive, that `is_current` moved, and that it moved to the *right* row — the two uploads
+carry different page counts, so "a row flipped" and "the correct row is current" are distinguishable
+claims rather than one. It also asserts the operator-visible half: the `Aktuell` badge sits on v2 and
+not on v1.
+
+**The mutation is the interesting part.** Deleting the clearing step from `addDocumentFile` does not
+produce two current rows — `document_file_current_idx` rejects the second insert, so the replacement
+**silently does not happen**: one row, still v1, still current, and the grant holder keeps receiving
+the old bytes. Only the new case fails; the pre-existing single-upload case passes throughout, which
+is exactly why this gap survived. The database invariant and the transaction that maintains it are
+two halves of one guarantee, and now something fails when they part company.
 
 **`REPORT-ACCEPTANCES` — the access report now carries acceptances and grant scope.** Design §4's
 third and fourth bullets, both of which `reportBody()` had been disclaiming in the PDF's own "Scope of
