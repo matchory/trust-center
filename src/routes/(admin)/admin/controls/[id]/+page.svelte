@@ -19,6 +19,12 @@
 	const translationFor = (locale: string) =>
 		data.control.translations.find((translation) => translation.locale === locale) ?? null;
 
+	const completenessFor = (locale: string) => {
+		const translation = translationFor(locale);
+		const fields = [translation?.title, translation?.description];
+		return { missing: fields.filter((field) => !field).length, total: fields.length };
+	};
+
 	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
 		implemented: 'ok',
 		in_progress: 'warn',
@@ -100,11 +106,7 @@
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
-	<LocaleTabs
-		locales={data.locales}
-		initial={data.locale}
-		translated={(locale) => translationFor(locale) !== null}
-	>
+	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}
 			<Panel>
 				<div class="grid gap-3">

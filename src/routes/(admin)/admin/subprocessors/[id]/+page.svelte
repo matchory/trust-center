@@ -15,6 +15,12 @@
 	const translationFor = (locale: string) =>
 		data.subprocessor.translations.find((translation) => translation.locale === locale) ?? null;
 
+	const completenessFor = (locale: string) => {
+		const translation = translationFor(locale);
+		const fields = [translation?.purpose, translation?.dataCategories];
+		return { missing: fields.filter((field) => !field).length, total: fields.length };
+	};
+
 	/** `<input type="date">` wants YYYY-MM-DD, and only ever means a UTC day here. */
 	const dateValue = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : '');
 </script>
@@ -89,11 +95,7 @@
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
-	<LocaleTabs
-		locales={data.locales}
-		initial={data.locale}
-		translated={(locale) => translationFor(locale) !== null}
-	>
+	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}
 			<Panel>
 				<div class="grid gap-3">

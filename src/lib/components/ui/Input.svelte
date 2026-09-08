@@ -7,10 +7,15 @@
 	// site passes — a styling bug with no error and no type failure.
 	let {
 		invalid = false,
+		mono = false,
 		class: className = '',
 		value = $bindable(),
 		...rest
-	}: HTMLInputAttributes & { invalid?: boolean; value?: string | number } = $props();
+	}: HTMLInputAttributes & {
+		invalid?: boolean;
+		mono?: boolean;
+		value?: string | number;
+	} = $props();
 </script>
 
 <!-- `ink-faint` fails 4.5:1 and therefore lives here, on the placeholder and
@@ -21,5 +26,5 @@
 	aria-invalid={invalid || undefined}
 	class="rounded-sm border bg-panel px-2 py-1 text-sm text-ink placeholder:text-ink-faint disabled:bg-panel-muted disabled:text-ink-faint {invalid
 		? 'border-danger'
-		: 'border-line-strong'}{className ? ` ${className}` : ''}"
+		: 'border-line-strong'}{mono ? ' font-mono' : ''}{className ? ` ${className}` : ''}"
 />
