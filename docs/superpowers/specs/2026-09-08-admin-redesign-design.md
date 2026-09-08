@@ -92,7 +92,7 @@ not by adding named tokens — so call sites read `text-sm` and `text-2xl` rathe
 | --- | --- | --- | --- | --- |
 | `--text-xs` | 0.625rem (10px) | 500 | micro-label · table head · dl term | 12px |
 | `--text-sm` | 0.78125rem (12.5px) | 500 | primary table cell, badge, button, mono | 14px |
-| `--text-base` | 0.84375rem (13.5px) | 300 | page and panel description | 16px |
+| `--text-base` | 0.84375rem (13.5px) | — | page and panel description | 16px |
 | `--text-lg` | 0.90625rem (14.5px) | 600 | panel title | 18px |
 | `--text-2xl` | 1.75rem (28px) | 600 | page title | 24px |
 
@@ -102,6 +102,12 @@ the console's 28px title takes `2xl` rather than growing `xl`.
 Weights ride on the step as `--text-2xl--font-weight` and friends — also default tokens — so "28/600"
 is one declaration rather than a size plus a `font-semibold` every call site must remember.
 
+**`base` is the exception, and states no weight.** A10's 300 is for the console's page and panel
+descriptions, but `base` is the one step both surfaces share for different purposes: consequence 1
+below moves the portal's ~40 body-copy sites onto it, and clamping the step would render public
+trust-page prose at 300 — lighter *and* smaller, on the surface whose whole pitch is auditor
+legibility. The 300 belongs at the description call sites.
+
 **Two consequences, both real work rather than side effects to discover later.**
 
 1. **`app.css` is imported by the root layout, so the portal shares this ladder.** The portal uses
@@ -109,6 +115,10 @@ is one declaration rather than a size plus a `font-semibold` every call site mus
    12.5px. Every portal type utility moves up one step (`text-sm` → `text-base`, and so on) —
    roughly 48 utilities, all inside `(portal)` routes and portal components. The ladder stays
    single-sourced; the portal keeps public proportions.
+
+   **The rule holds only where the step shrank.** `xl` is not retuned and `2xl` *grew* (24 → 28px),
+   so `text-xl` → `text-2xl` is not size-preserving: it takes the portal's five section `<h2>`s from
+   20px to 28px, against a `text-3xl` (30px) page title. Those five stay `text-xl`.
 2. **`text-xs` changes meaning.** Forty-seven admin call sites currently use it for "small" — the
    theme buttons, the staff role chip, the audit-sink `!` marker. Under the new ladder it means
    micro-label. Phase 1 includes a mechanical pass moving the ones that meant "small" to `text-sm`.
@@ -119,6 +129,10 @@ is one declaration rather than a size plus a `font-semibold` every call site mus
 
 - accent on panel ≥ 4.5:1, accent on canvas ≥ 4.5:1 (text)
 - accent on panel ≥ 3:1 (the focus ring, WCAG 1.4.11)
+- accent-ink on accent ≥ 4.5:1 (a filled primary button)
+- accent on accent-surface ≥ 4.5:1, accent-hover on panel ≥ 4.5:1
+- `ok` / `warn` / `danger` each on their own `-surface` ≥ 4.5:1 — every `Badge` and every `Notice`
+  draws exactly that pair, and light `warn` measures 4.85
 
 This converts A7's "5.4:1 on white" readout from an annotation into a build-time invariant, and it is
 what stops a later palette edit from quietly failing. The same helper backs A7's live readout (§9.6)
@@ -224,13 +238,20 @@ the one surface whose pitch is that it does nothing clever. It keeps a thin pres
    header says the columns still exist and the list is not broken.*
 3. **Problem sub-rows** — an optional per-row snippet rendered as a full-width row directly beneath
    its own row. A4: *a problem that stops a grant working gets its own full-width row directly under
-   the grant it belongs to — never a red sentence squeezed into a cell.*
+   the grant it belongs to — never a red sentence squeezed into a cell.* "Per-row" needs a second
+   prop: a snippet cannot be asked whether it would render anything, so `hasProblem(row)` says which
+   rows get the sub-row. Without it the `problem` prop puts an empty bordered row under every row.
 4. **Optional search box** — A1 embeds a table with no filter; A5 filters server-side.
 
 **Test-id trap, recorded before any code exists.** `DataTable` composes row ids as
 `{testIdPrefix}-{row.id}` with no `-row-` segment. The problem sub-row is a second `<tr>` for the
 same record; inheriting that id makes every existing row assertion a strict-mode violation across
 four spec files. It is `{testIdPrefix}-{row.id}-problem`.
+
+Everything else the component emits composes from `testIdPrefix` for the same reason: the
+filtered-empty row is `{testIdPrefix}-no-matches` and each segment pill is
+`{testIdPrefix}-segment-{value}`. A1's Overview embeds a table beside the page's own, at which point
+an unprefixed id is a Playwright strict-mode violation.
 
 ---
 
@@ -271,7 +292,10 @@ A10 is a complete inventory, so this is mostly deltas.
 
 - **`Notice`** — the tinted full-width block in three tones, with icon, title, body and optional
   action link. The workhorse of the redesign: A1's needs-attention rows, A4's blocked sub-row, A6's
-  untranslated banner, A8's secret reveal.
+  untranslated banner, A8's secret reveal. Its three glyphs are `Info` / `TriangleAlert` /
+  `OctagonAlert`: circle, triangle and octagon, so the tones separate in monochrome under the same
+  rationale A10 gives for badge glyphs. `CircleCheck` is excluded — it already means "complete /
+  published / on file" elsewhere in the console.
 - **`SegmentedFilter`** — the pill group with counts. Rendered as **links carrying a query
   parameter**, not client state, so a filtered view is shareable, survives a reload, and renders
   without JS. Counts come from the server (§5.1).
