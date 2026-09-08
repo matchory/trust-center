@@ -241,7 +241,16 @@
 	"admin_labels_intro": "Labels are what an external system may assert about a domain, and what an access rule can require. Only labels created here can be asserted.",
 	"admin_legal_entity": "Legal entity",
 	"admin_locale_empty": "empty",
-	"admin_locale_fields_missing": "{count} fields missing",
+	"admin_locale_fields_missing": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 field missing",
+				"countPlural=other": "{count} fields missing"
+			}
+		}
+	],
 	"admin_logo": "Logo",
 	"admin_name": "Name",
 	"admin_nav_group_access": "Access control",

@@ -241,7 +241,16 @@
 	"admin_labels_intro": "Labels sind das, was ein externes System über eine Domain aussagen darf und was eine Zugriffsregel verlangen kann. Nur hier angelegte Labels können gesetzt werden.",
 	"admin_legal_entity": "Rechtsträger",
 	"admin_locale_empty": "leer",
-	"admin_locale_fields_missing": "{count} Felder fehlen",
+	"admin_locale_fields_missing": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 Feld fehlt",
+				"countPlural=other": "{count} Felder fehlen"
+			}
+		}
+	],
 	"admin_logo": "Logo",
 	"admin_name": "Name",
 	"admin_nav_group_access": "Zugriffskontrolle",

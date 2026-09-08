@@ -19,9 +19,17 @@
 	const translationFor = (locale: string) =>
 		data.control.translations.find((translation) => translation.locale === locale) ?? null;
 
+	/**
+	 * `title` only. `description` is deliberately excluded: the column is
+	 * nullable (`db/schema/controls.ts:69` — `text('description')`, no
+	 * `.notNull()`), so a locale an operator chose to leave without a
+	 * description is *complete*, not one field short. Counting it left a
+	 * permanent amber "missing" on a finished translation, which on a compliance
+	 * console reads as unfinished work.
+	 */
 	const completenessFor = (locale: string) => {
 		const translation = translationFor(locale);
-		const fields = [translation?.title, translation?.description];
+		const fields = [translation?.title];
 		return { missing: fields.filter((field) => !field).length, total: fields.length };
 	};
 
