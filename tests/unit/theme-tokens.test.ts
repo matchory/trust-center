@@ -170,4 +170,34 @@ describe.each([
 	it('reaches 4.5:1 for text on a filled accent', () => {
 		expect(contrast(value('accent-ink'), value('accent'))).toBeGreaterThanOrEqual(4.5);
 	});
+
+	// A link's hover state is body text too, and it is the only accent value the
+	// assertions above never reach.
+	it('reaches 4.5:1 for the accent hover against the panel', () => {
+		expect(contrast(value('accent-hover'), value('panel'))).toBeGreaterThanOrEqual(4.5);
+	});
+});
+
+/**
+ * The other three tones, on their own surfaces. Every `Badge` and every `Notice`
+ * draws `ok`/`warn`/`danger` ink on the matching `-surface`, and light `warn`
+ * measures 4.85 — inside the same margin the accent assertions exist to protect,
+ * and previously unguarded in both ramps.
+ *
+ * When one of these fails it is a contrast bug, not a test to be tuned: move the
+ * surface, never the threshold.
+ */
+describe.each([
+	{ mode: 'light', ramp: 'light' },
+	{ mode: 'dark', ramp: 'dark' }
+])('the $mode status tones', ({ ramp }) => {
+	const value = (name: string) => {
+		const hex = root.get(`--ui-${ramp}-${name}`);
+		if (!hex) throw new Error(`--ui-${ramp}-${name} is not declared in :root`);
+		return hex;
+	};
+
+	it.each(['ok', 'warn', 'danger'])('reaches 4.5:1 for %s on its own surface', (tone) => {
+		expect(contrast(value(tone), value(`${tone}-surface`))).toBeGreaterThanOrEqual(4.5);
+	});
 });
