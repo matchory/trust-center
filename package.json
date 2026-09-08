@@ -53,6 +53,7 @@
 		"vitest": "^4.1.11"
 	},
 	"dependencies": {
+		"@lucide/svelte": "^1.42.0",
 		"@milkdown/core": "^7.22.1",
 		"@milkdown/plugin-listener": "^7.22.1",
 		"@milkdown/preset-commonmark": "^7.22.1",
