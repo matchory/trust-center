@@ -41,6 +41,8 @@
 		<!-- aria-hidden: the label beside it already says the state, and a
 		     duplicate announcement is worse than none. -->
 		<Glyph size={12} class="mr-1 shrink-0" aria-hidden="true" />
+	{:else if tone !== 'neutral'}
+		<span class="mr-1.5 size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true"></span>
 	{/if}
 	{@render children()}
 </span>
