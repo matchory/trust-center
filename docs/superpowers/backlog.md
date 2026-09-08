@@ -102,13 +102,6 @@ recorded on the event (`metaKeysDropped`); at the *read* nothing distinguishes "
 harmless, but no consumer has asked, and inventing the field before there is a reader is how a
 surface grows.
 
-**`CSV-FORMULA` — the audit CSV export does not escape formula-leading characters.** From the
-analytics plan, 2026-09-07. A `meta` value beginning with `=`, `+`, `-` or `@` opens as a formula
-when the file is opened in Excel — the classic CSV-injection surface. `csvField()` in
-`audit/export/+server.ts` is RFC 4180 correct, which is what was asked (quote every field, double an
-embedded quote), and RFC 4180 has no opinion on spreadsheet formula prefixes. This file is handed to
-auditors, who open it in exactly the tool that treats a leading `=` as a formula.
-
 ### Product gaps
 
 **`REQUEST-INDEX` — whether `/request` should be indexable is undecided.** The sibling of
@@ -251,19 +244,6 @@ provision time would close it.
 work, which starts `axllent/mailpit:v1.31.0` in a Testcontainer. `compose.dev.yaml` pins the same tag.
 They must move together, and nothing enforces that.
 
-### History and records
-
-**`A-MERGE-LABEL` — closed as won't-fix, 2026-09-07.** `a9c56a3` labels subsystem A's merge as
-"subsystem D", so a reader following the decomposition's letters looks for event egress under D and
-finds the inbound API. It was rewritable while `main` was unpushed, and the repository owner declined:
-correcting one commit message rewrites all 64 commits after it and re-signs every one of them, which
-is more churn than the confusion costs. **Correct it in prose if it ever matters** — the decomposition
-(`specs/2026-08-31-integrations-decomposition.md` §4) is the authority on which letter is which.
-
-**`UNSIGNED` — eleven commits in the published history are unsigned.** 3d. `59f6bf4` through
-`938eb0e`, from 3b's signing stall, on explicit instruction after the second Secretive refusal. They
-are on `origin/main`, so correcting them means rewriting published history — a decision, not a chore.
-
 ---
 
 ## Deferred by design
@@ -314,77 +294,30 @@ argument in a spec.
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
 
-### Closed 2026-09-07
+### Closed 2026-09-08
 
-Nineteen items in one pass, across twelve agents. Where an item was closed by *proving* the code
-already correct, that is said rather than glossed.
+**`CSV-FORMULA` — the audit CSV export emitted live formulas.** Closed by reproducing it first, and
+the reproduction corrected the entry: it named `meta` as the carrier, and `meta` cannot be one —
+it serialises to `{…}`, and every other column is an id, an action name or a timestamp. **`ua` is the
+carrier**, and it is worse than the entry claimed, because a User-Agent is attacker-controlled free
+text arriving at an *unauthenticated* surface. `tests/integration/audit-export.test.ts` drives the
+whole chain — a subscribe POST carrying `User-Agent: =cmd|'/c calc'!A0`, then the export handler —
+and the red run produced the row verbatim:
 
-| Item | How it closed |
-| --- | --- |
-| `META-FREEZE` | `META_KEYS` in `src/lib/server/audit/meta-keys.ts`, 87 action names, enforced in `recordEvent` — the only writer. An undeclared key is dropped, its *name* recorded on the event, and `MetaKeyNotDeclared` thrown outside production. |
-| `META-EDITORS` | Closed by exact static equality, both directions, against the nine editors' Zod schemas — resolving `...rest` spreads so it grows with the schema. Twelve keys had been publishing with no key-level approval at all under the old blanket entry. |
-| `META-NOTE` | `ruleAuditMeta()` publishes `noteLength`, never the note body. The note still lives on `access_rule`, which is what the audit column is not. |
-| `TIER-WIDEN` | A shadowing rule's tier set is now a ceiling. The backlog's partial-order objection was answered, not routed around: the subset lattice has a **meet**, so the ceiling is total. Exhaustive sweeps: 448 → 0 widenings over two-rule universes, 22,070 → 0 over three-rule. `RULE_PATTERN` and `blanketNeedsAHuman` untouched. Design §6.5 rewritten. |
-| `NO-STORE-4XX` | Stamped in `hooks.server.ts` on `/api/v1` only; `/api/branding/logo` and both delivery routes deliberately excluded. Spec §2's sentence restored rather than softened again. |
-| `FONT-COVERAGE` | Both PDFs. The premise was wrong (see the note above). Unrepresentable runs now render as their code points — `[U+7530 U+4E2D U+592A U+90CE]` — capped at six per run, the watermark line shrunk to fit, the record's escapes wrapped as words. Stored name and template SHA-256 verified untouched. |
-| `RATE-GUESS` | `API_RATE_LIMIT_PER_MINUTE`, 1–60,000, default 120 — and measured: one key sustains 350–1,550 upserts/s, peaking at 8 concurrent callers, so 120/min is 0.1–0.6% of a single bucket. 120 survives as a policy on the work an admitted call does, *not* as a limiter-cost bound. Spec §3.6. |
-| Staff identities in `meta` | Withheld from `activity:read` **and** event egress, kept in the ledger and the admin audit page. Egress was verified reachable first — the red phase printed a real POST body carrying the email and OIDC sub. A test now fails if the list is applied to the audit sink "for consistency". |
-| `PORTAL-VISUAL` | Accent ramp derived from `--tc-primary` in linear-light sRGB, closed-form; 7 named hexes plus a 512-colour sweep of the sRGB cube, 0 contrast violations, ink/accent ≥ 5.8:1 for any operator hex. `portal/Badge` merged into `ui/Badge` (all 20 admin importers checked). Palette guard widened to the portal, floor 55 → 75 files. |
-| `SUBSCRIBE-INDEX` | Decided: indexed, canonical and hreflang alternates restored, added to the sitemap. The two token-bearing siblings keep `noindex`. |
-| `INVITE` | `/admin/grants/new`. A grant with `request_id` null, a `sign_in` magic link, inert until every recorded agreement is accepted, and a dedicated `invite` mail template in both locales. A deny rule warns and requires confirmation, recorded as `confirmedDenyRuleId` — an id, so a confirmation cannot clear a different rule. `source = 'invite'` stays unreachable, now deliberately. |
-| `PAGE-COUNT` | `drizzle/0031`, nullable, taken from the call that already enforced the cap. `assertPdfPages` collapsed into `readPdfPageCount`. |
-| `SMTP-ATTACH` | A real Mailpit Testcontainer: byte identity checked against Mailpit's own SHA256 *and* a readback, four mutations proving the assertions sensitive. `MailNotConfigured` pinned for the first time, including that a *different* failure still rethrows. |
-| `SYSLOG-RESET` | The implementation already honoured §13 — proved by mutating the `ended` gate and watching the new test fail, not by reading. |
-| `OPENSSL` | A preflight naming `openssl` and the `-addext` requirement, a CI step, and a README declaration. No dependency added. |
-| `UNSCOPED-DELETES` | Three files scoped, proved by a probe counting rows across sixteen tables afterwards — all zero. Found by running: `nda_template_version.template_id` is `RESTRICT`, not cascade. The dead sweep in `tests/helpers/admin.ts` went too. |
-| `MAIL-SPAN-FLAKE` | **Not a missing reset.** A surplus span was a surplus *send*: `expiry.test.ts` leaves a `pending` row whose `next_attempt_at` is past, and the next file's `drainOutbox` claims it. Needed both a file and a test shuffle to show. Twelve seeds green after. |
-| `FLOOD-FLAKE` | Root cause measured: under `vite preview` every worker shared one address bucket — the whole suite produced a single `request:ip` row. Each test now mints its own address, which forced the e2e servers onto `build/index.js` (the Dockerfile's own entry), with `ORIGIN` and `BODY_SIZE_LIMIT` following. |
-| `BOM-LINT` | `local/no-literal-bom` in `eslint.config.js`, verified firing on a string, a template literal, a comment, a file-leading BOM and Svelte markup. |
-| `RETURN-VISIT` | A resume form on `/request`, and a redirect that says why it happened. `requestSignInLink` issues a `sign_in` link to any known address and `null` to any other, writing no row and recording no event for the latter, so there is nothing to observe. The limiter is charged **before** the lookup, so an unknown address costs exactly what a known one does — pinned by a case proved to bite by mutation. The mail goes in the requester's stored locale. |
-| `NAV-BADGE` | 60-second per-replica memo behind the existing guards, caching the healthy `null` too. Still zero queries while the sink is off, which is the default. |
-| `AUDIT-COUNT` | The unbounded `count(*)` is gone. The panel now reports **how many events sit above the last batched sequence** — exact, an index range scan bounded by the gap rather than by the ledger's age (measured on 2M rows: 9 buffers / 0.13 ms at a gap of 900, against 1,573 buffers / 56.7 ms for the whole-ledger count, which only ever grew). The head stays its own index-only backward scan at 4 buffers. With no batch cut the panel says the whole log is outstanding rather than counting it, so a deployment that never enabled a sink is not handed an alarming figure. `ledgerCount`, its cache and the five tests that pinned it were removed rather than left dead behind a cache; the exact total survives where it belongs, inside the signed attestation. |
+```
+"1","2026-09-08T06:45:37Z","system","","subscription.requested","subscription","ee65…","10.14.60.113","=cmd|'/c calc'!A0 MARKER-…","{""topicCount"": 1}"
+```
 
-**Also closed 2026-09-07, and not previously on the list:**
+That is stored injection from the public portal into whatever an auditor opens the file in. Quoting
+was never a mitigation: a spreadsheet strips a field's quotes *before* deciding the cell is a formula.
 
-| Item | How it closed |
-| --- | --- |
-| `TELEMETRY-METER-ORDER` | `recordingMetrics()` lacked the per-test `beforeEach` reset that `recordingSpans()` had, so the first case in a file passed only because it ran first. Fixed in the helper; seven redundant manual resets removed; eight shuffle seeds green. |
-| `VARY-API` | `Vary: Accept-Language` was appended to every unprefixed path — `/sitemap.xml`, `/robots.txt`, `/branding.css` and all of `/api` — on a predicate whose comment had been untrue since the API shipped. Now on the negotiated redirect only, with four cases proved to bite by mutating the predicate back. |
-| `ORIGIN` undocumented | `ORIGIN` and `PROTOCOL_HEADER` were documented nowhere and set nowhere, so serving the container over plain HTTP refuses every form POST as a CSRF mismatch while `GET`s keep working. `self-hosting.md` §8. |
-| `self-hosting.md` on the API | Its "What the API never returns" section told operators an `activity:read` token **can name staff members** and described a "known gap — the nine content editors". Both became false on 2026-09-07; rewritten. |
-| Phase 5a — analytics and the access report | Shipped per `docs/superpowers/plans/2026-09-07-analytics.md` and `specs/2026-09-07-analytics-design.md`: the dashboard (downloads, funnel, demand, companies), the company page, the admin-only PDF access report with §4.1's erasure wording, and the admin-only CSV export. Measured at a 2,000,000-row `audit_event` ledger (spec §7.1): `companies` (~173 ms) and `companyDetail` (~250 ms, almost entirely one full-table scan) exceed the 50 ms threshold §8 names for the deferred rollup. Reported to the repository owner rather than optimised — the rollup decision is theirs, not this task's. Four further gaps this plan surfaced are new items under Open: `REPORT-ACCEPTANCES`, `CSV-FORMULA`, `ACTOR-ID-UNTESTED`, `DASHBOARD-EMPTY-FUNNEL`. |
+`csvField` now prefixes a value leading with `=`, `+`, `-`, `@`, TAB or CR with an apostrophe, inside
+the quotes, with the quote-doubling still applied after it. It moved to a sibling
+`audit/export/csv.ts` — the `filter.ts` precedent — so the rule is testable as a rule.
+`tests/unit/audit-csv.test.ts` pins the trigger set and, as importantly, the fidelity cases: a trigger
+character anywhere but the front is left alone, and the export's own nine other column shapes are
+untouched. Proved by mutation: removing the guard fails 10 of 13 unit cases and the integration case;
+narrowing the set to `=+` alone fails exactly the `-` and `@` cases.
 
-**Closed earlier, verified on 2026-09-07 as already shipped** — see the reliability note above:
-`AGREEMENT-PROBE` (`538aaac`), `GRANT-COUNT` (`2cb288e`), `VERSION-BODY` (`58f7948`), `UPLOAD-E2E`
-(`db401cb`, `dacc7e8`), `DEV-PG-PORT` (`compose.dev.yaml` publishes `${POSTGRES_PORT:-5432}`). The
-three performance items left a real coverage gap, which is now closed: mutation testing showed **493
-integration tests did not notice a document behind an unsigned agreement being handed over.**
-
-### Closed by the 2026-09-06 consolidation
-
-All inherited from the phase 1–3 records and all confirmed shipped by reading the code:
-
-| Item | Where it landed |
-| --- | --- |
-| `BEFORE TRUNCATE` trigger on `audit_event` | `drizzle/0003`–`0004` |
-| `__Host-` prefix on the staff session cookie | `auth/session.ts` |
-| A CSP that enforces the no-third-party claim | `vite.config.ts`, `auto` mode |
-| An e2e assertion that the portal loads no third-party resources | `tests/e2e/security.spec.ts` |
-| CHECK constraints on `staff_user.role` and `audit_event.actor_type` | `drizzle/`, widened in D1 |
-| Revoke prior sessions on re-login | `revokeAllStaffSessions` in `auth/callback` |
-| Audit failed OIDC callbacks | `staff.login.denied` and siblings |
-| A project `handleError` hook | `hooks.server.ts` |
-| `noindex` on the admin shell | `x-robots-tag` in the admin layout |
-| Session cleanup job and its index | `jobs/index.ts` |
-| `seq` typed `.notNull()` | `db/schema/audit.ts` |
-| `vitePreprocess()` | `vite.config.ts` |
-| Scaffold residue (`src/lib/index.ts` and friends) | removed |
-| A distinct action name for translation edits | `translationAction()` |
-| Requester retention sweep | `jobs/index.ts` retention sweep |
-| `RuleDecision.tiers` computed and never read | closed by P3.18 — `verify.ts` intersects the rule's set with the request's |
-| Duplicate-slug creation 500s on Postgres 23505 | `uniqueViolationField` / `duplicateFail` |
-| `AdminRequestDetail` carrying both `tiers` and `requestedTiers` | one name now |
-| The notification tick's read-then-write race | Phase 4 §6.1, monotonic `last_notified_at < v.cursor` |
-| `setting.test.ts` intermittent failure | Phase 4 §6.2, `beforeEach` clean slate |
-| `access-portal.spec.ts:149` intermittent failure | Phase 4 §6.3 |
-| The `nda-delivery` order-dependent FK failures (three of them) | D2, `2651298` / `c0df8c9` / `93df72b` |
+The apostrophe costs fidelity, taken deliberately — the original is recovered by dropping it, and no
+column of this export legitimately begins with a trigger character, so only a hostile value pays.
