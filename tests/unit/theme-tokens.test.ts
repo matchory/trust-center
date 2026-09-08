@@ -102,3 +102,67 @@ describe('the token layer', () => {
 		}
 	});
 });
+
+/**
+ * WCAG 2.1 relative luminance. Written out rather than taken from a package
+ * because it is nine lines and because a colour-contrast dependency in a
+ * security product's tree is a poor trade for nine lines.
+ */
+function luminance(hex: string): number {
+	const int = Number.parseInt(hex.replace('#', ''), 16);
+	const channels = [(int >> 16) & 255, (int >> 8) & 255, int & 255];
+
+	const linear = channels.map((value) => {
+		const srgb = value / 255;
+		return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+	});
+
+	return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!;
+}
+
+function contrast(a: string, b: string): number {
+	const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+	return (light! + 0.05) / (dark! + 0.05);
+}
+
+/**
+ * The mockups are all light (spec §2.2), so the dark ramp has no drawn
+ * reference and these assertions are the only thing between it and a
+ * plausible-looking failure. The accent hex is pinned by the mockups: when one
+ * of these fails, the surface or the hover moves, never the accent.
+ */
+describe.each([
+	{ mode: 'light', ramp: 'light' },
+	{ mode: 'dark', ramp: 'dark' }
+])('the $mode accent ramp', ({ ramp }) => {
+	const value = (name: string) => {
+		const hex = root.get(`--ui-${ramp}-${name}`);
+		if (!hex) throw new Error(`--ui-${ramp}-${name} is not declared in :root`);
+		return hex;
+	};
+
+	// 1.4.3: body text and the underlined links the console draws in accent.
+	it('reaches 4.5:1 against the panel and the canvas', () => {
+		expect(contrast(value('accent'), value('panel'))).toBeGreaterThanOrEqual(4.5);
+		expect(contrast(value('accent'), value('canvas'))).toBeGreaterThanOrEqual(4.5);
+	});
+
+	// The active nav item and every `info` badge are accent-on-accent-surface.
+	// This is the tightest pair in the palette, which is why it is asserted
+	// rather than eyeballed.
+	it('reaches 4.5:1 against its own surface', () => {
+		expect(contrast(value('accent'), value('accent-surface'))).toBeGreaterThanOrEqual(4.5);
+	});
+
+	// 1.4.11: the focus ring is `outline: 2px solid var(--ui-accent)` on a
+	// panel. A console that grants document access must be keyboard-operable
+	// visibly.
+	it('reaches 3:1 for the focus ring', () => {
+		expect(contrast(value('accent'), value('panel'))).toBeGreaterThanOrEqual(3);
+	});
+
+	// A filled primary button is accent-ink on accent.
+	it('reaches 4.5:1 for text on a filled accent', () => {
+		expect(contrast(value('accent-ink'), value('accent'))).toBeGreaterThanOrEqual(4.5);
+	});
+});

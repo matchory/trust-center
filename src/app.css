@@ -47,10 +47,10 @@
 	--ui-light-ink: #14181f;
 	--ui-light-ink-muted: #55606e;
 	--ui-light-ink-faint: #8a94a3;
-	--ui-light-accent: #2e5aac;
-	--ui-light-accent-hover: #274c91;
+	--ui-light-accent: #1f7a5a;
+	--ui-light-accent-hover: #18624a;
 	--ui-light-accent-ink: #ffffff;
-	--ui-light-accent-surface: #e8eef9;
+	--ui-light-accent-surface: #edf6f2;
 	--ui-light-ok: #067647;
 	--ui-light-ok-surface: #e6f4ec;
 	--ui-light-warn: #b54708;
@@ -66,10 +66,10 @@
 	--ui-dark-ink: #e6eaf0;
 	--ui-dark-ink-muted: #9aa5b4;
 	--ui-dark-ink-faint: #6b7684;
-	--ui-dark-accent: #7ca2e8;
-	--ui-dark-accent-hover: #9bb8ef;
-	--ui-dark-accent-ink: #0e1116;
-	--ui-dark-accent-surface: #1b2740;
+	--ui-dark-accent: #4fbf94;
+	--ui-dark-accent-hover: #6fd0aa;
+	--ui-dark-accent-ink: #08120e;
+	--ui-dark-accent-surface: #102a21;
 	--ui-dark-ok: #4ed08c;
 	--ui-dark-ok-surface: #12291f;
 	--ui-dark-warn: #e5a254;
