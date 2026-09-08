@@ -33,7 +33,7 @@
 	<PageHeader size="lg" title={m.confirm_title()} description={m.confirm_intro()} />
 
 	{#if form?.expired}
-		<p data-testid="confirm-expired" class="mb-4 text-sm text-danger">{m.confirm_expired()}</p>
+		<p data-testid="confirm-expired" class="mb-4 text-base text-danger">{m.confirm_expired()}</p>
 	{/if}
 
 	<form method="POST" use:enhance>

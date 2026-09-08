@@ -40,7 +40,7 @@
 		<div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-4">
 			<a
 				href={localizePath('/', data.locale)}
-				class="flex items-center gap-2 text-lg font-semibold tracking-tight"
+				class="flex items-center gap-2 text-xl font-semibold tracking-tight"
 			>
 				{#if data.branding.logoStorageKey}
 					<img src="/api/branding/logo" alt={data.branding.organizationName} class="h-8 w-auto" />
@@ -50,7 +50,7 @@
 			</a>
 
 			<nav
-				class="flex flex-wrap items-center gap-4 text-sm"
+				class="flex flex-wrap items-center gap-4 text-base"
 				aria-label={data.branding.organizationName}
 			>
 				{#each PORTAL_SECTIONS as section (section.path)}
@@ -74,7 +74,7 @@
 
 	<footer
 		data-testid="portal-footer"
-		class="mt-16 border-t border-line bg-panel px-6 py-8 text-sm text-ink-muted"
+		class="mt-16 border-t border-line bg-panel px-6 py-8 text-base text-ink-muted"
 	>
 		<div class="mx-auto flex max-w-5xl flex-wrap items-center gap-4">
 			<span>{data.branding.organizationName}</span>

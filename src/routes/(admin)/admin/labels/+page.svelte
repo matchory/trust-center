@@ -82,7 +82,7 @@
 	>
 		{#snippet cell(row, key)}
 			{#if key === 'key'}
-				<span class="font-mono text-xs">{row.key}</span>
+				<span class="font-mono text-sm">{row.key}</span>
 			{:else if key === 'description'}
 				{row.description ?? '—'}
 			{:else if key === 'created'}

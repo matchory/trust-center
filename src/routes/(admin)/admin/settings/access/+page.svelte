@@ -27,7 +27,7 @@
 					value={data.grantDefaultDays}
 					required
 				/>
-				<span class="text-xs text-ink-muted"
+				<span class="text-sm text-ink-muted"
 					>{m.admin_grant_default_days_hint({ days: data.envDefault })}</span
 				>
 			</Field>
@@ -73,7 +73,7 @@
 						</label>
 					{/each}
 				</div>
-				<span class="text-xs text-ink-muted">{m.admin_acceptance_scope_hint()}</span>
+				<span class="text-sm text-ink-muted">{m.admin_acceptance_scope_hint()}</span>
 			</Field>
 
 			{#if form?.field === 'acceptanceScope'}
@@ -91,7 +91,7 @@
 					value={data.acceptanceDueDays}
 					required
 				/>
-				<span class="text-xs text-ink-muted"
+				<span class="text-sm text-ink-muted"
 					>{m.admin_acceptance_due_days_hint({ days: data.acceptanceDueDaysEnvDefault })}</span
 				>
 			</Field>

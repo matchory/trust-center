@@ -124,7 +124,7 @@
 									<span
 										data-testid="admin-nav-auditsink-backlog"
 										title={m.admin_auditsink_backlog()}
-										class="rounded-sm bg-warn-surface px-1.5 py-0.5 text-xs text-warn"
+										class="rounded-sm bg-warn-surface px-1.5 py-0.5 text-sm text-warn"
 									>
 										!
 									</span>
@@ -141,7 +141,7 @@
 				<span data-testid="staff-email" class="truncate text-ink-muted">{data.staff.email}</span>
 				<span
 					data-testid="staff-role"
-					class="rounded-sm bg-panel-muted px-1.5 py-0.5 text-xs text-ink-muted"
+					class="rounded-sm bg-panel-muted px-1.5 py-0.5 text-sm text-ink-muted"
 				>
 					{data.staff.role}
 				</span>
@@ -160,7 +160,7 @@
 						value={option}
 						data-testid="theme-{option}"
 						aria-pressed={data.theme === option}
-						class="rounded-sm px-2 py-0.5 text-xs text-ink-muted hover:bg-panel-muted
+						class="rounded-sm px-2 py-0.5 text-sm text-ink-muted hover:bg-panel-muted
 							aria-pressed:bg-accent-surface aria-pressed:text-accent"
 					>
 						{THEME_LABEL[option]?.() ?? option}

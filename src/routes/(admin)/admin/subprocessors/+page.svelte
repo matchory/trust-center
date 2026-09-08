@@ -43,7 +43,7 @@
 			>
 				{item.name}
 			</a>
-			<span class="ml-2 font-mono text-xs text-ink-muted">{item.slug}</span>
+			<span class="ml-2 font-mono text-sm text-ink-muted">{item.slug}</span>
 		{:else if key === 'country'}{item.country}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}
 		{:else if key === 'coverage'}

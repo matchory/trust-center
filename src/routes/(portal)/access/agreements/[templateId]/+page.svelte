@@ -51,7 +51,7 @@
 		     the body. An operator authoring their own agreement will not include
 		     it and nothing would check, so putting it in the template body would
 		     evaporate the guarantee for every deployment but ours. -->
-		<p data-testid="agreement-erasure-notice" class="text-sm text-ink-muted">
+		<p data-testid="agreement-erasure-notice" class="text-base text-ink-muted">
 			{m.agreement_erasure_notice()}
 		</p>
 
@@ -62,13 +62,13 @@
 		<!-- Not `Field`'s `error`: each of these carries its own test id, and the
 		     three are alternatives rather than one message. -->
 		{#if form?.moved}
-			<p data-testid="agreement-moved" class="text-sm text-danger">{m.agreement_moved()}</p>
+			<p data-testid="agreement-moved" class="text-base text-danger">{m.agreement_moved()}</p>
 		{:else if form?.nameRequired}
-			<p data-testid="agreement-name-required" class="text-sm text-danger">
+			<p data-testid="agreement-name-required" class="text-base text-danger">
 				{m.agreement_typed_name_required()}
 			</p>
 		{:else if form?.failed}
-			<p data-testid="agreement-error" class="text-sm text-danger">{m.agreement_unavailable()}</p>
+			<p data-testid="agreement-error" class="text-base text-danger">{m.agreement_unavailable()}</p>
 		{/if}
 
 		<Button type="submit" variant="primary" data-testid="agreement-accept">

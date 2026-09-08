@@ -18,6 +18,6 @@
 <label class="grid gap-1">
 	<span class="text-sm font-medium text-ink">{label}</span>
 	{@render children()}
-	{#if hint}<span class="text-xs text-ink-muted">{hint}</span>{/if}
+	{#if hint}<span class="text-sm text-ink-muted">{hint}</span>{/if}
 	{#if error}<span class="text-sm text-danger">{error}</span>{/if}
 </label>

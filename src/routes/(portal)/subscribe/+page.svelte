@@ -49,7 +49,7 @@
 		</Field>
 
 		<fieldset>
-			<legend class="mb-1 block text-sm font-medium">{m.subscribe_topics()}</legend>
+			<legend class="mb-1 block text-base font-medium">{m.subscribe_topics()}</legend>
 			{#each UPDATE_KINDS as topic (topic)}
 				<label class="flex items-center gap-2 py-1">
 					<input
@@ -63,12 +63,12 @@
 				</label>
 			{/each}
 			{#if form?.field === 'topics'}
-				<p class="mt-1 text-sm text-danger">{m.subscribe_error_topics()}</p>
+				<p class="mt-1 text-base text-danger">{m.subscribe_error_topics()}</p>
 			{/if}
 		</fieldset>
 
 		{#if form?.field === 'throttled'}
-			<p data-testid="subscribe-throttled" class="text-sm text-danger">
+			<p data-testid="subscribe-throttled" class="text-base text-danger">
 				{m.subscribe_error_throttled()}
 			</p>
 		{/if}

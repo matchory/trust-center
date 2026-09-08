@@ -73,9 +73,9 @@
 			{#if key === 'name'}
 				<span data-testid="token-name-{row.id}">{row.name}</span>
 			{:else if key === 'capabilities'}
-				<span class="font-mono text-xs">{row.capabilities.join(', ')}</span>
+				<span class="font-mono text-sm">{row.capabilities.join(', ')}</span>
 			{:else if key === 'labels'}
-				<span class="font-mono text-xs">{row.labels.join(', ') || '—'}</span>
+				<span class="font-mono text-sm">{row.labels.join(', ') || '—'}</span>
 			{:else if key === 'status'}
 				<Badge tone={statusTone(row)} data-testid="token-state-{row.id}">
 					{statusLabel(row)}

@@ -44,7 +44,7 @@
 {:else}
 	{#each data.groups as group (group.id)}
 		<section class="mb-10" data-testid="control-group-{group.slug}">
-			<h2 class="mb-1 flex items-baseline gap-2 text-xl font-medium">
+			<h2 class="mb-1 flex items-baseline gap-2 text-2xl font-medium">
 				{group.name}
 				{#if group.isNameFallback}<FallbackNotice locale={group.nameLocale} />{/if}
 			</h2>
@@ -63,11 +63,11 @@
 							</div>
 
 							{#if item.description}
-								<p class="mt-1 text-sm text-ink-muted">{item.description}</p>
+								<p class="mt-1 text-base text-ink-muted">{item.description}</p>
 							{/if}
 
 							{#if item.evidence.length > 0}
-								<p class="mt-2 text-sm">
+								<p class="mt-2 text-base">
 									<span class="text-ink-muted">{m.controls_evidence()}:</span>
 									{#each item.evidence as evidence, index (evidence.id)}
 										{#if index > 0}<span>, </span>{/if}

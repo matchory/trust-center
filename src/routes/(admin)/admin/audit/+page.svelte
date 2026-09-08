@@ -76,7 +76,7 @@
 			<!-- Stated unconditionally rather than only past the cap: a downloaded
 			     file carries no "there is more" affordance, so a truncated export
 			     must never look identical to a complete one. -->
-			<span class="text-xs text-ink-muted" data-testid="audit-export-cap">
+			<span class="text-sm text-ink-muted" data-testid="audit-export-cap">
 				{m.admin_audit_export_cap({ count: data.exportCap })}
 			</span>
 		</div>
@@ -99,11 +99,11 @@
 			>
 		{:else if key === 'actor'}
 			<span>{row.actorType}</span>
-			{#if row.actorId}<span class="ml-1 block text-xs text-ink-muted">{row.actorId}</span>{/if}
+			{#if row.actorId}<span class="ml-1 block text-sm text-ink-muted">{row.actorId}</span>{/if}
 		{:else if key === 'subject'}
 			{#if row.subjectType}
 				<span>{row.subjectType}</span>
-				{#if row.subjectId}<span class="ml-1 block text-xs text-ink-muted">{row.subjectId}</span
+				{#if row.subjectId}<span class="ml-1 block text-sm text-ink-muted">{row.subjectId}</span
 					>{/if}
 			{:else}—{/if}
 		{:else if key === 'ip'}{row.ip ?? '—'}

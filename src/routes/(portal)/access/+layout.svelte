@@ -15,7 +15,7 @@
 {#if data.requester}
 	<div class="mb-8" data-testid="access-identity">
 		<Panel>
-			<div class="flex flex-wrap items-center gap-4 text-sm">
+			<div class="flex flex-wrap items-center gap-4 text-base">
 				<span class="text-ink-muted">
 					{m.access_signed_in_as({ email: data.requester.email })}
 				</span>

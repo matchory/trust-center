@@ -37,7 +37,7 @@
 					<div class="min-w-0 flex-1">
 						<p class="font-medium">{agreement.name ?? agreement.slug}</p>
 						{#if agreement.description}
-							<p class="mt-1 text-sm text-ink-muted">{agreement.description}</p>
+							<p class="mt-1 text-base text-ink-muted">{agreement.description}</p>
 						{/if}
 					</div>
 

@@ -34,8 +34,8 @@
 {#snippet resumeForm()}
 	<section class="max-w-xl space-y-4 border-t border-line pt-6">
 		<div>
-			<h2 class="text-lg font-medium">{m.resume_heading()}</h2>
-			<p class="mt-1 max-w-prose text-sm text-ink-muted">{m.resume_intro()}</p>
+			<h2 class="text-xl font-medium">{m.resume_heading()}</h2>
+			<p class="mt-1 max-w-prose text-base text-ink-muted">{m.resume_intro()}</p>
 		</div>
 
 		<form method="POST" action="?/resume" use:enhance class="space-y-4">
@@ -47,7 +47,7 @@
 			</Field>
 
 			{#if form?.resumeField === 'throttled'}
-				<p data-testid="resume-throttled" class="text-sm text-danger">
+				<p data-testid="resume-throttled" class="text-base text-danger">
 					{m.resume_error_throttled()}
 				</p>
 			{/if}
@@ -79,8 +79,8 @@
 
 		{@render resumeForm()}
 
-		<h2 class="mt-10 text-lg font-medium">{m.request_title()}</h2>
-		<p class="mt-1 max-w-prose text-sm text-ink-muted">{m.request_intro()}</p>
+		<h2 class="mt-10 text-xl font-medium">{m.request_title()}</h2>
+		<p class="mt-1 max-w-prose text-base text-ink-muted">{m.request_intro()}</p>
 	{:else}
 		<PageHeader size="lg" title={m.request_title()} description={m.request_intro()} />
 	{/if}
@@ -112,7 +112,7 @@
 		</Field>
 
 		<fieldset>
-			<legend class="mb-2 text-sm font-medium">{m.request_documents()}</legend>
+			<legend class="mb-2 text-base font-medium">{m.request_documents()}</legend>
 
 			{#each data.tiers as tier (tier)}
 				<label class="mb-2 flex items-center gap-2">
@@ -129,7 +129,7 @@
 					<span>
 						{TIER_LABEL[tier]?.() ?? tier}
 						{#if tier === 'nda'}
-							<span data-testid="request-tier-nda-agreement" class="text-sm text-ink-muted">
+							<span data-testid="request-tier-nda-agreement" class="text-base text-ink-muted">
 								— {m.request_requires_agreement()}
 							</span>
 						{/if}
@@ -145,7 +145,7 @@
 						{#if doc.requiresAgreement}
 							<span
 								data-testid="request-document-agreement-{doc.slug}"
-								class="text-sm text-ink-muted"
+								class="text-base text-ink-muted"
 							>
 								— {m.request_requires_agreement()}
 							</span>
@@ -153,11 +153,11 @@
 					</span>
 				</label>
 			{:else}
-				<p class="text-sm text-ink-muted">{m.request_none_available()}</p>
+				<p class="text-base text-ink-muted">{m.request_none_available()}</p>
 			{/each}
 
 			{#if form?.field === 'throttled'}
-				<p class="mt-2 text-sm text-danger">{m.request_error_throttled()}</p>
+				<p class="mt-2 text-base text-danger">{m.request_error_throttled()}</p>
 			{/if}
 		</fieldset>
 

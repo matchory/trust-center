@@ -29,7 +29,7 @@
 		ghost: 'text-ink-muted hover:bg-panel-muted hover:text-ink'
 	};
 
-	const SIZE = { sm: 'px-2 py-1 text-xs', md: 'px-3 py-1.5 text-sm' };
+	const SIZE = { sm: 'px-2 py-1 text-sm', md: 'px-3 py-1.5 text-sm' };
 
 	// `className` is appended rather than left in `rest`: a literal `class=`
 	// after `{...rest}` would discard whatever the call site passed.

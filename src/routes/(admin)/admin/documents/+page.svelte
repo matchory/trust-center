@@ -55,7 +55,7 @@
 			>
 				{doc.titles[data.locale] ?? doc.titles[data.defaultLocale] ?? doc.slug}
 			</a>
-			<span class="ml-2 font-mono text-xs text-ink-muted">{doc.slug}</span>
+			<span class="ml-2 font-mono text-sm text-ink-muted">{doc.slug}</span>
 		{:else if key === 'category'}{categoryName(doc.categoryId)}
 		{:else if key === 'tier'}{doc.tier}
 		{:else if key === 'status'}

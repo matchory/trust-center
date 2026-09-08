@@ -24,7 +24,7 @@
 	}
 </script>
 
-<nav aria-label={m.portal_language()} class="flex items-center gap-3 text-sm">
+<nav aria-label={m.portal_language()} class="flex items-center gap-3 text-base">
 	{#each locales as locale (locale)}
 		{#if locale === current}
 			<span data-testid="locale-switch-{locale}" aria-current="true" class="font-semibold"

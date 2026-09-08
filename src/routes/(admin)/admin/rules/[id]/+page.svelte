@@ -35,7 +35,7 @@
 					value={data.rule.pattern}
 					class="font-mono"
 				/>
-				<span class="text-xs text-ink-muted">{m.admin_rule_pattern_hint()}</span>
+				<span class="text-sm text-ink-muted">{m.admin_rule_pattern_hint()}</span>
 			</Field>
 
 			<Field label={m.admin_rule_action()}>
@@ -65,7 +65,7 @@
 						{/if}
 					</label>
 				{/each}
-				<span class="text-xs text-ink-muted">{m.admin_rule_tiers_hint()}</span>
+				<span class="text-sm text-ink-muted">{m.admin_rule_tiers_hint()}</span>
 			</fieldset>
 
 			<Field label={m.admin_priority()}>
@@ -75,7 +75,7 @@
 					name="priority"
 					value={data.rule.priority}
 				/>
-				<span class="text-xs text-ink-muted">{m.admin_priority_hint()}</span>
+				<span class="text-sm text-ink-muted">{m.admin_priority_hint()}</span>
 			</Field>
 
 			<Field label={m.admin_rule_label()}>
@@ -89,7 +89,7 @@
 						>
 					{/each}
 				</Select>
-				<span class="text-xs text-ink-muted">{m.admin_rule_label_hint()}</span>
+				<span class="text-sm text-ink-muted">{m.admin_rule_label_hint()}</span>
 			</Field>
 
 			<Field label={m.admin_note()}>

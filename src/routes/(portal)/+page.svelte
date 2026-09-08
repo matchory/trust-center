@@ -28,7 +28,7 @@
 
 {#if data.certifications.length > 0}
 	<section class="mb-12" data-testid="certifications">
-		<h2 class="mb-4 text-xl font-medium">{m.nav_certifications()}</h2>
+		<h2 class="mb-4 text-2xl font-medium">{m.nav_certifications()}</h2>
 		<ul class="grid gap-4 sm:grid-cols-2">
 			{#each data.certifications as item (item.id)}
 				{@const validity = fileValidity({ validFrom: item.validFrom, validUntil: item.validUntil })}
@@ -48,13 +48,13 @@
 							{#if item.isScopeFallback}<FallbackNotice locale={item.scopeLocale} />{/if}
 						</div>
 
-						<p class="mt-1 text-sm text-ink-muted">{item.scope}</p>
-						<p class="mt-1 text-sm text-ink-muted">
+						<p class="mt-1 text-base text-ink-muted">{item.scope}</p>
+						<p class="mt-1 text-base text-ink-muted">
 							{m.certifications_issued_by({ issuer: item.issuer })}
 						</p>
 
 						{#if item.validFrom && item.validUntil}
-							<p class="text-sm text-ink-muted">
+							<p class="text-base text-ink-muted">
 								{m.certifications_valid({
 									from: formatDate(item.validFrom, data.locale),
 									until: formatDate(item.validUntil, data.locale)
@@ -66,7 +66,7 @@
 							<a
 								data-testid="certificate-{item.slug}"
 								href="/api/documents/{item.certificateFileId}"
-								class="mt-2 inline-block text-sm text-accent underline underline-offset-4"
+								class="mt-2 inline-block text-base text-accent underline underline-offset-4"
 							>
 								{m.certifications_certificate()}
 							</a>

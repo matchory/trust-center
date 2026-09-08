@@ -39,7 +39,7 @@
 		placeholder={m.admin_search()}
 		class="w-64"
 	/>
-	<span class="text-xs text-ink-muted tabular">
+	<span class="text-sm text-ink-muted tabular">
 		{m.admin_result_count({ count: visible.length, total: rows.length })}
 	</span>
 </div>

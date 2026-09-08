@@ -37,7 +37,7 @@
 				: 'border-transparent text-ink-muted'}"
 		>
 			{locale}
-			{#if !translated(locale)}<span class="ml-1 text-xs text-warn">•</span>{/if}
+			{#if !translated(locale)}<span class="ml-1 text-sm text-warn">•</span>{/if}
 		</button>
 	{/each}
 </div>

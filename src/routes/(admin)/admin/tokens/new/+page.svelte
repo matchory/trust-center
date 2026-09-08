@@ -47,7 +47,7 @@
 						placeholder="crm-sync"
 						class="font-mono"
 					/>
-					<span class="text-xs text-ink-muted">{m.admin_token_name_hint()}</span>
+					<span class="text-sm text-ink-muted">{m.admin_token_name_hint()}</span>
 				</Field>
 
 				<fieldset class="grid gap-1">
@@ -63,7 +63,7 @@
 							<span class="font-mono">{capability}</span>
 						</label>
 					{/each}
-					<span class="text-xs text-ink-muted">{m.admin_token_capabilities_hint()}</span>
+					<span class="text-sm text-ink-muted">{m.admin_token_capabilities_hint()}</span>
 				</fieldset>
 
 				{#if data.labels.length > 0}
@@ -78,7 +78,7 @@
 									value={label.id}
 									data-testid="token-label-{label.key}"
 								/>
-								<span class="font-mono text-xs">{label.key}</span>
+								<span class="font-mono text-sm">{label.key}</span>
 							</label>
 						{/each}
 					</fieldset>
@@ -86,7 +86,7 @@
 
 				<Field label={m.admin_token_expiry()}>
 					<Input type="date" data-testid="token-expires" name="expiresAt" />
-					<span class="text-xs text-ink-muted">{m.admin_token_expiry_hint()}</span>
+					<span class="text-sm text-ink-muted">{m.admin_token_expiry_hint()}</span>
 				</Field>
 
 				{#if form?.field}

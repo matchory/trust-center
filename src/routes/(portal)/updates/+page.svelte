@@ -34,7 +34,7 @@
 				<Panel>
 					<div class="flex flex-wrap items-baseline gap-2">
 						<Badge tone="neutral">{updateKindLabel(post.kind)}</Badge>
-						<time datetime={post.publishedAt.toISOString()} class="text-sm text-ink-muted">
+						<time datetime={post.publishedAt.toISOString()} class="text-base text-ink-muted">
 							{formatDate(post.publishedAt, data.locale)}
 						</time>
 						{#if post.isTranslationFallback}

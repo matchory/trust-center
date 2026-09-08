@@ -55,7 +55,7 @@
 			>
 				{item.titles[data.locale] ?? item.titles[data.defaultLocale] ?? item.slug}
 			</a>
-			<span class="ml-2 font-mono text-xs text-ink-muted">{item.slug}</span>
+			<span class="ml-2 font-mono text-sm text-ink-muted">{item.slug}</span>
 		{:else if key === 'group'}{groupName(item.groupId)}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}
 		{:else if key === 'status'}

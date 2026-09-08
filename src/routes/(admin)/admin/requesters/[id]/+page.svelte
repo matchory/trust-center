@@ -78,7 +78,7 @@
 </ul>
 
 <h2 class="mb-2 text-lg font-semibold">{m.admin_audit_log()}</h2>
-<ul class="mb-10 grid gap-1 font-mono text-xs" data-testid="requester-events">
+<ul class="mb-10 grid gap-1 font-mono text-sm" data-testid="requester-events">
 	{#each data.events as event (event.id)}
 		<li>{formatDate(event.at, data.locale)} · {event.action}</li>
 	{:else}
