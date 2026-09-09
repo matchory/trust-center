@@ -14,9 +14,12 @@
 
 	let columns = $derived([
 		{ key: 'requester', header: m.admin_requester() },
-		{ key: 'company', header: m.admin_company() },
+		// A9: "the columns Firma and Erteilt move into the detail view" (spec
+		// §7.4). CSS rather than TanStack column visibility, so a no-JS narrow
+		// viewport sheds them too (spec §5.1).
+		{ key: 'company', header: m.admin_company(), hideBelow: 'md' as const },
 		{ key: 'scope', header: m.admin_scope() },
-		{ key: 'grantedAt', header: m.admin_granted_at() },
+		{ key: 'grantedAt', header: m.admin_granted_at(), hideBelow: 'md' as const },
 		{ key: 'expiresAt', header: m.admin_expires_at() },
 		{ key: 'state', header: m.admin_status() }
 	]);

@@ -175,3 +175,24 @@ test('the Requests entry carries a count when something is waiting', async ({ pa
 	// here would be a race.
 	await expect(page.getByTestId('admin-nav-requests-count')).toBeVisible();
 });
+
+test('the grants table sheds two columns at a narrow viewport', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants');
+
+	// Wide: every column. `hideBelow` is a CSS class, so this is about what is
+	// painted, not about what the row model contains — which is the point of
+	// doing it in CSS (spec §5.1): a no-JS operator sheds the same columns.
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await expect(page.getByRole('columnheader', { name: 'Company' })).toBeVisible();
+	await expect(page.getByRole('columnheader', { name: 'Granted' })).toBeVisible();
+
+	// Narrow: A9 moves Firma and Erteilt into the detail view.
+	await page.setViewportSize({ width: 640, height: 900 });
+	await expect(page.getByRole('columnheader', { name: 'Company' })).toBeHidden();
+	await expect(page.getByRole('columnheader', { name: 'Granted' })).toBeHidden();
+
+	// And the ones that stay, stay — a shed column must not take the table
+	// with it.
+	await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible();
+});
