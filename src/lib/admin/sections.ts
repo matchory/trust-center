@@ -10,6 +10,7 @@ import {
 	Inbox,
 	Key,
 	KeyRound,
+	LayoutDashboard,
 	LockKeyhole,
 	Megaphone,
 	Palette,
@@ -62,9 +63,11 @@ export interface AdminSection {
 
 /** One entry per section, in the order the admin nav shows them.
  *
- *  Twenty, not §7.2's twenty-one: the Overview entry lands in phase 3 with the
- *  screen behind it, because until then `/admin` only forwards to Insights. */
+ *  Twenty-one, which is what §7.2 counted: phase 3 seated the Overview with the
+ *  screen behind it, and `/admin` is that screen rather than a forward to
+ *  Insights. `isSectionActive` carries the exact-match branch this entry needs. */
 export const ADMIN_SECTIONS: AdminSection[] = [
+	{ path: '/admin', label: () => m.nav_overview(), group: 'work', icon: LayoutDashboard },
 	{ path: '/admin/requests', label: () => m.nav_requests(), group: 'work', icon: Inbox },
 	{ path: '/admin/grants', label: () => m.nav_grants(), group: 'work', icon: KeyRound },
 	{ path: '/admin/rules', label: () => m.nav_rules(), group: 'work', icon: Scale },
@@ -160,5 +163,11 @@ export const ADMIN_SECTIONS: AdminSection[] = [
  * would wrongly activate Requests.
  */
 export function isSectionActive(sectionPath: string, pathname: string): boolean {
+	// `/admin` is every other section's prefix, so the console's root matches
+	// only itself. Without this the Overview reads as the current page on all
+	// twenty other screens — and the top bar's section segment says so too,
+	// because `AdminTopBar` picks the section with this same helper.
+	if (sectionPath === '/admin') return pathname === '/admin';
+
 	return pathname === sectionPath || pathname.startsWith(`${sectionPath}/`);
 }

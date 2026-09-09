@@ -7,16 +7,29 @@ describe('isSectionActive', () => {
 		expect(isSectionActive('/admin/requests', '/admin/requests/9f3a')).toBe(true);
 	});
 
+	it('does not mark the Overview current on a screen below it', () => {
+		// Every admin path starts with /admin, so the console's root is the one
+		// entry a prefix match gets wrong — in the nav and in the top bar's
+		// section segment alike, since both ask this helper.
+		expect(isSectionActive('/admin', '/admin')).toBe(true);
+		expect(isSectionActive('/admin', '/admin/grants')).toBe(false);
+	});
+
 	it('keeps the two settings pages apart', () => {
 		expect(isSectionActive('/admin/settings/access', '/admin/settings/access')).toBe(true);
 		expect(isSectionActive('/admin/settings/access', '/admin/settings/branding')).toBe(false);
 		expect(isSectionActive('/admin/settings/branding', '/admin/settings/branding')).toBe(true);
 	});
 
-	it('activates nothing on the dashboard', () => {
-		for (const section of ADMIN_SECTIONS) {
-			expect(isSectionActive(section.path, '/admin'), section.path).toBe(false);
-		}
+	// Phase 2 asserted that *nothing* activated here, because `/admin` was a
+	// redirect with no entry behind it. Phase 3 gave it the Overview, so the
+	// property that replaces it is that exactly one entry activates — which is
+	// also what says `/admin` did not become a prefix that lights up its
+	// twenty neighbours.
+	it('activates the Overview on the dashboard, and nothing else', () => {
+		const active = ADMIN_SECTIONS.filter((section) => isSectionActive(section.path, '/admin'));
+
+		expect(active.map((section) => section.path)).toEqual(['/admin']);
 	});
 
 	// The caller strips the locale before asking; a prefixed path is not a thing
@@ -83,8 +96,11 @@ describe('the admin sections registry', () => {
 		}
 	});
 
-	it('seats twenty entries — the Overview arrives with its screen in phase 3', () => {
-		expect(ADMIN_SECTIONS).toHaveLength(20);
+	// Twenty-one, which is the count §7.2 always assumed: phase 2 seated twenty
+	// deliberately, because until phase 3 `/admin` only forwarded to Insights.
+	it('seats twenty-one entries, the Overview included', () => {
+		expect(ADMIN_SECTIONS).toHaveLength(21);
+		expect(ADMIN_SECTIONS[0]?.path).toBe('/admin');
 	});
 
 	it('puts Insights in DATA and the audit log last in SETTINGS', () => {

@@ -40,11 +40,10 @@ export async function signInAs(page: Page, account: string) {
 	// server's cold start on top. Timing out here reads as a broken guard when
 	// it is only a slow one, which is how this flaked under load before.
 	//
-	// `/admin` or the page it forwards to. The callback redirects to `/admin`
-	// (auth/callback/+server.ts) and phase 2 forwards that to `/admin/insights`
-	// until the Overview lands. Both are a successful sign-in, and this stays
-	// true when phase 3 restores `/admin` as a real screen.
-	await expect(page).toHaveURL(/\/admin(\/insights)?$/, { timeout: 20_000 });
+	// The OIDC callback lands on `/admin` (auth/callback/+server.ts), and phase 3
+	// put the Overview back there — phase 2 had relaxed this to admit the
+	// forward to `/admin/insights` while `/admin` was a redirect (spec §9.8).
+	await expect(page).toHaveURL(/\/admin$/, { timeout: 20_000 });
 }
 
 export async function signInAsAdmin(page: Page) {
