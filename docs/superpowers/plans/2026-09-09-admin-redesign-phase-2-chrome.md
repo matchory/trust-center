@@ -67,7 +67,7 @@
 - Consumes: nothing from earlier tasks.
 - Produces: the route `/admin/insights`. Task 2's registry entry points at it.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In `tests/e2e/analytics.spec.ts`, change line 12's target and add the redirect case at the top of the file:
 
@@ -89,7 +89,7 @@ Then retarget the existing dashboard case:
 	await gotoAdmin(page, '/de/admin/insights');
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -98,7 +98,7 @@ pnpm test:e2e tests/e2e/analytics.spec.ts --project=app
 
 Expected: FAIL. The new case fails because `/de/admin` still renders the dashboard, and the retargeted case fails on a 404.
 
-- [ ] **Step 3: Move the two files**
+- [x] **Step 3: Move the two files**
 
 ```sh
 mkdir -p 'src/routes/(admin)/admin/insights'
@@ -106,7 +106,7 @@ git mv 'src/routes/(admin)/admin/+page.server.ts' 'src/routes/(admin)/admin/insi
 git mv 'src/routes/(admin)/admin/+page.svelte' 'src/routes/(admin)/admin/insights/+page.svelte'
 ```
 
-- [ ] **Step 4: Retarget the window selector**
+- [x] **Step 4: Retarget the window selector**
 
 In `src/routes/(admin)/admin/insights/+page.svelte`, the window buttons build their own href:
 
@@ -114,7 +114,7 @@ In `src/routes/(admin)/admin/insights/+page.svelte`, the window buttons build th
 					href="{localizePath('/admin/insights', data.locale)}?window={days}"
 ```
 
-- [ ] **Step 5: Write the redirect**
+- [x] **Step 5: Write the redirect**
 
 Create `src/routes/(admin)/admin/+page.server.ts`:
 
@@ -135,7 +135,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 };
 ```
 
-- [ ] **Step 6: Relax the sign-in landing assertion**
+- [x] **Step 6: Relax the sign-in landing assertion**
 
 In `tests/helpers/admin.ts`, inside `signInAs`:
 
@@ -147,7 +147,7 @@ In `tests/helpers/admin.ts`, inside `signInAs`:
 	await expect(page).toHaveURL(/\/admin(\/insights)?$/, { timeout: 20_000 });
 ```
 
-- [ ] **Step 7: Run the moved spec and the two specs that touch bare `/admin`**
+- [x] **Step 7: Run the moved spec and the two specs that touch bare `/admin`**
 
 ```sh
 pnpm test:e2e tests/e2e/analytics.spec.ts tests/e2e/admin-theme.spec.ts tests/e2e/seo.spec.ts --project=app
@@ -155,7 +155,7 @@ pnpm test:e2e tests/e2e/analytics.spec.ts tests/e2e/admin-theme.spec.ts tests/e2
 
 Expected: PASS. `admin-theme.spec.ts` and `seo.spec.ts` both navigate to `/de/admin`; neither is edited, because Playwright follows the 303 and asserts against the final response. If `seo.spec.ts`'s `x-robots-tag` assertion fails, the header is being set on the redirect rather than the destination — say so rather than working around it, because the layout's `setHeaders` is what every admin response depends on.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```sh
 npx prettier --write 'src/routes/(admin)/admin/+page.server.ts' 'src/routes/(admin)/admin/insights/+page.svelte' tests/e2e/analytics.spec.ts tests/helpers/admin.ts
@@ -184,7 +184,7 @@ The icons are chosen here rather than taken from the mockups because the mockups
 - Consumes: `/admin/insights` from Task 1.
 - Produces: `SectionGroup = 'work' | 'content' | 'data' | 'settings'`; `AdminSection` gains `icon: LucideIcon`. Task 3's layout renders `section.icon`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/unit/admin-sections.test.ts`:
 
@@ -235,7 +235,7 @@ describe('the admin sections registry', () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:unit tests/unit/admin-sections.test.ts
@@ -243,7 +243,7 @@ pnpm test:unit tests/unit/admin-sections.test.ts
 
 Expected: FAIL — `section.icon` is undefined, the group keys are the old five, and there are 19 entries.
 
-- [ ] **Step 3: Rewrite the registry**
+- [x] **Step 3: Rewrite the registry**
 
 Replace the head of `src/lib/admin/sections.ts` down to the end of `ADMIN_SECTIONS`:
 
@@ -394,7 +394,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 
 `isSectionActive` below is unchanged.
 
-- [ ] **Step 4: Add the messages**
+- [x] **Step 4: Add the messages**
 
 `messages/en.json` — replace `admin_nav_group_access` and `admin_nav_group_integrations`, and add `nav_insights` in key order:
 
@@ -414,7 +414,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 
 Delete `admin_nav_group_access` and `admin_nav_group_integrations` from both files. `SECTION_GROUPS` no longer has a nullable label, so the `label: null` case and its comment go with the `audit` group.
 
-- [ ] **Step 5: Run the unit test and the compiler**
+- [x] **Step 5: Run the unit test and the compiler**
 
 ```sh
 pnpm test:unit tests/unit/admin-sections.test.ts
@@ -425,7 +425,7 @@ Expected: PASS, and `pnpm check` clean. `check` compiles the Paraglide messages 
 
 The layout does not render icons yet and still reads `group.label ? ... : ...` — it compiles because a non-null label is a narrower type than a nullable one. Task 3 removes the branch.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```sh
 npx prettier --write src/lib/admin/sections.ts tests/unit/admin-sections.test.ts messages/en.json messages/de.json
@@ -450,7 +450,7 @@ Spec §7.2. The structure is already most of the way there — the nav is `lg:mi
 - Consumes: `SECTION_GROUPS` and `AdminSection.icon` from Task 2.
 - Produces: the `.admin-nav` class and the three-row sidebar Task 4 puts a top bar beside.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Replace the whole `the sidebar seats every nav entry without scrolling` test in `tests/e2e/admin-audit.spec.ts` with:
 
@@ -492,7 +492,7 @@ test('the nav scrolls while the org and user blocks stay put', async ({ page }) 
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -501,7 +501,7 @@ pnpm test:e2e tests/e2e/admin-audit.spec.ts --project=app
 
 Expected: FAIL on `admin-org`, which does not exist yet.
 
-- [ ] **Step 3: Give the nav a permanently painted scrollbar**
+- [x] **Step 3: Give the nav a permanently painted scrollbar**
 
 In `src/app.css`, inside the existing `@layer base` block, after the `:focus-visible` rule:
 
@@ -536,7 +536,7 @@ In `src/app.css`, inside the existing `@layer base` block, after the `:focus-vis
 	}
 ```
 
-- [ ] **Step 4: Make the sidebar three rows, and render the icons**
+- [x] **Step 4: Make the sidebar three rows, and render the icons**
 
 In `src/routes/(admin)/admin/+layout.svelte`, replace the sidebar container's classes and the compression comment above them:
 
@@ -607,11 +607,11 @@ The entry itself gains the icon and the restored padding:
 							</a>
 ```
 
-- [ ] **Step 5: Add the org-title message**
+- [x] **Step 5: Add the org-title message**
 
 `messages/en.json`: `"admin_org_title": "Trust Center",` — `messages/de.json`: `"admin_org_title": "Trust Center",`. Spec §7.1 asks for two lines, "Trust Center" over the organisation name; the product name is the same string in both locales.
 
-- [ ] **Step 6: Run the test**
+- [x] **Step 6: Run the test**
 
 ```sh
 pnpm test:e2e tests/e2e/admin-audit.spec.ts --project=app
@@ -619,11 +619,11 @@ pnpm test:e2e tests/e2e/admin-audit.spec.ts --project=app
 
 Expected: PASS, all cases in the file including the approver's refusal.
 
-- [ ] **Step 7: Prove the assertion can fail**
+- [x] **Step 7: Prove the assertion can fail**
 
 The old assertion's whole value was that it caught a clipped entry. Check the new one has the same property: temporarily change `lg:grid-rows-[auto_1fr_auto]` to `lg:grid-rows-[auto_auto_auto]` — the nav is then sized by content and the sidebar clips instead of scrolling — and re-run. The `scrollTop` assertion must fail. Restore it afterwards.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```sh
 npx prettier --write src/app.css 'src/routes/(admin)/admin/+layout.svelte' tests/e2e/admin-audit.spec.ts messages/en.json messages/de.json
@@ -650,7 +650,7 @@ This task builds the frame and moves the theme form. Task 5 populates the routes
 - Consumes: `ADMIN_SECTIONS` and `isSectionActive` from Task 2; the three-row sidebar from Task 3.
 - Produces: `page.data.breadcrumb?: string`, which Task 5's routes return. Test ids `admin-breadcrumb` and `admin-breadcrumb-record`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/e2e/admin-primitives.spec.ts`:
 
@@ -672,7 +672,7 @@ test('the top bar names where you are, and keeps the theme control', async ({ pa
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app
@@ -680,7 +680,7 @@ pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app
 
 Expected: FAIL — `admin-breadcrumb` does not exist.
 
-- [ ] **Step 3: Write the component**
+- [x] **Step 3: Write the component**
 
 Create `src/lib/components/admin/AdminTopBar.svelte`:
 
@@ -753,7 +753,7 @@ Create `src/lib/components/admin/AdminTopBar.svelte`:
 </div>
 ```
 
-- [ ] **Step 4: Wire it into the layout**
+- [x] **Step 4: Wire it into the layout**
 
 In `src/routes/(admin)/admin/+layout.svelte`: import the component, delete the theme `<form>` and the `THEME_LABEL` map from the footer (the footer keeps email, role and sign-out), and wrap `<main>`:
 
@@ -769,11 +769,11 @@ In `src/routes/(admin)/admin/+layout.svelte`: import the component, delete the t
 
 Remove the now-unused `THEMES` and `page` imports only if nothing else in the layout uses them — `page` is still needed for `current`.
 
-- [ ] **Step 5: Add the landmark message**
+- [x] **Step 5: Add the landmark message**
 
 `messages/en.json`: `"admin_breadcrumb": "Breadcrumb",` — `messages/de.json`: `"admin_breadcrumb": "Brotkrümelnavigation",`.
 
-- [ ] **Step 6: Run the new test and the theme spec**
+- [x] **Step 6: Run the new test and the theme spec**
 
 ```sh
 pnpm test:e2e tests/e2e/admin-primitives.spec.ts tests/e2e/admin-theme.spec.ts --project=app
@@ -781,7 +781,7 @@ pnpm test:e2e tests/e2e/admin-primitives.spec.ts tests/e2e/admin-theme.spec.ts -
 
 Expected: PASS. `admin-theme.spec.ts` is **not edited** — it drives `theme-dark` and `theme-system` by test id and asserts the `returnTo` behaviour, and all of that survives the move. If it fails, the move changed behaviour it should not have.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```sh
 npx prettier --write src/lib/components/admin/AdminTopBar.svelte 'src/routes/(admin)/admin/+layout.svelte' tests/e2e/admin-primitives.spec.ts messages/en.json messages/de.json
@@ -803,7 +803,7 @@ Twelve routes have a record worth naming. Each returns one string from a `load` 
 - Consumes: `page.data.breadcrumb` from Task 4.
 - Produces: nothing later tasks read.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/e2e/admin-primitives.spec.ts`:
 
@@ -828,7 +828,7 @@ test('a detail route names its record in the breadcrumb', async ({ page }) => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app -g 'names its record'
@@ -836,7 +836,7 @@ pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app -g 'names its rec
 
 Expected: FAIL — no route returns `breadcrumb`.
 
-- [ ] **Step 3: Return the name from each load**
+- [x] **Step 3: Return the name from each load**
 
 The pattern, in every one of the twelve — add `breadcrumb` to the object the load already returns, using the same value the page's own `PageHeader` shows as its title, so the bar and the heading never disagree:
 
@@ -869,7 +869,7 @@ The value per route. These are each page's actual `PageHeader title` expression,
 
 Two of them are locale-aware. `groups` and `agreements` title themselves `names[locale] ?? slug`, and the load has `locals.locale` to hand — use it rather than a raw column, or switching locale makes the bar disagree with the heading one line below it. The local variable names in each load may differ from the `data.*` names above; the expression is what to match, not the identifier.
 
-- [ ] **Step 4: Run the test**
+- [x] **Step 4: Run the test**
 
 ```sh
 pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app
@@ -877,7 +877,7 @@ pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 npx prettier --write 'src/routes/(admin)/admin/**/+page.server.ts' tests/e2e/admin-primitives.spec.ts
@@ -903,7 +903,7 @@ The predicate is extracted rather than inlined, because phase 3's "Waiting for a
 - Consumes: the nav markup from Task 3.
 - Produces: `OPEN_REQUEST_STATUSES` and `openRequestCount(db): Promise<number>`, which phase 3's overview module reuses.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In the integration file that covers admin request queries, add:
 
@@ -921,7 +921,7 @@ it('counts the requests waiting on a human, and nothing else', async () => {
 
 Seed the fixture with one `pending`, one `info_requested`, one `unverified` and one `approved`, scoped to rows this file created — the suite shares one database, so an unscoped assertion turns another file's leftovers into this file's failure.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:integration tests/integration/access-requests.test.ts -t 'waiting on a human'
@@ -929,7 +929,7 @@ pnpm test:integration tests/integration/access-requests.test.ts -t 'waiting on a
 
 Expected: FAIL — `openRequestCount` is not exported.
 
-- [ ] **Step 3: Write the predicate and the count**
+- [x] **Step 3: Write the predicate and the count**
 
 In `src/lib/server/access/requests.ts`:
 
@@ -959,7 +959,7 @@ export async function openRequestCount(db: Db): Promise<number> {
 
 `::int` in the projection, not a bare `count(*)`: `int8` arrives as a string otherwise, and `count` is typed `number`.
 
-- [ ] **Step 4: Run it and watch it pass**
+- [x] **Step 4: Run it and watch it pass**
 
 ```sh
 pnpm test:integration tests/integration/access-requests.test.ts -t 'waiting on a human'
@@ -967,7 +967,7 @@ pnpm test:integration tests/integration/access-requests.test.ts -t 'waiting on a
 
 Expected: PASS.
 
-- [ ] **Step 5: Fetch it in the layout load**
+- [x] **Step 5: Fetch it in the layout load**
 
 In `src/routes/(admin)/admin/+layout.server.ts`, add to the returned object:
 
@@ -977,7 +977,7 @@ In `src/routes/(admin)/admin/+layout.server.ts`, add to the returned object:
 		openRequests: await openRequestCount(getDb()),
 ```
 
-- [ ] **Step 6: Render it**
+- [x] **Step 6: Render it**
 
 In the layout's nav entry, beside the existing audit-sink marker:
 
@@ -997,7 +997,7 @@ In the layout's nav entry, beside the existing audit-sink marker:
 
 `text-accent-ink` at full opacity, not `/80` — an alpha over the accent measures 4.00:1 and the contrast suite cannot see a composite.
 
-- [ ] **Step 7: Assert it in the e2e suite**
+- [x] **Step 7: Assert it in the e2e suite**
 
 Append to `tests/e2e/admin-primitives.spec.ts`:
 
@@ -1013,7 +1013,7 @@ test('the Requests entry carries a count when something is waiting', async ({ pa
 });
 ```
 
-- [ ] **Step 8: Run both**
+- [x] **Step 8: Run both**
 
 ```sh
 pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app
@@ -1021,7 +1021,7 @@ pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app
 
 Expected: PASS. If the badge is absent, check the fixtures actually seed a `pending` request before assuming the query is wrong.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```sh
 npx prettier --write src/lib/server/access/requests.ts 'src/routes/(admin)/admin/+layout.server.ts' 'src/routes/(admin)/admin/+layout.svelte' tests/e2e/admin-primitives.spec.ts
@@ -1044,7 +1044,7 @@ CSS, not TanStack's column visibility, for the reason §5.1 gives: visibility th
 **Interfaces:**
 - Consumes: `AdminColumn.hideBelow` and `HIDE_BELOW` from phase 1. Nothing new is produced.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/e2e/admin-primitives.spec.ts`:
 
@@ -1073,7 +1073,7 @@ test('the grants table sheds two columns at a narrow viewport', async ({ page })
 
 Check the three header strings against `messages/en.json` before running — they come from `m.admin_company()`, `m.admin_granted_at()` and `m.admin_status()`, and this test asserts the rendered text.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1082,7 +1082,7 @@ pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app -g 'sheds two col
 
 Expected: FAIL at the narrow viewport — both columns are still painted.
 
-- [ ] **Step 3: Declare the breakpoints**
+- [x] **Step 3: Declare the breakpoints**
 
 In `src/routes/(admin)/admin/grants/+page.svelte`:
 
@@ -1102,7 +1102,7 @@ In `src/routes/(admin)/admin/grants/+page.svelte`:
 
 `as const` on each: without it the array's inferred element type widens `hideBelow` to `string`, which does not satisfy `AdminColumn`.
 
-- [ ] **Step 4: Run it and watch it pass**
+- [x] **Step 4: Run it and watch it pass**
 
 ```sh
 pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app
@@ -1116,7 +1116,7 @@ pnpm test:e2e tests/e2e/admin-access.spec.ts --project=app
 
 Expected: PASS — Playwright's default viewport is 1280×720, above the `md` breakpoint, so nothing sheds there. If a case fails, it is asserting a column position rather than a column's content, and the assertion is what needs fixing.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 npx prettier --write 'src/routes/(admin)/admin/grants/+page.svelte' tests/e2e/admin-primitives.spec.ts
@@ -1134,27 +1134,27 @@ Four decisions in this plan depart from §7 as written. The spec is the governin
 - Modify: `docs/superpowers/specs/2026-09-08-admin-redesign-design.md`
 - Modify: `docs/superpowers/backlog.md`
 
-- [ ] **Step 1: Amend §7.1**
+- [x] **Step 1: Amend §7.1**
 
 Record that Insights joins DATA, and that an approver consequently sees a DATA group holding it alone. Record that the Overview entry lands in phase 3 with its screen, so phase 2 seats 20 entries and phase 3 makes it 21.
 
-- [ ] **Step 2: Amend §7.2**
+- [x] **Step 2: Amend §7.2**
 
 Replace "an always-shown scrollbar and a fade" with the scrollbar alone, and state why there is no fade: a static one lies at the end of the list, and an honest one costs either a Chromium-only CSS feature or a scroll listener for a decoration.
 
-- [ ] **Step 3: Amend §7.3 and §9.8**
+- [x] **Step 3: Amend §7.3 and §9.8**
 
 §7.3 gains the breadcrumb's mechanism — `page.data.breadcrumb`, returned by twelve detail routes, with the layout deriving the first two segments. §9.8 gains the redirect and its lifetime.
 
-- [ ] **Step 4: Amend §12**
+- [x] **Step 4: Amend §12**
 
 Phase 2's line records the redirect and the 20-entry nav.
 
-- [ ] **Step 5: Close `NAV-FIT-ZERO-MARGIN`**
+- [x] **Step 5: Close `NAV-FIT-ZERO-MARGIN`**
 
 Move the entry to *Closed 2026-09-09* with the evidence: the assertion it describes is gone, replaced by §7.2's three properties, and the fragility it warned about — a Chromium bump or one more nav entry flipping a rounding call — cannot recur against an assertion that no longer compares heights.
 
-- [ ] **Step 6: Run the whole suite**
+- [x] **Step 6: Run the whole suite**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1163,7 +1163,7 @@ pnpm lint && pnpm check && pnpm test:unit && pnpm test:integration && pnpm test:
 
 Expected: all green. The e2e suite is the phase's real net: §11's contract-preservation rule says every spec but `analytics.spec.ts` should pass on markup this phase rewrote, and the two others this plan edits — `admin-audit.spec.ts`'s nav assertion and `admin-primitives.spec.ts`'s additions — are edits this plan made deliberately, not fallout. A third spec needing a change is a signal that a frozen test id or accessible name moved.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```sh
 npx prettier --write docs/superpowers/specs/2026-09-08-admin-redesign-design.md docs/superpowers/backlog.md

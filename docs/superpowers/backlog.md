@@ -147,12 +147,13 @@ the triangle, and `Field`'s validation error draws the triangle inside a `text-d
 reads "something is wrong" either way, so this is coherence rather than misinformation — but it hardens
 once screens adopt `Notice` in phases 3–5, which is the moment to settle it.
 
-**`NAV-FIT-ZERO-MARGIN` — the sidebar assertion now passes on a rounding call.**
-Phase 1, 2026-09-08, measured: at 1440x900 the nav is `scrollHeight` 723 against a 722.5 box, and
-`admin-audit.spec.ts` passes only because it compares against `Math.ceil(box.height)`. Before this
-phase the margin was about 3px. A Chromium bump, a CI font-metric difference, or one more nav entry
-flips it. Phase 2's scrolling nav with a pinned header and footer is the designed fix and supersedes
-the assertion; until it lands, this is a live CI fragility rather than a future one.
+**`GRANT-DETAIL-MISSING` — A9 sheds two columns into a detail view that does not exist.**
+Phase 2, 2026-09-09, found while implementing the shedding. A9 says *"the columns Firma and Erteilt
+move into the detail view"*, and `/admin/grants` has a list and a `new` form — no detail route, and
+§9.3 (A4) does not add one. Below `md` the granted date is therefore shed and shown nowhere;
+`expiresAt`, the date an operator acts on, stays visible. The shedding is still right — the wide
+table is what A9 is fixing — but "moves into" is currently "is dropped". Either A4 grows a detail
+route or §7.4's wording has to stop promising one.
 
 **`REDESIGN-DEFERRED-SURFACES` — global search, the notification bell, staff last-sign-in, and
 requester withdrawal.** Phase 1, 2026-09-08. The mockups draw the first three in the console header
@@ -292,6 +293,21 @@ argument in a spec.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-09-09
+
+**`NAV-FIT-ZERO-MARGIN` — the assertion it described no longer exists.** Phase 1 measured the nav at
+`scrollHeight` 723 against a 722.5 box and recorded that `admin-audit.spec.ts` passed only because it
+compared against `Math.ceil(box.height)`; the fragility named was a Chromium bump, a CI font-metric
+difference, or one more nav entry flipping a rounding call.
+
+Phase 2's scrolling nav is the designed fix this entry already pointed at, and it closes the entry by
+removing what was fragile rather than by widening a margin: the height comparison is gone. §7.2's
+three properties replace it — the nav scrolls, the pinned header and footer do not move when it does,
+and the last entry is reachable — and none of them compares a `scrollHeight` to a box. The
+replacement assertions carry a comment saying what they replaced, so a future reader does not "fix"
+the old one back. The nav now seats 20 entries deliberately over-flowing rather than 19 fitting by
+three pixels.
 
 ### Closed 2026-09-08
 
