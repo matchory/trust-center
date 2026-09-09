@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { attentionItems } from '../../src/lib/server/admin/attention';
-import { overviewTiles } from '../../src/lib/server/admin/overview';
+import { overviewTiles, portalStatus } from '../../src/lib/server/admin/overview';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
 	accessGrantNda,
 	ndaTemplate,
+	document,
+	documentCategory,
+	documentTranslation,
 	ndaTemplateVersion,
 	requester
 } from '../../src/lib/server/db/schema';
@@ -29,6 +32,8 @@ let close: () => Promise<void>;
 const grants: string[] = [];
 const requesters: string[] = [];
 const templates: string[] = [];
+const documents: string[] = [];
+const categories: string[] = [];
 
 beforeAll(async () => {
 	const url = process.env.TEST_DATABASE_URL;
@@ -50,6 +55,13 @@ afterAll(async () => {
 	}
 	if (requesters.length > 0) {
 		await db.delete(requester).where(inArray(requester.id, requesters));
+	}
+	if (documents.length > 0) {
+		await db.delete(documentTranslation).where(inArray(documentTranslation.documentId, documents));
+		await db.delete(document).where(inArray(document.id, documents));
+	}
+	if (categories.length > 0) {
+		await db.delete(documentCategory).where(inArray(documentCategory.id, categories));
 	}
 
 	await close();
@@ -164,4 +176,64 @@ it('says nothing at all when nothing is wrong', async () => {
 	const items = await attentionItems(db, { locales: ['en'], checks: [] });
 
 	expect(items).toEqual([]);
+});
+
+/** A published document carrying a translation in each of `locales`. */
+async function documentWithTranslations(locales: readonly string[]): Promise<string> {
+	const [category] = await db
+		.insert(documentCategory)
+		.values({ slug: `overview-${randomUUID().slice(0, 8)}` })
+		.returning({ id: documentCategory.id });
+	categories.push(category!.id);
+
+	const [row] = await db
+		.insert(document)
+		.values({
+			slug: `overview-${randomUUID().slice(0, 8)}`,
+			categoryId: category!.id,
+			tier: 'public',
+			status: 'published'
+		})
+		.returning({ id: document.id });
+	documents.push(row!.id);
+
+	for (const locale of locales) {
+		await db
+			.insert(documentTranslation)
+			.values({ documentId: row!.id, locale, title: `Title ${locale}` });
+	}
+
+	return row!.id;
+}
+
+it('counts a record missing a translation in an enabled locale', async () => {
+	// §8.3's completeness figure. One UNION ALL rather than seven queries, on
+	// the page an operator hits most — and a delta, because the count is
+	// deployment-wide and the suite shares one database.
+	const before = await portalStatus(db, ['en', 'de']);
+
+	// English only, so it is incomplete the moment German is enabled.
+	await documentWithTranslations(['en']);
+
+	const after = await portalStatus(db, ['en', 'de']);
+
+	expect(after.untranslated - before.untranslated).toBe(1);
+});
+
+it('does not count a record translated into every enabled locale', async () => {
+	const before = await portalStatus(db, ['en', 'de']);
+
+	await documentWithTranslations(['en', 'de']);
+
+	expect((await portalStatus(db, ['en', 'de'])).untranslated - before.untranslated).toBe(0);
+});
+
+it('ignores a translation in a locale nobody enabled', async () => {
+	// The count is against the *enabled* set: a leftover French body does not
+	// make a German-and-English deployment complete.
+	const before = await portalStatus(db, ['en', 'de']);
+
+	await documentWithTranslations(['en', 'fr']);
+
+	expect((await portalStatus(db, ['en', 'de'])).untranslated - before.untranslated).toBe(1);
 });

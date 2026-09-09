@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { blockedGrants } from '../access/blocked';
 import { expiringSoon } from '../access/expiry';
 import { openRequestSummary } from '../access/requests';
+import { auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { accessGrant } from '../db/schema';
 import type { AnalyticsWindow } from '../../analytics-types';
@@ -98,5 +99,102 @@ export async function overviewTiles(
 			}))
 		},
 		blocked: { count: blocked.size }
+	};
+}
+
+export interface PortalStatus {
+	/** The newest content publish, or null on a deployment that has published nothing. */
+	lastPublishedAt: Date | null;
+	/** Null when the sink is off, which is the default. */
+	sinkBehindSince: Date | null;
+	/** Records missing a translation in at least one enabled locale. */
+	untranslated: number;
+}
+
+/**
+ * The seven translated content types, as `(record table, translation table,
+ * foreign key)`.
+ *
+ * Written out rather than derived from the schema: a type added later must be
+ * a deliberate line here, because the alternative — walking every
+ * `*Translation` export — would silently start counting `document_category`
+ * and `control_group`, which are groupings an operator does not publish.
+ *
+ * Every name here was read off `src/lib/server/db/schema/`, not inferred. Two
+ * of the foreign keys do not follow from their table's name — `post_id` on
+ * `update_post_translation` and `template_id` on `nda_template_translation` —
+ * and a wrong one here produces a query that runs and quietly counts the wrong
+ * thing rather than one that errors.
+ */
+const TRANSLATED: { table: string; translations: string; fk: string }[] = [
+	{ table: 'document', translations: 'document_translation', fk: 'document_id' },
+	{ table: 'control', translations: 'control_translation', fk: 'control_id' },
+	{ table: 'certification', translations: 'certification_translation', fk: 'certification_id' },
+	{ table: 'subprocessor', translations: 'subprocessor_translation', fk: 'subprocessor_id' },
+	{ table: 'answer', translations: 'answer_translation', fk: 'answer_id' },
+	{ table: 'update_post', translations: 'update_post_translation', fk: 'post_id' },
+	{ table: 'nda_template', translations: 'nda_template_translation', fk: 'template_id' }
+];
+
+/**
+ * Spec §8.3. Three independent reads, and the completeness count is the only
+ * one with real cost: naively one query per type on the page an operator hits
+ * most, so it is one `UNION ALL` of counts instead. If it appears on a
+ * hot-path measurement afterwards, it is the first thing here to cache.
+ */
+export async function portalStatus(db: Db, locales: readonly string[]): Promise<PortalStatus> {
+	// An `IN` list of bound parameters, not `= ANY(${locales})`: drizzle binds a
+	// JS array as one parameter and Postgres refuses it — "op ANY/ALL (array)
+	// requires array on right side". Each locale is still a parameter, so
+	// nothing here is interpolated.
+	const enabled = sql.join(
+		locales.map((locale) => sql`${locale}`),
+		sql`, `
+	);
+
+	const union = TRANSLATED.map(
+		(type) => sql`
+			SELECT count(*)::int AS missing
+			FROM ${sql.raw(type.table)} r
+			WHERE (
+				SELECT count(DISTINCT t.locale)
+				FROM ${sql.raw(type.translations)} t
+				WHERE t.${sql.raw(type.fk)} = r.id
+				  AND t.locale IN (${enabled})
+			) < ${locales.length}
+		`
+	);
+
+	const [published, backlog, missing] = await Promise.all([
+		// The newest content publish of any type. There is no portal-wide
+		// action — `resolveMetaAction` composes `${type}.published` per type —
+		// and inventing one would mean a second audit row on every publish,
+		// forever, for a timestamp already derivable. Action names are permanent
+		// once written (CLAUDE.md), which is what makes the suffix safe to match.
+		//
+		// `at`, which is what the column is called — and read as text, because
+		// `db.execute` does not apply postgres-js's type parsers and a
+		// `timestamptz` would otherwise arrive as Postgres text unannounced.
+		//
+		// Ordered by `seq`, not by `at`: the sequence is what `audit_event`
+		// orders by everywhere else, because two events sharing a timestamp
+		// order nondeterministically without it.
+		db.execute(sql`
+			SELECT at::text AS at
+			FROM audit_event
+			WHERE action LIKE '%.published'
+			ORDER BY seq DESC
+			LIMIT 1
+		`) as unknown as Promise<{ at: string }[]>,
+		auditSinkBacklog(db),
+		db.execute(
+			sql`SELECT sum(missing)::int AS total FROM (${sql.join(union, sql` UNION ALL `)}) u`
+		) as unknown as Promise<{ total: number | null }[]>
+	]);
+
+	return {
+		lastPublishedAt: published[0] ? new Date(published[0].at) : null,
+		sinkBehindSince: backlog?.oldestAt ?? null,
+		untranslated: missing[0]?.total ?? 0
 	};
 }
