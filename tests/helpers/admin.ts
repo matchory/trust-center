@@ -39,7 +39,12 @@ export async function signInAs(page: Page, account: string) {
 	// plus a token exchange, and the first test of a run pays the preview
 	// server's cold start on top. Timing out here reads as a broken guard when
 	// it is only a slow one, which is how this flaked under load before.
-	await expect(page).toHaveURL(/\/admin$/, { timeout: 20_000 });
+	//
+	// `/admin` or the page it forwards to. The callback redirects to `/admin`
+	// (auth/callback/+server.ts) and phase 2 forwards that to `/admin/insights`
+	// until the Overview lands. Both are a successful sign-in, and this stays
+	// true when phase 3 restores `/admin` as a real screen.
+	await expect(page).toHaveURL(/\/admin(\/insights)?$/, { timeout: 20_000 });
 }
 
 export async function signInAsAdmin(page: Page) {

@@ -18,7 +18,7 @@
 		<div class="flex gap-2" data-testid="dashboard-window">
 			{#each ANALYTICS_WINDOWS as days (days)}
 				<Button
-					href="{localizePath('/admin', data.locale)}?window={days}"
+					href="{localizePath('/admin/insights', data.locale)}?window={days}"
 					variant={data.window === days ? 'primary' : 'secondary'}
 					size="sm"
 					data-testid="dashboard-window-{days}"

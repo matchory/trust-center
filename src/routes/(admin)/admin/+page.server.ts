@@ -1,27 +1,14 @@
-import { parseWindow } from '$lib/analytics-types';
-import { companies, demand, downloads, funnel } from '$lib/server/analytics';
-import { getDb } from '$lib/server/db/instance';
+import { localizePath } from '$lib/i18n/locale';
+import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ url }) => {
-	// Approver and admin both: an approver working the queue is who benefits
-	// most from the funnel, and they already see requester identities there
-	// (spec §3). The layout's `locals.staff` guard is what keeps strangers out.
-	const db = getDb();
-	const window = parseWindow(url.searchParams.get('window'));
-
-	const [downloadTotals, funnelTotals, demanded, active] = await Promise.all([
-		downloads(db, window),
-		funnel(db, window),
-		demand(db, window),
-		companies(db, window)
-	]);
-
-	return {
-		window,
-		downloads: downloadTotals,
-		funnel: funnelTotals,
-		demand: demanded,
-		companies: active
-	};
+// The analytics panels moved to /admin/insights (spec §9.8); the Overview that
+// will own this path arrives in phase 3 (spec §8). A redirect rather than a
+// placeholder screen: an empty page is a promise the console does not keep,
+// and both the org-block link and the OIDC callback land here.
+//
+// localizePath, not resolve: every admin URL is locale-prefixed and
+// `/de/admin` is not a route id (see src/hooks.ts).
+export const load: PageServerLoad = async ({ locals }) => {
+	redirect(303, localizePath('/admin/insights', locals.locale));
 };

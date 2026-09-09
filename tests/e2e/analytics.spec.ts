@@ -7,9 +7,19 @@ import { drawnText } from '../helpers/pdf';
 // on `ids.length === 0`), and reportBody() still names the domain in every
 // section regardless, so the page and the report both render without a fixture.
 
+test('/admin sends an operator to the insights screen', async ({ page }) => {
+	// Phase 2 moves the panels (spec §9.8) and phase 3 puts the Overview here
+	// (spec §8). A redirect rather than a placeholder, so the org-block link
+	// leads somewhere real in between.
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin');
+
+	await expect(page).toHaveURL(/\/de\/admin\/insights$/);
+});
+
 test('the dashboard renders its panels for an approver', async ({ page }) => {
 	await signInAsApprover(page);
-	await gotoAdmin(page, '/de/admin');
+	await gotoAdmin(page, '/de/admin/insights');
 
 	await expect(page.getByRole('heading', { name: 'Downloads' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Anfrage-Trichter' })).toBeVisible();
