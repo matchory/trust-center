@@ -1,16 +1,34 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { attentionItems } from '../../src/lib/server/admin/attention';
 import { overviewTiles } from '../../src/lib/server/admin/overview';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { accessGrant, requester } from '../../src/lib/server/db/schema';
-import { seedGrant, seedRequester } from '../setup/fixtures';
+import {
+	accessGrant,
+	accessGrantNda,
+	ndaTemplate,
+	ndaTemplateVersion,
+	requester
+} from '../../src/lib/server/db/schema';
+import { seedAgreement, seedGrant, seedInertGrant, seedRequester } from '../setup/fixtures';
+
+/**
+ * The audit-sink check reads `getConfig()` and the integration suite runs with
+ * no application environment — the same reason `auditsink-status.test.ts`
+ * mocks it. Off, which is the default deployment: the check then returns
+ * nothing and the ranking below is the two checks under test.
+ */
+vi.mock('../../src/lib/server/config', () => ({
+	getConfig: () => ({ auditSink: { enabled: false } })
+}));
 
 let db: Db;
 let close: () => Promise<void>;
 
 const grants: string[] = [];
 const requesters: string[] = [];
+const templates: string[] = [];
 
 beforeAll(async () => {
 	const url = process.env.TEST_DATABASE_URL;
@@ -18,8 +36,18 @@ beforeAll(async () => {
 	({ db, close } = createDb(url));
 });
 
+// Children before parents: `access_grant_nda` references both a grant and a
+// template, and `nda_template_version.template_id` is ON DELETE RESTRICT — a
+// version left behind fails a later file's template cleanup, not this one's.
 afterAll(async () => {
-	if (grants.length > 0) await db.delete(accessGrant).where(inArray(accessGrant.id, grants));
+	if (grants.length > 0) {
+		await db.delete(accessGrantNda).where(inArray(accessGrantNda.grantId, grants));
+		await db.delete(accessGrant).where(inArray(accessGrant.id, grants));
+	}
+	if (templates.length > 0) {
+		await db.delete(ndaTemplateVersion).where(inArray(ndaTemplateVersion.templateId, templates));
+		await db.delete(ndaTemplate).where(inArray(ndaTemplate.id, templates));
+	}
 	if (requesters.length > 0) {
 		await db.delete(requester).where(inArray(requester.id, requesters));
 	}
@@ -85,4 +113,55 @@ it('leaves an expired grant out of the live count', async () => {
 
 	const after = await overviewTiles(db, { locales: ['en'] });
 	expect(after.activeGrants.count).toBe(before.activeGrants.count);
+});
+
+/** A grant whose required agreement has stopped being renderable (spec §4). */
+async function blockedGrant(): Promise<string> {
+	const { templateId } = await seedAgreement(db, {
+		slug: `attention-${randomUUID().slice(0, 8)}`,
+		locales: ['en']
+	});
+	templates.push(templateId);
+
+	const requesterId = await seedRequester(db, {
+		email: `attention-${randomUUID()}@overview.example`
+	});
+	requesters.push(requesterId);
+
+	const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
+	grants.push(grantId);
+
+	await db
+		.update(ndaTemplateVersion)
+		.set({ retiredAt: new Date() })
+		.where(eq(ndaTemplateVersion.templateId, templateId));
+
+	return grantId;
+}
+
+it('ranks a blocked grant above an expiring one', async () => {
+	// §8.2: the panel shows the top two by severity. A grant whose agreement
+	// will not render is a person stuck on an unavailable page while the
+	// acceptance clock runs; one expiring in six days is a diary note.
+	await liveGrant(6);
+	await blockedGrant();
+
+	const items = await attentionItems(db, { locales: ['en'] });
+
+	expect(items[0]?.severity).toBe('danger');
+	expect(items[0]?.kind).toBe('blocked-grant');
+	expect(items.some((item) => item.kind === 'expiring-grant')).toBe(true);
+	// Every danger before every warning, not merely one at the front.
+	const firstWarn = items.findIndex((item) => item.severity === 'warn');
+	expect(items.slice(firstWarn).every((item) => item.severity === 'warn')).toBe(true);
+});
+
+it('says nothing at all when nothing is wrong', async () => {
+	// A1's empty state is its own line — "nothing here means nothing is
+	// blocked" — so an empty array is the page's cue, not a zero to render.
+	// Asserted against a registry with no checks in it rather than against the
+	// shared database, which always has rows.
+	const items = await attentionItems(db, { locales: ['en'], checks: [] });
+
+	expect(items).toEqual([]);
 });
