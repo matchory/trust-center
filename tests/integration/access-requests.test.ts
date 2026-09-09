@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../../src/lib/server/db';
 import {
@@ -8,9 +8,14 @@ import {
 	document,
 	documentCategory,
 	documentTranslation,
-	magicLink
+	magicLink,
+	requester
 } from '../../src/lib/server/db/schema';
-import { requestableDocuments, submitRequest } from '../../src/lib/server/access/requests';
+import {
+	openRequestCount,
+	requestableDocuments,
+	submitRequest
+} from '../../src/lib/server/access/requests';
 import { requestTiers } from '../../src/lib/server/access/scope';
 import type { Db } from '../../src/lib/server/db';
 
@@ -233,5 +238,63 @@ describe('submitRequest', () => {
 
 		expect(second.requestId).not.toBe(first.requestId);
 		expect(second.magicLinkToken).not.toBe(first.magicLinkToken);
+	});
+});
+
+describe('openRequestCount', () => {
+	let seeded: string[] = [];
+	let personId: string | undefined;
+
+	afterAll(async () => {
+		// Scoped to the rows this block created: the suite shares one database,
+		// and a leftover `pending` row is what the next file's count would pick
+		// up. Guarded, so a failure inside the test surfaces as itself rather
+		// than as a cleanup error over a fixture that was never inserted.
+		if (seeded.length > 0) {
+			await db.delete(accessRequest).where(inArray(accessRequest.id, seeded));
+		}
+		if (personId) await db.delete(requester).where(eq(requester.id, personId));
+	});
+
+	it('counts the requests waiting on a human, and nothing else', async () => {
+		// A delta, not an absolute count. `openRequestCount` asks the whole table
+		// — the badge is a deployment-wide number — so another file's leftover
+		// `pending` row would decide an assertion written as `toBe(2)`. Measuring
+		// across the seed pins down exactly what this has to pin down: which of
+		// the four statuses below the count picks up.
+		const before = await openRequestCount(db);
+
+		const [person] = await db
+			.insert(requester)
+			.values({
+				email: `waiting-${randomUUID()}@acme.example`,
+				name: 'A Person',
+				company: 'Acme',
+				companyDomain: 'acme.example',
+				locale: 'de'
+			})
+			.returning({ id: requester.id });
+		personId = person!.id;
+
+		const rows = await db
+			.insert(accessRequest)
+			.values([
+				{ requesterId: personId, status: 'pending' },
+				{ requesterId: personId, status: 'info_requested' },
+				// Decided, so nobody is waiting on it.
+				{ requesterId: personId, status: 'approved', decidedAt: new Date() },
+				// Waiting on the requester rather than on staff: nobody has proven
+				// they control that address yet, and the sweep job deletes it.
+				{
+					status: 'unverified',
+					submittedEmail: `unverified-${randomUUID()}@acme.example`,
+					submittedName: 'A Person',
+					submittedCompany: 'Acme'
+				}
+			])
+			.returning({ id: accessRequest.id });
+		seeded = rows.map((row) => row.id);
+
+		expect((await openRequestCount(db)) - before).toBe(2);
 	});
 });

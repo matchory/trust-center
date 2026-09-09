@@ -652,6 +652,32 @@ export interface AdminRequestRow {
 }
 
 /**
+ * The statuses that mean a request is waiting on a person.
+ *
+ * Exported because two surfaces count this: the sidebar's Requests badge and
+ * phase 3's "Waiting for a decision" tile (spec §8.1). A second definition
+ * would eventually disagree with the first, in public — a badge saying 3 above
+ * a tile saying 4.
+ *
+ * `unverified` is not here, for the reason `listRequestsForAdmin` leaves those
+ * rows out: nobody has proven they control that address, so it is waiting on
+ * the requester rather than on staff.
+ */
+export const OPEN_REQUEST_STATUSES = ['pending', 'info_requested'] as const;
+
+/** How many requests are waiting on staff, across the deployment. */
+export async function openRequestCount(db: Db): Promise<number> {
+	const [row] = await db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(accessRequest)
+		.where(inArray(accessRequest.status, [...OPEN_REQUEST_STATUSES]));
+
+	// `::int` in the projection, not a bare `count(*)`: `int8` arrives as a
+	// string otherwise, and this is typed `number`.
+	return row?.count ?? 0;
+}
+
+/**
  * The triage queue. `unverified` rows are deliberately absent: nobody has
  * proven they control that address, there is no decision staff can make about
  * one, and listing them would put unverified email in front of an operator for

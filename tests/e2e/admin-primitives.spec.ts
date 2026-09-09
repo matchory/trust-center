@@ -1,5 +1,60 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
+import { submitRequest } from '../../src/lib/server/access/requests';
+import { verifyRequest } from '../../src/lib/server/access/verify';
+import { createDb, type Db } from '../../src/lib/server/db';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
+}
+
+let db: Db;
+let closeDb: () => Promise<void>;
+/** A verified, undecided request: the record the two cases below need. */
+let waiting: { id: string; email: string };
+
+test.beforeAll(async () => {
+	({ db, close: closeDb } = createDb(databaseUrl));
+
+	// Seeded here rather than borrowed from `admin-requests.spec.ts`: the e2e
+	// database is minted empty per run, and specs run in parallel workers, so a
+	// row another file happens to have written is not a fixture this one has.
+	//
+	// A tier blanket rather than explicit documents — the request only has to
+	// exist and be waiting, and asking for a tier needs no document fixture.
+	// The generated domain matches no rule, so evaluation leaves it pending.
+	const email = `primitives-${randomUUID()}@nomatch-${Date.now()}.example`;
+	const { requestId, magicLinkToken } = await submitRequest(db, {
+		email,
+		name: 'E2E Person',
+		company: 'Acme',
+		justification: null,
+		documentIds: [],
+		tiers: ['request'],
+		locale: 'en',
+		linkTtlMinutes: 60
+	});
+
+	const outcome = await verifyRequest(db, {
+		token: magicLinkToken,
+		ip: null,
+		ua: null,
+		locale: 'en',
+		grantTtlDays: 30
+	});
+
+	if (!outcome.ok || outcome.status !== 'pending') {
+		throw new Error(`fixture request is not pending — got ${JSON.stringify(outcome)}`);
+	}
+
+	waiting = { id: requestId, email };
+});
+
+test.afterAll(async () => {
+	await closeDb();
+});
 
 /**
  * A no-JS operator must still get a table. `DataTable` renders through
@@ -98,19 +153,25 @@ test('the top bar names where you are, and keeps the theme control', async ({ pa
 
 test('a detail route names its record in the breadcrumb', async ({ page }) => {
 	await signInAsAdmin(page);
+	await gotoAdmin(page, `/en/admin/requests/${waiting.id}`);
+
+	// The record segment is the route's to supply, and this is the assertion
+	// that says a route actually supplied one. Its text is the same string the
+	// page's <h1> shows, so the bar and the heading cannot disagree (spec §7.3).
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText(waiting.email);
+	await expect(page.getByTestId('admin-breadcrumb')).toContainText('Requests');
+});
+
+test('the Requests entry carries a count when something is waiting', async ({ page }) => {
+	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/requests');
 
-	// Whatever the first row is, opening it must name it — the breadcrumb's
-	// third segment is the route's to supply and this is the assertion that
-	// says a route actually supplied one.
+	// This file's own pending request is waiting, so the badge must be there.
+	// An absence assertion could not fail here — `toHaveCount(0)` is satisfied
+	// the instant it is evaluated — so this asserts the badge arrives.
 	//
-	// `tr[data-testid^="request-"]`, not a `-row-` id: `DataTable` composes
-	// row ids as `{testIdPrefix}-{row.id}` with no `-row-` segment, and this
-	// page passes `testIdPrefix="request"`. The `tr` qualifier keeps it off
-	// `request-detail-*` ids on other screens.
-	const firstRow = page.locator('tr[data-testid^="request-"]').first();
-	await firstRow.getByRole('link').first().click();
-
-	await expect(page.getByTestId('admin-breadcrumb-record')).toBeVisible();
-	await expect(page.getByTestId('admin-breadcrumb')).toContainText('Requests');
+	// Visibility rather than the number: the count is deployment-wide and other
+	// workers are seeding requests of their own, so any exact figure asserted
+	// here would be a race.
+	await expect(page.getByTestId('admin-nav-requests-count')).toBeVisible();
 });

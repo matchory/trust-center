@@ -102,6 +102,18 @@
 									{section.label()}
 								</a>
 
+								<!-- Hidden at zero rather than rendered as "0", which is the
+								     shape the audit-sink marker already has: a badge is a call
+								     to act, and there is nothing to act on. -->
+								{#if section.path === '/admin/requests' && data.openRequests > 0}
+									<span
+										data-testid="admin-nav-requests-count"
+										class="rounded-sm bg-accent-surface px-1.5 py-0.5 text-xs text-accent"
+									>
+										{data.openRequests}
+									</span>
+								{/if}
+
 								<!-- The audit sink's failure mode is that the compliance
 								     record quietly stops leaving the box, and on a deployment
 								     with no metrics collector nothing else would say so
