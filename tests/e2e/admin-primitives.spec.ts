@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { signInAsAdmin } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 /**
  * A no-JS operator must still get a table. `DataTable` renders through
@@ -46,7 +46,13 @@ test('a filter matching nothing keeps the header and says so', async ({ page }) 
 	// `signInAsAdmin` itself writes a `staff.login.succeeded` event, so the
 	// audit log has rows by construction.
 	await signInAsAdmin(page);
-	await page.goto('/en/admin/audit');
+
+	// `gotoAdmin`, not `page.goto`: this case types into a form, and the helper
+	// exists because a fill that lands before hydration is the repo's documented
+	// silent failure. `bind:value` happens to adopt a pre-hydration value, so
+	// this would mostly pass — "mostly" is the reason every admin spec goes
+	// through the helper rather than deciding case by case.
+	await gotoAdmin(page, '/en/admin/audit');
 
 	await page.getByTestId('audit-search').fill('zzzzzz-no-such-entry');
 
