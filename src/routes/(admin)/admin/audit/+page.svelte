@@ -110,7 +110,12 @@
 		{:else if key === 'details'}
 			<details data-testid="audit-details-{row.id}">
 				<summary class="cursor-pointer text-ink-muted">{m.admin_audit_details()}</summary>
-				<dl class="mt-2 space-y-2 text-xs">
+				<!-- `text-sm`, not `text-xs`: under the retuned ladder `xs` is a 10px
+				     micro-label, and everything under this `<summary>` is content — the
+				     meta JSON, the user agent, the request id. `DescriptionList` scopes
+				     `text-xs` to `[&>dt]` for exactly this reason; these terms are not
+				     uppercase micro-labels, so the whole list reads at `sm`. -->
+				<dl class="mt-2 space-y-2 text-sm">
 					<div>
 						<dt class="text-ink-muted">{m.admin_audit_meta()}</dt>
 						<dd>
