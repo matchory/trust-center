@@ -114,7 +114,19 @@ legibility. A10's 300 for descriptions is therefore **not implemented anywhere**
    `text-sm` forty times for body copy; left alone it would render public trust-page prose at
    12.5px. Every portal type utility moves up one step (`text-sm` → `text-base`, and so on) —
    roughly 48 utilities, all inside `(portal)` routes and portal components. The ladder stays
-   single-sourced; the portal keeps public proportions.
+   single-sourced.
+
+   **The portal keeps public proportions only where the portal owns the call site.** The bump
+   reaches `(portal)` routes and `components/portal`; it does not reach the shared `ui/`
+   primitives the portal also renders — 14 `PageHeader`, 10 `Button`, 8 `Panel`, 8 `EmptyState`,
+   4 `Field`, 3 `Input`. Those carry the console's sizes, so on a public page the page
+   description went 16 → 13.5px under an unchanged 30px title, a panel title 18 → 14.5px, and a
+   `Field` label, `Input` and md `Button` 14 → 12.5px on the request and subscribe forms. This is
+   **accepted, not pending**: the retuned ladder has no 16px step, so `text-base` → `text-lg`
+   would also take the description to weight 600, and the alternatives — a `.portal-shell`-scoped
+   step override, or a scale branch on six primitives and every future one — both buy back the
+   old sizes with a second ladder to keep in sync. A portal that reads one step denser is the
+   cheaper end of that trade.
 
    **The rule holds only where the step shrank.** `xl` is not retuned and `2xl` *grew* (24 → 28px),
    so `text-xl` → `text-2xl` is not size-preserving: it takes the portal's five section `<h2>`s from

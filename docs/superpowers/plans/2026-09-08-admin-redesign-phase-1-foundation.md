@@ -418,7 +418,7 @@ Expected: PASS throughout. This phase changes no behaviour, so a red spec here i
 
 - [ ] **Step 5: Look at both surfaces**
 
-Run `pnpm dev` and open `/en` and `/en/admin` at 1440×900 in light and dark. The console should read denser and the portal should not have shrunk. This step is a judgement, not an assertion — but the spec claims the portal keeps public proportions, and nothing else checks it.
+Run `pnpm dev` and open `/en` and `/en/admin` at 1440×900 in light and dark. The console should read denser and the portal's own call sites should not have shrunk. This step is a judgement, not an assertion, and it did not catch that the shared `ui/` primitives the portal renders shrank with the ladder — a later review did. Spec §2.3 consequence 1 now records that as accepted rather than as a claim this step is checking.
 
 - [ ] **Step 6: Commit**
 
