@@ -95,10 +95,7 @@
 						</p>
 					{/if}
 
-					<ul
-						class="flex gap-1 lg:flex-col"
-						aria-labelledby={group.label ? `nav-group-${group.key}` : undefined}
-					>
+					<ul class="flex gap-1 lg:flex-col" aria-labelledby="nav-group-{group.key}">
 						{#each group.sections as section (section.path)}
 							{@const active = isSectionActive(section.path, current)}
 							<!-- py-0.5, not py-1: across 19 entries that is ~76px, most of what

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_SECTIONS, isSectionActive, SECTION_GROUPS } from '$lib/admin/sections';
+import { ADMIN_SECTIONS, isSectionActive, SECTION_GROUPS } from '../../src/lib/admin/sections';
 
 describe('isSectionActive', () => {
 	it('activates the section a page belongs to', () => {
@@ -63,10 +63,46 @@ describe('the groups', () => {
 			).toBe(true);
 		}
 	});
+});
 
-	// A single-entry group with a heading reads as a mistake, and Audit log is
-	// its own label already.
-	it('gives the audit group no heading', () => {
-		expect(SECTION_GROUPS.find((group) => group.key === 'audit')?.label).toBeNull();
+describe('the admin sections registry', () => {
+	it('seats every section in a declared group', () => {
+		const declared = new Set(SECTION_GROUPS.map((group) => group.key));
+
+		for (const section of ADMIN_SECTIONS) {
+			expect(declared).toContain(section.group);
+		}
+	});
+
+	it('gives every section an icon', () => {
+		// The nav renders `section.icon` unconditionally, so a section without
+		// one is a runtime error on every admin page rather than a missing
+		// glyph on one.
+		for (const section of ADMIN_SECTIONS) {
+			expect(section.icon, section.path).toBeTypeOf('function');
+		}
+	});
+
+	it('seats twenty entries — the Overview arrives with its screen in phase 3', () => {
+		expect(ADMIN_SECTIONS).toHaveLength(20);
+	});
+
+	it('puts Insights in DATA and the audit log last in SETTINGS', () => {
+		const insights = ADMIN_SECTIONS.find((section) => section.path === '/admin/insights');
+		expect(insights?.group).toBe('data');
+
+		const settings = ADMIN_SECTIONS.filter((section) => section.group === 'settings');
+		expect(settings.at(-1)?.path).toBe('/admin/audit');
+	});
+
+	it('leaves Insights open to an approver, and the rest of DATA closed', () => {
+		// The consequence of seating Insights in DATA: an approver sees the
+		// group with one entry in it. The analytics load says why the screen is
+		// theirs — an approver working the queue is who benefits most from the
+		// funnel.
+		const data = ADMIN_SECTIONS.filter((section) => section.group === 'data');
+		const open = data.filter((section) => !section.role);
+
+		expect(open.map((section) => section.path)).toEqual(['/admin/insights']);
 	});
 });
