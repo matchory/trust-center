@@ -233,6 +233,35 @@
 		outline-offset: 2px;
 	}
 
+	/* The nav is a scroll region by design now (spec §7.2), so its scrollbar
+	   has to be painted rather than an overlay. macOS shows overlay scrollbars
+	   only once a gesture starts, which is exactly how two nav entries hid
+	   below the fold and stayed hidden through thirteen reviews and a green
+	   suite — nothing on screen said more nav existed.
+
+	   §7.2 also specified a fade. There isn't one: a static fade claims "more
+	   below" while you are looking at the last entry, and an honest one needs
+	   either scroll-driven animation this suite only exercises in Chromium or
+	   a scroll listener in the layout for a decoration. */
+	.admin-nav {
+		scrollbar-width: thin;
+		scrollbar-color: var(--ui-line-strong) transparent;
+	}
+
+	.admin-nav::-webkit-scrollbar {
+		width: 0.5rem;
+		height: 0.5rem;
+	}
+
+	.admin-nav::-webkit-scrollbar-thumb {
+		border-radius: 9999px;
+		background: var(--ui-line-strong);
+	}
+
+	.admin-nav::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
 	/* Columns of dates, counts and expiry timestamps shift as their digits
 	   change without this. */
 	table,

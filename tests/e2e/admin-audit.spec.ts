@@ -29,21 +29,40 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	await expect(page.getByText('Keine Einträge vorhanden.')).toBeVisible();
 });
 
-test('the sidebar seats every nav entry without scrolling', async ({ page }) => {
+test('the nav scrolls while the org and user blocks stay put', async ({ page }) => {
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await signInAsAdmin(page);
-	await gotoAdmin(page, '/de/admin');
+	await gotoAdmin(page, '/de/admin/grants');
 
-	// Playwright's toBeVisible() passes for an element scrolled out of an
-	// overflow container, which is how two nav entries — Audit-Log among them —
-	// stayed clipped through thirteen task reviews and a green suite. Height is
-	// the only assertion that can see it.
+	// This replaces an assertion that the sidebar seated every entry without
+	// scrolling, which cost a day to establish and is now deliberately false:
+	// 20 entries with icons and German labels do not fit at 1440x900, and
+	// §7.2 makes the nav a scroll region rather than a rhythm to tune. Do not
+	// "fix" this back to a height comparison — it would fail by design.
+	//
+	// What replaces it is the property that made the old assertion worth
+	// having: the last entry must be reachable. Playwright's toBeVisible()
+	// passes for an element scrolled out of an overflow container, which is
+	// how two entries stayed clipped through thirteen task reviews and a green
+	// suite, so reaching it is asserted by scrolling to it and comparing
+	// positions rather than by visibility.
 	const nav = page.getByRole('navigation');
-	const box = await nav.boundingBox();
-	const scrollHeight = await nav.evaluate((node) => node.scrollHeight);
+	const last = page.getByTestId('admin-nav-audit');
+	const org = page.getByTestId('admin-org');
+	const footer = page.getByTestId('staff-email');
 
-	expect(box).not.toBeNull();
-	expect(scrollHeight).toBeLessThanOrEqual(Math.ceil(box!.height));
+	const orgBefore = await org.boundingBox();
+	const footerBefore = await footer.boundingBox();
+
+	await last.scrollIntoViewIfNeeded();
+	await expect(last).toBeInViewport();
+
+	// The pinned blocks did not travel with the nav's scroll.
+	expect((await org.boundingBox())?.y).toBeCloseTo(orgBefore!.y, 0);
+	expect((await footer.boundingBox())?.y).toBeCloseTo(footerBefore!.y, 0);
+
+	// And the nav really is the thing that scrolled, rather than the page.
+	expect(await nav.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
 });
 
 test('an approver is refused the audit log and is not offered it in the nav', async ({ page }) => {

@@ -262,6 +262,7 @@
 	"admin_no_matches": "Keine Einträge passen zu {query}",
 	"admin_not_translated": "Nicht übersetzt",
 	"admin_note": "Notiz",
+	"admin_org_title": "Trust Center",
 	"admin_organization_name": "Organisationsname",
 	"admin_position": "Reihenfolge",
 	"admin_priority": "Priorität",
