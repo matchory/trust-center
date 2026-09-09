@@ -46,7 +46,12 @@ test('the nav scrolls while the org and user blocks stay put', async ({ page }) 
 	// how two entries stayed clipped through thirteen task reviews and a green
 	// suite, so reaching it is asserted by scrolling to it and comparing
 	// positions rather than by visibility.
-	const nav = page.getByRole('navigation');
+	// `nav.admin-nav`, not `getByRole('navigation')`: the top bar's breadcrumb
+	// is a second <nav> (spec §7.3), so the bare role is a strict-mode
+	// violation. The class is the right anchor anyway — every assertion below
+	// is about the computed overflow of the element the scrollbar styling
+	// attaches to, and an aria-label is a translated string that may change.
+	const nav = page.locator('nav.admin-nav');
 	const last = page.getByTestId('admin-nav-audit');
 	const org = page.getByTestId('admin-org');
 	const footer = page.getByTestId('staff-email');
