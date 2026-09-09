@@ -23,7 +23,7 @@
 	// what a record is called — an id in the URL is not a name (spec §7.3).
 	// Routes that return nothing get two segments and the <h1> below says the
 	// rest.
-	let record = $derived(page.data.breadcrumb as string | undefined);
+	let record = $derived(page.data.breadcrumb);
 </script>
 
 <div class="flex items-center justify-between gap-4 border-b border-line bg-panel px-8 py-3">
