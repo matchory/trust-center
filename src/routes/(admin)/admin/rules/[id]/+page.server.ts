@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ params }) => {
 	const db = getDb();
 	const rule = await getRule(db, params.id);
 	if (!rule) error(404, 'Rule not found');
-	return { rule, labels: await listLabels(db) };
+	return { rule, breadcrumb: rule.pattern, labels: await listLabels(db) };
 };
 
 export const actions: Actions = {

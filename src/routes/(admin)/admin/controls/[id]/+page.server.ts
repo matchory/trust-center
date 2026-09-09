@@ -23,7 +23,7 @@ export const load: PageServerLoad = async ({ params }) => {
 	if (!item) error(404, 'Control not found');
 
 	const [groups, documents] = await Promise.all([listControlGroups(db), listDocumentsForAdmin(db)]);
-	return { control: item, groups, documents };
+	return { control: item, breadcrumb: item.slug, groups, documents };
 };
 
 export const actions: Actions = {

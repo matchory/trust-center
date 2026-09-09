@@ -24,9 +24,12 @@ declare global {
 			 * The breadcrumb's third segment — the record a detail route's `load`
 			 * is looking at, in the route's own words. Absent on list screens; the
 			 * admin top bar renders it only when a route supplies it, and says the
-			 * first two segments (organisation, section) itself either way
-			 * (spec §7.3). A plain string because only the route knows what its
-			 * record is called — an id in the URL is not a name.
+			 * organisation segment itself either way — the section segment only
+			 * for a route with an `ADMIN_SECTIONS` entry, so a route without one
+			 * (`/admin/companies/[domain]`, `/admin/_states`) shows organisation
+			 * plus this record and nothing between them (spec §7.3). A plain
+			 * string because only the route knows what its record is called — an
+			 * id in the URL is not a name.
 			 */
 			breadcrumb?: string;
 		}

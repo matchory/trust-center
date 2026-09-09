@@ -18,6 +18,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	// signatory name and a template hash. Those belong in the report, which is
 	// rendered server-side and gated to an admin (spec §4).
 	return {
+		breadcrumb: detail.domain,
 		detail: {
 			domain: detail.domain,
 			requesters: detail.requesters,

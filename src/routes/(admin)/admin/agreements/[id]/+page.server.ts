@@ -15,10 +15,14 @@ import {
 } from '$lib/server/nda/templates';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, locals }) => {
 	const template = await getTemplate(getDb(), params.id, getConfig().locales);
 	if (!template) error(404, 'Agreement not found');
-	return { template, locales: getConfig().locales };
+	return {
+		template,
+		breadcrumb: template.names[locals.locale] ?? template.slug,
+		locales: getConfig().locales
+	};
 };
 
 export const actions: Actions = {

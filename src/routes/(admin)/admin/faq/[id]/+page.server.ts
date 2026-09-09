@@ -17,7 +17,7 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ params }) => {
 	const item = await getAnswerForAdmin(getDb(), params.id);
 	if (!item) error(404, 'Answer not found');
-	return { answer: item };
+	return { answer: item, breadcrumb: item.slug };
 };
 
 export const actions: Actions = {

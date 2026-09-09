@@ -71,6 +71,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	return {
 		request,
+		// The breadcrumb's third segment — the same string the <h1> below shows,
+		// so the bar and the heading never disagree (spec §7.3).
+		breadcrumb: request.email,
 		documents,
 		groups,
 		tiers: [...PHASE_TIERS],

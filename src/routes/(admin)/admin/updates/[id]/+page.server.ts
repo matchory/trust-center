@@ -25,7 +25,7 @@ export const load: PageServerLoad = async ({ params }) => {
 		listSubprocessorOptions(db)
 	]);
 	if (!item) error(404, 'Update not found');
-	return { post: item, subprocessors };
+	return { post: item, breadcrumb: item.slug, subprocessors };
 };
 
 export const actions: Actions = {

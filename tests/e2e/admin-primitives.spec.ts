@@ -95,3 +95,22 @@ test('the top bar names where you are, and keeps the theme control', async ({ pa
 	await expect(page.getByTestId('theme-dark')).toBeVisible();
 	await expect(page.getByTestId('sign-out')).toBeVisible();
 });
+
+test('a detail route names its record in the breadcrumb', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/requests');
+
+	// Whatever the first row is, opening it must name it — the breadcrumb's
+	// third segment is the route's to supply and this is the assertion that
+	// says a route actually supplied one.
+	//
+	// `tr[data-testid^="request-"]`, not a `-row-` id: `DataTable` composes
+	// row ids as `{testIdPrefix}-{row.id}` with no `-row-` segment, and this
+	// page passes `testIdPrefix="request"`. The `tr` qualifier keeps it off
+	// `request-detail-*` ids on other screens.
+	const firstRow = page.locator('tr[data-testid^="request-"]').first();
+	await firstRow.getByRole('link').first().click();
+
+	await expect(page.getByTestId('admin-breadcrumb-record')).toBeVisible();
+	await expect(page.getByTestId('admin-breadcrumb')).toContainText('Requests');
+});

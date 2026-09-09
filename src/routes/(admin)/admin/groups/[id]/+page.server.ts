@@ -17,12 +17,12 @@ import { clientIp } from '$lib/server/http/client-ip';
 import { listTemplates } from '$lib/server/nda/templates';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
 	const group = await getGroup(db, params.id);
 	if (!group) error(404, 'Group not found');
 	const templates = await listTemplates(db, getConfig().locales);
-	return { group, templates };
+	return { group, breadcrumb: group.names[locals.locale] ?? group.slug, templates };
 };
 
 export const actions: Actions = {
