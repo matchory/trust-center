@@ -32,7 +32,7 @@
 					placeholder="acme.example"
 					class="font-mono"
 				/>
-				<span class="text-xs text-ink-muted">{m.admin_rule_pattern_hint()}</span>
+				<span class="text-sm text-ink-muted">{m.admin_rule_pattern_hint()}</span>
 			</Field>
 
 			<Field label={m.admin_rule_action()}>
@@ -62,12 +62,12 @@
 						{/if}
 					</label>
 				{/each}
-				<span class="text-xs text-ink-muted">{m.admin_rule_tiers_hint()}</span>
+				<span class="text-sm text-ink-muted">{m.admin_rule_tiers_hint()}</span>
 			</fieldset>
 
 			<Field label={m.admin_priority()}>
 				<Input type="number" data-testid="rule-priority" name="priority" value="100" />
-				<span class="text-xs text-ink-muted">{m.admin_priority_hint()}</span>
+				<span class="text-sm text-ink-muted">{m.admin_priority_hint()}</span>
 			</Field>
 
 			<Field label={m.admin_rule_label()}>
@@ -77,7 +77,7 @@
 						<option value={label.id}>{label.key}</option>
 					{/each}
 				</Select>
-				<span class="text-xs text-ink-muted">{m.admin_rule_label_hint()}</span>
+				<span class="text-sm text-ink-muted">{m.admin_rule_label_hint()}</span>
 			</Field>
 
 			<Field label={m.admin_note()}>

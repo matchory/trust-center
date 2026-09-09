@@ -46,7 +46,7 @@
 	{#snippet cell(row, key)}
 		{#if key === 'requester'}
 			<span class="font-medium">{row.email}</span>
-			<span class="ml-2 text-xs text-ink-muted">{row.name}</span>
+			<span class="ml-2 text-sm text-ink-muted">{row.name}</span>
 		{:else if key === 'company'}{row.company}
 		{:else if key === 'scope'}
 			<ScopeSummary
@@ -64,7 +64,7 @@
 				     renderable would otherwise fail silently — the requester waits
 				     on a page that cannot render while the deadline runs. -->
 				{#each row.blocked as blocked (blocked.slug)}
-					<span data-testid="grant-blocked-{row.id}" class="text-xs text-danger">
+					<span data-testid="grant-blocked-{row.id}" class="text-sm text-danger">
 						{m.admin_grant_blocked({
 							name: blocked.names[data.locale] ?? blocked.slug,
 							locales:

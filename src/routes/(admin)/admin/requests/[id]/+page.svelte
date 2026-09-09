@@ -224,7 +224,7 @@
 						oninput={(event) => (termOverride = event.currentTarget.valueAsNumber)}
 						data-testid="decision-term-days"
 					/>
-					<span data-testid="decision-term-hint" class="mt-1 block text-xs text-ink-muted">
+					<span data-testid="decision-term-hint" class="mt-1 block text-sm text-ink-muted">
 						{#if outstanding > 0}
 							{m.admin_term_from_acceptance()}
 						{:else if resolvedExpiry}

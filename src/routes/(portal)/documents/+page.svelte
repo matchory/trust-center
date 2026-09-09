@@ -68,7 +68,7 @@
 										<FallbackNotice locale={doc.translationLocale} />
 									{/if}
 								</p>
-								{#if doc.summary}<p class="mt-1 text-sm text-ink-muted">{doc.summary}</p>{/if}
+								{#if doc.summary}<p class="mt-1 text-base text-ink-muted">{doc.summary}</p>{/if}
 							</div>
 
 							{#if doc.tier === 'request'}
@@ -87,7 +87,7 @@
 								     still states its condition, but it is a route now rather than a
 								     dead end: 3b can honour it. -->
 								<Badge>{m.documents_tier_nda()}</Badge>
-								<span class="text-sm text-ink-muted">{m.documents_nda_notice()}</span>
+								<span class="text-base text-ink-muted">{m.documents_nda_notice()}</span>
 								<Button
 									variant="primary"
 									data-testid="request-access-{doc.slug}"
@@ -97,7 +97,7 @@
 								</Button>
 							{:else if doc.file && validity}
 								<Badge tone={TONE[validity]}>{LABEL[validity]()}</Badge>
-								<span class="text-sm text-ink-muted">
+								<span class="text-base text-ink-muted">
 									{m.documents_version({ version: doc.file.version })} ·
 									{formatBytes(doc.file.sizeBytes, data.locale)}
 									{#if doc.file.validUntil}
@@ -115,7 +115,7 @@
 									{m.documents_download()}
 								</Button>
 							{:else}
-								<span class="text-sm text-ink-muted">{m.documents_no_file()}</span>
+								<span class="text-base text-ink-muted">{m.documents_no_file()}</span>
 							{/if}
 						</li>
 					{/each}

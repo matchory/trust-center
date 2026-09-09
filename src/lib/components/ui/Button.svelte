@@ -23,23 +23,34 @@
 	}: Props = $props();
 
 	const VARIANT = {
-		primary: 'bg-accent text-accent-ink hover:bg-accent-hover',
-		secondary: 'border border-line-strong bg-panel text-ink hover:bg-panel-muted',
-		danger: 'border border-danger bg-panel text-danger hover:bg-danger-surface',
-		ghost: 'text-ink-muted hover:bg-panel-muted hover:text-ink'
+		primary: 'bg-accent text-accent-ink hover:bg-accent-hover active:bg-accent-hover',
+		secondary: 'border border-line-strong bg-panel text-ink hover:bg-panel-muted active:bg-line',
+		// A10: destructive is outlined until pressed, and fills only on :active,
+		// so it can never be hit by muscle memory aimed at a filled button.
+		danger:
+			'border border-danger bg-panel text-danger hover:bg-danger-surface active:bg-danger active:text-accent-ink',
+		ghost: 'text-ink-muted hover:bg-panel-muted hover:text-ink active:bg-line'
 	};
 
 	const SIZE = { sm: 'px-2 py-1 text-xs', md: 'px-3 py-1.5 text-sm' };
 
 	// `className` is appended rather than left in `rest`: a literal `class=`
 	// after `{...rest}` would discard whatever the call site passed.
+	// A muted fill rather than `opacity-50`: a translucent button over a tinted
+	// row reads as a rendering artefact, and A10 draws it as a flat fill.
 	let classes = $derived(
-		`inline-flex items-center gap-1.5 rounded-md font-medium disabled:opacity-50 ${VARIANT[variant]} ${SIZE[size]}${className ? ` ${className}` : ''}`
+		`inline-flex items-center gap-1.5 rounded-md ${VARIANT[variant]} ${SIZE[size]}` +
+			' disabled:border-line disabled:bg-panel-muted disabled:text-ink-faint' +
+			(className ? ` ${className}` : '')
 	);
 </script>
 
 {#if href}
-	<a {href} {...rest as HTMLAnchorAttributes} class={classes}>{@render children()}</a>
+	<a data-variant={variant} {href} {...rest as HTMLAnchorAttributes} class={classes}>
+		{@render children()}
+	</a>
 {:else}
-	<button {...rest as HTMLButtonAttributes} class={classes}>{@render children()}</button>
+	<button data-variant={variant} {...rest as HTMLButtonAttributes} class={classes}>
+		{@render children()}
+	</button>
 {/if}

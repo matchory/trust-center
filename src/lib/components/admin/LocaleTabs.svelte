@@ -1,8 +1,11 @@
 <script lang="ts">
+	import { CircleCheck } from '@lucide/svelte';
+	import { m } from '$lib/paraglide/messages.js';
+
 	let {
 		locales,
 		initial,
-		translated,
+		completeness,
 		children
 	}: {
 		locales: readonly string[];
@@ -11,9 +14,13 @@
 		 * their loaded locale and never hold the selection themselves.
 		 */
 		initial: string;
-		/** Whether a locale has a translation — drives the visible
-		 * "not translated" marker the spec's fallback rule requires. */
-		translated: (locale: string) => boolean;
+		/**
+		 * How much of a locale is filled in. Replaces the old `translated`
+		 * boolean: A10 distinguishes "empty" from "2 fields missing", and a
+		 * boolean cannot say which — a locale one field short looked identical to
+		 * one nobody had opened.
+		 */
+		completeness: (locale: string) => { missing: number; total: number };
 		children: import('svelte').Snippet<[string]>;
 	} = $props();
 
@@ -28,6 +35,7 @@
 
 <div class="mb-3 flex gap-2 border-b border-line">
 	{#each locales as locale (locale)}
+		{@const state = completeness(locale)}
 		<button
 			type="button"
 			data-testid="locale-tab-{locale}"
@@ -37,7 +45,15 @@
 				: 'border-transparent text-ink-muted'}"
 		>
 			{locale}
-			{#if !translated(locale)}<span class="ml-1 text-xs text-warn">•</span>{/if}
+			{#if state.missing === 0}
+				<CircleCheck size={12} class="ml-1 text-ok" aria-hidden="true" />
+			{:else if state.missing === state.total}
+				<span class="ml-1 text-xs text-ink-muted">{m.admin_locale_empty()}</span>
+			{:else}
+				<span class="ml-1 text-xs text-warn">
+					{m.admin_locale_fields_missing({ count: state.missing })}
+				</span>
+			{/if}
 		</button>
 	{/each}
 </div>

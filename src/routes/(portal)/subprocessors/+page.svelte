@@ -41,9 +41,9 @@
 		     `overflow-x: auto` makes the element a clipping box, which
 		     `rounded border` on a `<table>` never is (spec §1). -->
 		<div class="overflow-x-auto rounded-md border border-line bg-panel">
-			<table class="w-full text-sm">
+			<table class="w-full text-base">
 				<thead
-					class="border-b border-line bg-panel-muted text-left text-[11px] font-medium tracking-[0.06em] text-ink-muted uppercase"
+					class="border-b border-line bg-panel-muted text-left text-xs font-medium tracking-[0.06em] text-ink-muted uppercase"
 				>
 					<tr>
 						<th class="p-3">{m.admin_name()}</th>
@@ -60,14 +60,14 @@
 							<td class="p-3">
 								<span class="font-medium">{row.name}</span>
 								{#if row.isPurposeFallback}<FallbackNotice locale={row.purposeLocale} />{/if}
-								<span class="block text-xs text-ink-muted">{row.legalEntity}</span>
+								<span class="block text-sm text-ink-muted">{row.legalEntity}</span>
 								{#if row.startedAt}
-									<span class="block text-xs text-ink-muted"
+									<span class="block text-sm text-ink-muted"
 										>{m.subprocessors_since({ date: formatDate(row.startedAt, data.locale) })}</span
 									>
 								{/if}
 								{#if row.endedAt}
-									<span class="block text-xs text-ink-muted"
+									<span class="block text-sm text-ink-muted"
 										>{m.subprocessors_until({ date: formatDate(row.endedAt, data.locale) })}</span
 									>
 								{/if}

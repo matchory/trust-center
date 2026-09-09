@@ -19,6 +19,19 @@
 	const translationFor = (locale: string) =>
 		data.document.translations.find((translation) => translation.locale === locale) ?? null;
 
+	/**
+	 * `title` only. `summary` is deliberately excluded: the column is nullable
+	 * (`db/schema/documents.ts:72` — `text('summary')`, no `.notNull()`), so a
+	 * locale an operator chose to leave without a summary is *complete*, not one
+	 * field short. Counting it left a permanent amber "missing" on a finished
+	 * translation, which on a compliance console reads as unfinished work.
+	 */
+	const completenessFor = (locale: string) => {
+		const translation = translationFor(locale);
+		const fields = [translation?.title];
+		return { missing: fields.filter((field) => !field).length, total: fields.length };
+	};
+
 	const filesFor = (locale: string) => data.document.files.filter((file) => file.locale === locale);
 
 	/**
@@ -119,11 +132,7 @@
 	</Panel>
 </form>
 
-<LocaleTabs
-	locales={data.locales}
-	initial={data.locale}
-	translated={(locale) => translationFor(locale) !== null}
->
+<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 	{#snippet children(locale)}
 		<!-- Associated with the translation form by id rather than nested in it.
 		     This pane also carries the upload and delete forms, and a <form>

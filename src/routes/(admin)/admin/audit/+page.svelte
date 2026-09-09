@@ -76,7 +76,7 @@
 			<!-- Stated unconditionally rather than only past the cap: a downloaded
 			     file carries no "there is more" affordance, so a truncated export
 			     must never look identical to a complete one. -->
-			<span class="text-xs text-ink-muted" data-testid="audit-export-cap">
+			<span class="text-sm text-ink-muted" data-testid="audit-export-cap">
 				{m.admin_audit_export_cap({ count: data.exportCap })}
 			</span>
 		</div>
@@ -99,18 +99,23 @@
 			>
 		{:else if key === 'actor'}
 			<span>{row.actorType}</span>
-			{#if row.actorId}<span class="ml-1 block text-xs text-ink-muted">{row.actorId}</span>{/if}
+			{#if row.actorId}<span class="ml-1 block text-sm text-ink-muted">{row.actorId}</span>{/if}
 		{:else if key === 'subject'}
 			{#if row.subjectType}
 				<span>{row.subjectType}</span>
-				{#if row.subjectId}<span class="ml-1 block text-xs text-ink-muted">{row.subjectId}</span
+				{#if row.subjectId}<span class="ml-1 block text-sm text-ink-muted">{row.subjectId}</span
 					>{/if}
 			{:else}—{/if}
 		{:else if key === 'ip'}{row.ip ?? '—'}
 		{:else if key === 'details'}
 			<details data-testid="audit-details-{row.id}">
 				<summary class="cursor-pointer text-ink-muted">{m.admin_audit_details()}</summary>
-				<dl class="mt-2 space-y-2 text-xs">
+				<!-- `text-sm`, not `text-xs`: under the retuned ladder `xs` is a 10px
+				     micro-label, and everything under this `<summary>` is content — the
+				     meta JSON, the user agent, the request id. `DescriptionList` scopes
+				     `text-xs` to `[&>dt]` for exactly this reason; these terms are not
+				     uppercase micro-labels, so the whole list reads at `sm`. -->
+				<dl class="mt-2 space-y-2 text-sm">
 					<div>
 						<dt class="text-ink-muted">{m.admin_audit_meta()}</dt>
 						<dd>

@@ -34,7 +34,7 @@
 			>
 				{row.email}
 			</a>
-			<span class="ml-2 text-xs text-ink-muted">{row.name}</span>
+			<span class="ml-2 text-sm text-ink-muted">{row.name}</span>
 		{:else if key === 'company'}{row.company}
 		{:else if key === 'firstSeenAt'}{formatDate(row.firstSeenAt, data.locale)}
 		{:else if key === 'grants'}{row.grantCount}

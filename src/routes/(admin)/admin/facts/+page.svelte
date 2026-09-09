@@ -50,14 +50,14 @@
 	>
 		{#snippet cell(row, key)}
 			{#if key === 'pattern'}
-				<span class="font-mono text-xs">{row.pattern}</span>
+				<span class="font-mono text-sm">{row.pattern}</span>
 				{#if row.satisfiesNoRule}
 					<Badge tone="warn" class="mt-1" data-testid="fact-warning-{row.id}">
 						{m.admin_fact_no_rule()}
 					</Badge>
 				{/if}
 			{:else if key === 'label'}
-				<span class="font-mono text-xs">{row.label}</span>
+				<span class="font-mono text-sm">{row.label}</span>
 			{:else if key === 'assertedBy'}
 				{row.tokenName}
 			{:else if key === 'assertedAt'}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { m } from '$lib/paraglide/messages.js';
+	import { Layers } from '@lucide/svelte';
 	import type { ScopeTier } from '$lib/access-types';
 
 	/**
@@ -15,12 +16,14 @@
 		tiers,
 		documentCount,
 		groupIds = [],
-		groupNames = {}
+		groupNames = {},
+		change = null
 	}: {
 		tiers: ScopeTier[];
 		documentCount: number;
 		groupIds?: string[];
 		groupNames?: Record<string, string>;
+		change?: { href: string } | null;
 	} = $props();
 
 	const TIER_LABEL: Record<string, () => string> = {
@@ -35,6 +38,12 @@
 	]);
 </script>
 
-<span data-testid="scope-summary" class="text-sm text-ink-muted">
+<span data-testid="scope-summary" class="inline-flex items-center text-sm text-ink-muted">
+	<Layers size={14} class="mr-1 shrink-0" aria-hidden="true" />
 	{parts.length > 0 ? parts.join(' · ') : m.admin_scope_empty()}
+	{#if change}
+		<a href={change.href} class="ml-2 text-accent underline underline-offset-4">
+			{m.admin_change()}
+		</a>
+	{/if}
 </span>

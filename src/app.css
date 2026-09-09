@@ -32,6 +32,38 @@
 	--color-warn-surface: var(--ui-warn-surface);
 	--color-danger: var(--ui-danger);
 	--color-danger-surface: var(--ui-danger-surface);
+
+	/* A10's scale, on Tailwind's own steps rather than a parallel set of names
+	   — so a call site reads `text-sm` and the size is stated once. `xl` and
+	   `3xl` are deliberately absent: the portal's page title is `3xl` and must
+	   stay 30px, which is why the console's 28px title takes `2xl` rather than
+	   growing `xl` (spec §2.3).
+
+	   These sit in the `inline` block because the test above forbids a bare
+	   `@theme`, and that guard protects the colour mechanism. Type needs no
+	   indirection — nothing redefines a font size per theme — so `inline` costs
+	   nothing here. */
+	--text-xs: 0.625rem;
+	--text-xs--line-height: 1.4;
+	--text-xs--font-weight: 500;
+	--text-sm: 0.78125rem;
+	--text-sm--line-height: 1.45;
+	--text-sm--font-weight: 500;
+	/* `base` states no weight, and is the only step that does not. A10 asks for
+	   300 on the console's page and panel *descriptions*, but `base` is the one
+	   step both surfaces share for different purposes: the portal's ~40 body-copy
+	   sites also read `text-base`, and clamping the step would render public
+	   trust-page prose at 300 — lighter and smaller, on the surface whose whole
+	   pitch is auditor legibility. The 300 therefore belongs at the description
+	   call sites, not on the step. */
+	--text-base: 0.84375rem;
+	--text-base--line-height: 1.6;
+	--text-lg: 0.90625rem;
+	--text-lg--line-height: 1.35;
+	--text-lg--font-weight: 600;
+	--text-2xl: 1.75rem;
+	--text-2xl--line-height: 1.15;
+	--text-2xl--font-weight: 600;
 }
 
 /* `--ui-`, never branding's namespace: this file loads next to /branding.css
@@ -47,10 +79,10 @@
 	--ui-light-ink: #14181f;
 	--ui-light-ink-muted: #55606e;
 	--ui-light-ink-faint: #8a94a3;
-	--ui-light-accent: #2e5aac;
-	--ui-light-accent-hover: #274c91;
+	--ui-light-accent: #1f7a5a;
+	--ui-light-accent-hover: #18624a;
 	--ui-light-accent-ink: #ffffff;
-	--ui-light-accent-surface: #e8eef9;
+	--ui-light-accent-surface: #edf6f2;
 	--ui-light-ok: #067647;
 	--ui-light-ok-surface: #e6f4ec;
 	--ui-light-warn: #b54708;
@@ -66,10 +98,10 @@
 	--ui-dark-ink: #e6eaf0;
 	--ui-dark-ink-muted: #9aa5b4;
 	--ui-dark-ink-faint: #6b7684;
-	--ui-dark-accent: #7ca2e8;
-	--ui-dark-accent-hover: #9bb8ef;
-	--ui-dark-accent-ink: #0e1116;
-	--ui-dark-accent-surface: #1b2740;
+	--ui-dark-accent: #4fbf94;
+	--ui-dark-accent-hover: #6fd0aa;
+	--ui-dark-accent-ink: #08120e;
+	--ui-dark-accent-surface: #102a21;
 	--ui-dark-ok: #4ed08c;
 	--ui-dark-ok-surface: #12291f;
 	--ui-dark-warn: #e5a254;

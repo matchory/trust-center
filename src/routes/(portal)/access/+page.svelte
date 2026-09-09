@@ -40,7 +40,7 @@
 	     surface by design, and this has to read as unfinished business. -->
 	<p
 		data-testid="grant-pending-acceptance"
-		class="mb-6 max-w-prose rounded-md border border-warn bg-warn-surface p-4 text-sm text-warn"
+		class="mb-6 max-w-prose rounded-md border border-warn bg-warn-surface p-4 text-base text-warn"
 	>
 		{m.access_pending_acceptance({ count: data.outstanding.length })}
 		<a
@@ -65,11 +65,11 @@
 				>
 					<div class="min-w-0 flex-1">
 						<p class="font-medium">{doc.title}</p>
-						{#if doc.summary}<p class="mt-1 text-sm text-ink-muted">{doc.summary}</p>{/if}
+						{#if doc.summary}<p class="mt-1 text-base text-ink-muted">{doc.summary}</p>{/if}
 					</div>
 
 					{#if doc.fileId}
-						<span class="text-sm text-ink-muted">
+						<span class="text-base text-ink-muted">
 							{m.documents_version({ version: doc.version ?? 0 })}
 						</span>
 						<Button
@@ -80,7 +80,7 @@
 							{m.documents_download()}
 						</Button>
 					{:else}
-						<span class="text-sm text-ink-muted">{m.documents_no_file()}</span>
+						<span class="text-base text-ink-muted">{m.documents_no_file()}</span>
 					{/if}
 				</li>
 			{/each}
@@ -104,14 +104,14 @@
 					>
 						<div class="min-w-0 flex-1">
 							<p class="font-medium">{record.name}</p>
-							<p class="mt-1 text-sm text-ink-muted">
+							<p class="mt-1 text-base text-ink-muted">
 								{m.access_record_accepted_at({
 									acceptedAt: formatDate(record.acceptedAt, data.locale)
 								})}
 							</p>
 						</div>
 
-						<span class="text-sm text-ink-muted">
+						<span class="text-base text-ink-muted">
 							{m.documents_version({ version: record.version })}
 						</span>
 						<Button

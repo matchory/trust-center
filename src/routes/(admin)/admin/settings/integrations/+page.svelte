@@ -49,7 +49,7 @@
 					required
 					class="font-mono text-sm"
 				/>
-				<span class="text-xs text-ink-muted">{m.admin_integrations_patterns_hint()}</span>
+				<span class="text-sm text-ink-muted">{m.admin_integrations_patterns_hint()}</span>
 			</Field>
 
 			<EndpointFormError field={form?.field} />
@@ -71,7 +71,7 @@
 				>
 					{endpoint.name}
 				</a>
-				<span class="rounded bg-panel-muted px-2 py-0.5 text-xs">{endpoint.format}</span>
+				<span class="rounded bg-panel-muted px-2 py-0.5 text-sm">{endpoint.format}</span>
 				<!-- The host and nothing else: a Teams Workflows URL carries its
 				     shared secret in the query string (spec §11). -->
 				<span data-testid="endpoint-host" class="font-mono text-sm text-ink-muted"

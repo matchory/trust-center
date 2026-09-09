@@ -71,10 +71,10 @@
 
 				<!-- The gate is the same one a staff approval passes through: nothing
 				     here excuses an invitation from an agreement the scope carries. -->
-				<span class="mt-1 text-xs text-ink-muted">{m.admin_invite_agreement_hint()}</span>
+				<span class="mt-1 text-sm text-ink-muted">{m.admin_invite_agreement_hint()}</span>
 
 				{#if data.noDefaultAgreement}
-					<span data-testid="invite-no-default" class="text-xs text-warn">
+					<span data-testid="invite-no-default" class="text-sm text-warn">
 						{m.admin_requirement_no_default()}
 					</span>
 				{/if}

@@ -1,0 +1,652 @@
+# Admin redesign — Design
+
+**Date:** 2026-09-08
+**Status:** Approved design.
+**Author:** Moritz Friedrich (CISO, Matchory), with Claude
+**Governing design:** `docs/superpowers/specs/2026-08-28-trust-center-design.md`
+**Supersedes in part:** `2026-09-06-admin-visual-design.md` — its token *mechanism* is kept verbatim
+and its §9 (what a portal pass still owes) is still owed. Its accent values, type literals and nav
+grouping are replaced here.
+**Reference:** the mockups A1–A10. **These are not currently committed to the repository**, which
+makes every "A4" below a dangling reference for anyone but their author. Committing them under
+`docs/design/admin-redesign/` is the first task of phase 1.
+
+Section references of the form "§6.5" are to the governing design unless a document is named.
+References of the form "A4" are to the mockup of that number.
+
+---
+
+## 1. What this is, and what it is not
+
+The admin area received a design layer on 2026-09-07: a token indirection that survives dark mode,
+eight primitives extracted from class strings that already existed, a grouped sidebar with an active
+state. That work stands. This document is the next thing, and it is a different kind of change:
+**the mockups alter the information architecture, not only the appearance.**
+
+Concretely, the parts that are not repainting:
+
+- `/admin` stops being the analytics dashboard and becomes a **work queue** (A1). The analytics
+  panels move to `/admin/insights`.
+- The sidebar's groups change identity — `access` → **WORK**, `integrations` → **DATA** — API tokens
+  moves into SETTINGS, the `audit` group dissolves, and Overview becomes a real nav entry.
+- A **top bar** appears, carrying a breadcrumb.
+- A grant acquires a **Blocked** reading that no column stores (§4, below).
+- The table layer becomes **TanStack Table**, which is a dependency and an API, not a style.
+
+The parts that are repainting are nonetheless specified here, because A10 states the rules with the
+reasons attached and those reasons are the durable part.
+
+### 1.1 Out of scope, deliberately
+
+The mockups draw three things the data model cannot answer, and they are **not** built here. They are
+not stubbed either: an inert search box is a promise the console does not keep.
+
+| Deferred | Why it is not a detail |
+| --- | --- |
+| Global search (A1–A8 header) | A cross-entity keyset search over requesters, grants and documents, with its own exposure question — an approver must not find what their role hides. |
+| Notification bell | Requires a per-staff read model and a decision about what is worth interrupting somebody for. |
+| "Last sign-in 4 Sep, 16:20" | Nothing records staff sign-in times. Adding it is an audit-surface decision, not a column. |
+
+Each gets a backlog entry in §12. The top bar is designed so their absence is not a hole: the
+breadcrumb sits left, the theme control sits right, and nothing gapes in between.
+
+The public portal is out of scope except where this work reaches it unavoidably (§2.3). The prior
+spec's §9 remains the statement of what a portal pass owes.
+
+---
+
+## 2. Token layer
+
+### 2.1 The mechanism does not change
+
+`@theme inline`, both ramps declared once in `:root`, two dark selectors containing nothing but
+`var()` references, `--ui-` disjoint from branding's `--tc-`. The reasoning is in
+`2026-09-06-admin-visual-design.md` §2.1 and is not restated. `tests/unit/theme-tokens.test.ts`
+already pins every structural half of it, and a values-only edit passes it untouched — which is the
+point, and also the gap §2.4 closes.
+
+### 2.2 Accent becomes teal
+
+`--ui-light-accent: #1f7a5a`, with `--ui-light-accent-hover` a step darker and
+`--ui-light-accent-surface` the pale teal A1's active nav item and `info` badges use.
+
+The dark ramp is **derived, not reused**: `#1f7a5a` against `--ui-dark-panel` (`#161a21`) is near
+3.3:1 (measured during implementation; an earlier draft of this section estimated 2.6:1 and was
+wrong, though both fail the 4.5 bar), so `--ui-dark-accent` is a lightened teal chosen to clear
+4.5:1 there. All ten mockups are
+light, so the dark ramp has no drawn reference and §2.4's assertions are the only thing standing
+between it and a plausible-looking failure.
+
+Neutrals, `ok`, `warn`, `danger` and their surfaces keep their current values. A10's notices read
+softer than today's badges because they are large tinted fills rather than pills, not because the
+hues changed. If they still read wrong once `Notice` exists, that is a value edit in `:root`.
+
+### 2.3 Type scale: Tailwind's own steps, retuned
+
+A10 specifies five sizes with weights. They are expressed by **retuning Tailwind's default steps**,
+not by adding named tokens — so call sites read `text-sm` and `text-2xl` rather than the
+`text-[13px]`, `text-[15px]` and `text-[11px]` literals currently scattered across `Panel`,
+`DataTable`, `DescriptionList` and the admin layout.
+
+| Step | Value | Weight | A10 role | Was |
+| --- | --- | --- | --- | --- |
+| `--text-xs` | 0.625rem (10px) | 500 | micro-label · table head · dl term | 12px |
+| `--text-sm` | 0.78125rem (12.5px) | 500 | primary table cell, badge, button, mono | 14px |
+| `--text-base` | 0.84375rem (13.5px) | — | page and panel description | 16px |
+| `--text-lg` | 0.90625rem (14.5px) | 600 | panel title | 18px |
+| `--text-2xl` | 1.75rem (28px) | 600 | page title | 24px |
+
+`xl` and `3xl` keep their values; the portal's page title uses `3xl` and must stay 30px, which is why
+the console's 28px title takes `2xl` rather than growing `xl`.
+
+Weights ride on the step as `--text-2xl--font-weight` and friends — also default tokens — so "28/600"
+is one declaration rather than a size plus a `font-semibold` every call site must remember.
+
+**`base` is the exception, and states no weight.** A10's 300 is for the console's page and panel
+descriptions, but `base` is the one step both surfaces share for different purposes: consequence 1
+below moves the portal's ~40 body-copy sites onto it, and clamping the step would render public
+trust-page prose at 300 — lighter *and* smaller, on the surface whose whole pitch is auditor
+legibility. A10's 300 for descriptions is therefore **not implemented anywhere**: the console's descriptions are `text-sm` (`PageHeader.svelte` at `size="md"`, which every admin call site uses, and `Panel.svelte`), not `text-base`, so there is no call site carrying the weight today. Whoever adopts `text-base` for descriptions in a later phase applies the 300 there. Tracked as `TYPE-DESCRIPTION-WEIGHT` in the backlog
+
+**Two consequences, both real work rather than side effects to discover later.**
+
+1. **`app.css` is imported by the root layout, so the portal shares this ladder.** The portal uses
+   `text-sm` forty times for body copy; left alone it would render public trust-page prose at
+   12.5px. Every portal type utility moves up one step (`text-sm` → `text-base`, and so on) —
+   roughly 48 utilities, all inside `(portal)` routes and portal components. The ladder stays
+   single-sourced.
+
+   **The portal keeps public proportions only where the portal owns the call site.** The bump
+   reaches `(portal)` routes and `components/portal`; it does not reach the shared `ui/`
+   primitives the portal also renders — 14 `PageHeader`, 10 `Button`, 8 `Panel`, 8 `EmptyState`,
+   4 `Field`, 3 `Input`. Those carry the console's sizes, so on a public page the page
+   description went 16 → 13.5px under an unchanged 30px title, a panel title 18 → 14.5px, and a
+   `Field` label, `Input` and md `Button` 14 → 12.5px on the request and subscribe forms. This is
+   **accepted, not pending**: the retuned ladder has no 16px step, so `text-base` → `text-lg`
+   would also take the description to weight 600, and the alternatives — a `.portal-shell`-scoped
+   step override, or a scale branch on six primitives and every future one — both buy back the
+   old sizes with a second ladder to keep in sync. A portal that reads one step denser is the
+   cheaper end of that trade.
+
+   **The rule holds only where the step shrank.** `xl` is not retuned and `2xl` *grew* (24 → 28px),
+   so `text-xl` → `text-2xl` is not size-preserving: it takes the portal's five section `<h2>`s from
+   20px to 28px, against a `text-3xl` (30px) page title. Those five stay `text-xl`.
+2. **`text-xs` changes meaning.** Forty-seven admin call sites currently use it for "small" — the
+   theme buttons, the staff role chip, the audit-sink `!` marker. Under the new ladder it means
+   micro-label. Phase 1 includes a mechanical pass moving the ones that meant "small" to `text-sm`.
+
+### 2.4 Contrast becomes an assertion
+
+`theme-tokens.test.ts` gains a relative-luminance helper and, **for both ramps**:
+
+- accent on panel ≥ 4.5:1, accent on canvas ≥ 4.5:1 (text)
+- accent on panel ≥ 3:1 (the focus ring, WCAG 1.4.11)
+- accent-ink on accent ≥ 4.5:1 (a filled primary button)
+- accent on accent-surface ≥ 4.5:1, accent-hover on panel ≥ 4.5:1
+- `ok` / `warn` / `danger` each on their own `-surface` ≥ 4.5:1 — every `Badge` and every `Notice`
+  draws exactly that pair, and light `warn` measures 4.85
+
+This converts A7's "5.4:1 on white" readout from an annotation into a build-time invariant, and it is
+what stops a later palette edit from quietly failing. The same helper backs A7's live readout (§9.6)
+and `brandingCss()`'s normalisation — one implementation, three callers.
+
+---
+
+## 3. Dependencies
+
+Two, both chosen with the console's posture in mind: a self-hosted single container, a CSP with no
+third-party origins, and an auditability pitch that makes a dependency tree part of the product.
+
+- **`@lucide/svelte`** — roughly 25 glyphs: one per nav entry, the badge glyphs A10 requires, panel
+  and header marks. Imports are per-icon, so the bundle carries only what is used. Nothing is fetched
+  at runtime, so the CSP is untouched. The nav's icon arrives as a new field on `AdminSection`, which
+  keeps adding a section the one-line change its comment promises.
+- **`@tanstack/svelte-table` 9.2.4** — stable, `svelte: ^5.0.0` peer. §5 is its whole design.
+
+---
+
+## 4. "Blocked" — a derived reading, and why it is honest
+
+A1's fourth tile and A4's sub-row both report a grant that cannot be honoured. There is no such
+`GrantState`, and there must not be: `recordRequirements` already **refuses** a decision whose
+required agreement has no renderable version, so that the failure lands at the decision, where a
+person is present, rather than at the click-through, where one is not and `acceptance_due_at` is
+already running.
+
+A grant therefore cannot be born blocked. It can only *become* blocked, by exactly two drifts:
+
+1. the effective version was retired, or
+2. `LOCALES` gained a locale for which the effective version has no body.
+
+The second is the drift `effectiveVersion` re-checks for on purpose, and §5.2 requires it to surface
+rather than leave a requester on an "unavailable" page with nobody told. **A1's tile is that
+surface.**
+
+So the reading is:
+
+> A live grant is *blocked* when it carries a `required` requirement row whose template has no
+> `effectiveVersion(db, templateId, locales)` under the **currently enabled** locale set.
+
+Three properties this must keep:
+
+- It calls `effectiveVersion` — the same predicate the gated download path reaches through
+  `validAcceptance`. A second, similar predicate would eventually disagree with the download, and the
+  badge would lie in whichever direction was cheaper to compute.
+- It passes the **live** `getConfig().locales`, never a value snapshotted onto the grant. Drift is the
+  condition being detected; a snapshot cannot see it.
+- It is one check per distinct required template among live grants, not one per grant. Templates are
+  few, so an operator's most-loaded page pays two queries and a handful of small ones.
+
+---
+
+## 5. The table layer
+
+`DataTable` is the single funnel for **16 call sites**: 15 admin pages and `(portal)/subprocessors`.
+Replacing its internals with TanStack therefore upgrades every list at once, which is the motive.
+
+### 5.1 Three properties adoption must not break
+
+**No-JS rendering.** The table instance is constructed in the component script, which runs during
+SSR, so `getRowModel()` produces rows in the server HTML and an operator without JavaScript gets the
+full, unsorted list — exactly what they get today. Interactive *sorting* requires JS, but so does
+today's filter box; this is not a new dependency, and it must not become one for *rendering*.
+
+**The audit log stays keyset-paginated.** `/admin/audit` is server-filtered and paginated on `seq`,
+never OFFSET. It adopts TanStack with `manualPagination`, `manualFiltering` and `manualSorting`, so
+the library is a rendering and column-model layer there and nothing more. This is written here in
+full because the natural next edit — switching on `getPaginationRowModel` — silently pulls 1,204
+events into the payload and looks like an improvement.
+
+**A9's column shedding stays CSS.** Column visibility in TanStack is JS state; driven from there, a
+no-JS narrow viewport gets every column and a horizontally broken table. Instead the breakpoint lives
+in the column's TanStack `meta`, and `DataTable` emits it as a class. Configuration in one place,
+behaviour still free of hydration.
+
+For the same reason, **segment pill counts are server-computed** (§6.2) rather than TanStack faceted
+counts: faceted counts exist only once JS runs, and the mockups draw those numbers as part of the
+page.
+
+### 5.2 Migration shape
+
+Phase 1 swaps the internals while **keeping the current props** — `columns`, `searchText`, the
+`cell` snippet, `testIdPrefix`. All 16 call sites keep working unchanged and the e2e suite stays
+green as the net for the swap. New capability arrives as opt-in props.
+
+Then, as each screen is rebuilt in phases 4 and 5, it moves to real per-column `ColumnDef`s with
+sorting and `meta`, replacing that page's one large `{#if key === '…'}` chain. No screen is rewritten
+twice, and the interim API is a superset of today's rather than a parallel one.
+
+`(portal)/subprocessors` **does not** adopt TanStack. It is a cookie-free, cacheable public page
+listing a handful of rows with no sorting requirement; a table engine buys it nothing and adds JS to
+the one surface whose pitch is that it does nothing clever. It keeps a thin presentational table.
+
+### 5.3 New behaviour in `DataTable`
+
+1. **Segments** — an optional segmented filter above the table, each pill carrying a count.
+2. **Filtered-empty, distinct from empty.** Today any zero-row table renders one `EmptyState` in a
+   `colspan`. A10 separates them: no data at all gets the full empty state (icon, title, body,
+   secondary action), while *no rows match the filter* keeps the table header and renders one row
+   reading "No requests match `acme` — clear search". A10's reason is the specification: *keeping the
+   header says the columns still exist and the list is not broken.*
+3. **Problem sub-rows** — an optional per-row snippet rendered as a full-width row directly beneath
+   its own row. A4: *a problem that stops a grant working gets its own full-width row directly under
+   the grant it belongs to — never a red sentence squeezed into a cell.* "Per-row" needs a second
+   prop: a snippet cannot be asked whether it would render anything, so `hasProblem(row)` says which
+   rows get the sub-row. Without it the `problem` prop puts an empty bordered row under every row.
+4. **Optional search box** — A1 embeds a table with no filter; A5 filters server-side.
+
+**Test-id trap, recorded before any code exists.** `DataTable` composes row ids as
+`{testIdPrefix}-{row.id}` with no `-row-` segment. The problem sub-row is a second `<tr>` for the
+same record; inheriting that id makes every existing row assertion a strict-mode violation across
+four spec files. It is `{testIdPrefix}-{row.id}-problem`.
+
+Everything else the component emits composes from `testIdPrefix` for the same reason: the
+filtered-empty row is `{testIdPrefix}-no-matches` and each segment pill is
+`{testIdPrefix}-segment-{value}`. A1's Overview embeds a table beside the page's own, at which point
+an unprefixed id is a Playwright strict-mode violation.
+
+---
+
+## 6. Primitives
+
+A10 is a complete inventory, so this is mostly deltas.
+
+### 6.1 Changed
+
+- **`Button`** — the four variants exist. They gain pressed states and A10's rule: *destructive is
+  outlined until pressed*, filling dark red only on `:active`, **so it can never be hit by muscle
+  memory aimed at a filled button**. Disabled becomes a muted fill rather than `opacity-50`. Icons
+  need no prop; the class list is already `inline-flex items-center gap-1.5`.
+  It also emits `data-variant`, which §11 turns into an assertion.
+- **`Badge`** — gains an optional icon, and with it A10's rule: every non-neutral badge carries a
+  glyph, *because these screens get printed into audit packs in monochrome and because amber and red
+  converge under deuteranopia*. `Active` and `Pending` keep a dot rather than a glyph, deliberately:
+  they are the highest-frequency states, and a dot reads as "a light is on" rather than as an
+  assertion.
+- **Status maps** — A10 shows fifteen states across four domains. They do **not** become one
+  `StatusBadge` over a union of everything. Each domain keeps a thin component over `Badge` holding
+  an exhaustive `Record`, as `GrantStateBadge` already does — that exhaustiveness is what makes a
+  sixteenth state a compile error instead of a raw enum string rendering in a neutral pill on
+  whichever screen was forgotten. So: `GrantStateBadge` (extended with `blocked`),
+  `RequestStateBadge`, `ContentStateBadge`.
+- **`Input` / `Field`** — `Input` gains `mono` for A10's "compared, not read" column (dates, slugs,
+  hex, priorities). `Field`'s error line gains the warning glyph A10 draws beside "Not a valid
+  domain".
+- **`EmptyState`** — gains an optional icon and title, for the full "No requests yet" treatment.
+- **`LocaleTabs`** — gains the per-locale completeness annotation A6 and A10 show: `English · en`
+  with a check, `Deutsch · de` with "2 fields missing", `Français · fr` with "empty". Its existing
+  guarantee is untouched and is load-bearing for A6: every pane stays mounted, because *with one form
+  spanning every locale, an unmounted pane posts no fields at all and saving would blank the locales
+  nobody had opened.*
+- **`ScopeSummary`** — gains its leading layers icon and an optional `Change` action.
+
+### 6.2 New
+
+- **`Notice`** — the tinted full-width block in three tones, with icon, title, body and optional
+  action link. The workhorse of the redesign: A1's needs-attention rows, A4's blocked sub-row, A6's
+  untranslated banner, A8's secret reveal. Its three glyphs are `Info` / `TriangleAlert` /
+  `OctagonAlert`: circle, triangle and octagon, so the tones separate in monochrome under the same
+  rationale A10 gives for badge glyphs. `CircleCheck` is excluded — it already means "complete /
+  published / on file" elsewhere in the console.
+- **`SegmentedFilter`** — the pill group with counts. Rendered as **links carrying a query
+  parameter**, not client state, so a filtered view is shareable, survives a reload, and renders
+  without JS. Counts come from the server (§5.1).
+- **`StatCard`** — A1's four tiles, in tones neutral / accent-filled / warn / danger, each with a
+  label, a number, a sub-line and an optional link.
+
+The removable group chips on A6 (`Auditors ×`, `+ Add`) stay markup in the document editor. They
+appear on one screen, and A10 files them under "filters, tabs, chips" as an instance rather than a
+component.
+
+---
+
+## 7. Chrome
+
+### 7.1 Sidebar
+
+Groups change identity: `access` → **WORK** (Overview joins it), `content` unchanged,
+`integrations` → **DATA** (Integrations, Labels, Facts), API tokens moves into **SETTINGS**, and the
+`audit` group dissolves — Audit log becomes the last SETTINGS entry, which is where A1 puts it.
+
+`AdminSection` gains `icon`. Requests gains a count badge — the same shape as the `auditSinkBacklog`
+the layout load already fetches, so it is one more query rather than a new mechanism.
+
+Role filtering is unchanged, **including** the rule that a group whose every entry is filtered out
+renders nothing at all, so an "Integrations" heading never discloses the shape of what an approver is
+refused. The group label stays a `<p>` with `aria-labelledby`, not a heading: the DATA group's label
+and the Integrations page's own `<h1>` would otherwise be two same-named accessible headings, which
+`admin-integrations.spec.ts` caught once already.
+
+The org block becomes two lines ("Trust Center" over the organisation name). The footer keeps email,
+role and sign-out; `staff-email`, `staff-role` and `sign-out` keep their test ids.
+
+### 7.2 The nav scrolls, deliberately
+
+Today's sidebar seats 19 entries at 1440×900 with about three pixels of slack. The obvious fix was
+tried once and measured 674 against 671, and `admin-audit.spec.ts` asserts `scrollHeight <= height`
+rather than trusting arithmetic. This redesign adds Overview and Insights: **21 entries**, with icons
+and with German labels that run longer (A9).
+
+That is not a rhythm problem to tune; it is a structural ceiling. So the nav region scrolls while the
+org block and the user block stay **pinned**, with a visible affordance — an always-shown scrollbar
+and a fade — so it never reads as a dead end. macOS overlay scrollbars show nothing until a gesture
+starts, which is precisely how two entries hid below the fold the first time.
+
+**This replaces an invariant that cost a day to establish, so the replacement is explicit.** The
+assertion changes from "nothing scrolls" to: the nav scrolls, the header and footer do not move when
+it does, and the last entry is reachable. The test carries a comment saying what it replaced and why,
+or a future reader will "fix" it back.
+
+### 7.3 Top bar
+
+New. It carries the breadcrumb — `Matchory GmbH / Requests / req_01J7Q9` — and, on the right, the
+**theme control moved out of the sidebar footer** (which is the space A1's mockup leaves empty, and
+what makes 21 nav entries survivable at all). The `theme-light` / `theme-dark` / `theme-system` test
+ids move with it unchanged, as does the `returnTo` hidden input — which carries `search` as well as
+`pathname`, because `/admin/audit` holds its filter in the query string and returning to the bare
+path silently cleared an auditor's work.
+
+### 7.4 Narrow viewport (A9)
+
+The existing mechanism already matches the mockup and is kept: one set of markup reflowed by CSS into
+a horizontally scrolling strip, not a disclosure. A `<details>` cannot be forced open by CSS at wide
+viewports, so honouring one means two copies of the nav; a JS drawer either renders collapsed on the
+server, leaving a no-JS operator with no navigation, or renders open and visibly collapses on
+hydration.
+
+What A9 adds is column shedding — *"the columns Firma and Erteilt move into the detail view"* — via
+§5.1's CSS mechanism.
+
+Every new string lands in `messages/en.json` and `messages/de.json` together. A9 supplies German for
+several of them.
+
+---
+
+## 8. Overview (A1)
+
+New module `src/lib/server/admin/overview.ts`, beside the existing `actions.ts`. One `load`,
+everything in a `Promise.all`.
+
+### 8.1 The four tiles
+
+| Tile | Number | Sub-line |
+| --- | --- | --- |
+| Waiting for a decision | open requests (`pending` + `info_requested`) | age of the oldest |
+| Active grants | live count | net change over 30 days (created minus ended in window) |
+| Expiring in 7 days | count | nearest two by name |
+| Blocked grants | §4's derivation | "Agreement will not render" |
+
+"Active grants" reuses the analytics window helper.
+
+**"Expiring in 7 days" needs a query of its own**, and this is worth stating because the obvious
+assumption is wrong: `expiry.ts` owns no reusable "expiring soon" selector. `sendExpiryReminders`
+computes that set *inside* a mail-sending function, filtered by `expiry_reminder_sent_at IS NULL` —
+so calling it would both send mail and, worse, under-report, because a grant already reminded about
+is exactly the one it omits. What the tile needs is the predicate, not the function. The predicate
+(a live grant whose `expires_at` falls within the window) is extracted so the tile and the reminder
+job cannot drift into disagreeing about what "expiring" means — the same discipline §4 applies to
+effectiveness.
+
+### 8.2 Needs attention is a registry
+
+A registry of independent checks, shaped like `JOBS`: each returns zero or more items carrying a
+severity, a title, a detail line and an action link. The panel ranks by severity, shows the top two,
+and collapses the rest into A1's "1 more — two grants expire within 7 days". Adding a check is one
+array entry.
+
+The three checks are the three A1 draws — blocked grants, audit-sink backlog, near expiry — and no
+more. The audit sink earns its place for the reason §9 and §10 give: its failure mode is that the
+compliance record quietly stops leaving the box, and on a deployment with no metrics collector
+nothing else would say so.
+
+The empty state is A1's own line: *nothing here means nothing is blocked.*
+
+### 8.3 Portal & delivery
+
+The latest `portal.published` audit event for its timestamp, the sink rows for Behind/Current, and a
+translation-completeness count.
+
+That last is the only item with real query cost — naively one query per content type across seven
+types, on the page an operator hits most. It goes as a single `UNION ALL` of counts. If it still
+appears on the hot-path list afterwards, it is the first thing here to cache.
+
+### 8.4 The embedded table
+
+`DataTable` with segments, no search box, capped at the newest few, with A1's "All requests →".
+
+### 8.5 Two readings the mockups leave ambiguous
+
+1. **A1 and A2 disagree with themselves.** Both show a Pending count of 4, but the four rows listed
+   include `t.berg@reifenhauser.example` badged *Auto-approved* — a decided request, not a waiting
+   one. Resolution: **open** requests (`pending` + `info_requested`) are both the tile's number and
+   the Pending segment's number; auto-approved rows sit under Decided, where A2's own subtitle puts
+   them ("including the ones an access rule decided without you").
+2. **`info_requested` waits on the requester, not on the operator.** A3's "Send a question" is
+   labelled *stays pending*, so it stays in the open set — but it gets its own badge in the list, so
+   each row says which side the ball is on.
+
+3. **A2's "Withdrawn" badge has nothing behind it.** `ACCESS_REQUEST_STATUSES` is
+   `unverified | pending | info_requested | approved | denied`, and `withdraw` appears nowhere in
+   `src/`, `messages/` or any spec. A2 draws a state the system cannot produce. It is therefore
+   **not implemented**: `RequestStateBadge` covers the five real statuses plus the derived
+   `auto_approved`, and nothing renders "Withdrawn". Giving a requester a way to withdraw is a
+   product decision with a migration, a public route and an audit action behind it — a phase of its
+   own, filed in the backlog with the other deferred items (§12), not smuggled in as a badge.
+
+4. **"Auto-approved" is derived, and the derivation is already load-bearing.** `verify.ts`'s rule
+   path sets `decidedAt` but never `decidedByStaffId`; a staff decision sets both. So a decided
+   request with a null `decided_by_staff_id` is exactly one a rule decided, which covers A2's
+   auto-approved *and* rule-denied rows without a new column. The **rule's name** is a separate
+   question: it is not stored on the request, so it can only come from the decision's audit event
+   meta (§9.1).
+
+---
+
+## 9. Screens
+
+### 9.1 Requests (A2)
+
+`SegmentedFilter` (Pending / Decided / All) on a query parameter; the `DataTable` search kept;
+`RequestStateBadge` with the age-driven variant — *a pending request turns amber once it has waited
+more than one working day.*
+
+Auto-approved rows name their rule beneath, *so nobody has to open the request to learn why no human
+did.* **The rule name comes from the decision's audit meta, not from re-evaluating rules now** — a
+rule edited since would otherwise be misattributed, and the row would assert something false about a
+decision already taken.
+
+"Export as CSV" reuses the audit export's writer, and therefore inherits its formula-injection
+hardening (commit `a87c406`).
+
+### 9.2 Request detail (A3)
+
+Layout only: the one-form-three-submits pattern A3 describes **already exists** as `?/approve`,
+`?/deny`, `?/requestInfo` with `formaction`. The work is the right rail with its three labelled
+blocks, restating Deny as `danger` (it is `secondary` today, and A10 wants destructive outlined), and
+the "This requester before" panel — a short keyset read of that requester's audit events, read-only,
+linking to the existing company page.
+
+Approve stays the page's only filled button, which satisfies §11's assertion for free.
+
+**One correction to A3's annotation.** With a single form, Enter submits the first submit button in
+DOM order *wherever* the cursor is — not only inside the approve block. The property holds because
+Approve is first; a comment says so, since reordering the rail for visual reasons would silently move
+what Enter does.
+
+### 9.3 Grants (A4)
+
+`SegmentedFilter`; `GrantStateBadge` extended with `blocked`; §5.3's problem sub-row; revoked rows
+kept visible and struck through with their time and reason under the badge. Revoked rows staying
+visible matters for a console whose screens get printed into audit packs.
+
+### 9.4 Audit log (A5)
+
+Already server-filtered and keyset-paginated, so: 32px dense rows, per-action colour coding, and an
+expandable JSON pane per row with "Copy JSON" and A5's line *this record is immutable, copying it is
+the only action available.*
+
+The expander is `<details>`, so it works with no JavaScript. The copy button is the only JS on the
+page and degrades to a selectable `<pre>`. Cursor display and Newer/Older keep their contract.
+`manualPagination` per §5.1.
+
+### 9.5 Document editor (A6)
+
+The file panel with its replace dropzone; the right rail (Who can see it / History / a danger "Take
+it down" block whose confirm checkbox names how many active grants reference the document); locale
+chips with completeness counts.
+
+The upload route's own size refusal must stay reachable, so `BODY_SIZE_LIMIT` still has to exceed the
+route's limit — otherwise adapter-node's 512K default preempts the refusal the route exists to make.
+
+**Interpretation, adopted:** A6 draws *both* locale panes stacked and visible — English complete,
+Deutsch in amber beneath — not one tab at a time. Read as deliberate: translating with the source
+visible is the actual task, and the panes are all mounted anyway (§6.1). The chips therefore become
+status-and-anchor rather than tabs. `locale-tab-{locale}` test ids stay.
+
+### 9.6 Branding (A7)
+
+The live contrast readout is the only new mechanism, and it shares §2.4's function.
+
+Save/Discard with a last-saved line. "What this affects" is static copy, including its load-bearing
+line — **not this console** — which is true precisely because the console's accent is a `--ui-` token
+and the operator's is `--tc-`, and it stays true only while that boundary does.
+
+### 9.7 API tokens (A8)
+
+A8 puts the reveal on the **list** page, but the mint action lives on `/admin/tokens/new` and returns
+the plaintext as an action result.
+
+Resolution: the new-token form posts to the **list route's** action (`action="/admin/tokens?/mint"`),
+so the response renders the list page with the reveal block above the table. The secret then exists
+only in that one POST response body — never in a URL, never in a cookie, never stored — and "I have
+stored it" is a plain navigation back to the clean list URL, which is what A8 means by dismissing the
+block server-side. **No new state anywhere**, which is the property that matters: this is the one
+moment the credential exists outside the caller's hands (§3.2).
+
+A8's other note is kept as written: the reveal is a block on the page, not a modal, because a modal
+would be the only path to the secret and closing it by accident would lose it.
+
+### 9.8 Insights (new route)
+
+`/admin/insights` receives the four analytics panels and the window selector verbatim.
+`analytics.spec.ts` retargets — the one test file §11's contract-preservation rule does not cover.
+
+### 9.9 States sheet (`/admin/_states`)
+
+`error(404)` unless `import.meta.env.DEV`. Not in the nav, unreachable in a production build, no
+auth surface added.
+
+**A correction to an earlier draft of this section, established by building the branch and grepping
+the output:** the guard does **not** remove the page from the production bundle. `import.meta.env.DEV`
+eliminates dead code inside `+page.server.ts` only; it has no reachability relationship to the
+separately compiled `+page.svelte` chunk, which SvelteKit emits for every route under `src/routes`
+regardless of what the load function does. `build/client/` therefore contains the compiled markup and
+the route path in the client manifest. That is accepted rather than engineered around: the page holds
+no secrets, the admin layout's `locals.staff` guard still applies above it, and the route 404s. It renders every primitive × variant × state **from the real components**, so a
+drifted primitive is visible in one place rather than on whichever screen nobody re-checked.
+
+---
+
+## 10. Contracts
+
+**Every existing `data-testid` and accessible name survives verbatim** unless the mockups delete the
+element outright. The e2e suite stays green throughout and is the evidence each screen still behaves;
+new elements get new ids. The single exception is `analytics.spec.ts`, whose page moves (§9.8).
+
+This is a rule and not an aspiration because the alternative is losing the net exactly while the
+largest change lands.
+
+---
+
+## 11. Verification
+
+Beyond the suite staying green:
+
+- **Token contrast**, both ramps (§2.4).
+- **One filled button per admin route.** `Button` emits `data-variant`; one e2e test walks every
+  admin route asserting at most one `[data-variant="primary"]`. This turns A10's *"only one filled
+  button per page; if a page seems to need two, the second is secondary"* from a guideline into
+  something the suite refuses to let drift. It fails today on the dashboard's window selector, so it
+  lands with phase 3, not phase 1.
+- **Blocked-grant derivation**, as an integration test, exercising **both** drifts of §4: a retired
+  version, and `LOCALES` gaining a locale the effective version has no body for. The second would
+  otherwise only be found in production.
+- **Filtered-empty keeps the header** — asserting that the "No requests match `acme` — clear search"
+  row **arrives**, never that data rows are absent. An absence assertion is satisfied the instant it
+  is evaluated and cannot fail.
+- **The nav assertion**, replaced per §7.2, with its comment.
+- **Segment state survives a reload**, which is the point of putting it in the query string.
+- **No-JS rendering** of at least one TanStack list, asserting rows are present in the server HTML.
+
+**Discipline, from the things that already cost a day.** `lsof -ti :4173 | xargs kill` before any
+e2e run cited as evidence, because `reuseExistingServer` is true unless `CI` is set and will
+otherwise hand back a stale server and a meaningless pass. New integration tests run under
+`--sequence.shuffle.files --sequence.shuffle.tests --sequence.seed=N`, with cleanup scoped to rows
+the file created rather than table-wide sweeps.
+
+And the general one: reading a diff tells you what the code says, not what it does. Run it.
+
+---
+
+## 12. Phases
+
+Each ends green. Nothing half-lands.
+
+1. **Foundation** — token values, the retuned scale, the portal's one-step bump, the `text-xs`
+   sweep, `@lucide/svelte`, the TanStack internals swap with the props preserved, every primitive
+   change in §6, and `/admin/_states`. The existing e2e suite must stay green **untouched**:
+   primitives are drop-in, and a spec breaking here means the primitive is wrong.
+2. **Chrome** — §7 entire, plus the `/admin/insights` move.
+3. **Overview** — §8 entire, plus §11's one-primary assertion.
+4. **Work screens** — A2, A3, A4, each adopting per-column `ColumnDef`s (§5.2).
+5. **Content and settings screens** — A5, A6, A7, A8.
+6. **Sweep** — a screenshot pass at 1440×900 and 900×900 against the mockups, and the backlog
+   entries below.
+
+Backlog entries to file in phase 6: global search, notification bell, staff last-sign-in, requester
+withdrawal (§8.5.3), and the portal design pass the prior spec's §9 already lists as owed.
+
+---
+
+## 13. Risks, stated rather than discovered
+
+- **The mockups' pixel rhythm will not survive 21 nav entries and real German strings.** §7.2 accepts
+  a scrolling nav for exactly this reason. Where a mockup measurement and a real string conflict, the
+  string wins and the rhythm gives.
+- **The `text-xs` remap is not free** (§2.3). Forty-seven call sites currently mean "small".
+- **The one-primary assertion will fail before phase 3 lands.** That is expected and scheduled, not a
+  regression to chase.
+- **TanStack invites client pagination.** §5.1 is the guard; the audit log is where it would hurt.
+- **A Svelte-source-shipping dependency breaks `pnpm dev` and nothing in the suite notices.**
+  Discovered during phase 1: `@lucide/svelte` ships compiled `.js` entries that re-export raw
+  `.svelte` files, and `vite-plugin-svelte` only auto-`noExternal`s `svelte` itself — so dev SSR
+  handed Node a `.svelte` file and 500'd every page importing an icon, including the public
+  `/request` and `/subscribe` forms. Production was unaffected because `vite build` bundles SSR
+  dependencies regardless, which is exactly why the e2e suite stayed green: **it runs the built
+  adapter-node server, so it cannot see a dev-only SSR break.** Fixed with `ssr.noExternal` in
+  `vite.config.ts`. The general lesson outlives the specific package: a green suite is evidence
+  about the production path only, and any future dependency shipping component source needs the
+  same entry.
+
+- **`Blocked` is only as honest as its shared predicate** (§4). If a second implementation of
+  effectiveness appears anywhere, the badge and the download will eventually disagree.

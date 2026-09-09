@@ -63,11 +63,11 @@
 							</div>
 
 							{#if item.description}
-								<p class="mt-1 text-sm text-ink-muted">{item.description}</p>
+								<p class="mt-1 text-base text-ink-muted">{item.description}</p>
 							{/if}
 
 							{#if item.evidence.length > 0}
-								<p class="mt-2 text-sm">
+								<p class="mt-2 text-base">
 									<span class="text-ink-muted">{m.controls_evidence()}:</span>
 									{#each item.evidence as evidence, index (evidence.id)}
 										{#if index > 0}<span>, </span>{/if}

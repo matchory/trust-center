@@ -74,7 +74,7 @@
 					class="font-mono text-sm"
 					value={data.endpoint.patterns.join('\n')}
 				/>
-				<span class="text-xs text-ink-muted">{m.admin_integrations_patterns_hint()}</span>
+				<span class="text-sm text-ink-muted">{m.admin_integrations_patterns_hint()}</span>
 			</Field>
 
 			<EndpointFormError field={form?.field} />
@@ -156,7 +156,7 @@
 
 			{#if form?.secret}
 				<!-- Revealed by an action, never carried in the page's load payload. -->
-				<p data-testid="endpoint-secret" class="font-mono text-xs break-all">{form.secret}</p>
+				<p data-testid="endpoint-secret" class="font-mono text-sm break-all">{form.secret}</p>
 			{:else if !data.signingKeyConfigured}
 				<p class="text-sm text-ink-muted">{m.admin_integrations_secret_missing()}</p>
 			{/if}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { TriangleAlert } from '@lucide/svelte';
+
 	let {
 		label,
 		hint = null,
@@ -18,6 +20,11 @@
 <label class="grid gap-1">
 	<span class="text-sm font-medium text-ink">{label}</span>
 	{@render children()}
-	{#if hint}<span class="text-xs text-ink-muted">{hint}</span>{/if}
-	{#if error}<span class="text-sm text-danger">{error}</span>{/if}
+	{#if hint}<span class="text-sm text-ink-muted">{hint}</span>{/if}
+	{#if error}
+		<span class="flex items-center gap-1 text-sm text-danger">
+			<TriangleAlert size={13} class="shrink-0" aria-hidden="true" />
+			{error}
+		</span>
+	{/if}
 </label>

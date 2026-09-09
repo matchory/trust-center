@@ -41,7 +41,7 @@
 			>
 				{row.names[data.locale] ?? row.slug}
 			</a>
-			<span class="ml-2 font-mono text-xs text-ink-muted">{row.slug}</span>
+			<span class="ml-2 font-mono text-sm text-ink-muted">{row.slug}</span>
 		{:else if key === 'status'}
 			{#if row.retiredAt}
 				<Badge tone="neutral">{m.admin_agreement_retired()}</Badge>
