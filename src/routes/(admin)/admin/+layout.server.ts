@@ -1,4 +1,4 @@
-import { openRequestCount } from '$lib/server/access/requests';
+import { cachedOpenRequestCount } from '$lib/server/access/requests';
 import { auditSinkBacklog } from '$lib/server/auditsink/status';
 import { getConfig } from '$lib/server/config';
 import { getDb } from '$lib/server/db/instance';
@@ -28,9 +28,10 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders }) => {
 		// one query per admin page render (B1 §4.2); `BACKLOG_CACHE_MS` records
 		// why a minute of staleness cannot mislead on a six-hour threshold.
 		auditSinkBacklog: await auditSinkBacklog(getDb()),
-		// One indexed count, beside the sink's. Both roles see it: an approver
-		// working the queue is exactly who the badge is for.
-		openRequests: await openRequestCount(getDb())
+		// One indexed count, beside the sink's, and memoised on the same window
+		// for the same reason (B1 §4.2). Both roles see it: an approver working
+		// the queue is exactly who the badge is for.
+		openRequests: await cachedOpenRequestCount(getDb())
 		// Branding is deliberately *not* returned here: the root layout's load
 		// already queries it, and layout data is merged into this one's, so the
 		// sidebar reads `data.branding` from there. Returning it again cost a

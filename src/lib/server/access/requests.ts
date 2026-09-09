@@ -665,16 +665,77 @@ export interface AdminRequestRow {
  */
 export const OPEN_REQUEST_STATUSES = ['pending', 'info_requested'] as const;
 
-/** How many requests are waiting on staff, across the deployment. */
-export async function openRequestCount(db: Db): Promise<number> {
+export interface OpenRequestSummary {
+	count: number;
+	/** Null when nothing is waiting. The tile's sub-line is its age (spec §8.1). */
+	oldestAt: Date | null;
+}
+
+/**
+ * What is waiting on a person, counted and dated in one statement.
+ *
+ * `access_request_status_idx` is `(status, created_at)`, so the count and the
+ * minimum come off the same index range — the timestamp is free, and a page
+ * that wants both does not pay twice.
+ */
+export async function openRequestSummary(db: Db): Promise<OpenRequestSummary> {
 	const [row] = await db
-		.select({ count: sql<number>`count(*)::int` })
+		.select({
+			count: sql<number>`count(*)::int`,
+			// Read as text and constructed here, never as `sql<Date>`. A raw
+			// template escapes drizzle's column type mapping, so postgres-js never
+			// applies its `timestamptz` parser and the value arrives as Postgres
+			// text — a `sql<Date>` annotation would simply have lied about it, and
+			// `.getTime()` on the result would throw a page later.
+			oldestAt: sql<string | null>`min(${accessRequest.createdAt})::text`
+		})
 		.from(accessRequest)
 		.where(inArray(accessRequest.status, [...OPEN_REQUEST_STATUSES]));
 
 	// `::int` in the projection, not a bare `count(*)`: `int8` arrives as a
 	// string otherwise, and this is typed `number`.
-	return row?.count ?? 0;
+	return {
+		count: row?.count ?? 0,
+		oldestAt: row?.oldestAt ? new Date(row.oldestAt) : null
+	};
+}
+
+/** How many requests are waiting on staff, across the deployment. Live. */
+export async function openRequestCount(db: Db): Promise<number> {
+	return (await openRequestSummary(db)).count;
+}
+
+/**
+ * One minute, matching `BACKLOG_CACHE_MS` next to it in the layout load and
+ * for the same reason (B1 §4.2): the badge answers "is anything waiting", and
+ * an answer up to a minute old cannot mislead on that. Nothing writes on it
+ * and no decision hangs off it, which is what makes per-replica memory safe.
+ */
+const OPEN_REQUEST_CACHE_MS = 60_000;
+
+let openRequestCache: { at: number; value: number } | null = null;
+
+/** Exposed for tests; production never needs to forget the badge's answer. */
+export function resetOpenRequestCache(): void {
+	openRequestCache = null;
+}
+
+/**
+ * The badge's number. Every admin page render calls this, so it is memoised —
+ * unlike `openRequestSummary`, which the Overview's tile reads live because a
+ * screen about what needs attention should not headline a stale figure
+ * (spec §8.1). The two can therefore disagree for up to a window on the
+ * Overview itself; that is accepted, because the layout load and the page load
+ * run in parallel and neither can warm the other.
+ */
+export async function cachedOpenRequestCount(db: Db): Promise<number> {
+	const cached = openRequestCache;
+	if (cached && Date.now() - cached.at < OPEN_REQUEST_CACHE_MS) return cached.value;
+
+	const value = await openRequestCount(db);
+	openRequestCache = { at: Date.now(), value };
+
+	return value;
 }
 
 /**
