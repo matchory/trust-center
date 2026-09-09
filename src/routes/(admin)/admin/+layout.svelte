@@ -2,22 +2,16 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { ADMIN_SECTIONS, isSectionActive, SECTION_GROUPS } from '$lib/admin/sections';
+	import AdminTopBar from '$lib/components/admin/AdminTopBar.svelte';
 	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
 	import { localizePath, stripLocale } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import { THEMES } from '$lib/theme';
 	import type { LayoutProps } from './$types';
 
 	// `LayoutProps`, not `LayoutServerData`: the root layout's data is merged
 	// into this one's, and `branding` comes from there rather than being queried
 	// a second time here.
 	let { data, children }: LayoutProps = $props();
-
-	const THEME_LABEL: Record<string, () => string> = {
-		light: () => m.admin_theme_light(),
-		dark: () => m.admin_theme_dark(),
-		system: () => m.admin_theme_system()
-	};
 
 	// `isSectionActive` takes a locale-free path; COMPILED_LOCALES rather than
 	// the enabled subset, because the prefix is structural.
@@ -139,27 +133,6 @@
 				</span>
 			</div>
 
-			<form method="POST" action="/admin/theme" class="flex items-center gap-1 px-2">
-				<!-- Search too, not just the path: /admin/audit carries its filter in
-				     the query string, so returning to the bare path silently cleared
-				     the filter an auditor had built. `safeReturnPath` already admits
-				     a query and is tested for it. -->
-				<input type="hidden" name="returnTo" value={`${page.url.pathname}${page.url.search}`} />
-				<span class="sr-only">{m.admin_appearance()}</span>
-				{#each THEMES as option (option)}
-					<button
-						name="theme"
-						value={option}
-						data-testid="theme-{option}"
-						aria-pressed={data.theme === option}
-						class="rounded-sm px-2 py-0.5 text-sm text-ink-muted hover:bg-panel-muted
-							aria-pressed:bg-accent-surface aria-pressed:text-accent"
-					>
-						{THEME_LABEL[option]?.() ?? option}
-					</button>
-				{/each}
-			</form>
-
 			<form method="POST" action="/auth/logout" class="px-2">
 				<button
 					data-testid="sign-out"
@@ -172,7 +145,11 @@
 		</div>
 	</div>
 
-	<main class="mx-auto w-full max-w-[1200px] px-8 py-8">
-		{@render children()}
-	</main>
+	<div class="flex min-w-0 flex-col">
+		<AdminTopBar organizationName={data.branding.organizationName} theme={data.theme} />
+
+		<main class="mx-auto w-full max-w-[1200px] px-8 py-8">
+			{@render children()}
+		</main>
+	</div>
 </div>

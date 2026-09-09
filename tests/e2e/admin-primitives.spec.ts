@@ -79,3 +79,19 @@ test('the states sheet 404s in a production build', async ({ page }) => {
 
 	expect(response?.status()).toBe(404);
 });
+
+test('the top bar names where you are, and keeps the theme control', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants');
+
+	// Two segments on a list screen: the organisation and the section. The
+	// third appears only where a route returns one (spec §7.3).
+	const crumb = page.getByTestId('admin-breadcrumb');
+	await expect(crumb).toContainText('Grants');
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveCount(0);
+
+	// The theme control moved out of the sidebar footer and kept its ids, so
+	// nothing that drives it had to change (spec §10).
+	await expect(page.getByTestId('theme-dark')).toBeVisible();
+	await expect(page.getByTestId('sign-out')).toBeVisible();
+});

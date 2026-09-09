@@ -102,6 +102,7 @@
 	"admin_auditsink_pending": "{count} batches waiting",
 	"admin_body": "Body",
 	"admin_branding": "Branding",
+	"admin_breadcrumb": "Breadcrumb",
 	"admin_cancel": "Cancel",
 	"admin_categories": "Categories",
 	"admin_category": "Category",
