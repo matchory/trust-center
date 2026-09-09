@@ -9,7 +9,7 @@
 	let {
 		rows,
 		columns,
-		searchText,
+		searchText = () => '',
 		cell,
 		testIdPrefix = 'row',
 		segments = null,
@@ -22,8 +22,12 @@
 		columns: readonly AdminColumn[];
 		/** The searchable text for a row. Filtering is client-side: a trust
 		 * center has tens of entries, and the whole list is already in the
-		 * payload. */
-		searchText: (row: Row) => string;
+		 * payload.
+		 *
+		 * Optional, because `search={false}` makes it meaningless and A1's
+		 * embedded table is exactly that call site — requiring it there would
+		 * have meant writing a function nothing calls. */
+		searchText?: (row: Row) => string;
 		cell: import('svelte').Snippet<[Row, string]>;
 		testIdPrefix?: string;
 		/** A1's embedded table has none; A2 and A4 do. */

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import DataTable from '$lib/components/admin/DataTable.svelte';
+	import RequestStateBadge from '$lib/components/admin/RequestStateBadge.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Panel from '$lib/components/ui/Panel.svelte';
@@ -35,6 +37,16 @@
 	// cannot disagree about what "top" means.
 	let shown = $derived(data.attention.slice(0, 2));
 	let hidden = $derived(data.attention.length - shown.length);
+
+	// `localizePath` then the query string, never `resolve`: `/de/admin` is not
+	// a route id, because `hooks.ts`'s reroute strips the prefix.
+	const segmentHref = (value: string) => `${localizePath('/admin', data.locale)}?requests=${value}`;
+
+	let requestColumns = $derived([
+		{ key: 'requester', header: m.admin_requester() },
+		{ key: 'status', header: m.admin_status() },
+		{ key: 'created', header: m.admin_submitted() }
+	]);
 </script>
 
 <PageHeader title={m.admin_overview()} description={m.admin_overview_intro()} />
@@ -161,4 +173,52 @@
 			</dl>
 		</Panel>
 	</div>
+</div>
+
+<div class="mt-6 flex flex-col gap-3">
+	<div class="flex justify-end">
+		<a
+			data-testid="overview-requests-all"
+			href={localizePath('/admin/requests', data.locale)}
+			class="text-sm text-accent underline underline-offset-4"
+		>
+			{m.admin_overview_all_requests()}
+		</a>
+	</div>
+
+	<!-- `segments` and `search={false}` are `DataTable`'s own, built in phase 1
+	     for this table: "A1's embedded table has none; A2 and A4 do". A
+	     `SegmentedFilter` beside the table would have been a second copy of
+	     something the component already renders — and would have put the pills
+	     outside the element whose test-id prefix names them.
+
+	     No search box, deliberately (spec §8.4): this is the newest few rows as
+	     a glance, and a filter here would be a weaker copy of the queue's own.
+	     "All requests →" is the way out. -->
+	<DataTable
+		rows={data.requests}
+		columns={requestColumns}
+		testIdPrefix="overview-requests"
+		segments={[
+			{ value: 'pending', label: m.admin_requests_pending(), href: segmentHref('pending') },
+			{ value: 'decided', label: m.admin_requests_decided(), href: segmentHref('decided') },
+			{ value: 'all', label: m.admin_requests_all(), href: segmentHref('all') }
+		]}
+		activeSegment={data.segment}
+		search={false}
+	>
+		{#snippet cell(row, key)}
+			{#if key === 'requester'}
+				<span class="font-medium">{row.email}</span>
+				<span class="ml-2 text-sm text-ink-muted">{row.company}</span>
+			{:else if key === 'status'}
+				<RequestStateBadge
+					status={row.status}
+					decidedByStaffId={row.decidedByStaffId}
+					data-testid="overview-requests-status-{row.id}"
+				/>
+			{:else if key === 'created'}{formatDate(row.createdAt, data.locale)}
+			{/if}
+		{/snippet}
+	</DataTable>
 </div>

@@ -649,6 +649,14 @@ export interface AdminRequestRow {
 	documentCount: number;
 	createdAt: Date;
 	decidedAt: Date | null;
+	/**
+	 * Null on a decided request means a rule decided it, not a person —
+	 * `verify.ts`'s rule path sets `decidedAt` and never this, a staff decision
+	 * sets both (spec §8.5.4). `RequestStateBadge` derives "auto-approved" from
+	 * exactly that, which is why the row carries it. A staff id, not requester
+	 * data, so §10 has nothing to say about it.
+	 */
+	decidedByStaffId: string | null;
 }
 
 /**
@@ -751,6 +759,7 @@ export async function listRequestsForAdmin(db: Db): Promise<AdminRequestRow[]> {
 			status: accessRequest.status,
 			createdAt: accessRequest.createdAt,
 			decidedAt: accessRequest.decidedAt,
+			decidedByStaffId: accessRequest.decidedByStaffId,
 			email: requester.email,
 			name: requester.name,
 			company: requester.company,
@@ -811,6 +820,7 @@ export async function getRequestForAdmin(db: Db, id: string): Promise<AdminReque
 			reason: accessRequest.reason,
 			createdAt: accessRequest.createdAt,
 			decidedAt: accessRequest.decidedAt,
+			decidedByStaffId: accessRequest.decidedByStaffId,
 			requesterId: requester.id,
 			email: requester.email,
 			name: requester.name,

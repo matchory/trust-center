@@ -40,3 +40,30 @@ test('the Overview carries its attention and portal panels', async ({ page }) =>
 	await expect(page.getByTestId('overview-attention')).toBeVisible();
 	await expect(page.getByTestId('overview-portal')).toBeVisible();
 });
+
+test('the embedded table keeps its segment across a reload', async ({ page }) => {
+	// §11: segment state lives in the query string, which is the point of
+	// putting it there — the view is shareable and survives a reload.
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin');
+
+	await page.getByTestId('overview-requests-segment-decided').click();
+	await expect(page).toHaveURL(/\?requests=decided$/);
+
+	await page.reload();
+	// `true`, not `page`: `SegmentedFilter` marks its selected pill
+	// `aria-current="true"`, and the assertion follows the component rather
+	// than what the call site intended.
+	await expect(page.getByTestId('overview-requests-segment-decided')).toHaveAttribute(
+		'aria-current',
+		'true'
+	);
+});
+
+test('the embedded table links out to the full queue', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin');
+
+	await page.getByTestId('overview-requests-all').click();
+	await expect(page).toHaveURL(/\/en\/admin\/requests$/);
+});

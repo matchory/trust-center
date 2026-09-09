@@ -1,11 +1,16 @@
 import { sql } from 'drizzle-orm';
 import { blockedGrants } from '../access/blocked';
 import { expiringSoon } from '../access/expiry';
-import { openRequestSummary } from '../access/requests';
+import {
+	listRequestsForAdmin,
+	openRequestSummary,
+	OPEN_REQUEST_STATUSES
+} from '../access/requests';
 import { auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { accessGrant } from '../db/schema';
 import type { AnalyticsWindow } from '../../analytics-types';
+import type { AdminRequestRow } from '../access/requests';
 import type { Db } from '../db';
 
 /**
@@ -197,4 +202,41 @@ export async function portalStatus(db: Db, locales: readonly string[]): Promise<
 		sinkBehindSince: backlog?.oldestAt ?? null,
 		untranslated: missing[0]?.total ?? 0
 	};
+}
+
+export const REQUEST_SEGMENTS = ['pending', 'decided', 'all'] as const;
+export type RequestSegment = (typeof REQUEST_SEGMENTS)[number];
+
+/**
+ * The newest few requests, for the Overview's embedded table (§8.4).
+ *
+ * `listRequestsForAdmin` already excludes `unverified` and already orders by
+ * newest, so this filters and caps rather than querying again — the Overview
+ * must not hold a second idea of what the queue contains.
+ *
+ * The segments follow §8.5.1's resolution: *open* is `pending` plus
+ * `info_requested`, and an auto-approved row is decided, which is where A2's
+ * own subtitle puts it.
+ *
+ * Filtered in memory because the source lists every request there has ever
+ * been. That is the console's front door, so if the list grows enough to
+ * matter the fix is a limit and a status filter pushed into
+ * `listRequestsForAdmin` — not a second query here that could disagree with
+ * the queue.
+ */
+export async function recentRequests(
+	db: Db,
+	options: { segment: RequestSegment; limit: number }
+): Promise<AdminRequestRow[]> {
+	const rows = await listRequestsForAdmin(db);
+	const open = new Set<string>(OPEN_REQUEST_STATUSES);
+
+	const matching =
+		options.segment === 'all'
+			? rows
+			: rows.filter((row) =>
+					options.segment === 'pending' ? open.has(row.status) : !open.has(row.status)
+				);
+
+	return matching.slice(0, options.limit);
 }
