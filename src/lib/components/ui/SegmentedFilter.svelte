@@ -55,8 +55,14 @@
 			{#if segment.count !== null && segment.count !== undefined}
 				<!-- `text-ink-muted`, not `-faint`: the palette guard reserves `-faint`
 				     for `placeholder:`/`disabled:` because it fails 4.5:1, and a count
-				     is information, not decoration. -->
-				<span class="tabular {selected ? 'text-accent-ink/80' : 'text-ink-muted'}">
+				     is information, not decoration.
+
+				     The selected pill carries `text-accent-ink` at full opacity for the
+				     same reason. `/80` measures 4.00:1 against the light `--ui-accent`
+				     (#1f7a5a) — below the 4.5:1 the contrast suite pins for every other
+				     accent pair, and the unselected pill draws its count in the label's
+				     own colour anyway, so nothing is lost by matching it. -->
+				<span class="tabular {selected ? 'text-accent-ink' : 'text-ink-muted'}">
 					{segment.count}
 				</span>
 			{/if}

@@ -36,9 +36,16 @@
 		danger: 'border-danger/30 bg-danger-surface text-danger'
 	};
 
+	// The three tinted tones already draw their detail line in the tone's own ink
+	// on the tone's own surface — the pair `theme-tokens.test.ts` pins at 4.5:1.
+	// `accent` gets `text-accent-ink` at full opacity for the same reason: `/80`
+	// measures 4.00:1 against the light `--ui-accent` (#1f7a5a), under the
+	// threshold every other accent pair is held to. The detail already reads as
+	// subordinate by size (`text-base` under a `text-2xl` value), so the opacity
+	// was buying nothing the scale did not already say.
 	const DETAIL = {
 		neutral: 'text-ink-muted',
-		accent: 'text-accent-ink/80',
+		accent: 'text-accent-ink',
 		warn: 'text-warn',
 		danger: 'text-danger'
 	};
