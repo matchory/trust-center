@@ -69,7 +69,10 @@ test('redirects an anonymous visitor away from the admin area', async ({ page })
 test('an admin can sign in and reach the admin area', async ({ page }) => {
 	await signIn(page, 'admin');
 
-	await expect(page).toHaveURL(/\/admin$/);
+	// `/admin` or the page it forwards to: phase 2 forwards it to
+	// `/admin/insights` until the Overview lands (spec §8), and this stays
+	// true when phase 3 restores `/admin` as a real screen.
+	await expect(page).toHaveURL(/\/admin(\/insights)?$/);
 	await expect(page.getByTestId('staff-email')).toHaveText('admin@example.test');
 	await expect(page.getByTestId('staff-role')).toHaveText('admin');
 });
@@ -91,7 +94,7 @@ test('a user in no mapped group is refused', async ({ page }) => {
 
 test('signing out revokes the session immediately, at the server', async ({ page, context }) => {
 	await signIn(page, 'admin');
-	await expect(page).toHaveURL(/\/admin$/);
+	await expect(page).toHaveURL(/\/admin(\/insights)?$/);
 
 	const sessionCookie = (await context.cookies()).find(
 		(cookie) => cookie.name === '__Host-tc_staff_session'
@@ -122,7 +125,7 @@ test('records a succeeded login, a logout, and a denied login in the audit trail
 	const from = new Date(Date.now() - 5_000);
 
 	await signIn(page, 'admin');
-	await expect(page).toHaveURL(/\/admin$/);
+	await expect(page).toHaveURL(/\/admin(\/insights)?$/);
 	await page.getByTestId('sign-out').click();
 	await expect(page).toHaveURL(/\/de$/);
 
