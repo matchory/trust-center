@@ -57,9 +57,31 @@ test('the nav scrolls while the org and user blocks stay put', async ({ page }) 
 	await last.scrollIntoViewIfNeeded();
 	await expect(last).toBeInViewport();
 
-	// The pinned blocks did not travel with the nav's scroll.
+	// The org and footer blocks are grid siblings of <nav>, outside the scroll
+	// region it establishes — a future restructure that nests either of them
+	// inside the scrolling nav (rather than beside it) fails here.
 	expect((await org.boundingBox())?.y).toBeCloseTo(orgBefore!.y, 0);
 	expect((await footer.boundingBox())?.y).toBeCloseTo(footerBefore!.y, 0);
+
+	// scrollTop alone is not enough: per the CSS Overflow spec, `overflow-y:
+	// hidden` still establishes a scroll container that answers programmatic
+	// scrolling — scrollIntoViewIfNeeded() and a direct scrollTop assignment
+	// both use that machinery — while giving a human no scrollbar and no wheel
+	// affordance. A revert or a typo landing on `hidden` instead of `auto`
+	// would pass a scrollTop-only check and still leave the audit log
+	// unreachable, which is exactly the bug that survived thirteen reviews and
+	// a green suite last time.
+	//
+	// Computed style is the property that actually distinguishes them. An
+	// `offsetWidth`/`clientWidth` gap from the painted scrollbar this task adds
+	// was tried first — measured 207/207 even under the correct `auto`
+	// configuration, because this Chromium renders an overlay-style scrollbar
+	// that reserves no layout width regardless of `scrollbar-width`.
+	//
+	// `auto` exactly, not merely "not hidden": `visible` would also fail a real
+	// scrollTop check for the same programmatic-scroll reason and is worth
+	// ruling out by this same assertion.
+	expect(await nav.evaluate((node) => getComputedStyle(node).overflowY)).toBe('auto');
 
 	// And the nav really is the thing that scrolled, rather than the page.
 	expect(await nav.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
