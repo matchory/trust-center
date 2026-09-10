@@ -111,6 +111,7 @@ Each of these was found the expensive way. They are here rather than in a phase 
 - A raw `BEGIN` through drizzle is refused (`UNSAFE_TRANSACTION`), because the `BEGIN` and the statement can land on different pooled connections. Use `db.transaction`.
 - Postgres reports an explicit `ON DELETE RESTRICT` as **23001** and a default `NO ACTION` as **23503**. Catch both; `deleteGroup` and `deleteLabel` are the precedents.
 - A comment inside a ` sql` `` template must not contain a backtick — it terminates the literal and the parse error points at the SQL.
+- **An index's `.desc()` emits `DESC NULLS LAST`; a bare `ORDER BY x DESC` means `DESC NULLS FIRST`.** Postgres treats those as different orderings even on a `NOT NULL` column, so the index is used for its predicate and the plan sorts anyway — no error, no slower measurement of the thing you measured, just the benefit gone. Write `.desc().nullsFirst()` to match a bare `ORDER BY … DESC`. And on a **partial** index the predicate must match the query's character for character, for the same silent reason (`access_request_created_idx`, `audit_event_published_idx`). `tests/integration/queue-plan.test.ts` is the shape that catches both: EXPLAIN the SQL the query builder actually emitted, captured through a drizzle `logger`, and assert the **absence of a `Sort` node** — asserting the index's name passes on an index that has stopped helping.
 
 **Tests**
 
