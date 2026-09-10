@@ -198,6 +198,7 @@
 		}
 	],
 	"admin_document_visibility": "Wer es sehen kann",
+	"admin_document_visibility_public": "Öffentlich — jede Person kann es im Portal herunterladen. Es ist keine Anfrage und keine Freigabe beteiligt.",
 	"admin_dpa_url": "AVV-Link",
 	"admin_ended_at": "Ende",
 	"admin_error_pattern": "Eine exakte Domain (acme.example) oder ein führender Platzhalter (*.acme.example).",

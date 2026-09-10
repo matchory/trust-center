@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 // Unique per run so repeated local runs against the shared dev database do not
 // collide on the slug unique constraint.
@@ -134,4 +134,24 @@ test('the editor shows one filled button', async ({ page }) => {
 	await createDocument(page, slug);
 
 	await expect(page.locator('[data-variant="primary"]')).toHaveCount(1);
+});
+
+test('a public-tier document names itself public rather than showing an empty scope', async ({
+	page
+}) => {
+	// A `public` document is gated by no grant at all, so `ScopeSummary` (built
+	// for scopes the `request`/`nda` tiers actually restrict) has nothing to
+	// list and falls back to "Nothing" — which reads as an assurance of
+	// restriction that isn't true. The panel must say "public", not "empty".
+	const slug = `public-${randomUUID().slice(0, 8)}`;
+	await signInAsAdmin(page);
+	await createDocument(page, slug);
+
+	await page.getByLabel('Zugriffsstufe').selectOption('public');
+	await submitAndWait(page, 'document-save', '?/saveMeta');
+
+	// Asserts the arrival of the public wording, never the absence of the
+	// "Nothing" fallback — an absence assertion would pass before the save
+	// response lands.
+	await expect(page.getByTestId('document-visibility')).toContainText('Öffentlich');
 });

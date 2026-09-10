@@ -288,20 +288,30 @@
 	<div class="grid gap-4">
 		<Panel title={m.admin_document_visibility()}>
 			<div data-testid="document-visibility" class="grid gap-2 text-sm">
-				<!-- Who can see it, from the scope the document already carries. The
-				     same component the queue and the grants list use, so three
-				     screens cannot come to describe one scope three ways. -->
-				<ScopeSummary
-					tiers={data.document.tier === 'public' ? [] : [data.document.tier]}
-					groupIds={data.groupIds}
-					documentCount={0}
-					groupNames={Object.fromEntries(
-						data.groups.map((group) => [group.id, group.names[data.locale] ?? group.slug])
-					)}
-				/>
-				<p class="text-ink-muted">
-					{m.admin_document_live_grants({ count: data.liveGrantCount })}
-				</p>
+				{#if data.document.tier === 'public'}
+					<!-- No grant gates a `public` document, so `ScopeSummary` (built for
+					     the `request`/`nda` tiers a grant actually restricts) would render
+					     its empty-scope fallback here — which reads as an assurance of
+					     restriction that isn't true. Stated directly instead, and the
+					     live-grant count is left out: "0 live grants" beside a sentence
+					     that already says no grant is involved is noise, not information. -->
+					<p>{m.admin_document_visibility_public()}</p>
+				{:else}
+					<!-- Who can see it, from the scope the document already carries. The
+					     same component the queue and the grants list use, so three
+					     screens cannot come to describe one scope three ways. -->
+					<ScopeSummary
+						tiers={[data.document.tier]}
+						groupIds={data.groupIds}
+						documentCount={0}
+						groupNames={Object.fromEntries(
+							data.groups.map((group) => [group.id, group.names[data.locale] ?? group.slug])
+						)}
+					/>
+					<p class="text-ink-muted">
+						{m.admin_document_live_grants({ count: data.liveGrantCount })}
+					</p>
+				{/if}
 			</div>
 		</Panel>
 
