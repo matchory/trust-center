@@ -418,6 +418,12 @@ describe('the queue reads by segment', () => {
 	});
 
 	it('caps at the limit, newest first', async () => {
+		// Two rows seeded here rather than one, because the assertion below needs
+		// two to say anything: under `--sequence.shuffle.tests` the sibling cases
+		// whose rows this used to borrow may run after it, and the case then
+		// failed on the length rather than on the order it is about. Found on
+		// seed 33; seed 10 happened to order the file so that it passed.
+		await seed('pending');
 		await seed('pending');
 		const capped = await listRequestsForAdmin(db, { limit: 2 });
 

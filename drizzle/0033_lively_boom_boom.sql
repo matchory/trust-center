@@ -1,0 +1,1 @@
+CREATE INDEX "access_request_created_idx" ON "access_request" USING btree ("created_at" DESC NULLS FIRST) WHERE "access_request"."status" <> 'unverified';

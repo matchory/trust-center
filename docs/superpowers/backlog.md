@@ -171,25 +171,20 @@ migration, a public route and an audit action. Each is a phase of its own.
 
 ### Performance, all on hot paths
 
-**`QUEUE-JOIN-BEFORE-LIMIT` — the queue's limit is applied above the `requester` join, so the
-Overview's five rows still hash every requester.** Phase 4, 2026-09-10, measured rather than
-suspected: `EXPLAIN (ANALYZE, BUFFERS)` against a probe database of 40,000 requesters and 40,000
-requests plans `listRequestsForAdmin(db, { statuses, limit: 5 })` as a hash join whose build side is
-a seq scan of the whole `requester` table — 923 buffers and 6.4ms, of which 413 buffers are 40,000
-requester rows read to print five names. Phase 4 pushed the status filter and the limit into SQL
-(closing `OVERVIEW-RECENT-FULL-SCAN`); what it did not do is get the limit *under* the join.
+**`INDEX-NULLS-ORDERING` — `audit_event_published_idx` is declared `NULLS LAST` and the query asks
+for `NULLS FIRST`, so the plan still sorts.** Found 2026-09-10 while building
+`access_request_created_idx`, which had the same defect and was fixed before it landed. Drizzle's
+`.desc()` emits `DESC NULLS LAST`; a bare `ORDER BY x DESC` means `DESC NULLS FIRST`, and Postgres
+treats the two as different orderings even on a `NOT NULL` column — so the index is used for its
+predicate and its ordering is then thrown away.
 
-The cheap fix is an index, not a rewrite: a partial index on `access_request (created_at desc) where
-status <> 'unverified'` lets the planner satisfy the ordering from the index and turn the join into
-five primary-key lookups — 22 buffers and 0.20ms on the `all` segment, against 857 and 12.0ms, with
-no code change. It needs a hand-written migration and CLAUDE.md's warning applies: Postgres matches a
-partial index by comparing predicates, so the index's `where` and the query's must stay identical or
-the index is silently unused. Deferred out of phase 4 because a schema migration is not a cleanup.
-
-**A measured negative result, recorded so nobody re-derives it:** making `statusesForSegment('all')`
-return the four statuses instead of `undefined` does *not* help — at that selectivity Postgres
-seq-scans either way (12.06ms with the `IN` list against 11.98ms without). It is the obvious change
-and it buys nothing.
+Measured on a probe database of 40,001 events with one publish among them: `Index Scan using
+audit_event_published_idx` feeding a `Sort`, 5 buffers and 0.046 ms. `OVERVIEW-PUBLISH-SCAN`'s closing
+measurement is therefore still correct — the sort is over the *matching* rows, and a deployment has
+few publishes — but it is unbounded in the same direction that entry was about: the sort grows with
+the number of publishes, forever. The fix is `.desc().nullsFirst()` and a migration, and it was left
+out of `QUEUE-JOIN-BEFORE-LIMIT`'s migration deliberately: a different table, a different claim, and
+widening a migration past what it was written for is how one gets reviewed as the other.
 
 **`LABELS-FULL-SCAN` — `labelIdsForDomain` reads the whole `domain_label` table.** D2. On the
 verification path, deliberately: the wildcard rule lives once in `patternMatches`, and a `LIKE` in SQL
@@ -337,6 +332,39 @@ next reader does not re-verify what has been verified.
 
 ### Closed 2026-09-10
 
+**`QUEUE-JOIN-BEFORE-LIMIT` — closed by the partial index the entry named, and the ordering had one
+more trap in it than the entry knew.** 2026-09-10. `drizzle/0033` adds `access_request_created_idx`
+on `created_at DESC` partial on `status <> 'unverified'` — the predicate written exactly as
+`listRequestsForAdmin` writes it, since Postgres matches a partial index by comparing predicates.
+
+**The trap: `NULLS FIRST`, not Drizzle's default.** `.desc()` emits `DESC NULLS LAST`, and a bare
+`ORDER BY created_at DESC` means `DESC NULLS FIRST`. Postgres treats those as different orderings
+even though the column is `NOT NULL`, so the first version of this index was *used* and the planner
+still sorted — every measurement unchanged, nothing failing, the whole benefit gone. It was caught
+because the test asserts the absence of a `Sort` node rather than the presence of the index name.
+
+Measured on a probe database of 40,000 requesters and 40,000 requests, on the caller the entry named
+— `/admin`'s embedded queue, five rows:
+
+| | Buffers | Execution |
+| --- | --- | --- |
+| Before (seq scan both sides, hash join, top-N sort) | 1,151 | 44.18 ms |
+| After (`Index Scan using access_request_created_idx` → nested loop on `requester_pkey`) | 18 | 0.27 ms |
+
+Ordered rows off the index are what let the limit apply *under* the join: five requesters fetched by
+primary key, instead of a hash of all 40,000 built to print five names.
+
+**What did not change, deliberately: the unlimited read.** The Requests screen under *All* fetches
+every row, and hashing the requesters is the right plan for that — 1,151 buffers, and no index makes
+fetching everything cheaper. The entry was always about the Overview's five.
+
+`tests/integration/queue-plan.test.ts` guards it by EXPLAINing the SQL `listRequestsForAdmin`
+actually emitted — captured through a query logger, so drift on *either* side breaks it — with
+`enable_seqscan` and `enable_bitmapscan` off, which turns the question from "what will the planner
+choose on five rows" into "can this plan be produced at all". A bitmap scan uses this index and sorts
+anyway, which is why it is disabled too: allowing one would have let the `NULLS LAST` version pass.
+Both cases were watched failing with the index removed.
+
 **`GRANT-DETAIL-MISSING` — closed by building the route, which is what §7.4 had been promising.**
 Phase 4, 2026-09-10. `/admin/grants/[id]` exists, and the columns A9 sheds below `md` — Firma and
 Erteilt — land there, alongside what the list cannot hold: the term, the acceptance deadline, the
@@ -356,7 +384,7 @@ with the queue was never written.
 A2 was the measurement the entry was waiting for: rebuilding the queue meant the same filter had to
 exist server-side anyway for the segment pills' counts, at which point pushing it down cost nothing.
 What this did **not** fix is the join order — the limit still sits above the `requester` join — which
-is measured and open as `QUEUE-JOIN-BEFORE-LIMIT`.
+was measured and filed as `QUEUE-JOIN-BEFORE-LIMIT`, and closed the same day by the index it named.
 
 **`OVERVIEW-PUBLISH-SCAN` — closed by a partial index, and the gain was measured rather than
 argued.** The Overview's "last published" runs `WHERE action LIKE '%.published' ORDER BY seq DESC
