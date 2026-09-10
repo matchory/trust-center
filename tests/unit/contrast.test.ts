@@ -54,4 +54,13 @@ describe('WCAG contrast', () => {
 		expect(Number.isNaN(contrastRatio('#abcde', '#ffffff'))).toBe(true);
 		expect(Number.isNaN(contrastRatio('#ffffff', 'invalid'))).toBe(true);
 	});
+
+	it('rejects hex with mid-string hash as malformed', () => {
+		// The hash must be optional and leading, not anywhere in the string. A
+		// mid-string hash like 'ffff#ff' is not "six hex digits" — it is the
+		// shape of a typo or corruption, and must not silently compute as a
+		// valid colour.
+		expect(Number.isNaN(relativeLuminance('ffff#ff'))).toBe(true);
+		expect(Number.isNaN(relativeLuminance('ff#ffff'))).toBe(true);
+	});
 });

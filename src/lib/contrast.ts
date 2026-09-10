@@ -36,7 +36,7 @@ export const WCAG_AA_LARGE = 3;
  * readout's own job, not this function's.
  */
 export function relativeLuminance(hex: string): number {
-	const digits = hex.replace('#', '');
+	const digits = hex.replace(/^#/, '');
 	if (!/^[0-9a-fA-F]{6}$/.test(digits)) return NaN;
 	const channels = [0, 2, 4].map((offset) => {
 		const srgb = Number.parseInt(digits.slice(offset, offset + 2), 16) / 255;
