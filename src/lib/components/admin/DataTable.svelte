@@ -17,7 +17,8 @@
 		activeSegment = '',
 		problem = null,
 		hasProblem = () => true,
-		rowClass = () => ''
+		rowClass = () => '',
+		density = 'default'
 	}: {
 		rows: readonly Row[];
 		columns: readonly AdminColumn<NoInfer<Row>>[];
@@ -68,6 +69,17 @@
 		 * to cross the row.
 		 */
 		rowClass?: (row: Row) => string;
+		/**
+		 * Row height. `dense` is A5's 32px audit row (spec §9.4): a hundred
+		 * immutable events read as a ledger, and 40px rows turn one screen of
+		 * history into three.
+		 *
+		 * A prop rather than a class the caller passes, because the padding is on
+		 * the `<td>` and a caller has no handle on those — and because two
+		 * densities is the whole design, so a free-form class would invite a
+		 * third that matches neither.
+		 */
+		density?: 'default' | 'dense';
 	} = $props();
 
 	let query = $state('');
@@ -86,6 +98,11 @@
 	// ternaries in the markup, so a third state would be one edit in one shape.
 	const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 	const SORT_GLYPH = { asc: ArrowUp, desc: ArrowDown } as const;
+
+	// Static strings, because Tailwind cannot see a class assembled at runtime
+	// (the same reason `HIDE_BELOW` is a lookup rather than a template).
+	// `py-1.5` over a 20px `Badge` is the 32px A5 draws.
+	const CELL_PADDING = { default: 'px-3 py-2.5', dense: 'px-3 py-1.5' };
 
 	const table = createTable({
 		features: TABLE_FEATURES,
@@ -206,7 +223,7 @@
 				>
 					{#each columns as column (column.key)}
 						<td
-							class="px-3 py-2.5 align-middle text-ink
+							class="{CELL_PADDING[density]} align-middle text-ink
 								{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
 						>
 							{#if column.cell}{@render column.cell(row.original)}
