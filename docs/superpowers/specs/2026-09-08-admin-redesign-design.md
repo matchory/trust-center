@@ -438,6 +438,34 @@ everything in a `Promise.all`.
 
 "Active grants" reuses the analytics window helper.
 
+**Amended in phase 3, on three points this section left open.**
+
+**"Ended in the window" is revoked or expired inside it.** A grant leaves the
+live set two ways and both count; one revoked *and* expired inside the window
+counts once, by the revocation, because that is the event that ended it.
+
+**The waiting number is read twice, on purpose.** The sidebar's badge takes it
+from a per-replica memo (B1 §4.2); this tile reads it live, because a screen
+whose whole subject is what needs attention should not headline a stale figure.
+The two can therefore disagree on the Overview itself for up to a window: the
+layout load and the page load run in parallel, so neither can warm the other,
+and that is accepted rather than engineered around.
+
+The window is **five seconds, not `BACKLOG_CACHE_MS`'s minute**, and the
+difference is the point. The sink's minute is justified by what it measures — a
+stuck sink is a condition measured in hours. A request queue is not, and what
+the memo has to remove is the burst: an operator crossing six screens in ten
+seconds paying six identical counts. Five seconds removes that. A minute also
+turned out to exceed the whole e2e run, so a count taken before a spec seeded
+its fixture never expired and the badge's assertion passed alone while failing
+in the suite — an order-dependent test, found by running the gate rather than
+by reading the diff.
+
+**The predicate is exported, not inlined.** `OPEN_REQUEST_STATUSES` and
+`openRequestSummary` are shared by the badge and this tile for the reason §4
+gives about effectiveness: two implementations of one idea eventually disagree,
+and here they would disagree in public — a badge saying 3 above a tile saying 4.
+
 **"Expiring in 7 days" needs a query of its own**, and this is worth stating because the obvious
 assumption is wrong: `expiry.ts` owns no reusable "expiring soon" selector. `sendExpiryReminders`
 computes that set *inside* a mail-sending function, filtered by `expiry_reminder_sent_at IS NULL` —
@@ -461,10 +489,37 @@ nothing else would say so.
 
 The empty state is A1's own line: *nothing here means nothing is blocked.*
 
+**Amended in phase 3: a check returns a message key and its parameters, never a
+rendered string.** This section says "a title and a detail line" without saying
+who renders them. A server module calling `m.*()` renders in whatever locale the
+AsyncLocalStorage holds, which for a module reached outside a request's layout
+is the base locale — so a German console would have shown English rows in the
+one panel that exists to say something is wrong. `AttentionItem` is a
+discriminated union on `kind`; the page translates, and the registry decides
+what is worth saying. The severity ranking lives with the registry too, so its
+order and the panel's "top two" cannot disagree about what top means.
+
 ### 8.3 Portal & delivery
 
-The latest `portal.published` audit event for its timestamp, the sink rows for Behind/Current, and a
+The latest content publish for its timestamp, the sink rows for Behind/Current, and a
 translation-completeness count.
+
+**Amended in phase 3: there is no `portal.published` action, and there will not
+be one.** An earlier draft of this section named it. `resolveMetaAction`
+composes `${type}.published` per content type — `document.published`,
+`answer.published` — and nothing writes a portal-wide event. Inventing one would
+mean a second audit row on every content publish, permanently, for a timestamp
+already derivable, so the panel reads the newest event whose action ends in
+`.published`. Action names are permanent once written, which is what makes the
+suffix safe to match on.
+
+The seven translated types the completeness count covers are `document`,
+`control`, `certification`, `subprocessor`, `answer`, `update_post` and
+`nda_template` — the six the CONTENT group edits plus agreements, which sits
+under WORK but is translated content published the same way. They are listed
+explicitly in the code rather than derived from the schema, because walking
+every `*Translation` export would silently start counting `document_category`
+and `control_group`, which are groupings nobody publishes.
 
 That last is the only item with real query cost — naively one query per content type across seven
 types, on the page an operator hits most. It goes as a single `UNION ALL` of counts. If it still
@@ -473,6 +528,19 @@ appears on the hot-path list afterwards, it is the first thing here to cache.
 ### 8.4 The embedded table
 
 `DataTable` with segments, no search box, capped at the newest few, with A1's "All requests →".
+
+**Amended in phase 3: the segments are links carrying `?requests=`, and they
+filter only this table.** `SegmentedFilter`'s own contract settles where the
+state lives — links carrying a query parameter, so the view is shareable,
+survives a reload and renders with no JavaScript — and §11 asserts exactly that.
+The parameter is named rather than bare because this page will grow a second
+filtered list; an unknown value falls back to `pending` rather than erroring,
+since a typo in a shared link must not take down the console's front door.
+
+`segments`, `activeSegment` and `search` are `DataTable`'s own props, built in
+phase 1 for this table. `searchText` became optional in the same phase: it is
+meaningless under `search={false}`, and this is the call site that flag exists
+for.
 
 ### 8.5 Two readings the mockups leave ambiguous
 
@@ -634,8 +702,14 @@ Beyond the suite staying green:
 - **One filled button per admin route.** `Button` emits `data-variant`; one e2e test walks every
   admin route asserting at most one `[data-variant="primary"]`. This turns A10's *"only one filled
   button per page; if a page seems to need two, the second is secondary"* from a guideline into
-  something the suite refuses to let drift. It fails today on the dashboard's window selector, so it
-  lands with phase 3, not phase 1.
+  something the suite refuses to let drift. **Corrected in phase 3: it does not fail on the
+  dashboard's window selector**, which marks exactly one of three windows `primary` at a time — so
+  that page shows one filled button and passes. The selector was left as §9.8 moved it. The
+  assertion still landed in phase 3 as scheduled, and because it never failed on its own, a mutation
+  is what proves it works: filling all three windows fails it, naming the route and the count. The
+  walk reads its routes from the rendered nav rather than from `ADMIN_SECTIONS`, because importing
+  the registry into a Playwright spec drags in `@lucide/svelte`'s raw `.svelte` icons, which Node
+  refuses to load.
 - **Blocked-grant derivation**, as an integration test, exercising **both** drifts of §4: a retired
   version, and `LOCALES` gaining a locale the effective version has no body for. The second would
   otherwise only be found in production.
@@ -666,7 +740,10 @@ Each ends green. Nothing half-lands.
    primitives are drop-in, and a spec breaking here means the primitive is wrong.
 2. **Chrome** — §7 entire, plus the `/admin/insights` move, which leaves `/admin` a 303 to it and the
    nav at 20 entries until phase 3 supplies Overview and the screen under it.
-3. **Overview** — §8 entire, plus §11's one-primary assertion.
+3. **Overview** — §8 entire, plus §11's one-primary assertion. `/admin` stops being a redirect and
+   becomes the Overview; the nav reaches the 21 entries §7.2 counted, which needed
+   `isSectionActive` to match the console's root exactly — every other admin path starts with
+   `/admin/`, so a prefix match marked the Overview current on all twenty other screens.
 4. **Work screens** — A2, A3, A4, each adopting per-column `ColumnDef`s (§5.2).
 5. **Content and settings screens** — A5, A6, A7, A8.
 6. **Sweep** — a screenshot pass at 1440×900 and 900×900 against the mockups, and the backlog

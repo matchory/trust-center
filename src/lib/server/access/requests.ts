@@ -714,12 +714,27 @@ export async function openRequestCount(db: Db): Promise<number> {
 }
 
 /**
- * One minute, matching `BACKLOG_CACHE_MS` next to it in the layout load and
- * for the same reason (B1 §4.2): the badge answers "is anything waiting", and
- * an answer up to a minute old cannot mislead on that. Nothing writes on it
- * and no decision hangs off it, which is what makes per-replica memory safe.
+ * Five seconds — deliberately **not** `BACKLOG_CACHE_MS`'s minute, though this
+ * memo is otherwise its twin (B1 §4.2).
+ *
+ * The minute next door is justified by what it measures: a stuck sink is a
+ * condition measured in hours, so a minute of staleness cannot mislead. A
+ * request queue is not that. What this memo has to remove is the *burst* — an
+ * operator clicking through six admin screens in ten seconds paying six
+ * identical counts — and five seconds removes almost all of it, because that
+ * is the timescale navigation happens on.
+ *
+ * The minute also had a consequence found by running the suite rather than by
+ * reading it: the memo lives in the server process, shared by every Playwright
+ * worker, and a window longer than the whole e2e run meant a count taken before
+ * a spec seeded its fixture never expired. The badge's assertion passed alone
+ * and failed in the suite, which is an order-dependent test — worse than a slow
+ * one. Five seconds is inside a test's patience.
+ *
+ * Nothing writes on this and no decision hangs off it, which is what makes
+ * per-replica memory safe either way.
  */
-const OPEN_REQUEST_CACHE_MS = 60_000;
+const OPEN_REQUEST_CACHE_MS = 5_000;
 
 let openRequestCache: { at: number; value: number } | null = null;
 

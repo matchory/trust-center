@@ -155,6 +155,18 @@ move into the detail view"*, and `/admin/grants` has a list and a `new` form —
 table is what A9 is fixing — but "moves into" is currently "is dropped". Either A4 grows a detail
 route or §7.4's wording has to stop promising one.
 
+**Re-read at phase 3's close and still open.** The Overview links its grant tiles at
+`/admin/grants`, the list — so the phase that might have introduced a detail route did not, and the
+argument is unchanged.
+
+**`OVERVIEW-RECENT-FULL-SCAN` — the Overview's embedded table reads every request there has ever
+been.** Phase 3, 2026-09-09. `recentRequests` filters and caps `listRequestsForAdmin`, which lists
+the whole queue, in order to show five rows on the console's front door. Deliberate for now: the
+alternative is a second query that could disagree with the queue about what it contains, and the
+honest fix is a `limit` and a status filter pushed *into* `listRequestsForAdmin` so both callers
+share it. Worth doing when a measurement says so, not before — the same shape as `LABELS-FULL-SCAN`
+below, and on a hotter path.
+
 **`REDESIGN-DEFERRED-SURFACES` — global search, the notification bell, staff last-sign-in, and
 requester withdrawal.** Phase 1, 2026-09-08. The mockups draw the first three in the console header
 and the fourth as a request status; none has any data model behind it, and all four were deliberately
@@ -181,6 +193,22 @@ default 120 calls/minute, one token may pull up to **60,000 audit rows per minut
 `tests/bench/ratelimit.bench.ts` is the pattern to follow (`pnpm bench`, deliberately not in CI).
 
 ### Test suite
+
+**`INT-SHUFFLE-ONE-OFF` — 31 integration tests failed once under shuffle, and it has not reproduced.**
+Phase 3, 2026-09-09. A backgrounded `pnpm test:integration --sequence.shuffle.files
+--sequence.shuffle.tests --sequence.seed=7`, run immediately after a full e2e suite in the same
+shell, reported `7 failed | 51 passed` files and `31 failed | 536 passed` tests. **The failure text
+was lost** — that command piped through `grep`, so only the summary lines survive, which is the
+first thing to fix if it recurs.
+
+Probed rather than dismissed: five subsequent runs at the same seed are green, including one that
+reproduces the exact sequence (full e2e, then the same shuffled command). So the seed is not the
+variable, and this reads as contention rather than as an ordering bug — 31 failures across 7 files
+is the signature of connections or timeouts, not of 31 independent assertions. CI runs integration
+*before* e2e, so the order that produced it does not occur there.
+
+**This entry is a hypothesis and should read like one.** Nobody has seen the errors. If it recurs,
+capture the full output before anything else.
 
 **`AUTH-FLAKE` — `auth.spec.ts:92` fails occasionally under full-suite load, undiagnosed.**
 Phase 4 §6.2 disproved the contention hypothesis and ruled out silent retries (`retries` is 0). It did

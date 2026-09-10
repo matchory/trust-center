@@ -173,7 +173,14 @@ test('the Requests entry carries a count when something is waiting', async ({ pa
 	// Visibility rather than the number: the count is deployment-wide and other
 	// workers are seeding requests of their own, so any exact figure asserted
 	// here would be a race.
-	await expect(page.getByTestId('admin-nav-requests-count')).toBeVisible();
+	//
+	// Given a window longer than the memo behind the badge
+	// (`OPEN_REQUEST_CACHE_MS`, 5s): that memo lives in the server process and
+	// is shared by every worker, so a count taken before this file seeded its
+	// request can still be the one being served. Without the wait this passes
+	// alone and fails in the suite, which is how the memo's window came to be
+	// re-derived rather than copied from the audit sink's.
+	await expect(page.getByTestId('admin-nav-requests-count')).toBeVisible({ timeout: 15_000 });
 });
 
 test('the grants table sheds two columns at a narrow viewport', async ({ page }) => {

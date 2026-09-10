@@ -73,7 +73,7 @@ Phase 2 added `openRequestCount` to the admin layout load, unmemoised, and the r
 - Consumes: `OPEN_REQUEST_STATUSES` and `openRequestCount` as phase 2 left them.
 - Produces: `openRequestSummary(db): Promise<{ count: number; oldestAt: Date | null }>` — Task 4's tile reads it. `cachedOpenRequestCount(db): Promise<number>` — the layout reads it. `resetOpenRequestCache(): void` — tests call it.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/integration/access-requests.test.ts`, inside the existing `describe('openRequestCount', ...)` block:
 
@@ -115,7 +115,7 @@ Add the three new names to that file's import from `../../src/lib/server/access/
 
 **Two ordering hazards in that describe block, and both bite under `--sequence.shuffle.tests`.** `personId` is assigned inside the existing delta case, so a memo case running first would insert against `undefined`; and that case *assigns* `seeded = rows.map(...)`, so a row pushed by the memo case would be dropped from the cleanup. Fix both before adding the cases above: move the requester insert into a `beforeAll` inside the describe, and change the assignment to `seeded.push(...rows.map((row) => row.id))`. A test that only passes in declaration order passes for no reason at all.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:integration tests/integration/access-requests.test.ts -t 'oldest open request'
@@ -123,7 +123,7 @@ pnpm test:integration tests/integration/access-requests.test.ts -t 'oldest open 
 
 Expected: FAIL — `openRequestSummary is not a function`.
 
-- [ ] **Step 3: Write the summary and the memo**
+- [x] **Step 3: Write the summary and the memo**
 
 In `src/lib/server/access/requests.ts`, replace the `openRequestCount` block added in phase 2 with:
 
@@ -196,7 +196,7 @@ export async function cachedOpenRequestCount(db: Db): Promise<number> {
 }
 ```
 
-- [ ] **Step 4: Point the layout at the memoised one**
+- [x] **Step 4: Point the layout at the memoised one**
 
 In `src/routes/(admin)/admin/+layout.server.ts`, change the import and the one call:
 
@@ -211,7 +211,7 @@ import { cachedOpenRequestCount } from '$lib/server/access/requests';
 		openRequests: await cachedOpenRequestCount(getDb())
 ```
 
-- [ ] **Step 5: Run it and watch it pass**
+- [x] **Step 5: Run it and watch it pass**
 
 ```sh
 pnpm test:integration tests/integration/access-requests.test.ts
@@ -219,11 +219,11 @@ pnpm test:integration tests/integration/access-requests.test.ts
 
 Expected: PASS, all cases in the file.
 
-- [ ] **Step 6: Prove the memo is real**
+- [x] **Step 6: Prove the memo is real**
 
 Temporarily change `OPEN_REQUEST_CACHE_MS` to `0` and re-run. Expected: the memo case FAILS on `expect(await cachedOpenRequestCount(db)).toBe(first)`. Put it back to `60_000` and re-run to green. A cache test that passes with the cache disabled is testing nothing.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```sh
 npx prettier --write src/lib/server/access/requests.ts 'src/routes/(admin)/admin/+layout.server.ts' tests/integration/access-requests.test.ts
@@ -247,7 +247,7 @@ What the tile needs is the predicate, not the function. Extracting it and having
 - Consumes: nothing from earlier tasks.
 - Produces: `expiringSoon(db, options: { days: number; unremindedOnly?: boolean }): Promise<ExpiringGrant[]>`, where `ExpiringGrant` is `{ grantId: string; expiresAt: Date; email: string; name: string; locale: string }`. Task 4's tile and Task 5's check both read it.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/integration/expiry.test.ts`:
 
@@ -285,7 +285,7 @@ it('excludes a grant that has already lapsed, and one outside the window', async
 
 Read the file first: it already has a helper that mints a live grant with an expiry (the reminder cases use one). If its name differs from `liveGrantExpiringIn`, use the file's own and adjust these two cases — do not add a second fixture helper beside it. Scope any new rows to this file's cleanup, which already exists.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:integration tests/integration/expiry.test.ts -t 'already written to'
@@ -293,7 +293,7 @@ pnpm test:integration tests/integration/expiry.test.ts -t 'already written to'
 
 Expected: FAIL — `expiringSoon is not a function`.
 
-- [ ] **Step 3: Extract the predicate**
+- [x] **Step 3: Extract the predicate**
 
 In `src/lib/server/access/expiry.ts`, add above `sendExpiryReminders`:
 
@@ -352,7 +352,7 @@ export async function expiringSoon(
 
 Add `asc` to the `drizzle-orm` import at the top of the file.
 
-- [ ] **Step 4: Make the job call it**
+- [x] **Step 4: Make the job call it**
 
 Replace `sendExpiryReminders`'s inline `const due = await db.select()...` with:
 
@@ -364,7 +364,7 @@ Replace `sendExpiryReminders`'s inline `const due = await db.select()...` with:
 
 Everything below it already reads `row.grantId`, `row.expiresAt`, `row.email` and `row.locale`, so the loop is unchanged — but `row.expiresAt!` in the payload can drop its `!`, because `ExpiringGrant.expiresAt` is not nullable. Drop it; leaving a redundant assertion is how the next reader concludes the type is nullable.
 
-- [ ] **Step 5: Run the whole expiry file**
+- [x] **Step 5: Run the whole expiry file**
 
 ```sh
 pnpm test:integration tests/integration/expiry.test.ts
@@ -372,7 +372,7 @@ pnpm test:integration tests/integration/expiry.test.ts
 
 Expected: PASS, including the pre-existing reminder cases. If a reminder case fails, the extraction changed the job's filter — compare the `where` above against what the function had.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```sh
 npx prettier --write src/lib/server/access/expiry.ts tests/integration/expiry.test.ts
@@ -399,7 +399,7 @@ Spec §4 defines it: *a live grant is blocked when it carries a `required` requi
 - Consumes: `listTemplates(db, locales)` and `accessGrantNda` as they are.
 - Produces: `blockedGrants(db, locales): Promise<Map<string, BlockedAgreement[]>>` keyed by grant id, where `BlockedAgreement` is `{ slug: string; names: Record<string, string>; locales: string[] }` — the same shape the grants page renders today. Task 4's tile counts `map.size`; Task 5's check reads the entries.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/integration/blocked-grants.test.ts`. Build the fixture through the server modules rather than by hand — a blocked grant is a state the system refuses to create directly, which is the whole reason §4 calls it a drift:
 
@@ -458,7 +458,7 @@ Write the two fixture helpers in the same file. `grantRequiringAgreement(locales
 
 Delete only the rows this file created, in `afterAll`, and enumerate the referencing set before writing that cleanup — `access_grant_nda` references both the grant and the template, and `nda_template_version` references the template.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:integration tests/integration/blocked-grants.test.ts
@@ -466,7 +466,7 @@ pnpm test:integration tests/integration/blocked-grants.test.ts
 
 Expected: FAIL — the module does not exist.
 
-- [ ] **Step 3: Write the module**
+- [x] **Step 3: Write the module**
 
 Create `src/lib/server/access/blocked.ts`:
 
@@ -538,7 +538,7 @@ export async function blockedGrants(
 }
 ```
 
-- [ ] **Step 4: Adopt it in the grants route**
+- [x] **Step 4: Adopt it in the grants route**
 
 In `src/routes/(admin)/admin/grants/+page.server.ts`, delete the `requirements` and `templates` entries from the `Promise.all`, delete the `blockedById` and `blocked` derivations, and read the map instead:
 
@@ -556,7 +556,7 @@ In `src/routes/(admin)/admin/grants/+page.server.ts`, delete the `requirements` 
 
 Remove the now-unused imports (`eq`, `groupByKey`, `accessGrantNda`, `listTemplates`) **only if nothing else in the file uses them** — the `revoke` action does use `eq`. Check each one; do not delete on sight.
 
-- [ ] **Step 5: Run both the new file and the grants e2e**
+- [x] **Step 5: Run both the new file and the grants e2e**
 
 ```sh
 pnpm test:integration tests/integration/blocked-grants.test.ts
@@ -566,11 +566,11 @@ pnpm test:e2e tests/e2e/admin-access.spec.ts --project=app
 
 Expected: PASS both. The e2e spec renders the grants list and is what says the adoption did not change what the page shows.
 
-- [ ] **Step 6: Prove the derivation is load-bearing**
+- [x] **Step 6: Prove the derivation is load-bearing**
 
 Change `.filter((row) => row.effectiveVersionNumber === null)` to `.filter(() => false)` and re-run `tests/integration/blocked-grants.test.ts`. Expected: both cases FAIL. Put it back.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```sh
 npx prettier --write src/lib/server/access/blocked.ts 'src/routes/(admin)/admin/grants/+page.server.ts' tests/integration/blocked-grants.test.ts
@@ -601,7 +601,7 @@ Spec §8.1. One module, one `Promise.all`, no rendering.
 - Consumes: `openRequestSummary` (Task 1), `expiringSoon` (Task 2), `blockedGrants` (Task 3), `windowStart` from `$lib/server/analytics`.
 - Produces: `overviewTiles(db, options: { locales: readonly string[]; now?: Date }): Promise<OverviewTiles>` — Task 7's `load` awaits it, Task 5's registry reads the same underlying functions rather than this shape.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/integration/overview.test.ts`:
 
@@ -659,7 +659,7 @@ it('names the nearest two grants expiring inside the window', async () => {
 
 Write `liveGrant()`, `revoke(id)` and `liveGrantExpiringIn(days)` in this file, each returning the grant id, each creating its own requester with a `randomUUID` email. Copy the fixture shape from `tests/integration/nda-grants.test.ts`. Delete every row created, scoped by id, in `afterAll`.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:integration tests/integration/overview.test.ts
@@ -667,7 +667,7 @@ pnpm test:integration tests/integration/overview.test.ts
 
 Expected: FAIL — the module does not exist.
 
-- [ ] **Step 3: Write the module**
+- [x] **Step 3: Write the module**
 
 Create `src/lib/server/admin/overview.ts`:
 
@@ -768,7 +768,7 @@ export async function overviewTiles(
 
 Remove any import in that list the final code does not use — `and`, `or`, `gte`, `lte`, `isNull`, `isNotNull` are listed because a `FILTER` written with the query builder instead of `sql` would need them; the version above needs only `sql`. Do not leave unused imports; eslint fails on them.
 
-- [ ] **Step 4: Run it and watch it pass**
+- [x] **Step 4: Run it and watch it pass**
 
 ```sh
 pnpm test:integration tests/integration/overview.test.ts
@@ -776,7 +776,7 @@ pnpm test:integration tests/integration/overview.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 5: Run it shuffled**
+- [x] **Step 5: Run it shuffled**
 
 ```sh
 pnpm test:integration --sequence.shuffle.files --sequence.shuffle.tests --sequence.seed=1
@@ -784,7 +784,7 @@ pnpm test:integration --sequence.shuffle.files --sequence.shuffle.tests --sequen
 
 Expected: PASS. Both dimensions, and note the exact flag spelling — `--sequence.shuffle --sequence.shuffle.tests` crashes vitest 4 before it runs anything. A delta assertion that only holds in file-size order is not a passing test.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```sh
 npx prettier --write src/lib/server/admin/overview.ts tests/integration/overview.test.ts
@@ -811,7 +811,7 @@ The three checks are the three A1 draws — blocked grants, audit-sink backlog, 
 - Consumes: `blockedGrants` (Task 3), `expiringSoon` (Task 2), `auditSinkBacklog` and `BACKLOG_THRESHOLD_MS` from `$lib/server/auditsink/status`.
 - Produces: `ATTENTION_CHECKS: AttentionCheck[]` and `attentionItems(db, options): Promise<AttentionItem[]>`, sorted most severe first. Task 7's page renders them.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/integration/overview.test.ts`:
 
@@ -845,7 +845,7 @@ it('says nothing at all when nothing is wrong', async () => {
 
 Write `blockedGrant()` in this file by reusing the fixture from Task 3's spec file — if that helper is worth sharing, move it to `tests/helpers/` and import it in both, rather than copying it.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:integration tests/integration/overview.test.ts -t 'ranks a blocked grant'
@@ -853,7 +853,7 @@ pnpm test:integration tests/integration/overview.test.ts -t 'ranks a blocked gra
 
 Expected: FAIL — `attentionItems is not a function`.
 
-- [ ] **Step 3: Write the registry**
+- [x] **Step 3: Write the registry**
 
 Create `src/lib/server/admin/attention.ts`:
 
@@ -985,7 +985,7 @@ export async function attentionItems(
 }
 ```
 
-- [ ] **Step 4: Run it and watch it pass**
+- [x] **Step 4: Run it and watch it pass**
 
 ```sh
 pnpm test:integration tests/integration/overview.test.ts
@@ -993,7 +993,7 @@ pnpm test:integration tests/integration/overview.test.ts
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 npx prettier --write src/lib/server/admin/attention.ts tests/integration/overview.test.ts
@@ -1019,7 +1019,7 @@ The seven types are the six the CONTENT nav group edits — documents, controls,
 - Consumes: `auditSinkBacklog` (already imported by Task 5's registry), the translation tables from `$lib/server/db/schema`.
 - Produces: `portalStatus(db, locales): Promise<PortalStatus>` — Task 7's `load` awaits it beside `overviewTiles`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/integration/overview.test.ts`:
 
@@ -1049,7 +1049,7 @@ it('does not count a record translated into every enabled locale', async () => {
 
 Write `documentWithTranslations(locales)` in this file: insert a `document_category`, a `document`, and one `document_translation` per locale. Clean up by id in `afterAll`.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:integration tests/integration/overview.test.ts -t 'missing a translation'
@@ -1057,7 +1057,7 @@ pnpm test:integration tests/integration/overview.test.ts -t 'missing a translati
 
 Expected: FAIL — `portalStatus is not a function`.
 
-- [ ] **Step 3: Write it**
+- [x] **Step 3: Write it**
 
 Append to `src/lib/server/admin/overview.ts`:
 
@@ -1140,7 +1140,7 @@ export async function portalStatus(db: Db, locales: readonly string[]): Promise<
 
 Add `auditSinkBacklog` to this file's imports. **Verify every table and column name in `TRANSLATED` against `src/lib/server/db/schema/` before running** — the names above are the expected Drizzle snake_case forms, and one wrong `fk` produces a query that runs and counts the wrong thing rather than one that errors.
 
-- [ ] **Step 4: Run it and watch it pass**
+- [x] **Step 4: Run it and watch it pass**
 
 ```sh
 pnpm test:integration tests/integration/overview.test.ts
@@ -1148,7 +1148,7 @@ pnpm test:integration tests/integration/overview.test.ts
 
 Expected: PASS. If `untranslated` moves by more than 1 in the first case, a `fk` in `TRANSLATED` is wrong and the subquery is matching nothing — check the names before adjusting the assertion.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 npx prettier --write src/lib/server/admin/overview.ts tests/integration/overview.test.ts
@@ -1176,7 +1176,7 @@ Phase 2 left `/admin` as a 303 to `/admin/insights` and recorded that phase 3 re
 - Consumes: `overviewTiles` and `portalStatus` (Tasks 4 and 6), `attentionItems` (Task 5).
 - Produces: the route `/admin`, test ids `overview-tile-waiting`, `overview-tile-grants`, `overview-tile-expiring`, `overview-tile-blocked`, `overview-attention`, `overview-attention-empty`, `overview-attention-more`, `overview-portal`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/e2e/admin-overview.spec.ts`:
 
@@ -1220,7 +1220,7 @@ test('the attention panel says so when nothing is wrong', async ({ page }) => {
 
 The third case asserts the panel renders, not that it is empty — the e2e database gains rows as other specs run, so "nothing is wrong" is not a state this suite can guarantee. The empty branch is covered by Task 5's integration case.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1229,7 +1229,7 @@ pnpm test:e2e tests/e2e/admin-overview.spec.ts --project=app
 
 Expected: FAIL — `/en/admin` redirects to `/en/admin/insights`, so the URL assertion fails first.
 
-- [ ] **Step 3: Write the load**
+- [x] **Step 3: Write the load**
 
 Replace `src/routes/(admin)/admin/+page.server.ts` entirely:
 
@@ -1259,7 +1259,7 @@ export const load: PageServerLoad = async () => {
 };
 ```
 
-- [ ] **Step 4: Write the page**
+- [x] **Step 4: Write the page**
 
 Create `src/routes/(admin)/admin/+page.svelte`:
 
@@ -1422,11 +1422,11 @@ Create `src/routes/(admin)/admin/+page.svelte`:
 
 `DataTable` is imported here for Task 8, which adds the embedded table below these panels. If you are executing Task 7 alone, leave the import out and add it there; an unused import fails the lint.
 
-- [ ] **Step 5: Add the messages**
+- [x] **Step 5: Add the messages**
 
 Add to `messages/en.json` and `messages/de.json` together, keys sorted, both files keeping their existing order: the four tile labels, the four detail lines, the attention panel's heading, its empty line, its "N more" line, the portal panel's heading and its three rows. Every key gets German in the same commit.
 
-- [ ] **Step 6: Seat the nav entry**
+- [x] **Step 6: Seat the nav entry**
 
 In `src/lib/admin/sections.ts`, add as the **first** entry of `ADMIN_SECTIONS`:
 
@@ -1471,13 +1471,13 @@ it('does not mark the Overview current on a screen below it', () => {
 
 Run it before and after the change: `pnpm test:unit tests/unit/admin-sections.test.ts`. It must fail on the middle assertion first.
 
-- [ ] **Step 7: Tighten the sign-in helper and drop the redirect case**
+- [x] **Step 7: Tighten the sign-in helper and drop the redirect case**
 
 In `tests/helpers/admin.ts`, restore `signInAs`'s landing assertion to `/\/admin$/` — phase 2 relaxed it to admit `/admin/insights`, and the front door is `/admin` again.
 
 In `tests/e2e/analytics.spec.ts`, delete the case asserting `/admin` redirects to the insights screen. It asserted phase 2's arrangement and is now false.
 
-- [ ] **Step 8: Run the new spec, the analytics spec, and one that only signs in**
+- [x] **Step 8: Run the new spec, the analytics spec, and one that only signs in**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1486,7 +1486,7 @@ pnpm test:e2e tests/e2e/admin-overview.spec.ts tests/e2e/analytics.spec.ts tests
 
 Expected: PASS. `admin-audit.spec.ts` is there because it exercises `signInAsAdmin` and the nav — a twenty-first entry changes what the nav scrolls, which is exactly what that file asserts.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```sh
 npx prettier --write 'src/routes/(admin)/admin/+page.server.ts' 'src/routes/(admin)/admin/+page.svelte' src/lib/admin/sections.ts messages/en.json messages/de.json tests/helpers/admin.ts tests/e2e/analytics.spec.ts tests/e2e/admin-overview.spec.ts
@@ -1514,7 +1514,7 @@ The segments' counts and membership follow §8.5's resolution: **open** (`pendin
 - Consumes: `listRequestsForAdmin` from `$lib/server/access/requests`, `OPEN_REQUEST_STATUSES` (Task 1), `SegmentedFilter` and `DataTable`.
 - Produces: `recentRequests(db, options: { segment: RequestSegment; limit: number })` in `overview.ts`, and `RequestSegment = 'pending' | 'decided' | 'all'`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/e2e/admin-overview.spec.ts`:
 
@@ -1546,7 +1546,7 @@ test('the embedded table links out to the full queue', async ({ page }) => {
 
 Read `SegmentedFilter.svelte` before writing the first case: it composes pill test ids from `testIdPrefix`, so `testIdPrefix="overview-requests-segment"` is what produces the id above. Check what the component actually emits rather than what the call site intends — an attribute assembled from props is the one nobody verifies.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1555,7 +1555,7 @@ pnpm test:e2e tests/e2e/admin-overview.spec.ts --project=app -g 'segment across 
 
 Expected: FAIL — no such pill.
 
-- [ ] **Step 3: Write the query**
+- [x] **Step 3: Write the query**
 
 Append to `src/lib/server/admin/overview.ts`:
 
@@ -1596,7 +1596,7 @@ Import `listRequestsForAdmin`, `OPEN_REQUEST_STATUSES` and the `AdminRequestRow`
 
 **If `listRequestsForAdmin` proves too broad here** — it lists every request there has ever been, and this page needs five — that is a real cost on the console's front door, and the honest fix is a `limit` and a status filter pushed into that function rather than a second query in this module. Do that only if a measurement says so; note it in the backlog either way.
 
-- [ ] **Step 4: Read the segment in the load**
+- [x] **Step 4: Read the segment in the load**
 
 In `src/routes/(admin)/admin/+page.server.ts`, take `url` from the load event and parse the segment before the `Promise.all`:
 
@@ -1626,7 +1626,7 @@ export const load: PageServerLoad = async ({ url }) => {
 
 Import `recentRequests`, `REQUEST_SEGMENTS` and the `RequestSegment` type from `$lib/server/admin/overview`.
 
-- [ ] **Step 5: Render it**
+- [x] **Step 5: Render it**
 
 Append to `src/routes/(admin)/admin/+page.svelte`, below the two panels, and add the `SegmentedFilter` import beside the others:
 
@@ -1689,7 +1689,7 @@ and in the `<script>` block:
 
 Check `RequestStateBadge`'s prop name against the file before running — the Requests screen already renders it, and this must call it the same way. Reuse `m.admin_requester()`, `m.admin_status()` and the Pending/Decided/All labels if the Requests screen already has them; only add message keys that do not exist.
 
-- [ ] **Step 6: Run it and watch it pass**
+- [x] **Step 6: Run it and watch it pass**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1698,7 +1698,7 @@ pnpm test:e2e tests/e2e/admin-overview.spec.ts --project=app
 
 Expected: PASS. If the reload case fails on `aria-current`, read what `SegmentedFilter` emits for the active pill — it may mark it another way, and the assertion follows the component, not the other way round.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```sh
 npx prettier --write src/lib/server/admin/overview.ts 'src/routes/(admin)/admin/+page.server.ts' 'src/routes/(admin)/admin/+page.svelte' tests/e2e/admin-overview.spec.ts
@@ -1724,7 +1724,7 @@ The fix is the primitive that already exists for it: `SegmentedFilter` is links 
 - Consumes: `ADMIN_SECTIONS` from `$lib/admin/sections`, `SegmentedFilter`.
 - Produces: nothing later tasks rely on.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/e2e/admin-primitives.spec.ts`:
 
@@ -1749,7 +1749,7 @@ test('no admin screen shows two filled buttons', async ({ page }) => {
 
 Import `ADMIN_SECTIONS` from `../../src/lib/admin/sections` at the top of the file. Every entry is reachable as `admin` — the two `role: 'admin'` entries included — which is why the walk signs in as one.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1758,7 +1758,7 @@ pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app -g 'two filled bu
 
 Expected: FAIL on `/admin/insights`, naming three filled buttons — the window selector renders one per window and marks the active one primary. If it fails on a *different* route, that route is a real A10 violation this assertion just found: fix the screen, not the test.
 
-- [ ] **Step 3: Make the window selector a segmented filter**
+- [x] **Step 3: Make the window selector a segmented filter**
 
 In `src/routes/(admin)/admin/insights/+page.svelte`, replace the three-`Button` window selector with:
 
@@ -1776,7 +1776,7 @@ In `src/routes/(admin)/admin/insights/+page.svelte`, replace the three-`Button` 
 
 Import `SegmentedFilter`, drop the `Button` import if nothing else on the page uses it, and use whatever the file already calls its window list and its label message — read the existing markup rather than assuming the names above. Keep every existing `data-testid` on that page: `analytics.spec.ts` drives the selector and §10 freezes the ids it uses. If the old buttons carried ids the spec asserts, `testIdPrefix` must reproduce them exactly, or the spec is updated in the same commit and the change is called out.
 
-- [ ] **Step 4: Run the walk and the analytics spec**
+- [x] **Step 4: Run the walk and the analytics spec**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1785,11 +1785,11 @@ pnpm test:e2e tests/e2e/admin-primitives.spec.ts tests/e2e/analytics.spec.ts --p
 
 Expected: PASS both.
 
-- [ ] **Step 5: Prove the walk can fail**
+- [x] **Step 5: Prove the walk can fail**
 
 Temporarily set a second `Button` on `/admin/grants` to `variant="primary"`, rebuild, and re-run the walk. Expected: FAIL naming `/admin/grants`. Revert. An assertion that has never failed is not yet evidence.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```sh
 npx prettier --write 'src/routes/(admin)/admin/insights/+page.svelte' tests/e2e/admin-primitives.spec.ts tests/e2e/analytics.spec.ts
@@ -1808,31 +1808,31 @@ Four decisions in this plan depart from §8 as written. The spec is the governin
 - Modify: `docs/superpowers/backlog.md`
 - Modify: `docs/superpowers/plans/2026-09-09-admin-redesign-phase-3-overview.md`
 
-- [ ] **Step 1: Amend §8.1**
+- [x] **Step 1: Amend §8.1**
 
 Record that "ended in the window" means revoked or expired inside it, that a grant both revoked and expired counts once by its revocation, and that the badge and the tile read the same predicate through different windows — the badge memoised, the tile live — so the two can disagree on the Overview for up to a minute.
 
-- [ ] **Step 2: Amend §8.2**
+- [x] **Step 2: Amend §8.2**
 
 Record that a check returns a message key and its parameters rather than a rendered string, and why: a server module calling `m.*()` renders in the base locale, so a German console would show English rows.
 
-- [ ] **Step 3: Amend §8.3**
+- [x] **Step 3: Amend §8.3**
 
 Replace `portal.published` with the newest `%.published` event, and record the reason — no portal-wide action exists, `resolveMetaAction` composes one per content type, and inventing one would mean a permanent second audit row per publish for a derivable timestamp. Name the seven types the completeness count covers.
 
-- [ ] **Step 4: Amend §8.4 and §12**
+- [x] **Step 4: Amend §8.4 and §12**
 
 §8.4 gains the segments' mechanism: links carrying `?requests=`, defaulting to `pending`, filtering only the embedded table. §12's phase 3 line records that `/admin` is the Overview again and the nav is at 21 entries.
 
-- [ ] **Step 5: Settle `GRANT-DETAIL-MISSING`**
+- [x] **Step 5: Settle `GRANT-DETAIL-MISSING`**
 
 Phase 2 filed it: A9 sheds two columns into a detail view that does not exist. Phase 3 does not build one, so the entry stays open — but re-read it and say whether the Overview changes the argument. If it does not, leave it and say so in the commit rather than silently walking past it.
 
-- [ ] **Step 6: Tick this plan's checkboxes**
+- [x] **Step 6: Tick this plan's checkboxes**
 
 Every `- [ ]` in this file becomes `- [x]`. Phase 2 shipped with all 55 unticked, and the git log was the only record of progress — which is the state that let a strict-mode violation sit unnoticed in a spec file for four commits.
 
-- [ ] **Step 7: Run the whole suite**
+- [x] **Step 7: Run the whole suite**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1847,7 +1847,7 @@ pnpm test:integration --sequence.shuffle.files --sequence.shuffle.tests --sequen
 
 §11's contract-preservation rule says every spec but the ones this plan names should pass on markup this phase changed. The files this plan edits deliberately are `analytics.spec.ts`, `admin-primitives.spec.ts`, `admin-audit.spec.ts` (only if the twenty-first nav entry moves what it measures) and `tests/helpers/admin.ts`. **A fifth spec needing a change is a signal that a frozen test id or accessible name moved** — find out which before editing it.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```sh
 npx prettier --write docs/superpowers/specs/2026-09-08-admin-redesign-design.md docs/superpowers/backlog.md docs/superpowers/plans/2026-09-09-admin-redesign-phase-3-overview.md
