@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import { groupByKey } from '../collections';
-import { accessGrantNda } from '../db/schema';
+import { accessGrant, accessGrantNda } from '../db/schema';
 import { listTemplates } from '../nda/templates';
 import type { Db } from '../db';
 
@@ -35,16 +35,41 @@ export interface BlockedAgreement {
  *   detected, and a snapshot cannot see it. Callers pass `getConfig().locales`.
  * - One check per distinct required template, not one per grant. Templates are
  *   few and grants are not.
+ * - It reads **live** grants only. A revoked or lapsed grant confers nothing,
+ *   so an agreement it required that has stopped rendering is not a problem
+ *   anybody can fix — and `now` is a parameter for the same reason `locales`
+ *   is, so a test can move the clock instead of the data.
  */
 export async function blockedGrants(
 	db: Db,
-	locales: readonly string[]
+	locales: readonly string[],
+	now = new Date()
 ): Promise<Map<string, BlockedAgreement[]>> {
 	const [requirements, templates] = await Promise.all([
 		db
 			.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
 			.from(accessGrantNda)
-			.where(eq(accessGrantNda.disposition, 'required')),
+			.innerJoin(accessGrant, eq(accessGrant.id, accessGrantNda.grantId))
+			.where(
+				and(
+					eq(accessGrantNda.disposition, 'required'),
+					// **Live**, which §4's first sentence says and this query did not:
+					// not revoked, and either still running or still inside the window
+					// to accept. `grantState`'s two live readings, as SQL.
+					//
+					// Without this the set includes revoked and lapsed grants, and
+					// every reader of it is wrong in the same direction: the
+					// Overview's tile counts work that cannot be done, its attention
+					// panel lists it, and A4's badge would label a revoked row
+					// "Blocked" — over a revocation date, on a screen that gets
+					// printed into audit packs.
+					isNull(accessGrant.revokedAt),
+					or(
+						gt(accessGrant.expiresAt, now),
+						and(isNull(accessGrant.expiresAt), gt(accessGrant.acceptanceDueAt, now))
+					)
+				)
+			),
 		listTemplates(db, locales)
 	]);
 

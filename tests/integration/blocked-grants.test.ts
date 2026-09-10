@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { blockedGrants } from '../../src/lib/server/access/blocked';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { ndaTemplateVersion } from '../../src/lib/server/db/schema';
+import { accessGrant, ndaTemplateVersion } from '../../src/lib/server/db/schema';
 import { seedGrantRequiringAgreement, SeededRows } from '../setup/fixtures';
 
 let db: Db;
@@ -54,4 +54,46 @@ it('reports a grant whose agreement has no body in a newly enabled locale', asyn
 	const blocked = await blockedGrants(db, ['en', 'de']);
 	expect(blocked.has(grantId)).toBe(true);
 	expect(blocked.get(grantId)?.[0]?.locales).toContain('de');
+});
+
+it('stops reporting a grant once it is revoked', async () => {
+	// §4 reads a **live** grant. A revoked one confers nothing, so an agreement
+	// it once required that has stopped rendering is not work anybody can do —
+	// and the Overview's tile counts this same set, so counting it would
+	// headline a problem that does not exist.
+	const { grantId, templateId } = await seedGrantRequiringAgreement(db, seeded, {
+		locales: ['en']
+	});
+	await db
+		.update(ndaTemplateVersion)
+		.set({ retiredAt: new Date() })
+		.where(eq(ndaTemplateVersion.templateId, templateId));
+
+	expect((await blockedGrants(db, ['en'])).has(grantId)).toBe(true);
+
+	await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
+
+	expect((await blockedGrants(db, ['en'])).has(grantId)).toBe(false);
+});
+
+it('stops reporting a grant whose acceptance deadline has passed', async () => {
+	// The other half of "live". An inert grant past `acceptance_due_at` reads
+	// `unaccepted` and the sweep closes it; the requester is not sitting on an
+	// unavailable page any more, because there is no longer anything to accept.
+	const { grantId, templateId } = await seedGrantRequiringAgreement(db, seeded, {
+		locales: ['en']
+	});
+	await db
+		.update(ndaTemplateVersion)
+		.set({ retiredAt: new Date() })
+		.where(eq(ndaTemplateVersion.templateId, templateId));
+
+	expect((await blockedGrants(db, ['en'])).has(grantId)).toBe(true);
+
+	await db
+		.update(accessGrant)
+		.set({ acceptanceDueAt: new Date(Date.now() - 60_000) })
+		.where(eq(accessGrant.id, grantId));
+
+	expect((await blockedGrants(db, ['en'])).has(grantId)).toBe(false);
 });
