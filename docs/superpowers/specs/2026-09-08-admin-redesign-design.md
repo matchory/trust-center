@@ -329,7 +329,23 @@ Groups change identity: `access` → **WORK** (Overview joins it), `content` unc
 `audit` group dissolves — Audit log becomes the last SETTINGS entry, which is where A1 puts it.
 
 `AdminSection` gains `icon`. Requests gains a count badge — the same shape as the `auditSinkBacklog`
-the layout load already fetches, so it is one more query rather than a new mechanism.
+the layout load already fetches, so it is one more query rather than a new mechanism. It counts the
+two statuses that mean a person still has to act (`pending`, `info_requested`) and is hidden at zero;
+the predicate is exported as `OPEN_REQUEST_STATUSES` because §8.1's "Waiting for a decision" tile
+counts the same thing, and two definitions of one idea would disagree in public.
+
+**Amended in phase 2, on two points this section left open.**
+
+**Insights joins DATA.** This section named DATA's members as Integrations, Labels and Facts and
+never placed Insights, though §7.2's count only works with it somewhere. The consequence to record:
+DATA's other three are admin-only and Insights is not, so an approver now sees a DATA group holding
+Insights alone, where before they saw no such group. Not a disclosure — the page is genuinely theirs
+— but new.
+
+**Overview arrives in phase 3, with the screen under it.** The entry belongs in WORK as drafted, but
+the screen behind it is §8, which §12 schedules for phase 3, and phase 2 made `/admin` a redirect to
+`/admin/insights` (§9.8). An entry pointing at a redirect to its own neighbour is worse than no
+entry. Phase 2 therefore seats **20** entries; phase 3 makes it 21.
 
 Role filtering is unchanged, **including** the rule that a group whose every entry is filtered out
 renders nothing at all, so an "Integrations" heading never discloses the shape of what an approver is
@@ -345,12 +361,19 @@ role and sign-out; `staff-email`, `staff-role` and `sign-out` keep their test id
 Today's sidebar seats 19 entries at 1440×900 with about three pixels of slack. The obvious fix was
 tried once and measured 674 against 671, and `admin-audit.spec.ts` asserts `scrollHeight <= height`
 rather than trusting arithmetic. This redesign adds Overview and Insights: **21 entries**, with icons
-and with German labels that run longer (A9).
+and with German labels that run longer (A9) — 20 of them in phase 2, per §7.1.
 
 That is not a rhythm problem to tune; it is a structural ceiling. So the nav region scrolls while the
-org block and the user block stay **pinned**, with a visible affordance — an always-shown scrollbar
-and a fade — so it never reads as a dead end. macOS overlay scrollbars show nothing until a gesture
-starts, which is precisely how two entries hid below the fold the first time.
+org block and the user block stay **pinned**, with a visible affordance — an always-painted scrollbar
+— so it never reads as a dead end. macOS overlay scrollbars show nothing until a gesture starts,
+which is precisely how two entries hid below the fold the first time.
+
+**Amended in phase 2: the scrollbar alone, and deliberately no fade.** An earlier draft of this
+section asked for both. The scrollbar is the direct fix for the failure this section itself names. A
+*static* fade lies at the end of the list, saying "more below" when there is not; an honest one needs
+either `animation-timeline: scroll()`, which this suite exercises in Chromium only, or a scroll
+listener in the layout for the sake of a decoration. Neither is worth it beside a scrollbar that is
+always painted.
 
 **This replaces an invariant that cost a day to establish, so the replacement is explicit.** The
 assertion changes from "nothing scrolls" to: the nav scrolls, the header and footer do not move when
@@ -366,6 +389,18 @@ ids move with it unchanged, as does the `returnTo` hidden input — which carrie
 `pathname`, because `/admin/audit` holds its filter in the query string and returning to the bare
 path silently cleared an auditor's work.
 
+**Where the record segment comes from, settled in phase 2: `page.data.breadcrumb`**, a plain string a
+route's `load` returns. This section drew the three segments without saying what supplied the last
+one, and no admin page sets a `<title>`, so there was no existing mechanism to reuse. The layout
+derives what it can itself — the organisation from branding, the section from `ADMIN_SECTIONS` and
+`isSectionActive` — and appends a third only where a route offers one. Twelve detail routes do, each
+returning the same string its own `<h1>` shows, so the bar and the heading cannot disagree. A route
+with no `ADMIN_SECTIONS` entry (`/admin/companies/[domain]`, `/admin/_states`) consequently shows the
+organisation and the record with nothing between them. A context setter was rejected: the layout
+renders before its children, so it would need a store plus a hydration-safe initial value, and gets
+either a flash or a mismatch wrong. The type is declared as `App.PageData.breadcrumb` rather than
+asserted at the read, so a route returning the wrong shape fails `pnpm check` instead of rendering.
+
 ### 7.4 Narrow viewport (A9)
 
 The existing mechanism already matches the mockup and is kept: one set of markup reflowed by CSS into
@@ -376,6 +411,11 @@ hydration.
 
 What A9 adds is column shedding — *"the columns Firma and Erteilt move into the detail view"* — via
 §5.1's CSS mechanism.
+
+**Phase 2 found that there is no detail view to move them into.** `/admin/grants` has a list and a
+`new` form; no grant detail route exists, and §9.3 does not add one. Below `md` the two columns are
+therefore shed and not shown anywhere — `expiresAt`, the date an operator acts on, stays. Recorded as
+`GRANT-DETAIL-MISSING` rather than resolved here, because a new route is A4's business, not chrome's.
 
 Every new string lands in `messages/en.json` and `messages/de.json` together. A9 supplies German for
 several of them.
@@ -397,6 +437,34 @@ everything in a `Promise.all`.
 | Blocked grants | §4's derivation | "Agreement will not render" |
 
 "Active grants" reuses the analytics window helper.
+
+**Amended in phase 3, on three points this section left open.**
+
+**"Ended in the window" is revoked or expired inside it.** A grant leaves the
+live set two ways and both count; one revoked *and* expired inside the window
+counts once, by the revocation, because that is the event that ended it.
+
+**The waiting number is read twice, on purpose.** The sidebar's badge takes it
+from a per-replica memo (B1 §4.2); this tile reads it live, because a screen
+whose whole subject is what needs attention should not headline a stale figure.
+The two can therefore disagree on the Overview itself for up to a window: the
+layout load and the page load run in parallel, so neither can warm the other,
+and that is accepted rather than engineered around.
+
+The window is **five seconds, not `BACKLOG_CACHE_MS`'s minute**, and the
+difference is the point. The sink's minute is justified by what it measures — a
+stuck sink is a condition measured in hours. A request queue is not, and what
+the memo has to remove is the burst: an operator crossing six screens in ten
+seconds paying six identical counts. Five seconds removes that. A minute also
+turned out to exceed the whole e2e run, so a count taken before a spec seeded
+its fixture never expired and the badge's assertion passed alone while failing
+in the suite — an order-dependent test, found by running the gate rather than
+by reading the diff.
+
+**The predicate is exported, not inlined.** `OPEN_REQUEST_STATUSES` and
+`openRequestSummary` are shared by the badge and this tile for the reason §4
+gives about effectiveness: two implementations of one idea eventually disagree,
+and here they would disagree in public — a badge saying 3 above a tile saying 4.
 
 **"Expiring in 7 days" needs a query of its own**, and this is worth stating because the obvious
 assumption is wrong: `expiry.ts` owns no reusable "expiring soon" selector. `sendExpiryReminders`
@@ -421,10 +489,37 @@ nothing else would say so.
 
 The empty state is A1's own line: *nothing here means nothing is blocked.*
 
+**Amended in phase 3: a check returns a message key and its parameters, never a
+rendered string.** This section says "a title and a detail line" without saying
+who renders them. A server module calling `m.*()` renders in whatever locale the
+AsyncLocalStorage holds, which for a module reached outside a request's layout
+is the base locale — so a German console would have shown English rows in the
+one panel that exists to say something is wrong. `AttentionItem` is a
+discriminated union on `kind`; the page translates, and the registry decides
+what is worth saying. The severity ranking lives with the registry too, so its
+order and the panel's "top two" cannot disagree about what top means.
+
 ### 8.3 Portal & delivery
 
-The latest `portal.published` audit event for its timestamp, the sink rows for Behind/Current, and a
+The latest content publish for its timestamp, the sink rows for Behind/Current, and a
 translation-completeness count.
+
+**Amended in phase 3: there is no `portal.published` action, and there will not
+be one.** An earlier draft of this section named it. `resolveMetaAction`
+composes `${type}.published` per content type — `document.published`,
+`answer.published` — and nothing writes a portal-wide event. Inventing one would
+mean a second audit row on every content publish, permanently, for a timestamp
+already derivable, so the panel reads the newest event whose action ends in
+`.published`. Action names are permanent once written, which is what makes the
+suffix safe to match on.
+
+The seven translated types the completeness count covers are `document`,
+`control`, `certification`, `subprocessor`, `answer`, `update_post` and
+`nda_template` — the six the CONTENT group edits plus agreements, which sits
+under WORK but is translated content published the same way. They are listed
+explicitly in the code rather than derived from the schema, because walking
+every `*Translation` export would silently start counting `document_category`
+and `control_group`, which are groupings nobody publishes.
 
 That last is the only item with real query cost — naively one query per content type across seven
 types, on the page an operator hits most. It goes as a single `UNION ALL` of counts. If it still
@@ -433,6 +528,19 @@ appears on the hot-path list afterwards, it is the first thing here to cache.
 ### 8.4 The embedded table
 
 `DataTable` with segments, no search box, capped at the newest few, with A1's "All requests →".
+
+**Amended in phase 3: the segments are links carrying `?requests=`, and they
+filter only this table.** `SegmentedFilter`'s own contract settles where the
+state lives — links carrying a query parameter, so the view is shareable,
+survives a reload and renders with no JavaScript — and §11 asserts exactly that.
+The parameter is named rather than bare because this page will grow a second
+filtered list; an unknown value falls back to `pending` rather than erroring,
+since a typo in a shared link must not take down the console's front door.
+
+`segments`, `activeSegment` and `search` are `DataTable`'s own props, built in
+phase 1 for this table. `searchText` became optional in the same phase: it is
+meaningless under `search={false}`, and this is the call site that flag exists
+for.
 
 ### 8.5 Two readings the mockups leave ambiguous
 
@@ -551,6 +659,14 @@ would be the only path to the secret and closing it by accident would lose it.
 `/admin/insights` receives the four analytics panels and the window selector verbatim.
 `analytics.spec.ts` retargets — the one test file §11's contract-preservation rule does not cover.
 
+**Amended in phase 2: `/admin` becomes a 303 to `/admin/insights`, for one phase.** Not a placeholder
+screen — an inert screen is the promise `REDESIGN-DEFERRED-SURFACES` argues a console should not make.
+The redirect lives until phase 3 puts §8's Overview at `/admin`, and for that phase the org-block link
+and the Insights nav entry lead to the same page. `signInAs` in `tests/helpers/admin.ts` asserted
+`toHaveURL(/\/admin$/)` after the OIDC callback, so its regex was relaxed to admit both; that stays
+true when phase 3 restores `/admin`. `src/routes/auth/callback/+server.ts` was deliberately not
+touched — it should not have to know where the console's front door currently leads.
+
 ### 9.9 States sheet (`/admin/_states`)
 
 `error(404)` unless `import.meta.env.DEV`. Not in the nav, unreachable in a production build, no
@@ -586,8 +702,14 @@ Beyond the suite staying green:
 - **One filled button per admin route.** `Button` emits `data-variant`; one e2e test walks every
   admin route asserting at most one `[data-variant="primary"]`. This turns A10's *"only one filled
   button per page; if a page seems to need two, the second is secondary"* from a guideline into
-  something the suite refuses to let drift. It fails today on the dashboard's window selector, so it
-  lands with phase 3, not phase 1.
+  something the suite refuses to let drift. **Corrected in phase 3: it does not fail on the
+  dashboard's window selector**, which marks exactly one of three windows `primary` at a time — so
+  that page shows one filled button and passes. The selector was left as §9.8 moved it. The
+  assertion still landed in phase 3 as scheduled, and because it never failed on its own, a mutation
+  is what proves it works: filling all three windows fails it, naming the route and the count. The
+  walk reads its routes from the rendered nav rather than from `ADMIN_SECTIONS`, because importing
+  the registry into a Playwright spec drags in `@lucide/svelte`'s raw `.svelte` icons, which Node
+  refuses to load.
 - **Blocked-grant derivation**, as an integration test, exercising **both** drifts of §4: a retired
   version, and `LOCALES` gaining a locale the effective version has no body for. The second would
   otherwise only be found in production.
@@ -616,8 +738,12 @@ Each ends green. Nothing half-lands.
    sweep, `@lucide/svelte`, the TanStack internals swap with the props preserved, every primitive
    change in §6, and `/admin/_states`. The existing e2e suite must stay green **untouched**:
    primitives are drop-in, and a spec breaking here means the primitive is wrong.
-2. **Chrome** — §7 entire, plus the `/admin/insights` move.
-3. **Overview** — §8 entire, plus §11's one-primary assertion.
+2. **Chrome** — §7 entire, plus the `/admin/insights` move, which leaves `/admin` a 303 to it and the
+   nav at 20 entries until phase 3 supplies Overview and the screen under it.
+3. **Overview** — §8 entire, plus §11's one-primary assertion. `/admin` stops being a redirect and
+   becomes the Overview; the nav reaches the 21 entries §7.2 counted, which needed
+   `isSectionActive` to match the console's root exactly — every other admin path starts with
+   `/admin/`, so a prefix match marked the Overview current on all twenty other screens.
 4. **Work screens** — A2, A3, A4, each adopting per-column `ColumnDef`s (§5.2).
 5. **Content and settings screens** — A5, A6, A7, A8.
 6. **Sweep** — a screenshot pass at 1440×900 and 900×900 against the mockups, and the backlog

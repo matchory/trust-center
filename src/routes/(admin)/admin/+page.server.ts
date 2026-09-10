@@ -1,27 +1,24 @@
-import { parseWindow } from '$lib/analytics-types';
-import { companies, demand, downloads, funnel } from '$lib/server/analytics';
+import { parseSegment } from '$lib/admin-types';
+import { overviewSnapshot, recentRequests } from '$lib/server/admin/overview';
+import { getConfig } from '$lib/server/config';
 import { getDb } from '$lib/server/db/instance';
 import type { PageServerLoad } from './$types';
 
+// Spec §8. This replaces the 303 to /admin/insights phase 2 parked here
+// (spec §9.8) — the analytics panels keep their own route, and this is the
+// screen the console opens on again.
 export const load: PageServerLoad = async ({ url }) => {
-	// Approver and admin both: an approver working the queue is who benefits
-	// most from the funnel, and they already see requester identities there
-	// (spec §3). The layout's `locals.staff` guard is what keeps strangers out.
 	const db = getDb();
-	const window = parseWindow(url.searchParams.get('window'));
+	const { locales } = getConfig();
+	const segment = parseSegment(url.searchParams.get('requests'));
 
-	const [downloadTotals, funnelTotals, demanded, active] = await Promise.all([
-		downloads(db, window),
-		funnel(db, window),
-		demand(db, window),
-		companies(db, window)
+	// Two reads, not five: `overviewSnapshot` gathers everything the tiles, the
+	// attention panel and the portal panel share, so §4's blocked derivation and
+	// the expiring set are each asked for once.
+	const [snapshot, requests] = await Promise.all([
+		overviewSnapshot(db, { locales }),
+		recentRequests(db, { segment, limit: 5 })
 	]);
 
-	return {
-		window,
-		downloads: downloadTotals,
-		funnel: funnelTotals,
-		demand: demanded,
-		companies: active
-	};
+	return { ...snapshot, requests, segment };
 };

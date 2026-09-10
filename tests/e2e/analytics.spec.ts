@@ -9,7 +9,7 @@ import { drawnText } from '../helpers/pdf';
 
 test('the dashboard renders its panels for an approver', async ({ page }) => {
 	await signInAsApprover(page);
-	await gotoAdmin(page, '/de/admin');
+	await gotoAdmin(page, '/de/admin/insights');
 
 	await expect(page.getByRole('heading', { name: 'Downloads' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Anfrage-Trichter' })).toBeVisible();

@@ -69,6 +69,9 @@ test('redirects an anonymous visitor away from the admin area', async ({ page })
 test('an admin can sign in and reach the admin area', async ({ page }) => {
 	await signIn(page, 'admin');
 
+	// `/admin` or the page it forwards to: phase 2 forwards it to
+	// `/admin/insights` until the Overview lands (spec §8), and this stays
+	// true when phase 3 restores `/admin` as a real screen.
 	await expect(page).toHaveURL(/\/admin$/);
 	await expect(page.getByTestId('staff-email')).toHaveText('admin@example.test');
 	await expect(page.getByTestId('staff-role')).toHaveText('admin');

@@ -29,21 +29,86 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	await expect(page.getByText('Keine Einträge vorhanden.')).toBeVisible();
 });
 
-test('the sidebar seats every nav entry without scrolling', async ({ page }) => {
+test('the nav scrolls while the org and user blocks stay put', async ({ page }) => {
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await signInAsAdmin(page);
-	await gotoAdmin(page, '/de/admin');
+	await gotoAdmin(page, '/de/admin/grants');
 
-	// Playwright's toBeVisible() passes for an element scrolled out of an
-	// overflow container, which is how two nav entries — Audit-Log among them —
-	// stayed clipped through thirteen task reviews and a green suite. Height is
-	// the only assertion that can see it.
-	const nav = page.getByRole('navigation');
-	const box = await nav.boundingBox();
-	const scrollHeight = await nav.evaluate((node) => node.scrollHeight);
+	// This replaces an assertion that the sidebar seated every entry without
+	// scrolling, which cost a day to establish and is now deliberately false:
+	// 20 entries with icons and German labels do not fit at 1440x900, and
+	// §7.2 makes the nav a scroll region rather than a rhythm to tune. Do not
+	// "fix" this back to a height comparison — it would fail by design.
+	//
+	// What replaces it is the property that made the old assertion worth
+	// having: the last entry must be reachable. Playwright's toBeVisible()
+	// passes for an element scrolled out of an overflow container, which is
+	// how two entries stayed clipped through thirteen task reviews and a green
+	// suite, so reaching it is asserted by scrolling to it and comparing
+	// positions rather than by visibility.
+	// `nav.admin-nav`, not `getByRole('navigation')`: the top bar's breadcrumb
+	// is a second <nav> (spec §7.3), so the bare role is a strict-mode
+	// violation. The class is the right anchor anyway — every assertion below
+	// is about the computed overflow of the element the scrollbar styling
+	// attaches to, and an aria-label is a translated string that may change.
+	const nav = page.locator('nav.admin-nav');
+	const last = page.getByTestId('admin-nav-audit');
+	const org = page.getByTestId('admin-org');
+	const footer = page.getByTestId('staff-email');
 
-	expect(box).not.toBeNull();
-	expect(scrollHeight).toBeLessThanOrEqual(Math.ceil(box!.height));
+	const orgBefore = await org.boundingBox();
+	const footerBefore = await footer.boundingBox();
+
+	await last.scrollIntoViewIfNeeded();
+	await expect(last).toBeInViewport();
+
+	// The org and footer blocks are grid siblings of <nav>, outside the scroll
+	// region it establishes — a future restructure that nests either of them
+	// inside the scrolling nav (rather than beside it) fails here.
+	expect((await org.boundingBox())?.y).toBeCloseTo(orgBefore!.y, 0);
+	expect((await footer.boundingBox())?.y).toBeCloseTo(footerBefore!.y, 0);
+
+	// And the nav really is the thing that scrolled, rather than the page.
+	expect(await nav.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+
+	// The check above is not enough on its own: per the CSS Overflow spec,
+	// `overflow-y: hidden` still establishes a scroll container that answers
+	// programmatic scrolling — scrollIntoViewIfNeeded() and a direct scrollTop
+	// assignment both use that machinery — while giving a human no scrollbar
+	// and no wheel affordance. A revert or a typo landing on `hidden` instead
+	// of `auto` would pass the scrollTop check above and still leave the audit
+	// log unreachable, which is exactly the bug that survived thirteen reviews
+	// and a green suite last time.
+	//
+	// Two more checks follow, answering two different questions. Computed
+	// style asks "is this configured to offer a scrollbar" — cheap, but
+	// circular, since it re-reads the same class this commit wrote, and would
+	// not catch a change that kept `overflow-y: auto` while the container
+	// stopped actually overflowing. The wheel gesture after it asks "does this
+	// scroll for a human" — the property that actually matters, independent of
+	// what the class string says.
+	//
+	// `auto` exactly, not merely "not hidden": `visible` would also fail a
+	// real scrollTop check for the same programmatic-scroll reason, so it is
+	// worth ruling out here too. (An `offsetWidth`/`clientWidth` gap from the
+	// painted scrollbar this task adds was tried as a behavioural check first
+	// — measured 207/207 even under this correct configuration, because this
+	// Chromium renders an overlay-style scrollbar that reserves no layout
+	// width regardless of `scrollbar-width`. That is why the wheel gesture
+	// below, not a layout measurement, is the behavioural check.)
+	expect(await nav.evaluate((node) => getComputedStyle(node).overflowY)).toBe('auto');
+
+	// Reset to the top first so there is somewhere for the wheel to travel,
+	// then poll rather than read once immediately after: the wheel's scroll is
+	// asynchronous, so a bare `evaluate` right after `mouse.wheel()` can
+	// observe the pre-scroll value.
+	await nav.evaluate((node) => {
+		node.scrollTop = 0;
+	});
+	const navBox = await nav.boundingBox();
+	await page.mouse.move(navBox!.x + navBox!.width / 2, navBox!.y + navBox!.height / 2);
+	await page.mouse.wheel(0, 200);
+	await expect.poll(() => nav.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
 });
 
 test('an approver is refused the audit log and is not offered it in the nav', async ({ page }) => {

@@ -147,12 +147,25 @@ the triangle, and `Field`'s validation error draws the triangle inside a `text-d
 reads "something is wrong" either way, so this is coherence rather than misinformation — but it hardens
 once screens adopt `Notice` in phases 3–5, which is the moment to settle it.
 
-**`NAV-FIT-ZERO-MARGIN` — the sidebar assertion now passes on a rounding call.**
-Phase 1, 2026-09-08, measured: at 1440x900 the nav is `scrollHeight` 723 against a 722.5 box, and
-`admin-audit.spec.ts` passes only because it compares against `Math.ceil(box.height)`. Before this
-phase the margin was about 3px. A Chromium bump, a CI font-metric difference, or one more nav entry
-flips it. Phase 2's scrolling nav with a pinned header and footer is the designed fix and supersedes
-the assertion; until it lands, this is a live CI fragility rather than a future one.
+**`GRANT-DETAIL-MISSING` — A9 sheds two columns into a detail view that does not exist.**
+Phase 2, 2026-09-09, found while implementing the shedding. A9 says *"the columns Firma and Erteilt
+move into the detail view"*, and `/admin/grants` has a list and a `new` form — no detail route, and
+§9.3 (A4) does not add one. Below `md` the granted date is therefore shed and shown nowhere;
+`expiresAt`, the date an operator acts on, stays visible. The shedding is still right — the wide
+table is what A9 is fixing — but "moves into" is currently "is dropped". Either A4 grows a detail
+route or §7.4's wording has to stop promising one.
+
+**Re-read at phase 3's close and still open.** The Overview links its grant tiles at
+`/admin/grants`, the list — so the phase that might have introduced a detail route did not, and the
+argument is unchanged.
+
+**`OVERVIEW-RECENT-FULL-SCAN` — the Overview's embedded table reads every request there has ever
+been.** Phase 3, 2026-09-09. `recentRequests` filters and caps `listRequestsForAdmin`, which lists
+the whole queue, in order to show five rows on the console's front door. Deliberate for now: the
+alternative is a second query that could disagree with the queue about what it contains, and the
+honest fix is a `limit` and a status filter pushed *into* `listRequestsForAdmin` so both callers
+share it. Worth doing when a measurement says so, not before — the same shape as `LABELS-FULL-SCAN`
+below, and on a hotter path.
 
 **`REDESIGN-DEFERRED-SURFACES` — global search, the notification bell, staff last-sign-in, and
 requester withdrawal.** Phase 1, 2026-09-08. The mockups draw the first three in the console header
@@ -180,6 +193,22 @@ default 120 calls/minute, one token may pull up to **60,000 audit rows per minut
 `tests/bench/ratelimit.bench.ts` is the pattern to follow (`pnpm bench`, deliberately not in CI).
 
 ### Test suite
+
+**`INT-SHUFFLE-ONE-OFF` — 31 integration tests failed once under shuffle, and it has not reproduced.**
+Phase 3, 2026-09-09. A backgrounded `pnpm test:integration --sequence.shuffle.files
+--sequence.shuffle.tests --sequence.seed=7`, run immediately after a full e2e suite in the same
+shell, reported `7 failed | 51 passed` files and `31 failed | 536 passed` tests. **The failure text
+was lost** — that command piped through `grep`, so only the summary lines survive, which is the
+first thing to fix if it recurs.
+
+Probed rather than dismissed: five subsequent runs at the same seed are green, including one that
+reproduces the exact sequence (full e2e, then the same shuffled command). So the seed is not the
+variable, and this reads as contention rather than as an ordering bug — 31 failures across 7 files
+is the signature of connections or timeouts, not of 31 independent assertions. CI runs integration
+*before* e2e, so the order that produced it does not occur there.
+
+**This entry is a hypothesis and should read like one.** Nobody has seen the errors. If it recurs,
+capture the full output before anything else.
 
 **`AUTH-FLAKE` — `auth.spec.ts:92` fails occasionally under full-suite load, undiagnosed.**
 Phase 4 §6.2 disproved the contention hypothesis and ruled out silent retries (`retries` is 0). It did
@@ -292,6 +321,49 @@ argument in a spec.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-09-10
+
+**`OVERVIEW-PUBLISH-SCAN` — closed by a partial index, and the gain was measured rather than
+argued.** The Overview's "last published" runs `WHERE action LIKE '%.published' ORDER BY seq DESC
+LIMIT 1`; a leading `%` is unindexable and nothing indexed `action` at all, so the planner walked
+`audit_event_seq_unique` backwards until it met a publish row — cost proportional to every event
+written *since* the last publish, on an append-only table that is never pruned.
+
+`drizzle/0032` adds `audit_event_published_idx` on `(seq DESC)` partial on the same predicate the
+query writes, character for character: Postgres matches a partial index by comparing predicates, so
+the two have to stay identical or the index is silently unused.
+
+Measured on the dev database at 40,000 events written since the last publish, in a rolled-back
+transaction:
+
+| | Buffers | Execution |
+| --- | --- | --- |
+| Before (seq scan, 40,018 rows removed by filter) | 2,070 | 3.54 ms |
+| After (`Index Scan using audit_event_published_idx`) | 2 | 0.05 ms |
+
+The two-buffer cost does not grow with the ledger, which was the point — the before-cost did,
+forever. Two integration cases now cover the read itself, which nothing did: that the date follows
+the newest publish of any type, and that an action ending in something else does not become it. Both
+fail when the suffix is changed.
+
+Proving it needed the fixture inserted publish-first: `audit_event`'s append-only trigger refuses an
+UPDATE, which is the invariant working exactly as drizzle/0003 and 0004 intend.
+
+### Closed 2026-09-09
+
+**`NAV-FIT-ZERO-MARGIN` — the assertion it described no longer exists.** Phase 1 measured the nav at
+`scrollHeight` 723 against a 722.5 box and recorded that `admin-audit.spec.ts` passed only because it
+compared against `Math.ceil(box.height)`; the fragility named was a Chromium bump, a CI font-metric
+difference, or one more nav entry flipping a rounding call.
+
+Phase 2's scrolling nav is the designed fix this entry already pointed at, and it closes the entry by
+removing what was fragile rather than by widening a margin: the height comparison is gone. §7.2's
+three properties replace it — the nav scrolls, the pinned header and footer do not move when it does,
+and the last entry is reachable — and none of them compares a `scrollHeight` to a box. The
+replacement assertions carry a comment saying what they replaced, so a future reader does not "fix"
+the old one back. The nav now seats 20 entries deliberately over-flowing rather than 19 fitting by
+three pixels.
 
 ### Closed 2026-09-08
 

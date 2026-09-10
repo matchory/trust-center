@@ -19,7 +19,11 @@ export const load: PageServerLoad = async ({ params }) => {
 	const item = await getCertificationForAdmin(db, params.id);
 	if (!item) error(404, 'Certification not found');
 
-	return { certification: item, documents: await listDocumentsForAdmin(db) };
+	return {
+		certification: item,
+		breadcrumb: item.framework,
+		documents: await listDocumentsForAdmin(db)
+	};
 };
 
 /** An empty date input submits '', which is "no date", not an invalid one. */

@@ -649,6 +649,116 @@ export interface AdminRequestRow {
 	documentCount: number;
 	createdAt: Date;
 	decidedAt: Date | null;
+	/**
+	 * Null on a decided request means a rule decided it, not a person —
+	 * `verify.ts`'s rule path sets `decidedAt` and never this, a staff decision
+	 * sets both (spec §8.5.4). `RequestStateBadge` derives "auto-approved" from
+	 * exactly that, which is why the row carries it. A staff id, not requester
+	 * data, so §10 has nothing to say about it.
+	 */
+	decidedByStaffId: string | null;
+}
+
+/**
+ * The statuses that mean a request is waiting on a person.
+ *
+ * Exported because two surfaces count this: the sidebar's Requests badge and
+ * phase 3's "Waiting for a decision" tile (spec §8.1). A second definition
+ * would eventually disagree with the first, in public — a badge saying 3 above
+ * a tile saying 4.
+ *
+ * `unverified` is not here, for the reason `listRequestsForAdmin` leaves those
+ * rows out: nobody has proven they control that address, so it is waiting on
+ * the requester rather than on staff.
+ */
+export const OPEN_REQUEST_STATUSES = ['pending', 'info_requested'] as const;
+
+export interface OpenRequestSummary {
+	count: number;
+	/** Null when nothing is waiting. The tile's sub-line is its age (spec §8.1). */
+	oldestAt: Date | null;
+}
+
+/**
+ * What is waiting on a person, counted and dated in one statement.
+ *
+ * `access_request_status_idx` is `(status, created_at)`, so the count and the
+ * minimum come off the same index range — the timestamp is free, and a page
+ * that wants both does not pay twice.
+ */
+export async function openRequestSummary(db: Db): Promise<OpenRequestSummary> {
+	const [row] = await db
+		.select({
+			count: sql<number>`count(*)::int`,
+			// Read as text and constructed here, never as `sql<Date>`. A raw
+			// template escapes drizzle's column type mapping, so postgres-js never
+			// applies its `timestamptz` parser and the value arrives as Postgres
+			// text — a `sql<Date>` annotation would simply have lied about it, and
+			// `.getTime()` on the result would throw a page later.
+			oldestAt: sql<string | null>`min(${accessRequest.createdAt})::text`
+		})
+		.from(accessRequest)
+		.where(inArray(accessRequest.status, [...OPEN_REQUEST_STATUSES]));
+
+	// `::int` in the projection, not a bare `count(*)`: `int8` arrives as a
+	// string otherwise, and this is typed `number`.
+	return {
+		count: row?.count ?? 0,
+		oldestAt: row?.oldestAt ? new Date(row.oldestAt) : null
+	};
+}
+
+/** How many requests are waiting on staff, across the deployment. Live. */
+export async function openRequestCount(db: Db): Promise<number> {
+	return (await openRequestSummary(db)).count;
+}
+
+/**
+ * Five seconds — deliberately **not** `BACKLOG_CACHE_MS`'s minute, though this
+ * memo is otherwise its twin (B1 §4.2).
+ *
+ * The minute next door is justified by what it measures: a stuck sink is a
+ * condition measured in hours, so a minute of staleness cannot mislead. A
+ * request queue is not that. What this memo has to remove is the *burst* — an
+ * operator clicking through six admin screens in ten seconds paying six
+ * identical counts — and five seconds removes almost all of it, because that
+ * is the timescale navigation happens on.
+ *
+ * The minute also had a consequence found by running the suite rather than by
+ * reading it: the memo lives in the server process, shared by every Playwright
+ * worker, and a window longer than the whole e2e run meant a count taken before
+ * a spec seeded its fixture never expired. The badge's assertion passed alone
+ * and failed in the suite, which is an order-dependent test — worse than a slow
+ * one. Five seconds is inside a test's patience.
+ *
+ * Nothing writes on this and no decision hangs off it, which is what makes
+ * per-replica memory safe either way.
+ */
+const OPEN_REQUEST_CACHE_MS = 5_000;
+
+let openRequestCache: { at: number; value: number } | null = null;
+
+/** Exposed for tests; production never needs to forget the badge's answer. */
+export function resetOpenRequestCache(): void {
+	openRequestCache = null;
+}
+
+/**
+ * The badge's number. Every admin page render calls this, so it is memoised —
+ * unlike `openRequestSummary`, which the Overview's tile reads live because a
+ * screen about what needs attention should not headline a stale figure
+ * (spec §8.1). The two can therefore disagree for up to a window on the
+ * Overview itself; that is accepted, because the layout load and the page load
+ * run in parallel and neither can warm the other.
+ */
+export async function cachedOpenRequestCount(db: Db): Promise<number> {
+	const cached = openRequestCache;
+	if (cached && Date.now() - cached.at < OPEN_REQUEST_CACHE_MS) return cached.value;
+
+	const value = await openRequestCount(db);
+	openRequestCache = { at: Date.now(), value };
+
+	return value;
 }
 
 /**
@@ -664,6 +774,7 @@ export async function listRequestsForAdmin(db: Db): Promise<AdminRequestRow[]> {
 			status: accessRequest.status,
 			createdAt: accessRequest.createdAt,
 			decidedAt: accessRequest.decidedAt,
+			decidedByStaffId: accessRequest.decidedByStaffId,
 			email: requester.email,
 			name: requester.name,
 			company: requester.company,
@@ -724,6 +835,7 @@ export async function getRequestForAdmin(db: Db, id: string): Promise<AdminReque
 			reason: accessRequest.reason,
 			createdAt: accessRequest.createdAt,
 			decidedAt: accessRequest.decidedAt,
+			decidedByStaffId: accessRequest.decidedByStaffId,
 			requesterId: requester.id,
 			email: requester.email,
 			name: requester.name,

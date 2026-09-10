@@ -9,21 +9,27 @@
 	let {
 		rows,
 		columns,
-		searchText,
+		searchText = null,
 		cell,
 		testIdPrefix = 'row',
 		segments = null,
 		activeSegment = '',
 		problem = null,
-		hasProblem = () => true,
-		search = true
+		hasProblem = () => true
 	}: {
 		rows: readonly Row[];
 		columns: readonly AdminColumn[];
 		/** The searchable text for a row. Filtering is client-side: a trust
 		 * center has tens of entries, and the whole list is already in the
-		 * payload. */
-		searchText: (row: Row) => string;
+		 * payload.
+		 *
+		 * **Null is how a table says it has no search box** — A1's embedded
+		 * table and A5's server-filtered log are the two. This replaced a
+		 * separate `search` boolean: the pair could express `search` with no
+		 * `searchText`, a box that matches everything, which is not a state any
+		 * caller wants and which the one call site that set `search={false}`
+		 * had to pass a do-nothing function to avoid. */
+		searchText?: ((row: Row) => string) | null;
 		cell: import('svelte').Snippet<[Row, string]>;
 		testIdPrefix?: string;
 		/** A1's embedded table has none; A2 and A4 do. */
@@ -46,8 +52,6 @@
 		 * row has a problem) a one-prop call.
 		 */
 		hasProblem?: (row: Row) => boolean;
-		/** A1 embeds a table with no filter; A5 filters server-side. */
-		search?: boolean;
 	} = $props();
 
 	let query = $state('');
@@ -65,7 +69,7 @@
 		columns.map((column, index) => ({
 			id: column.key,
 			header: column.header,
-			accessorFn: index === 0 ? (row: Row) => searchText(row) : undefined
+			accessorFn: index === 0 && searchText ? (row: Row) => searchText(row) : undefined
 		}))
 	);
 
@@ -95,7 +99,7 @@
 		 * filter this replaced did, and four specs type a query and count rows.
 		 */
 		globalFilterFn: (row, _columnId, value) =>
-			searchText(row.original).toLowerCase().includes(String(value).trim().toLowerCase()),
+			(searchText?.(row.original) ?? '').toLowerCase().includes(String(value).trim().toLowerCase()),
 		/**
 		 * Belt and braces. Only the first column carries an `accessorFn` above, so
 		 * table-core's own `!!column.accessorFn` gate already restricts eligibility
@@ -110,12 +114,12 @@
 	let visible = $derived(table.getRowModel().rows);
 </script>
 
-{#if segments || search}
+{#if segments || searchText}
 	<div class="flex flex-wrap items-center gap-3 pb-3">
 		{#if segments}
 			<SegmentedFilter {segments} active={activeSegment} testIdPrefix="{testIdPrefix}-segment" />
 		{/if}
-		{#if search}
+		{#if searchText}
 			<Input
 				data-testid="{testIdPrefix}-search"
 				bind:value={query}

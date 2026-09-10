@@ -20,7 +20,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		queryEvents(db, { actorId: params.id, limit: 50 })
 	]);
 
-	return { requester: person, groupNames: names, events };
+	return { requester: person, breadcrumb: person.email, groupNames: names, events };
 };
 
 export const actions: Actions = {

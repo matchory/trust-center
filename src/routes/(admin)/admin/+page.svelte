@@ -1,104 +1,227 @@
 <script lang="ts">
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
+	import DataTable from '$lib/components/admin/DataTable.svelte';
+	import RequestStateBadge from '$lib/components/admin/RequestStateBadge.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import { ANALYTICS_WINDOWS } from '$lib/analytics-types';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import StatCard from '$lib/components/ui/StatCard.svelte';
+	import { REQUEST_SEGMENTS } from '$lib/admin-types';
+	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import type { PageData } from './$types';
+	import type { PageProps } from './$types';
 
-	let { data }: { data: PageData } = $props();
+	let { data }: PageProps = $props();
+
+	// Signed, because "+3" and "-3" are different news and a bare 3 is neither.
+	// Through `Intl` rather than a hand-written '+', so a German console reads
+	// right.
+	let net = $derived(
+		new Intl.NumberFormat(data.locale, { signDisplay: 'exceptZero' }).format(
+			data.tiles.activeGrants.net30
+		)
+	);
+
+	// The panel shows two and collapses the rest (spec §8.2). The ranking is the
+	// registry's, not this page's — it sorted before returning, so the two
+	// cannot disagree about what "top" means.
+	let shown = $derived(data.attention.slice(0, 2));
+	let hidden = $derived(data.attention.length - shown.length);
+
+	// `localizePath` then the query string, never `resolve`: `/de/admin` is not
+	// a route id, because `hooks.ts`'s reroute strips the prefix.
+	const segmentHref = (value: string) => `${localizePath('/admin', data.locale)}?requests=${value}`;
+
+	// Keyed by the shared segment list, so a segment added there cannot render
+	// without a label.
+	const SEGMENT_LABEL = {
+		pending: m.admin_requests_pending,
+		decided: m.admin_requests_decided,
+		all: m.admin_requests_all
+	};
+
+	// `admin_requested_at`, the same label the queue's own column carries — two
+	// screens naming one column differently is how a reader concludes they show
+	// different things.
+	let requestColumns = $derived([
+		{ key: 'requester', header: m.admin_requester() },
+		{ key: 'status', header: m.admin_status() },
+		{ key: 'created', header: m.admin_requested_at() }
+	]);
 </script>
 
-<PageHeader title={data.staff.name} description={m.admin_dashboard_intro()}>
-	{#snippet actions()}
-		<div class="flex gap-2" data-testid="dashboard-window">
-			{#each ANALYTICS_WINDOWS as days (days)}
-				<Button
-					href="{localizePath('/admin', data.locale)}?window={days}"
-					variant={data.window === days ? 'primary' : 'secondary'}
-					size="sm"
-					data-testid="dashboard-window-{days}"
-				>
-					{m.admin_dashboard_window({ days })}
-				</Button>
-			{/each}
-		</div>
-	{/snippet}
-</PageHeader>
+<!-- The tone is each tile's *severity*, not its subject (see `StatCard`): A1
+     fills the tile carrying work and tints the two that report a problem. A
+     tinted tile reporting zero is an alarm about nothing, so both fall back to
+     neutral at a count of nil. -->
+<PageHeader title={m.nav_overview()} description={m.admin_overview_intro()} />
 
-<div class="grid gap-4 md:grid-cols-2">
-	<Panel title={m.admin_dashboard_downloads()}>
-		<div class="mb-4 flex gap-2">
-			<Badge tone="info">{m.admin_dashboard_downloads_public()}: {data.downloads.publicCount}</Badge
-			>
-			<Badge tone="neutral"
-				>{m.admin_dashboard_downloads_gated()}: {data.downloads.gatedCount}</Badge
-			>
-		</div>
-		{#if data.downloads.top.length === 0}
-			<EmptyState message={m.admin_dashboard_empty()} />
-		{:else}
-			<DescriptionList>
-				{#each data.downloads.top as row (row.slug)}
-					<dt>{row.slug}</dt>
-					<dd>{row.count}</dd>
-				{/each}
-			</DescriptionList>
-		{/if}
-	</Panel>
+<div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+	<StatCard
+		data-testid="overview-tile-waiting"
+		tone="accent"
+		label={m.admin_overview_waiting()}
+		value={data.tiles.waiting.count}
+		detail={data.tiles.waiting.oldestAt
+			? m.admin_overview_waiting_oldest({
+					date: formatDate(data.tiles.waiting.oldestAt, data.locale)
+				})
+			: null}
+		href={localizePath('/admin/requests', data.locale)}
+	/>
+	<StatCard
+		data-testid="overview-tile-grants"
+		label={m.admin_overview_grants()}
+		value={data.tiles.activeGrants.count}
+		detail={m.admin_overview_grants_net({ net })}
+		href={localizePath('/admin/grants', data.locale)}
+	/>
+	<StatCard
+		data-testid="overview-tile-expiring"
+		tone={data.tiles.expiring.count > 0 ? 'warn' : 'neutral'}
+		label={m.admin_overview_expiring()}
+		value={data.tiles.expiring.count}
+		detail={data.tiles.expiring.nearest.length > 0
+			? data.tiles.expiring.nearest.map((row) => row.name).join(', ')
+			: null}
+		href={localizePath('/admin/grants', data.locale)}
+	/>
+	<StatCard
+		data-testid="overview-tile-blocked"
+		tone={data.tiles.blocked.count > 0 ? 'danger' : 'neutral'}
+		label={m.admin_overview_blocked()}
+		value={data.tiles.blocked.count}
+		detail={data.tiles.blocked.count > 0 ? m.admin_overview_blocked_detail() : null}
+		href={localizePath('/admin/grants', data.locale)}
+	/>
+</div>
 
-	<Panel title={m.admin_dashboard_funnel()}>
-		<DescriptionList>
-			<dt>{m.admin_dashboard_funnel_submitted()}</dt>
-			<dd>{data.funnel.submitted}</dd>
-			<dt>{m.admin_dashboard_funnel_verified()}</dt>
-			<dd>{data.funnel.verified}</dd>
-			<dt>{m.admin_dashboard_funnel_approved()}</dt>
-			<dd>{data.funnel.approved}</dd>
-			<dt>{m.admin_dashboard_funnel_denied()}</dt>
-			<dd>{data.funnel.denied}</dd>
-			<dt>{m.admin_dashboard_funnel_granted()}</dt>
-			<dd>{data.funnel.granted}</dd>
-		</DescriptionList>
-	</Panel>
+<div class="mt-6 grid gap-4 lg:grid-cols-2">
+	<!-- The test id lives on a wrapper: `Panel` takes named props only and
+	     spreads no rest attributes, so one written on the component would be
+	     dropped silently. -->
+	<div data-testid="overview-attention">
+		<Panel title={m.admin_overview_attention()}>
+			{#if data.attention.length === 0}
+				<!-- A1's own line, and it is a sentence rather than a zero: "nothing
+				     here means nothing is blocked" is what an operator needs told. -->
+				<EmptyState
+					data-testid="overview-attention-empty"
+					message={m.admin_overview_attention_empty()}
+				/>
+			{:else}
+				<ul class="flex flex-col gap-3">
+					{#each shown as item, index (`${item.kind}-${index}`)}
+						<li>
+							<a
+								href={localizePath(item.href, data.locale)}
+								class="text-sm underline underline-offset-4
+									{item.severity === 'danger' ? 'text-danger' : 'text-warn'}"
+							>
+								<!-- Translated here, by `kind`, because the registry returns a
+								     key and its parameters rather than a rendered string: a
+								     server module calling m.*() renders in the base locale, so
+								     a German console would read English (spec §8.2). -->
+								{#if item.kind === 'blocked-grant'}
+									{m.admin_overview_item_blocked({
+										name: item.names[data.locale] ?? item.slug
+									})}
+								{:else if item.kind === 'audit-sink-backlog'}
+									{m.admin_overview_item_sink({
+										date: formatDate(item.oldestAt, data.locale)
+									})}
+								{:else}
+									{m.admin_overview_item_expiring({
+										name: item.name,
+										date: formatDate(item.expiresAt, data.locale)
+									})}
+								{/if}
+							</a>
+						</li>
+					{/each}
+				</ul>
 
-	<Panel title={m.admin_dashboard_demand()}>
-		{#if data.demand.length === 0}
-			<EmptyState message={m.admin_dashboard_empty()} />
-		{:else}
-			<DescriptionList>
-				{#each data.demand as row (row.slug)}
-					<dt>{row.slug}</dt>
-					<dd>{row.requests}</dd>
-				{/each}
-			</DescriptionList>
-		{/if}
-	</Panel>
+				{#if hidden > 0}
+					<p data-testid="overview-attention-more" class="mt-3 text-sm text-ink-muted">
+						{m.admin_overview_attention_more({ count: hidden })}
+					</p>
+				{/if}
+			{/if}
+		</Panel>
+	</div>
 
-	<Panel title={m.admin_dashboard_companies()}>
-		{#if data.companies.length === 0}
-			<EmptyState message={m.admin_dashboard_empty()} />
-		{:else}
-			<DescriptionList>
-				{#each data.companies as row (row.domain)}
-					<dt>
-						<a
-							href={localizePath(`/admin/companies/${encodeURIComponent(row.domain)}`, data.locale)}
-							class="underline underline-offset-4"
-						>
-							{row.domain}
-						</a>
-					</dt>
+	<div data-testid="overview-portal">
+		<Panel title={m.admin_overview_portal()}>
+			<dl class="flex flex-col gap-2 text-sm">
+				<div class="flex justify-between gap-4">
+					<dt class="text-ink-muted">{m.admin_overview_published()}</dt>
 					<dd>
-						{m.admin_dashboard_companies_requests()}: {row.requests} · {m.admin_dashboard_downloads()}:
-						{row.downloads}
+						{data.portal.lastPublishedAt
+							? formatDate(data.portal.lastPublishedAt, data.locale)
+							: '—'}
 					</dd>
-				{/each}
-			</DescriptionList>
-		{/if}
-	</Panel>
+				</div>
+				<div class="flex justify-between gap-4">
+					<dt class="text-ink-muted">{m.admin_overview_delivery()}</dt>
+					<dd class={data.portal.sinkBehindSince ? 'text-danger' : ''}>
+						{data.portal.sinkBehindSince
+							? m.admin_overview_delivery_behind({
+									date: formatDate(data.portal.sinkBehindSince, data.locale)
+								})
+							: m.admin_overview_delivery_current()}
+					</dd>
+				</div>
+				<div class="flex justify-between gap-4">
+					<dt class="text-ink-muted">{m.admin_overview_untranslated()}</dt>
+					<dd>{data.portal.untranslated}</dd>
+				</div>
+			</dl>
+		</Panel>
+	</div>
+</div>
+
+<div class="mt-6 flex flex-col gap-3">
+	<div class="flex justify-end">
+		<a
+			data-testid="overview-requests-all"
+			href={localizePath('/admin/requests', data.locale)}
+			class="text-sm text-accent underline underline-offset-4"
+		>
+			{m.admin_overview_all_requests()}
+		</a>
+	</div>
+
+	<!-- `segments` is `DataTable`'s own, built in phase 1 for this table: "A1's
+	     embedded table has none; A2 and A4 do". A `SegmentedFilter` beside the
+	     table would have been a second copy of what the component renders, and
+	     would have put the pills outside the test-id prefix that names them.
+
+	     No `searchText`, so no search box (spec §8.4): this is the newest few
+	     rows as a glance, and a filter here would be a weaker copy of the
+	     queue's own. "All requests →" is the way out. -->
+	<DataTable
+		rows={data.requests}
+		columns={requestColumns}
+		testIdPrefix="overview-requests"
+		segments={REQUEST_SEGMENTS.map((value) => ({
+			value,
+			label: SEGMENT_LABEL[value](),
+			href: segmentHref(value)
+		}))}
+		activeSegment={data.segment}
+	>
+		{#snippet cell(row, key)}
+			{#if key === 'requester'}
+				<span class="font-medium">{row.email}</span>
+				<span class="ml-2 text-sm text-ink-muted">{row.company}</span>
+			{:else if key === 'status'}
+				<RequestStateBadge
+					status={row.status}
+					decidedByStaffId={row.decidedByStaffId}
+					data-testid="overview-requests-status-{row.id}"
+				/>
+			{:else if key === 'created'}{formatDate(row.createdAt, data.locale)}
+			{/if}
+		{/snippet}
+	</DataTable>
 </div>

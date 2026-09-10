@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../../src/lib/server/db';
 import {
@@ -8,9 +8,17 @@ import {
 	document,
 	documentCategory,
 	documentTranslation,
-	magicLink
+	magicLink,
+	requester
 } from '../../src/lib/server/db/schema';
-import { requestableDocuments, submitRequest } from '../../src/lib/server/access/requests';
+import {
+	cachedOpenRequestCount,
+	openRequestCount,
+	openRequestSummary,
+	requestableDocuments,
+	resetOpenRequestCache,
+	submitRequest
+} from '../../src/lib/server/access/requests';
 import { requestTiers } from '../../src/lib/server/access/scope';
 import type { Db } from '../../src/lib/server/db';
 
@@ -233,5 +241,102 @@ describe('submitRequest', () => {
 
 		expect(second.requestId).not.toBe(first.requestId);
 		expect(second.magicLinkToken).not.toBe(first.magicLinkToken);
+	});
+});
+
+describe('openRequestCount', () => {
+	const seeded: string[] = [];
+	let personId: string | undefined;
+
+	beforeAll(async () => {
+		// The requester lives here rather than inside a case: `--sequence.shuffle.tests`
+		// runs them in any order, and a case that inserted against a fixture another
+		// case created would fail for a reason that has nothing to do with counting.
+		const [person] = await db
+			.insert(requester)
+			.values({
+				email: `waiting-${randomUUID()}@acme.example`,
+				name: 'A Person',
+				company: 'Acme',
+				companyDomain: 'acme.example',
+				locale: 'de'
+			})
+			.returning({ id: requester.id });
+		personId = person!.id;
+	});
+
+	afterAll(async () => {
+		// Scoped to the rows this block created: the suite shares one database,
+		// and a leftover `pending` row is what the next file's count would pick
+		// up. Guarded, so a failure inside the test surfaces as itself rather
+		// than as a cleanup error over a fixture that was never inserted.
+		if (seeded.length > 0) {
+			await db.delete(accessRequest).where(inArray(accessRequest.id, seeded));
+		}
+		if (personId) await db.delete(requester).where(eq(requester.id, personId));
+	});
+
+	it('counts the requests waiting on a human, and nothing else', async () => {
+		// A delta, not an absolute count. `openRequestCount` asks the whole table
+		// — the badge is a deployment-wide number — so another file's leftover
+		// `pending` row would decide an assertion written as `toBe(2)`. Measuring
+		// across the seed pins down exactly what this has to pin down: which of
+		// the four statuses below the count picks up.
+		const before = await openRequestCount(db);
+
+		const rows = await db
+			.insert(accessRequest)
+			.values([
+				{ requesterId: personId, status: 'pending' },
+				{ requesterId: personId, status: 'info_requested' },
+				// Decided, so nobody is waiting on it.
+				{ requesterId: personId, status: 'approved', decidedAt: new Date() },
+				// Waiting on the requester rather than on staff: nobody has proven
+				// they control that address yet, and the sweep job deletes it.
+				{
+					status: 'unverified',
+					submittedEmail: `unverified-${randomUUID()}@acme.example`,
+					submittedName: 'A Person',
+					submittedCompany: 'Acme'
+				}
+			])
+			.returning({ id: accessRequest.id });
+		// Pushed, never assigned: another case in this block seeds a row of its
+		// own, and an assignment here would drop it from the cleanup.
+		seeded.push(...rows.map((row) => row.id));
+
+		expect((await openRequestCount(db)) - before).toBe(2);
+	});
+
+	it('reports the oldest open request, and ignores decided ones', async () => {
+		// The tile's sub-line is "age of the oldest" (spec §8.1), so the summary
+		// carries the timestamp rather than making the page run a second query
+		// against the same index.
+		const summary = await openRequestSummary(db);
+
+		expect(summary.count).toBeGreaterThanOrEqual(1);
+		expect(summary.oldestAt).toBeInstanceOf(Date);
+	});
+
+	it('serves the badge from a memo, and forgets it on demand', async () => {
+		// The badge's number, not the tile's: one minute of staleness cannot
+		// mislead on "is anything waiting", and the layout runs this on every
+		// admin page render (spec §8.1, B1 §4.2).
+		resetOpenRequestCache();
+		const first = await cachedOpenRequestCount(db);
+
+		const [row] = await db
+			.insert(accessRequest)
+			.values({ requesterId: personId, status: 'pending' })
+			.returning({ id: accessRequest.id });
+		seeded.push(row!.id);
+
+		// Same window, so the memo answers and the new row is not seen yet.
+		expect(await cachedOpenRequestCount(db)).toBe(first);
+		// The live count is what the Overview's tile reads, and it sees it at once.
+		expect((await openRequestSummary(db)).count).toBe(first + 1);
+
+		resetOpenRequestCache();
+		expect(await cachedOpenRequestCount(db)).toBe(first + 1);
 	});
 });

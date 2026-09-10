@@ -35,7 +35,7 @@ export const load: PageServerLoad = async ({ params }) => {
 		documentGroupIds(db, params.id)
 	]);
 
-	return { document: doc, categories, groups, groupIds };
+	return { document: doc, breadcrumb: doc.slug, categories, groups, groupIds };
 };
 
 function optionalDate(value: FormDataEntryValue | null): Date | null {

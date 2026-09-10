@@ -2,22 +2,16 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { ADMIN_SECTIONS, isSectionActive, SECTION_GROUPS } from '$lib/admin/sections';
+	import AdminTopBar from '$lib/components/admin/AdminTopBar.svelte';
 	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
 	import { localizePath, stripLocale } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import { THEMES } from '$lib/theme';
 	import type { LayoutProps } from './$types';
 
 	// `LayoutProps`, not `LayoutServerData`: the root layout's data is merged
 	// into this one's, and `branding` comes from there rather than being queried
 	// a second time here.
 	let { data, children }: LayoutProps = $props();
-
-	const THEME_LABEL: Record<string, () => string> = {
-		light: () => m.admin_theme_light(),
-		dark: () => m.admin_theme_dark(),
-		system: () => m.admin_theme_system()
-	};
 
 	// `isSectionActive` takes a locale-free path; COMPILED_LOCALES rather than
 	// the enabled subset, because the prefix is structural.
@@ -49,72 +43,76 @@
 	     second copy of the nav; a JavaScript drawer would either render
 	     collapsed on the server, leaving a no-JS operator with no navigation, or
 	     render open and visibly collapse on hydration. -->
-	<!-- gap-6→gap-4 and py-4→py-3 here, plus lg:gap-5→lg:gap-3 on the <nav>
-	     below. These are not cosmetic: before them the nav ran 750px against
-	     671px of column at 1440×900, so Zugriffseinstellungen and Audit-Log sat
-	     below the fold — reachable only by scrolling, and macOS overlay
-	     scrollbars show nothing until a gesture starts, so nothing said more nav
-	     existed. On those two pages the active-state highlight was never visible
-	     at all.
-
-	     Do not re-simplify this to the item-padding change alone. That was tried
-	     and measured 674 against 671 — three pixels short. The margin is thin, so
-	     `admin-audit.spec.ts`'s "seats every nav entry" test measures it rather
-	     than trusting arithmetic; a twentieth entry will fail there first. -->
+	<!-- Three rows: the org block and the user block are pinned, and only the
+	     nav between them scrolls (spec §7.2). This replaces a column that
+	     fought for pixels — py-0.5 on the items, gap-3 on the nav — to seat
+	     every entry without scrolling. That ceiling is structural at 20 entries
+	     with icons and German labels, so the padding is back to a real touch
+	     target and the scroll is the design rather than the failure. -->
 	<div
 		class="flex flex-col gap-4 border-b border-line bg-panel px-4 py-3
-			lg:sticky lg:top-0 lg:h-screen lg:overflow-hidden lg:border-r lg:border-b-0"
+			lg:sticky lg:top-0 lg:grid lg:h-screen lg:grid-rows-[auto_1fr_auto] lg:gap-3
+			lg:overflow-hidden lg:border-r lg:border-b-0"
 	>
-		<a href={resolve('/admin')} class="flex items-center gap-2 px-2">
+		<a href={resolve('/admin')} data-testid="admin-org" class="flex items-center gap-2 px-2">
 			{#if data.branding.logoStorageKey}
 				<img src="/api/branding/logo" alt={data.branding.organizationName} class="h-6 w-auto" />
 			{/if}
-			<span class="truncate text-sm font-semibold">{data.branding.organizationName}</span>
+			<span class="flex min-w-0 flex-col">
+				<span class="truncate text-sm font-semibold">{m.admin_org_title()}</span>
+				<span class="truncate text-xs text-ink-muted">{data.branding.organizationName}</span>
+			</span>
 		</a>
 
 		<nav
 			aria-label={m.nav_admin()}
-			class="flex gap-6 overflow-x-auto lg:min-h-0 lg:flex-1 lg:flex-col lg:gap-3
+			class="admin-nav flex gap-6 overflow-x-auto lg:min-h-0 lg:flex-col lg:gap-4
 				lg:overflow-x-visible lg:overflow-y-auto"
 		>
 			{#each groups as group (group.key)}
 				<div class="flex shrink-0 flex-col gap-1">
-					{#if group.label}
-						<!-- Not a heading element: the Integrations group label and the
-						     Integrations page's own <h1> are the same word, and a real
-						     <h2> here would give the page two same-named accessible
-						     headings — a real collision `admin-integrations.spec.ts`
-						     caught via `getByRole('heading', ...)` strict-mode.
-						     `aria-labelledby` below is what keeps the group's grouping
-						     announced to assistive tech despite not being a heading. -->
-						<p
-							id="nav-group-{group.key}"
-							class="px-2 text-xs tracking-[0.06em] text-ink-muted uppercase"
-						>
-							{group.label()}
-						</p>
-					{/if}
-
-					<ul
-						class="flex gap-1 lg:flex-col"
-						aria-labelledby={group.label ? `nav-group-${group.key}` : undefined}
+					<!-- Not a heading element: the Integrations group label and the
+					     Integrations page's own <h1> are the same word, and a real
+					     <h2> here would give the page two same-named accessible
+					     headings — a real collision `admin-integrations.spec.ts`
+					     caught via `getByRole('heading', ...)` strict-mode.
+					     `aria-labelledby` below is what keeps the group's grouping
+					     announced to assistive tech despite not being a heading. -->
+					<p
+						id="nav-group-{group.key}"
+						class="px-2 text-xs tracking-[0.06em] text-ink-muted uppercase"
 					>
+						{group.label()}
+					</p>
+
+					<ul class="flex gap-1 lg:flex-col" aria-labelledby="nav-group-{group.key}">
 						{#each group.sections as section (section.path)}
 							{@const active = isSectionActive(section.path, current)}
-							<!-- py-0.5, not py-1: across 19 entries that is ~76px, most of what
-							     the sidebar needed to seat every group without a scroll. It is
-							     not sufficient on its own — see the container comment above — and
-							     it is the reason the touch target here is smaller than it looks. -->
 							<li class="flex items-center gap-1">
 								<a
 									href={localizePath(section.path, data.locale)}
 									data-testid="admin-nav-{section.path.split('/').pop()}"
 									aria-current={active ? 'page' : undefined}
-									class="rounded-sm px-2 py-0.5 text-sm whitespace-nowrap
+									class="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm whitespace-nowrap
 										{active ? 'bg-accent-surface font-medium text-accent' : 'text-ink hover:bg-panel-muted'}"
 								>
+									<!-- Decorative: the label beside it is the accessible name, and
+									     an icon that repeated it would be announced twice. -->
+									<section.icon size={16} aria-hidden="true" class="shrink-0" />
 									{section.label()}
 								</a>
+
+								<!-- Hidden at zero rather than rendered as "0", which is the
+								     shape the audit-sink marker already has: a badge is a call
+								     to act, and there is nothing to act on. -->
+								{#if section.path === '/admin/requests' && data.openRequests > 0}
+									<span
+										data-testid="admin-nav-requests-count"
+										class="rounded-sm bg-accent-surface px-1.5 py-0.5 text-xs text-accent"
+									>
+										{data.openRequests}
+									</span>
+								{/if}
 
 								<!-- The audit sink's failure mode is that the compliance
 								     record quietly stops leaving the box, and on a deployment
@@ -147,27 +145,6 @@
 				</span>
 			</div>
 
-			<form method="POST" action="/admin/theme" class="flex items-center gap-1 px-2">
-				<!-- Search too, not just the path: /admin/audit carries its filter in
-				     the query string, so returning to the bare path silently cleared
-				     the filter an auditor had built. `safeReturnPath` already admits
-				     a query and is tested for it. -->
-				<input type="hidden" name="returnTo" value={`${page.url.pathname}${page.url.search}`} />
-				<span class="sr-only">{m.admin_appearance()}</span>
-				{#each THEMES as option (option)}
-					<button
-						name="theme"
-						value={option}
-						data-testid="theme-{option}"
-						aria-pressed={data.theme === option}
-						class="rounded-sm px-2 py-0.5 text-sm text-ink-muted hover:bg-panel-muted
-							aria-pressed:bg-accent-surface aria-pressed:text-accent"
-					>
-						{THEME_LABEL[option]?.() ?? option}
-					</button>
-				{/each}
-			</form>
-
 			<form method="POST" action="/auth/logout" class="px-2">
 				<button
 					data-testid="sign-out"
@@ -180,7 +157,11 @@
 		</div>
 	</div>
 
-	<main class="mx-auto w-full max-w-[1200px] px-8 py-8">
-		{@render children()}
-	</main>
+	<div class="flex min-w-0 flex-col">
+		<AdminTopBar organizationName={data.branding.organizationName} theme={data.theme} />
+
+		<main class="mx-auto w-full max-w-[1200px] px-8 py-8">
+			{@render children()}
+		</main>
+	</div>
 </div>
