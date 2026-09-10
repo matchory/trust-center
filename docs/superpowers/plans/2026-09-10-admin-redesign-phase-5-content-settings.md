@@ -4,7 +4,7 @@
 
 **Goal:** Rebuild the four screens an operator configures the deployment from — the audit log (A5), the document editor (A6), branding (A7) and API tokens (A8) — adopting per-column `ColumnDef`s where a table is involved, and giving each screen the one mechanism its mockup adds: a tone per action, a right rail, a live contrast readout, and the secret revealed where it is minted.
 
-**Architecture:** Shared groundwork first, then one screen per task group, because three of the four screens need something that does not exist yet and two of them need the *same* thing. `DataTable` gains a density; the audit action vocabulary gets a tone map with its own badge, so 93 action names resolve through one exhaustive `Record` rather than a colour picked per call site; `$lib/contrast.ts` gives A7's readout a client-safe WCAG implementation, because the maths it needs today lives in a server module a component may not import. Then §4's liveness predicate is named once in SQL before A6's take-down count becomes its second caller — the duplication §4's own text warns about, arriving on schedule. The screens land in dependency order, and A8 is last because it is the only one that moves a route's action rather than its markup.
+**Architecture:** Shared groundwork first, then one screen per task group, because three of the four screens need something that does not exist yet and two of them need the *same* thing. `DataTable` gains a density; the audit action vocabulary gets a tone map with its own badge, so 91 action names resolve through one exhaustive `Record` rather than a colour picked per call site; `$lib/contrast.ts` gives A7's readout a client-safe WCAG implementation, because the maths it needs today lives in a server module a component may not import. Then §4's liveness predicate is named once in SQL before A6's take-down count becomes its second caller — the duplication §4's own text warns about, arriving on schedule. The screens land in dependency order, and A8 is last because it is the only one that moves a route's action rather than its markup.
 
 **Tech Stack:** SvelteKit (Svelte 5 runes, adapter-node), `@tanstack/svelte-table` 9.2.4, Tailwind v4 (`@theme inline`), `@lucide/svelte`, Drizzle + postgres-js, Vitest (node unit, Testcontainers integration), Playwright.
 
@@ -137,9 +137,9 @@ git commit -m "feat(admin): a table can be dense, for A5's ledger rows"
 
 ---
 
-## Task 2: An action has a tone, and 93 of them resolve through one map
+## Task 2: An action has a tone, and 91 of them resolve through one map
 
-**[owner] [amends spec] §9.4 says "per-action colour coding" and names no scheme; the tone is decided by the action's verb.** `META_KEYS` declares 93 action names across 28 subject families and **31 distinct verbs** — so a hue per family needs 28 hues, which the token layer does not have and which would need a grouping nothing in the codebase defines. The verbs cluster instead: 23 `updated`, 15 `created`, 14 `deleted`, 7 `published`. Tone therefore answers *what happened*, which is also the question an auditor scanning a ledger is asking.
+**[owner] [amends spec] §9.4 says "per-action colour coding" and names no scheme; the tone is decided by the action's verb.** `META_KEYS` declares 91 action names across 28 subject families and **31 distinct verbs** — so a hue per family needs 28 hues, which the token layer does not have and which would need a grouping nothing in the codebase defines. The verbs cluster instead: 23 `updated`, 15 `created`, 14 `deleted`, 7 `published`. Tone therefore answers *what happened*, which is also the question an auditor scanning a ledger is asking.
 
 The glyph follows phase 4's rule — **tone decides the shape** — so the badge separates in monochrome as well as in colour, which is what `Badge`'s own comment requires of every pair of tones that could converge under deuteranopia.
 
@@ -224,7 +224,7 @@ Create `src/lib/admin/audit-tone.ts`:
  * What tone an audit action reads in — spec §9.4's "per-action colour coding",
  * resolved by the action's **verb** rather than by its subject.
  *
- * `META_KEYS` declares 93 actions across 28 subject families and 31 verbs. A
+ * `META_KEYS` declares 91 actions across 28 subject families and 31 verbs. A
  * hue per family needs 28 hues the token layer does not have; the verbs, by
  * contrast, cluster hard — 23 `updated`, 15 `created`, 14 `deleted` — and
  * answer the question an auditor scanning a ledger is actually asking, which
@@ -758,7 +758,7 @@ Expected: PASS, 4 cases.
 
 - [ ] **Step 5: Mutate, to prove the linearisation case works**
 
-Temporarily replace the channel expression with the bare `srgb` (dropping the transfer function), and re-run. Expected: FAIL on the `#767676` case with roughly 3.5 rather than 4.54, and on the 21:1 case. Restore, re-run, expect PASS. This is the mistake the case exists for: a contrast function that skips linearisation looks plausible everywhere and is wrong everywhere.
+Temporarily replace the channel expression with the bare `srgb` (dropping the transfer function), and re-run. Expected: FAIL on the `#767676` case with **2.048** rather than 4.54, and on the 21:1 case. (2.048 is the arithmetic: with the transfer function dropped, luminance collapses to the flat channel average, 118/255 = 0.4627, and (1 + 0.05) / (0.4627 + 0.05) = 2.048.) Restore, re-run, expect PASS. This is the mistake the case exists for: a contrast function that skips linearisation looks plausible everywhere and is wrong everywhere.
 
 - [ ] **Step 6: Commit**
 
@@ -2116,7 +2116,7 @@ Record that the sentence *"The same helper backs A7's live readout (§9.6) and `
 
 - [ ] **Step 2: Amend §9.4**
 
-Record three things. The tone scheme is **by verb**, with the reasoning: 93 actions, 28 subject families, 31 verbs, and the verbs cluster (23 `updated`, 15 `created`, 14 `deleted`). Name the four tone groups and the two deliberate choices inside them — `archived` and `retired` grouped with the deletions because both take something out of service and A6 draws take-down as danger; `warn` unused, because amber would have to mean "needs attention" and nothing in an immutable ledger does. Record that the tone falls back to neutral for an unrecognised action, and why that is load-bearing rather than defensive: the log is append-only and holds rows written by every version that ever ran, including actions a later release stopped declaring.
+Record three things. The tone scheme is **by verb**, with the reasoning: 91 actions, 28 subject families, 31 verbs, and the verbs cluster (23 `updated`, 15 `created`, 14 `deleted`). Name the four tone groups and the two deliberate choices inside them — `archived` and `retired` grouped with the deletions because both take something out of service and A6 draws take-down as danger; `warn` unused, because amber would have to mean "needs attention" and nothing in an immutable ledger does. Record that the tone falls back to neutral for an unrecognised action, and why that is load-bearing rather than defensive: the log is append-only and holds rows written by every version that ever ran, including actions a later release stopped declaring.
 
 Record that **sorting on this screen sorts the page, not the table**, and that this is the honest reading of `manualPagination` — a header click reorders the hundred rows in the payload; wiring it to the query string would be a server-sort feature and `queryEvents` orders by `seq` deliberately.
 
