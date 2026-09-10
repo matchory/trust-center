@@ -197,6 +197,22 @@ Three properties this must keep:
 - It is one check per distinct required template among live grants, not one per grant. Templates are
   few, so an operator's most-loaded page pays two queries and a handful of small ones.
 
+**Amended in phase 4: the reading is restricted to *live* grants, which is what the sentence above
+always said and what the implementation did not do.** `blockedGrants` filtered on the requirement
+row alone, so it reported every grant with a broken requirement — revoked and lapsed ones included.
+Live is now expressed in SQL as `grantState`'s two live branches: not revoked, and either still
+running (`expires_at > now`) or still inside the window to accept (`expires_at IS NULL AND
+acceptance_due_at > now`).
+
+Three answers changed for a revoked or lapsed grant, and all three are one function's callers, which
+is why the fix is one function: the Overview's blocked tile no longer counts work nobody can do, its
+attention row no longer lists it, and A4's badge no longer reads "Blocked" over a revocation date —
+on a screen that gets printed into audit packs.
+
+The signature is `blockedGrants(db, locales, now = new Date())`. `now` is a parameter for the same
+reason `locales` is: a test moves the clock rather than the data, and the caller that wants "as of
+this render" says so.
+
 ---
 
 ## 5. The table layer
@@ -222,6 +238,12 @@ no-JS narrow viewport gets every column and a horizontally broken table. Instead
 in the column's TanStack `meta`, and `DataTable` emits it as a class. Configuration in one place,
 behaviour still free of hydration.
 
+**Amended in phase 4: `hideBelow` stayed on the `AdminColumn`, not in TanStack's `columnMeta`.**
+`columnMeta` is declared once per table through module augmentation, so it cannot carry a row-typed
+`cell` snippet — and splitting one column's properties across two declarations to move a single
+string buys nothing. The rule above is untouched and is the reason: the breakpoint is still a class,
+never column visibility.
+
 For the same reason, **segment pill counts are server-computed** (§6.2) rather than TanStack faceted
 counts: faceted counts exist only once JS runs, and the mockups draw those numbers as part of the
 page.
@@ -235,6 +257,20 @@ green as the net for the swap. New capability arrives as opt-in props.
 Then, as each screen is rebuilt in phases 4 and 5, it moves to real per-column `ColumnDef`s with
 sorting and `meta`, replacing that page's one large `{#if key === '…'}` chain. No screen is rewritten
 twice, and the interim API is a superset of today's rather than a parallel one.
+
+**Amended in phase 4, on what a per-column def actually carries and when sorting arrived.** A column
+declares its own `cell` snippet as an `AdminColumn<Row>` field, and the snippet is declared in the
+page's **template**, not its `<script>`: a snippet declared in markup is not in scope inside the
+script block, so the column list is built in the markup beside the snippets it names. That replaced
+each page's `{#if key === '…'}` chain exactly as planned.
+
+**Sorting arrived with them, in phase 4 rather than phase 5, by the repository owner's decision.**
+`TABLE_FEATURES` gains row sorting, and its comment saying sorting is deliberately absent is false
+and has been replaced. A column opts in by declaring `sortValue`, which *is* its TanStack accessor —
+which is why `getColumnCanGlobalFilter` had to be pinned to the first column explicitly: table-core's
+own `!!column.accessorFn` gate stopped restricting eligibility once more than one column had an
+accessor. Sorting is client state, like the filter box: an operator with no JavaScript gets the
+server's order, which every screen chooses deliberately (§5.1).
 
 `(portal)/subprocessors` **does not** adopt TanStack. It is a cookie-free, cacheable public page
 listing a handful of rows with no sorting requirement; a table engine buys it nothing and adds JS to
@@ -417,6 +453,13 @@ What A9 adds is column shedding — *"the columns Firma and Erteilt move into th
 therefore shed and not shown anywhere — `expiresAt`, the date an operator acts on, stays. Recorded as
 `GRANT-DETAIL-MISSING` rather than resolved here, because a new route is A4's business, not chrome's.
 
+**Phase 4 built it, and this promise is kept.** `/admin/grants/[id]` exists, and the columns shed
+below `md` — Firma and Erteilt — are shown there, alongside what the list cannot hold: the term, the
+acceptance deadline, the requirement set with each agreement's disposition, and §4's blocked reading
+in full. It is **read-only** by design: revocation stays on the list, where the one write path and
+its frozen `grant-revoke-{id}` id already are. A reader looking for a revoke button here should not
+find one and should not file it as missing.
+
 Every new string lands in `messages/en.json` and `messages/de.json` together. A9 supplies German for
 several of them.
 
@@ -586,6 +629,31 @@ decision already taken.
 "Export as CSV" reuses the audit export's writer, and therefore inherits its formula-injection
 hardening (commit `a87c406`).
 
+**Amended in phase 4, on three points this section left open.**
+
+**The parameter is `?segment=`, and the parser is `parseRequestSegment`.** This screen's segments are
+the page's whole subject, so the parameter is bare; the Overview keeps `?requests=` because it
+namespaces one list among several on a page that will grow another (§8.4). The parser was renamed
+from `parseSegment` when the grants list gained segments of its own: two parsers over two
+vocabularies must not share one name.
+
+**The rule beneath an auto-decided row is read from the ledger, in two halves.** Its **id** comes
+from the decision's `access_request.*` audit event — the fact of which rule decided, frozen at the
+decision — and its **pattern** is read from the rule row as it stands today, because a pattern is
+what an operator recognises. A rule deleted since reads as *deleted*, not as nothing: an auto-decided
+row with no rule beneath it would look like a bug in the derivation rather than like configuration
+that moved on.
+
+**The CSV export logs `request_export.generated`,** carrying `segment` and `rowCount` and never the
+rows — every row holds a requester's address and name, which §10 confines to `ip`/`ua`/`actor_id`.
+It is gated on **any signed-in staff member**, not on an admin: this file carries what the queue
+already shows an approver on screen, so an admin-only gate would protect nothing (the audit export
+differs because its log carries every actor's IP). It publishes `decided_by` as `staff` or `rule` —
+the derivation §8.5.4 already relies on — and not the rule's pattern, which stays on screen. The
+writer moved to `$lib/server/csv.ts` so that two routes share one implementation of the
+formula-injection rule; a second route reaching across route folders for it is how one copy becomes
+two.
+
 ### 9.2 Request detail (A3)
 
 Layout only: the one-form-three-submits pattern A3 describes **already exists** as `?/approve`,
@@ -601,11 +669,43 @@ DOM order *wherever* the cursor is — not only inside the approve block. The pr
 Approve is first; a comment says so, since reordering the rail for visual reasons would silently move
 what Enter does.
 
+**Amended in phase 4, on what went into which block.** The **term field** moved into the Approve
+block, because it is the input that block's button consumes. The **reason textarea stayed in the main
+column**: it is posted whichever of the three submits fires, and the approval mail renders it too, so
+filing it under Deny would say something false about it. Each rail block carries a one-line hint
+under its heading — Deny says the reason reaches the requester, Request info says the request stays
+open and the follow-up happens outside this system. Deny is `danger`, and Approve is still the page's
+only filled button, which is what §11 asserts.
+
+The "This requester before" panel is keyed on the **actor**, not on the request — which is both what
+the panel is about and why a purged requester's history correctly comes back empty: pseudonymised
+events no longer carry an actor id. The load **projects** it to an id, a date and an action name
+rather than returning `queryEvents`' whole rows: a load's return value is serialised to the browser
+whether a component reads it or not, and those rows carry this requester's `ip` and `ua`.
+
 ### 9.3 Grants (A4)
 
 `SegmentedFilter`; `GrantStateBadge` extended with `blocked`; §5.3's problem sub-row; revoked rows
 kept visible and struck through with their time and reason under the badge. Revoked rows staying
 visible matters for a console whose screens get printed into audit packs.
+
+**Amended in phase 4: "and reason" comes out.** No revocation reason is recorded anywhere —
+`revokeGrant` writes `revoked_at` and `revoked_by_staff_id`, the revoke form posts a grant id, and
+`access_grant.revoked` declares no meta keys — and none was invented. The struck-through row and the
+detail view both carry the revocation **date**. Inventing the reason would have meant either a
+migration this phase does not need or 500 characters of operator free text in a column that can never
+be corrected or redacted, which is the hazard `access_rule.*`'s `note` already taught this codebase.
+
+**The segments are Live / Blocked / All, defaulting to All.** This section asked for a
+`SegmentedFilter` without naming its segments. All is the resting state, and that is a decision
+rather than a fallback: this screen's stated property is that revoked rows stay visible. Live and
+Blocked are the filters an operator reaches for. They are **not a partition** — a blocked grant is
+live, which is what makes it worth reporting, so it appears under both and its badge reads `blocked`
+in either.
+
+**`blocked` takes the octagon,** not the triangle. A blocked row draws its badge directly above a
+`danger` `Notice` saying the same thing, and two shapes for one meaning is what
+`NOTICE-GLYPH-COLLISION` was about. The rule that settles it: **tone decides the shape.**
 
 ### 9.4 Audit log (A5)
 
@@ -744,7 +844,12 @@ Each ends green. Nothing half-lands.
    becomes the Overview; the nav reaches the 21 entries §7.2 counted, which needed
    `isSectionActive` to match the console's root exactly — every other admin path starts with
    `/admin/`, so a prefix match marked the Overview current on all twenty other screens.
-4. **Work screens** — A2, A3, A4, each adopting per-column `ColumnDef`s (§5.2).
+4. **Work screens** — A2, A3, A4, each adopting per-column `ColumnDef`s (§5.2). **Landed with two
+   additions.** Per-column **sorting** was brought forward from phase 5 by the repository owner's
+   decision, because it is one change to how a column is declared and every screen in this phase
+   consumes it (§5.2). And `/admin/grants/[id]`, a route this spec did not schedule, was built to
+   close `GRANT-DETAIL-MISSING` — §7.4 sheds two columns *into the detail view*, and until this phase
+   there was no detail view to shed them into.
 5. **Content and settings screens** — A5, A6, A7, A8.
 6. **Sweep** — a screenshot pass at 1440×900 and 900×900 against the mockups, and the backlog
    entries below.

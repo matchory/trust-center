@@ -86,7 +86,7 @@
 - Produces: `AdminColumn<Row = unknown>` with `cell?: Snippet<[Row]>` and `sortValue?: (row: Row) => string | number`; `columnDefsFrom<Row extends RowData>(columns, searchText): ColumnDef<AdminFeatures, Row>[]`; `AdminFeatures = typeof TABLE_FEATURES`. `DataTable`'s `cell` prop becomes optional. Header buttons carry `data-testid="{testIdPrefix}-sort-{key}"`.
 - Consumes: `TABLE_FEATURES`, `HIDE_BELOW` and the `AdminColumn` shape as phase 1 left them.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/unit/admin-table.test.ts`:
 
@@ -161,7 +161,7 @@ describe('columnDefsFrom', () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:unit tests/unit/admin-table.test.ts
@@ -169,7 +169,7 @@ pnpm test:unit tests/unit/admin-table.test.ts
 
 Expected: FAIL — `columnDefsFrom is not exported by src/lib/admin/table.ts`.
 
-- [ ] **Step 3: Extend the column contract and the feature set**
+- [x] **Step 3: Extend the column contract and the feature set**
 
 Replace the whole of `src/lib/admin/table.ts` with:
 
@@ -304,7 +304,7 @@ export function columnDefsFrom<Row extends RowData>(
 }
 ```
 
-- [ ] **Step 4: Run the test and watch it pass**
+- [x] **Step 4: Run the test and watch it pass**
 
 ```sh
 pnpm test:unit tests/unit/admin-table.test.ts
@@ -312,7 +312,7 @@ pnpm test:unit tests/unit/admin-table.test.ts
 
 Expected: PASS, three cases.
 
-- [ ] **Step 5: Render the per-column cell and the sortable header**
+- [x] **Step 5: Render the per-column cell and the sortable header**
 
 In `src/lib/components/admin/DataTable.svelte`, change the imports:
 
@@ -432,7 +432,7 @@ Render a column's own cell, falling back to the table's:
 					{/each}
 ```
 
-- [ ] **Step 6: Prove the sixteen call sites still compile, and the states sheet with them**
+- [x] **Step 6: Prove the sixteen call sites still compile, and the states sheet with them**
 
 ```sh
 npx prettier --write src/lib/admin/table.ts src/lib/components/admin/DataTable.svelte tests/unit/admin-table.test.ts
@@ -443,7 +443,7 @@ Expected: both green, `0 ERRORS`. `pnpm check` is the real gate for this task �
 
 The click path — a header click reordering rows — is proven by e2e in Task 4, which is the first screen with a sortable header. Do not claim it works before then.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```sh
 git add src/lib/admin/table.ts src/lib/components/admin/DataTable.svelte tests/unit/admin-table.test.ts
@@ -465,7 +465,7 @@ A2 needs three numbers and one filtered list. §5.1 requires the pill counts to 
 - Consumes: `OPEN_REQUEST_STATUSES`, `AdminRequestRow`, `RequestSegment` (from `$lib/admin-types`).
 - Produces: `listRequestsForAdmin(db, options?: ListRequestsOptions)` where `ListRequestsOptions = { statuses?: readonly AccessRequestStatus[]; limit?: number }`; `statusesForSegment(segment: RequestSegment): readonly AccessRequestStatus[] | undefined`; `requestSegmentCounts(db): Promise<Record<RequestSegment, number>>`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/integration/access-requests.test.ts`:
 
@@ -557,7 +557,7 @@ describe('the queue reads by segment', () => {
 
 Add `listRequestsForAdmin`, `requestSegmentCounts` and `statusesForSegment` to that file's import from `../../src/lib/server/access/requests`, and make sure `randomUUID`, `inArray`, `eq`, `beforeAll`, `afterAll`, `describe`, `accessRequest`, `requester` and `seedRequester` are imported there (most already are — check rather than assume).
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:integration tests/integration/access-requests.test.ts -t 'the queue reads by segment'
@@ -565,7 +565,7 @@ pnpm test:integration tests/integration/access-requests.test.ts -t 'the queue re
 
 Expected: FAIL — `statusesForSegment is not a function`.
 
-- [ ] **Step 3: Give the queue's read its options**
+- [x] **Step 3: Give the queue's read its options**
 
 In `src/lib/server/access/requests.ts`, add beside `OPEN_REQUEST_STATUSES`:
 
@@ -691,7 +691,7 @@ export async function listRequestsForAdmin(
 
 The rest of the function body is unchanged.
 
-- [ ] **Step 4: Make the Overview a caller rather than a filter**
+- [x] **Step 4: Make the Overview a caller rather than a filter**
 
 Replace `recentRequests` in `src/lib/server/admin/overview.ts`:
 
@@ -733,7 +733,7 @@ import {
 
 `OPEN_REQUEST_STATUSES` goes: `recentRequests` was its only reader in this file — it built a `Set` from it to partition the queue in memory, which is the work that moved into SQL. `eslint` fails on the unused import if you leave it.
 
-- [ ] **Step 5: Run the tests and watch them pass**
+- [x] **Step 5: Run the tests and watch them pass**
 
 ```sh
 pnpm test:integration tests/integration/access-requests.test.ts tests/integration/overview.test.ts
@@ -741,7 +741,7 @@ pnpm test:integration tests/integration/access-requests.test.ts tests/integratio
 
 Expected: PASS. `overview.test.ts` is included because its embedded-table case now goes through SQL rather than through a JS filter, and it is the assertion that says the answer did not change.
 
-- [ ] **Step 6: Mutate, to prove the counts case can fail**
+- [x] **Step 6: Mutate, to prove the counts case can fail**
 
 Temporarily make `requestSegmentCounts` count `info_requested` as decided (move it out of the `open` set), and re-run:
 
@@ -751,7 +751,7 @@ pnpm test:integration tests/integration/access-requests.test.ts -t 'counts every
 
 Expected: FAIL on the `counts.pending` comparison. Restore the code, re-run, expect PASS. Without this the case passes on any partition of the two numbers.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```sh
 npx prettier --write src/lib/server/access/requests.ts src/lib/server/admin/overview.ts tests/integration/access-requests.test.ts
@@ -774,7 +774,7 @@ git commit -m "feat(admin): the queue filters and counts by segment in SQL"
 **Interfaces:**
 - Produces: `rulesThatDecided(db, requestIds: readonly string[]): Promise<Map<string, DecidingRule>>`, `DecidingRule = { ruleId: string; pattern: string | null }`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/integration/attribution.test.ts`:
 
@@ -877,7 +877,7 @@ it('reports nothing for a decision a person took', async () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:integration tests/integration/attribution.test.ts
@@ -885,7 +885,7 @@ pnpm test:integration tests/integration/attribution.test.ts
 
 Expected: FAIL — cannot resolve `../../src/lib/server/access/attribution`.
 
-- [ ] **Step 3: Write the reader**
+- [x] **Step 3: Write the reader**
 
 Create `src/lib/server/access/attribution.ts`:
 
@@ -978,7 +978,7 @@ export async function rulesThatDecided(
 }
 ```
 
-- [ ] **Step 4: Run the tests and watch them pass, shuffled**
+- [x] **Step 4: Run the tests and watch them pass, shuffled**
 
 ```sh
 pnpm test:integration tests/integration/attribution.test.ts
@@ -987,7 +987,7 @@ pnpm test:integration --sequence.shuffle.files --sequence.shuffle.tests --sequen
 
 Expected: PASS both times. The shuffle is what says the three cases do not depend on each other's rows or on declaration order.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 npx prettier --write src/lib/server/access/attribution.ts tests/integration/attribution.test.ts
@@ -1015,7 +1015,7 @@ The screen: `SegmentedFilter` (Pending / Decided / All) on a query parameter, th
 - Consumes: `listRequestsForAdmin`, `statusesForSegment`, `requestSegmentCounts` (Task 2); `rulesThatDecided` (Task 3); `AdminColumn.cell` / `.sortValue` (Task 1).
 - Produces: the load returns `{ requests, counts, segment, rules }` where `rules` is `Record<string, DecidingRule>`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `tests/e2e/admin-requests.spec.ts`:
 
@@ -1140,7 +1140,7 @@ test('an auto-approved row names the rule that decided it', async ({ page }) => 
 
 Add to that file's imports: `createRule`, `deleteRule` from `../../src/lib/server/access/rules`, and `accessRequest` to the schema import.
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1149,7 +1149,7 @@ pnpm test:e2e tests/e2e/admin-requests.spec.ts --project=app
 
 Expected: FAIL — no `request-segment-*` pills, no `request-rule-*` line, no sortable header. (The `pendingRequest` cases that already existed still pass.)
 
-- [ ] **Step 3: Rename the request-segment parser**
+- [x] **Step 3: Rename the request-segment parser**
 
 In `src/lib/admin-types.ts`:
 
@@ -1178,7 +1178,7 @@ import { parseRequestSegment } from '$lib/admin-types';
 	const segment = parseRequestSegment(url.searchParams.get('requests'));
 ```
 
-- [ ] **Step 4: Load the segment, the counts and the rules**
+- [x] **Step 4: Load the segment, the counts and the rules**
 
 Replace `src/routes/(admin)/admin/requests/+page.server.ts` entirely:
 
@@ -1225,7 +1225,7 @@ export const load: PageServerLoad = async ({ url }) => {
 };
 ```
 
-- [ ] **Step 5: Rebuild the screen with per-column cells**
+- [x] **Step 5: Rebuild the screen with per-column cells**
 
 Replace `src/routes/(admin)/admin/requests/+page.svelte` entirely:
 
@@ -1355,7 +1355,7 @@ Replace `src/routes/(admin)/admin/requests/+page.svelte` entirely:
 />
 ```
 
-- [ ] **Step 6: Add the two new strings**
+- [x] **Step 6: Add the two new strings**
 
 `messages/en.json`:
 
@@ -1373,7 +1373,7 @@ Replace `src/routes/(admin)/admin/requests/+page.svelte` entirely:
 
 Both files stay sorted; insert each key in its alphabetical place.
 
-- [ ] **Step 7: Run the e2e and watch it pass**
+- [x] **Step 7: Run the e2e and watch it pass**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1382,7 +1382,7 @@ pnpm test:e2e tests/e2e/admin-requests.spec.ts tests/e2e/admin-primitives.spec.t
 
 Expected: PASS. `admin-primitives.spec.ts` and `admin-overview.spec.ts` are run **untouched**: the first walks every admin route for a second filled button (this screen adds none) and exercises the filtered-empty row, the second is what the segment rename could have broken.
 
-- [ ] **Step 8: Mutate, to prove the sort case can fail**
+- [x] **Step 8: Mutate, to prove the sort case can fail**
 
 Temporarily drop `sortValue` from the requester column and re-run:
 
@@ -1392,7 +1392,7 @@ pnpm test:e2e tests/e2e/admin-requests.spec.ts --project=app -g 'sorts by a colu
 
 Expected: FAIL — the header is not a button, so the click has nothing to hit. Restore, re-run, expect PASS. This is the assertion that Task 1's runtime path works at all.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```sh
 npx prettier --write "src/routes/(admin)/admin/requests/+page.server.ts" "src/routes/(admin)/admin/requests/+page.svelte" "src/routes/(admin)/admin/+page.server.ts" src/lib/admin-types.ts messages/en.json messages/de.json tests/e2e/admin-requests.spec.ts
@@ -1423,7 +1423,7 @@ git commit -m "feat(admin): A2 — the queue gets segments, an aged badge and it
 - Consumes: `csvRow` / `csvField`, `listRequestsForAdmin`, `statusesForSegment`, `parseRequestSegment`.
 - Produces: `GET /{locale}/admin/requests/export?segment=…` returning `text/csv`, and the audit action `request_export.generated`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `tests/e2e/admin-requests.spec.ts`:
 
@@ -1472,7 +1472,7 @@ test('the export refuses a caller with no staff session', async ({ page }) => {
 
 Add `signInAsApprover` to that file's import from `../helpers/admin`.
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1481,7 +1481,7 @@ pnpm test:e2e tests/e2e/admin-requests.spec.ts --project=app -g 'export'
 
 Expected: FAIL — 404 on the export URL, and no `request-export` link.
 
-- [ ] **Step 3: Move the writer**
+- [x] **Step 3: Move the writer**
 
 ```sh
 git mv "src/routes/(admin)/admin/audit/export/csv.ts" src/lib/server/csv.ts
@@ -1515,7 +1515,7 @@ import { csvRow } from '$lib/server/csv';
 import { csvField, csvRow } from '../../src/lib/server/csv';
 ```
 
-- [ ] **Step 4: Declare the audit action**
+- [x] **Step 4: Declare the audit action**
 
 In `src/lib/server/audit/meta-keys.ts`, beside `audit_export.generated`:
 
@@ -1528,7 +1528,7 @@ In `src/lib/server/audit/meta-keys.ts`, beside `audit_export.generated`:
 	'request_export.generated': ['segment', 'rowCount'],
 ```
 
-- [ ] **Step 5: Write the route**
+- [x] **Step 5: Write the route**
 
 Create `src/routes/(admin)/admin/requests/export/+server.ts`:
 
@@ -1643,7 +1643,7 @@ export const GET: RequestHandler = async (event) => {
 };
 ```
 
-- [ ] **Step 6: Put the button on the screen**
+- [x] **Step 6: Put the button on the screen**
 
 In `src/routes/(admin)/admin/requests/+page.svelte`, add to the imports:
 
@@ -1676,7 +1676,7 @@ and replace the `PageHeader` call:
 `messages/en.json`: `"admin_requests_export": "Export CSV",`
 `messages/de.json`: `"admin_requests_export": "CSV exportieren",`
 
-- [ ] **Step 7: Run the tests and watch them pass**
+- [x] **Step 7: Run the tests and watch them pass**
 
 ```sh
 pnpm test:unit tests/unit/audit-csv.test.ts tests/unit/audit-meta-keys.test.ts
@@ -1687,7 +1687,7 @@ pnpm test:e2e tests/e2e/admin-requests.spec.ts tests/e2e/analytics.spec.ts --pro
 
 Expected: all PASS. `audit-meta-keys.test.ts` is the static guard that refuses an undeclared action name; `analytics.spec.ts` is what says the audit export still works after its writer moved.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```sh
 npx prettier --write src/lib/server/csv.ts "src/routes/(admin)/admin/audit/export/+server.ts" "src/routes/(admin)/admin/requests/export/+server.ts" "src/routes/(admin)/admin/requests/+page.svelte" src/lib/server/audit/meta-keys.ts tests/unit/audit-csv.test.ts messages/en.json messages/de.json tests/e2e/admin-requests.spec.ts
@@ -1710,7 +1710,7 @@ git commit -m "feat(admin): A2 exports its segment as CSV, through the audit exp
 **Interfaces:**
 - Produces: `blockedGrants(db, locales, now?: Date)`. The extra argument is optional and both existing callers are unchanged.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Append to `tests/integration/blocked-grants.test.ts`:
 
@@ -1760,7 +1760,7 @@ it('stops reporting a grant whose acceptance deadline has passed', async () => {
 
 Add `accessGrant` to that file's schema import.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:integration tests/integration/blocked-grants.test.ts
@@ -1768,7 +1768,7 @@ pnpm test:integration tests/integration/blocked-grants.test.ts
 
 Expected: FAIL — both new cases report `true` where they expect `false`.
 
-- [ ] **Step 3: Filter to live grants**
+- [x] **Step 3: Filter to live grants**
 
 In `src/lib/server/access/blocked.ts`, change the imports and the requirements query:
 
@@ -1822,7 +1822,7 @@ Add to the module comment, after the three properties §4 requires:
  *   is, so a test can move the clock instead of the data.
 ```
 
-- [ ] **Step 4: Run the tests and watch them pass**
+- [x] **Step 4: Run the tests and watch them pass**
 
 ```sh
 pnpm test:integration tests/integration/blocked-grants.test.ts tests/integration/overview.test.ts
@@ -1831,7 +1831,7 @@ pnpm test:integration --sequence.shuffle.files --sequence.shuffle.tests --sequen
 
 Expected: PASS. `overview.test.ts`'s blocked case seeds an inert grant with a future deadline, so it is live and its delta of 1 is unchanged — which is what says this narrowed the set without breaking the tile.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```sh
 npx prettier --write src/lib/server/access/blocked.ts tests/integration/blocked-grants.test.ts
@@ -1858,7 +1858,7 @@ Read-only, deliberately: revocation stays on the list, where `grant-revoke-{id}`
 - Consumes: `grantState`, `grantTiers`, `grantGroups`, `grantRequirements`, `listTemplates`, `blockedGrants`, `groupNames`.
 - Produces: `getGrantForAdmin(db, id, now?): Promise<AdminGrantDetail | null>`, `AdminGrantDetail extends AdminGrantRow` with `companyDomain`, `termDays`, `requestId`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/e2e/admin-grants.spec.ts`:
 
@@ -1940,7 +1940,7 @@ test('a grant id that is not a uuid is a 404, not a 500', async ({ page }) => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1949,7 +1949,7 @@ pnpm test:e2e tests/e2e/admin-grants.spec.ts --project=app
 
 Expected: FAIL — the detail URL 404s.
 
-- [ ] **Step 3: Read one grant**
+- [x] **Step 3: Read one grant**
 
 Append to `src/lib/server/access/grants.ts`, after `listGrantsForAdmin`:
 
@@ -2021,7 +2021,7 @@ export async function getGrantForAdmin(
 
 Add `grantGroups` and `grantTiers` to that file's import from `./scope` (it already imports from there).
 
-- [ ] **Step 4: Write the load**
+- [x] **Step 4: Write the load**
 
 Create `src/routes/(admin)/admin/grants/[id]/+page.server.ts`:
 
@@ -2088,7 +2088,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 ```
 
-- [ ] **Step 5: Write the page**
+- [x] **Step 5: Write the page**
 
 Create `src/routes/(admin)/admin/grants/[id]/+page.svelte`:
 
@@ -2206,7 +2206,7 @@ Create `src/routes/(admin)/admin/grants/[id]/+page.svelte`:
 </div>
 ```
 
-- [ ] **Step 6: Add the three new strings**
+- [x] **Step 6: Add the three new strings**
 
 `messages/en.json`:
 
@@ -2224,7 +2224,7 @@ Create `src/routes/(admin)/admin/grants/[id]/+page.svelte`:
 	"admin_requirement_waived": "Erlassen",
 ```
 
-- [ ] **Step 7: Run the tests and watch them pass**
+- [x] **Step 7: Run the tests and watch them pass**
 
 ```sh
 pnpm check
@@ -2234,7 +2234,7 @@ pnpm test:e2e tests/e2e/admin-grants.spec.ts tests/e2e/admin-primitives.spec.ts 
 
 Expected: PASS. `admin-primitives.spec.ts` matters here for a reason worth stating: this page has **no** filled button, and its walk reads the nav — which does not include a detail route — so the assertion this page has to satisfy is the `pnpm check`ed breadcrumb contract instead.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```sh
 npx prettier --write src/lib/server/access/grants.ts "src/routes/(admin)/admin/grants/[id]/+page.server.ts" "src/routes/(admin)/admin/grants/[id]/+page.svelte" messages/en.json messages/de.json tests/e2e/admin-grants.spec.ts
@@ -2267,7 +2267,7 @@ git commit -m "feat(admin): a grant gets the detail view A9 sheds its columns in
 - Consumes: `blockedGrants` (Task 6), `AdminColumn.cell` / `.sortValue` (Task 1), `DataTable`'s `problem` / `hasProblem` / `segments`.
 - Produces: `GRANT_SEGMENTS`, `GrantSegment`, `DEFAULT_GRANT_SEGMENT`, `parseGrantSegment`, `LIVE_GRANT_STATES`, `matchesGrantSegment` in `$lib/admin-types`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `tests/e2e/admin-grants.spec.ts`:
 
@@ -2331,7 +2331,7 @@ test('the grants list links each row to its detail view', async ({ page }) => {
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -2340,7 +2340,7 @@ pnpm test:e2e tests/e2e/admin-grants.spec.ts --project=app
 
 Expected: FAIL — the badge reads "Zustimmung ausstehend", there are no pills, no sub-row and no link.
 
-- [ ] **Step 3: Give the grants list its segment vocabulary**
+- [x] **Step 3: Give the grants list its segment vocabulary**
 
 Append to `src/lib/admin-types.ts`:
 
@@ -2394,7 +2394,7 @@ and add the type import at the top of that file:
 import type { GrantState } from './nda-types';
 ```
 
-- [ ] **Step 4: Give `blocked` the octagon**
+- [x] **Step 4: Give `blocked` the octagon**
 
 In `src/lib/components/admin/GrantStateBadge.svelte`, change the import and the glyph map:
 
@@ -2417,7 +2417,7 @@ In `src/lib/components/admin/GrantStateBadge.svelte`, change the import and the 
 	};
 ```
 
-- [ ] **Step 5: Filter and count in the load**
+- [x] **Step 5: Filter and count in the load**
 
 Replace the `load` in `src/routes/(admin)/admin/grants/+page.server.ts` (the `actions` block below it is unchanged):
 
@@ -2476,7 +2476,7 @@ and add to that file's imports:
 import { matchesGrantSegment, parseGrantSegment } from '$lib/admin-types';
 ```
 
-- [ ] **Step 6: Teach `DataTable` the row class**
+- [x] **Step 6: Teach `DataTable` the row class**
 
 One new prop, added here rather than in Task 1 because A4 is what needs it: §9.3 wants a revoked row to *read* as ended while staying visible, and a `<td>`-level class cannot strike a row through. It exists before the next step uses it, so no step in this task leaves the tree uncompilable. In `src/lib/components/admin/DataTable.svelte` add it to the props:
 
@@ -2503,7 +2503,7 @@ and on the data row:
 				>
 ```
 
-- [ ] **Step 7: Rebuild the screen**
+- [x] **Step 7: Rebuild the screen**
 
 Replace `src/routes/(admin)/admin/grants/+page.svelte` entirely:
 
@@ -2672,7 +2672,7 @@ Replace `src/routes/(admin)/admin/grants/+page.svelte` entirely:
 </DataTable>
 ```
 
-- [ ] **Step 8: Add the three new strings**
+- [x] **Step 8: Add the three new strings**
 
 `messages/en.json`:
 
@@ -2690,7 +2690,7 @@ Replace `src/routes/(admin)/admin/grants/+page.svelte` entirely:
 	"admin_grants_live": "Laufend",
 ```
 
-- [ ] **Step 9: Run the tests and watch them pass**
+- [x] **Step 9: Run the tests and watch them pass**
 
 ```sh
 pnpm check
@@ -2700,7 +2700,7 @@ pnpm test:e2e tests/e2e/admin-grants.spec.ts tests/e2e/admin-access.spec.ts test
 
 Expected: all PASS, and `admin-access.spec.ts`, `admin-primitives.spec.ts` and `nda-journey.spec.ts` **untouched** — they are the three files that assert on this screen's frozen ids (`grant-state-{id}`, `grant-revoke-{id}`, the narrow-viewport column shedding, `grant-{id}` containing an em dash).
 
-- [ ] **Step 10: Mutate, to prove the blocked case can fail**
+- [x] **Step 10: Mutate, to prove the blocked case can fail**
 
 Temporarily set `displayState` to `grant.state` unconditionally in the load, and re-run:
 
@@ -2710,7 +2710,7 @@ pnpm test:e2e tests/e2e/admin-grants.spec.ts --project=app -g 'blocked grant say
 
 Expected: FAIL on the badge text. Restore, re-run, expect PASS. Then do the same for the sub-row by temporarily returning `hasProblem={() => false}`: expected FAIL on `grant-{id}-problem`.
 
-- [ ] **Step 11: Commit**
+- [x] **Step 11: Commit**
 
 ```sh
 npx prettier --write src/lib/admin-types.ts src/lib/components/admin/GrantStateBadge.svelte src/lib/components/admin/DataTable.svelte "src/routes/(admin)/admin/grants/+page.server.ts" "src/routes/(admin)/admin/grants/+page.svelte" messages/en.json messages/de.json tests/e2e/admin-grants.spec.ts
@@ -2736,7 +2736,7 @@ git commit -m "feat(admin): A4 — segments, a blocked badge and a problem row o
 - Consumes: `queryEvents`, `RequestStateBadge`.
 - Produces: the load additionally returns `history: { id: string; at: Date; action: string }[]`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `tests/e2e/admin-requests.spec.ts`:
 
@@ -2786,7 +2786,7 @@ test('a decided request still shows its status and its history', async ({ page }
 });
 ```
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -2795,7 +2795,7 @@ pnpm test:e2e tests/e2e/admin-requests.spec.ts --project=app -g 'rail|requester 
 
 Expected: FAIL — Deny is `secondary`, there is no `decision-approve-block` and no `request-history`.
 
-- [ ] **Step 3: Read the requester's own history**
+- [x] **Step 3: Read the requester's own history**
 
 In `src/routes/(admin)/admin/requests/[id]/+page.server.ts`, add the import:
 
@@ -2826,7 +2826,7 @@ The existing `Promise.all` and its six entries are **unchanged**: the history is
 
 and add `history` to the returned object, beside `request` and `breadcrumb`.
 
-- [ ] **Step 4: Build the rail**
+- [x] **Step 4: Build the rail**
 
 In `src/routes/(admin)/admin/requests/[id]/+page.svelte`, replace the status badge's maps and its `<dd>` with the shared component, and add the history panel and the rail.
 
@@ -2954,7 +2954,7 @@ Then restructure the form. Exactly two things move out of today's `Panel`: the *
 {/if}
 ```
 
-- [ ] **Step 5: Add the four new strings**
+- [x] **Step 5: Add the four new strings**
 
 `messages/en.json`:
 
@@ -2974,7 +2974,7 @@ Then restructure the form. Exactly two things move out of today's `Panel`: the *
 	"admin_request_history_company": "Alle Aktivitäten für {domain} →",
 ```
 
-- [ ] **Step 6: Run the tests and watch them pass**
+- [x] **Step 6: Run the tests and watch them pass**
 
 ```sh
 pnpm check
@@ -2984,7 +2984,7 @@ pnpm test:e2e tests/e2e/admin-requests.spec.ts tests/e2e/admin-primitives.spec.t
 
 Expected: PASS, including the six decision cases this file already had — they drive `decision-term-days`, `textarea[name="reason"]`, `requirement-waive` and the three submits, all of which moved on screen and none of which changed id.
 
-- [ ] **Step 7: Mutate, to prove the one-primary case can fail**
+- [x] **Step 7: Mutate, to prove the one-primary case can fail**
 
 Temporarily make Deny `variant="primary"` and re-run:
 
@@ -2994,7 +2994,7 @@ pnpm test:e2e tests/e2e/admin-requests.spec.ts --project=app -g 'only filled but
 
 Expected: FAIL with a count of 2. Restore, re-run, expect PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```sh
 npx prettier --write "src/routes/(admin)/admin/requests/[id]/+page.server.ts" "src/routes/(admin)/admin/requests/[id]/+page.svelte" messages/en.json messages/de.json tests/e2e/admin-requests.spec.ts
@@ -3013,38 +3013,38 @@ Eight decisions in this plan depart from the spec as written. The spec is the go
 - Modify: `docs/superpowers/backlog.md`
 - Modify: `docs/superpowers/plans/2026-09-10-admin-redesign-phase-4-work-screens.md`
 
-- [ ] **Step 1: Amend §5.2 and §5.1**
+- [x] **Step 1: Amend §5.2 and §5.1**
 
 Record that per-column column defs landed as `AdminColumn<Row>` entries carrying their own `cell` snippet — declared in the template, because a snippet declared in markup is not in scope in `<script>` — and that **sorting arrived with them** rather than in phase 5, by the repository owner's decision, so `TABLE_FEATURES`' "sorting is deliberately absent" is now false and has been replaced. Record that `hideBelow` stayed on the column rather than moving into TanStack's `columnMeta`: that slot is declared once per table, so it cannot carry a row-typed `cell` snippet, and splitting one column's properties across two declarations to move a single string buys nothing. §5.1's no-JS rule is untouched and is why: the breakpoint is still a class, not column visibility.
 
-- [ ] **Step 2: Amend §4**
+- [x] **Step 2: Amend §4**
 
 Record that the reading is now restricted to **live** grants — not revoked, and either running or still inside the acceptance window — which is what §4's first sentence always said and what the implementation did not do. Name the three answers that changed for a revoked or lapsed grant: the Overview's tile, its attention row, and A4's badge. Add `now` to the stated signature and say why it is a parameter (the same reason `locales` is).
 
-- [ ] **Step 3: Amend §9.1**
+- [x] **Step 3: Amend §9.1**
 
 Record three things. The parameter is `?segment=` and `parseSegment` is now `parseRequestSegment`, with the Overview keeping `?requests=` because it namespaces a list among several (cross-reference §8.4). The rule beneath an auto-decided row takes its **id** from the decision's audit event and its **pattern** from the rule row today, and a rule since deleted reads as deleted rather than as nothing. The CSV export logs `request_export.generated` (`segment`, `rowCount`), is gated on any signed-in staff member rather than on an admin — the queue's audience, not the audit log's — and publishes `decided_by` (`staff` / `rule`) but not the rule pattern; the writer moved to `$lib/server/csv.ts` so that two routes share one implementation of the formula-injection rule.
 
-- [ ] **Step 4: Amend §9.3 and §7.4**
+- [x] **Step 4: Amend §9.3 and §7.4**
 
 Record that "and reason" comes out of §9.3: no revocation reason is recorded anywhere, and none was invented — the struck-through row and the detail view both carry the revocation *date*. Record the segments (Live / Blocked / All, defaulting to All, not a partition) and why All is the resting state. Record that §7.4's promise is kept: `/admin/grants/[id]` exists, read-only, and the columns A9 sheds below `md` are shown there; revocation stays on the list, where the write path and its frozen test id already are.
 
-- [ ] **Step 5: Amend §9.2 and §12**
+- [x] **Step 5: Amend §9.2 and §12**
 
 §9.2: the term field moved into the Approve block, the reason stayed in the main column (it is posted whichever submit fires, and labelling it under Deny would have been a lie), each rail block carries a one-line hint, and Deny is `danger`. §12's phase 4 line records what landed: A2, A3, A4 and a grant detail route the spec did not schedule, with sorting brought forward from phase 5.
 
-- [ ] **Step 6: Close two backlog entries and narrow a third**
+- [x] **Step 6: Close two backlog entries and narrow a third**
 
 - `GRANT-DETAIL-MISSING` — **closed.** `/admin/grants/[id]` exists; A9's shed columns land there. Record the shape of the resolution (read-only, revocation stays on the list) so a later reader does not re-open it looking for a revoke button.
 - `OVERVIEW-RECENT-FULL-SCAN` — **closed.** The limit and the status filter went into `listRequestsForAdmin`, exactly as the entry said the honest fix would; A2 was the measurement that made it worth doing.
 - `NOTICE-GLYPH-COLLISION` — **narrowed** to `Field`'s validation error, which draws a triangle inside a `text-danger` span. `GrantStateBadge`'s `blocked` now takes the octagon, because A4 draws it directly above a danger `Notice`. Record the rule that settled it: tone decides the shape.
 - `REDESIGN-MOCKUPS-MISSING` — re-read and still open. Say so, and say what phase 4 had to decide without them (A4's segments, the rail's hints), so phase 6's screenshot pass knows what to check first.
 
-- [ ] **Step 7: Tick this plan's checkboxes**
+- [x] **Step 7: Tick this plan's checkboxes**
 
 Every `- [ ]` in this file becomes `- [x]`. Phase 2 shipped with all 55 unticked and the git log was the only record of progress — the state that let a strict-mode violation sit unnoticed in a spec file for four commits.
 
-- [ ] **Step 8: Run the whole suite**
+- [x] **Step 8: Run the whole suite**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -3059,7 +3059,7 @@ pnpm test:integration --sequence.shuffle.files --sequence.shuffle.tests --sequen
 
 §11's contract-preservation rule says every spec but the ones this plan names should pass on markup this phase changed. The files this plan edits deliberately are `tests/e2e/admin-requests.spec.ts` and the new `tests/e2e/admin-grants.spec.ts`. **A third spec needing a change is a signal that a frozen test id or accessible name moved** — find out which before editing it.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```sh
 npx prettier --write docs/superpowers/specs/2026-09-08-admin-redesign-design.md docs/superpowers/backlog.md docs/superpowers/plans/2026-09-10-admin-redesign-phase-4-work-screens.md
