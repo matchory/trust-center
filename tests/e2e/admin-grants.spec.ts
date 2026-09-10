@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
+import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
+import { accessGrant, ndaTemplateVersion } from '../../src/lib/server/db/schema';
 import { seedAgreement, seedInertGrant, seedRequester } from '../setup/fixtures';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
@@ -70,4 +72,62 @@ test('a grant id that is not a uuid is a 404, not a 500', async ({ page }) => {
 	const response = await page.goto('/de/admin/grants/not-a-uuid');
 
 	expect(response?.status()).toBe(404);
+});
+
+test('a blocked grant says so in its badge and in a row of its own', async ({ page }) => {
+	// §4's first drift, on A4: the agreement was renderable when the grant was
+	// minted and stopped being so afterwards. §5.3: the problem gets its own
+	// full-width row directly under the grant it belongs to — never a red
+	// sentence squeezed into a cell.
+	const { grantId, templateId } = await inertGrant();
+	await db
+		.update(ndaTemplateVersion)
+		.set({ retiredAt: new Date() })
+		.where(eq(ndaTemplateVersion.templateId, templateId));
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants');
+
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Blockiert');
+	// The sub-row's id is the row's plus `-problem`: `DataTable` composes row ids
+	// with no `-row-` segment, so reusing the row's own would make every
+	// existing row assertion a strict-mode violation.
+	await expect(page.getByTestId(`grant-${grantId}-problem`)).toBeVisible();
+	// The blocked sentence kept its id when it moved out of the cell (spec §10).
+	await expect(page.getByTestId(`grant-blocked-${grantId}`)).toBeVisible();
+
+	// And the Blocked pill filters to it, on a query parameter that survives a
+	// reload.
+	await page.getByTestId('grant-segment-blocked').click();
+	await expect(page).toHaveURL(/\?segment=blocked$/);
+	await page.reload();
+	await expect(page.getByTestId('grant-segment-blocked')).toHaveAttribute('aria-current', 'true');
+	await expect(page.getByTestId(`grant-${grantId}`)).toBeVisible();
+});
+
+test('a revoked grant stays visible, struck through, with the date it ended', async ({ page }) => {
+	// §9.3, and the reason: these screens get printed into audit packs.
+	const { grantId } = await inertGrant();
+	await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants');
+
+	const row = page.getByTestId(`grant-${grantId}`);
+	await expect(row).toBeVisible();
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Entzogen');
+	await expect(page.getByTestId(`grant-revoked-${grantId}`)).toContainText('Entzogen am');
+	// Struck through, which is how the row reads as ended rather than as one of
+	// the live ones it sits between.
+	await expect(row).toHaveClass(/line-through/);
+});
+
+test('the grants list links each row to its detail view', async ({ page }) => {
+	const { grantId, email } = await inertGrant();
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants');
+
+	await page.getByTestId(`grant-${grantId}`).getByRole('link', { name: email }).click();
+	await expect(page).toHaveURL(new RegExp(`/de/admin/grants/${grantId}$`));
 });

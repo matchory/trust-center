@@ -16,7 +16,8 @@
 		segments = null,
 		activeSegment = '',
 		problem = null,
-		hasProblem = () => true
+		hasProblem = () => true,
+		rowClass = () => ''
 	}: {
 		rows: readonly Row[];
 		columns: readonly AdminColumn<NoInfer<Row>>[];
@@ -60,6 +61,13 @@
 		 * row has a problem) a one-prop call.
 		 */
 		hasProblem?: (row: Row) => boolean;
+		/**
+		 * A per-row class, for a row whose *whole* state is a reading — A4's
+		 * revoked grant, struck through, kept visible because these screens get
+		 * printed into audit packs (spec §9.3). Not a `<td>` class: a strike has
+		 * to cross the row.
+		 */
+		rowClass?: (row: Row) => string;
 	} = $props();
 
 	let query = $state('');
@@ -194,7 +202,7 @@
 			{#each visible as row (row.id)}
 				<tr
 					data-testid="{testIdPrefix}-{row.id}"
-					class="border-t border-line hover:bg-panel-muted/60"
+					class="border-t border-line hover:bg-panel-muted/60 {rowClass(row.original)}"
 				>
 					{#each columns as column (column.key)}
 						<td

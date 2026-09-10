@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CircleSlash, Clock, TriangleAlert } from '@lucide/svelte';
+	import { CircleSlash, Clock, OctagonAlert } from '@lucide/svelte';
 	import Badge from '$lib/components/ui/Badge.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { Component } from 'svelte';
@@ -43,7 +43,11 @@
 		revoked: CircleSlash,
 		pending_acceptance: Clock,
 		unaccepted: Clock,
-		blocked: TriangleAlert
+		// The octagon, matching `Notice`'s `danger` tone rather than its `warn`
+		// one: A4 draws this badge directly above a danger `Notice` saying the
+		// same thing, and two shapes for one meaning is what
+		// `NOTICE-GLYPH-COLLISION` was about. Tone decides the shape.
+		blocked: OctagonAlert
 	};
 
 	/**
