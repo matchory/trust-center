@@ -424,3 +424,47 @@ test('the export refuses a caller with no staff session', async ({ page }) => {
 	const response = await page.request.get('/de/admin/requests/export');
 	expect(response.status()).toBe(403);
 });
+
+test('the decision rail keeps Approve as the page’s only filled button', async ({ page }) => {
+	// §9.2, and §11's assertion stated on the screen it was written for. A10:
+	// destructive is outlined until pressed, so it can never be hit by muscle
+	// memory aimed at a filled button.
+	const { requestId } = await pendingRequest();
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
+
+	await expect(page.locator('[data-variant="primary"]')).toHaveCount(1);
+	await expect(page.getByTestId('decision-approve')).toHaveAttribute('data-variant', 'primary');
+	await expect(page.getByTestId('decision-deny')).toHaveAttribute('data-variant', 'danger');
+	// The term field belongs to the block whose button uses it.
+	await expect(
+		page.getByTestId('decision-approve-block').getByTestId('decision-term-days')
+	).toBeVisible();
+});
+
+test('the request detail shows what this requester did before', async ({ page }) => {
+	// §9.2's panel. Verification records `access_request.pending` against the
+	// requester, so a verified request has a history by construction.
+	const { requestId } = await pendingRequest();
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
+
+	await expect(page.getByTestId('request-history')).toContainText('access_request.pending');
+
+	// And it leads to the company page, which is where a domain's whole history
+	// already lives.
+	await page.getByTestId('request-history-company').click();
+	await expect(page).toHaveURL(/\/de\/admin\/companies\//);
+});
+
+test('a decided request still shows its status and its history', async ({ page }) => {
+	// The form goes away on a decision; the record does not.
+	const { requestId } = await pendingRequest();
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
+	await page.getByTestId('decision-approve').click();
+
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Genehmigt');
+	await expect(page.getByTestId('request-history')).toBeVisible();
+	await expect(page.getByTestId('decision-approve')).toHaveCount(0);
+});
