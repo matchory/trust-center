@@ -5,10 +5,32 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Notice from '$lib/components/ui/Notice.svelte';
+	import { contrastRatio, WCAG_AA_TEXT } from '$lib/contrast';
+	import { formatDateTime } from '$lib/format';
+	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	/**
+	 * The two colours the readout is about, held as local state because it
+	 * updates as the operator drags the picker — before anything is saved and
+	 * without a round trip. Seeded from the saved values; `data` is the fallback
+	 * on a fresh load, not a source these track.
+	 */
+	// svelte-ignore state_referenced_locally
+	let primary = $state(data.branding.primaryColor);
+	// svelte-ignore state_referenced_locally
+	let surface = $state(data.branding.surfaceColor);
+
+	// The operator's brand colour as *text on their own portal's surface*, which
+	// is the pair §2.4 measures and the pair a reader actually has to resolve.
+	// Not against the console: this page changes nothing here (see the copy
+	// below).
+	let ratio = $derived(contrastRatio(primary, surface));
+	let passes = $derived(ratio >= WCAG_AA_TEXT);
 </script>
 
 <PageHeader title={m.admin_branding()} />
@@ -30,7 +52,7 @@
 					type="color"
 					data-testid="branding-primary-color"
 					name="primaryColor"
-					value={data.branding.primaryColor}
+					bind:value={primary}
 					class="h-9 w-16 rounded border border-line"
 				/>
 			</Field>
@@ -38,11 +60,28 @@
 			<Field label={m.admin_color_surface()}>
 				<input
 					type="color"
+					data-testid="branding-surface-color"
 					name="surfaceColor"
-					value={data.branding.surfaceColor}
+					bind:value={surface}
 					class="h-9 w-16 rounded border border-line"
 				/>
 			</Field>
+
+			<!-- §9.6's one new mechanism. `data-passes` carries the verdict for the
+			     suite, because the number alone cannot be asserted stably — it moves
+			     with the picker — and the verdict is what the operator is being told.
+			     With no JavaScript this renders the saved pair's ratio, which is
+			     still true, just not live. -->
+			<p
+				data-testid="branding-contrast"
+				data-passes={passes}
+				class="text-sm {passes ? 'text-ink-muted' : 'text-danger'}"
+			>
+				{m.admin_branding_contrast({ ratio: ratio.toFixed(2) })}
+				{#if !passes}
+					· {m.admin_branding_contrast_fails({ target: WCAG_AA_TEXT.toFixed(1) })}
+				{/if}
+			</p>
 
 			<Field label={m.admin_color_ink()}>
 				<input
@@ -78,9 +117,46 @@
 				<p data-testid="branding-error" class="text-sm text-danger">{form.message}</p>
 			{/if}
 
-			<Button variant="primary" data-testid="branding-save" class="justify-self-start">
-				{m.admin_save()}
-			</Button>
+			<div class="flex flex-wrap items-center gap-3">
+				<Button variant="primary" data-testid="branding-save">
+					{m.admin_save()}
+				</Button>
+
+				<!-- A link, not a `type="reset"`: there is no client state to roll
+				     back, so discarding *is* re-reading the server — and after a
+				     failed submit a reset would restore the rejected values, which is
+				     the opposite of what the word means. `data-sveltekit-reload`
+				     forces a real navigation rather than SvelteKit's client router,
+				     which treats a link to the page it is already on as a no-op and
+				     never re-runs the load — leaving every field exactly as the
+				     operator left it instead of what is saved. -->
+				<a
+					href={localizePath('/admin/settings/branding', data.locale)}
+					data-sveltekit-reload
+					data-testid="branding-discard"
+					class="text-sm underline underline-offset-4"
+				>
+					{m.admin_discard()}
+				</a>
+
+				<span class="text-sm text-ink-muted" data-testid="branding-saved-at">
+					{data.updatedAt
+						? m.admin_last_saved({ at: formatDateTime(data.updatedAt, data.locale) })
+						: m.admin_never_saved()}
+				</span>
+			</div>
 		</div>
 	</Panel>
 </form>
+
+<div class="mt-8 max-w-prose">
+	<Notice tone="info" title={m.admin_branding_affects_title()} data-testid="branding-affects">
+		<!-- Static copy, and the second sentence is the load-bearing one: it is
+		     true because the console's accent is a `--ui-` token and the
+		     operator's is `--tc-`, and `tests/unit/theme-tokens.test.ts` (which
+		     forbids `--tc-` in app.css) is what keeps it true. If that boundary
+		     ever moves, this sentence becomes a lie on a compliance product's
+		     settings screen. -->
+		{m.admin_branding_affects_body()}
+	</Notice>
+</div>
