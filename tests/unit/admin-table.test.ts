@@ -21,6 +21,7 @@ const row: Row = {
  */
 type Built = {
 	enableSorting?: boolean;
+	sortFn?: string;
 	accessorFn?: (row: Row, index: number) => unknown;
 };
 
@@ -53,6 +54,23 @@ describe('columnDefsFrom', () => {
 
 		expect(defs[0]!.accessorFn?.(row, 0)).toBe(row.email);
 		expect(defs[1]!.accessorFn).toBeUndefined();
+	});
+
+	it('gives every sortable column the console’s own comparator', () => {
+		// One comparator, not a built-in and not a per-column choice: it dispatches
+		// on the value, which is the only thing that knows whether it is a number.
+		// `alphanumeric` would put `01491…` after `1ccd…` (natural sort), `text`
+		// would order timestamps by digit count, and `basic` would rank `Zebra` above
+		// `acme`.
+		const defs = columnDefsFrom<Row>(
+			[
+				{ key: 'requester', header: 'Requester', sortValue: (r) => r.email },
+				{ key: 'requestedAt', header: 'Requested', sortValue: (r) => r.createdAt.getTime() }
+			],
+			null
+		) as Built[];
+
+		expect(defs.map((def) => def.sortFn)).toEqual(['compare', 'compare']);
 	});
 
 	it('lets a sortable first column keep the search box working', () => {

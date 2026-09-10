@@ -2,7 +2,7 @@
 	import { CircleCheck, CircleSlash, CircleX, Clock } from '@lucide/svelte';
 	import Badge from '$lib/components/ui/Badge.svelte';
 	import { m } from '$lib/paraglide/messages.js';
-	import type { AccessRequestStatus } from '$lib/access-types';
+	import { decidedByRule, type AccessRequestStatus } from '$lib/access-types';
 	import type { Component } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 
@@ -32,9 +32,11 @@
 		waitingHours?: number;
 	} & HTMLAttributes<HTMLSpanElement> = $props();
 
-	const byRule = $derived(
-		(status === 'approved' || status === 'denied') && decidedByStaffId === null
-	);
+	// The shared predicate, not a local copy: the queue's load asks the same
+	// question of the same row to decide which rows get a rule named beneath
+	// them, and a badge reading "Auto-approved" with no rule under it is what two
+	// spellings of it would eventually produce.
+	const byRule = $derived(decidedByRule({ status, decidedByStaffId }));
 	const aged = $derived(status === 'pending' && waitingHours > 24);
 
 	const TONE: Record<AccessRequestStatus, 'ok' | 'neutral' | 'danger' | 'warn' | 'info'> = {

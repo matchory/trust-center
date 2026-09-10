@@ -1,39 +1,23 @@
 <script lang="ts">
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import RequestStateBadge from '$lib/components/admin/RequestStateBadge.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
+	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '$lib/admin-types';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import type { PageProps } from './$types';
+	import type { PageData, PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const STATUS_LABEL: Record<string, () => string> = {
-		pending: () => m.admin_request_status_pending(),
-		info_requested: () => m.admin_request_status_info_requested(),
-		approved: () => m.admin_request_status_approved(),
-		denied: () => m.admin_request_status_denied()
-	};
-
-	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
-		pending: 'warn',
-		info_requested: 'warn',
-		approved: 'ok',
-		denied: 'danger'
-	};
-
-	let columns = $derived([
-		{ key: 'requester', header: m.admin_requester() },
-		{ key: 'company', header: m.admin_company() },
-		{ key: 'scope', header: m.admin_scope() },
-		{ key: 'status', header: m.admin_status() },
-		{ key: 'requestedAt', header: m.admin_requested_at() }
-	]);
+	// The row type comes from the load through `$types`, never from
+	// `$lib/server/**`: a component may not import a server module.
+	type Row = PageData['requests'][number];
 
 	// Pending first, because that is the only status carrying work; within a
-	// status the newest is the one most likely being asked about.
+	// status the newest is the one most likely being asked about. It still matters
+	// under `all`, which is the segment that mixes them.
 	const ORDER = ['pending', 'info_requested', 'approved', 'denied'];
 	let rows = $derived(
 		[...data.requests].sort(
@@ -42,33 +26,90 @@
 				b.createdAt.getTime() - a.createdAt.getTime()
 		)
 	);
+
+	/**
+	 * §9.1: *a pending request turns amber once it has waited more than one
+	 * working day.* Computed here rather than in the load because the threshold is
+	 * a day — the milliseconds between the server's render and the browser's
+	 * cannot move the answer, so there is nothing for a serialised value to buy.
+	 */
+	function waitingHours(row: Row): number {
+		return (Date.now() - row.createdAt.getTime()) / 3_600_000;
+	}
 </script>
+
+{#snippet requesterCell(row: Row)}
+	<a
+		href={localizePath(`/admin/requests/${row.id}`, data.locale)}
+		class="font-medium underline underline-offset-4"
+	>
+		{row.email}
+	</a>
+	<span class="ml-2 text-sm text-ink-muted">{row.name}</span>
+{/snippet}
+
+{#snippet companyCell(row: Row)}{row.company}{/snippet}
+
+{#snippet scopeCell(row: Row)}
+	<!-- A request carries no groups: §4.2 keeps them off the public form. -->
+	<ScopeSummary tiers={row.tiers} documentCount={row.documentCount} />
+{/snippet}
+
+{#snippet statusCell(row: Row)}
+	{@const rule = data.rules[row.id]}
+	<RequestStateBadge
+		status={row.status}
+		decidedByStaffId={row.decidedByStaffId}
+		waitingHours={waitingHours(row)}
+		data-testid="request-status-{row.id}"
+	/>
+	{#if rule}
+		<!-- The rule as the *decision* named it (spec §9.1). `text-xs` is the
+		     micro-label step under the retuned ladder, which is what a sub-line
+		     under a badge is. -->
+		<span data-testid="request-rule-{row.id}" class="mt-1 block text-xs text-ink-muted">
+			{rule.pattern
+				? m.admin_request_decided_by_rule({ pattern: rule.pattern })
+				: m.admin_request_rule_gone()}
+		</span>
+	{/if}
+{/snippet}
+
+{#snippet requestedAtCell(row: Row)}{formatDate(row.createdAt, data.locale)}{/snippet}
 
 <PageHeader title={m.nav_requests()} description={m.admin_requests_intro()} />
 
 <DataTable
 	{rows}
-	{columns}
 	testIdPrefix="request"
 	searchText={(row) => [row.email, row.name, row.company, row.status].join(' ')}
->
-	{#snippet cell(row, key)}
-		{#if key === 'requester'}
-			<a
-				href={localizePath(`/admin/requests/${row.id}`, data.locale)}
-				class="font-medium underline underline-offset-4"
-			>
-				{row.email}
-			</a>
-			<span class="ml-2 text-sm text-ink-muted">{row.name}</span>
-		{:else if key === 'company'}{row.company}
-		{:else if key === 'scope'}
-			<!-- A request carries no groups: §4.2 keeps them off the public form. -->
-			<ScopeSummary tiers={row.tiers} documentCount={row.documentCount} />
-		{:else if key === 'status'}
-			<Badge tone={STATUS_TONE[row.status] ?? 'neutral'} data-testid="request-status-{row.id}">
-				{STATUS_LABEL[row.status]?.() ?? row.status}
-			</Badge>
-		{:else if key === 'requestedAt'}{formatDate(row.createdAt, data.locale)}{/if}
-	{/snippet}
-</DataTable>
+	segments={REQUEST_SEGMENTS.map((value) => ({
+		value,
+		label: REQUEST_SEGMENT_LABEL[value](),
+		count: data.counts[value],
+		href: `${localizePath('/admin/requests', data.locale)}?segment=${value}`
+	}))}
+	activeSegment={data.segment}
+	columns={[
+		{
+			key: 'requester',
+			header: m.admin_requester(),
+			cell: requesterCell,
+			sortValue: (row) => row.email
+		},
+		{
+			key: 'company',
+			header: m.admin_company(),
+			cell: companyCell,
+			sortValue: (row) => row.company
+		},
+		{ key: 'scope', header: m.admin_scope(), cell: scopeCell },
+		{ key: 'status', header: m.admin_status(), cell: statusCell },
+		{
+			key: 'requestedAt',
+			header: m.admin_requested_at(),
+			cell: requestedAtCell,
+			sortValue: (row) => row.createdAt.getTime()
+		}
+	]}
+/>

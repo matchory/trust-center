@@ -5,7 +5,7 @@
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import StatCard from '$lib/components/ui/StatCard.svelte';
-	import { REQUEST_SEGMENTS } from '$lib/admin-types';
+	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '$lib/admin-types';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -31,14 +31,6 @@
 	// `localizePath` then the query string, never `resolve`: `/de/admin` is not
 	// a route id, because `hooks.ts`'s reroute strips the prefix.
 	const segmentHref = (value: string) => `${localizePath('/admin', data.locale)}?requests=${value}`;
-
-	// Keyed by the shared segment list, so a segment added there cannot render
-	// without a label.
-	const SEGMENT_LABEL = {
-		pending: m.admin_requests_pending,
-		decided: m.admin_requests_decided,
-		all: m.admin_requests_all
-	};
 
 	// `admin_requested_at`, the same label the queue's own column carries — two
 	// screens naming one column differently is how a reader concludes they show
@@ -205,7 +197,7 @@
 		testIdPrefix="overview-requests"
 		segments={REQUEST_SEGMENTS.map((value) => ({
 			value,
-			label: SEGMENT_LABEL[value](),
+			label: REQUEST_SEGMENT_LABEL[value](),
 			href: segmentHref(value)
 		}))}
 		activeSegment={data.segment}

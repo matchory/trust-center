@@ -23,6 +23,7 @@ import {
 	submitRequest
 } from '../../src/lib/server/access/requests';
 import { requestTiers } from '../../src/lib/server/access/scope';
+import { REQUEST_SEGMENTS } from '../../src/lib/admin-types';
 import type { Db } from '../../src/lib/server/db';
 
 let db: Db;
@@ -441,14 +442,17 @@ describe('the queue reads by segment', () => {
 		const counts = await requestSegmentCounts(db);
 
 		// Deltas are unnecessary here and a stronger assertion is available: the
-		// integration suite runs one file at a time, so the counts and the lists
-		// see the same table. What is asserted is the invariant a pill depends on —
-		// that the two segments partition what the queue lists.
-		expect(counts.all).toBe(counts.pending + counts.decided);
-		expect(
-			(await listRequestsForAdmin(db, { statuses: statusesForSegment('pending') })).length
-		).toBe(counts.pending);
-		expect(await listRequestsForAdmin(db, {})).toHaveLength(counts.all);
+		// integration suite runs one file at a time, so the counts and the lists see
+		// the same table. Each pill is checked against *its own* list rather than
+		// against the sum of the others — a status classified into neither segment
+		// would satisfy `all === pending + decided` and still put a row under a pill
+		// that its list does not contain.
+		for (const segment of REQUEST_SEGMENTS) {
+			const listed = await listRequestsForAdmin(db, { statuses: statusesForSegment(segment) });
+			expect(listed, `the ${segment} pill counts what the ${segment} list holds`).toHaveLength(
+				counts[segment]
+			);
+		}
 	});
 
 	it('does not count an unverified request', async () => {

@@ -74,9 +74,10 @@
 	// screen chooses deliberately (spec §5.1).
 	let sorting = $state<SortingState>([]);
 
-	// A column's key to the column, for the header row: TanStack owns the header
-	// model, the caller owns the label and the breakpoint.
-	let byKey = $derived(new Map(columns.map((column) => [column.key, column])));
+	// How a sort direction reads and draws. Two lookups rather than two nested
+	// ternaries in the markup, so a third state would be one edit in one shape.
+	const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
+	const SORT_GLYPH = { asc: ArrowUp, desc: ArrowDown } as const;
 
 	const table = createTable({
 		features: TABLE_FEATURES,
@@ -116,12 +117,13 @@
 		globalFilterFn: (row, _columnId, value) =>
 			(searchText?.(row.original) ?? '').toLowerCase().includes(String(value).trim().toLowerCase()),
 		/**
-		 * Belt and braces. Only the first column carries an `accessorFn` above, so
-		 * table-core's own `!!column.accessorFn` gate already restricts eligibility
-		 * to it — this pins that to the first column explicitly, so a later change
-		 * to the column defs (an accessor added for sorting, say) cannot silently
-		 * widen the predicate and run the filter once per column per row for the
-		 * same answer every time.
+		 * Load-bearing since sorting arrived. Every sortable column carries an
+		 * `accessorFn` too — its `sortValue` *is* the accessor — so table-core's own
+		 * `!!column.accessorFn` gate no longer restricts eligibility to the first
+		 * column by itself. This pins it there explicitly, so the filter runs once
+		 * per row rather than once per accessor column per row for the same answer
+		 * every time. The comment this replaced called it belt and braces, on the
+		 * premise — true until phase 4 — that only the first column had an accessor.
 		 */
 		getColumnCanGlobalFilter: (column) => column.id === columns[0]?.key
 	});
@@ -155,36 +157,34 @@
 	<table class="w-full text-left text-sm">
 		<thead class="bg-panel-muted">
 			<tr>
-				{#each table.getHeaderGroups()[0]?.headers ?? [] as header (header.id)}
-					{@const column = byKey.get(header.column.id)}
-					{@const sorted = header.column.getIsSorted()}
+				<!-- The caller's columns, exactly as the body row below iterates them.
+				     TanStack owns the sort *state*, which is what `getColumn` fetches;
+				     going through `getHeaderGroups()` instead meant mapping each header
+				     id back to the column it came from, and two iteration sources for
+				     one table whose only possible difference is a blank header. -->
+				{#each columns as column (column.key)}
+					{@const sortable = column.sortValue ? table.getColumn(column.key) : undefined}
+					{@const sorted = sortable?.getIsSorted() ?? false}
 					<th
-						aria-sort={sorted === 'asc'
-							? 'ascending'
-							: sorted === 'desc'
-								? 'descending'
-								: header.column.getCanSort()
-									? 'none'
-									: undefined}
+						aria-sort={sorted ? ARIA_SORT[sorted] : sortable ? 'none' : undefined}
 						class="px-3 py-2.5 text-xs tracking-[0.06em] text-ink-muted uppercase
-							{column?.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
+							{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
 					>
-						{#if header.column.getCanSort()}
-							{@const Glyph =
-								sorted === 'asc' ? ArrowUp : sorted === 'desc' ? ArrowDown : ArrowUpDown}
+						{#if sortable}
+							{@const Glyph = sorted ? SORT_GLYPH[sorted] : ArrowUpDown}
 							<!-- The accessible name is the header text; the glyph is decoration,
 							     and `aria-sort` on the cell above is what reports the state. -->
 							<button
 								type="button"
-								data-testid="{testIdPrefix}-sort-{header.column.id}"
-								onclick={header.column.getToggleSortingHandler()}
+								data-testid="{testIdPrefix}-sort-{column.key}"
+								onclick={sortable.getToggleSortingHandler()}
 								class="inline-flex items-center gap-1 uppercase"
 							>
-								{column?.header}
+								{column.header}
 								<Glyph size={12} aria-hidden="true" />
 							</button>
 						{:else}
-							{column?.header}
+							{column.header}
 						{/if}
 					</th>
 				{/each}

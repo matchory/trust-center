@@ -711,20 +711,26 @@ export async function requestSegmentCounts(db: Db): Promise<Record<RequestSegmen
 		.where(ne(accessRequest.status, 'unverified'))
 		.groupBy(accessRequest.status);
 
+	// Each pill classified by the *same list its own segment queries with*, never
+	// as "not the other one". `decided` was briefly `else`, which agreed with
+	// `statusesForSegment` only while `ACCESS_REQUEST_STATUSES` had five members:
+	// the withdrawal status §8.5.3 defers would have been counted under Decided
+	// and omitted from the Decided list, and no assertion could have seen it.
 	const open = new Set<string>(OPEN_REQUEST_STATUSES);
+	const settled = new Set<string>(DECIDED_REQUEST_STATUSES);
 	let pending = 0;
 	let decided = 0;
+	let all = 0;
 
 	for (const row of rows) {
+		// `all` is every row the queue lists, so a status in neither set shows up
+		// under All alone — which is what the All list would do with it too.
+		all += row.count;
 		if (open.has(row.status)) pending += row.count;
-		else decided += row.count;
+		else if (settled.has(row.status)) decided += row.count;
 	}
 
-	// `all` is the sum rather than a fourth `count(*)`: the query already excludes
-	// `unverified`, so the two segments partition what the queue lists, and a
-	// separate count could disagree with them under a concurrent write — on pills
-	// that sit next to each other.
-	return { pending, decided, all: pending + decided };
+	return { pending, decided, all };
 }
 
 export interface OpenRequestSummary {
@@ -853,12 +859,13 @@ export async function listRequestsForAdmin(
 		.from(accessRequest)
 		.innerJoin(requester, eq(accessRequest.requesterId, requester.id))
 		.where(
-			options.statuses
-				? and(
-						ne(accessRequest.status, 'unverified'),
-						inArray(accessRequest.status, [...options.statuses])
-					)
-				: ne(accessRequest.status, 'unverified')
+			// `and()` drops an `undefined` operand, so the invariant this function's
+			// comment is about — `unverified` is never listed — is written once
+			// rather than once per branch (precedent: `auditConditions`).
+			and(
+				ne(accessRequest.status, 'unverified'),
+				options.statuses ? inArray(accessRequest.status, [...options.statuses]) : undefined
+			)
 		)
 		.orderBy(desc(accessRequest.createdAt));
 

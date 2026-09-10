@@ -1,16 +1,44 @@
 import {
 	columnFilteringFeature,
+	constructSortFn,
 	createFilteredRowModel,
 	createSortedRowModel,
 	filterFn_includesString,
 	globalFilteringFeature,
 	rowSortingFeature,
-	sortFn_alphanumeric,
 	tableFeatures,
 	type ColumnDef,
 	type RowData
 } from '@tanstack/svelte-table';
 import type { Snippet } from 'svelte';
+
+/**
+ * How every sortable column compares, in one function.
+ *
+ * Numbers numerically, everything else as case-insensitive text — dispatched per
+ * comparison, because a `sortValue` returns `string | number` and the value
+ * itself is therefore the only thing that has to be consulted. An earlier
+ * version made the call site declare which it wanted, which was a second way of
+ * saying what the return type already said.
+ *
+ * None of the three built-ins does this. `alphanumeric` is a *natural* sort — it
+ * splits values into numeric chunks and compares those numerically, so `01491…`
+ * orders after `1ccd…`, which is right for `item2` before `item10` and wrong for
+ * anything a reader expects in dictionary order (found by watching the queue's
+ * sort assertion fail). `text` stringifies a number, so timestamps would order
+ * by digit count the moment two of them differed in length. `basic` compares
+ * strings case-sensitively, which puts `Zebra GmbH` above `acme AG`.
+ */
+const compareSortValues = constructSortFn({
+	sort: (a, b) => {
+		if (typeof a === 'number' && typeof b === 'number') return a === b ? 0 : a > b ? 1 : -1;
+
+		const left = String(a ?? '').toLowerCase();
+		const right = String(b ?? '').toLowerCase();
+
+		return left === right ? 0 : left > right ? 1 : -1;
+	}
+});
 
 /**
  * The console's table features, declared once.
@@ -28,11 +56,11 @@ import type { Snippet } from 'svelte';
  * `seq`, and registering `paginatedRowModel` there would pull 1,204 events into
  * the payload while looking like an improvement (spec §5.1).
  *
- * One sorting function is registered, not the built-in registry: `auto`
- * resolution looks a name up here and warns when it is missing, so an explicit
- * `alphanumeric` per sortable column keeps the bundle to what is used and the
- * console free of dev-time warnings. It compares numeric chunks numerically, so
- * a `sortValue` may return a timestamp or an ISO string and still order right.
+ * One sorting function is registered, and it is this console's own
+ * (`compareSortValues` above, which says why none of the built-ins fits). Naming
+ * it explicitly per column rather than leaving `sortFn` at `auto` keeps the
+ * bundle to what is used: `auto` resolves a *name* against this registry and
+ * warns when it is missing.
  */
 export const TABLE_FEATURES = tableFeatures({
 	columnFilteringFeature,
@@ -41,7 +69,7 @@ export const TABLE_FEATURES = tableFeatures({
 	filteredRowModel: createFilteredRowModel(),
 	sortedRowModel: createSortedRowModel(),
 	filterFns: { includesString: filterFn_includesString },
-	sortFns: { alphanumeric: sortFn_alphanumeric }
+	sortFns: { compare: compareSortValues }
 });
 
 export type AdminFeatures = typeof TABLE_FEATURES;
@@ -123,6 +151,6 @@ export function columnDefsFrom<Row extends RowData>(
 		accessorFn:
 			column.sortValue ?? (index === 0 && searchText ? (row: Row) => searchText(row) : undefined),
 		enableSorting: column.sortValue !== undefined,
-		sortFn: 'alphanumeric' as const
+		sortFn: 'compare'
 	}));
 }

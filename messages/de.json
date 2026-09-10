@@ -297,6 +297,8 @@
 	"admin_purge_confirm": "Wirklich löschen? Die personenbezogenen Daten werden sofort gelöscht und können nicht wiederhergestellt werden.",
 	"admin_purge_intro": "Löscht Name, Unternehmen und E-Mail-Adresse dieser Person sowie Name, Adresse und Gerät aus dem Audit-Log. Die Audit-Einträge selbst bleiben erhalten, ohne Bezug zur Person. Zugänge und Anfragen behalten ihre Historie. Dies kann nicht rückgängig gemacht werden.",
 	"admin_question": "Frage",
+	"admin_request_decided_by_rule": "Von Regel {pattern} entschieden",
+	"admin_request_rule_gone": "Von einer inzwischen gelöschten Regel entschieden",
 	"admin_request_state_auto_approved": "Automatisch genehmigt",
 	"admin_request_state_pending_aged": "Offen seit {days} T",
 	"admin_request_state_unverified": "Nicht bestätigt",

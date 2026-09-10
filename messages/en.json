@@ -297,6 +297,8 @@
 	"admin_purge_confirm": "Really purge? The personal data is erased immediately and cannot be recovered.",
 	"admin_purge_intro": "Blanks this person's name, company, and email address, and removes their name, address, and device from the audit log. The audit events themselves survive, without a link to the person. Grants and requests keep their history. This cannot be undone.",
 	"admin_question": "Question",
+	"admin_request_decided_by_rule": "Decided by rule {pattern}",
+	"admin_request_rule_gone": "Decided by a rule that has since been deleted",
 	"admin_request_state_auto_approved": "Auto-approved",
 	"admin_request_state_pending_aged": "Pending {days} d",
 	"admin_request_state_unverified": "Unverified",

@@ -1,15 +1,13 @@
 import { sql } from 'drizzle-orm';
 import { blockedGrants } from '../access/blocked';
 import { expiringSoon } from '../access/expiry';
-import { listRequestsForAdmin, openRequestSummary, statusesForSegment } from '../access/requests';
+import { openRequestSummary } from '../access/requests';
 import { auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { accessGrant } from '../db/schema';
 import { attentionItems } from './attention';
 import type { AttentionItem } from './attention';
 import type { AnalyticsWindow } from '../../analytics-types';
-import type { RequestSegment } from '../../admin-types';
-import type { AdminRequestRow } from '../access/requests';
 import type { Db } from '../db';
 
 /**
@@ -218,28 +216,4 @@ export async function overviewSnapshot(
 			untranslated
 		}
 	};
-}
-
-/**
- * The newest few requests, for the Overview's embedded table (§8.4).
- *
- * The segment and the cap are the query's now, not this function's: phase 3
- * filtered `listRequestsForAdmin`'s whole output in memory and recorded it as
- * `OVERVIEW-RECENT-FULL-SCAN`, on the console's front door. A2 needed the same
- * filter, so it went where the entry said it belonged — into the one function
- * that answers "what is in the queue", which is what keeps this page and that
- * one from disagreeing.
- *
- * The segments follow §8.5.1's resolution: *open* is `pending` plus
- * `info_requested`, and an auto-approved row is decided, which is where A2's own
- * subtitle puts it.
- */
-export async function recentRequests(
-	db: Db,
-	options: { segment: RequestSegment; limit: number }
-): Promise<AdminRequestRow[]> {
-	return listRequestsForAdmin(db, {
-		statuses: statusesForSegment(options.segment),
-		limit: options.limit
-	});
 }

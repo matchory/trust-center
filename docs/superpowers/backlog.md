@@ -178,6 +178,26 @@ migration, a public route and an audit action. Each is a phase of its own.
 
 ### Performance, all on hot paths
 
+**`QUEUE-JOIN-BEFORE-LIMIT` — the queue's limit is applied above the `requester` join, so the
+Overview's five rows still hash every requester.** Phase 4, 2026-09-10, measured rather than
+suspected: `EXPLAIN (ANALYZE, BUFFERS)` against a probe database of 40,000 requesters and 40,000
+requests plans `listRequestsForAdmin(db, { statuses, limit: 5 })` as a hash join whose build side is
+a seq scan of the whole `requester` table — 923 buffers and 6.4ms, of which 413 buffers are 40,000
+requester rows read to print five names. Phase 4 pushed the status filter and the limit into SQL
+(closing `OVERVIEW-RECENT-FULL-SCAN`); what it did not do is get the limit *under* the join.
+
+The cheap fix is an index, not a rewrite: a partial index on `access_request (created_at desc) where
+status <> 'unverified'` lets the planner satisfy the ordering from the index and turn the join into
+five primary-key lookups — 22 buffers and 0.20ms on the `all` segment, against 857 and 12.0ms, with
+no code change. It needs a hand-written migration and CLAUDE.md's warning applies: Postgres matches a
+partial index by comparing predicates, so the index's `where` and the query's must stay identical or
+the index is silently unused. Deferred out of phase 4 because a schema migration is not a cleanup.
+
+**A measured negative result, recorded so nobody re-derives it:** making `statusesForSegment('all')`
+return the four statuses instead of `undefined` does *not* help — at that selectivity Postgres
+seq-scans either way (12.06ms with the `IN` list against 11.98ms without). It is the obvious change
+and it buys nothing.
+
 **`LABELS-FULL-SCAN` — `labelIdsForDomain` reads the whole `domain_label` table.** D2. On the
 verification path, deliberately: the wildcard rule lives once in `patternMatches`, and a `LIKE` in SQL
 would be a second implementation that drifts — which `TIER-WIDEN`'s closure makes more valuable, not
