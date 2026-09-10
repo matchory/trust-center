@@ -1,11 +1,5 @@
-import { attentionItems } from '$lib/server/admin/attention';
-import {
-	overviewTiles,
-	portalStatus,
-	recentRequests,
-	REQUEST_SEGMENTS,
-	type RequestSegment
-} from '$lib/server/admin/overview';
+import { parseSegment } from '$lib/admin-types';
+import { overviewSnapshot, recentRequests } from '$lib/server/admin/overview';
 import { getConfig } from '$lib/server/config';
 import { getDb } from '$lib/server/db/instance';
 import type { PageServerLoad } from './$types';
@@ -16,25 +10,15 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ url }) => {
 	const db = getDb();
 	const { locales } = getConfig();
+	const segment = parseSegment(url.searchParams.get('requests'));
 
-	// An unknown value falls back rather than erroring: the parameter is
-	// user-editable and a typo in a shared link must not 500 the console's front
-	// door — the same choice `parseWindow` makes for the dashboard.
-	const requested = url.searchParams.get('requests');
-	const segment: RequestSegment = REQUEST_SEGMENTS.includes(requested as RequestSegment)
-		? (requested as RequestSegment)
-		: 'pending';
-
-	// Independent reads, so they go together. Each is somebody else's predicate
-	// (spec §4, §8.1, §8.2) rather than a query this page invented — a tile
-	// that computed its own would eventually disagree with the screen it links
-	// to, in public.
-	const [tiles, attention, portal, requests] = await Promise.all([
-		overviewTiles(db, { locales }),
-		attentionItems(db, { locales }),
-		portalStatus(db, locales),
+	// Two reads, not five: `overviewSnapshot` gathers everything the tiles, the
+	// attention panel and the portal panel share, so §4's blocked derivation and
+	// the expiring set are each asked for once.
+	const [snapshot, requests] = await Promise.all([
+		overviewSnapshot(db, { locales }),
 		recentRequests(db, { segment, limit: 5 })
 	]);
 
-	return { tiles, attention, portal, requests, segment };
+	return { ...snapshot, requests, segment };
 };

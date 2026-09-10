@@ -5,23 +5,13 @@
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import StatCard from '$lib/components/ui/StatCard.svelte';
+	import { REQUEST_SEGMENTS } from '$lib/admin-types';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-
-	// The tone is the tile's *severity*, not its subject (see `StatCard`): A1
-	// fills the tile carrying work and tints the two that report a problem. A
-	// tinted tile reporting zero is an alarm about nothing, so both fall back
-	// to neutral when their count is nil.
-	let expiringTone = $derived(
-		data.tiles.expiring.count > 0 ? ('warn' as const) : ('neutral' as const)
-	);
-	let blockedTone = $derived(
-		data.tiles.blocked.count > 0 ? ('danger' as const) : ('neutral' as const)
-	);
 
 	// Signed, because "+3" and "-3" are different news and a bare 3 is neither.
 	// Through `Intl` rather than a hand-written '+', so a German console reads
@@ -42,14 +32,29 @@
 	// a route id, because `hooks.ts`'s reroute strips the prefix.
 	const segmentHref = (value: string) => `${localizePath('/admin', data.locale)}?requests=${value}`;
 
+	// Keyed by the shared segment list, so a segment added there cannot render
+	// without a label.
+	const SEGMENT_LABEL = {
+		pending: m.admin_requests_pending,
+		decided: m.admin_requests_decided,
+		all: m.admin_requests_all
+	};
+
+	// `admin_requested_at`, the same label the queue's own column carries — two
+	// screens naming one column differently is how a reader concludes they show
+	// different things.
 	let requestColumns = $derived([
 		{ key: 'requester', header: m.admin_requester() },
 		{ key: 'status', header: m.admin_status() },
-		{ key: 'created', header: m.admin_submitted() }
+		{ key: 'created', header: m.admin_requested_at() }
 	]);
 </script>
 
-<PageHeader title={m.admin_overview()} description={m.admin_overview_intro()} />
+<!-- The tone is each tile's *severity*, not its subject (see `StatCard`): A1
+     fills the tile carrying work and tints the two that report a problem. A
+     tinted tile reporting zero is an alarm about nothing, so both fall back to
+     neutral at a count of nil. -->
+<PageHeader title={m.nav_overview()} description={m.admin_overview_intro()} />
 
 <div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
 	<StatCard
@@ -73,7 +78,7 @@
 	/>
 	<StatCard
 		data-testid="overview-tile-expiring"
-		tone={expiringTone}
+		tone={data.tiles.expiring.count > 0 ? 'warn' : 'neutral'}
 		label={m.admin_overview_expiring()}
 		value={data.tiles.expiring.count}
 		detail={data.tiles.expiring.nearest.length > 0
@@ -83,7 +88,7 @@
 	/>
 	<StatCard
 		data-testid="overview-tile-blocked"
-		tone={blockedTone}
+		tone={data.tiles.blocked.count > 0 ? 'danger' : 'neutral'}
 		label={m.admin_overview_blocked()}
 		value={data.tiles.blocked.count}
 		detail={data.tiles.blocked.count > 0 ? m.admin_overview_blocked_detail() : null}
@@ -186,26 +191,24 @@
 		</a>
 	</div>
 
-	<!-- `segments` and `search={false}` are `DataTable`'s own, built in phase 1
-	     for this table: "A1's embedded table has none; A2 and A4 do". A
-	     `SegmentedFilter` beside the table would have been a second copy of
-	     something the component already renders — and would have put the pills
-	     outside the element whose test-id prefix names them.
+	<!-- `segments` is `DataTable`'s own, built in phase 1 for this table: "A1's
+	     embedded table has none; A2 and A4 do". A `SegmentedFilter` beside the
+	     table would have been a second copy of what the component renders, and
+	     would have put the pills outside the test-id prefix that names them.
 
-	     No search box, deliberately (spec §8.4): this is the newest few rows as
-	     a glance, and a filter here would be a weaker copy of the queue's own.
-	     "All requests →" is the way out. -->
+	     No `searchText`, so no search box (spec §8.4): this is the newest few
+	     rows as a glance, and a filter here would be a weaker copy of the
+	     queue's own. "All requests →" is the way out. -->
 	<DataTable
 		rows={data.requests}
 		columns={requestColumns}
 		testIdPrefix="overview-requests"
-		segments={[
-			{ value: 'pending', label: m.admin_requests_pending(), href: segmentHref('pending') },
-			{ value: 'decided', label: m.admin_requests_decided(), href: segmentHref('decided') },
-			{ value: 'all', label: m.admin_requests_all(), href: segmentHref('all') }
-		]}
+		segments={REQUEST_SEGMENTS.map((value) => ({
+			value,
+			label: SEGMENT_LABEL[value](),
+			href: segmentHref(value)
+		}))}
 		activeSegment={data.segment}
-		search={false}
 	>
 		{#snippet cell(row, key)}
 			{#if key === 'requester'}

@@ -9,7 +9,10 @@ import {
 import { auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { accessGrant } from '../db/schema';
+import { attentionItems } from './attention';
+import type { AttentionItem } from './attention';
 import type { AnalyticsWindow } from '../../analytics-types';
+import type { RequestSegment } from '../../admin-types';
 import type { AdminRequestRow } from '../access/requests';
 import type { Db } from '../db';
 
@@ -30,83 +33,6 @@ export interface OverviewTiles {
 	blocked: { count: number };
 }
 
-/**
- * Spec §8.1's four tiles, in one round trip.
- *
- * Every number here is somebody else's predicate: the open set is
- * `openRequestSummary`, the expiring set is `expiringSoon`, the blocked set is
- * §4's `blockedGrants`. That is deliberate — a tile that computed its own
- * would eventually disagree with the screen it links to, and the disagreement
- * would be public.
- */
-export async function overviewTiles(
-	db: Db,
-	options: { locales: readonly string[]; now?: Date }
-): Promise<OverviewTiles> {
-	const now = options.now ?? new Date();
-	// `windowStart`, not arithmetic here — §8.1 says this tile reuses the
-	// analytics window helper, and every dashboard query already starts there.
-	const since = windowStart(NET_WINDOW_DAYS, now);
-
-	// Bound as text with an explicit cast, never as a `Date`. A raw `sql`
-	// template hands the value straight to postgres-js, which declares it
-	// `timestamptz` (oid 1184) and then refuses the JS Date it was given —
-	// `ERR_INVALID_ARG_TYPE`, at runtime, with the query already built. The
-	// query builder's own comparisons map Dates properly; these three counts
-	// are one statement precisely because they share a scan, so they pay the
-	// raw template's price and say so.
-	const nowText = sql`${now.toISOString()}::timestamptz`;
-	const sinceText = sql`${since.toISOString()}::timestamptz`;
-
-	const [waiting, grants, expiring, blocked] = await Promise.all([
-		openRequestSummary(db),
-		// One statement for three counts over the same table: live now, started
-		// in the window, ended in the window. `::int` on each, or `int8` arrives
-		// as a string.
-		db
-			.select({
-				live: sql<number>`count(*) FILTER (
-					WHERE ${accessGrant.revokedAt} IS NULL
-					  AND ${accessGrant.expiresAt} IS NOT NULL
-					  AND ${accessGrant.expiresAt} > ${nowText}
-				)::int`,
-				started: sql<number>`count(*) FILTER (WHERE ${accessGrant.grantedAt} >= ${sinceText})::int`,
-				// A grant leaves the live set two ways, and both count. One that
-				// was revoked *and* expired inside the window counts once, by the
-				// revocation — that is the event that ended it.
-				ended: sql<number>`count(*) FILTER (
-					WHERE ${accessGrant.revokedAt} >= ${sinceText}
-					   OR (${accessGrant.revokedAt} IS NULL
-					       AND ${accessGrant.expiresAt} >= ${sinceText}
-					       AND ${accessGrant.expiresAt} <= ${nowText})
-				)::int`
-			})
-			.from(accessGrant),
-		expiringSoon(db, { days: EXPIRING_WINDOW_DAYS }),
-		blockedGrants(db, options.locales)
-	]);
-
-	const row = grants[0];
-
-	return {
-		waiting,
-		activeGrants: {
-			count: row?.live ?? 0,
-			net30: (row?.started ?? 0) - (row?.ended ?? 0)
-		},
-		expiring: {
-			count: expiring.length,
-			// `expiringSoon` orders by expiry ascending, so the nearest two are
-			// the first two — the sub-line names who to talk to first.
-			nearest: expiring.slice(0, 2).map((grant) => ({
-				name: grant.name,
-				expiresAt: grant.expiresAt
-			}))
-		},
-		blocked: { count: blocked.size }
-	};
-}
-
 export interface PortalStatus {
 	/** The newest content publish, or null on a deployment that has published nothing. */
 	lastPublishedAt: Date | null;
@@ -114,6 +40,12 @@ export interface PortalStatus {
 	sinkBehindSince: Date | null;
 	/** Records missing a translation in at least one enabled locale. */
 	untranslated: number;
+}
+
+export interface OverviewSnapshot {
+	tiles: OverviewTiles;
+	attention: AttentionItem[];
+	portal: PortalStatus;
 }
 
 /**
@@ -141,13 +73,8 @@ const TRANSLATED: { table: string; translations: string; fk: string }[] = [
 	{ table: 'nda_template', translations: 'nda_template_translation', fk: 'template_id' }
 ];
 
-/**
- * Spec §8.3. Three independent reads, and the completeness count is the only
- * one with real cost: naively one query per type on the page an operator hits
- * most, so it is one `UNION ALL` of counts instead. If it appears on a
- * hot-path measurement afterwards, it is the first thing here to cache.
- */
-export async function portalStatus(db: Db, locales: readonly string[]): Promise<PortalStatus> {
+/** Records missing a translation in at least one enabled locale (§8.3). */
+async function translationGaps(db: Db, locales: readonly string[]): Promise<number> {
 	// An `IN` list of bound parameters, not `= ANY(${locales})`: drizzle binds a
 	// JS array as one parameter and Postgres refuses it — "op ANY/ALL (array)
 	// requires array on right side". Each locale is still a parameter, so
@@ -157,6 +84,9 @@ export async function portalStatus(db: Db, locales: readonly string[]): Promise<
 		sql`, `
 	);
 
+	// One `UNION ALL` of counts rather than one query per type: this runs on the
+	// page an operator hits most. If it appears on a hot-path measurement
+	// afterwards, it is the first thing here to cache.
 	const union = TRANSLATED.map(
 		(type) => sql`
 			SELECT count(*)::int AS missing
@@ -170,42 +100,129 @@ export async function portalStatus(db: Db, locales: readonly string[]): Promise<
 		`
 	);
 
-	const [published, backlog, missing] = await Promise.all([
-		// The newest content publish of any type. There is no portal-wide
-		// action — `resolveMetaAction` composes `${type}.published` per type —
-		// and inventing one would mean a second audit row on every publish,
-		// forever, for a timestamp already derivable. Action names are permanent
-		// once written (CLAUDE.md), which is what makes the suffix safe to match.
-		//
-		// `at`, which is what the column is called — and read as text, because
-		// `db.execute` does not apply postgres-js's type parsers and a
-		// `timestamptz` would otherwise arrive as Postgres text unannounced.
-		//
-		// Ordered by `seq`, not by `at`: the sequence is what `audit_event`
-		// orders by everywhere else, because two events sharing a timestamp
-		// order nondeterministically without it.
-		db.execute(sql`
-			SELECT at::text AS at
-			FROM audit_event
-			WHERE action LIKE '%.published'
-			ORDER BY seq DESC
-			LIMIT 1
-		`) as unknown as Promise<{ at: string }[]>,
-		auditSinkBacklog(db),
-		db.execute(
-			sql`SELECT sum(missing)::int AS total FROM (${sql.join(union, sql` UNION ALL `)}) u`
-		) as unknown as Promise<{ total: number | null }[]>
-	]);
+	const rows = (await db.execute(
+		sql`SELECT sum(missing)::int AS total FROM (${sql.join(union, sql` UNION ALL `)}) u`
+	)) as unknown as { total: number | null }[];
 
-	return {
-		lastPublishedAt: published[0] ? new Date(published[0].at) : null,
-		sinkBehindSince: backlog?.oldestAt ?? null,
-		untranslated: missing[0]?.total ?? 0
-	};
+	return rows[0]?.total ?? 0;
 }
 
-export const REQUEST_SEGMENTS = ['pending', 'decided', 'all'] as const;
-export type RequestSegment = (typeof REQUEST_SEGMENTS)[number];
+/** The newest content publish, of any type (§8.3). */
+async function lastPublishedAt(db: Db): Promise<Date | null> {
+	// There is no portal-wide action — `resolveMetaAction` composes
+	// `${type}.published` per type — and inventing one would mean a second audit
+	// row on every publish, forever, for a timestamp already derivable. Action
+	// names are permanent once written (CLAUDE.md), which is what makes the
+	// suffix safe to match on.
+	//
+	// `at`, read as text: `db.execute` does not apply postgres-js's type
+	// parsers, so a `timestamptz` arrives as Postgres text. Ordered by `seq`,
+	// not by `at`, because two events sharing a timestamp order
+	// nondeterministically without it.
+	const rows = (await db.execute(sql`
+		SELECT at::text AS at
+		FROM audit_event
+		WHERE action LIKE '%.published'
+		ORDER BY seq DESC
+		LIMIT 1
+	`)) as unknown as { at: string }[];
+
+	return rows[0] ? new Date(rows[0].at) : null;
+}
+
+/**
+ * Everything §8's Overview shows, in one pass.
+ *
+ * One entry point rather than three, because the tiles and the needs-attention
+ * panel read the *same* two sets — §4's blocked grants and the grants expiring
+ * inside §8.1's window. Asking for them separately meant each running twice per
+ * render of the console's front door, with `blockedGrants` the heaviest read on
+ * the page. The sink's backlog is shared for the same reason; the layout still
+ * asks for it once more, but that call is memoised.
+ *
+ * Every number is somebody else's predicate: `openRequestSummary`,
+ * `expiringSoon`, §4's `blockedGrants`. A tile that computed its own would
+ * eventually disagree with the screen it links to, in public.
+ */
+export async function overviewSnapshot(
+	db: Db,
+	options: { locales: readonly string[]; now?: Date }
+): Promise<OverviewSnapshot> {
+	const now = options.now ?? new Date();
+	// `windowStart`, not arithmetic here — §8.1 says this tile reuses the
+	// analytics window helper, and every dashboard query already starts there.
+	const since = windowStart(NET_WINDOW_DAYS, now);
+
+	// Bound as text with an explicit cast, never as a `Date`. A raw `sql`
+	// template hands the value straight to postgres-js, which declares it
+	// `timestamptz` (oid 1184) and then refuses the JS Date it was given —
+	// `ERR_INVALID_ARG_TYPE`, at runtime, with the query already built. The
+	// query builder's own comparisons map Dates properly; these three counts
+	// are one statement precisely because they share a scan, so they pay the
+	// raw template's price and say so.
+	const nowText = sql`${now.toISOString()}::timestamptz`;
+	const sinceText = sql`${since.toISOString()}::timestamptz`;
+
+	const [waiting, grants, expiring, blocked, backlog, published, untranslated] = await Promise.all([
+		openRequestSummary(db),
+		// One statement for three counts over the same table: live now, started
+		// in the window, ended in the window. `::int` on each, or `int8` arrives
+		// as a string.
+		db
+			.select({
+				// No `expires_at IS NOT NULL` beside it: the comparison already
+				// excludes NULL, which is how an inert grant reads here.
+				live: sql<number>`count(*) FILTER (
+					WHERE ${accessGrant.revokedAt} IS NULL
+					  AND ${accessGrant.expiresAt} > ${nowText}
+				)::int`,
+				started: sql<number>`count(*) FILTER (WHERE ${accessGrant.grantedAt} >= ${sinceText})::int`,
+				// A grant leaves the live set two ways, and both count. One that
+				// was revoked *and* expired inside the window counts once, by the
+				// revocation — that is the event that ended it.
+				ended: sql<number>`count(*) FILTER (
+					WHERE ${accessGrant.revokedAt} >= ${sinceText}
+					   OR (${accessGrant.revokedAt} IS NULL
+					       AND ${accessGrant.expiresAt} >= ${sinceText}
+					       AND ${accessGrant.expiresAt} <= ${nowText})
+				)::int`
+			})
+			.from(accessGrant),
+		expiringSoon(db, { days: EXPIRING_WINDOW_DAYS }),
+		blockedGrants(db, options.locales),
+		auditSinkBacklog(db),
+		lastPublishedAt(db),
+		translationGaps(db, options.locales)
+	]);
+
+	const row = grants[0];
+
+	return {
+		tiles: {
+			waiting,
+			activeGrants: {
+				count: row?.live ?? 0,
+				net30: (row?.started ?? 0) - (row?.ended ?? 0)
+			},
+			expiring: {
+				count: expiring.length,
+				// `expiringSoon` orders by expiry ascending, so the nearest two are
+				// the first two — the sub-line names who to talk to first.
+				nearest: expiring.slice(0, 2).map((grant) => ({
+					name: grant.name,
+					expiresAt: grant.expiresAt
+				}))
+			},
+			blocked: { count: blocked.size }
+		},
+		attention: attentionItems({ blocked, expiring, backlog }),
+		portal: {
+			lastPublishedAt: published,
+			sinkBehindSince: backlog?.oldestAt ?? null,
+			untranslated
+		}
+	};
+}
 
 /**
  * The newest few requests, for the Overview's embedded table (§8.4).
@@ -220,9 +237,9 @@ export type RequestSegment = (typeof REQUEST_SEGMENTS)[number];
  *
  * Filtered in memory because the source lists every request there has ever
  * been. That is the console's front door, so if the list grows enough to
- * matter the fix is a limit and a status filter pushed into
+ * matter the fix is a limit and a status filter pushed *into*
  * `listRequestsForAdmin` — not a second query here that could disagree with
- * the queue.
+ * the queue. Recorded as `OVERVIEW-RECENT-FULL-SCAN`.
  */
 export async function recentRequests(
 	db: Db,
@@ -234,9 +251,7 @@ export async function recentRequests(
 	const matching =
 		options.segment === 'all'
 			? rows
-			: rows.filter((row) =>
-					options.segment === 'pending' ? open.has(row.status) : !open.has(row.status)
-				);
+			: rows.filter((row) => open.has(row.status) === (options.segment === 'pending'));
 
 	return matching.slice(0, options.limit);
 }
