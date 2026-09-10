@@ -37,6 +37,7 @@ export const WCAG_AA_LARGE = 3;
  */
 export function relativeLuminance(hex: string): number {
 	const digits = hex.replace('#', '');
+	if (!/^[0-9a-fA-F]{6}$/.test(digits)) return NaN;
 	const channels = [0, 2, 4].map((offset) => {
 		const srgb = Number.parseInt(digits.slice(offset, offset + 2), 16) / 255;
 		return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;

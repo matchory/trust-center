@@ -34,4 +34,24 @@ describe('WCAG contrast', () => {
 		// hash here would mean a second normalisation at the call site.
 		expect(relativeLuminance('#FFFFFF')).toBeCloseTo(relativeLuminance('ffffff'), 10);
 	});
+
+	it('rejects malformed hex input by returning NaN', () => {
+		// The function's contract states it returns NaN for malformed input.
+		// This guards against a future caller checking Number.isNaN() to detect
+		// bad input — that check must not lie. A five-digit string, a seven-digit
+		// string, or an eight-digit hex-with-alpha are not valid six-digit hex
+		// colours and should be rejected, not silently truncated or computed from
+		// misaligned bytes.
+		expect(Number.isNaN(relativeLuminance('abcde'))).toBe(true);
+		expect(Number.isNaN(relativeLuminance('abcdefg'))).toBe(true);
+		expect(Number.isNaN(relativeLuminance('aabbccdd'))).toBe(true);
+		expect(Number.isNaN(relativeLuminance('gggggg'))).toBe(true);
+	});
+
+	it('propagates NaN from relativeLuminance through contrastRatio', () => {
+		// contrastRatio calls relativeLuminance, so a malformed colour in either
+		// position must produce NaN for the whole ratio.
+		expect(Number.isNaN(contrastRatio('#abcde', '#ffffff'))).toBe(true);
+		expect(Number.isNaN(contrastRatio('#ffffff', 'invalid'))).toBe(true);
+	});
 });
