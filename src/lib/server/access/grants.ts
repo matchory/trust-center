@@ -146,6 +146,39 @@ export function grantIsLive(now: Date): SQL {
 }
 
 /**
+ * How many live grants would lose this document if it went away — the number
+ * A6 puts next to the take-down confirmation (spec §9.5).
+ *
+ * Coverage is `grantCoversDocument()`, so an explicit document, a granted tier
+ * and a granted group all count: an operator asking "who is relying on this"
+ * does not care which of the three routes conferred it, and a count that only
+ * saw explicit rows would read zero for a document every tier-scoped grant
+ * covers.
+ *
+ * Liveness is `grantIsLive()` and not `grantConfersDocument()`'s stricter
+ * reading: an inert grant confers nothing *yet*, but its holder was invited to
+ * this document and would lose it, which is exactly what the warning is about.
+ *
+ * Counted in Postgres. The alternative is shipping one row per grant to count
+ * them here, on a page load, for a number that goes in one sentence.
+ */
+export async function documentGrantCount(
+	db: Db,
+	documentId: string,
+	now = new Date()
+): Promise<number> {
+	const [row] = await db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(accessGrant)
+		.innerJoin(document, eq(document.id, documentId))
+		.where(and(grantIsLive(now), grantCoversDocument()));
+
+	// `::int` in the projection, not a bare `count(*)`: `int8` arrives as a
+	// string otherwise, and this is typed `number`.
+	return row?.count ?? 0;
+}
+
+/**
  * Whether a grant confers a document *right now*: it covers it, the grant is
  * live, and the document is one this phase will hand over. Every caller adds
  * only which grants it is asking about.
