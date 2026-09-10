@@ -16,7 +16,13 @@ import {
 	document,
 	outboundEmail
 } from '../../src/lib/server/db/schema';
-import { gotoAdmin, seedRequestForAgreement, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import {
+	gotoAdmin,
+	seedRequestForAgreement,
+	signInAsAdmin,
+	signInAsApprover,
+	submitAndWait
+} from '../helpers/admin';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -376,4 +382,45 @@ test('an auto-approved row names the rule that decided it', async ({ page }) => 
 	// Rules are deployment-wide configuration, so this one goes when the case
 	// does — a leftover auto-approve rule decides another spec's request.
 	await deleteRule(db, ruleId);
+});
+
+test('the queue exports the segment on screen as CSV', async ({ page }) => {
+	const { requestId } = await pendingRequest();
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/requests');
+
+	// The link carries the page's own query string, so what downloads matches
+	// what is on screen — the audit export's rule, and the reason this button is
+	// a link rather than a form.
+	await page.getByTestId('request-segment-decided').click();
+	await expect(page.getByTestId('request-export')).toHaveAttribute('href', /segment=decided/);
+
+	// `page.request` shares the browser context's cookies, so the staff session
+	// applies; a fresh `APIRequestContext` would have none.
+	const response = await page.request.get('/de/admin/requests/export?segment=pending');
+	expect(response.status()).toBe(200);
+	expect(response.headers()['content-type']).toContain('text/csv');
+	expect(response.headers()['cache-control']).toContain('no-store');
+
+	const body = await response.text();
+	expect(body.split('\r\n')[0]).toBe(
+		'"id","requested_at","status","decided_at","decided_by","email","name","company","company_domain","tiers","document_count"'
+	);
+	expect(body).toContain(requestId);
+});
+
+test('the export is the queue’s audience, not the audit log’s', async ({ page }) => {
+	// An approver reads this queue on screen, so refusing them the same rows as
+	// a file would be a gate that protects nothing.
+	await signInAsApprover(page);
+
+	const response = await page.request.get('/de/admin/requests/export');
+	expect(response.status()).toBe(200);
+});
+
+test('the export refuses a caller with no staff session', async ({ page }) => {
+	// A +server.ts endpoint does not run the admin layout's load, so this check
+	// is the only gate on the URL. Asserted as the refusal *arriving*.
+	const response = await page.request.get('/de/admin/requests/export');
+	expect(response.status()).toBe(403);
 });

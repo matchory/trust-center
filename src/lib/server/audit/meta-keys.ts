@@ -281,6 +281,12 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// export's own `ip`/`ua`/`actor_id` columns are exactly the requester
 	// personal data this file's module comment says `meta` must never carry.
 	'audit_export.generated': ['filterAction', 'filterActorType', 'from', 'to', 'rowCount'],
+	// The queue's CSV export, and the same discipline as the audit export above:
+	// the filter that produced the file and how many rows it held, never the
+	// rows. Every row carries a requester's address and name, which is the
+	// personal data §10 confines to ip/ua/actor_id — the three columns erasure
+	// can clear.
+	'request_export.generated': ['segment', 'rowCount'],
 
 	// --- Settings ------------------------------------------------------------
 	'settings.access.updated': [

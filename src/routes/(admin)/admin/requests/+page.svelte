@@ -1,5 +1,6 @@
 <script lang="ts">
 	import DataTable from '$lib/components/admin/DataTable.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import RequestStateBadge from '$lib/components/admin/RequestStateBadge.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
@@ -7,6 +8,7 @@
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
+	import { page } from '$app/state';
 	import type { PageData, PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -77,7 +79,22 @@
 
 {#snippet requestedAtCell(row: Row)}{formatDate(row.createdAt, data.locale)}{/snippet}
 
-<PageHeader title={m.nav_requests()} description={m.admin_requests_intro()} />
+<PageHeader title={m.nav_requests()} description={m.admin_requests_intro()}>
+	{#snippet actions()}
+		<!-- The current query string, not just the segment: what downloads must
+		     match what is on screen (the audit export's own rule). `secondary`,
+		     because the work on this screen is deciding a request and A10 allows
+		     one filled button per page — §11 asserts it. -->
+		<Button
+			href={`${localizePath('/admin/requests/export', data.locale)}${page.url.search}`}
+			size="sm"
+			variant="secondary"
+			data-testid="request-export"
+		>
+			{m.admin_requests_export()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <DataTable
 	{rows}

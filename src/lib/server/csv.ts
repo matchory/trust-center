@@ -28,9 +28,13 @@ const FORMULA_LEAD = /^[=+\-@\t\r]/;
  * digit, the rest are ids and action names — so in practice only a hostile value
  * ever pays it.
  *
- * Here rather than in `+server.ts` so it can be tested as the rule it is, for
- * the reason the sibling `../filter.ts` gives about route modules and their
- * exports.
+ * Here rather than in either route that uses it: the audit export wrote it, and
+ * the request queue's export reuses it *because* of the hardening above (spec
+ * §9.1). Two copies of a formula-injection rule is one copy that stops being
+ * applied. The `ua` column named above is still the reachable path — every
+ * column the request export publishes is an id, an address a requester typed
+ * into a form, a status or a count — and the guard is applied uniformly rather
+ * than per column for exactly that reason.
  */
 export function csvField(value: string | null): string {
 	const text = value ?? '';

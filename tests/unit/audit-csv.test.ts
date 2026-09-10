@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { csvField, csvRow } from '../../src/routes/(admin)/admin/audit/export/csv';
+import { csvField, csvRow } from '../../src/lib/server/csv';
 
 // The chain this defends — a hostile User-Agent arriving at an unauthenticated
 // surface and reaching the file an auditor opens — is driven end to end in

@@ -5,9 +5,9 @@ import {
 	recordEvent,
 	type AuditExportRow
 } from '$lib/server/audit';
+import { csvRow } from '$lib/server/csv';
 import { getDb } from '$lib/server/db/instance';
 import { filterFrom } from '../filter';
-import { csvRow } from './csv';
 import type { RequestHandler } from './$types';
 
 /**

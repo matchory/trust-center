@@ -313,6 +313,7 @@
 	"admin_requesters_intro": "Everyone who has verified an email address. Purged records stay listed and are marked as such.",
 	"admin_requests_all": "All",
 	"admin_requests_decided": "Decided",
+	"admin_requests_export": "Export CSV",
 	"admin_requests_intro": "Verified access requests. Unconfirmed requests do not appear here.",
 	"admin_requests_pending": "Pending",
 	"admin_requirement_no_default": "A document at the NDA tier is in scope and no default agreement is configured. Set one under Settings → Access before approving.",

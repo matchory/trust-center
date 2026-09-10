@@ -313,6 +313,7 @@
 	"admin_requesters_intro": "Alle, die eine E-Mail-Adresse bestätigt haben. Gelöschte Datensätze bleiben aufgeführt und sind entsprechend gekennzeichnet.",
 	"admin_requests_all": "Alle",
 	"admin_requests_decided": "Entschieden",
+	"admin_requests_export": "CSV exportieren",
 	"admin_requests_intro": "Verifizierte Zugriffsanfragen. Unbestätigte Anfragen erscheinen hier nicht.",
 	"admin_requests_pending": "Offen",
 	"admin_requirement_no_default": "Im Umfang liegt ein Dokument der NDA-Stufe, aber es ist keine Standardvereinbarung konfiguriert. Legen Sie unter Einstellungen → Zugriff eine fest, bevor Sie genehmigen.",
