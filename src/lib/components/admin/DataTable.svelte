@@ -1,6 +1,7 @@
 <script lang="ts" generics="Row extends { id: string }">
-	import { createTable } from '@tanstack/svelte-table';
-	import { TABLE_FEATURES, HIDE_BELOW, type AdminColumn } from '$lib/admin/table';
+	import { ArrowDown, ArrowUp, ArrowUpDown } from '@lucide/svelte';
+	import { createTable, type SortingState } from '@tanstack/svelte-table';
+	import { columnDefsFrom, TABLE_FEATURES, HIDE_BELOW, type AdminColumn } from '$lib/admin/table';
 	import SegmentedFilter from '$lib/components/ui/SegmentedFilter.svelte';
 	import Input from '$lib/components/ui/Input.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
@@ -10,7 +11,7 @@
 		rows,
 		columns,
 		searchText = null,
-		cell,
+		cell = null,
 		testIdPrefix = 'row',
 		segments = null,
 		activeSegment = '',
@@ -18,7 +19,7 @@
 		hasProblem = () => true
 	}: {
 		rows: readonly Row[];
-		columns: readonly AdminColumn[];
+		columns: readonly AdminColumn<NoInfer<Row>>[];
 		/** The searchable text for a row. Filtering is client-side: a trust
 		 * center has tens of entries, and the whole list is already in the
 		 * payload.
@@ -30,7 +31,14 @@
 		 * caller wants and which the one call site that set `search={false}`
 		 * had to pass a do-nothing function to avoid. */
 		searchText?: ((row: Row) => string) | null;
-		cell: import('svelte').Snippet<[Row, string]>;
+		/**
+		 * The table's own cell renderer, for a column that declares none.
+		 *
+		 * `NoInfer` on `columns` above is what keeps `Row` inferred from `rows`
+		 * alone: with `columns` as a second inference site, svelte-check resolves
+		 * `Row` to `never` and then reports the *rows* as the error.
+		 */
+		cell?: import('svelte').Snippet<[Row, string]> | null;
 		testIdPrefix?: string;
 		/** A1's embedded table has none; A2 and A4 do. */
 		segments?:
@@ -56,22 +64,19 @@
 
 	let query = $state('');
 
-	// One column per caller column. The cell renderer is the caller's snippet,
-	// so no `ColumnDef.cell` is needed here — TanStack owns the row model, the
-	// caller owns the markup.
-	//
-	// Only the first column carries an accessor, and what it accesses is the
-	// caller's `searchText` rather than a cell value: v9's
-	// `column_getCanGlobalFilter` refuses a column with no `accessorFn`, so a
-	// table of pure display columns would filter nothing and the search box
-	// would silently stop working.
-	let columnDefs = $derived(
-		columns.map((column, index) => ({
-			id: column.key,
-			header: column.header,
-			accessorFn: index === 0 && searchText ? (row: Row) => searchText(row) : undefined
-		}))
-	);
+	// The mapping lives in `$lib/admin/table` so that what it decides — which
+	// columns sort, and which column carries the accessor the global filter's
+	// eligibility gate demands — can be asserted without a DOM.
+	let columnDefs = $derived(columnDefsFrom(columns, searchText));
+
+	// Client state, like the filter box above it: sorting is an interaction, and
+	// an operator with no JavaScript gets the server's order — which every
+	// screen chooses deliberately (spec §5.1).
+	let sorting = $state<SortingState>([]);
+
+	// A column's key to the column, for the header row: TanStack owns the header
+	// model, the caller owns the label and the breakpoint.
+	let byKey = $derived(new Map(columns.map((column) => [column.key, column])));
 
 	const table = createTable({
 		features: TABLE_FEATURES,
@@ -90,7 +95,17 @@
 		state: {
 			get globalFilter() {
 				return query;
+			},
+			get sorting() {
+				return sorting;
 			}
+		},
+		// Without this, `setSorting` is a no-op: table-core routes every state
+		// change through `on<Slice>Change` and returns early when the option is
+		// absent, so a header click would update nothing and look like a broken
+		// row model.
+		onSortingChange: (updater) => {
+			sorting = typeof updater === 'function' ? updater(sorting) : updater;
 		},
 		getRowId: (row) => row.id,
 		/**
@@ -140,12 +155,37 @@
 	<table class="w-full text-left text-sm">
 		<thead class="bg-panel-muted">
 			<tr>
-				{#each columns as column (column.key)}
+				{#each table.getHeaderGroups()[0]?.headers ?? [] as header (header.id)}
+					{@const column = byKey.get(header.column.id)}
+					{@const sorted = header.column.getIsSorted()}
 					<th
+						aria-sort={sorted === 'asc'
+							? 'ascending'
+							: sorted === 'desc'
+								? 'descending'
+								: header.column.getCanSort()
+									? 'none'
+									: undefined}
 						class="px-3 py-2.5 text-xs tracking-[0.06em] text-ink-muted uppercase
-							{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
+							{column?.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
 					>
-						{column.header}
+						{#if header.column.getCanSort()}
+							{@const Glyph =
+								sorted === 'asc' ? ArrowUp : sorted === 'desc' ? ArrowDown : ArrowUpDown}
+							<!-- The accessible name is the header text; the glyph is decoration,
+							     and `aria-sort` on the cell above is what reports the state. -->
+							<button
+								type="button"
+								data-testid="{testIdPrefix}-sort-{header.column.id}"
+								onclick={header.column.getToggleSortingHandler()}
+								class="inline-flex items-center gap-1 uppercase"
+							>
+								{column?.header}
+								<Glyph size={12} aria-hidden="true" />
+							</button>
+						{:else}
+							{column?.header}
+						{/if}
 					</th>
 				{/each}
 			</tr>
@@ -161,7 +201,8 @@
 							class="px-3 py-2.5 align-middle text-ink
 								{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
 						>
-							{@render cell(row.original, column.key)}
+							{#if column.cell}{@render column.cell(row.original)}
+							{:else if cell}{@render cell(row.original, column.key)}{/if}
 						</td>
 					{/each}
 				</tr>
