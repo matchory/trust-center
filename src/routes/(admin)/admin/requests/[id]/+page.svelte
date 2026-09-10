@@ -1,11 +1,11 @@
 <script lang="ts">
-	import Badge from '$lib/components/ui/Badge.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
 	import Input from '$lib/components/ui/Input.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import Textarea from '$lib/components/ui/Textarea.svelte';
+	import RequestStateBadge from '$lib/components/admin/RequestStateBadge.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
@@ -13,20 +13,6 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	const STATUS_LABEL: Record<string, () => string> = {
-		pending: () => m.admin_request_status_pending(),
-		info_requested: () => m.admin_request_status_info_requested(),
-		approved: () => m.admin_request_status_approved(),
-		denied: () => m.admin_request_status_denied()
-	};
-
-	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
-		pending: 'warn',
-		info_requested: 'warn',
-		approved: 'ok',
-		denied: 'danger'
-	};
 
 	const TIER_LABEL: Record<string, () => string> = {
 		request: () => m.request_tier_request(),
@@ -76,9 +62,11 @@
 	<DescriptionList>
 		<dt>{m.admin_status()}</dt>
 		<dd data-testid="request-detail-status">
-			<Badge tone={STATUS_TONE[data.request.status] ?? 'neutral'}>
-				{STATUS_LABEL[data.request.status]?.() ?? data.request.status}
-			</Badge>
+			<RequestStateBadge
+				status={data.request.status}
+				decidedByStaffId={data.request.decidedByStaffId}
+				waitingHours={(Date.now() - data.request.createdAt.getTime()) / 3_600_000}
+			/>
 		</dd>
 
 		<dt>{m.admin_scope()}</dt>
@@ -103,6 +91,28 @@
 	</DescriptionList>
 </div>
 
+<div class="mb-8 max-w-prose">
+	<Panel title={m.admin_request_history()}>
+		<!-- Raw action names in a mono list, exactly as /admin/requesters/[id]
+		     renders them: an action name is a permanent identifier, and
+		     translating it would invent a vocabulary the audit log does not have. -->
+		<ul class="grid gap-1 font-mono text-sm" data-testid="request-history">
+			{#each data.history as event (event.id)}
+				<li>{formatDate(event.at, data.locale)} · {event.action}</li>
+			{:else}
+				<li class="font-sans text-ink-muted">{m.admin_no_entries()}</li>
+			{/each}
+		</ul>
+		<a
+			href={localizePath(`/admin/companies/${data.request.companyDomain}`, data.locale)}
+			data-testid="request-history-company"
+			class="mt-3 inline-block text-sm text-accent underline underline-offset-4"
+		>
+			{m.admin_request_history_company({ domain: data.request.companyDomain })}
+		</a>
+	</Panel>
+</div>
+
 {#if form?.failed}
 	<p data-testid="decision-error" class="mb-4 max-w-prose text-sm text-danger">
 		{form.unrenderable ? m.admin_requirement_unrenderable() : m.admin_decision_error()}
@@ -110,7 +120,7 @@
 {/if}
 
 {#if !decided}
-	<form method="POST" class="max-w-2xl space-y-5">
+	<form method="POST" class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
 		<Panel>
 			<div class="space-y-5">
 				<fieldset>
@@ -214,37 +224,65 @@
 				</fieldset>
 
 				<label class="block">
-					<span class="mb-1 block text-sm font-medium">{m.admin_decision_term_days()}</span>
-					<Input
-						type="number"
-						min="1"
-						max="3650"
-						name="termDays"
-						value={termDays}
-						oninput={(event) => (termOverride = event.currentTarget.valueAsNumber)}
-						data-testid="decision-term-days"
-					/>
-					<span data-testid="decision-term-hint" class="mt-1 block text-sm text-ink-muted">
-						{#if outstanding > 0}
-							{m.admin_term_from_acceptance()}
-						{:else if resolvedExpiry}
-							{m.admin_term_until({ date: formatDate(resolvedExpiry, data.locale) })}
-						{/if}
-					</span>
-				</label>
-
-				<label class="block">
 					<span class="mb-1 block text-sm font-medium">{m.admin_decision_reason()}</span>
 					<Textarea name="reason" rows={2} class="w-full" />
 				</label>
+			</div>
+		</Panel>
 
-				<div class="flex flex-wrap gap-3">
-					<Button variant="primary" formaction="?/approve" data-testid="decision-approve">
-						{m.admin_decision_approve()}
-					</Button>
-					<Button variant="secondary" formaction="?/deny" data-testid="decision-deny">
+		<!-- A3's right rail, three labelled blocks.
+
+		     Approve is the **first submit button in DOM order**, which is what
+		     makes Enter mean "approve" wherever the cursor is — A3's annotation
+		     says "inside the approve block", and with one form that is not what
+		     the browser does. Reordering these blocks for visual reasons would
+		     silently move what Enter submits. -->
+		<div class="grid gap-4">
+			<div data-testid="decision-approve-block">
+				<Panel title={m.admin_decision_approve()}>
+					<div class="grid gap-3">
+						<label class="block">
+							<span class="mb-1 block text-sm font-medium">{m.admin_decision_term_days()}</span>
+							<Input
+								type="number"
+								min="1"
+								max="3650"
+								name="termDays"
+								value={termDays}
+								oninput={(event) => (termOverride = event.currentTarget.valueAsNumber)}
+								data-testid="decision-term-days"
+							/>
+							<span data-testid="decision-term-hint" class="mt-1 block text-sm text-ink-muted">
+								{#if outstanding > 0}
+									{m.admin_term_from_acceptance()}
+								{:else if resolvedExpiry}
+									{m.admin_term_until({ date: formatDate(resolvedExpiry, data.locale) })}
+								{/if}
+							</span>
+						</label>
+						<Button variant="primary" formaction="?/approve" data-testid="decision-approve">
+							{m.admin_decision_approve()}
+						</Button>
+					</div>
+				</Panel>
+			</div>
+
+			<Panel title={m.admin_decision_deny()}>
+				<div class="grid gap-3">
+					<p class="text-sm text-ink-muted">{m.admin_decision_deny_hint()}</p>
+					<!-- A10: destructive is outlined until pressed, filling only on
+					     :active, so it can never be hit by muscle memory aimed at a
+					     filled button. Approve stays the page's only filled one, which
+					     is what §11 asserts. -->
+					<Button variant="danger" formaction="?/deny" data-testid="decision-deny">
 						{m.admin_decision_deny()}
 					</Button>
+				</div>
+			</Panel>
+
+			<Panel title={m.admin_decision_request_info()}>
+				<div class="grid gap-3">
+					<p class="text-sm text-ink-muted">{m.admin_decision_request_info_hint()}</p>
 					<Button
 						variant="secondary"
 						formaction="?/requestInfo"
@@ -253,7 +291,7 @@
 						{m.admin_decision_request_info()}
 					</Button>
 				</div>
-			</div>
-		</Panel>
+			</Panel>
+		</div>
 	</form>
 {/if}

@@ -122,6 +122,12 @@ the images are not in the repository — they exist only in the conversation tha
 Until they land under `docs/design/admin-redesign/`, the spec is unreadable by anyone but its author
 and phase 6's screenshot pass has nothing to compare against. Waiting on the files.
 
+**Re-read at phase 4's close and still open.** Two things phase 4 had to decide without them, which
+is where phase 6's screenshot pass should look first: **A4's segments** (§9.3 asked for a
+`SegmentedFilter` and named none — Live / Blocked / All, defaulting to All, is phase 4's choice) and
+**A3's rail hints** (the one-line sentence under each of the three block headings, which no
+annotation specifies).
+
 **`PORTAL-TYPE-RESIDUE` — three things the phase-1 type retune left wrong on the public portal.**
 Phase 1, 2026-09-08. The ladder is shared by both surfaces (`app.css` loads from the root layout),
 and the sweep could only be scoped to what the portal owns. What remains: (1) portal **form controls
@@ -147,25 +153,12 @@ the triangle, and `Field`'s validation error draws the triangle inside a `text-d
 reads "something is wrong" either way, so this is coherence rather than misinformation — but it hardens
 once screens adopt `Notice` in phases 3–5, which is the moment to settle it.
 
-**`GRANT-DETAIL-MISSING` — A9 sheds two columns into a detail view that does not exist.**
-Phase 2, 2026-09-09, found while implementing the shedding. A9 says *"the columns Firma and Erteilt
-move into the detail view"*, and `/admin/grants` has a list and a `new` form — no detail route, and
-§9.3 (A4) does not add one. Below `md` the granted date is therefore shed and shown nowhere;
-`expiresAt`, the date an operator acts on, stays visible. The shedding is still right — the wide
-table is what A9 is fixing — but "moves into" is currently "is dropped". Either A4 grows a detail
-route or §7.4's wording has to stop promising one.
-
-**Re-read at phase 3's close and still open.** The Overview links its grant tiles at
-`/admin/grants`, the list — so the phase that might have introduced a detail route did not, and the
-argument is unchanged.
-
-**`OVERVIEW-RECENT-FULL-SCAN` — the Overview's embedded table reads every request there has ever
-been.** Phase 3, 2026-09-09. `recentRequests` filters and caps `listRequestsForAdmin`, which lists
-the whole queue, in order to show five rows on the console's front door. Deliberate for now: the
-alternative is a second query that could disagree with the queue about what it contains, and the
-honest fix is a `limit` and a status filter pushed *into* `listRequestsForAdmin` so both callers
-share it. Worth doing when a measurement says so, not before — the same shape as `LABELS-FULL-SCAN`
-below, and on a hotter path.
+**Narrowed in phase 4, 2026-09-10, to `Field` alone.** A4 was the screen that hardened it: a blocked
+grant draws its badge directly above a `danger` `Notice` saying the same thing, so
+`GrantStateBadge`'s `blocked` now takes `OctagonAlert`. The rule that settled it, and the one to
+apply to whatever comes next: **tone decides the shape.** What remains is `Field`'s validation error,
+which draws the triangle inside a `text-danger` span — out of scope here because it is a shared
+primitive the public portal renders, so changing it is a portal change.
 
 **`REDESIGN-DEFERRED-SURFACES` — global search, the notification bell, staff last-sign-in, and
 requester withdrawal.** Phase 1, 2026-09-08. The mockups draw the first three in the console header
@@ -177,6 +170,26 @@ interrupting somebody for; last-sign-in is an audit-surface decision, not a colu
 migration, a public route and an audit action. Each is a phase of its own.
 
 ### Performance, all on hot paths
+
+**`QUEUE-JOIN-BEFORE-LIMIT` — the queue's limit is applied above the `requester` join, so the
+Overview's five rows still hash every requester.** Phase 4, 2026-09-10, measured rather than
+suspected: `EXPLAIN (ANALYZE, BUFFERS)` against a probe database of 40,000 requesters and 40,000
+requests plans `listRequestsForAdmin(db, { statuses, limit: 5 })` as a hash join whose build side is
+a seq scan of the whole `requester` table — 923 buffers and 6.4ms, of which 413 buffers are 40,000
+requester rows read to print five names. Phase 4 pushed the status filter and the limit into SQL
+(closing `OVERVIEW-RECENT-FULL-SCAN`); what it did not do is get the limit *under* the join.
+
+The cheap fix is an index, not a rewrite: a partial index on `access_request (created_at desc) where
+status <> 'unverified'` lets the planner satisfy the ordering from the index and turn the join into
+five primary-key lookups — 22 buffers and 0.20ms on the `all` segment, against 857 and 12.0ms, with
+no code change. It needs a hand-written migration and CLAUDE.md's warning applies: Postgres matches a
+partial index by comparing predicates, so the index's `where` and the query's must stay identical or
+the index is silently unused. Deferred out of phase 4 because a schema migration is not a cleanup.
+
+**A measured negative result, recorded so nobody re-derives it:** making `statusesForSegment('all')`
+return the four statuses instead of `undefined` does *not* help — at that selectivity Postgres
+seq-scans either way (12.06ms with the `IN` list against 11.98ms without). It is the obvious change
+and it buys nothing.
 
 **`LABELS-FULL-SCAN` — `labelIdsForDomain` reads the whole `domain_label` table.** D2. On the
 verification path, deliberately: the wildcard rule lives once in `patternMatches`, and a `LIKE` in SQL
@@ -323,6 +336,27 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-09-10
+
+**`GRANT-DETAIL-MISSING` — closed by building the route, which is what §7.4 had been promising.**
+Phase 4, 2026-09-10. `/admin/grants/[id]` exists, and the columns A9 sheds below `md` — Firma and
+Erteilt — land there, alongside what the list cannot hold: the term, the acceptance deadline, the
+requirement set with each agreement's disposition, and §4's blocked reading in full.
+
+The shape of the resolution matters, so that nobody re-opens this looking for a missing button: the
+route is **read-only**. Revocation stays on the list, where the one write path and its frozen
+`grant-revoke-{id}` test id already are. The uuid parameter is validated with zod before it reaches
+Postgres — an unvalidated one is a cast error and a 500 — and a non-uuid is a 404, asserted.
+
+**`OVERVIEW-RECENT-FULL-SCAN` — closed exactly as the entry said the honest fix would be.** Phase 4,
+2026-09-10. `ListRequestsOptions` gained `statuses` and `limit`, both applied in SQL, and
+`recentRequests` became a caller that asks for its segment and its five rows rather than a filter
+over the whole queue. Both callers now share one query, so the second query that could have disagreed
+with the queue was never written.
+
+A2 was the measurement the entry was waiting for: rebuilding the queue meant the same filter had to
+exist server-side anyway for the segment pills' counts, at which point pushing it down cost nothing.
+What this did **not** fix is the join order — the limit still sits above the `requester` join — which
+is measured and open as `QUEUE-JOIN-BEFORE-LIMIT`.
 
 **`OVERVIEW-PUBLISH-SCAN` — closed by a partial index, and the gain was measured rather than
 argued.** The Overview's "last published" runs `WHERE action LIKE '%.published' ORDER BY seq DESC

@@ -1,19 +1,13 @@
 import { sql } from 'drizzle-orm';
 import { blockedGrants } from '../access/blocked';
 import { expiringSoon } from '../access/expiry';
-import {
-	listRequestsForAdmin,
-	openRequestSummary,
-	OPEN_REQUEST_STATUSES
-} from '../access/requests';
+import { openRequestSummary } from '../access/requests';
 import { auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { accessGrant } from '../db/schema';
 import { attentionItems } from './attention';
 import type { AttentionItem } from './attention';
 import type { AnalyticsWindow } from '../../analytics-types';
-import type { RequestSegment } from '../../admin-types';
-import type { AdminRequestRow } from '../access/requests';
 import type { Db } from '../db';
 
 /**
@@ -222,36 +216,4 @@ export async function overviewSnapshot(
 			untranslated
 		}
 	};
-}
-
-/**
- * The newest few requests, for the Overview's embedded table (§8.4).
- *
- * `listRequestsForAdmin` already excludes `unverified` and already orders by
- * newest, so this filters and caps rather than querying again — the Overview
- * must not hold a second idea of what the queue contains.
- *
- * The segments follow §8.5.1's resolution: *open* is `pending` plus
- * `info_requested`, and an auto-approved row is decided, which is where A2's
- * own subtitle puts it.
- *
- * Filtered in memory because the source lists every request there has ever
- * been. That is the console's front door, so if the list grows enough to
- * matter the fix is a limit and a status filter pushed *into*
- * `listRequestsForAdmin` — not a second query here that could disagree with
- * the queue. Recorded as `OVERVIEW-RECENT-FULL-SCAN`.
- */
-export async function recentRequests(
-	db: Db,
-	options: { segment: RequestSegment; limit: number }
-): Promise<AdminRequestRow[]> {
-	const rows = await listRequestsForAdmin(db);
-	const open = new Set<string>(OPEN_REQUEST_STATUSES);
-
-	const matching =
-		options.segment === 'all'
-			? rows
-			: rows.filter((row) => open.has(row.status) === (options.segment === 'pending'));
-
-	return matching.slice(0, options.limit);
 }

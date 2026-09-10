@@ -16,7 +16,7 @@ import { groupByKey } from '../collections';
 import { validAcceptance } from '../nda/acceptance';
 import { DefaultTemplateMissing, proposeFrom } from '../nda/requirements';
 import { acceptanceScope, defaultTemplateId } from '../nda/settings';
-import { PHASE_TIERS, setGrantGroups, setGrantTiers } from './scope';
+import { grantGroups, grantTiers, PHASE_TIERS, setGrantGroups, setGrantTiers } from './scope';
 import type { ScopeTier } from '../../access-types';
 import type { GrantState } from '../../nda-types';
 import type { Db } from '../db';
@@ -537,6 +537,70 @@ export async function listGrantsForAdmin(db: Db, now = new Date()): Promise<Admi
 		documentCount: countByGrant.get(row.id) ?? 0,
 		state: grantState(row, now)
 	}));
+}
+
+export interface AdminGrantDetail extends AdminGrantRow {
+	/** For the link to the company page, which is where a domain's whole history is. */
+	companyDomain: string;
+	/** The term the approver chose, which is not derivable from the dates once
+	 *  an inert grant's clock has not started. */
+	termDays: number;
+	/** Null for a staff-initiated invite: there was no request. */
+	requestId: string | null;
+}
+
+/**
+ * One grant, for the detail route A9's column shedding needs (spec §7.4,
+ * `GRANT-DETAIL-MISSING`).
+ *
+ * The scope comes from `grantTiers` and `grantGroups` rather than from a fourth
+ * copy of the list's batched reads: this is one row, so a per-row query *is*
+ * the batched query, and the two readers cannot come to disagree about what a
+ * grant's scope is.
+ */
+export async function getGrantForAdmin(
+	db: Db,
+	id: string,
+	now = new Date()
+): Promise<AdminGrantDetail | null> {
+	const [row] = await db
+		.select({
+			id: accessGrant.id,
+			requesterId: accessGrant.requesterId,
+			requestId: accessGrant.requestId,
+			termDays: accessGrant.termDays,
+			grantedAt: accessGrant.grantedAt,
+			expiresAt: accessGrant.expiresAt,
+			acceptanceDueAt: accessGrant.acceptanceDueAt,
+			revokedAt: accessGrant.revokedAt,
+			email: requester.email,
+			name: requester.name,
+			company: requester.company,
+			companyDomain: requester.companyDomain
+		})
+		.from(accessGrant)
+		.innerJoin(requester, eq(accessGrant.requesterId, requester.id))
+		.where(eq(accessGrant.id, id))
+		.limit(1);
+
+	if (!row) return null;
+
+	const [documents, tiers, groupIds] = await Promise.all([
+		db
+			.select({ count: sql<number>`count(*)::int` })
+			.from(accessGrantDocument)
+			.where(eq(accessGrantDocument.grantId, id)),
+		grantTiers(db, id),
+		grantGroups(db, id)
+	]);
+
+	return {
+		...row,
+		tiers,
+		groupIds,
+		documentCount: documents[0]?.count ?? 0,
+		state: grantState(row, now)
+	};
 }
 
 export const GRANT_DEFAULT_DAYS_SETTING_KEY = 'access.grant_default_days';

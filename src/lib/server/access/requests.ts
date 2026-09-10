@@ -20,6 +20,7 @@ import { labelIdsForDomain } from './labels';
 import { decideFromRules, listRules } from './rules';
 import { honouredTiers, PHASE_TIERS, requestTiers, setRequestTiers } from './scope';
 import type { AccessRequestStatus, ScopeTier } from '../../access-types';
+import type { RequestSegment } from '../../admin-types';
 import type { AcceptanceScope } from '../../nda-types';
 import type { RequirementChoice } from '../nda/requirements';
 import type { Db } from '../db';
@@ -673,6 +674,65 @@ export interface AdminRequestRow {
  */
 export const OPEN_REQUEST_STATUSES = ['pending', 'info_requested'] as const;
 
+/**
+ * The statuses that mean a request is done with. `unverified` is neither this
+ * nor open — the queue does not list it at all — which is why `all` in
+ * `requestSegmentCounts` is a *sum* rather than a third status set.
+ */
+export const DECIDED_REQUEST_STATUSES = ['approved', 'denied'] as const;
+
+/**
+ * Which statuses a segment shows, or `undefined` for "every status the queue
+ * lists" — which is not every status: `ne(status, 'unverified')` is not a
+ * segment's to relax (spec §8.5.1).
+ *
+ * Here rather than in `$lib/admin-types` because the statuses are the server's
+ * vocabulary and the segments are the URL's; the pills only need the names.
+ */
+export function statusesForSegment(
+	segment: RequestSegment
+): readonly AccessRequestStatus[] | undefined {
+	if (segment === 'pending') return OPEN_REQUEST_STATUSES;
+	if (segment === 'decided') return DECIDED_REQUEST_STATUSES;
+	return undefined;
+}
+
+/**
+ * What each segment pill counts.
+ *
+ * One grouped count, server-side, because §5.1 requires it: TanStack's faceted
+ * counts exist only once JS has run, and A2 draws these numbers as part of the
+ * page.
+ */
+export async function requestSegmentCounts(db: Db): Promise<Record<RequestSegment, number>> {
+	const rows = await db
+		.select({ status: accessRequest.status, count: sql<number>`count(*)::int` })
+		.from(accessRequest)
+		.where(ne(accessRequest.status, 'unverified'))
+		.groupBy(accessRequest.status);
+
+	// Each pill classified by the *same list its own segment queries with*, never
+	// as "not the other one". `decided` was briefly `else`, which agreed with
+	// `statusesForSegment` only while `ACCESS_REQUEST_STATUSES` had five members:
+	// the withdrawal status §8.5.3 defers would have been counted under Decided
+	// and omitted from the Decided list, and no assertion could have seen it.
+	const open = new Set<string>(OPEN_REQUEST_STATUSES);
+	const settled = new Set<string>(DECIDED_REQUEST_STATUSES);
+	let pending = 0;
+	let decided = 0;
+	let all = 0;
+
+	for (const row of rows) {
+		// `all` is every row the queue lists, so a status in neither set shows up
+		// under All alone — which is what the All list would do with it too.
+		all += row.count;
+		if (open.has(row.status)) pending += row.count;
+		else if (settled.has(row.status)) decided += row.count;
+	}
+
+	return { pending, decided, all };
+}
+
 export interface OpenRequestSummary {
 	count: number;
 	/** Null when nothing is waiting. The tile's sub-line is its age (spec §8.1). */
@@ -761,14 +821,30 @@ export async function cachedOpenRequestCount(db: Db): Promise<number> {
 	return value;
 }
 
+export interface ListRequestsOptions {
+	/** Which statuses to list. Omitted is every status the queue shows. */
+	statuses?: readonly AccessRequestStatus[];
+	/** The newest `limit` rows. Omitted lists the segment entire. */
+	limit?: number;
+}
+
 /**
  * The triage queue. `unverified` rows are deliberately absent: nobody has
  * proven they control that address, there is no decision staff can make about
  * one, and listing them would put unverified email in front of an operator for
  * nothing. The sweep job deletes them.
+ *
+ * The status filter and the limit are pushed down to SQL rather than applied by
+ * a caller, so the queue and the Overview's embedded table cannot come to
+ * disagree about what the queue contains — which is what
+ * `OVERVIEW-RECENT-FULL-SCAN` asked for, and what A2's segments made worth
+ * doing.
  */
-export async function listRequestsForAdmin(db: Db): Promise<AdminRequestRow[]> {
-	const rows = await db
+export async function listRequestsForAdmin(
+	db: Db,
+	options: ListRequestsOptions = {}
+): Promise<AdminRequestRow[]> {
+	const base = db
 		.select({
 			id: accessRequest.id,
 			status: accessRequest.status,
@@ -782,8 +858,22 @@ export async function listRequestsForAdmin(db: Db): Promise<AdminRequestRow[]> {
 		})
 		.from(accessRequest)
 		.innerJoin(requester, eq(accessRequest.requesterId, requester.id))
-		.where(ne(accessRequest.status, 'unverified'))
+		.where(
+			// `and()` drops an `undefined` operand, so the invariant this function's
+			// comment is about — `unverified` is never listed — is written once
+			// rather than once per branch (precedent: `auditConditions`).
+			and(
+				ne(accessRequest.status, 'unverified'),
+				options.statuses ? inArray(accessRequest.status, [...options.statuses]) : undefined
+			)
+		)
 		.orderBy(desc(accessRequest.createdAt));
+
+	// Applied conditionally rather than as a default cap: the queue lists
+	// everything its segment holds — its search box filters the payload — and a
+	// default cap would silently truncate that. The Overview is the one caller
+	// that wants the newest few.
+	const rows = await (options.limit === undefined ? base : base.limit(options.limit));
 
 	if (rows.length === 0) return [];
 

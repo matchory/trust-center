@@ -1,5 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
+import { matchesGrantSegment, parseGrantSegment } from '$lib/admin-types';
 import { blockedGrants } from '$lib/server/access/blocked';
 import { listGrantsForAdmin, revokeGrant } from '$lib/server/access/grants';
 import { groupNames } from '$lib/server/access/groups';
@@ -9,26 +10,49 @@ import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const db = getDb();
 	const config = getConfig();
+	const segment = parseGrantSegment(url.searchParams.get('segment'));
 
 	// Independent reads, so they go together: the group names are for the scope
 	// summary and have nothing to say about which grants exist.
 	const [grants, names, blocked] = await Promise.all([
 		listGrantsForAdmin(db),
 		groupNames(db, locals.locale),
-		// §5.2's second control, and now the same reading A1's Overview tile
-		// shows (spec §4): approval already refuses to *create* a requirement
-		// nobody could be shown, but a version can stop being renderable
-		// afterwards — a locale added to LOCALES, a version retired — and then
-		// nothing else in the system would say so: the requester sits on an
-		// unavailable page while `acceptance_due_at` ticks down.
+		// §5.2's second control, and the same reading A1's Overview tile shows
+		// (spec §4): approval already refuses to *create* a requirement nobody
+		// could be shown, but a version can stop being renderable afterwards — a
+		// locale added to LOCALES, a version retired — and then nothing else in
+		// the system would say so: the requester sits on an unavailable page
+		// while `acceptance_due_at` ticks down.
 		blockedGrants(db, config.locales)
 	]);
 
+	const rows = grants.map((grant) => {
+		const problems = blocked.get(grant.id) ?? [];
+		return {
+			...grant,
+			blocked: problems,
+			// The badge's state, not the column's. `blockedGrants` reports live
+			// grants only (spec §4), so a revoked or lapsed grant keeps its own
+			// state — "Blocked" over a revocation date would be a screen arguing
+			// with itself.
+			displayState: problems.length > 0 ? ('blocked' as const) : grant.state
+		};
+	});
+
+	// Counted from the unfiltered list, so a pill cannot disagree with the rows
+	// it filters to, and server-side because §5.1 requires it: TanStack's
+	// faceted counts exist only once JS has run.
 	return {
-		grants: grants.map((grant) => ({ ...grant, blocked: blocked.get(grant.id) ?? [] })),
+		grants: rows.filter((row) => matchesGrantSegment(row, segment)),
+		counts: {
+			live: rows.filter((row) => matchesGrantSegment(row, 'live')).length,
+			blocked: rows.filter((row) => matchesGrantSegment(row, 'blocked')).length,
+			all: rows.length
+		},
+		segment,
 		groupNames: names
 	};
 };

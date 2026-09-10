@@ -1,0 +1,111 @@
+<script lang="ts">
+	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
+	import GrantStateBadge from '$lib/components/admin/GrantStateBadge.svelte';
+	import Notice from '$lib/components/ui/Notice.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
+	import { formatDate } from '$lib/format';
+	import { localizePath } from '$lib/i18n/locale';
+	import { m } from '$lib/paraglide/messages.js';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	// The badge's state, not the column's: `blockedGrants` reports live grants
+	// only (spec §4), so a revoked or lapsed grant keeps its own state and a live
+	// one that cannot render its agreement says so.
+	let state = $derived(data.blocked.length > 0 ? ('blocked' as const) : data.grant.state);
+</script>
+
+<PageHeader
+	title={data.grant.email}
+	description={`${data.grant.name} · ${data.grant.company}`}
+	back={{ href: localizePath('/admin/grants', data.locale), label: m.nav_grants() }}
+/>
+
+{#each data.blocked as blocked (blocked.slug)}
+	<!-- A4: a problem that stops a grant working gets its own block, never a red
+	     sentence squeezed into a cell. -->
+	<div class="mb-6 max-w-prose">
+		<Notice tone="danger" title={m.admin_grant_state_blocked()} data-testid="grant-detail-blocked">
+			{m.admin_grant_blocked({
+				name: blocked.names[data.locale] ?? blocked.slug,
+				locales:
+					blocked.locales.length > 0
+						? ` (${m.admin_agreement_blocked_locales({ locales: blocked.locales.join(', ') })})`
+						: ''
+			})}
+		</Notice>
+	</div>
+{/each}
+
+<div class="mb-8">
+	<DescriptionList>
+		<dt>{m.admin_status()}</dt>
+		<dd><GrantStateBadge {state} data-testid="grant-state-{data.grant.id}" /></dd>
+
+		<dt>{m.admin_company()}</dt>
+		<dd data-testid="grant-detail-company">
+			<a
+				href={localizePath(`/admin/companies/${data.grant.companyDomain}`, data.locale)}
+				class="underline underline-offset-4"
+			>
+				{data.grant.company}
+			</a>
+		</dd>
+
+		<dt>{m.admin_granted_at()}</dt>
+		<dd data-testid="grant-detail-granted">{formatDate(data.grant.grantedAt, data.locale)}</dd>
+
+		<dt>{m.admin_expires_at()}</dt>
+		<dd>
+			{data.grant.expiresAt ? formatDate(data.grant.expiresAt, data.locale) : '—'}
+		</dd>
+
+		{#if data.grant.acceptanceDueAt}
+			<dt>{m.admin_grant_acceptance_due()}</dt>
+			<dd>{formatDate(data.grant.acceptanceDueAt, data.locale)}</dd>
+		{/if}
+
+		{#if data.grant.revokedAt}
+			<!-- The date and nothing else: no revocation reason is recorded, and
+			     none is invented here (spec §9.3, amended). -->
+			<dt>{m.admin_grant_state_revoked()}</dt>
+			<dd>{formatDate(data.grant.revokedAt, data.locale)}</dd>
+		{/if}
+
+		<dt>{m.admin_scope()}</dt>
+		<dd>
+			<ScopeSummary
+				tiers={data.grant.tiers}
+				groupIds={data.grant.groupIds}
+				documentCount={data.grant.documentCount}
+				groupNames={data.groupNames}
+			/>
+		</dd>
+	</DescriptionList>
+</div>
+
+<div class="max-w-prose">
+	<Panel title={m.admin_requirements()}>
+		<ul class="grid gap-3" data-testid="grant-detail-requirements">
+			{#each data.requirements as row (row.templateId)}
+				<li class="grid gap-0.5">
+					<span class="text-sm font-medium">{row.names[data.locale] ?? row.slug}</span>
+					<span class="text-sm text-ink-muted">
+						{row.disposition === 'waived'
+							? m.admin_requirement_waived()
+							: m.admin_requirement_required()}
+						{#if row.reason}· {row.reason}{/if}
+					</span>
+					{#if row.disposition === 'required' && row.effectiveVersionNumber === null}
+						<span class="text-sm text-danger">{m.admin_agreement_no_effective_version()}</span>
+					{/if}
+				</li>
+			{:else}
+				<li class="text-sm text-ink-muted">{m.admin_requirement_none()}</li>
+			{/each}
+		</ul>
+	</Panel>
+</div>

@@ -10,7 +10,7 @@ import {
 import { countGrantDocuments, defaultGrantDays } from '$lib/server/access/grants';
 import { listGroups } from '$lib/server/access/groups';
 import { PHASE_TIERS } from '$lib/server/access/scope';
-import { recordEvent } from '$lib/server/audit';
+import { queryEvents, recordEvent } from '$lib/server/audit';
 import { getConfig } from '$lib/server/config';
 import { getDb } from '$lib/server/db/instance';
 import {
@@ -48,6 +48,21 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	if (!request) error(404, 'Not found');
 
+	// §9.2's "This requester before". Keyed on the actor rather than on the
+	// request, which is both what the panel is about and why a purged
+	// requester's history correctly comes back empty: pseudonymised events no
+	// longer carry an actor id.
+	//
+	// Projected rather than passed through. A load's return value is serialised
+	// to the browser whether a component reads it or not, and `queryEvents`
+	// returns whole rows — including this requester's `ip` and `ua`, two of the
+	// three columns §10 confines their personal data to. The panel renders a
+	// date and an action name (precedent: the companies page, which lists its
+	// returned fields one by one for exactly this reason).
+	const history = (await queryEvents(db, { actorId: request.requesterId, limit: 5 })).map(
+		(event) => ({ id: event.id, at: event.at, action: event.action })
+	);
+
 	// The proposal is computed for the *requested* scope, so the form arrives
 	// pre-filled. The approver may then change the scope; what is stored is only
 	// ever the set they confirmed (P3.9), and §7.3's live check at delivery is
@@ -74,6 +89,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		// The breadcrumb's third segment — the same string the <h1> below shows,
 		// so the bar and the heading never disagree (spec §7.3).
 		breadcrumb: request.email,
+		history,
 		documents,
 		groups,
 		tiers: [...PHASE_TIERS],

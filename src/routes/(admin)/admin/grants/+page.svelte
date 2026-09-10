@@ -3,27 +3,79 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import GrantStateBadge from '$lib/components/admin/GrantStateBadge.svelte';
+	import Notice from '$lib/components/ui/Notice.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
+	import { GRANT_SEGMENTS } from '$lib/admin-types';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import type { PageProps } from './$types';
+	import type { PageData, PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	let columns = $derived([
-		{ key: 'requester', header: m.admin_requester() },
-		// A9: "the columns Firma and Erteilt move into the detail view" (spec
-		// §7.4). CSS rather than TanStack column visibility, so a no-JS narrow
-		// viewport sheds them too (spec §5.1).
-		{ key: 'company', header: m.admin_company(), hideBelow: 'md' as const },
-		{ key: 'scope', header: m.admin_scope() },
-		{ key: 'grantedAt', header: m.admin_granted_at(), hideBelow: 'md' as const },
-		{ key: 'expiresAt', header: m.admin_expires_at() },
-		{ key: 'state', header: m.admin_status() }
-	]);
+	type Row = PageData['grants'][number];
+
+	const SEGMENT_LABEL = {
+		live: m.admin_grants_live,
+		blocked: m.admin_grant_state_blocked,
+		all: m.admin_grants_all
+	};
 </script>
+
+{#snippet requesterCell(row: Row)}
+	<!-- A9 sheds Firma and Erteilt below md "into the detail view", and this is
+	     the link to it (spec §7.4). -->
+	<a
+		href={localizePath(`/admin/grants/${row.id}`, data.locale)}
+		class="font-medium underline underline-offset-4"
+	>
+		{row.email}
+	</a>
+	<span class="ml-2 text-sm text-ink-muted">{row.name}</span>
+{/snippet}
+
+{#snippet companyCell(row: Row)}{row.company}{/snippet}
+
+{#snippet scopeCell(row: Row)}
+	<ScopeSummary
+		tiers={row.tiers}
+		groupIds={row.groupIds}
+		documentCount={row.documentCount}
+		groupNames={data.groupNames}
+	/>
+{/snippet}
+
+{#snippet grantedAtCell(row: Row)}{formatDate(row.grantedAt, data.locale)}{/snippet}
+
+{#snippet expiresAtCell(row: Row)}
+	{row.expiresAt ? formatDate(row.expiresAt, data.locale) : '—'}
+{/snippet}
+
+{#snippet stateCell(row: Row)}
+	<div class="flex items-center gap-3">
+		<GrantStateBadge state={row.displayState} data-testid="grant-state-{row.id}" />
+		{#if row.revokedAt}
+			<!-- The time it ended, under the badge. No reason: none is recorded, and
+			     none is invented here (spec §9.3, amended in phase 4). -->
+			<span data-testid="grant-revoked-{row.id}" class="text-sm text-ink-muted">
+				{m.admin_grant_revoked_on({ date: formatDate(row.revokedAt, data.locale) })}
+			</span>
+		{/if}
+		<!-- Only an active grant: revoking an expired one changes nothing a
+		     download path reads, and offering it suggests otherwise. `danger`,
+		     because A10 makes destructive outlined until pressed — so it can never
+		     be hit by muscle memory aimed at the filled Invite button above. -->
+		{#if row.state === 'active'}
+			<form method="POST" action="?/revoke" use:enhance>
+				<input type="hidden" name="grantId" value={row.id} />
+				<Button variant="danger" size="sm" data-testid="grant-revoke-{row.id}">
+					{m.admin_revoke()}
+				</Button>
+			</form>
+		{/if}
+	</div>
+{/snippet}
 
 <!-- The invitation lives here rather than by the request queue: an invitation
      produces a grant and no request, so this list is where an operator who
@@ -42,52 +94,73 @@
 
 <DataTable
 	rows={data.grants}
-	{columns}
 	testIdPrefix="grant"
-	searchText={(row) => [row.email, row.name, row.company, row.state].join(' ')}
+	searchText={(row) => [row.email, row.name, row.company, row.displayState].join(' ')}
+	segments={GRANT_SEGMENTS.map((value) => ({
+		value,
+		label: SEGMENT_LABEL[value](),
+		count: data.counts[value],
+		href: `${localizePath('/admin/grants', data.locale)}?segment=${value}`
+	}))}
+	activeSegment={data.segment}
+	rowClass={(row) => (row.revokedAt ? 'line-through decoration-1' : '')}
+	hasProblem={(row) => row.blocked.length > 0}
+	columns={[
+		{
+			key: 'requester',
+			header: m.admin_requester(),
+			cell: requesterCell,
+			sortValue: (row) => row.email
+		},
+		// A9: "the columns Firma and Erteilt move into the detail view" (spec
+		// §7.4). CSS rather than TanStack column visibility, so a no-JS narrow
+		// viewport sheds them too (spec §5.1) — and since phase 4 there is a
+		// detail view for them to move into.
+		{
+			key: 'company',
+			header: m.admin_company(),
+			hideBelow: 'md',
+			cell: companyCell,
+			sortValue: (row) => row.company
+		},
+		{ key: 'scope', header: m.admin_scope(), cell: scopeCell },
+		{
+			key: 'grantedAt',
+			header: m.admin_granted_at(),
+			hideBelow: 'md',
+			cell: grantedAtCell,
+			sortValue: (row) => row.grantedAt.getTime()
+		},
+		{
+			key: 'expiresAt',
+			header: m.admin_expires_at(),
+			cell: expiresAtCell,
+			// Nulls last under either direction: an inert grant has no end date,
+			// and an operator sorting by expiry is looking for the next one to
+			// deal with.
+			sortValue: (row) => row.expiresAt?.getTime() ?? Number.MAX_SAFE_INTEGER
+		},
+		{ key: 'state', header: m.admin_status(), cell: stateCell }
+	]}
 >
-	{#snippet cell(row, key)}
-		{#if key === 'requester'}
-			<span class="font-medium">{row.email}</span>
-			<span class="ml-2 text-sm text-ink-muted">{row.name}</span>
-		{:else if key === 'company'}{row.company}
-		{:else if key === 'scope'}
-			<ScopeSummary
-				tiers={row.tiers}
-				groupIds={row.groupIds}
-				documentCount={row.documentCount}
-				groupNames={data.groupNames}
-			/>
-		{:else if key === 'grantedAt'}{formatDate(row.grantedAt, data.locale)}
-		{:else if key === 'expiresAt'}{row.expiresAt ? formatDate(row.expiresAt, data.locale) : '—'}
-		{:else if key === 'state'}
-			<div class="flex items-center gap-3">
-				<GrantStateBadge state={row.state} data-testid="grant-state-{row.id}" />
-				<!-- §5.2: an inert grant whose agreement has stopped being
-				     renderable would otherwise fail silently — the requester waits
-				     on a page that cannot render while the deadline runs. -->
-				{#each row.blocked as blocked (blocked.slug)}
-					<span data-testid="grant-blocked-{row.id}" class="text-sm text-danger">
-						{m.admin_grant_blocked({
-							name: blocked.names[data.locale] ?? blocked.slug,
-							locales:
-								blocked.locales.length > 0
-									? ` (${m.admin_agreement_blocked_locales({ locales: blocked.locales.join(', ') })})`
-									: ''
-						})}
-					</span>
-				{/each}
-				<!-- Only an active grant: revoking an expired one changes nothing a
-				     download path reads, and offering it suggests otherwise. -->
-				{#if row.state === 'active'}
-					<form method="POST" action="?/revoke" use:enhance>
-						<input type="hidden" name="grantId" value={row.id} />
-						<Button variant="secondary" size="sm" data-testid="grant-revoke-{row.id}">
-							{m.admin_revoke()}
-						</Button>
-					</form>
-				{/if}
-			</div>
-		{/if}
+	{#snippet problem(row)}
+		<!-- §5.3's full-width sub-row. A4: *a problem that stops a grant working
+		     gets its own full-width row directly under the grant it belongs to —
+		     never a red sentence squeezed into a cell.* -->
+		{#each row.blocked as blocked (blocked.slug)}
+			<Notice
+				tone="danger"
+				title={m.admin_grant_state_blocked()}
+				data-testid="grant-blocked-{row.id}"
+			>
+				{m.admin_grant_blocked({
+					name: blocked.names[data.locale] ?? blocked.slug,
+					locales:
+						blocked.locales.length > 0
+							? ` (${m.admin_agreement_blocked_locales({ locales: blocked.locales.join(', ') })})`
+							: ''
+				})}
+			</Notice>
+		{/each}
 	{/snippet}
 </DataTable>
