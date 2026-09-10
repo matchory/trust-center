@@ -6,21 +6,29 @@
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
+	import AuditActionBadge from '$lib/components/admin/AuditActionBadge.svelte';
 	import { formatDateTime } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import type { PageProps } from './$types';
+	import type { PageData, PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	let columns = $derived([
-		{ key: 'at', header: m.admin_audit_time() },
-		{ key: 'action', header: m.admin_audit_action() },
-		{ key: 'actor', header: m.admin_audit_actor() },
-		{ key: 'subject', header: m.admin_audit_subject() },
-		{ key: 'ip', header: m.admin_audit_ip() },
-		{ key: 'details', header: m.admin_audit_details() }
-	]);
+	// The row type comes from the load through `$types`, never from
+	// `$lib/server/**`: a component may not import a server module.
+	type Row = PageData['events'][number];
+
+	// Which row's button last said "Copied" — an id rather than a boolean,
+	// because there are a hundred buttons and one piece of state.
+	let copied: string | null = $state(null);
+
+	async function copy(row: Row) {
+		// The whole record, as JSON, because A5's line is about *this record*
+		// rather than about its meta blob — an auditor pasting into a ticket
+		// needs the seq and the actor with it.
+		await navigator.clipboard.writeText(JSON.stringify(row, null, 2));
+		copied = row.id;
+	}
 </script>
 
 <PageHeader title={m.nav_audit()} description={m.admin_audit_intro()} />
@@ -83,60 +91,96 @@
 	</Panel>
 </form>
 
+{#snippet atCell(row: Row)}
+	<span class="whitespace-nowrap">{formatDateTime(row.at, data.locale)}</span>
+{/snippet}
+
+{#snippet actionCell(row: Row)}
+	<AuditActionBadge action={row.action} data-testid="audit-action-{row.id}" />
+{/snippet}
+
+{#snippet actorCell(row: Row)}
+	<span>{row.actorType}</span>
+	{#if row.actorId}<span class="ml-1 block text-sm text-ink-muted">{row.actorId}</span>{/if}
+{/snippet}
+
+{#snippet subjectCell(row: Row)}
+	{#if row.subjectType}
+		<span>{row.subjectType}</span>
+		{#if row.subjectId}<span class="ml-1 block text-sm text-ink-muted">{row.subjectId}</span>{/if}
+	{:else}—{/if}
+{/snippet}
+
+{#snippet ipCell(row: Row)}{row.ip ?? '—'}{/snippet}
+
+{#snippet detailsCell(row: Row)}
+	<details data-testid="audit-details-{row.id}">
+		<summary class="cursor-pointer text-ink-muted">{m.admin_audit_details()}</summary>
+		<!-- `text-sm`, not `text-xs`: under the retuned ladder `xs` is a 10px
+		     micro-label, and everything under this `<summary>` is content — the
+		     meta JSON, the user agent, the request id. -->
+		<dl class="mt-2 space-y-2 text-sm">
+			<div>
+				<dt class="text-ink-muted">{m.admin_audit_meta()}</dt>
+				<dd>
+					<pre class="mt-1 overflow-x-auto rounded bg-panel-muted p-2">{row.meta
+							? JSON.stringify(row.meta, null, 2)
+							: '—'}</pre>
+				</dd>
+			</div>
+			<div>
+				<dt class="text-ink-muted">{m.admin_audit_ua()}</dt>
+				<dd class="break-all">{row.ua ?? '—'}</dd>
+			</div>
+			<div>
+				<dt class="text-ink-muted">{m.admin_audit_request_id()}</dt>
+				<dd class="break-all">{row.requestId ?? '—'}</dd>
+			</div>
+		</dl>
+
+		<!-- A5: *this record is immutable, copying it is the only action
+		     available.* The sentence is not decoration — it is why there is no
+		     edit control here, and drizzle/0003 and 0004 are what make it true. -->
+		<p data-testid="audit-immutable-{row.id}" class="mt-3 text-sm text-ink-muted">
+			{m.admin_audit_immutable()}
+		</p>
+
+		<!-- The page's only JavaScript. With none, the `<pre>` above is still
+		     selectable text, which is why this is a button beside the record
+		     rather than a replacement for showing it. -->
+		<Button size="sm" variant="ghost" data-testid="audit-copy-{row.id}" onclick={() => copy(row)}>
+			{copied === row.id ? m.admin_audit_copied() : m.admin_audit_copy()}
+		</Button>
+	</details>
+{/snippet}
+
 <DataTable
 	rows={data.events}
-	{columns}
 	testIdPrefix="audit"
+	density="dense"
 	searchText={(row) =>
 		[row.action, row.actorType, row.actorId, row.subjectType, row.subjectId, row.ip]
 			.filter(Boolean)
 			.join(' ')}
->
-	{#snippet cell(row, key)}
-		{#if key === 'at'}<span class="whitespace-nowrap">{formatDateTime(row.at, data.locale)}</span>
-		{:else if key === 'action'}<span data-testid="audit-action-{row.id}" class="font-medium"
-				>{row.action}</span
-			>
-		{:else if key === 'actor'}
-			<span>{row.actorType}</span>
-			{#if row.actorId}<span class="ml-1 block text-sm text-ink-muted">{row.actorId}</span>{/if}
-		{:else if key === 'subject'}
-			{#if row.subjectType}
-				<span>{row.subjectType}</span>
-				{#if row.subjectId}<span class="ml-1 block text-sm text-ink-muted">{row.subjectId}</span
-					>{/if}
-			{:else}—{/if}
-		{:else if key === 'ip'}{row.ip ?? '—'}
-		{:else if key === 'details'}
-			<details data-testid="audit-details-{row.id}">
-				<summary class="cursor-pointer text-ink-muted">{m.admin_audit_details()}</summary>
-				<!-- `text-sm`, not `text-xs`: under the retuned ladder `xs` is a 10px
-				     micro-label, and everything under this `<summary>` is content — the
-				     meta JSON, the user agent, the request id. `DescriptionList` scopes
-				     `text-xs` to `[&>dt]` for exactly this reason; these terms are not
-				     uppercase micro-labels, so the whole list reads at `sm`. -->
-				<dl class="mt-2 space-y-2 text-sm">
-					<div>
-						<dt class="text-ink-muted">{m.admin_audit_meta()}</dt>
-						<dd>
-							<pre class="mt-1 overflow-x-auto rounded bg-panel-muted p-2">{row.meta
-									? JSON.stringify(row.meta, null, 2)
-									: '—'}</pre>
-						</dd>
-					</div>
-					<div>
-						<dt class="text-ink-muted">{m.admin_audit_ua()}</dt>
-						<dd class="break-all">{row.ua ?? '—'}</dd>
-					</div>
-					<div>
-						<dt class="text-ink-muted">{m.admin_audit_request_id()}</dt>
-						<dd class="break-all">{row.requestId ?? '—'}</dd>
-					</div>
-				</dl>
-			</details>
-		{/if}
-	{/snippet}
-</DataTable>
+	columns={[
+		{ key: 'at', header: m.admin_audit_time(), cell: atCell, sortValue: (row) => row.at.getTime() },
+		{
+			key: 'action',
+			header: m.admin_audit_action(),
+			cell: actionCell,
+			sortValue: (row) => row.action
+		},
+		{
+			key: 'actor',
+			header: m.admin_audit_actor(),
+			cell: actorCell,
+			sortValue: (row) => row.actorType
+		},
+		{ key: 'subject', header: m.admin_audit_subject(), cell: subjectCell },
+		{ key: 'ip', header: m.admin_audit_ip(), hideBelow: 'md', cell: ipCell },
+		{ key: 'details', header: m.admin_audit_details(), cell: detailsCell }
+	]}
+/>
 
 {#if data.older}
 	<Button href={data.older} size="sm" data-testid="audit-older" class="mt-4">
