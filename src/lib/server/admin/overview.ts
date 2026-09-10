@@ -1,11 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { blockedGrants } from '../access/blocked';
 import { expiringSoon } from '../access/expiry';
-import {
-	listRequestsForAdmin,
-	openRequestSummary,
-	OPEN_REQUEST_STATUSES
-} from '../access/requests';
+import { listRequestsForAdmin, openRequestSummary, statusesForSegment } from '../access/requests';
 import { auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { accessGrant } from '../db/schema';
@@ -227,31 +223,23 @@ export async function overviewSnapshot(
 /**
  * The newest few requests, for the Overview's embedded table (§8.4).
  *
- * `listRequestsForAdmin` already excludes `unverified` and already orders by
- * newest, so this filters and caps rather than querying again — the Overview
- * must not hold a second idea of what the queue contains.
+ * The segment and the cap are the query's now, not this function's: phase 3
+ * filtered `listRequestsForAdmin`'s whole output in memory and recorded it as
+ * `OVERVIEW-RECENT-FULL-SCAN`, on the console's front door. A2 needed the same
+ * filter, so it went where the entry said it belonged — into the one function
+ * that answers "what is in the queue", which is what keeps this page and that
+ * one from disagreeing.
  *
  * The segments follow §8.5.1's resolution: *open* is `pending` plus
- * `info_requested`, and an auto-approved row is decided, which is where A2's
- * own subtitle puts it.
- *
- * Filtered in memory because the source lists every request there has ever
- * been. That is the console's front door, so if the list grows enough to
- * matter the fix is a limit and a status filter pushed *into*
- * `listRequestsForAdmin` — not a second query here that could disagree with
- * the queue. Recorded as `OVERVIEW-RECENT-FULL-SCAN`.
+ * `info_requested`, and an auto-approved row is decided, which is where A2's own
+ * subtitle puts it.
  */
 export async function recentRequests(
 	db: Db,
 	options: { segment: RequestSegment; limit: number }
 ): Promise<AdminRequestRow[]> {
-	const rows = await listRequestsForAdmin(db);
-	const open = new Set<string>(OPEN_REQUEST_STATUSES);
-
-	const matching =
-		options.segment === 'all'
-			? rows
-			: rows.filter((row) => open.has(row.status) === (options.segment === 'pending'));
-
-	return matching.slice(0, options.limit);
+	return listRequestsForAdmin(db, {
+		statuses: statusesForSegment(options.segment),
+		limit: options.limit
+	});
 }

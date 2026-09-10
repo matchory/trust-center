@@ -13,10 +13,13 @@ import {
 } from '../../src/lib/server/db/schema';
 import {
 	cachedOpenRequestCount,
+	listRequestsForAdmin,
 	openRequestCount,
 	openRequestSummary,
 	requestableDocuments,
+	requestSegmentCounts,
 	resetOpenRequestCache,
+	statusesForSegment,
 	submitRequest
 } from '../../src/lib/server/access/requests';
 import { requestTiers } from '../../src/lib/server/access/scope';
@@ -312,6 +315,17 @@ describe('openRequestCount', () => {
 		// The tile's sub-line is "age of the oldest" (spec §8.1), so the summary
 		// carries the timestamp rather than making the page run a second query
 		// against the same index.
+		//
+		// Its own open row, because the count is deployment-wide: this case used
+		// to rely on the sibling above having run first, and under
+		// `--sequence.shuffle.tests` it runs first about half the time and finds
+		// an empty queue. Found by running the gate, not by reading the file.
+		const [own] = await db
+			.insert(accessRequest)
+			.values({ requesterId: personId!, status: 'pending' })
+			.returning({ id: accessRequest.id });
+		seeded.push(own!.id);
+
 		const summary = await openRequestSummary(db);
 
 		expect(summary.count).toBeGreaterThanOrEqual(1);
@@ -338,5 +352,113 @@ describe('openRequestCount', () => {
 
 		resetOpenRequestCache();
 		expect(await cachedOpenRequestCount(db)).toBe(first + 1);
+	});
+});
+
+describe('the queue reads by segment', () => {
+	// Rows this block created, so the cleanup can name them: the suite shares one
+	// database, and an unscoped delete turns this file's leftovers into another
+	// file's failure.
+	const mine: string[] = [];
+	let personId: string | undefined;
+
+	beforeAll(async () => {
+		// In a `beforeAll` rather than in a case, for the reason the block above
+		// says: `--sequence.shuffle.tests` runs cases in any order, and a case
+		// inserting against a fixture another case created fails for a reason that
+		// has nothing to do with segments.
+		const [person] = await db
+			.insert(requester)
+			.values({
+				email: `segment-${randomUUID()}@segments.example`,
+				name: 'A Person',
+				company: 'Segments GmbH',
+				companyDomain: 'segments.example',
+				locale: 'de'
+			})
+			.returning({ id: requester.id });
+		personId = person!.id;
+	});
+
+	afterAll(async () => {
+		if (mine.length > 0) await db.delete(accessRequest).where(inArray(accessRequest.id, mine));
+		if (personId) await db.delete(requester).where(eq(requester.id, personId));
+	});
+
+	async function seed(status: string): Promise<string> {
+		const [row] = await db
+			.insert(accessRequest)
+			.values({ requesterId: personId!, status })
+			.returning({ id: accessRequest.id });
+		mine.push(row!.id);
+		return row!.id;
+	}
+
+	it('lists only the statuses a segment names', async () => {
+		const open = await seed('info_requested');
+		const done = await seed('approved');
+
+		const pending = await listRequestsForAdmin(db, { statuses: statusesForSegment('pending') });
+		const ids = pending.map((row) => row.id);
+
+		// `info_requested` waits on the requester but stays in the open set, and
+		// gets its own badge in the list — each row says which side the ball is on
+		// (spec §8.5.2).
+		expect(ids).toContain(open);
+		expect(ids).not.toContain(done);
+
+		const decided = await listRequestsForAdmin(db, { statuses: statusesForSegment('decided') });
+		expect(decided.map((row) => row.id)).toContain(done);
+
+		// `all` is not "every status": the queue never lists an unverified request,
+		// and that predicate is not the segment's to relax.
+		expect(statusesForSegment('all')).toBeUndefined();
+		expect(await listRequestsForAdmin(db, { statuses: undefined })).not.toHaveLength(0);
+	});
+
+	it('caps at the limit, newest first', async () => {
+		await seed('pending');
+		const capped = await listRequestsForAdmin(db, { limit: 2 });
+
+		expect(capped).toHaveLength(2);
+		// The order the limit is applied in matters: "the newest few" is what the
+		// Overview's table asks for (spec §8.4), so a limit must not hand back an
+		// arbitrary window.
+		expect(capped[0]!.createdAt.getTime()).toBeGreaterThanOrEqual(capped[1]!.createdAt.getTime());
+	});
+
+	it('counts every segment, and the counts agree with the lists', async () => {
+		// Seeded here rather than relied on from a sibling case: under
+		// `--sequence.shuffle.tests` the case that seeds an `info_requested` row
+		// may run *after* this one, and without such a row in the table the
+		// pending count and the pending list agree no matter which statuses either
+		// of them thinks are open. A mutation moving `info_requested` out of the
+		// open set is what found that — it passed.
+		await seed('info_requested');
+		await seed('pending');
+		await seed('denied');
+
+		const counts = await requestSegmentCounts(db);
+
+		// Deltas are unnecessary here and a stronger assertion is available: the
+		// integration suite runs one file at a time, so the counts and the lists
+		// see the same table. What is asserted is the invariant a pill depends on —
+		// that the two segments partition what the queue lists.
+		expect(counts.all).toBe(counts.pending + counts.decided);
+		expect(
+			(await listRequestsForAdmin(db, { statuses: statusesForSegment('pending') })).length
+		).toBe(counts.pending);
+		expect(await listRequestsForAdmin(db, {})).toHaveLength(counts.all);
+	});
+
+	it('does not count an unverified request', async () => {
+		const before = await requestSegmentCounts(db);
+		const [row] = await db
+			.insert(accessRequest)
+			.values({ status: 'unverified', submittedEmail: `u-${randomUUID()}@segments.example` })
+			.returning({ id: accessRequest.id });
+		mine.push(row!.id);
+
+		expect(await requestSegmentCounts(db)).toEqual(before);
 	});
 });
