@@ -165,6 +165,39 @@
 	"admin_description": "Description",
 	"admin_discard": "Discard",
 	"admin_document_groups": "Groups",
+	"admin_document_history": "History",
+	"admin_document_live_grants": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} live grant can reach it",
+				"countPlural=other": "{count} live grants can reach it"
+			}
+		}
+	],
+	"admin_document_takedown": "Take it down",
+	"admin_document_takedown_body": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Deleting this document removes it from the portal and deletes every stored file. One live grant reaches it, and its holder loses access immediately.",
+				"countPlural=other": "Deleting this document removes it from the portal and deletes every stored file. {count} live grants reach it, and their holders lose access immediately."
+			}
+		}
+	],
+	"admin_document_takedown_confirm": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "I understand one person loses access and this cannot be undone",
+				"countPlural=other": "I understand {count} people lose access and this cannot be undone"
+			}
+		}
+	],
+	"admin_document_visibility": "Who can see it",
 	"admin_dpa_url": "DPA link",
 	"admin_ended_at": "End",
 	"admin_error_pattern": "An exact domain (acme.example) or one leading wildcard (*.acme.example).",
@@ -178,6 +211,7 @@
 	"admin_facts_empty": "No facts asserted.",
 	"admin_facts_intro": "What external systems have asserted about domains. Facts are asserted by API tokens, never by staff — you can delete one, which narrows access.",
 	"admin_file": "File",
+	"admin_file_drop": "Drop a PDF here, or choose one",
 	"admin_file_pages": "{count} page(s)",
 	"admin_first_seen_at": "First seen",
 	"admin_framework": "Framework",

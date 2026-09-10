@@ -6,6 +6,7 @@
 		locales,
 		initial,
 		completeness,
+		layout = 'tabs',
 		children
 	}: {
 		locales: readonly string[];
@@ -21,6 +22,17 @@
 		 * one nobody had opened.
 		 */
 		completeness: (locale: string) => { missing: number; total: number };
+		/**
+		 * `tabs` shows one pane at a time; `stacked` shows every pane and turns
+		 * the chips into status-and-anchor (spec §9.5, as adopted).
+		 *
+		 * Opt-in, and `tabs` stays the default, because A6 is the only one of this
+		 * component's six call sites with a mockup. Making `stacked` universal
+		 * would redesign faq, certifications, controls, subprocessors and updates
+		 * with no annotation behind it and no assertion to catch the difference.
+		 * One component with two behaviours is the deliberate cost.
+		 */
+		layout?: 'tabs' | 'stacked';
 		children: import('svelte').Snippet<[string]>;
 	} = $props();
 
@@ -33,35 +45,55 @@
 	let active = $state(initial);
 </script>
 
+{#snippet chip(locale: string, state: { missing: number; total: number })}
+	{locale}
+	{#if state.missing === 0}
+		<CircleCheck size={12} class="ml-1 text-ok" aria-hidden="true" />
+	{:else if state.missing === state.total}
+		<span class="ml-1 text-xs text-ink-muted">{m.admin_locale_empty()}</span>
+	{:else}
+		<span class="ml-1 text-xs text-warn">
+			{m.admin_locale_fields_missing({ count: state.missing })}
+		</span>
+	{/if}
+{/snippet}
+
 <div class="mb-3 flex gap-2 border-b border-line">
 	{#each locales as locale (locale)}
 		{@const state = completeness(locale)}
-		<button
-			type="button"
-			data-testid="locale-tab-{locale}"
-			onclick={() => (active = locale)}
-			class="border-b-2 px-3 py-2 text-sm {active === locale
-				? 'border-ink font-medium'
-				: 'border-transparent text-ink-muted'}"
-		>
-			{locale}
-			{#if state.missing === 0}
-				<CircleCheck size={12} class="ml-1 text-ok" aria-hidden="true" />
-			{:else if state.missing === state.total}
-				<span class="ml-1 text-xs text-ink-muted">{m.admin_locale_empty()}</span>
-			{:else}
-				<span class="ml-1 text-xs text-warn">
-					{m.admin_locale_fields_missing({ count: state.missing })}
-				</span>
-			{/if}
-		</button>
+		{#if layout === 'stacked'}
+			<!-- An anchor, not a tab: every pane is on screen, so the chip's job is
+			     to say how complete a locale is and to jump to it. `locale-tab-`
+			     stays as the id — the element moved, the contract did not (§10). -->
+			<a
+				href="#locale-pane-{locale}"
+				data-testid="locale-tab-{locale}"
+				class="border-b-2 border-transparent px-3 py-2 text-sm text-ink-muted"
+			>
+				{@render chip(locale, state)}
+			</a>
+		{:else}
+			<button
+				type="button"
+				data-testid="locale-tab-{locale}"
+				onclick={() => (active = locale)}
+				class="border-b-2 px-3 py-2 text-sm {active === locale
+					? 'border-ink font-medium'
+					: 'border-transparent text-ink-muted'}"
+			>
+				{@render chip(locale, state)}
+			</button>
+		{/if}
 	{/each}
 </div>
 
 {#each locales as locale (locale)}
-	<!-- Every pane stays mounted, and only visibility changes. Rendering just
-	     the active one was right while each locale had its own form; with one
-	     form spanning every locale, an unmounted pane posts no fields at all and
-	     saving would blank the locales nobody had opened. -->
-	<div hidden={locale !== active}>{@render children(locale)}</div>
+	<!-- Every pane stays mounted under both layouts, and only visibility
+	     changes. Rendering just the active one was right while each locale had
+	     its own form; with one form spanning every locale, an unmounted pane
+	     posts no fields at all and saving would blank the locales nobody had
+	     opened. -->
+	<div id="locale-pane-{locale}" hidden={layout === 'tabs' && locale !== active}>
+		{@render children(locale)}
+	</div>
 {/each}

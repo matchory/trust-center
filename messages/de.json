@@ -165,6 +165,39 @@
 	"admin_description": "Beschreibung",
 	"admin_discard": "Verwerfen",
 	"admin_document_groups": "Gruppen",
+	"admin_document_history": "Verlauf",
+	"admin_document_live_grants": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} laufende Freigabe können darauf zugreifen",
+				"countPlural=other": "{count} laufende Freigaben können darauf zugreifen"
+			}
+		}
+	],
+	"admin_document_takedown": "Zurückziehen",
+	"admin_document_takedown_body": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Wird dieses Dokument gelöscht, verschwindet es aus dem Portal und alle gespeicherten Dateien werden gelöscht. Eine laufende Freigabe greift darauf zu; die berechtigte Person verliert den Zugriff sofort.",
+				"countPlural=other": "Wird dieses Dokument gelöscht, verschwindet es aus dem Portal und alle gespeicherten Dateien werden gelöscht. {count} laufende Freigaben greifen darauf zu; die berechtigten Personen verlieren den Zugriff sofort."
+			}
+		}
+	],
+	"admin_document_takedown_confirm": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Mir ist bewusst, dass eine Person den Zugriff verliert und dies nicht rückgängig gemacht werden kann",
+				"countPlural=other": "Mir ist bewusst, dass {count} Personen den Zugriff verlieren und dies nicht rückgängig gemacht werden kann"
+			}
+		}
+	],
+	"admin_document_visibility": "Wer es sehen kann",
 	"admin_dpa_url": "AVV-Link",
 	"admin_ended_at": "Ende",
 	"admin_error_pattern": "Eine exakte Domain (acme.example) oder ein führender Platzhalter (*.acme.example).",
@@ -178,6 +211,7 @@
 	"admin_facts_empty": "Keine Fakten gesetzt.",
 	"admin_facts_intro": "Was externe Systeme über Domains ausgesagt haben. Fakten werden von API-Tokens gesetzt, nie von Mitarbeitenden — Sie können einen Fakt löschen, was den Zugriff einschränkt.",
 	"admin_file": "Datei",
+	"admin_file_drop": "PDF hier ablegen oder auswählen",
 	"admin_file_pages": "{count} Seite(n)",
 	"admin_first_seen_at": "Erstmals gesehen",
 	"admin_framework": "Rahmenwerk",
