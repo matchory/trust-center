@@ -117,6 +117,35 @@ function grantCoversDocument() {
 }
 
 /**
+ * §4's **live**: a grant that still confers access, or still could.
+ *
+ * Not revoked, and either still running or still inside the window to accept —
+ * `grantState`'s two live readings (`active` and `pending_acceptance`),
+ * expressed as SQL.
+ *
+ * Named here because §4 says what happens otherwise: *if a fourth surface
+ * reads this and filters liveness itself, the two will disagree in the
+ * direction that is cheaper to compute.* Phase 4 wrote it inline in
+ * `blockedGrants`; phase 5's take-down count is the second caller, and two
+ * copies of a liveness rule is one copy that stops being maintained.
+ *
+ * Deliberately **not** `grantConfersDocument()` below, which is stricter: that
+ * one requires `expires_at > now()` and so excludes an inert grant waiting on
+ * an acceptance. Right for "can this be downloaded right now", wrong for "who
+ * would lose access", because an inert grant's holder is precisely somebody
+ * who would.
+ */
+export function grantIsLive(now: Date): SQL {
+	return and(
+		isNull(accessGrant.revokedAt),
+		or(
+			gt(accessGrant.expiresAt, now),
+			and(isNull(accessGrant.expiresAt), gt(accessGrant.acceptanceDueAt, now))
+		)
+	)!;
+}
+
+/**
  * Whether a grant confers a document *right now*: it covers it, the grant is
  * live, and the document is one this phase will hand over. Every caller adds
  * only which grants it is asking about.

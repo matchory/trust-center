@@ -1,6 +1,7 @@
-import { and, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { groupByKey } from '../collections';
 import { accessGrant, accessGrantNda } from '../db/schema';
+import { grantIsLive } from './grants';
 import { listTemplates } from '../nda/templates';
 import type { Db } from '../db';
 
@@ -53,21 +54,11 @@ export async function blockedGrants(
 			.where(
 				and(
 					eq(accessGrantNda.disposition, 'required'),
-					// **Live**, which §4's first sentence says and this query did not:
-					// not revoked, and either still running or still inside the window
-					// to accept. `grantState`'s two live readings, as SQL.
-					//
-					// Without this the set includes revoked and lapsed grants, and
-					// every reader of it is wrong in the same direction: the
-					// Overview's tile counts work that cannot be done, its attention
-					// panel lists it, and A4's badge would label a revoked row
-					// "Blocked" — over a revocation date, on a screen that gets
-					// printed into audit packs.
-					isNull(accessGrant.revokedAt),
-					or(
-						gt(accessGrant.expiresAt, now),
-						and(isNull(accessGrant.expiresAt), gt(accessGrant.acceptanceDueAt, now))
-					)
+					// **Live**, which §4's first sentence says and this query did not
+					// until phase 4. Now `grantIsLive`'s first caller rather than its
+					// own copy: A6's take-down count is the second, and §4 is explicit
+					// about what two copies of this become.
+					grantIsLive(now)
 				)
 			),
 		listTemplates(db, locales)
