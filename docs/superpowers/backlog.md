@@ -178,20 +178,6 @@ migration, a public route and an audit action. Each is a phase of its own.
 
 ### Performance, all on hot paths
 
-**`OVERVIEW-PUBLISH-SCAN` — the Overview's "last published" cannot use an index.**
-Phase 3, 2026-09-09, found by a cleanup review. `lastPublishedAt` in
-`src/lib/server/admin/overview.ts` runs `WHERE action LIKE '%.published' ORDER BY seq DESC LIMIT 1`.
-A leading `%` is unindexable, and `audit_event` indexes `(subject_type, subject_id)`, `at` and
-`(actor_type, actor_id)` — nothing on `action`. The planner walks `audit_event_seq_unique` backwards
-until it meets a publish row, so the cost is every event written *since the last publish*: small on a
-deployment that publishes often, a full backward scan of the whole ledger on one that has never
-published. `audit_event` is append-only and never pruned, so this degrades permanently — the same
-class `unshippedTail` was rewritten to retire (audit-sink spec B1 §4.1).
-
-Not fixed in the cleanup pass because the fix is a migration: a partial index on `seq DESC` where
-the action matches, or a `published_at` the content tables own. Either is a schema change and wants
-its own commit and its own reading of `drizzle/meta`.
-
 **`LABELS-FULL-SCAN` — `labelIdsForDomain` reads the whole `domain_label` table.** D2. On the
 verification path, deliberately: the wildcard rule lives once in `patternMatches`, and a `LIKE` in SQL
 would be a second implementation that drifts — which `TIER-WIDEN`'s closure makes more valuable, not
@@ -335,6 +321,34 @@ argument in a spec.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-09-10
+
+**`OVERVIEW-PUBLISH-SCAN` — closed by a partial index, and the gain was measured rather than
+argued.** The Overview's "last published" runs `WHERE action LIKE '%.published' ORDER BY seq DESC
+LIMIT 1`; a leading `%` is unindexable and nothing indexed `action` at all, so the planner walked
+`audit_event_seq_unique` backwards until it met a publish row — cost proportional to every event
+written *since* the last publish, on an append-only table that is never pruned.
+
+`drizzle/0032` adds `audit_event_published_idx` on `(seq DESC)` partial on the same predicate the
+query writes, character for character: Postgres matches a partial index by comparing predicates, so
+the two have to stay identical or the index is silently unused.
+
+Measured on the dev database at 40,000 events written since the last publish, in a rolled-back
+transaction:
+
+| | Buffers | Execution |
+| --- | --- | --- |
+| Before (seq scan, 40,018 rows removed by filter) | 2,070 | 3.54 ms |
+| After (`Index Scan using audit_event_published_idx`) | 2 | 0.05 ms |
+
+The two-buffer cost does not grow with the ledger, which was the point — the before-cost did,
+forever. Two integration cases now cover the read itself, which nothing did: that the date follows
+the newest publish of any type, and that an action ending in something else does not become it. Both
+fail when the suffix is changed.
+
+Proving it needed the fixture inserted publish-first: `audit_event`'s append-only trigger refuses an
+UPDATE, which is the invariant working exactly as drizzle/0003 and 0004 intend.
 
 ### Closed 2026-09-09
 

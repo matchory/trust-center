@@ -5,6 +5,7 @@ import { overviewSnapshot } from '../../src/lib/server/admin/overview';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
+	auditEvent,
 	documentCategory,
 	documentTranslation,
 	ndaTemplateVersion
@@ -173,4 +174,54 @@ it('ignores a translation in a locale nobody enabled', async () => {
 
 	const after = await overviewSnapshot(db, { locales: LOCALES });
 	expect(after.portal.untranslated - before.portal.untranslated).toBe(1);
+});
+
+it('dates the portal from the newest content publish, whatever the type', async () => {
+	// §8.3 asks for "the latest publish" and there is no portal-wide action:
+	// `resolveMetaAction` composes `${type}.published` per content type, so the
+	// read matches the suffix. Nothing else in the suite covered it.
+	//
+	// No cleanup, and none is possible: `audit_event` forbids DELETE by trigger
+	// (drizzle/0003, 0004). So this asserts a *relation to now* rather than a
+	// count, and it cannot disturb another file.
+	const before = new Date();
+	await db.insert(auditEvent).values({
+		actorType: 'staff',
+		action: 'certification.published',
+		subjectType: 'certification',
+		subjectId: randomUUID()
+	});
+
+	const { portal } = await overviewSnapshot(db, { locales: LOCALES });
+
+	expect(portal.lastPublishedAt).not.toBeNull();
+	expect(portal.lastPublishedAt!.getTime()).toBeGreaterThanOrEqual(before.getTime() - 1000);
+});
+
+it('ignores an action that merely ends in something else', async () => {
+	// The suffix is `.published`, matched with a leading wildcard. An action
+	// like `answer.updated` written after a publish must not become the date.
+	//
+	// Its own publish first: under `--sequence.shuffle.tests` this may run
+	// before the case above, and comparing two nulls would pass without
+	// asserting anything.
+	await db.insert(auditEvent).values({
+		actorType: 'staff',
+		action: 'document.published',
+		subjectType: 'document',
+		subjectId: randomUUID()
+	});
+	const { portal: withPublish } = await overviewSnapshot(db, { locales: LOCALES });
+	expect(withPublish.lastPublishedAt).not.toBeNull();
+
+	await db.insert(auditEvent).values({
+		actorType: 'staff',
+		action: 'answer.updated',
+		subjectType: 'answer',
+		subjectId: randomUUID()
+	});
+
+	const { portal: after } = await overviewSnapshot(db, { locales: LOCALES });
+
+	expect(after.lastPublishedAt?.getTime()).toBe(withPublish.lastPublishedAt?.getTime());
 });

@@ -34,6 +34,24 @@ export const auditEvent = pgTable(
 		index('audit_event_subject_idx').on(table.subjectType, table.subjectId),
 		index('audit_event_at_idx').on(table.at),
 		index('audit_event_actor_idx').on(table.actorType, table.actorId),
+		// The Overview's "last published" (spec §8.3) asks for the newest event
+		// whose action ends in `.published`. A leading `%` is unindexable and
+		// nothing here indexes `action` at all, so without this the planner walks
+		// `audit_event_seq_unique` backwards until it meets a publish row — the
+		// cost being every event written *since* the last publish, and a scan of
+		// the whole ledger on a deployment that has never published one.
+		//
+		// `audit_event` is append-only and never pruned, so that degrades
+		// permanently: the same class of unbounded scan the audit-sink spec's
+		// B1 §4.1 rewrote `unshippedTail` to retire.
+		//
+		// Partial, and the predicate is written exactly as the query writes it —
+		// Postgres matches a partial index by comparing predicates, so the two
+		// must stay identical or the index is silently unused. `seq DESC` so the
+		// LIMIT 1 is the index's first row.
+		index('audit_event_published_idx')
+			.on(table.seq.desc())
+			.where(sql`${table.action} LIKE '%.published'`),
 		// Widened by hand in drizzle/0025 for the 'subscriber' actor (spec §10.1)
 		// and in drizzle/0029 for 'api-token' (spec §8.1): Drizzle regenerates
 		// check constraints rather than altering them, so this text is kept in

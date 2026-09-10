@@ -1,0 +1,1 @@
+CREATE INDEX "audit_event_published_idx" ON "audit_event" USING btree ("seq" DESC NULLS LAST) WHERE "audit_event"."action" LIKE '%.published';
