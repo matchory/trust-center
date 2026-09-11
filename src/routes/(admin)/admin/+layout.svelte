@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { ADMIN_SECTIONS, isSectionActive, SECTION_GROUPS } from '$lib/admin/sections';
 	import AdminTopBar from '$lib/components/admin/AdminTopBar.svelte';
+	import SignOutForm from '$lib/components/admin/SignOutForm.svelte';
 	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
 	import { localizePath, stripLocale } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -134,7 +135,10 @@
 			{/each}
 		</nav>
 
-		<div class="flex flex-col gap-3 border-t border-line pt-4 text-sm">
+		<!-- `hidden lg:flex`: below `lg` the operator is in the top bar instead
+		     (A9), and this block would be a third full-width row between the nav
+		     strip and the content. -->
+		<div class="hidden flex-col gap-3 border-t border-line pt-4 text-sm lg:flex">
 			<div class="flex flex-wrap items-center gap-2 px-2">
 				<span data-testid="staff-email" class="truncate text-ink-muted">{data.staff.email}</span>
 				<span
@@ -145,20 +149,16 @@
 				</span>
 			</div>
 
-			<form method="POST" action="/auth/logout" class="px-2">
-				<button
-					data-testid="sign-out"
-					type="submit"
-					class="text-sm text-ink-muted underline underline-offset-4 hover:text-ink"
-				>
-					{m.admin_sign_out()}
-				</button>
-			</form>
+			<SignOutForm testId="sign-out" class="px-2" />
 		</div>
 	</div>
 
 	<div class="flex min-w-0 flex-col">
-		<AdminTopBar organizationName={data.branding.organizationName} theme={data.theme} />
+		<AdminTopBar
+			organizationName={data.branding.organizationName}
+			theme={data.theme}
+			staffEmail={data.staff.email}
+		/>
 
 		<main class="mx-auto w-full max-w-[1200px] px-8 py-8">
 			{@render children()}

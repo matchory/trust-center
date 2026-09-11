@@ -96,13 +96,20 @@ test('a blocked grant says so in its badge and in a row of its own', async ({ pa
 	// The blocked sentence kept its id when it moved out of the cell (spec §10).
 	await expect(page.getByTestId(`grant-blocked-${grantId}`)).toBeVisible();
 
-	// And the Blocked pill filters to it, on a query parameter that survives a
-	// reload.
-	await page.getByTestId('grant-segment-blocked').click();
-	await expect(page).toHaveURL(/\?segment=blocked$/);
-	await page.reload();
-	await expect(page.getByTestId('grant-segment-blocked')).toHaveAttribute('aria-current', 'true');
+	// A blocked grant is live, so it rests under *Active* — which is where an
+	// operator meets it, and where its badge and sub-row say what is wrong.
+	//
+	// There is no Blocked pill any more. A4 draws none (phase 6), and the filter
+	// was a fourth way of saying what the badge, the sub-row and the Overview's
+	// own tile already say.
 	await expect(page.getByTestId(`grant-${grantId}`)).toBeVisible();
+
+	// The segments still carry their state in the query string, and it still
+	// survives a reload — §11 asks for that assertion, on whichever pills exist.
+	await page.getByTestId('grant-segment-ended').click();
+	await expect(page).toHaveURL(/\?segment=ended$/);
+	await page.reload();
+	await expect(page.getByTestId('grant-segment-ended')).toHaveAttribute('aria-current', 'true');
 });
 
 test('a revoked grant stays visible, struck through, with the date it ended', async ({ page }) => {

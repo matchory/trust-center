@@ -116,17 +116,18 @@ counters that cannot. Judged correct during review (a list of labelled zeros —
 Approved 0, Denied 0, Granted 0 — is self-explanatory where a blank list is not) and recorded here
 only so the choice is visible rather than reading as an oversight.
 
-**`REDESIGN-MOCKUPS-MISSING` — the admin redesign spec's every figure reference is dangling.**
-Phase 1, 2026-09-08. `2026-09-08-admin-redesign-design.md` cites "A1" through "A10" throughout and
-the images are not in the repository — they exist only in the conversation that produced the design.
-Until they land under `docs/design/admin-redesign/`, the spec is unreadable by anyone but its author
-and phase 6's screenshot pass has nothing to compare against. Waiting on the files.
+**`AUDIT-NO-NEWER` — the audit log pages backwards and cannot page forward again.**
+Phase 5, 2026-09-10. §9.4 says "Cursor display and Newer/Older keep their contract", but only Older
+exists: `queryEvents` takes `beforeSeq` and nothing else, so an auditor three pages deep has to clear
+the filter and start over. Not invented in phase 5, on §8.5.3's precedent — A2 draws a `withdrawn`
+status, no such status exists, and a layout phase is the wrong place to add behaviour that needs its
+own test surface.
 
-**Re-read at phase 4's close and still open.** Two things phase 4 had to decide without them, which
-is where phase 6's screenshot pass should look first: **A4's segments** (§9.3 asked for a
-`SegmentedFilter` and named none — Live / Blocked / All, defaulting to All, is phase 4's choice) and
-**A3's rail hints** (the one-line sentence under each of the three block headings, which no
-annotation specifies).
+The fix is small and known: an `afterSeq` on `AuditFilter`, ordered `seq ASC` and reversed in JS
+before it is returned, plus a `Newer` link built the way `older` already is. What makes it worth
+doing deliberately rather than incidentally is the cursor's edge: the newest page must not offer a
+Newer link, and "am I on the first page" is not answerable from a keyset cursor alone without asking
+for one row more in the other direction — the same trick `+page.server.ts` already uses for Older.
 
 **`PORTAL-TYPE-RESIDUE` — three things the phase-1 type retune left wrong on the public portal.**
 Phase 1, 2026-09-08. The ladder is shared by both surfaces (`app.css` loads from the root layout),
@@ -168,6 +169,134 @@ Search needs a cross-entity keyset query with its own exposure question (an appr
 what their role hides); the bell needs a per-staff read model and a decision about what is worth
 interrupting somebody for; last-sign-in is an audit-surface decision, not a column; withdrawal needs a
 migration, a public route and an audit action. Each is a phase of its own.
+
+**Re-read in phase 6, 2026-09-11, and left open unchanged.** §12 scheduled these four as entries for
+phase 6 to file; phase 1 had already filed them here, so phase 6 filed nothing and checked instead
+that the figures still show what this entry says they show. They do — A1 draws the search field, the
+bell and "Last sign-in 4 Sep, 16:20" in its top bar, and A2 draws a `Withdrawn` status. The fifth
+entry §12 named, the portal pass, was the one genuinely missing and is now `PORTAL-DESIGN-PASS`.
+
+**`PORTAL-DESIGN-PASS` — the public portal never got the pass the console got.** Phase 6,
+2026-09-11. `2026-09-06-admin-visual-design.md` §9 put the portal out of scope and listed what a
+portal pass owes: **adopting the primitives**, **merging `portal/Badge.svelte` into
+`ui/Badge.svelte`**, **deciding how `--tc-primary` composes with `--ui-accent`** when an operator has
+set both, and **a `prefers-color-scheme` dark palette that an operator's three branding colours do
+not break**. Six phases later the portal still inherits the token layer and keeps its markup, which
+was the deliberate choice each time and is now the only surface of the product that has not been
+designed.
+
+Two open entries are pieces of this one and should be closed by it rather than separately:
+`PORTAL-TYPE-RESIDUE` (portal form controls, the `<h2>`-to-page-title proportion, and 13.5px body
+copy — all three name this pass as their owner) and the remainder of `NOTICE-GLYPH-COLLISION`, which
+phase 4 narrowed to `Field`'s validation triangle and left alone precisely because `Field` is a
+shared primitive the portal renders, so changing it is a portal change.
+
+The hard half is the third item, and it is a design decision rather than a task: an operator's three
+brand hexes define the **light** theme only, and CLAUDE.md records why — two free-form hex values
+carry no information about how they behave on a dark ground. Whoever takes this decides what a dark
+portal does with a brand colour before writing any CSS.
+
+**`AUDIT-SUBJECT-UNREADABLE` — the audit log renders a subject type and a UUID where A5 renders a
+sentence.** Phase 6, 2026-09-11, and the largest single divergence the screenshot pass found. A5
+draws `l.reiter revoked s.oyelaran@zollern.example — contract ended`; the console draws
+`access_request` over `72422470-7434-4090-b2e6-edc0a986d436`. The consequence is not only legibility:
+it is also why the rows are not the **32px** §9.4 specifies. Phase 5's `density` prop is applied and
+correct; the height is blown out by two wrapped UUIDs per row, so **fixing this fixes the density and
+nothing else will**.
+
+Two things make it a phase rather than a patch. It needs a summary renderer across the **91 actions
+`META_KEYS` declares**, which is the same surface `audit-tone.ts` had to cover and the same
+exhaustiveness discipline applies. And it meets the personal-data invariant head-on: CLAUDE.md's
+append-only rule is that requester personal data appears in `audit_event` only in `ip`, `ua` and
+`actor_id` — never in `meta`, never in `subject_id` — so a readable subject naming a requester cannot
+read one out of the event. It has to **join** for it at render time, from a subject id, and then
+answer what it renders when the requester has since been erased. A5's own sentence is the design; the
+erasure path is the part A5 does not draw.
+
+**`NDA-VERSION-RETIRE-UNREACHABLE` — §4's first drift has no operator-reachable mechanism.** Phase 6,
+2026-09-11. §4 says a live grant becomes blocked by one of exactly two drifts, the first being that
+"the effective version was retired", and `effectiveVersion` does filter on
+`nda_template_version.retired_at`. **Nothing writes that column.** `?/retire` on an agreement sets
+`nda_template.retired_at`, a different column `effectiveVersion` never consults, and the version page
+renders a badge for a state no code path produces. Every test that needs a blocked grant writes the
+column directly (`blocked-grants.test.ts`, `overview.test.ts`, `nda-templates.test.ts`), and so does
+phase 6's screenshot seed.
+
+The reading is sound and the derivation is right — this is about the operator's half. Either version
+retirement becomes a control on the version page, or §4's first drift should say that it is reachable
+only by a locale change and a direct write. Worth deciding rather than leaving: an operator who
+retires an *agreement* today may reasonably expect the grants requiring it to start reporting as
+blocked, and they do not.
+
+**`DOC-TAKEDOWN-IS-DELETE` — A6 draws an unpublish and the console offers a delete.** Phase 6,
+2026-09-11. A6's take-down block is `Unpublish document`: *"Unpublishing removes the document from the
+portal immediately. Existing download links stop working; the file and its audit trail are kept."* The
+console's is `Delete`, and its own copy says it *"deletes every stored file"*. These are different
+operations and only one of them is reversible.
+
+Phase 5 built the block, the grant count and the confirmation against §9.5, which says "a danger
+'Take it down' block" without saying which operation it takes down. The document already has a status
+with an `archived` value, so the reversible half may exist already and only be unreachable from this
+block — check that before designing anything. What the entry is really asking is whether a compliance
+product should offer an irreversible delete of an artefact its own audit log references, on the same
+screen and behind the same wording as a reversible unpublish.
+
+**`REDESIGN-ROW-AFFORDANCES` — the figures give every row an action and an identity; the console gives
+it a link.** Phase 6, 2026-09-11. Four findings that are one piece of work: A1's and A2's per-row
+`Review` button and `Open →` link (A1-10, A2-3), A4's per-row `…` overflow menu (A4-7), and the
+circular initials avatar every figure draws on a requester row (A1-11). Today the requester's email
+is the only link in the row and there is no action on it at all.
+
+Filed rather than fixed in phase 6 because it is a `DataTable` question before it is a screen
+question — a row action column that four screens share, with a decision about what it holds when a row
+has one affordance and what it holds when a row has four. Doing it per screen is how the four come to
+disagree.
+
+**`REDESIGN-STRUCTURAL-GAPS` — four readings a figure draws that the console has no mechanism for.**
+Phase 6, 2026-09-11. This entry was filed holding fourteen rows the screenshot pass verdicted FIX,
+on the argument that each was *a screen rebuilt rather than a defect repaired*. Ten of them were
+repaired in `1827475` — A5's row disclosure, header line and second search box; A1's embedded table
+header; A3's provenance sentence; A6's panel order; A7's two columns, field groups and logo control;
+and A9's narrow-width operator block. What is left is what needs something the build does not have:
+
+- **A1's page-header actions** — `Export audit` and a filled `Review 4 requests`, where the Overview
+  has none. The second is a primary action on a screen whose whole subject is a queue, so it is a
+  decision about what this page is *for* before it is a button; §11's one-filled-button rule then
+  decides what happens to the tile that currently carries that job.
+- **A1's "Portal & delivery" rows** — the figure draws four readings with status dots (Public portal
+  / Webhook / Syslog / Untranslated content) against the build's three without (Last published /
+  Audit delivery / Missing translations). The figure names each sink separately where the build
+  reports delivery once, and it gives every row a status dot, which is a per-row health state
+  nothing computes today.
+- **A3's "What was asked for" definition list**, including the annotation naming the closest rule a
+  domain did not match. That annotation is the piece with no mechanism: it needs a nearest-pattern
+  search over the rule set, which is a different question from "which rule matched".
+- **A6's editable visibility rail** — tier, groups and portal order as controls in the rail rather
+  than fields in the left-hand form. Two forms writing one document, or one form spanning two
+  columns; either is a decision about `saveMetaAction`'s shape, which is why phase 5 declined to
+  generalise it.
+
+The full comparison, row by row with verdicts, is in
+`docs/superpowers/plans/2026-09-11-admin-redesign-phase-6-findings.md`. A reader picking this up
+should start there rather than from this paragraph.
+
+**`REQUEST-INFO-BRANCH` — A3's third branch exists and sends nothing.** Phase 6, 2026-09-11.
+Under `OR ASK FOR MORE INFORMATION`, hinted *"Stays pending"*, A3 draws `Send a question` — a third
+submit beside Approve and Deny that **mails the requester** and leaves the request in the queue. The
+branch itself is built: `?/requestInfo` posts to the same form, `decideRequest` writes
+`info_requested` while deliberately leaving `decided_at` and `decided_by_staff_id` null, and
+`OPEN_REQUEST_STATUSES` counts the row as still waiting. What is missing is the mail —
+`decide()` says so in a comment of its own: *"`info_requested` is a question, not a decision, and this
+phase has no template for it — the operator follows up out of band."*
+
+So the work is a mail template, the question text the operator types reaching it, and a decision about
+what the requester's **reply** does — which is the part that makes it a phase rather than a button,
+because a reply has nowhere to land today. Until then the rail says so on the screen rather than
+implying a question was sent.
+
+**An earlier draft of this entry said the state was unreachable from the rail. It was wrong** — the
+submit was there all along, and the claim was written from the figure and the status vocabulary
+without opening `+page.server.ts`.
 
 ### Performance, all on hot paths
 
@@ -329,6 +458,40 @@ argument in a spec.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-09-11
+
+**`REDESIGN-MOCKUPS-MISSING` — closed by the files arriving, and by the comparison they unblocked.**
+2026-09-11. The A-series is in `docs/design/admin-redesign/` as `A1.png`–`A10.png` plus `A1d.png`, the
+dark variant captioned "token redefinition only". Each carries its own caption bar naming the screen,
+the route, the viewport, the locale and what it demonstrates, which turned out to matter: three of
+phase 6's tasks were rewritten once it was read, including one whose conclusion was backwards.
+
+**What the entry was really blocking, answered.** It named two things phase 4 had to decide without
+the figures, and both are now settled — by the figure, not by argument:
+
+- **A3's rail hints.** There is no "one-line sentence under each of the three block headings". A3 puts
+  a short right-aligned note *beside* the heading — `OR DENY` carries "Reason is sent to the
+  requester", `OR ASK FOR MORE INFORMATION` carries "Stays pending" — and the panel's intro does the
+  explaining.
+- **A4's segments.** Not Live / Blocked / All. A4 draws **Active · Expiring soon · Ended · All**, and
+  its own arithmetic settles their shape: 38 + 104 = 142, so Expiring soon is a subset of Active. The
+  vocabulary shipped in `4782716`. The *default* did not — A4 highlights Active while listing a
+  revoked row and a blocked one under "6 of 142 shown", which is its All count, so its row list is a
+  sample rather than evidence about what rests.
+
+**And one the entry did not anticipate: the figures contradict the build about a breakpoint.** A9's
+caption says "Unter 1024 px … wandern die Spalten in die Detailansicht", while the grants columns
+were declared `hideBelow: 'md'` — 768px. They shed 256px later than the shell becomes a nav strip, so
+at 900px the console drew A9's strip with the columns A9 sheds still in the table. Fixed in
+`4782716`; the assertion that should have caught it was checking at 640px, below both breakpoints, and
+now checks at 900.
+
+The full comparison is `docs/superpowers/plans/2026-09-11-admin-redesign-phase-6-findings.md`: 63
+differences across nine figures, 18 fixed, the rest filed or amended. Two figures the harness cannot
+photograph and both for good reasons — A8's reveal is one-shot and dismissed by the navigation that
+would capture it (worked around by minting inside each pass), and `/admin/_states` 404s outside dev by
+§9.9's design while the harness runs the production build.
 
 ### Closed 2026-09-10
 

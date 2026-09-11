@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '$lib/content-types';
 import { localizePath } from '$lib/i18n/locale';
 import { documentGroupIds, listGroups, setDocumentGroups } from '$lib/server/access/groups';
+import { documentGrantCount } from '$lib/server/access/grants';
 import { saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
 import type { AdminActionFailure } from '$lib/server/admin/actions';
-import { recordEvent } from '$lib/server/audit';
+import { queryEvents, recordEvent } from '$lib/server/audit';
 import { getConfig } from '$lib/server/config';
 import {
 	addDocumentFile,
@@ -29,13 +30,38 @@ export const load: PageServerLoad = async ({ params }) => {
 	const doc = await getDocumentForAdmin(db, params.id);
 	if (!doc) error(404, 'Document not found');
 
-	const [categories, groups, groupIds] = await Promise.all([
+	const [categories, groups, groupIds, liveGrantCount, events] = await Promise.all([
 		listCategories(db),
 		listGroups(db),
-		documentGroupIds(db, params.id)
+		documentGroupIds(db, params.id),
+		// A6's take-down warning. §4-live, so an inert grant's holder counts:
+		// they were invited to this document and would lose it.
+		documentGrantCount(db, params.id),
+		queryEvents(db, { subjectType: 'document', subjectId: params.id, limit: 5 })
 	]);
 
-	return { document: doc, breadcrumb: doc.slug, categories, groups, groupIds };
+	return {
+		document: doc,
+		breadcrumb: doc.slug,
+		categories,
+		groups,
+		groupIds,
+		liveGrantCount,
+		/**
+		 * A6's History block. Projected rather than passed through: a load's
+		 * return value is serialised to the browser whether a component reads it
+		 * or not, and `queryEvents` returns whole rows — `ip` and `ua` included.
+		 * The block renders a date and an action name (precedent:
+		 * `requests/[id]`'s own history rail).
+		 *
+		 * `subjectType: 'document'` deliberately, which means file uploads and
+		 * deletions are **not** here: those are recorded against
+		 * `document_file` with the document id in `meta`. The block is about the
+		 * document's own life — published, archived, retitled — and the file list
+		 * above it already says what files exist.
+		 */
+		history: events.map((event) => ({ id: event.id, at: event.at, action: event.action }))
+	};
 };
 
 function optionalDate(value: FormDataEntryValue | null): Date | null {

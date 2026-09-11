@@ -10,6 +10,12 @@
 		children,
 		...rest
 	}: {
+		/**
+		 * The tone is emitted as `data-tone` as well as applied as classes, so a
+		 * test can assert *which* reading a badge is showing without asserting a
+		 * Tailwind class name — the same reason `Button` emits `data-variant`, which
+		 * is what §11's one-filled-button walk reads.
+		 */
 		tone?: 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
 		/**
 		 * A10: every non-neutral badge carries a glyph, because these screens get
@@ -39,6 +45,7 @@
 </script>
 
 <span
+	data-tone={tone}
 	{...rest}
 	class="inline-flex items-center rounded-full px-2 py-0.5 text-sm {TONE[tone]}{className
 		? ` ${className}`

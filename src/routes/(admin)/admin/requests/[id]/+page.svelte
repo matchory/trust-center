@@ -7,7 +7,7 @@
 	import Textarea from '$lib/components/ui/Textarea.svelte';
 	import RequestStateBadge from '$lib/components/admin/RequestStateBadge.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
-	import { formatDate } from '$lib/format';
+	import { elapsedParts, formatDate, formatDateTime } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -41,6 +41,49 @@
 	let termOverride: number | null = $state(null);
 	let termDays = $derived(termOverride ?? data.defaultTermDays);
 
+	/**
+	 * A3's header is a sentence of provenance rather than a name and a date:
+	 * *Received … · email verified … · waiting 2 d 4 h · no matching access rule,
+	 * so it came to review.* Each clause answers a question an approver asks
+	 * before deciding, and the last one is why this request reached a human at
+	 * all.
+	 *
+	 * The waiting clause is dropped once a decision exists: a decided request has
+	 * stopped waiting, and the DECIDED row below says when. The whole line falls
+	 * back to the received date alone if no arrival event can be found, which is
+	 * the shape of a request verified before this event carried `ruleId`.
+	 */
+	let provenance = $derived.by(() => {
+		const parts = [
+			m.admin_request_received_at({ at: formatDateTime(data.request.createdAt, data.locale) })
+		];
+		if (!data.arrival) return parts.join(' · ');
+
+		parts.push(
+			m.admin_request_verified_at({ at: formatDateTime(data.arrival.verifiedAt, data.locale) })
+		);
+
+		if (!decided) {
+			const { days, hours } = elapsedParts(data.request.createdAt);
+			parts.push(
+				days > 0
+					? m.admin_request_waiting_for({ days, hours })
+					: m.admin_request_waiting_for_hours({ hours })
+			);
+		}
+
+		const rule = data.arrival.rule;
+		parts.push(
+			!rule
+				? m.admin_request_arrival_no_rule()
+				: rule.pattern
+					? m.admin_request_arrival_rule({ pattern: rule.pattern })
+					: m.admin_request_arrival_rule_deleted()
+		);
+
+		return parts.join(' · ');
+	});
+
 	// §7.2: the resolved date is shown only when it is knowable. With something
 	// outstanding the clock starts at acceptance, and a date that will not be
 	// the date is worse than no date.
@@ -54,12 +97,20 @@
 
 <PageHeader
 	title={data.request.email}
-	description={`${data.request.name} · ${data.request.company} · ${m.admin_requested_at()} ${formatDate(data.request.createdAt, data.locale)}`}
+	description={provenance}
 	back={{ href: localizePath('/admin/requests', data.locale), label: m.nav_requests() }}
 />
 
 <div class="mb-8">
 	<DescriptionList>
+		<!-- The person and the company moved here when the header became A3's
+		     provenance sentence. A3 carries them in its "What was asked for"
+		     definition list, which is a screen this phase files rather than
+		     rebuilds (`REDESIGN-STRUCTURAL-GAPS`) — so they land in the list that
+		     exists, instead of leaving the page with no name on it. -->
+		<dt>{m.admin_requester()}</dt>
+		<dd>{data.request.name} · {data.request.company}</dd>
+
 		<dt>{m.admin_status()}</dt>
 		<dd data-testid="request-detail-status">
 			<RequestStateBadge
@@ -267,9 +318,14 @@
 				</Panel>
 			</div>
 
+			<!-- A3 puts the qualifier *beside* the heading, right-aligned — "Reason
+			     is sent to the requester", "Stays pending" — not as a sentence under
+			     it, which is what §9.2 guessed at before the figure was readable. -->
 			<Panel title={m.admin_decision_deny()}>
+				{#snippet actions()}
+					<span class="text-sm text-ink-muted">{m.admin_decision_deny_hint()}</span>
+				{/snippet}
 				<div class="grid gap-3">
-					<p class="text-sm text-ink-muted">{m.admin_decision_deny_hint()}</p>
 					<!-- A10: destructive is outlined until pressed, filling only on
 					     :active, so it can never be hit by muscle memory aimed at a
 					     filled button. Approve stays the page's only filled one, which
@@ -281,8 +337,15 @@
 			</Panel>
 
 			<Panel title={m.admin_decision_request_info()}>
+				{#snippet actions()}
+					<span class="text-sm text-ink-muted">{m.admin_decision_request_info_hint()}</span>
+				{/snippet}
 				<div class="grid gap-3">
-					<p class="text-sm text-ink-muted">{m.admin_decision_request_info_hint()}</p>
+					<!-- Kept in the body rather than folded into the note above, because
+					     A3 draws a branch that mails the requester and this one does not
+					     (`REQUEST-INFO-BRANCH`). An operator must not read "Ask for more
+					     information" as "a question was sent". -->
+					<p class="text-sm text-ink-muted">{m.admin_decision_request_info_outofband()}</p>
 					<Button
 						variant="secondary"
 						formaction="?/requestInfo"

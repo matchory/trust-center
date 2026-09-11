@@ -20,7 +20,9 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	const actions = page.getByTestId(/^audit-action-/);
 	await expect(actions.first()).toBeVisible();
 	for (const text of await actions.allTextContents()) {
-		expect(text).toBe('staff.login.succeeded');
+		// Trimmed: the tone badge's glyph is a sibling node ahead of the action
+		// text, and Svelte keeps the whitespace between them as a text node.
+		expect(text.trim()).toBe('staff.login.succeeded');
 	}
 
 	// A filter matching nothing empties the table rather than erroring.
@@ -122,4 +124,37 @@ test('an approver is refused the audit log and is not offered it in the nav', as
 	const response = await gotoAdmin(page, '/de/admin/audit');
 	expect(response?.status()).toBe(403);
 	await expect(page.getByText(/restricted to administrators/i)).toBeVisible();
+});
+
+test('the ledger tones an action by what happened, and copies a record', async ({ page }) => {
+	// §9.4. A staff sign-in is the one event every run of this spec produces, so
+	// it is the row to assert on — `signInAsAdmin` wrote it a moment ago.
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/audit?action=staff.login.succeeded');
+
+	const row = page.locator('[data-testid^="audit-action-"]').first();
+	// `staff.login.succeeded`, with a dot — the verb is `succeeded`, which is
+	// what `auditTone` reads and why this row is `ok`. Its sibling
+	// `staff.login_failed` uses an underscore and is a different verb entirely;
+	// both are in `META_KEYS` and neither spelling is a typo.
+	await expect(row).toHaveText('staff.login.succeeded');
+	// The tone, read off `Badge`'s own attribute rather than off a class name:
+	// a class is a styling detail and would make this a test of Tailwind.
+	await expect(row).toHaveAttribute('data-tone', 'ok');
+
+	// A5: *this record is immutable, copying it is the only action available.*
+	// The chevron is at the left of the row and what it opens is a full-width
+	// sub-row, so the toggle and the panel are two elements — the `<details>`
+	// holds no content of its own, and the CSS rule that reveals the sub-row is
+	// keyed on `[open]`.
+	const toggle = page.locator('[data-testid^="audit-details-"]').first();
+	const expanded = page.locator('[data-testid$="-expanded"]').first();
+	await expect(expanded).toBeHidden();
+	await toggle.locator('summary').click();
+	await expect(expanded).toBeVisible();
+	await expect(expanded.getByTestId(/^audit-immutable-/)).toBeVisible();
+
+	// The copy button is the page's only JavaScript and must degrade, so what is
+	// asserted is that the JSON is selectable text either way.
+	await expect(expanded.locator('pre')).toContainText('{');
 });

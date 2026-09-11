@@ -6,7 +6,7 @@
 	import Notice from '$lib/components/ui/Notice.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
-	import { GRANT_SEGMENTS } from '$lib/admin-types';
+	import { EXPIRING_WINDOW_DAYS, GRANT_SEGMENTS } from '$lib/admin-types';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -17,8 +17,9 @@
 	type Row = PageData['grants'][number];
 
 	const SEGMENT_LABEL = {
-		live: m.admin_grants_live,
-		blocked: m.admin_grant_state_blocked,
+		active: m.admin_grants_active,
+		expiring: m.admin_grants_expiring,
+		ended: m.admin_grants_ended,
 		all: m.admin_grants_all
 	};
 </script>
@@ -48,8 +49,24 @@
 
 {#snippet grantedAtCell(row: Row)}{formatDate(row.grantedAt, data.locale)}{/snippet}
 
+<!-- A4 pairs the date with what an operator actually reads off it: "10 Oct
+     2026 · 33 d". A date alone makes every row an arithmetic problem, and the
+     column exists to answer which grant needs dealing with first.
+     The remaining count is tinted once inside `EXPIRING_WINDOW_DAYS` — the same
+     window the "Expiring soon" pill and the Overview's tile use, so the row, the
+     pill and the tile cannot disagree about what "soon" means. -->
 {#snippet expiresAtCell(row: Row)}
-	{row.expiresAt ? formatDate(row.expiresAt, data.locale) : '—'}
+	{#if row.expiresAt}
+		{@const remaining = Math.ceil((row.expiresAt.getTime() - Date.now()) / 86_400_000)}
+		{formatDate(row.expiresAt, data.locale)}
+		{#if remaining >= 0}
+			<span class={remaining <= EXPIRING_WINDOW_DAYS ? 'text-warn' : 'text-ink-muted'}>
+				· {m.admin_grant_days_left({ days: remaining })}
+			</span>
+		{/if}
+	{:else}
+		—
+	{/if}
 {/snippet}
 
 {#snippet stateCell(row: Row)}
@@ -116,10 +133,17 @@
 		// §7.4). CSS rather than TanStack column visibility, so a no-JS narrow
 		// viewport sheds them too (spec §5.1) — and since phase 4 there is a
 		// detail view for them to move into.
+		//
+		// `lg`, not `md`, corrected in phase 6 against A9 itself: the figure's
+		// caption says "Unter 1024 px … wandern in die Detailansicht", and 1024
+		// is `lg`. It is also the breakpoint the shell already reflows at, so at
+		// `md` these two columns survived 256px past the sidebar becoming a
+		// strip — A9 draws one frame in which both happen at once, and at 900px
+		// the build drew the strip with the columns still in the table.
 		{
 			key: 'company',
 			header: m.admin_company(),
-			hideBelow: 'md',
+			hideBelow: 'lg',
 			cell: companyCell,
 			sortValue: (row) => row.company
 		},
@@ -127,7 +151,8 @@
 		{
 			key: 'grantedAt',
 			header: m.admin_granted_at(),
-			hideBelow: 'md',
+			// `lg` for the same reason as `company` above — the pair sheds together.
+			hideBelow: 'lg',
 			cell: grantedAtCell,
 			sortValue: (row) => row.grantedAt.getTime()
 		},
@@ -148,9 +173,16 @@
 		     gets its own full-width row directly under the grant it belongs to —
 		     never a red sentence squeezed into a cell.* -->
 		{#each row.blocked as blocked (blocked.slug)}
+			<!-- A4 and A9 both put an action on the right of this row — the only
+			     one that leads anywhere useful, since the repair is a version on
+			     the agreement and not anything on this screen. -->
 			<Notice
 				tone="danger"
 				title={m.admin_grant_state_blocked()}
+				action={{
+					href: localizePath(`/admin/agreements/${blocked.id}`, data.locale),
+					label: m.admin_grant_open_agreement()
+				}}
 				data-testid="grant-blocked-{row.id}"
 			>
 				{m.admin_grant_blocked({

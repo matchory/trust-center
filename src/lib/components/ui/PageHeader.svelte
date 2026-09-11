@@ -34,7 +34,14 @@
 			{title}
 		</h1>
 		{#if description}
-			<p class="max-w-prose text-ink-muted {size === 'lg' ? 'text-base' : 'text-sm'}">
+			<!-- A10's ladder puts a page description at 13.5/300, and `--text-base`
+			     is 0.84375rem = 13.5px — so `text-base font-light` at both sizes,
+			     not `text-sm`, which is the 12.5px table-cell step.
+			     `font-light` here rather than `--text-base--font-weight: 300` on
+			     the token: the portal's body copy reads `text-base` too, and
+			     phase 1 removed that declaration precisely so public prose would
+			     not render at 300 (`TYPE-DESCRIPTION-WEIGHT`). -->
+			<p class="max-w-prose text-base font-light text-ink-muted">
 				{description}
 			</p>
 		{/if}

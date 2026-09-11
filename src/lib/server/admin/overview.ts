@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { blockedGrants } from '../access/blocked';
+import { EXPIRING_WINDOW_DAYS } from '$lib/admin-types';
 import { expiringSoon } from '../access/expiry';
 import { openRequestSummary } from '../access/requests';
 import { auditSinkBacklog } from '../auditsink/status';
@@ -17,8 +18,14 @@ import type { Db } from '../db';
  */
 const NET_WINDOW_DAYS = 30 satisfies AnalyticsWindow;
 
-/** §8.1's window for the expiry tile, and the one A1 labels. */
-export const EXPIRING_WINDOW_DAYS = 7;
+/**
+ * §8.1's window for the expiry tile, and the one A1 labels.
+ *
+ * Re-exported from `$lib/admin-types` since phase 6 rather than declared here:
+ * A4's "Expiring soon" segment asks the same question on another screen, and
+ * that module is the one a component may import.
+ */
+export { EXPIRING_WINDOW_DAYS };
 
 export interface OverviewTiles {
 	waiting: { count: number; oldestAt: Date | null };

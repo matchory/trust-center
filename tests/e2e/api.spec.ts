@@ -26,7 +26,13 @@ async function mintTokenViaAdmin(
 		await page.getByTestId(`token-capability-${capability}`).check();
 	}
 	if (expiresAt) await page.getByTestId('token-expires').fill(expiresAt);
-	await submitAndWait(page, 'token-create', '/admin/tokens/new');
+	// `/admin/tokens`, not `/admin/tokens/new`: this form posts to the *list*
+	// route's `mint` (spec §9.7), so the response that carries the secret comes
+	// back from `/de/admin/tokens?/mint`. Every id above and below is unchanged —
+	// §10 freezes those, and the point of A8's move is that the secret changes
+	// pages without the form changing shape. This argument is a response-URL
+	// predicate, and the URL is the one thing the move was always going to alter.
+	await submitAndWait(page, 'token-create', '/admin/tokens');
 
 	const token = (await page.getByTestId('token-value').innerText()).trim();
 	expect(token).toMatch(/^tc_[A-Z2-7]{8}_[A-Z2-7]{52}$/);
@@ -136,4 +142,24 @@ test('an admin revokes a token and the API stops accepting it', async ({ page, r
 
 	// Revocation is what the API reads, not a cached decision in the guard.
 	expect((await request.get('/api/v1/activity', { headers: authorization })).status()).toBe(401);
+});
+
+test('a mint with no capability comes back to the form, not to the list', async ({ page }) => {
+	// The mint action lives on the *list* route (spec §9.7) and the form is
+	// deliberately unenhanced, so a `fail()` would render the token table while
+	// telling the operator a field is required — with no field on screen. It
+	// redirects to the form instead, naming the field in the query.
+	//
+	// `capabilities` and not `name`: the name input is natively `required`, so
+	// the browser refuses that one before a request is made. Checking no
+	// capability is the refusal a server actually has to make.
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/tokens/new');
+
+	await page.getByTestId('token-name').fill(`e2e-${randomUUID().slice(0, 8)}`);
+	await page.getByTestId('token-create').click();
+
+	// Asserts that the refusal *arrives*, on the page that can act on it.
+	await expect(page.getByTestId('error-token')).toBeVisible();
+	await expect(page).toHaveURL(/\/admin\/tokens\/new\?error=capabilities$/);
 });

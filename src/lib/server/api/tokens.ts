@@ -113,6 +113,12 @@ export async function listTokens(db: Db) {
 		.select({
 			id: apiToken.id,
 			name: apiToken.name,
+			// The public half of the token, which A8 shows as a PREFIX column: it is
+			// the only part of a credential that survives creation, so it is the only
+			// way an operator ties a log line or a rate-limit entry back to a row
+			// here. Safe to render — verification needs the secret half too, and
+			// `verifyToken` hashes the whole presented string.
+			lookup: apiToken.lookup,
 			capabilities: apiToken.capabilities,
 			createdAt: apiToken.createdAt,
 			expiresAt: apiToken.expiresAt,

@@ -1,5 +1,5 @@
 <script lang="ts" generics="Row extends { id: string }">
-	import { ArrowDown, ArrowUp, ArrowUpDown } from '@lucide/svelte';
+	import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from '@lucide/svelte';
 	import { createTable, type SortingState } from '@tanstack/svelte-table';
 	import { columnDefsFrom, TABLE_FEATURES, HIDE_BELOW, type AdminColumn } from '$lib/admin/table';
 	import SegmentedFilter from '$lib/components/ui/SegmentedFilter.svelte';
@@ -17,7 +17,10 @@
 		activeSegment = '',
 		problem = null,
 		hasProblem = () => true,
-		rowClass = () => ''
+		expand = null,
+		aside = null,
+		rowClass = () => '',
+		density = 'default'
 	}: {
 		rows: readonly Row[];
 		columns: readonly AdminColumn<NoInfer<Row>>[];
@@ -62,12 +65,49 @@
 		 */
 		hasProblem?: (row: Row) => boolean;
 		/**
+		 * A5's row disclosure: a chevron at the **left** of the row, opening a
+		 * full-width panel under it. Given, the table grows a leading toggle
+		 * column and a hidden sub-row per row; omitted, nothing changes.
+		 *
+		 * The toggle is a `<details>` and the sub-row is revealed by CSS rather
+		 * than by client state, because §5.1 allows interaction to need
+		 * JavaScript but not *rendering*, and an operator without it would
+		 * otherwise lose the meta JSON entirely. The selector is `reveals-next`,
+		 * declared once in `app.css` beside `dark`: CSS has no previous-sibling
+		 * combinator, so the rule has to be written from the data row outward,
+		 * and naming it there keeps that out of the row template.
+		 */
+		expand?: import('svelte').Snippet<[Row]> | null;
+		/**
+		 * A1's embedded table (§8.4): the filter bar moves **inside** the card, on
+		 * one line with the result count and whatever this snippet renders at its
+		 * right-hand end — A1's *"All requests →"*.
+		 *
+		 * One prop rather than a snippet plus an `embedded` flag: the two were
+		 * never independent, the one caller always set both, and a snippet passed
+		 * without the flag rendered nowhere at all. Its presence *is* the
+		 * decision. Absent, the bar floats above the card, which is what A2 and A4
+		 * draw for their own lists.
+		 */
+		aside?: import('svelte').Snippet | null;
+		/**
 		 * A per-row class, for a row whose *whole* state is a reading — A4's
 		 * revoked grant, struck through, kept visible because these screens get
 		 * printed into audit packs (spec §9.3). Not a `<td>` class: a strike has
 		 * to cross the row.
 		 */
 		rowClass?: (row: Row) => string;
+		/**
+		 * Row height. `dense` is A5's 32px audit row (spec §9.4): a hundred
+		 * immutable events read as a ledger, and 40px rows turn one screen of
+		 * history into three.
+		 *
+		 * A prop rather than a class the caller passes, because the padding is on
+		 * the `<td>` and a caller has no handle on those — and because two
+		 * densities is the whole design, so a free-form class would invite a
+		 * third that matches neither.
+		 */
+		density?: 'default' | 'dense';
 	} = $props();
 
 	let query = $state('');
@@ -86,6 +126,11 @@
 	// ternaries in the markup, so a third state would be one edit in one shape.
 	const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 	const SORT_GLYPH = { asc: ArrowUp, desc: ArrowDown } as const;
+
+	// Static strings, because Tailwind cannot see a class assembled at runtime
+	// (the same reason `HIDE_BELOW` is a lookup rather than a template).
+	// `py-1.5` over a 20px `Badge` is the 32px A5 draws.
+	const CELL_PADDING = { default: 'px-3 py-2.5', dense: 'px-3 py-1.5' };
 
 	const table = createTable({
 		features: TABLE_FEATURES,
@@ -137,10 +182,24 @@
 	});
 
 	let visible = $derived(table.getRowModel().rows);
+
+	// The toggle column counts. Every `colspan` below is this rather than
+	// `columns.length`, which was right only while the table had no column of
+	// its own.
+	let columnSpan = $derived(columns.length + (expand ? 1 : 0));
+
+	// One predicate for both placements, so a bar can never render in neither.
+	let hasBar = $derived(Boolean(segments || searchText || aside));
+
+	// Row-invariant, so it resolves once rather than once per row — the audit
+	// log renders a hundred of them.
+	let revealClass = $derived(expand ? 'reveals-next:table-row' : '');
 </script>
 
-{#if segments || searchText}
-	<div class="flex flex-wrap items-center gap-3 pb-3">
+{#snippet bar()}
+	<div
+		class="flex flex-wrap items-center gap-3 {aside ? 'border-b border-line px-3 py-2' : 'pb-3'}"
+	>
 		{#if segments}
 			<SegmentedFilter {segments} active={activeSegment} testIdPrefix="{testIdPrefix}-segment" />
 		{/if}
@@ -155,16 +214,33 @@
 		<span class="text-sm text-ink-muted tabular">
 			{m.admin_result_count({ count: visible.length, total: rows.length })}
 		</span>
+		{#if aside}<div class="ml-auto">{@render aside()}</div>{/if}
 	</div>
+{/snippet}
+
+{#if !aside && hasBar}
+	{@render bar()}
 {/if}
 
 <!-- The radius lives on this wrapper, not on the table: `rounded` on a <table>
      does not clip its children, which is why every list view had square corners
      and a header background overrunning the curve. -->
 <div class="overflow-hidden rounded-md border border-line bg-panel">
+	<!-- A1 draws the segments, the count and the way out on one line *inside* the
+	     card, above the column heads. Same markup either way — only where it is
+	     rendered changes, so the pills keep their test ids and their component. -->
+	{#if aside && hasBar}
+		{@render bar()}
+	{/if}
 	<table class="w-full text-left text-sm">
 		<thead class="bg-panel-muted">
 			<tr>
+				{#if expand}
+					<!-- A5 gives the disclosure column no header: the chevron says what it
+					     does, and a label over a 24px column would be the widest thing in
+					     it. -->
+					<th class="w-8 px-3 py-2.5"><span class="sr-only">{m.admin_row_details()}</span></th>
+				{/if}
 				<!-- The caller's columns, exactly as the body row below iterates them.
 				     TanStack owns the sort *state*, which is what `getColumn` fetches;
 				     going through `getHeaderGroups()` instead meant mapping each header
@@ -202,11 +278,30 @@
 			{#each visible as row (row.id)}
 				<tr
 					data-testid="{testIdPrefix}-{row.id}"
-					class="border-t border-line hover:bg-panel-muted/60 {rowClass(row.original)}"
+					class="border-t border-line hover:bg-panel-muted/60 {revealClass} {rowClass(
+						row.original
+					)}"
 				>
+					{#if expand}
+						<td class={CELL_PADDING[density]}>
+							<details data-testid="{testIdPrefix}-details-{row.id}">
+								<summary
+									class="cursor-pointer list-none text-ink-muted
+										[&::-webkit-details-marker]:hidden"
+								>
+									<ChevronRight
+										size={14}
+										aria-hidden="true"
+										class="inline shrink-0 transition-transform [[open]_&]:rotate-90"
+									/>
+									<span class="sr-only">{m.admin_row_details()}</span>
+								</summary>
+							</details>
+						</td>
+					{/if}
 					{#each columns as column (column.key)}
 						<td
-							class="px-3 py-2.5 align-middle text-ink
+							class="{CELL_PADDING[density]} align-middle text-ink
 								{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
 						>
 							{#if column.cell}{@render column.cell(row.original)}
@@ -214,6 +309,17 @@
 						</td>
 					{/each}
 				</tr>
+				{#if expand}
+					<!-- Hidden until the row above is open. `display: none` rather than
+					     `hidden`, so the rule that reveals it can set `table-row` — a
+					     `<tr>` given `display: block` by a utility stops participating in
+					     the table's column widths. -->
+					<tr data-testid="{testIdPrefix}-{row.id}-expanded" class="hidden border-t border-line">
+						<td colspan={columnSpan} class="bg-panel-muted/40 px-3 py-2.5">
+							{@render expand(row.original)}
+						</td>
+					</tr>
+				{/if}
 				{#if problem && hasProblem(row.original)}
 					<!-- `-problem`, not the row's own id: `DataTable` composes row ids as
 					     `{testIdPrefix}-{row.id}` with no `-row-` segment, so reusing it
@@ -231,7 +337,7 @@
 						     this cell's rendered width matched the data row's exactly at both
 						     3-of-5 and 5-of-5 visible columns. `columns.length` is already the
 						     correct static upper bound; nothing to clamp by hand. -->
-						<td colspan={columns.length} class="px-3 py-2.5">{@render problem(row.original)}</td>
+						<td colspan={columnSpan} class="px-3 py-2.5">{@render problem(row.original)}</td>
 					</tr>
 				{/if}
 			{:else}
@@ -240,7 +346,7 @@
 					     same measured answer: the browser clamps it to the table's real
 					     (rendered) column count, so `columns.length` needs no adjustment
 					     for `hideBelow`. -->
-					<td colspan={columns.length}>
+					<td colspan={columnSpan}>
 						{#if rows.length > 0}
 							<!-- Filtered-empty. The header above stays, which is A10's
 							     point: it says the columns still exist and the list is not

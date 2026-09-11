@@ -1,13 +1,16 @@
 import { fail } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
 import { recordEvent } from '$lib/server/audit';
 import { getConfig } from '$lib/server/config';
 import {
+	BRANDING_SETTING_KEY,
 	getBranding,
 	parseBranding,
 	setBranding,
 	type Branding
 } from '$lib/server/content/branding';
 import { getDb } from '$lib/server/db/instance';
+import { setting } from '$lib/server/db/schema';
 import { clientIp } from '$lib/server/http/client-ip';
 import { getStorage, newStorageKey } from '$lib/server/storage';
 import { readUpload, UploadRejected } from '$lib/server/upload';
@@ -15,7 +18,22 @@ import type { Actions, PageServerLoad } from './$types';
 
 const LOGO_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
 
-export const load: PageServerLoad = async () => ({ branding: await getBranding(getDb()) });
+export const load: PageServerLoad = async () => {
+	const db = getDb();
+
+	const [branding, row] = await Promise.all([
+		getBranding(db),
+		db
+			.select({ updatedAt: setting.updatedAt })
+			.from(setting)
+			.where(eq(setting.key, BRANDING_SETTING_KEY))
+			.limit(1)
+	]);
+
+	// A7's last-saved line. Null before anything was ever saved, which is a real
+	// state on a fresh deployment and reads as "never" rather than as an epoch.
+	return { branding, updatedAt: row[0]?.updatedAt ?? null };
+};
 
 const optionalText = (value: FormDataEntryValue | null): string | null =>
 	String(value ?? '').trim() || null;

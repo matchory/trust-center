@@ -9,7 +9,7 @@ import type { ExpiringGrant } from '../../src/lib/server/access/expiry';
  * be an integration test that seeded a blocked grant to observe an ordering.
  */
 const blocked = (slug: string): ReadonlyMap<string, BlockedAgreement[]> =>
-	new Map([[`grant-${slug}`, [{ slug, names: { en: slug }, locales: ['de'] }]]]);
+	new Map([[`grant-${slug}`, [{ id: `tpl-${slug}`, slug, names: { en: slug }, locales: ['de'] }]]]);
 
 const expiring = (name: string, days: number): ExpiringGrant[] => [
 	{
@@ -51,8 +51,8 @@ describe('attentionItems', () => {
 		// Two grants held up by the same agreement are two things to fix for the
 		// operator: each names its own grant's row on the grants screen.
 		const two: ReadonlyMap<string, BlockedAgreement[]> = new Map([
-			['grant-a', [{ slug: 'nda', names: { en: 'NDA' }, locales: [] }]],
-			['grant-b', [{ slug: 'nda', names: { en: 'NDA' }, locales: [] }]]
+			['grant-a', [{ id: 'tpl-nda', slug: 'nda', names: { en: 'NDA' }, locales: [] }]],
+			['grant-b', [{ id: 'tpl-nda', slug: 'nda', names: { en: 'NDA' }, locales: [] }]]
 		]);
 
 		const items = attentionItems({ blocked: two, expiring: [], backlog: null });

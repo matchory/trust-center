@@ -48,8 +48,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	return {
 		grants: rows.filter((row) => matchesGrantSegment(row, segment)),
 		counts: {
-			live: rows.filter((row) => matchesGrantSegment(row, 'live')).length,
-			blocked: rows.filter((row) => matchesGrantSegment(row, 'blocked')).length,
+			active: rows.filter((row) => matchesGrantSegment(row, 'active')).length,
+			expiring: rows.filter((row) => matchesGrantSegment(row, 'expiring')).length,
+			ended: rows.filter((row) => matchesGrantSegment(row, 'ended')).length,
 			all: rows.length
 		},
 		segment,

@@ -5,7 +5,7 @@
 	import RequestStateBadge from '$lib/components/admin/RequestStateBadge.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
 	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '$lib/admin-types';
-	import { formatDate } from '$lib/format';
+	import { formatDateTime } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import { page } from '$app/state';
@@ -40,6 +40,10 @@
 	}
 </script>
 
+<!-- A2 stacks the cell: the address on its own line, and who they are under
+     it. Side by side, the name reads as part of the address at a glance, and
+     the column's width is set by the longest of the two strings rather than by
+     the address alone. -->
 {#snippet requesterCell(row: Row)}
 	<a
 		href={localizePath(`/admin/requests/${row.id}`, data.locale)}
@@ -47,10 +51,14 @@
 	>
 		{row.email}
 	</a>
-	<span class="ml-2 text-sm text-ink-muted">{row.name}</span>
+	<div class="text-sm text-ink-muted">{row.name} · {row.company}</div>
 {/snippet}
 
-{#snippet companyCell(row: Row)}{row.company}{/snippet}
+<!-- A2 shows the *domain*, not the company, and mono because it is an
+     identifier: it is what an access rule matches on, so it is the column that
+     says why a row was decided the way it was — or why no rule touched it. The
+     company moved into the requester cell above rather than being dropped. -->
+{#snippet domainCell(row: Row)}<span class="mono">{row.companyDomain}</span>{/snippet}
 
 {#snippet scopeCell(row: Row)}
 	<!-- A request carries no groups: §4.2 keeps them off the public form. -->
@@ -77,7 +85,10 @@
 	{/if}
 {/snippet}
 
-{#snippet requestedAtCell(row: Row)}{formatDate(row.createdAt, data.locale)}{/snippet}
+<!-- Date *and* time, as A2 draws it. A queue is read by how long something has
+     been waiting, and two requests on the same day are indistinguishable
+     without the clock. -->
+{#snippet requestedAtCell(row: Row)}{formatDateTime(row.createdAt, data.locale)}{/snippet}
 
 <PageHeader title={m.nav_requests()} description={m.admin_requests_intro()}>
 	{#snippet actions()}
@@ -115,10 +126,10 @@
 			sortValue: (row) => row.email
 		},
 		{
-			key: 'company',
-			header: m.admin_company(),
-			cell: companyCell,
-			sortValue: (row) => row.company
+			key: 'domain',
+			header: m.admin_domain(),
+			cell: domainCell,
+			sortValue: (row) => row.companyDomain
 		},
 		{ key: 'scope', header: m.admin_scope(), cell: scopeCell },
 		{ key: 'status', header: m.admin_status(), cell: statusCell },

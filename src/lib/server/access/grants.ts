@@ -117,6 +117,68 @@ function grantCoversDocument() {
 }
 
 /**
+ * §4's **live**: a grant that still confers access, or still could.
+ *
+ * Not revoked, and either still running or still inside the window to accept —
+ * `grantState`'s two live readings (`active` and `pending_acceptance`),
+ * expressed as SQL.
+ *
+ * Named here because §4 says what happens otherwise: *if a fourth surface
+ * reads this and filters liveness itself, the two will disagree in the
+ * direction that is cheaper to compute.* Phase 4 wrote it inline in
+ * `blockedGrants`; phase 5's take-down count is the second caller, and two
+ * copies of a liveness rule is one copy that stops being maintained.
+ *
+ * Deliberately **not** `grantConfersDocument()` below, which is stricter: that
+ * one requires `expires_at > now()` and so excludes an inert grant waiting on
+ * an acceptance. Right for "can this be downloaded right now", wrong for "who
+ * would lose access", because an inert grant's holder is precisely somebody
+ * who would.
+ */
+export function grantIsLive(now: Date): SQL {
+	return and(
+		isNull(accessGrant.revokedAt),
+		or(
+			gt(accessGrant.expiresAt, now),
+			and(isNull(accessGrant.expiresAt), gt(accessGrant.acceptanceDueAt, now))
+		)
+	)!;
+}
+
+/**
+ * How many live grants would lose this document if it went away — the number
+ * A6 puts next to the take-down confirmation (spec §9.5).
+ *
+ * Coverage is `grantCoversDocument()`, so an explicit document, a granted tier
+ * and a granted group all count: an operator asking "who is relying on this"
+ * does not care which of the three routes conferred it, and a count that only
+ * saw explicit rows would read zero for a document every tier-scoped grant
+ * covers.
+ *
+ * Liveness is `grantIsLive()` and not `grantConfersDocument()`'s stricter
+ * reading: an inert grant confers nothing *yet*, but its holder was invited to
+ * this document and would lose it, which is exactly what the warning is about.
+ *
+ * Counted in Postgres. The alternative is shipping one row per grant to count
+ * them here, on a page load, for a number that goes in one sentence.
+ */
+export async function documentGrantCount(
+	db: Db,
+	documentId: string,
+	now = new Date()
+): Promise<number> {
+	const [row] = await db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(accessGrant)
+		.innerJoin(document, eq(document.id, documentId))
+		.where(and(grantIsLive(now), grantCoversDocument()));
+
+	// `::int` in the projection, not a bare `count(*)`: `int8` arrives as a
+	// string otherwise, and this is typed `number`.
+	return row?.count ?? 0;
+}
+
+/**
  * Whether a grant confers a document *right now*: it covers it, the grant is
  * live, and the document is one this phase will hand over. Every caller adds
  * only which grants it is asking about.
