@@ -981,7 +981,35 @@ Each ends green. Nothing half-lands.
    list scopes the phase as A5–A8, neither screen has a mockup, and inventing layouts for them would
    make the design mine rather than the A-series'.
 6. **Sweep** — a screenshot pass at 1440×900 and 900×900 against the mockups, and the backlog
-   entries below.
+   entries below. **Landed, with the mockups arriving first.** The A-series was in the conversation
+   that produced this spec and nowhere else until 2026-09-11 (`REDESIGN-MOCKUPS-MISSING`, open since
+   phase 1); it is now `docs/design/admin-redesign/`, and this phase is the comparison it was
+   blocking.
+
+   Two viewports became three, and not the third this list would have guessed. The figures are not
+   all one locale: **A1–A8 and A10 are English at 1440×900, A9 is German at 900×900** and says so in
+   its own caption. So the passes are English-wide, German-wide (§13's long-string stress case) and
+   German-narrow. **Both viewports this list named were right** — an early draft of the phase-6 plan
+   argued 900×900 could not see A9 and added a fourth; A9's caption said otherwise.
+
+   Groundwork this list did not schedule: a **capture harness** (`tests/e2e/shots.spec.ts`, skipped
+   unless `SHOTS=1`), because nothing in the repository took a screenshot and the comparison needed
+   111 of them. It seeds a blocked grant, an expiring one and a revoked one through the real forms,
+   after a first pass against an almost-empty console produced two findings that were fixture
+   artifacts rather than defects.
+
+   **63 differences, 18 fixed.** Six were the console contradicting a written section — §8.1's "age
+   of the oldest" rendering a date, §7.4's columns shedding at `md` where A9 says 1024, A10's
+   description weight, §9.6's contrast readout showing a number with no verdict, and A4's segment
+   vocabulary. The rest were cheap figure-driven repairs. What was left is filed rather than
+   forgotten: `AUDIT-SUBJECT-UNREADABLE` (the largest, and also why A5's rows are not the 32px §9.4
+   specifies), `REDESIGN-STRUCTURAL-GAPS`, `REDESIGN-ROW-AFFORDANCES`, `DOC-TAKEDOWN-IS-DELETE`,
+   `REQUEST-INFO-BRANCH` and `NDA-VERSION-RETIRE-UNREACHABLE` — the last being a hole this spec did
+   not know it had, since §4's first drift turns out to have no operator-reachable mechanism.
+
+   Of the five backlog entries this list owed, **four were already filed** in phase 1 as
+   `REDESIGN-DEFERRED-SURFACES`; only the portal pass was missing, and it is now
+   `PORTAL-DESIGN-PASS`.
 
 Backlog entries to file in phase 6: global search, notification bell, staff last-sign-in, requester
 withdrawal (§8.5.3), and the portal design pass the prior spec's §9 already lists as owed.
