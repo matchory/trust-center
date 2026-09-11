@@ -61,6 +61,7 @@ export const SUBJECT_KINDS = [
 	'document_category',
 	'document_file',
 	'event_endpoint',
+	'fact',
 	'label',
 	'nda_acceptance',
 	'nda_template',
@@ -181,6 +182,7 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 		named: m.audit_subject_event_endpoint_named,
 		bare: m.audit_subject_event_endpoint
 	},
+	fact: { named: m.audit_subject_fact_named, bare: m.audit_subject_fact },
 	label: { named: m.audit_subject_label_named, bare: m.audit_subject_label },
 	nda_acceptance: {
 		named: m.audit_subject_nda_acceptance_named,
@@ -403,7 +405,11 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'label.deleted': { kind: 'label', name: none },
 	'api.fact.asserted': { kind: 'label', name: meta('label'), detail: 'pattern' },
 	'api.fact.retracted': { kind: 'label', name: meta('label'), detail: 'pattern' },
-	'api.fact.deleted': { kind: 'label', name: none, detail: 'pattern' },
+	// Its own kind, because this action deletes every fact on a pattern and not
+	// the label: `subject_id` is the label's id (so a label's history stays under
+	// one subject shape, which is what `queryEvents` filters on), but rendering it
+	// as `deleted a label` would assert something that did not happen.
+	'api.fact.deleted': { kind: 'fact', name: meta('pattern') },
 
 	// --- Inbound API tokens --------------------------------------------------
 	// `revoked` declares nothing, but a revoked token keeps its row — unlike a
@@ -541,3 +547,157 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'staff.login.succeeded': { kind: 'staff', name: none, detail: 'role' },
 	'staff.logout': { kind: 'staff', name: none }
 };
+
+/**
+ * Templates keyed on the whole action rather than on its verb, consulted first.
+ *
+ * The escape hatch a 91-action vocabulary needs, and it currently holds one
+ * entry. `staff.login.denied` shares the verb `denied` with
+ * `access_request.denied`, but the two read in opposite directions: a staff
+ * decision denies a *request*, whereas a refused login denies the actor
+ * themselves, so `{actor} denied {subject}` comes out backwards. Both of that
+ * action's call sites mean the same sentence — an account that is disabled, and
+ * one whose IdP groups do not authorise it — and neither has a subject the verb
+ * could take.
+ */
+const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
+	'staff.login.denied': m.audit_sentence_action_staff_login_denied
+};
+
+/** One resolved name. `erased` is the branch A5 does not draw. */
+export interface AuditName {
+	readonly label: string | null;
+	readonly erased: boolean;
+}
+
+/**
+ * Every name a page of rows needs, keyed `<kind>:<id>`. A plain object rather
+ * than a `Map` because it crosses the load boundary as JSON.
+ */
+export type AuditNames = Record<string, AuditName>;
+
+/** The columns a sentence reads. Structurally satisfied by an `AuditEventRow`
+ *  and by the page's serialised row alike, so neither side needs a conversion. */
+export interface SentenceRow {
+	readonly action: string;
+	readonly actorType: string;
+	readonly actorId: string | null;
+	readonly subjectType: string | null;
+	readonly subjectId: string | null;
+	readonly meta: Record<string, unknown> | null;
+}
+
+/** `AuditActor['type']` spelled for a message key — the union has two hyphens
+ *  and message keys do not. Anything unrecognised reads as the system, which is
+ *  the actor a row with no better answer was written by. */
+const ACTOR_NOUN: Record<string, (inputs?: Record<string, never>, o?: MessageLocale) => string> = {
+	staff: m.audit_actor_staff,
+	'staff-unresolved': m.audit_actor_staff_unresolved,
+	requester: m.audit_actor_requester,
+	subscriber: m.audit_actor_subscriber,
+	system: m.audit_actor_system,
+	'api-token': m.audit_actor_api_token
+};
+
+/** Which name table an actor type resolves through. `staff-unresolved` has a
+ *  null id by construction and `system` never has one, so neither appears. */
+const ACTOR_LOOKUP: Record<string, string> = {
+	staff: 'staff',
+	requester: 'requester',
+	'api-token': 'api_token'
+};
+
+/**
+ * The actor's identity — the one thing the ACTOR column no longer carries.
+ *
+ * Phase 6 took the uuid out of that cell (A5-4) because it was half of what kept
+ * these rows off §9.4's 32px, and A5's design is that the *name* reappears here.
+ *
+ * Falls back to the type word, which is also what an erased actor reads as:
+ * `purgeRequester` nulls `actor_id`, so there is no id left to resolve — and an
+ * anonymous public download writes `{type: 'requester', id: null}` too. The two
+ * are indistinguishable by construction, and the sentence does not pretend
+ * otherwise (§9.4).
+ */
+function actorName(row: SentenceRow, names: AuditNames, options?: MessageLocale): string {
+	const table = ACTOR_LOOKUP[row.actorType];
+	const resolved = table && row.actorId ? names[`${table}:${row.actorId}`] : undefined;
+	if (resolved?.label) return resolved.label;
+
+	return (ACTOR_NOUN[row.actorType] ?? m.audit_actor_system)(undefined, options);
+}
+
+/** The subject phrase: the noun, named when the event or a lookup can name it,
+ *  bare when neither can. */
+function subjectPhrase(
+	spec: SubjectSpec,
+	row: SentenceRow,
+	names: AuditNames,
+	options?: MessageLocale
+): string {
+	const noun = SUBJECT_NOUN[spec.kind];
+
+	if (spec.name.from === 'lookup') {
+		const resolved = names[`${spec.kind}:${row.subjectId}`];
+		// Checked before the label, because a purged requester has both: a row that
+		// still resolves and an address that must never be rendered.
+		if (resolved?.erased) return m.audit_subject_erased(undefined, options);
+		if (resolved?.label) return noun.named({ name: resolved.label }, options);
+		return noun.bare(undefined, options);
+	}
+
+	if (spec.name.from === 'meta') {
+		const value = row.meta?.[spec.name.key];
+		return value === undefined || value === null
+			? noun.bare(undefined, options)
+			: noun.named({ name: String(value) }, options);
+	}
+
+	if (spec.name.from === 'id' && row.subjectId) {
+		return noun.named({ name: row.subjectId }, options);
+	}
+
+	return noun.bare(undefined, options);
+}
+
+/** The trailing clause, or null when the declared key is absent — a declared key
+ *  may still be missing or null, and a dangling em dash is worse than no
+ *  clause. */
+function detailClause(
+	key: DetailKey,
+	meta: Record<string, unknown> | null,
+	options?: MessageLocale
+): string | null {
+	const value = meta?.[DETAIL[key].metaKey];
+	return value === undefined || value === null ? null : DETAIL[key].render(value, options);
+}
+
+/**
+ * A5's subject cell, as a sentence.
+ *
+ * Total by construction: an action this map has never seen renders its name
+ * beside the actor rather than throwing, for the reason `auditTone`'s neutral
+ * fallback exists — `audit_event` is append-only and never pruned, so it holds
+ * rows written by every version that ever ran, including actions a later
+ * release stopped declaring. The ledger renders them.
+ *
+ * `options` exists for the unit suite, which runs outside `hooks.server.ts`'s
+ * locale storage. The page passes nothing and gets `getLocale()`.
+ */
+export function auditSubjectSentence(
+	row: SentenceRow,
+	names: AuditNames,
+	options?: MessageLocale
+): string {
+	const actor = actorName(row, names, options);
+	const spec = AUDIT_SUBJECT[row.action];
+	const verb = row.action.slice(row.action.lastIndexOf('.') + 1);
+	const template = AUDIT_ACTION_SENTENCE[row.action] ?? AUDIT_VERB_SENTENCE[verb as AuditVerb];
+
+	if (!spec || !template) return m.audit_sentence_unknown({ actor, action: row.action }, options);
+
+	const sentence = template({ actor, subject: subjectPhrase(spec, row, names, options) }, options);
+	const detail = spec.detail ? detailClause(spec.detail, row.meta, options) : null;
+
+	return detail ? `${sentence} — ${detail}` : sentence;
+}

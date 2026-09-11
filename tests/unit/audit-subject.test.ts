@@ -6,7 +6,9 @@ import {
 	DETAIL,
 	LOOKUP_KINDS,
 	SUBJECT_KINDS,
-	SUBJECT_NOUN
+	SUBJECT_NOUN,
+	auditSubjectSentence,
+	type SentenceRow
 } from '../../src/lib/admin/audit-subject';
 import { META_KEYS } from '../../src/lib/server/audit/meta-keys';
 
@@ -133,5 +135,142 @@ describe('the audit subject map', () => {
 			.map(([action]) => action);
 
 		expect(unnamed).toEqual([]);
+	});
+});
+
+const row = (over: Partial<SentenceRow> = {}): SentenceRow => ({
+	action: 'access_grant.revoked',
+	actorType: 'staff',
+	actorId: 'staff-1',
+	subjectType: 'access_grant',
+	subjectId: 'grant-1',
+	meta: null,
+	...over
+});
+
+const STAFF = { 'staff:staff-1': { label: 'l.reiter', erased: false } };
+
+describe('the audit sentence', () => {
+	it('names the actor and the subject', () => {
+		expect(
+			auditSubjectSentence(
+				row(),
+				{
+					...STAFF,
+					'access_grant:grant-1': { label: 's.oyelaran@zollern.example', erased: false }
+				},
+				EN
+			)
+		).toBe('l.reiter revoked s.oyelaran@zollern.example');
+	});
+
+	it('reads a name out of meta without any lookup', () => {
+		// 39 of the 91 actions land here, and it is the cheaper half of the design:
+		// `pattern` is the rule's name as it read on the day of the event, which is
+		// what `access/attribution.ts` argues for and a join could not give.
+		expect(
+			auditSubjectSentence(
+				row({
+					action: 'access_rule.created',
+					subjectType: 'access_rule',
+					meta: { pattern: '*.acme.example' }
+				}),
+				STAFF,
+				EN
+			)
+		).toBe('l.reiter created access rule *.acme.example');
+	});
+
+	it('says `erased requester` rather than the blanked address', () => {
+		// The branch A5 does not draw. `purgeRequester` blanks the row rather than
+		// deleting it — `purged-<uuid>@invalid` — so a renderer that naively joins
+		// prints that into a compliance record, which is worse than the uuid it
+		// replaced.
+		expect(
+			auditSubjectSentence(
+				row(),
+				{ ...STAFF, 'access_grant:grant-1': { label: null, erased: true } },
+				EN
+			)
+		).toBe('l.reiter revoked erased requester');
+	});
+
+	it('falls back to the actor type when actor_id resolves to nothing', () => {
+		// `purgeRequester` nulls `actor_id`, so an erased actor has no id at all —
+		// and neither does an anonymous public download, which writes
+		// `{type: 'requester', id: null}`. The two are indistinguishable by
+		// construction and the sentence must not claim to tell them apart.
+		expect(
+			auditSubjectSentence(
+				row({
+					action: 'document.downloaded',
+					actorType: 'requester',
+					actorId: null,
+					subjectType: 'document_file',
+					subjectId: 'file-1',
+					meta: { version: 4 }
+				}),
+				{ 'document_file:file-1': { label: 'soc2-type-ii', erased: false } },
+				EN
+			)
+		).toBe('a requester downloaded the file on soc2-type-ii — version 4');
+	});
+
+	it('falls back to the bare noun when a lookup finds nothing', () => {
+		expect(auditSubjectSentence(row(), STAFF, EN)).toBe('l.reiter revoked a grant');
+	});
+
+	it('reads a name straight off subject_id where subject_id is the name', () => {
+		expect(
+			auditSubjectSentence(
+				row({
+					action: 'settings.branding.updated',
+					subjectType: 'setting',
+					subjectId: 'branding',
+					meta: { changed: 3 }
+				}),
+				STAFF,
+				EN
+			)
+		).toBe('l.reiter updated the branding settings — 3 changes');
+	});
+
+	it('omits the clause when a declared key is absent from meta', () => {
+		// A declared key may still be null or missing — `filterAction` is null on an
+		// unfiltered export — and a dangling em dash is worse than no clause.
+		expect(
+			auditSubjectSentence(
+				row({ action: 'audit_export.generated', subjectType: null, subjectId: null, meta: {} }),
+				STAFF,
+				EN
+			)
+		).toBe('l.reiter generated an audit log export');
+	});
+
+	it('renders an action it has never seen rather than throwing', () => {
+		// Reachable from the page, not from a write: `recordEvent` refuses an
+		// undeclared action, but the log is append-only and never pruned, so it
+		// holds rows written by every version that ever ran — including one whose
+		// action name a later release stopped declaring.
+		expect(auditSubjectSentence(row({ action: 'something.invented' }), STAFF, EN)).toBe(
+			'l.reiter · something.invented'
+		);
+	});
+
+	it('renders every declared action without throwing and without a blank', () => {
+		// The sweep. Not a snapshot — a snapshot of 91 sentences is a file nobody
+		// reads and every message edit rewrites. This asserts the two properties
+		// that actually matter: it never throws, and it never produces an empty
+		// string or a stray `undefined` from a missing message.
+		for (const action of Object.keys(META_KEYS)) {
+			const sentence = auditSubjectSentence(
+				row({ action, subjectType: null, subjectId: null, meta: {} }),
+				STAFF,
+				EN
+			);
+
+			expect(sentence, action).toBeTruthy();
+			expect(sentence, action).not.toContain('undefined');
+		}
 	});
 });
