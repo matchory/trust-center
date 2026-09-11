@@ -296,6 +296,12 @@ export type DetailKey = keyof typeof DETAIL;
  * callers and through the builder's in others, so a count can arrive as a
  * number or as a string. Neither is wrong; rendering `NaN` into a ledger is.
  */
+/** One narrowing for the whole module: anything that is not a plain object has
+ *  no keys to read, and an empty object reads the same as a null column. */
+function metaOf(meta: unknown): Record<string, unknown> {
+	return typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>) : {};
+}
+
 function countOf(value: unknown): number {
 	const count = Number(value);
 	return Number.isFinite(count) ? count : 0;
@@ -584,7 +590,13 @@ export interface SentenceRow {
 	readonly actorId: string | null;
 	readonly subjectType: string | null;
 	readonly subjectId: string | null;
-	readonly meta: Record<string, unknown> | null;
+	/**
+	 * `unknown`, not `Record<string, unknown>`. `meta` is jsonb: drizzle types it
+	 * as `{}` on the server and it crosses the load boundary as `unknown`, and
+	 * `META_KEYS` freezes the column's *keys* rather than giving it a type. So the
+	 * narrowing happens here, once, instead of at every call site with a cast.
+	 */
+	readonly meta: unknown;
 }
 
 /** `AuditActor['type']` spelled for a message key — the union has two hyphens
@@ -647,7 +659,7 @@ function subjectPhrase(
 	}
 
 	if (spec.name.from === 'meta') {
-		const value = row.meta?.[spec.name.key];
+		const value = metaOf(row.meta)[spec.name.key];
 		return value === undefined || value === null
 			? noun.bare(undefined, options)
 			: noun.named({ name: String(value) }, options);
@@ -663,12 +675,8 @@ function subjectPhrase(
 /** The trailing clause, or null when the declared key is absent — a declared key
  *  may still be missing or null, and a dangling em dash is worse than no
  *  clause. */
-function detailClause(
-	key: DetailKey,
-	meta: Record<string, unknown> | null,
-	options?: MessageLocale
-): string | null {
-	const value = meta?.[DETAIL[key].metaKey];
+function detailClause(key: DetailKey, meta: unknown, options?: MessageLocale): string | null {
+	const value = metaOf(meta)[DETAIL[key].metaKey];
 	return value === undefined || value === null ? null : DETAIL[key].render(value, options);
 }
 

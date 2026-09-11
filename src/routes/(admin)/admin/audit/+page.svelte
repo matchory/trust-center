@@ -7,6 +7,7 @@
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import AuditActionName from '$lib/components/admin/AuditActionName.svelte';
+	import { auditSubjectSentence } from '$lib/admin/audit-subject';
 	import { formatDateTime } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -112,11 +113,25 @@
      record, so nothing that could be looked up is lost. -->
 {#snippet actorCell(row: Row)}{row.actorType}{/snippet}
 
+<!-- A5 draws the subject as a **sentence** — `l.reiter revoked
+     s.oyelaran@zollern.example` — where the build drew a subject type over a raw
+     uuid. That uuid was the other half of what kept these rows off §9.4's 32px
+     (A5-4 took the actor's out in phase 6); this takes the last of it, and the
+     `density` prop phase 5 applied starts producing the height it always
+     specified. `$lib/admin/audit-subject.ts` carries the reasoning, including
+     why an erased requester reads as a word rather than as a blanked address.
+
+     Truncated rather than wrapped, and both halves are load-bearing. A wrapped
+     cell is exactly the 32px failure this fixes; an untruncated one is wider
+     than the column and pushes A5's SOURCE off the end of the table, which the
+     first capture of this screen showed. The `title` carries the full sentence
+     for a pointer, and the whole record is a Copy JSON away — which is A5's own
+     line about what this screen is for. -->
 {#snippet subjectCell(row: Row)}
-	{#if row.subjectType}
-		<span>{row.subjectType}</span>
-		{#if row.subjectId}<span class="ml-1 block text-sm text-ink-muted">{row.subjectId}</span>{/if}
-	{:else}—{/if}
+	{@const sentence = auditSubjectSentence(row, data.names)}
+	<span class="block max-w-[46ch] truncate" title={sentence} data-testid="audit-subject-{row.id}"
+		>{sentence}</span
+	>
 {/snippet}
 
 {#snippet ipCell(row: Row)}{row.ip ?? '—'}{/snippet}

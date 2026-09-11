@@ -158,3 +158,37 @@ test('the ledger tones an action by what happened, and copies a record', async (
 	// asserted is that the JSON is selectable text either way.
 	await expect(expanded.locator('pre')).toContainText('{');
 });
+
+test('the subject column reads as a sentence, in 32px rows', async ({ page }) => {
+	// A5-1 and A5-2, which are one defect: the build drew a subject *type* over a
+	// raw uuid, and the wrapped uuid is what kept these rows off §9.4's 32px.
+	// Phase 5's `density` prop was already right; nothing but this fixes the
+	// height.
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/audit?action=staff.login.succeeded');
+
+	const subject = page.getByTestId(/^audit-subject-/).first();
+	// A positive assertion, not an absence. `toHaveCount(0)` against a uuid
+	// pattern is satisfied the instant it is evaluated and would pass whatever
+	// the server did — CLAUDE.md records what that cost. So: the sentence has to
+	// *arrive*, and only then is it asserted not to be a uuid.
+	await expect(subject).toBeVisible();
+	await expect(subject).toHaveText(/\S/);
+	await expect(subject).not.toHaveText(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/);
+
+	// The German catalog, because this deployment runs `LOCALES=de,en` and the
+	// sentence is translated while the action name beside it deliberately is not
+	// (§9.4). German word order is why these are per-verb templates and not one
+	// frame — and why they are **preterite**: the cell truncates, so the perfect
+	// `hat sich angemeldet` would park the verb where it gets cut first. The
+	// first German capture of this screen read `… hat die Anfrage von p.kowalski@…`
+	// with `genehmigt` gone.
+	await expect(subject).toContainText('meldete sich an');
+
+	// 33, not 32: a 1px border and sub-pixel rounding. What this catches is a
+	// wrapped cell, which is ~48px and not a rounding question.
+	const row = page.locator('tbody tr').first();
+	const box = await row.boundingBox();
+	expect(box!.height).toBeLessThanOrEqual(33);
+});

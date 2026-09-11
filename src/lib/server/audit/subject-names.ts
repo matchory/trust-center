@@ -1,0 +1,274 @@
+import { eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { AUDIT_SUBJECT, type AuditNames, type SubjectKind } from '$lib/admin/audit-subject';
+import { accessGrant, accessRequest, apiToken, document, requester, staffUser } from '../db/schema';
+import type { Db } from '../db';
+import type { AuditEventRow } from './index';
+
+/**
+ * The names the ledger is forbidden to carry — spec §9.4's subject sentence,
+ * server half.
+ *
+ * Requester personal data appears in `audit_event` only in `ip`, `ua` and
+ * `actor_id`, never in `meta` and never in `subject_id`, because those three are
+ * the only columns the erasure path may clear (spec §10, drizzle/0003 and
+ * 0004). So a subject column that reads `l.reiter revoked
+ * s.oyelaran@zollern.example` **cannot** read the address out of the event. It
+ * joins for it, from an id, at render time. Widening `meta` instead would put an
+ * address into a column that can never be corrected, which is the one thing the
+ * whole audit design is built not to do.
+ *
+ * **Seven probes, none of which grows with the page.** Each is an index probe on
+ * a primary key, each is skipped when its id set is empty, and all are issued
+ * together. The log is keyset-paginated on `seq` (§5.1) and renders 100 rows; a
+ * resolver that ran once per row would cost more than the count query the pager
+ * exists to avoid. `queryEvents` itself is untouched — the ids are gathered in
+ * memory from the page already in hand.
+ *
+ * Only four tables are read — `staff_user`, `requester`, `api_token`,
+ * `document` — plus the two that resolve *through* to a requester. Every other
+ * subject either carries its name in `meta`, frozen as it read on the day, or
+ * has no name left to find: `audit-subject.ts` decides which, and this file only
+ * answers what it asks for. That is why a page of `access_rule.*` rows touches
+ * the database not at all.
+ */
+export async function resolveAuditNames(
+	db: Db,
+	rows: readonly AuditEventRow[]
+): Promise<AuditNames> {
+	const ids = collectIds(rows);
+
+	const resolved = await Promise.all([
+		probeStaff(db, ids.staff),
+		probeRequesters(db, ids.requester),
+		probeTokens(db, ids.api_token),
+		probeDocuments(db, ids.document),
+		probeFiles(db, ids.document_file),
+		probeThroughRequester(db, 'access_request', ids.access_request),
+		probeThroughRequester(db, 'access_grant', ids.access_grant)
+	]);
+
+	return Object.assign({}, ...resolved) as AuditNames;
+}
+
+/** The id spaces a page can need. Keyed the way `AuditNames` is, so a probe's
+ *  output keys are its input key space and nothing has to be translated. */
+type IdSets = Record<
+	| 'staff'
+	| 'requester'
+	| 'api_token'
+	| 'document'
+	| 'document_file'
+	| 'access_request'
+	| 'access_grant',
+	Set<string>
+>;
+
+/** Which name table an actor type resolves through. `staff-unresolved` has a
+ *  null id by construction, `system` never has one, and `subscriber` is
+ *  deliberately never named — a subscriber's address is personal data
+ *  `purgeRequester` does not reach, so it must not enter a ledger that cannot
+ *  be corrected. */
+const ACTOR_TABLE: Record<string, keyof IdSets> = {
+	staff: 'staff',
+	requester: 'requester',
+	'api-token': 'api_token'
+};
+
+/**
+ * What this page actually needs, asked of `AUDIT_SUBJECT` rather than switched
+ * on `subject_type` a second time.
+ *
+ * One declaration, two uses: the same field that picks a row's noun says
+ * whether its name has to be fetched. A row whose spec reads `meta`, `id` or
+ * `none` contributes no id at all, which is what makes the no-query case true by
+ * construction rather than by luck.
+ */
+function collectIds(rows: readonly AuditEventRow[]): IdSets {
+	const ids: IdSets = {
+		staff: new Set(),
+		requester: new Set(),
+		api_token: new Set(),
+		document: new Set(),
+		document_file: new Set(),
+		access_request: new Set(),
+		access_grant: new Set()
+	};
+
+	for (const row of rows) {
+		const table = ACTOR_TABLE[row.actorType];
+		if (table && row.actorId) ids[table].add(row.actorId);
+
+		const spec = AUDIT_SUBJECT[row.action];
+		if (!spec || spec.name.from !== 'lookup') continue;
+
+		// A file's name is its *document's* slug, and the file row may be gone
+		// while the document is not — `document_file.deleted` is exactly that case
+		// — so the id comes from `meta.documentId` rather than from the subject.
+		if (spec.kind === 'document_file') {
+			// `meta` is jsonb, which drizzle types as `{}` — `META_KEYS` freezes the
+			// column's keys, not its type — so the read is narrowed here.
+			const documentId = (row.meta as Record<string, unknown> | null)?.['documentId'];
+			if (row.subjectId && typeof documentId === 'string') {
+				ids.document_file.add(`${row.subjectId}:${documentId}`);
+			}
+			continue;
+		}
+
+		if (row.subjectId && spec.kind in ids) ids[spec.kind as keyof IdSets].add(row.subjectId);
+	}
+
+	return ids;
+}
+
+/** Nothing to ask for is not a query. Every probe below starts here, which is
+ *  what bounds a page of meta-named rows to zero round trips. */
+function empty(ids: Set<string>): boolean {
+	return ids.size === 0;
+}
+
+async function probeStaff(db: Db, ids: Set<string>): Promise<AuditNames> {
+	if (empty(ids)) return {};
+
+	const rows = await db
+		.select({ id: staffUser.id, email: staffUser.email })
+		.from(staffUser)
+		.where(inArray(staffUser.id, [...ids]));
+
+	return Object.fromEntries(rows.map((row) => [`staff:${row.id}`, named(row.email)]));
+}
+
+async function probeTokens(db: Db, ids: Set<string>): Promise<AuditNames> {
+	if (empty(ids)) return {};
+
+	const rows = await db
+		.select({ id: apiToken.id, name: apiToken.name })
+		.from(apiToken)
+		.where(inArray(apiToken.id, [...ids]));
+
+	return Object.fromEntries(rows.map((row) => [`api_token:${row.id}`, named(row.name)]));
+}
+
+async function probeDocuments(db: Db, ids: Set<string>): Promise<AuditNames> {
+	if (empty(ids)) return {};
+
+	const rows = await db
+		.select({ id: document.id, slug: document.slug })
+		.from(document)
+		.where(inArray(document.id, [...ids]));
+
+	return Object.fromEntries(rows.map((row) => [`document:${row.id}`, named(row.slug)]));
+}
+
+/**
+ * A file, keyed by the file id the row's subject names but *resolved* by the
+ * document id its `meta` carries. The pair travels as one string so the probe
+ * stays a single `IN` over documents rather than a join to a table the file may
+ * have already left.
+ */
+async function probeFiles(db: Db, pairs: Set<string>): Promise<AuditNames> {
+	if (empty(pairs)) return {};
+
+	const byDocument = new Map<string, string[]>();
+	for (const pair of pairs) {
+		const [fileId, documentId] = pair.split(':') as [string, string];
+		byDocument.set(documentId, [...(byDocument.get(documentId) ?? []), fileId]);
+	}
+
+	const rows = await db
+		.select({ id: document.id, slug: document.slug })
+		.from(document)
+		.where(inArray(document.id, [...byDocument.keys()]));
+
+	const names: AuditNames = {};
+	for (const row of rows) {
+		for (const fileId of byDocument.get(row.id) ?? []) {
+			names[`document_file:${fileId}`] = named(row.slug);
+		}
+	}
+
+	return names;
+}
+
+/**
+ * A requester by id, and the one place the erasure branch lives.
+ *
+ * `purgeRequester` blanks the row rather than deleting it — `email` becomes
+ * `purged-<uuid>@invalid` — so a resolver that returned the column would print
+ * that address into a record that can never be corrected, which is worse than
+ * the uuid it replaced. The address is never selected on a purged row at all.
+ */
+async function probeRequesters(db: Db, ids: Set<string>): Promise<AuditNames> {
+	if (empty(ids)) return {};
+
+	const rows = await db
+		.select({ id: requester.id, email: requester.email, purged: isNotNull(requester.purgedAt) })
+		.from(requester)
+		.where(inArray(requester.id, [...ids]));
+
+	return Object.fromEntries(
+		rows.map((row) => [`requester:${row.id}`, row.purged ? ERASED : named(row.email)])
+	);
+}
+
+/**
+ * The two subjects whose name is a requester's, reached through their own row.
+ *
+ * A left join rather than two round trips, for the reason `access/attribution.
+ * ts`'s `requestArrival` gives: `requester.id` is a primary key, so this is a
+ * one-row index probe per subject rather than a second query on a page load
+ * that already waits for six.
+ *
+ * `access_request` needs the `COALESCE`: an unverified request has no requester
+ * at all and carries the typed address in `submitted_email` instead — the
+ * table's own check constraint enforces exactly one of the two — and that row
+ * is what the queue shows an operator, so the ledger showing it too is
+ * consistent rather than a leak. A purged requester still reports erased,
+ * because the join finds the row and `purged_at` is set on it.
+ */
+async function probeThroughRequester(
+	db: Db,
+	kind: 'access_request' | 'access_grant',
+	ids: Set<string>
+): Promise<AuditNames> {
+	if (empty(ids)) return {};
+
+	const rows =
+		kind === 'access_request'
+			? await db
+					.select({
+						id: accessRequest.id,
+						email: sql<
+							string | null
+						>`coalesce(${requester.email}, ${accessRequest.submittedEmail})`,
+						purged: isNotNull(requester.purgedAt)
+					})
+					.from(accessRequest)
+					.leftJoin(requester, eq(requester.id, accessRequest.requesterId))
+					.where(inArray(accessRequest.id, [...ids]))
+			: await db
+					.select({
+						id: accessGrant.id,
+						email: sql<string | null>`${requester.email}`,
+						purged: isNotNull(requester.purgedAt)
+					})
+					.from(accessGrant)
+					.leftJoin(requester, eq(requester.id, accessGrant.requesterId))
+					.where(inArray(accessGrant.id, [...ids]));
+
+	return Object.fromEntries(
+		rows.map((row) => [`${kind}:${row.id}`, row.purged ? ERASED : named(row.email)])
+	);
+}
+
+/** Spelled once, because "erased" must never carry a label — that is the whole
+ *  point of the branch. */
+const ERASED = { label: null, erased: true } as const;
+
+function named(label: string | null): { label: string | null; erased: boolean } {
+	return { label, erased: false };
+}
+
+/** Narrowing helper kept honest by the unit test: `LOOKUP_KINDS` and the probes
+ *  above must name the same set, or a spec asking for a lookup this file cannot
+ *  perform degrades silently to the bare noun. */
+export type ProbedKind = Extract<SubjectKind, keyof IdSets>;

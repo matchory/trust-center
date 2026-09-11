@@ -491,52 +491,106 @@
 	"audit_actor_staff_unresolved": "ein unbekanntes Konto",
 	"audit_actor_subscriber": "eine abonnierende Person",
 	"audit_actor_system": "das System",
-	"audit_detail_changed": "{count} Änderungen",
-	"audit_detail_document_count": "{count} Dokumente",
-	"audit_detail_events_pseudonymized": "{count} Ereignisse pseudonymisiert",
+	"audit_detail_changed": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Änderung",
+				"countPlural=other": "{count} Änderungen"
+			}
+		}
+	],
+	"audit_detail_document_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Dokument",
+				"countPlural=other": "{count} Dokumente"
+			}
+		}
+	],
+	"audit_detail_events_pseudonymized": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Ereignis pseudonymisiert",
+				"countPlural=other": "{count} Ereignisse pseudonymisiert"
+			}
+		}
+	],
 	"audit_detail_filename": "{filename}",
 	"audit_detail_locales": "{locales}",
 	"audit_detail_pattern": "{pattern}",
 	"audit_detail_reason": "{reason}",
 	"audit_detail_role": "{role}",
-	"audit_detail_row_count": "{count} Zeilen",
-	"audit_detail_term_days": "{count} Tage",
+	"audit_detail_row_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Zeile",
+				"countPlural=other": "{count} Zeilen"
+			}
+		}
+	],
+	"audit_detail_term_days": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Tag",
+				"countPlural=other": "{count} Tage"
+			}
+		}
+	],
 	"audit_detail_tiers": "{tiers}",
-	"audit_detail_topic_count": "{count} Themen",
+	"audit_detail_topic_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Thema",
+				"countPlural=other": "{count} Themen"
+			}
+		}
+	],
 	"audit_detail_version": "Version {version}",
-	"audit_sentence_action_staff_login_denied": "Eine Anmeldung von {actor} wurde abgelehnt",
-	"audit_sentence_approved": "{actor} hat {subject} genehmigt",
-	"audit_sentence_archived": "{actor} hat {subject} archiviert",
-	"audit_sentence_asserted": "{actor} hat {subject} gesetzt",
-	"audit_sentence_confirmed": "{actor} hat {subject} bestätigt",
-	"audit_sentence_created": "{actor} hat {subject} angelegt",
-	"audit_sentence_deleted": "{actor} hat {subject} gelöscht",
-	"audit_sentence_denied": "{actor} hat {subject} abgelehnt",
-	"audit_sentence_disabled": "{actor} hat {subject} deaktiviert",
-	"audit_sentence_downloaded": "{actor} hat {subject} heruntergeladen",
-	"audit_sentence_generated": "{actor} hat {subject} erzeugt",
-	"audit_sentence_info_requested": "{actor} hat zu {subject} nachgefragt",
-	"audit_sentence_invited": "{actor} hat {subject} eingeladen",
-	"audit_sentence_login_failed": "Eine Anmeldung von {actor} ist fehlgeschlagen",
-	"audit_sentence_logout": "{actor} hat sich abgemeldet",
+	"audit_sentence_action_staff_login_denied": "Anmeldung von {actor} wurde abgelehnt",
+	"audit_sentence_approved": "{actor} genehmigte {subject}",
+	"audit_sentence_archived": "{actor} archivierte {subject}",
+	"audit_sentence_asserted": "{actor} setzte {subject}",
+	"audit_sentence_confirmed": "{actor} bestätigte {subject}",
+	"audit_sentence_created": "{actor} erstellte {subject}",
+	"audit_sentence_deleted": "{actor} löschte {subject}",
+	"audit_sentence_denied": "{actor} lehnte {subject} ab",
+	"audit_sentence_disabled": "{actor} deaktivierte {subject}",
+	"audit_sentence_downloaded": "{actor} lud {subject} herunter",
+	"audit_sentence_generated": "{actor} erzeugte {subject}",
+	"audit_sentence_info_requested": "{actor} fragte zu {subject} nach",
+	"audit_sentence_invited": "{actor} lud {subject} ein",
+	"audit_sentence_login_failed": "Anmeldung von {actor} schlug fehl",
+	"audit_sentence_logout": "{actor} meldete sich ab",
 	"audit_sentence_pending": "{subject} wartet auf Prüfung",
-	"audit_sentence_published": "{actor} hat {subject} veröffentlicht",
-	"audit_sentence_purged": "{actor} hat {subject} unwiderruflich gelöscht",
-	"audit_sentence_recorded": "{actor} hat {subject} erfasst",
-	"audit_sentence_requested": "{actor} hat {subject} angefordert",
-	"audit_sentence_retired": "{actor} hat {subject} außer Dienst gestellt",
-	"audit_sentence_retracted": "{actor} hat {subject} zurückgenommen",
-	"audit_sentence_revoked": "{actor} hat {subject} widerrufen",
-	"audit_sentence_sign_in_requested": "{actor} hat einen Anmeldelink angefordert",
-	"audit_sentence_signed_in": "{actor} hat sich angemeldet",
-	"audit_sentence_signed_out": "{actor} hat sich abgemeldet",
-	"audit_sentence_submitted": "{actor} hat {subject} eingereicht",
-	"audit_sentence_succeeded": "{actor} hat sich angemeldet",
-	"audit_sentence_topics_changed": "{actor} hat die Themen von {subject} geändert",
+	"audit_sentence_published": "{actor} veröffentlichte {subject}",
+	"audit_sentence_purged": "{actor} löschte {subject} unwiderruflich",
+	"audit_sentence_recorded": "{actor} erfasste {subject}",
+	"audit_sentence_requested": "{actor} forderte {subject} an",
+	"audit_sentence_retired": "{actor} stellte {subject} außer Dienst",
+	"audit_sentence_retracted": "{actor} nahm {subject} zurück",
+	"audit_sentence_revoked": "{actor} widerrief {subject}",
+	"audit_sentence_sign_in_requested": "{actor} forderte einen Anmeldelink an",
+	"audit_sentence_signed_in": "{actor} meldete sich an",
+	"audit_sentence_signed_out": "{actor} meldete sich ab",
+	"audit_sentence_submitted": "{actor} reichte {subject} ein",
+	"audit_sentence_succeeded": "{actor} meldete sich an",
+	"audit_sentence_topics_changed": "{actor} änderte die Themen von {subject}",
 	"audit_sentence_unknown": "{actor} · {action}",
-	"audit_sentence_unsubscribed": "{actor} hat {subject} abbestellt",
-	"audit_sentence_updated": "{actor} hat {subject} aktualisiert",
-	"audit_sentence_uploaded": "{actor} hat {subject} hochgeladen",
+	"audit_sentence_unsubscribed": "{actor} bestellte {subject} ab",
+	"audit_sentence_updated": "{actor} aktualisierte {subject}",
+	"audit_sentence_uploaded": "{actor} lud {subject} hoch",
 	"audit_subject_access_grant": "eine Freigabe",
 	"audit_subject_access_grant_named": "{name}",
 	"audit_subject_access_group": "eine Gruppe",

@@ -1,5 +1,6 @@
 import { requireAdminRole } from '$lib/server/admin/guard';
 import { ACTOR_TYPES, MAX_LIMIT, queryEvents, type AuditFilter } from '$lib/server/audit';
+import { resolveAuditNames } from '$lib/server/audit/subject-names';
 import { getDb } from '$lib/server/db/instance';
 import { filterFrom, text } from './filter';
 import type { PageServerLoad } from './$types';
@@ -19,8 +20,16 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		limit: PAGE_SIZE + 1
 	};
 
-	const rows = await queryEvents(getDb(), filter);
+	const db = getDb();
+	const rows = await queryEvents(db, filter);
 	const page = rows.slice(0, PAGE_SIZE);
+
+	// A5's subject cell is a sentence, and the half of it §10 forbids the event
+	// to carry has to be joined for. Resolved from the page already in hand, so
+	// `queryEvents` and its keyset on `seq` are untouched — and from `page`
+	// rather than `rows`, because the `+1` probe row above is sliced off and
+	// must not pull a name nobody renders.
+	const names = await resolveAuditNames(db, page);
 
 	let older: string | null = null;
 	if (rows.length > PAGE_SIZE) {
@@ -34,6 +43,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		// already built above; the rows carry it as a string so the payload
 		// stays plain JSON.
 		events: page.map((event) => ({ ...event, seq: event.seq.toString() })),
+		names,
 		filter: {
 			action: filter.action ?? '',
 			actorType: filter.actorType ?? '',

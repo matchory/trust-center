@@ -491,18 +491,72 @@
 	"audit_actor_staff_unresolved": "an unrecognised account",
 	"audit_actor_subscriber": "a subscriber",
 	"audit_actor_system": "the system",
-	"audit_detail_changed": "{count} changes",
-	"audit_detail_document_count": "{count} documents",
-	"audit_detail_events_pseudonymized": "{count} events pseudonymised",
+	"audit_detail_changed": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} change",
+				"countPlural=other": "{count} changes"
+			}
+		}
+	],
+	"audit_detail_document_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} document",
+				"countPlural=other": "{count} documents"
+			}
+		}
+	],
+	"audit_detail_events_pseudonymized": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} event pseudonymised",
+				"countPlural=other": "{count} events pseudonymised"
+			}
+		}
+	],
 	"audit_detail_filename": "{filename}",
 	"audit_detail_locales": "{locales}",
 	"audit_detail_pattern": "{pattern}",
 	"audit_detail_reason": "{reason}",
 	"audit_detail_role": "{role}",
-	"audit_detail_row_count": "{count} rows",
-	"audit_detail_term_days": "{count} days",
+	"audit_detail_row_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} row",
+				"countPlural=other": "{count} rows"
+			}
+		}
+	],
+	"audit_detail_term_days": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} day",
+				"countPlural=other": "{count} days"
+			}
+		}
+	],
 	"audit_detail_tiers": "{tiers}",
-	"audit_detail_topic_count": "{count} topics",
+	"audit_detail_topic_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} topic",
+				"countPlural=other": "{count} topics"
+			}
+		}
+	],
 	"audit_detail_version": "version {version}",
 	"audit_sentence_action_staff_login_denied": "a sign-in by {actor} was refused",
 	"audit_sentence_approved": "{actor} approved {subject}",

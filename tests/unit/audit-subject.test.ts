@@ -56,14 +56,20 @@ describe('the audit sentence vocabulary', () => {
 		);
 	});
 
-	it('renders the same sentence in German with the participle at the end', () => {
+	it('renders the same sentence in German, with the verb in second position', () => {
 		// The reason these are per-verb templates rather than one `{actor} {verb}
-		// {subject}` frame: German moves the participle past the object, so word
-		// order is part of the translation and no shared frame can carry it.
+		// {subject}` frame: German word order is part of the translation and no
+		// shared frame can carry it.
+		//
+		// Preterite rather than the perfect `hat … gelöscht`, and that is a
+		// legibility decision rather than a register one. The cell truncates, so a
+		// tense that parks the verb at the end loses the verb first — the first
+		// German capture of this screen read `… hat die Anfrage von p.kowalski@…`
+		// with `genehmigt` cut off.
 		const subject = SUBJECT_NOUN.label.bare(undefined, DE);
 
 		expect(AUDIT_VERB_SENTENCE.deleted({ actor: 'k.ito', subject }, DE)).toBe(
-			'k.ito hat ein Label gelöscht'
+			'k.ito löschte ein Label'
 		);
 	});
 
