@@ -22,6 +22,23 @@
 		)
 	);
 
+	// §8.1's sub-line is "age of the oldest", and A1 draws it as `2 d 4 h`. It
+	// rendered a *date* until phase 6 — which answers a different question, and
+	// the one an operator is least likely to be asking of a queue.
+	//
+	// Two messages rather than one: under a day, "0 d 4 h" reads as a rounding
+	// artefact rather than as four hours.
+	let waitingAge = $derived.by(() => {
+		const oldest = data.tiles.waiting.oldestAt;
+		if (!oldest) return null;
+		const elapsed = Math.max(0, Date.now() - oldest.getTime());
+		const days = Math.floor(elapsed / 86_400_000);
+		const hours = Math.floor((elapsed % 86_400_000) / 3_600_000);
+		return days > 0
+			? m.admin_overview_waiting_oldest({ days, hours })
+			: m.admin_overview_waiting_oldest_hours({ hours });
+	});
+
 	// The panel shows two and collapses the rest (spec §8.2). The ranking is the
 	// registry's, not this page's — it sorted before returning, so the two
 	// cannot disagree about what "top" means.
@@ -54,11 +71,7 @@
 		tone="accent"
 		label={m.admin_overview_waiting()}
 		value={data.tiles.waiting.count}
-		detail={data.tiles.waiting.oldestAt
-			? m.admin_overview_waiting_oldest({
-					date: formatDate(data.tiles.waiting.oldestAt, data.locale)
-				})
-			: null}
+		detail={waitingAge}
 		href={localizePath('/admin/requests', data.locale)}
 	/>
 	<StatCard

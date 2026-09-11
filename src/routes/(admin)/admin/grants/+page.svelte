@@ -17,8 +17,9 @@
 	type Row = PageData['grants'][number];
 
 	const SEGMENT_LABEL = {
-		live: m.admin_grants_live,
-		blocked: m.admin_grant_state_blocked,
+		active: m.admin_grants_active,
+		expiring: m.admin_grants_expiring,
+		ended: m.admin_grants_ended,
 		all: m.admin_grants_all
 	};
 </script>
@@ -116,10 +117,17 @@
 		// §7.4). CSS rather than TanStack column visibility, so a no-JS narrow
 		// viewport sheds them too (spec §5.1) — and since phase 4 there is a
 		// detail view for them to move into.
+		//
+		// `lg`, not `md`, corrected in phase 6 against A9 itself: the figure's
+		// caption says "Unter 1024 px … wandern in die Detailansicht", and 1024
+		// is `lg`. It is also the breakpoint the shell already reflows at, so at
+		// `md` these two columns survived 256px past the sidebar becoming a
+		// strip — A9 draws one frame in which both happen at once, and at 900px
+		// the build drew the strip with the columns still in the table.
 		{
 			key: 'company',
 			header: m.admin_company(),
-			hideBelow: 'md',
+			hideBelow: 'lg',
 			cell: companyCell,
 			sortValue: (row) => row.company
 		},
@@ -127,7 +135,8 @@
 		{
 			key: 'grantedAt',
 			header: m.admin_granted_at(),
-			hideBelow: 'md',
+			// `lg` for the same reason as `company` above — the pair sheds together.
+			hideBelow: 'lg',
 			cell: grantedAtCell,
 			sortValue: (row) => row.grantedAt.getTime()
 		},

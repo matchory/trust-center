@@ -27,7 +27,10 @@
 		<header class="flex flex-wrap items-start gap-3 border-b border-line px-4 py-3">
 			<div class="grid gap-0.5">
 				{#if title}<h2 class="text-lg text-ink">{title}</h2>{/if}
-				{#if description}<p class="text-sm text-ink-muted">{description}</p>{/if}
+				{#if description}
+					<!-- 13.5/300, as `PageHeader`'s description — A10's ladder. -->
+					<p class="text-base font-light text-ink-muted">{description}</p>
+				{/if}
 			</div>
 			{#if actions}<div class="ml-auto flex items-center gap-2">{@render actions()}</div>{/if}
 		</header>

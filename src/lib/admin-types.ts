@@ -48,18 +48,44 @@ export function parseRequestSegment(value: string | null): RequestSegment {
 /**
  * A4's segments (spec §9.3).
  *
- * *All* is the default, and that is a decision rather than a fallback: this
- * screen's stated property is that revoked rows stay visible, *because a
- * console's screens get printed into audit packs*. Live and Blocked are the
- * filters an operator reaches for; neither is the resting state.
+ * **Rewritten in phase 6 against A4, which is the figure §9.3 asked for and
+ * never named.** A4 draws *Active 38 · Expiring soon 2 · Ended 104 · All 142*,
+ * resting on Active — and its own arithmetic says these are not a partition:
+ * 38 + 104 = 142, so **Expiring soon is a subset of Active**, not a fourth
+ * slice beside it.
  *
- * They are not a partition. A blocked grant is live — that is what makes it
- * worth reporting — so it appears under both, and its badge reads `blocked` in
- * either.
+ * What went, and why it is not a loss: the old *Blocked* segment. A4 has none,
+ * and a blocked grant is already impossible to miss without one — it is live,
+ * so it sits under Active; it carries a `blocked` badge; it gets its own
+ * full-width sub-row saying what broke; and the Overview counts it in a tile of
+ * its own. A filter for it was a fourth way to say the same thing.
+ *
+ * **What did not change: *All* still rests.** A4 highlights its *Active* pill,
+ * and phase 6 took the vocabulary from the figure without taking the default —
+ * because the figure contradicts itself on exactly that point. Under a
+ * highlighted *Active 38* it lists a revoked row and a blocked one and labels
+ * the set "6 of 142 shown", and 142 is its *All* count. The row list is a
+ * sample, not a filtered view, so it is not evidence about what rests.
+ *
+ * Against that, phase 4's reason for *All* is explicit and still true: revoked
+ * rows stay visible, *because a console's screens get printed into audit packs*.
+ * Resting on *Active* would also make a just-revoked row vanish from the list
+ * an operator revoked it on, which `admin-access.spec.ts` noticed immediately.
  */
-export const GRANT_SEGMENTS = ['live', 'blocked', 'all'] as const;
+export const GRANT_SEGMENTS = ['active', 'expiring', 'ended', 'all'] as const;
 export type GrantSegment = (typeof GRANT_SEGMENTS)[number];
 export const DEFAULT_GRANT_SEGMENT: GrantSegment = 'all';
+
+/**
+ * The window "expiring soon" means, shared with the Overview's tile of the same
+ * name (`overview.ts` re-exports it).
+ *
+ * Here rather than there because this module is client-importable and that one
+ * is not, and because §8.1's discipline about `expiringSoon` applies just as
+ * well between two screens as between a tile and a job: two numbers called
+ * "expiring" that disagree are worse than either alone.
+ */
+export const EXPIRING_WINDOW_DAYS = 7;
 
 /** As `parseRequestSegment`: a hand-edited value is dropped, never 400'd. */
 export function parseGrantSegment(value: string | null): GrantSegment {
@@ -79,10 +105,23 @@ export const LIVE_GRANT_STATES: readonly GrantState[] = ['active', 'pending_acce
  * how that is guaranteed.
  */
 export function matchesGrantSegment(
-	row: { state: GrantState; blocked: readonly unknown[] },
-	segment: GrantSegment
+	row: { state: GrantState; expiresAt: Date | null },
+	segment: GrantSegment,
+	now: Date = new Date()
 ): boolean {
 	if (segment === 'all') return true;
-	if (segment === 'blocked') return row.blocked.length > 0;
-	return LIVE_GRANT_STATES.includes(row.state);
+
+	const live = LIVE_GRANT_STATES.includes(row.state);
+	if (segment === 'ended') return !live;
+	if (segment === 'active') return live;
+
+	// Expiring: live, and ending inside the window. A grant still awaiting
+	// acceptance is deliberately excluded rather than treated as imminent — its
+	// `expires_at` is null because §9.2's term begins with the signature, so
+	// there is no date for it to be near.
+	return (
+		live &&
+		row.expiresAt !== null &&
+		row.expiresAt.getTime() - now.getTime() <= EXPIRING_WINDOW_DAYS * 86_400_000
+	);
 }
