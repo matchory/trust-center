@@ -186,27 +186,21 @@
 		}
 	],
 	"admin_document_takedown": "Zurückziehen",
-	"admin_document_takedown_body": [
+	"admin_document_takedown_body": "Beim Löschen werden alle gespeicherten Dateien vernichtet. Der Audit-Verlauf bleibt erhalten, hat aber nichts mehr zu benennen — jedes Ereignis zu diesem Dokument liest sich danach als „ein Dokument“. Dies kann nicht rückgängig gemacht werden.",
+	"admin_document_takedown_confirm": "Mir ist bewusst, dass alle gespeicherten Dateien vernichtet werden und dies nicht rückgängig gemacht werden kann",
+	"admin_document_takedown_delete_blocked": "Ziehen Sie es zuerst zurück. Ein Dokument kann erst gelöscht werden, wenn es nicht mehr im Portal steht.",
+	"admin_document_takedown_unpublish_body": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "Wird dieses Dokument gelöscht, verschwindet es aus dem Portal und alle gespeicherten Dateien werden gelöscht. Eine laufende Freigabe greift darauf zu; die berechtigte Person verliert den Zugriff sofort.",
-				"countPlural=other": "Wird dieses Dokument gelöscht, verschwindet es aus dem Portal und alle gespeicherten Dateien werden gelöscht. {count} laufende Freigaben greifen darauf zu; die berechtigten Personen verlieren den Zugriff sofort."
-			}
-		}
-	],
-	"admin_document_takedown_confirm": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "Mir ist bewusst, dass eine Person den Zugriff verliert und dies nicht rückgängig gemacht werden kann",
-				"countPlural=other": "Mir ist bewusst, dass {count} Personen den Zugriff verlieren und dies nicht rückgängig gemacht werden kann"
+				"countPlural=one": "Beim Zurückziehen verschwindet dieses Dokument sofort aus dem Portal, und bestehende Download-Links funktionieren nicht mehr. Eine laufende Freigabe verweist darauf, deren Inhaber den Zugriff verliert. Die Datei und ihr Audit-Verlauf bleiben erhalten; erneutes Veröffentlichen stellt es wieder her.",
+				"countPlural=other": "Beim Zurückziehen verschwindet dieses Dokument sofort aus dem Portal, und bestehende Download-Links funktionieren nicht mehr. {count} laufende Freigaben verweisen darauf, deren Inhaber den Zugriff verlieren. Die Datei und ihr Audit-Verlauf bleiben erhalten; erneutes Veröffentlichen stellt es wieder her."
 			}
 		}
 	],
 	"admin_document_tier_summary": "{tier}-Stufe",
+	"admin_document_unpublish": "Dokument zurückziehen",
 	"admin_document_visibility": "Wer es sehen kann",
 	"admin_document_visibility_public": "Öffentlich — jede Person kann es im Portal herunterladen. Es ist keine Anfrage und keine Freigabe beteiligt.",
 	"admin_document_visibility_unpublished": "Nicht im Portal. Solange dieses Dokument nicht veröffentlicht ist, kann niemand darauf zugreifen — unabhängig vom unten genannten Umfang.",

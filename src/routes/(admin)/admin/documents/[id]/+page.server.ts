@@ -219,6 +219,19 @@ export const actions: Actions = {
 
 	remove: async (event) => {
 		const db = getDb();
+
+		// The ladder `DOC-TAKEDOWN-IS-DELETE` put on this screen, enforced here
+		// rather than only in the markup: a published document must be taken down
+		// before it can be destroyed. The block hides the control, but a hidden
+		// control is not a refusal — this action deletes every stored file and
+		// leaves the audit trail with nothing left to name, so the one screen it
+		// is reachable from must not be the only thing standing in front of it.
+		const current = await getDocumentForAdmin(db, event.params.id);
+		if (!current) error(404, 'No such document.');
+		if (current.status === 'published') {
+			error(409, 'Unpublish this document before deleting it.');
+		}
+
 		const storageKeys = await deleteDocument(db, event.params.id);
 		const storage = getStorage();
 		for (const key of storageKeys) await storage.delete(key);

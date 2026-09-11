@@ -166,17 +166,16 @@
 			{data.document.status}
 		</Badge>
 
+		<!-- Publish only. Taking a document *down* moved into the take-down block
+		     with its warning and its grant count (`DOC-TAKEDOWN-IS-DELETE`), so
+		     one operation has one control — a header Archive beside a block that
+		     also unpublishes is the same write under two words. This button stays
+		     because it is also the undo: re-publishing is how an unpublished
+		     document comes back. -->
 		<form method="POST" action="?/setStatus" use:enhance>
 			<input type="hidden" name="status" value="published" />
 			<Button variant="primary" data-testid="document-publish">
 				{m.admin_publish()}
-			</Button>
-		</form>
-
-		<form method="POST" action="?/setStatus" use:enhance>
-			<input type="hidden" name="status" value="archived" />
-			<Button data-testid="document-archive">
-				{m.admin_archive()}
 			</Button>
 		</form>
 	{/snippet}
@@ -359,38 +358,72 @@
 		</Panel>
 
 		<!-- §9.5's danger block, and A10's rule that destructive is outlined
-		     until pressed. -->
+		     until pressed.
+
+		     **Two operations on a ladder, not one button** (`DOC-TAKEDOWN-IS-DELETE`).
+		     A6 draws this block as `Unpublish document` — *"the file and its audit
+		     trail are kept"* — and the build offered a delete that destroys every
+		     stored file, behind the same wording. They are different operations and
+		     only one is reversible, which is not a distinction a compliance product
+		     may leave to a reader of a paragraph.
+
+		     So a published document can only be taken *down*, and only a document
+		     already down can be deleted. The reversible step needs no checkbox and
+		     the irreversible one does — the gate is where the asymmetry becomes
+		     visible, rather than something both share. -->
 		<Panel title={m.admin_document_takedown()}>
 			<div class="grid gap-3" data-testid="document-takedown">
-				<Notice tone="danger" title={m.admin_document_takedown()}>
-					{m.admin_document_takedown_body({ count: data.liveGrantCount })}
-				</Notice>
+				{#if data.document.status === 'published'}
+					<Notice tone="danger" title={m.admin_document_takedown()}>
+						{m.admin_document_takedown_unpublish_body({ count: data.liveGrantCount })}
+					</Notice>
 
-				<form method="POST" action="?/remove" use:enhance class="grid gap-3">
-					<label class="flex items-start gap-2 text-sm">
-						<input
-							type="checkbox"
-							data-testid="document-takedown-confirm"
-							bind:checked={takedownConfirmed}
-						/>
-						<span>{m.admin_document_takedown_confirm({ count: data.liveGrantCount })}</span>
-					</label>
+					<!-- `?/setStatus`, the action the header's Archive button used to
+					     post to — the reversible half existed all along and was simply
+					     not what this block offered. `document-archive` moves here with
+					     it: spec §10 freezes test ids against renaming, not against an
+					     element moving to where its operation belongs. -->
+					<form method="POST" action="?/setStatus" use:enhance class="grid gap-3">
+						<input type="hidden" name="status" value="archived" />
+						<Button variant="danger" data-testid="document-archive" class="justify-self-start">
+							{m.admin_document_unpublish()}
+						</Button>
+					</form>
 
-					<!-- Replaces the `window.confirm()` this button used to guard
-					     itself with. A checkbox naming the cost is a confirmation; a
-					     dialog saying "are you sure" is a keystroke. It also unblocks
-					     the suite: a JS dialog freezes Playwright's event loop until a
-					     handler dismisses it, which is why `admin-requesters.spec.ts`
-					     carries one for its own screen. -->
-					<Button
-						variant="danger"
-						data-testid="document-delete"
-						disabled={!takedownConfirmed}
-						class="justify-self-start"
-					>
-						{m.admin_delete()}
-					</Button>
-				</form>
+					<p class="text-sm text-ink-muted" data-testid="document-delete-blocked">
+						{m.admin_document_takedown_delete_blocked()}
+					</p>
+				{:else}
+					<Notice tone="danger" title={m.admin_document_takedown()}>
+						{m.admin_document_takedown_body()}
+					</Notice>
+
+					<form method="POST" action="?/remove" use:enhance class="grid gap-3">
+						<label class="flex items-start gap-2 text-sm">
+							<input
+								type="checkbox"
+								data-testid="document-takedown-confirm"
+								bind:checked={takedownConfirmed}
+							/>
+							<span>{m.admin_document_takedown_confirm()}</span>
+						</label>
+
+						<!-- Replaces the `window.confirm()` this button used to guard
+						     itself with. A checkbox naming the cost is a confirmation; a
+						     dialog saying "are you sure" is a keystroke. It also unblocks
+						     the suite: a JS dialog freezes Playwright's event loop until a
+						     handler dismisses it, which is why `admin-requesters.spec.ts`
+						     carries one for its own screen. -->
+						<Button
+							variant="danger"
+							data-testid="document-delete"
+							disabled={!takedownConfirmed}
+							class="justify-self-start"
+						>
+							{m.admin_delete()}
+						</Button>
+					</form>
+				{/if}
 			</div>
 		</Panel>
 	</div>

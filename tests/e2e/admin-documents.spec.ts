@@ -118,8 +118,8 @@ test('taking a document down names what it would cost, and refuses until confirm
 	await signInAsAdmin(page);
 	await createDocument(page, slug);
 
+	// A new document is a draft, so the block opens on its delete rung.
 	const block = page.getByTestId('document-takedown');
-	await expect(block).toContainText('0');
 
 	// Unchecked, the button is unavailable — asserted as the *refusal*, which is
 	// an attribute that arrives, not a success element that is absent.
@@ -127,6 +127,42 @@ test('taking a document down names what it would cost, and refuses until confirm
 
 	await page.getByTestId('document-takedown-confirm').check();
 	await expect(page.getByTestId('document-delete')).toBeEnabled();
+	await expect(block).toBeVisible();
+});
+
+test('a published document can only be taken down, and only then deleted', async ({ page }) => {
+	// `DOC-TAKEDOWN-IS-DELETE`. A6 draws this block as an unpublish and the build
+	// offered a delete that destroys every stored file, behind the same wording.
+	// The two rungs are what keeps the irreversible one out of reach of a single
+	// mis-click on a published document.
+	const slug = `ladder-${randomUUID().slice(0, 8)}`;
+	await signInAsAdmin(page);
+	await createDocument(page, slug);
+
+	await page.getByTestId('document-publish').click();
+	await expect(page.getByTestId('document-status')).toHaveText('published');
+
+	// Published: the unpublish is offered and the delete is *gone*, not merely
+	// disabled — and the block says why, so the absence is explained rather than
+	// discovered.
+	await expect(page.getByTestId('document-archive')).toBeVisible();
+	await expect(page.getByTestId('document-delete-blocked')).toBeVisible();
+	await expect(page.getByTestId('document-delete')).toHaveCount(0);
+
+	// And the refusal is the server's, not the markup's. A hidden control is not
+	// a refusal: this action destroys every stored file, so a direct POST past
+	// the screen has to be turned away too.
+	const forced = await page.request.post(`${page.url().split('?')[0]}?/remove`, {
+		form: {},
+		headers: { origin: new URL(page.url()).origin }
+	});
+	expect(forced.status()).toBe(409);
+
+	// Unpublished: the delete rung appears, still behind its checkbox.
+	await page.getByTestId('document-archive').click();
+	await expect(page.getByTestId('document-status')).toHaveText('archived');
+	await expect(page.getByTestId('document-delete')).toBeDisabled();
+	await expect(page.getByTestId('document-archive')).toHaveCount(0);
 });
 
 test('the editor shows one filled button', async ({ page }) => {

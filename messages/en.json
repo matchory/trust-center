@@ -186,27 +186,21 @@
 		}
 	],
 	"admin_document_takedown": "Take it down",
-	"admin_document_takedown_body": [
+	"admin_document_takedown_body": "Deleting this document destroys every stored file. The audit trail survives, but nothing is left for it to name — every event about this document will read as “a document” from then on. This cannot be undone.",
+	"admin_document_takedown_confirm": "I understand every stored file is destroyed and this cannot be undone",
+	"admin_document_takedown_delete_blocked": "Unpublish it first. A document can only be deleted once it is off the portal.",
+	"admin_document_takedown_unpublish_body": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "Deleting this document removes it from the portal and deletes every stored file. One live grant reaches it, and its holder loses access immediately.",
-				"countPlural=other": "Deleting this document removes it from the portal and deletes every stored file. {count} live grants reach it, and their holders lose access immediately."
-			}
-		}
-	],
-	"admin_document_takedown_confirm": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "I understand one person loses access and this cannot be undone",
-				"countPlural=other": "I understand {count} people lose access and this cannot be undone"
+				"countPlural=one": "Unpublishing removes this document from the portal immediately and existing download links stop working. One live grant reaches it, and its holder loses access. The file and its audit trail are kept, and publishing again restores it.",
+				"countPlural=other": "Unpublishing removes this document from the portal immediately and existing download links stop working. {count} live grants reach it, and their holders lose access. The file and its audit trail are kept, and publishing again restores it."
 			}
 		}
 	],
 	"admin_document_tier_summary": "{tier} tier",
+	"admin_document_unpublish": "Unpublish document",
 	"admin_document_visibility": "Who can see it",
 	"admin_document_visibility_public": "Public — anyone can download it from the portal. No request and no grant is involved.",
 	"admin_document_visibility_unpublished": "Not on the portal. While this document is unpublished nobody can reach it, whatever the scope below says.",
