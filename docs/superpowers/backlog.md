@@ -252,29 +252,51 @@ question — a row action column that four screens share, with a decision about 
 has one affordance and what it holds when a row has four. Doing it per screen is how the four come to
 disagree.
 
-**`REDESIGN-STRUCTURAL-GAPS` — six screens are laid out differently from their figure.** Phase 6,
-2026-09-11. What the screenshot pass verdicted FIX and phase 6 deliberately did not apply, because
-each is a screen rebuilt rather than a defect repaired: **A7's two-column layout** with "What this
-affects" as a right rail and the fields grouped into *Identity* and *Portal appearance*; **A6's panel
-order**, which leads with the file and its replace dropzone rather than with the metadata form, and
-**A6's editable visibility rail** (tier, groups, portal order in the rail rather than in the left
-form); **A5's filter bar and header**, which carry the match count and the immutability line and no
-second search box; **A3's provenance header and definition list**, including the annotation naming the
-closest rule a domain did not match; and **A1's embedded table**, whose segments sit inside the panel
-header with the row count and the link on one line.
+**`REDESIGN-STRUCTURAL-GAPS` — four readings a figure draws that the console has no mechanism for.**
+Phase 6, 2026-09-11. This entry was filed holding fourteen rows the screenshot pass verdicted FIX,
+on the argument that each was *a screen rebuilt rather than a defect repaired*. Ten of them were
+repaired in `1827475` — A5's row disclosure, header line and second search box; A1's embedded table
+header; A3's provenance sentence; A6's panel order; A7's two columns, field groups and logo control;
+and A9's narrow-width operator block. What is left is what needs something the build does not have:
+
+- **A1's page-header actions** — `Export audit` and a filled `Review 4 requests`, where the Overview
+  has none. The second is a primary action on a screen whose whole subject is a queue, so it is a
+  decision about what this page is *for* before it is a button; §11's one-filled-button rule then
+  decides what happens to the tile that currently carries that job.
+- **A1's "Portal & delivery" rows** — the figure draws four readings with status dots (Public portal
+  / Webhook / Syslog / Untranslated content) against the build's three without (Last published /
+  Audit delivery / Missing translations). The figure names each sink separately where the build
+  reports delivery once, and it gives every row a status dot, which is a per-row health state
+  nothing computes today.
+- **A3's "What was asked for" definition list**, including the annotation naming the closest rule a
+  domain did not match. That annotation is the piece with no mechanism: it needs a nearest-pattern
+  search over the rule set, which is a different question from "which rule matched".
+- **A6's editable visibility rail** — tier, groups and portal order as controls in the rail rather
+  than fields in the left-hand form. Two forms writing one document, or one form spanning two
+  columns; either is a decision about `saveMetaAction`'s shape, which is why phase 5 declined to
+  generalise it.
 
 The full comparison, row by row with verdicts, is in
 `docs/superpowers/plans/2026-09-11-admin-redesign-phase-6-findings.md`. A reader picking this up
 should start there rather than from this paragraph.
 
-**`REQUEST-INFO-BRANCH` — A3 draws a third decision branch that does not exist.** Phase 6,
-2026-09-11. Under `OR ASK FOR MORE INFORMATION`, hinted *"Stays pending"*, A3 draws `Send a question`
-— a third submit beside Approve and Deny that mails the requester and leaves the request in the queue.
-The status vocabulary already has `info_requested` and `OPEN_REQUEST_STATUSES` counts it, so the state
-exists and nothing reaches it from the decision rail.
+**`REQUEST-INFO-BRANCH` — A3's third branch exists and sends nothing.** Phase 6, 2026-09-11.
+Under `OR ASK FOR MORE INFORMATION`, hinted *"Stays pending"*, A3 draws `Send a question` — a third
+submit beside Approve and Deny that **mails the requester** and leaves the request in the queue. The
+branch itself is built: `?/requestInfo` posts to the same form, `decideRequest` writes
+`info_requested` while deliberately leaving `decided_at` and `decided_by_staff_id` null, and
+`OPEN_REQUEST_STATUSES` counts the row as still waiting. What is missing is the mail —
+`decide()` says so in a comment of its own: *"`info_requested` is a question, not a decision, and this
+phase has no template for it — the operator follows up out of band."*
 
-Needs a mail template, an audit action, and a decision about what the requester's reply does — which
-is the part that makes it a phase rather than a button, because a reply has nowhere to land today.
+So the work is a mail template, the question text the operator types reaching it, and a decision about
+what the requester's **reply** does — which is the part that makes it a phase rather than a button,
+because a reply has nowhere to land today. Until then the rail says so on the screen rather than
+implying a question was sent.
+
+**An earlier draft of this entry said the state was unreachable from the rail. It was wrong** — the
+submit was there all along, and the claim was written from the figure and the status vocabulary
+without opening `+page.server.ts`.
 
 ### Performance, all on hot paths
 

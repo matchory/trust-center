@@ -1,6 +1,6 @@
 # Admin redesign — Phase 6, the sweep — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Photograph every console screen at the viewports §12 names, compare the eight that have a mockup against their figure, fix what phases 1–5 got wrong, and file the rest — then close the redesign.
 
@@ -56,7 +56,7 @@ So the harness is a spec file that is not a test: it lives in `tests/e2e/`, reus
 **Interfaces:**
 - Produces: `screenshots/{1440x900-en,1440x900-de,900x900-de}/<slug>.png`, one per route in the manifest.
 
-- [ ] **Step 1: Write the manifest and the capture loop**
+- [x] **Step 1: Write the manifest and the capture loop**
 
 Create `tests/e2e/shots.spec.ts`:
 
@@ -163,7 +163,7 @@ test('photograph the console', async ({ page }) => {
 });
 ```
 
-- [ ] **Step 2: Run it and look at what came out**
+- [x] **Step 2: Run it and look at what came out**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -177,7 +177,7 @@ Open `screenshots/1440x900-en/overview.png`. Expected: a signed-in console with 
 
 Check one German capture too — `screenshots/1440x900-de/overview.png` — and confirm it is actually in German. `signInAsAdmin` asserts a landing on `/admin$`, and the locale prefix is applied per navigation rather than per session, so an English capture in the German directory means the prefix is being stripped somewhere and the whole third pass is worthless.
 
-- [ ] **Step 3: Confirm the harness stays out of the way**
+- [x] **Step 3: Confirm the harness stays out of the way**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -186,7 +186,7 @@ pnpm test:e2e 2>&1 | tail -5
 
 Expected: `173 passed` and `1 skipped`. The skip is the harness declining to run without `SHOTS=1`. If the count of passing tests moved, the harness is executing in a normal run and the `test.skip` guard is wrong.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```sh
 npx prettier --write tests/e2e/shots.spec.ts
@@ -209,7 +209,7 @@ The seed drives the real admin forms rather than inserting rows, for the reason 
 - Consumes: `seedRequestForAgreement(page, db)` from `tests/helpers/admin.ts`, which returns `{ requestId, documentId, documentSlug, agreementSlug, email }` and leaves a **pending, verified** request whose proposal names one agreement.
 - Produces: three more manifest entries — `request-detail` (A3), `document-detail` (A6) and `grant-detail` — whose paths carry ids only known at run time.
 
-- [ ] **Step 1: Add the seed**
+- [x] **Step 1: Add the seed**
 
 In `tests/e2e/shots.spec.ts`, add to the imports:
 
@@ -292,7 +292,7 @@ changing the inner loop's source to `[...ROUTES, ...seeded]`.
 
 > **Note on the grant id:** the read above assumes `/de/admin/grants` is on screen after the token mint, which it is not — the mint lands on `/de/admin/tokens`. Step 2 is where that gets found and fixed; it is called out here so the executor recognises it as the expected first failure rather than a mystery. Navigate to `/de/admin/grants` via `gotoAdmin` before reading the row, and check the actual test id `DataTable` emits on that page (`testIdPrefix` composes as `{prefix}-{row.id}` with **no `-row-` segment** — CLAUDE.md records this as a shared-component trap; read what the page passes rather than what this plan guessed).
 
-- [ ] **Step 2: Run it and fix what it finds**
+- [x] **Step 2: Run it and fix what it finds**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -301,22 +301,22 @@ SHOTS=1 pnpm test:e2e tests/e2e/shots.spec.ts --project=app
 
 Expected on the first run: a failure in `seedConsole`, most likely the grant-id read described above. Fix it against the page's real test id, not against this plan's guess, and re-run until the walk completes with **37** files per viewport directory.
 
-- [ ] **Step 3: Gate on the eight screens actually having content**
+- [x] **Step 3: Gate on the eight screens actually having content**
 
 Open each of these at `1440x900` and confirm it shows a populated screen rather than an `EmptyState`. This is the gate the rest of the phase rests on — a comparison against an empty screen is not a comparison.
 
-- [ ] `overview.png` (A1) — tiles carry non-zero counts, "Needs attention" has at least one entry
-- [ ] `requests.png` (A2) — at least one row, segment pills carry counts
-- [ ] `request-detail.png` (A3) — the decision rail, its three blocks, and the history
-- [ ] `grants.png` (A4) — at least one grant row with a state badge
-- [ ] `audit.png` (A5) — a dense ledger of real events, tone badges visible
-- [ ] `document-detail.png` (A6) — the rail, both locale panes, the take-down block
-- [ ] `settings-branding.png` (A7) — the contrast readout with a verdict
-- [ ] `tokens.png` (A8) — the minted token's row
+- [x] `overview.png` (A1) — tiles carry non-zero counts, "Needs attention" has at least one entry
+- [x] `requests.png` (A2) — at least one row, segment pills carry counts
+- [x] `request-detail.png` (A3) — the decision rail, its three blocks, and the history
+- [x] `grants.png` (A4) — at least one grant row with a state badge
+- [x] `audit.png` (A5) — a dense ledger of real events, tone badges visible
+- [x] `document-detail.png` (A6) — the rail, both locale panes, the take-down block
+- [x] `settings-branding.png` (A7) — the contrast readout with a verdict
+- [x] `tokens.png` (A8) — the minted token's row
 
 Where one is empty, extend `seedConsole` until it is not, and re-run. Record nothing yet — Task 3 is where findings get written down.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```sh
 npx prettier --write tests/e2e/shots.spec.ts
@@ -335,7 +335,7 @@ The comparison §12 schedules. One figure, one PNG, side by side, at 1440×900.
 **Files:**
 - Create: `docs/superpowers/plans/2026-09-11-admin-redesign-phase-6-findings.md`
 
-- [ ] **Step 1: Confirm the figures are there**
+- [x] **Step 1: Confirm the figures are there**
 
 ```sh
 ls docs/design/admin-redesign/
@@ -343,7 +343,7 @@ ls docs/design/admin-redesign/
 
 Expected: `A1` … `A10`, in whatever image format they arrived in. **If this directory is empty or missing, stop and ask the repository owner for the files.** Do not proceed by comparing against the spec's prose — the prose is what phases 1–5 already built from, so a "comparison" against it can only ever agree with itself.
 
-- [ ] **Step 2: Open the findings document**
+- [x] **Step 2: Open the findings document**
 
 Create `docs/superpowers/plans/2026-09-11-admin-redesign-phase-6-findings.md`:
 
@@ -418,26 +418,26 @@ seed put a row.
 | ------ | ------------- | ------- | ------------- |
 ```
 
-- [ ] **Step 3: Compare, figure by figure**
+- [x] **Step 3: Compare, figure by figure**
 
 For each pair below, open both and record every difference in the matching table. Record **what you see**, not what you would do about it — the verdict column stays empty until Task 5.
 
-- [ ] A1 ↔ `screenshots/1440x900-en/overview.png` — the four tiles (§8.1), "Needs attention" as a registry (§8.2), Portal & delivery (§8.3), the embedded table (§8.4). **A1's top bar draws a global search field, a notification bell and "Last sign-in 4 Sep, 16:20"** — all three are `REDESIGN-DEFERRED-SURFACES`, deliberately absent. Record the absence once, as confirmation of that entry, not as three findings.
-- [ ] A1d ↔ the same capture, read for the dark ramp only. Its caption says **"token redefinition only"** — so a difference in *layout* between A1 and A1d is a defect in the figure's terms, and a difference in colour is the ramp doing its job. This is §2.4's contrast assertion in visual form.
-- [ ] A2 ↔ `screenshots/1440x900-en/requests.png` — segments, counts, columns, the aged reading. **A2 draws a `Withdrawn` status**, which is the fourth deferred surface; same treatment as A1's three.
-- [ ] A3 ↔ `screenshots/1440x900-en/request-detail.png` — **the rail hints, already read off the figure.** A3 does not put a sentence under each heading, which is what §9.2 guessed at: it puts a **short right-aligned note beside the heading** — `OR DENY` carries *"Reason is sent to the requester"*, `OR ASK FOR MORE INFORMATION` carries *"Stays pending"* — and the panel's own intro sentence does the explaining: *"Approving sends a download link immediately and writes an audit event. It cannot be undone — only revoked."* Confirm against the capture and record the delta. Note also that A3 draws a **third action, "Send a question"**, which may not exist; if it does not, that is a FILE, not a FIX.
-- [ ] A4 ↔ `screenshots/1440x900-en/grants.png` — **the segments, already read off the figure.** A4 draws **Active 38 · Expiring soon 2 · Ended 104 · All 142, defaulting to Active.** Phase 4 shipped `['live', 'blocked', 'all']` defaulting to `all` (`src/lib/admin-types.ts:60`). Also: a blocked grant gets its **own full-width sub-row** under its grant — A4's caption is explicit that this is the point, *"never a red sentence squeezed into a cell"* — and a revoked row stays visible, struck through, with **the time and reason under the badge**. The reason is the one piece §9.2 already decided against ("*'and reason' comes out*"), so that half is an AMEND and the rest is not.
-- [ ] A5 ↔ `screenshots/1440x900-en/audit.png` — the 32px ledger row, the tone per verb, Copy JSON, the immutability line. A5 draws **both a `Newer` and an `Older` pager button**, `Newer` disabled at the head of the list — which is `AUDIT-NO-NEWER`, filed in phase 5. Confirm, do not re-file.
-- [ ] A6 ↔ `screenshots/1440x900-en/document-detail.png` — the rail, the stacked panes, the take-down block, one filled button. A6's take-down checkbox reads *"I understand 2 active grants reference this document"*, which is exactly what phase 5's `documentGrantCount` was built for.
-- [ ] A7 ↔ `screenshots/1440x900-en/settings-branding.png` — the live readout and its verdict, Save/Discard, "What this affects". A7's readout renders as a **badge reading `5.4:1 on white`** beside the hex field, and "What this affects" is a four-item list whose last item is a **negative**: *"Not this console"*.
-- [ ] A8 ↔ `screenshots/1440x900-en/tokens.png` — the reveal above the table, the per-column cells. A8's dismiss control is labelled **"I have stored it"** and its caption insists the reveal is *"a block on the page, not a modal"*, which is what phase 5 built.
-- [ ] A10 ↔ `screenshots/1440x900-en/states.png` — the states sheet, primitive by primitive. **`TYPE-DESCRIPTION-WEIGHT` is answered by the figure**: A10's type ladder reads `28/600` page title, `14.5/600` panel title, **`13.5/300` page description**, `12.5/500` primary table cell, `10/500` micro-label, `12.5` mono. `--text-base` is `0.84375rem` = **13.5px**, so A10's description step **is** `text-base`, and `TYPE-DESCRIPTION-WEIGHT`'s entry is right exactly as phase 1 wrote it: the console's descriptions are `text-sm` (12.5px) today and belong one step up at weight 300. The entry's blocker also stands — `--text-base--font-weight: 300` cannot come back, because the portal's body copy reads `text-base` and would render public prose at 300. The fix is therefore `text-base font-light` **at the two call sites** (`PageHeader` at `size="md"`, and `Panel`), never at the token. Triage as FIX; the token stays untouched.
+- [x] A1 ↔ `screenshots/1440x900-en/overview.png` — the four tiles (§8.1), "Needs attention" as a registry (§8.2), Portal & delivery (§8.3), the embedded table (§8.4). **A1's top bar draws a global search field, a notification bell and "Last sign-in 4 Sep, 16:20"** — all three are `REDESIGN-DEFERRED-SURFACES`, deliberately absent. Record the absence once, as confirmation of that entry, not as three findings.
+- [x] A1d ↔ the same capture, read for the dark ramp only. Its caption says **"token redefinition only"** — so a difference in *layout* between A1 and A1d is a defect in the figure's terms, and a difference in colour is the ramp doing its job. This is §2.4's contrast assertion in visual form.
+- [x] A2 ↔ `screenshots/1440x900-en/requests.png` — segments, counts, columns, the aged reading. **A2 draws a `Withdrawn` status**, which is the fourth deferred surface; same treatment as A1's three.
+- [x] A3 ↔ `screenshots/1440x900-en/request-detail.png` — **the rail hints, already read off the figure.** A3 does not put a sentence under each heading, which is what §9.2 guessed at: it puts a **short right-aligned note beside the heading** — `OR DENY` carries *"Reason is sent to the requester"*, `OR ASK FOR MORE INFORMATION` carries *"Stays pending"* — and the panel's own intro sentence does the explaining: *"Approving sends a download link immediately and writes an audit event. It cannot be undone — only revoked."* Confirm against the capture and record the delta. Note also that A3 draws a **third action, "Send a question"**, which may not exist; if it does not, that is a FILE, not a FIX.
+- [x] A4 ↔ `screenshots/1440x900-en/grants.png` — **the segments, already read off the figure.** A4 draws **Active 38 · Expiring soon 2 · Ended 104 · All 142, defaulting to Active.** Phase 4 shipped `['live', 'blocked', 'all']` defaulting to `all` (`src/lib/admin-types.ts:60`). Also: a blocked grant gets its **own full-width sub-row** under its grant — A4's caption is explicit that this is the point, *"never a red sentence squeezed into a cell"* — and a revoked row stays visible, struck through, with **the time and reason under the badge**. The reason is the one piece §9.2 already decided against ("*'and reason' comes out*"), so that half is an AMEND and the rest is not.
+- [x] A5 ↔ `screenshots/1440x900-en/audit.png` — the 32px ledger row, the tone per verb, Copy JSON, the immutability line. A5 draws **both a `Newer` and an `Older` pager button**, `Newer` disabled at the head of the list — which is `AUDIT-NO-NEWER`, filed in phase 5. Confirm, do not re-file.
+- [x] A6 ↔ `screenshots/1440x900-en/document-detail.png` — the rail, the stacked panes, the take-down block, one filled button. A6's take-down checkbox reads *"I understand 2 active grants reference this document"*, which is exactly what phase 5's `documentGrantCount` was built for.
+- [x] A7 ↔ `screenshots/1440x900-en/settings-branding.png` — the live readout and its verdict, Save/Discard, "What this affects". A7's readout renders as a **badge reading `5.4:1 on white`** beside the hex field, and "What this affects" is a four-item list whose last item is a **negative**: *"Not this console"*.
+- [x] A8 ↔ `screenshots/1440x900-en/tokens.png` — the reveal above the table, the per-column cells. A8's dismiss control is labelled **"I have stored it"** and its caption insists the reveal is *"a block on the page, not a modal"*, which is what phase 5 built.
+- [x] A10 ↔ `screenshots/1440x900-en/states.png` — the states sheet, primitive by primitive. **`TYPE-DESCRIPTION-WEIGHT` is answered by the figure**: A10's type ladder reads `28/600` page title, `14.5/600` panel title, **`13.5/300` page description**, `12.5/500` primary table cell, `10/500` micro-label, `12.5` mono. `--text-base` is `0.84375rem` = **13.5px**, so A10's description step **is** `text-base`, and `TYPE-DESCRIPTION-WEIGHT`'s entry is right exactly as phase 1 wrote it: the console's descriptions are `text-sm` (12.5px) today and belong one step up at weight 300. The entry's blocker also stands — `--text-base--font-weight: 300` cannot come back, because the portal's body copy reads `text-base` and would render public prose at 300. The fix is therefore `text-base font-light` **at the two call sites** (`PageHeader` at `size="md"`, and `Panel`), never at the token. Triage as FIX; the token stays untouched.
 
-- [ ] **Step 4: Sweep the other twenty-nine**
+- [x] **Step 4: Sweep the other twenty-nine**
 
 Page through the remaining `1440x900-en` captures looking for breakage rather than divergence. Then page through `1440x900-de` for the same routes: this is where §13's German risk shows up, and a label that fits in English and wraps in German is a finding against the layout, not against the translation. Record anything visibly wrong in the last table, naming the locale.
 
-- [ ] **Step 5: Commit the findings**
+- [x] **Step 5: Commit the findings**
 
 ```sh
 npx prettier --write docs/superpowers/plans/2026-09-11-admin-redesign-phase-6-findings.md
@@ -460,7 +460,7 @@ This task confirms that against the captures and records it; Task 5 fixes it.
 **Files:**
 - Modify: `docs/superpowers/plans/2026-09-11-admin-redesign-phase-6-findings.md`
 
-- [ ] **Step 1: Confirm the two breakpoints really do disagree**
+- [x] **Step 1: Confirm the two breakpoints really do disagree**
 
 ```sh
 grep -n 'hideBelow' 'src/routes/(admin)/admin/grants/+page.svelte'
@@ -473,21 +473,21 @@ Expected, and this is the finding: **the nav is a horizontal strip** (because 90
 
 If instead the columns are already absent at 900, then `HIDE_BELOW` does not mean what it reads as, this whole finding evaporates, and the rest of this task must not be written. Check the capture before writing anything down.
 
-- [ ] **Step 2: Compare A9 against the German narrow capture**
+- [x] **Step 2: Compare A9 against the German narrow capture**
 
 A9 is `/de/admin/grants` at 900×900 in German, which is precisely `screenshots/900x900-de/grants.png`. Record in the A9 table:
 
-- [ ] The columns — the finding from Step 1
-- [ ] The nav strip: all 20 entries stay in the DOM and the strip scrolls horizontally, with a visible scrollbar and deliberately no fade (§7.2). A9 draws the group label `ARBEIT` inline at the strip's head, before the entries.
-- [ ] The segment pills in German — A9 reads `Aktiv 38 · Läuft bald ab 2 · Beendet 104`, which corroborates A4's vocabulary and gives the German strings the Task 5 fix will need. Note that A9 omits `Alle`, and A4 includes `All 142`; A4 is the wide frame and governs.
-- [ ] The blocked sub-row survives the narrow frame as a full-width row rather than collapsing into the cell
-- [ ] Nothing overflows horizontally on any `900x900-de` capture — page through all 37
+- [x] The columns — the finding from Step 1
+- [x] The nav strip: all 20 entries stay in the DOM and the strip scrolls horizontally, with a visible scrollbar and deliberately no fade (§7.2). A9 draws the group label `ARBEIT` inline at the strip's head, before the entries.
+- [x] The segment pills in German — A9 reads `Aktiv 38 · Läuft bald ab 2 · Beendet 104`, which corroborates A4's vocabulary and gives the German strings the Task 5 fix will need. Note that A9 omits `Alle`, and A4 includes `All 142`; A4 is the wide frame and governs.
+- [x] The blocked sub-row survives the narrow frame as a full-width row rather than collapsing into the cell
+- [x] Nothing overflows horizontally on any `900x900-de` capture — page through all 37
 
-- [ ] **Step 3: Record what this does *not* change about §12**
+- [x] **Step 3: Record what this does *not* change about §12**
 
 §12's viewports were right. Do **not** write the amendment the earlier draft of this task specified — there is nothing to amend, and an amendment saying 900×900 was wrong would be false. What §12 gains in Task 6 is the "Landed with…" paragraph every other phase has, and this finding belongs in the findings document and in `HIDE_BELOW`'s call site, not in §12's schedule.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```sh
 npx prettier --write docs/superpowers/plans/2026-09-11-admin-redesign-phase-6-findings.md
@@ -513,7 +513,7 @@ A finding with no verdict is not triaged. A finding whose verdict is FIX but whi
 - Modify: whatever the FIX rows name
 - Modify: `docs/superpowers/specs/2026-09-08-admin-redesign-design.md`, for the AMEND rows
 
-- [ ] **Step 1: Assign a verdict to every row**
+- [x] **Step 1: Assign a verdict to every row**
 
 Fill the **Verdict** column of every table with `FIX`, `FILE` or `AMEND`. Leave **Where it went** empty for now.
 
@@ -522,7 +522,7 @@ Two rows deserve naming in advance, because the backlog already predicted them:
 - **A3's rail hints** and **A4's segments** — whatever Task 3 found, these are the two things `REDESIGN-MOCKUPS-MISSING` says phase 4 decided blind. If the figure agrees with what shipped, the verdict is AMEND and the amendment says the guess was right, which is worth recording precisely because nobody could have known. If it disagrees, it is FIX unless the disagreement needs a mechanism.
 - **`TYPE-DESCRIPTION-WEIGHT`** — if A10 shows descriptions at `text-base` weight 300, the verdict is FIX **only if** the change can be made at the `PageHeader` and `Panel` call sites without moving `--text-base--font-weight`, which phase 1 removed on purpose to keep public prose off weight 300. If it cannot, it stays FILE and the entry gets amended with what A10 actually shows.
 
-- [ ] **Step 2: Apply the FIX rows, smallest first**
+- [x] **Step 2: Apply the FIX rows, smallest first**
 
 One commit per screen, not one per finding — a screen's fixes are read together. For each:
 
@@ -540,19 +540,19 @@ pnpm test:e2e tests/e2e/<the spec>.spec.ts --project=app
 
 Expected: PASS. A fix that breaks a spec is a fix that moved a frozen id or changed a behaviour the suite pins — revisit it rather than editing the spec file to match.
 
-- [ ] **Step 3: Write the FILE rows into the backlog**
+- [x] **Step 3: Write the FILE rows into the backlog**
 
 Each gets an id in the file's existing style (`SCREAMING-KEBAB`), a phase and date stamp (`Phase 6, 2026-09-11`), and prose that says what is wrong, what it would take, and why it was not done now. Add them under `## Open`, in the subsection that fits (`Product gaps` for most of these).
 
-- [ ] **Step 4: Write the AMEND rows into the spec**
+- [x] **Step 4: Write the AMEND rows into the spec**
 
 Each becomes a `**Amended in phase 6:**` paragraph in the section that owns the screen, following the form phases 2–5 already used: what the figure shows, what shipped, and the reason the difference stands.
 
-- [ ] **Step 5: Fill in "Where it went"**
+- [x] **Step 5: Fill in "Where it went"**
 
 Every row gets a commit sha, a backlog id, or a spec section. A row with an empty cell here is a finding nobody acted on.
 
-- [ ] **Step 6: Re-photograph and confirm the fixes landed**
+- [x] **Step 6: Re-photograph and confirm the fixes landed**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -561,7 +561,7 @@ SHOTS=1 pnpm test:e2e tests/e2e/shots.spec.ts --project=app
 
 Open the captures for every screen a FIX touched. Expected: the defect is gone and nothing beside it moved. **This step is the reason the harness exists** — a fix reasoned about in a diff and never looked at is exactly the failure CLAUDE.md's closing paragraph records twice.
 
-- [ ] **Step 7: Commit the findings document**
+- [x] **Step 7: Commit the findings document**
 
 ```sh
 npx prettier --write docs/superpowers/plans/2026-09-11-admin-redesign-phase-6-findings.md docs/superpowers/backlog.md
@@ -583,7 +583,7 @@ git commit -m "docs(admin): triage the sweep — what was fixed, filed and amend
 - Modify: `docs/superpowers/backlog.md`
 - Modify: `docs/superpowers/specs/2026-09-08-admin-redesign-design.md`
 
-- [ ] **Step 1: File the portal pass**
+- [x] **Step 1: File the portal pass**
 
 In `docs/superpowers/backlog.md`, under `## Open` → `### Product gaps`, after the `REDESIGN-DEFERRED-SURFACES` entry:
 
@@ -609,11 +609,11 @@ carry no information about how they behave on a dark ground. Whoever takes this 
 portal does with a brand colour before writing any CSS.
 ```
 
-- [ ] **Step 2: Close `REDESIGN-MOCKUPS-MISSING`**
+- [x] **Step 2: Close `REDESIGN-MOCKUPS-MISSING`**
 
 The entry's own closing condition is "Until they land under `docs/design/admin-redesign/`". They have, and the comparison it was blocking has run. Move it to `## Closed` under a `### Closed 2026-09-11` heading (create the heading; it goes above `### Closed 2026-09-10`), and give it a closing paragraph in the form the other closed entries use — what landed, and what the comparison it unblocked actually decided about A3's rail hints and A4's segments.
 
-- [ ] **Step 3: Amend `REDESIGN-DEFERRED-SURFACES` rather than re-filing it**
+- [x] **Step 3: Amend `REDESIGN-DEFERRED-SURFACES` rather than re-filing it**
 
 Append to that entry:
 
@@ -624,15 +624,15 @@ that the figures still show what this entry says they show. They do. The fifth e
 portal pass — was the one genuinely missing, and is now `PORTAL-DESIGN-PASS`.
 ```
 
-- [ ] **Step 4: Amend §12's phase 6 entry with what the phase actually was**
+- [x] **Step 4: Amend §12's phase 6 entry with what the phase actually was**
 
 Append to the phase 6 entry in the spec (below the viewport amendment Task 4 added), in the form phases 4 and 5 already use — "**Landed with …**" — naming: the capture harness as groundwork this list did not schedule, the third viewport, the count of findings by verdict, and the fact that four of the five backlog entries were already filed so only `PORTAL-DESIGN-PASS` was new.
 
-- [ ] **Step 5: Tick this plan's checkboxes**
+- [x] **Step 5: Tick this plan's checkboxes**
 
-Every `- [ ]` in this file becomes `- [x]`. A plan left unticked reads as abandoned.
+Every `- [x]` in this file becomes `- [x]`. A plan left unticked reads as abandoned.
 
-- [ ] **Step 6: Run the whole suite**
+- [x] **Step 6: Run the whole suite**
 
 ```sh
 pnpm lint
@@ -645,7 +645,7 @@ pnpm test:e2e
 
 Expected: lint clean, 0 check errors, and every suite green — 880 unit, 582 integration, 173 e2e passing with 1 skipped, plus whatever Task 5's fixes added. **Do not report a number you did not read off the output.**
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```sh
 npx prettier --write docs/superpowers/backlog.md docs/superpowers/specs/2026-09-08-admin-redesign-design.md docs/superpowers/plans/2026-09-11-admin-redesign-phase-6-sweep.md
@@ -666,3 +666,39 @@ git commit -m "docs(admin): file the portal pass, close the mockups entry, gate 
 **The captures are gitignored on purpose.** `screenshots/` is already in `.gitignore`. Ninety-odd PNGs regenerated on every run are not a deliverable; the findings document is. Do not add them to the repository, and do not remove the ignore.
 
 **`pnpm test:e2e` gains a skipped test in Task 1.** That is the harness declining to run. If the suite's passing count changes at any point in this phase for a reason other than a spec you deliberately added, something ran that should not have.
+
+---
+
+## Where this phase actually finished
+
+Tasks 1–4 and the first half of Task 5 landed on 2026-09-11 in `81fbbca`…`a46a017`. Tasks 5 and 6
+were completed later the same day, and the second sitting found three things the first had left:
+
+- **Task 5 Step 4 had not been done at all** — no `**Amended in phase 6:**` paragraph existed, for
+  seventeen AMEND rows. They are now in §7.2, §7.3, §8, §9.1, §9.3, §9.4, §9.5, §9.6, §9.7 and §9.9.
+- **Task 5 Step 5 was empty for forty rows**, which is the step whose whole point is that "a row with
+  an empty cell here is a finding nobody acted on". Eleven of them were FIX rows that had been neither
+  applied nor filed. Seven were applied (`1656535`), one was re-triaged to AMEND, and three joined
+  `REDESIGN-STRUCTURAL-GAPS`, which now names every screen-shaped row.
+- **A3-2 was wrong, and so was the backlog entry written from it.** The third decision branch is
+  built and reachable; only the mail A3 implies is missing. Both were corrected by opening
+  `+page.server.ts` rather than by re-reading the figure.
+
+Step 6 also exposed a gap in the harness itself, twice over: the request-detail entry pointed at the
+request the seed approves, so A3's subject — the decision rail — was never in a capture, and the
+photographed document had no file, so A6's File panel photographed as "No entries yet." Both are
+fixed in `abdc6ee`, and the second one mattered to the reading: half of the finding that called that
+panel empty was the layout and half was the fixture.
+
+**Then the ten FIX rows were applied too** (`1827475`), on a second decision by the repository owner
+after the destinations were filled in and it became visible that eleven rows the pass had verdicted
+FIX were neither fixed nor filed. A5's disclosure, header line and second search box; A1's embedded
+table header; A3's provenance sentence; A6's panel order; A7's two columns, field groups and logo
+control; and A9's narrow-width operator block. Two of them did not survive contact with the code
+unchanged, and both are recorded in §9.4 rather than quietly dropped: **A5's match count** is a
+`COUNT` over an append-only table the load avoids by design, and **removing the audit search box**
+took the filtered-empty e2e case with it, since that table was the one with rows by construction.
+
+`REDESIGN-STRUCTURAL-GAPS` now holds four readings rather than fourteen, and every one of the four
+needs a mechanism the console does not have.
+

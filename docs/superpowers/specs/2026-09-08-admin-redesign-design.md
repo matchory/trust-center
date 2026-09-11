@@ -7,9 +7,10 @@
 **Supersedes in part:** `2026-09-06-admin-visual-design.md` — its token *mechanism* is kept verbatim
 and its §9 (what a portal pass still owes) is still owed. Its accent values, type literals and nav
 grouping are replaced here.
-**Reference:** the mockups A1–A10. **These are not currently committed to the repository**, which
-makes every "A4" below a dangling reference for anyone but their author. Committing them under
-`docs/design/admin-redesign/` is the first task of phase 1.
+**Reference:** the mockups A1–A10, in `docs/design/admin-redesign/` as `A1.png`–`A10.png` plus
+`A1d.png`. They landed on 2026-09-11, five phases after phase 1 was told to commit them
+(`REDESIGN-MOCKUPS-MISSING`, now closed); every "A4" below was a dangling reference until then, and
+phase 6 is the comparison that was waiting on them.
 
 Section references of the form "§6.5" are to the governing design unless a document is named.
 References of the form "A4" are to the mockup of that number.
@@ -433,6 +434,13 @@ assertion changes from "nothing scrolls" to: the nav scrolls, the header and foo
 it does, and the last entry is reachable. The test carries a comment saying what it replaced and why,
 or a future reader will "fix" it back.
 
+**Amended in phase 6: A1 seats twenty entries and the console has twenty-one.** The figure's
+sidebar carries no Insights entry — the route §9.8 adds — and at 900px the build's last two, API
+tokens and Audit log, sit below the fold. Neither is a defect. This section already accepts a
+scrolling nav, and a figure drawn before a route existed cannot show it; what the comparison
+confirms is the reason the scroll is here, which is that the console outgrew the frame it was drawn
+in.
+
 ### 7.3 Top bar
 
 New. It carries the breadcrumb — `Matchory GmbH / Requests / req_01J7Q9` — and, on the right, the
@@ -453,6 +461,15 @@ organisation and the record with nothing between them. A context setter was reje
 renders before its children, so it would need a store plus a hydration-safe initial value, and gets
 either a flash or a mismatch wrong. The type is declared as `App.PageData.breadcrumb` rather than
 asserted at the read, so a route returning the wrong shape fails `pnpm check` instead of rendering.
+
+**Amended in phase 6, on what this bar carries that no figure draws — and what every figure draws
+that it does not.** A1 puts a breadcrumb, a global search field, *"Last sign-in 4 Sep, 16:20"* and a
+notification bell here. The console has the breadcrumb and none of the other three: all three are
+`REDESIGN-DEFERRED-SURFACES`, deliberate since phase 1, and phase 6 confirmed them against the figure
+rather than filing them again. In their place sits the Light / Dark / System control, which appears
+in no figure at all — it moved out of the sidebar footer for the reason given above, and the empty
+right-hand bar A1 draws is what made room for it. The two readings are one reading: this bar holds
+what the console has, not what the figure planned for it.
 
 ### 7.4 Narrow viewport (A9)
 
@@ -480,12 +497,25 @@ find one and should not file it as missing.
 Every new string lands in `messages/en.json` and `messages/de.json` together. A9 supplies German for
 several of them.
 
+**Amended in phase 6: the operator moves into the top bar below `lg`.** A9 draws a circular initials
+avatar there and no user block in the strip; the build reflowed the sidebar's pinned footer into a
+third full-width row between the nav strip and the content — a row spent on something that is not
+navigation. The avatar is accompanied by Sign out rather than by a menu, because a menu needs
+JavaScript and this is the only way out of the console on a narrow screen. Exactly one of the two
+blocks renders at any width, which `admin-primitives.spec.ts` now asserts at both.
+
 ---
 
 ## 8. Overview (A1)
 
 New module `src/lib/server/admin/overview.ts`, beside the existing `actions.ts`. One `load`,
 everything in a `Promise.all`.
+
+**Amended in phase 6: the page description says what this screen can answer.** A1's reads *"…and
+what changed since you last looked"*, which is a promise nothing behind this page can keep — there is
+no per-operator read model, and "since you last looked" is the same last-sign-in surface
+`REDESIGN-DEFERRED-SURFACES` holds. The shipped sentence ends *"…and whether the portal is current"*,
+which is what §8.3's block actually reports.
 
 ### 8.1 The four tiles
 
@@ -602,6 +632,13 @@ phase 1 for this table. `searchText` became optional in the same phase: it is
 meaningless under `search={false}`, and this is the call site that flag exists
 for.
 
+**Amended in phase 6: the bar moves inside the panel, and the way out moves into it.** A1 draws the
+segments, the row count and *"All requests →"* on **one line inside the card**, above the column
+heads; the build stacked the pills above the card with the link on a line of its own. `DataTable`
+grows an `embedded` flag and an `aside` snippet for it, both opt-in and both false-by-default,
+because A2 and A4 draw the opposite for their own lists — their pills and search belong above the
+card, and one table having a figure inside one is not a reason to move five.
+
 ### 8.5 Two readings the mockups leave ambiguous
 
 1. **A1 and A2 disagree with themselves.** Both show a Pending count of 4, but the four rows listed
@@ -671,6 +708,13 @@ writer moved to `$lib/server/csv.ts` so that two routes share one implementation
 formula-injection rule; a second route reaching across route folders for it is how one copy becomes
 two.
 
+**Amended in phase 6: the page description keeps the exclusion rather than A2's clause.** A2's reads
+*"Everything a requester asked for — including the ones an access rule decided without you"*; the
+shipped one reads *"Verified access requests. Unconfirmed requests do not appear here."* The
+exclusion stands because it is a fact about this list that nothing else on the screen states — an
+operator counting requests against the portal's own numbers has no other way to learn it — and A2's
+clause is carried by the rows instead, where an auto-decided row names the rule that decided it.
+
 ### 9.2 Request detail (A3)
 
 Layout only: the one-form-three-submits pattern A3 describes **already exists** as `?/approve`,
@@ -700,6 +744,20 @@ events no longer carry an actor id. The load **projects** it to an id, a date an
 rather than returning `queryEvents`' whole rows: a load's return value is serialised to the browser
 whether a component reads it or not, and those rows carry this requester's `ip` and `ua`.
 
+**Amended in phase 6: the header is a sentence of provenance.** A3 draws *Received 5 Sep 09:12 ·
+email verified 5 Sep 09:14 · waiting 2 d 4 h · no matching access rule, so it came to review*, where
+the build drew a name, a company and a date. Each clause answers something an approver asks before
+deciding, and the last one answers why the request reached a human at all.
+
+**Two of the four facts are in no column, and both are in the event verification wrote.** That
+transaction records `access_request.<status>` with the requester as actor and the rule that won in
+`meta.ruleId` — so the event's timestamp *is* the verification time, and a null `ruleId` *is* "no
+rule matched". `requestArrival` reads it, beside `rulesThatDecided`, which answers the same kind of
+question about a decision and for the same reason: rules are editable and deletable, so
+re-evaluating them now would answer a different question than "how did this get here". The name and
+the company move into the definition list below rather than off the page, because A3 carries them in
+its "What was asked for" block and that block is `REDESIGN-STRUCTURAL-GAPS`.
+
 ### 9.3 Grants (A4)
 
 `SegmentedFilter`; `GrantStateBadge` extended with `blocked`; §5.3's problem sub-row; revoked rows
@@ -723,6 +781,24 @@ in either.
 **`blocked` takes the octagon,** not the triangle. A blocked row draws its badge directly above a
 `danger` `Notice` saying the same thing, and two shapes for one meaning is what
 `NOTICE-GLYPH-COLLISION` was about. The rule that settles it: **tone decides the shape.**
+
+**Amended in phase 6, and the paragraph above is superseded on its first sentence.** A4 names the
+segments this section asked for and never specified: **Active 38 · Expiring soon 2 · Ended 104 · All
+142**, corroborated in German by A9 (`Aktiv · Läuft bald ab · Beendet`). That vocabulary shipped in
+`4782716`; *Blocked* went with it, because a blocked grant is live and therefore already under
+Active, carries its own badge, gets its own sub-row and is counted in a tile of its own — a filter
+was a fourth way to say the same thing. **All still rests**, against A4's highlighted *Active* pill,
+because the figure contradicts itself there: under that pill it lists a revoked row and a blocked one
+and labels the set "6 of 142 shown", which is its *All* count. The reason phase 4 gave for All also
+still holds — revoked rows stay visible, *because a console's screens get printed into audit packs* —
+and resting on Active would make a just-revoked row vanish from the list it was revoked on.
+
+**Two differences from A4 where the console is right.** A4 gives this page no primary action and the
+build has a filled **Invite**; the invitation produces a grant and no request, so this list is where
+an operator who wants to hand out access without being asked looks for it, and it is this page's one
+filled button (§11). And A4 draws no sort glyphs on the column headers, which the build has on every
+sortable column: sorting was brought forward from phase 5 by the repository owner's decision (§12),
+so the figure predates the feature rather than declining it.
 
 ### 9.4 Audit log (A5)
 
@@ -764,6 +840,45 @@ orders by `seq` deliberately.
 difference.** Only Older was ever built: `AuditFilter` takes `beforeSeq` and nothing else. Filed as
 `AUDIT-NO-NEWER`, on §8.5.3's precedent — a layout phase is the wrong place to add behaviour that
 needs its own test surface.
+
+**Amended in phase 6, on the chrome the tone map rides in.** "Per-action colour coding" was built as
+a filled `Badge`; A5 draws **bare coloured monospace** — `grant.revoked` in red, on the row's own
+ground. The tone map above is unchanged and the container is now the figure's. The glyphs went with
+the container, and A10's rule that put them there survives intact: a badge's whole content is a state
+word whose meaning colour carries, whereas `grant.revoked` says what happened with no colour at all,
+so here the tone is a scanning aid over a ledger rather than the reading itself. `data-tone` outlives
+the badge, because §11 reads the tone off the attribute rather than off a class name.
+
+**Two more, both about what a 32px row can hold.** The ACTOR cell renders the word alone —
+`staff`, `rule`, `requester`, `system` — where the build put a raw uuid on a second line under every
+row; it stays in the copied record and in the row's search text, so nothing that could be looked up
+is lost. And **the export is a page-header action**, where A5 draws it, not a control inside the
+filter bar; the cap line stays in the bar, beside the filter the export inherits. The subject cell is
+the same defect unfixed and is the one thing keeping these rows off 32px — `AUDIT-SUBJECT-UNREADABLE`,
+which needs a summary renderer across all 91 actions and is a phase of its own.
+
+**Amended in phase 6 a second time, on the row's disclosure and on the two things beside it.**
+
+**The disclosure is a chevron at the left of the row, opening a full-width sub-row** — A5's shape,
+where the build had a trailing DETAILS column. It is `DataTable`'s `expand` snippet, and it is
+revealed by **CSS** (`tr:has(details[open]) + tr`) rather than by client state: §5.1 allows
+interaction to need JavaScript but not *rendering*, and an operator without it would otherwise lose
+the meta JSON entirely. CSS has no previous-sibling combinator, so the rule is written from the data
+row outward — which is why the arbitrary variant sits on the `<tr>` above rather than on the row it
+shows.
+
+**The second search box comes out.** A5's filter bar is one row and there is no box beside it, and
+that is also the honest shape: this log is server-filtered and keyset-paginated, so a client-side
+box narrows the hundred rows in the payload while looking like it searches every matching event.
+`tests/e2e/admin-primitives.spec.ts`'s filtered-empty case moved to `/admin/labels`, seeding the one
+row it needs, because the audit log was the table it used for having rows by construction.
+
+**A5's match count does not arrive with the rest, and that is deliberate.** *"1,204 events match your
+filter"* is a `COUNT` over a table that only grows, and the load avoids exactly that — it asks for
+one row more than the page instead, which is what tells it a next page exists. The append-only
+sentence beside the count is what the header gains; the number is not worth a second query on every
+render of this screen, and A5's footer line (*"Showing 50 newest of 1,204 matching"*) is the same
+number by another route.
 
 ### 9.5 Document editor (A6)
 
@@ -817,6 +932,33 @@ reach; the two saves and the upload are `secondary`. §11's walk reads the nav a
 detail route — that was left as it is, so the *other* detail routes are not audited in this phase, and
 the e2e case added for this screen is the only thing watching it.
 
+**Amended in phase 6, three ways, two of them against the figure.**
+
+**A6's header has one filled `Save changes`; the console has `Publish` and `Archive`.** §11's
+one-primary rule holds either way — Publish is filled and Archive is not — and the difference is that
+A6 draws a document already published, where the console draws the controls that change a status
+rather than the one that saves a form. The saves are `secondary` and sit with the fields they save,
+which is the reading phase 5 recorded and this figure does not contradict.
+
+**The take-down checkbox counts people; A6 counts grants.** A6's reads *"I understand 2 active grants
+reference this document"* and the console's names how many people lose access. A grant is the
+operator's object and a person is the consequence, and the sentence exists to state the consequence.
+`documentGrantCount` is §4-live either way.
+
+**The page is titled with the document's translated title,** with the slug in a sub-line beside the
+tier and the group count (A6, fixed in phase 6 — the heading was the raw slug). A6's fourth sub-line
+element, a download count, has no source: downloads are recorded only in the audit log with the
+document id inside `meta`, so counting them is a jsonb scan rather than a column. It is left out
+rather than approximated.
+
+**Amended in phase 6: the file leads the screen.** A6 opens with the File panel — the current file,
+its version and size, and a dashed target to replace it — then the translations. The build opened
+with the metadata form and left the file panel at the foot of each locale pane, which is the reverse
+of the order the screen is used in. The metadata form now follows the translations, because A6 does
+not draw it at all: its tier, groups and portal order live in the visibility rail, which is
+`REDESIGN-STRUCTURAL-GAPS`. The panel is **per locale** where A6 draws one, because a document's
+files are per-locale in this data model and the figure does not know that.
+
 ### 9.6 Branding (A7)
 
 The live contrast readout is the only new mechanism, and it shares §2.4's function.
@@ -836,6 +978,22 @@ as a no-op and never re-runs the load, leaving every field exactly as the operat
 **The readout measures the operator's primary colour against their own surface colour.** That is the
 pair §2.4 measures and the pair a portal visitor has to resolve — not a measurement against the
 console, which the page's own copy says branding does not affect.
+
+**Amended in phase 6, on two places the figure is smaller than the product.** A7 shows one accent
+colour; the console has **three** — primary, surface and ink — which is the three-hex model CLAUDE.md
+records as deliberate, and §2.4's contrast readout needs the pair to measure. And A7's fields are
+`Portal domain` (with a Visit link) and `Requester contact`, where the console has `Imprint`,
+`Privacy` and `Contact email`: those are the fields the portal's footer actually renders and two of
+them exist because a public page in this jurisdiction has to carry them. Both stand.
+
+**Amended in phase 6 a second time, on the shape of the screen rather than its readout.** A7 lays it
+out in **two columns** with "What this affects" as a right rail — it is what an operator checks
+*while* changing a colour, so it belongs beside the fields and not under them — and groups the
+fields into two named panels, **Identity** and **Portal appearance**. One unnamed panel made
+"organisation name" and "imprint URL" read as the same kind of setting. The logo control becomes a
+preview tile beside a dashed replacement target, sharing the document editor's dropzone shape for
+the reason that one is written that way: the target wraps the real `<input type="file">` rather than
+replacing it, so with no JavaScript the control still works and its test id never moved.
 
 ### 9.7 API tokens (A8)
 
@@ -875,6 +1033,13 @@ response-URL predicate its `submitAndWait` waits on, because the POST target mov
 of this resolution. Five cases time out on `waitForResponse` without it — verified by running the spec
 untouched first.
 
+**Amended in phase 6: the figure predates two columns and one vocabulary.** A8 draws six columns and
+the console has seven, adding `ASSERTABLE LABELS` and `CREATED` — both are real features shipped
+after the figure was drawn, and a token's label set is exactly what an operator reviewing a token
+needs to see. A8's scopes (`audit:read`, `content:write`, `grants:read`) are illustrative and the
+real vocabulary is `activity:read` and `facts:write`; the scope names are §10's frozen contract and
+cannot follow a mockup.
+
 ### 9.8 Insights (new route)
 
 `/admin/insights` receives the four analytics panels and the window selector verbatim.
@@ -901,6 +1066,14 @@ regardless of what the load function does. `build/client/` therefore contains th
 the route path in the client manifest. That is accepted rather than engineered around: the page holds
 no secrets, the admin layout's `locals.staff` guard still applies above it, and the route 404s. It renders every primitive × variant × state **from the real components**, so a
 drifted primitive is visible in one place rather than on whichever screen nobody re-checked.
+
+**Amended in phase 6, on a figure the harness cannot photograph and on the vocabulary it draws.**
+A10 is the states sheet, and the sweep had to compare it against `src/app.css` rather than against a
+capture: the route 404s outside dev by the design above, and the capture harness runs the production
+build. A10's status row includes `Withdrawn`, `Expired` and `On file`, and the console has states for
+none of the three — `Withdrawn` is the deferred surface §8.5 settles, and the other two are badges
+A10 draws without naming what produces them. They are not implemented for the same reason
+`Withdrawn` is not: a badge is the end of a mechanism, never the start of one.
 
 ---
 
