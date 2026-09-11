@@ -353,6 +353,10 @@ test('photograph the console', async ({ page }) => {
 	await signInAsAdmin(page);
 	const seeded = await seedConsole(page);
 
+	// Collected across every pass and reported once at the end, so one wide page
+	// does not stop the walk that would have found the other four.
+	const overflows: string[] = [];
+
 	for (const pass of PASSES) {
 		await page.setViewportSize({ width: pass.width, height: pass.height });
 		await mkdir(`screenshots/${pass.label}`, { recursive: true });
@@ -362,6 +366,18 @@ test('photograph the console', async ({ page }) => {
 			// Viewport-clipped, not `fullPage`: a mockup is a fixed frame, and a
 			// full-page capture of the audit log compares against nothing.
 			await page.screenshot({ path: `screenshots/${pass.label}/${slug}.png` });
+
+			// The defect sweep, done by measurement rather than by eye. Twenty-six of
+			// these screens have no figure to compare against, and the failure worth
+			// catching on them is the one a screenshot hides: a page wider than its
+			// viewport crops in the capture and looks fine.
+			//
+			// 1px of slack, because sub-pixel layout rounding reports a 900.5px body
+			// in a 900px viewport on screens nobody would call broken.
+			const overflow = await page.evaluate(
+				() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+			);
+			if (overflow > 1) overflows.push(`${pass.label}/${slug} by ${overflow}px`);
 		}
 
 		// Outside the manifest loop, because the reveal does not survive a
@@ -369,4 +385,12 @@ test('photograph the console', async ({ page }) => {
 		await mintToken(page, pass.locale);
 		await page.screenshot({ path: `screenshots/${pass.label}/tokens-reveal.png` });
 	}
+
+	// Printed rather than asserted: this file is a harness, and a horizontal
+	// scrollbar is a finding to triage against a figure, not a red build.
+	console.log(
+		overflows.length === 0
+			? 'no horizontal overflow on any captured route'
+			: `horizontal overflow:\n  ${overflows.join('\n  ')}`
+	);
 });
