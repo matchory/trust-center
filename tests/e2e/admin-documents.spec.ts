@@ -14,7 +14,7 @@ const suffix = Date.now().toString(36);
  * about what "a document" is. Leaves the browser on the new document's
  * editor.
  */
-async function createDocument(page: Page, slug: string): Promise<void> {
+async function createDocument(page: Page, slug: string, tier?: string): Promise<void> {
 	await gotoAdmin(page, '/de/admin/documents/categories');
 	await page.getByTestId('category-slug').fill(`cat-${slug}`);
 	await page.getByTestId('category-name-de').fill(`Kategorie ${slug}`);
@@ -25,6 +25,10 @@ async function createDocument(page: Page, slug: string): Promise<void> {
 	await gotoAdmin(page, '/de/admin/documents/new');
 	await page.getByTestId('document-slug').fill(slug);
 	await page.getByTestId('document-category').selectOption({ label: `Kategorie ${slug}` });
+	// The create form carries the tier too, so a case needing a document that
+	// does *not* start at the default gets one in the same POST rather than
+	// creating and then editing.
+	if (tier) await page.getByTestId('document-tier').selectOption(tier);
 	await page.getByTestId('document-create').click();
 
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
@@ -143,22 +147,13 @@ test('a public-tier document names itself public rather than showing an empty sc
 	// for scopes the `request`/`nda` tiers actually restrict) has nothing to
 	// list and falls back to "Nothing" — which reads as an assurance of
 	// restriction that isn't true. The panel must say "public", not "empty".
+	// Created at `request` so the switch below is an actual transition: the
+	// editor's tier `<select>` defaults to its first option, which is `public`
+	// (`DOCUMENT_TIERS[0]`), and selecting `public` on a document that already
+	// is one tests nothing.
 	const slug = `public-${randomUUID().slice(0, 8)}`;
 	await signInAsAdmin(page);
-	await createDocument(page, slug);
-
-	// A `<select>` with no explicit `selected` defaults to its first option,
-	// and that option happens to be `public` (`DOCUMENT_TIERS[0]`) — so
-	// selecting `public` straight after creation would be a no-op that a
-	// reordering of that array would silently stop testing. Set a different
-	// tier first, so the switch below is an actual transition.
-	await page.getByLabel('Zugriffsstufe').selectOption('request');
-	await submitAndWait(page, 'document-save', '?/saveMeta');
-	// `use:enhance` invalidates and re-renders after the response `submitAndWait`
-	// already waited for, and that re-render lands asynchronously — selecting
-	// again before it settles would have the incoming render clobber it. Waiting
-	// for the select to reflect the save gives it a settled state to start from.
-	await expect(page.getByLabel('Zugriffsstufe')).toHaveValue('request');
+	await createDocument(page, slug, 'request');
 
 	await page.getByLabel('Zugriffsstufe').selectOption('public');
 	await submitAndWait(page, 'document-save', '?/saveMeta');
@@ -185,8 +180,12 @@ test('the visibility panel warns that an unpublished document reaches nobody, ti
 
 	await submitAndWait(page, 'document-publish', '?/setStatus');
 
-	// Asserts the arrival of the normal scope text, not merely the caveat's
-	// absence — an absence assertion is satisfied the instant it is evaluated,
-	// before the publish response could possibly have landed.
-	await expect(page.getByTestId('document-visibility')).toContainText('Öffentlich');
+	// The caveat's *absence* is the claim, and an absence assertion is satisfied
+	// the instant it is evaluated — so it is only worth anything after something
+	// that had to arrive. The status badge is that something. Reading the panel
+	// for its scope text instead would prove nothing at all: this document is
+	// `public` as well as draft, so the panel already contained "Öffentlich"
+	// above the caveat before the publish.
+	await expect(page.getByTestId('document-status')).toHaveText('published');
+	await expect(page.getByTestId('document-visibility')).not.toContainText('Nicht im Portal');
 });

@@ -56,12 +56,8 @@
 	<!-- A block, not a modal (A8, kept as written): a modal would be the only
 	     path to the secret, and closing it by accident would lose it. Above the
 	     table because the token it belongs to is the row that just appeared.
-
-	     This renders only on the `?/mint` POST response — the form that reaches
-	     it lives on /admin/tokens/new and posts here (spec §9.7). The secret is
-	     in this response body and nowhere else, so "I have stored it" below is a
-	     plain navigation to this route's clean URL: leaving the page is what
-	     disposes of it, and there is no state to clear. -->
+	     Renders only on the `?/mint` POST response — see `mint` in
+	     `+page.server.ts` for why that is the only place the secret exists. -->
 	<div class="mb-6 max-w-prose">
 		<Notice tone="warn" title={m.admin_token_value()} data-testid="token-created">
 			<div class="grid gap-2">
@@ -69,6 +65,9 @@
 				<code data-testid="token-value" class="block rounded bg-panel-muted p-2 font-mono break-all"
 					>{form.token}</code
 				>
+				<!-- Hand-rolled rather than `Notice`'s `action` prop, which renders
+				     right-aligned and takes no `data-testid`: `token-done` is one of
+				     the three ids §10 freezes on this block. -->
 				<a
 					href={localizePath('/admin/tokens', data.locale)}
 					data-testid="token-done"

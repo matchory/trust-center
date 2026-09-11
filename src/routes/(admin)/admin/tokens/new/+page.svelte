@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import { API_CAPABILITIES } from '$lib/api-types';
 	import Field from '$lib/components/ui/Field.svelte';
 	import Input from '$lib/components/ui/Input.svelte';
@@ -11,21 +10,13 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-
-	// The rejected mint comes back as a redirect carrying the field name, not as
-	// an action result — this route has no action to return one. See the `mint`
-	// action for why the form is unenhanced and what that costs.
-	let rejectedField = $derived(page.url.searchParams.get('error'));
 </script>
 
 <PageHeader title={`${m.nav_tokens()} · ${m.admin_new()}`} />
 
-<!-- Posts to the *list* route (spec §9.7), so the response renders the list
-     with the reveal above the table. An absolute route path rather than a
-     relative `?/mint`, because the action is not on this route — and no
-     `use:enhance`, because kit applies a cross-route action result only when
-     the pathnames match and would otherwise discard the one credential this
-     form exists to produce. -->
+<!-- An absolute route path rather than a relative `?/mint`, because the action
+     is not on this route, and deliberately unenhanced — `mint` in
+     `../+page.server.ts` says why, and why that is load-bearing. -->
 <form
 	method="POST"
 	action={`${localizePath('/admin/tokens', data.locale)}?/mint`}
@@ -83,7 +74,7 @@
 				<span class="text-sm text-ink-muted">{m.admin_token_expiry_hint()}</span>
 			</Field>
 
-			{#if rejectedField}
+			{#if data.rejectedField}
 				<p data-testid="error-token" class="text-sm text-danger">{m.admin_error_required()}</p>
 			{/if}
 
