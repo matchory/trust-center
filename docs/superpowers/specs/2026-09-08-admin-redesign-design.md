@@ -1050,6 +1050,31 @@ not draw it at all: its tier, groups and portal order live in the visibility rai
 `REDESIGN-STRUCTURAL-GAPS`. The panel is **per locale** where A6 draws one, because a document's
 files are per-locale in this data model and the figure does not know that.
 
+**Amended after `DOC-TAKEDOWN-IS-DELETE`: the block takes a document *down*, and deleting it is a
+second rung.** A6 draws this block as `Unpublish document` — *"removes the document from the portal
+immediately… the file and its audit trail are kept"* — and the build offered a `Delete` whose own copy
+said it *"deletes every stored file"*, behind the same wording and the same checkbox. Those are
+different operations and only one is reversible, which is not a distinction a compliance product may
+leave to whoever reads the paragraph.
+
+**The reversible half existed and was reachable the whole time.** `Archive` was a header button
+posting to `?/setStatus`, ten lines above the block that offered the delete — so this was never new
+machinery, only a block pointed at the wrong action. The header's Archive folds into the block, which
+already carries the grant count and the warning, so one operation has one control; `Publish` stays,
+because re-publishing is the undo.
+
+**A published document can only be taken down; only a document already down can be deleted.** The
+reversible rung needs no confirmation and the irreversible one keeps its checkbox, so the asymmetry is
+in the control rather than in prose about it. **The guard is in the action, not only in the markup** —
+a hidden control is not a refusal, and this action destroys every stored file, so `?/remove` answers
+409 for a published document and `tests/e2e/admin-documents.spec.ts` POSTs past the screen to prove it.
+
+**And the delete's copy gained a sentence §9.4's work is what earned.** `document.deleted` declares no
+slug, and the row is gone, so after a delete every audit event about that document renders as *"a
+document"* — the trail survives with nothing left to name. That is a real cost of the irreversible
+rung, it was invisible until the subject sentence made it legible, and the operator is now told about
+it before they tick the box.
+
 ### 9.6 Branding (A7)
 
 The live contrast readout is the only new mechanism, and it shares §2.4's function.

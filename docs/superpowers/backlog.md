@@ -211,19 +211,6 @@ only by a locale change and a direct write. Worth deciding rather than leaving: 
 retires an *agreement* today may reasonably expect the grants requiring it to start reporting as
 blocked, and they do not.
 
-**`DOC-TAKEDOWN-IS-DELETE` — A6 draws an unpublish and the console offers a delete.** Phase 6,
-2026-09-11. A6's take-down block is `Unpublish document`: *"Unpublishing removes the document from the
-portal immediately. Existing download links stop working; the file and its audit trail are kept."* The
-console's is `Delete`, and its own copy says it *"deletes every stored file"*. These are different
-operations and only one of them is reversible.
-
-Phase 5 built the block, the grant count and the confirmation against §9.5, which says "a danger
-'Take it down' block" without saying which operation it takes down. The document already has a status
-with an `archived` value, so the reversible half may exist already and only be unreachable from this
-block — check that before designing anything. What the entry is really asking is whether a compliance
-product should offer an irreversible delete of an artefact its own audit log references, on the same
-screen and behind the same wording as a reversible unpublish.
-
 **`REDESIGN-ROW-AFFORDANCES` — the figures give every row an action and an identity; the console gives
 it a link.** Phase 6, 2026-09-11. Four findings that are one piece of work: A1's and A2's per-row
 `Review` button and `Open →` link (A1-10, A2-3), A4's per-row `…` overflow menu (A4-7), and the
@@ -283,21 +270,6 @@ without opening `+page.server.ts`.
 
 ### Performance, all on hot paths
 
-**`INDEX-NULLS-ORDERING` — `audit_event_published_idx` is declared `NULLS LAST` and the query asks
-for `NULLS FIRST`, so the plan still sorts.** Found 2026-09-10 while building
-`access_request_created_idx`, which had the same defect and was fixed before it landed. Drizzle's
-`.desc()` emits `DESC NULLS LAST`; a bare `ORDER BY x DESC` means `DESC NULLS FIRST`, and Postgres
-treats the two as different orderings even on a `NOT NULL` column — so the index is used for its
-predicate and its ordering is then thrown away.
-
-Measured on a probe database of 40,001 events with one publish among them: `Index Scan using
-audit_event_published_idx` feeding a `Sort`, 5 buffers and 0.046 ms. `OVERVIEW-PUBLISH-SCAN`'s closing
-measurement is therefore still correct — the sort is over the *matching* rows, and a deployment has
-few publishes — but it is unbounded in the same direction that entry was about: the sort grows with
-the number of publishes, forever. The fix is `.desc().nullsFirst()` and a migration, and it was left
-out of `QUEUE-JOIN-BEFORE-LIMIT`'s migration deliberately: a different table, a different claim, and
-widening a migration past what it was written for is how one gets reviewed as the other.
-
 **`LABELS-FULL-SCAN` — `labelIdsForDomain` reads the whole `domain_label` table.** D2. On the
 verification path, deliberately: the wildcard rule lives once in `patternMatches`, and a `LIKE` in SQL
 would be a second implementation that drifts — which `TIER-WIDEN`'s closure makes more valuable, not
@@ -328,7 +300,31 @@ is the signature of connections or timeouts, not of 31 independent assertions. C
 *before* e2e, so the order that produced it does not occur there.
 
 **This entry is a hypothesis and should read like one.** Nobody has seen the errors. If it recurs,
-capture the full output before anything else.
+capture the full output before anything else — **`pnpm test:integration:shuffle` now does that for
+you** (2026-09-11), writing `failureMessages` to `.test-logs/` through the json reporter whatever
+happens to stdout. Use it rather than piping the plain command through `grep`, which is how this
+entry lost its evidence in the first place.
+
+**`UNIT-FOUR-OFF` — four unit tests failed once, across four files, and the text was lost.**
+2026-09-11. A `pnpm lint && pnpm check && pnpm test:unit` chain reported `4 failed | 900 passed`
+across four files. **The failure text did not survive**: the command piped through `grep` for the
+summary line, which is the third time in one session that `INT-SHUFFLE-ONE-OFF`'s exact mistake has
+eaten the evidence, and the reason that entry's instruction is worth obeying literally.
+
+Probed rather than dismissed, per CLAUDE.md's closing paragraph: **five subsequent runs are green** —
+three standalone, and two through the same `pnpm check && pnpm test:unit` sequence, since `check`
+recompiles `src/lib/paraglide/` and rewriting a module four files import is the only shared-state
+hypothesis the shape suggests. Nothing else was running. So this is unexplained rather than
+unreproducible, which is the honest distinction and the one `EGRESS-FANOUT-FLAKE` already draws.
+
+**Four failures across four files is a shared-module signature, not four independent assertions** —
+the same reading that made `INT-SHUFFLE-ONE-OFF` look like contention. The unit suite has no database
+and no server, so the candidates are narrow: the compiled Paraglide output, or vitest's own module
+graph.
+
+**If it recurs, capture before anything else.** The json reporter works here exactly as it does for
+integration: `pnpm test:unit --reporter=default --reporter=json --outputFile=.test-logs/unit.json`
+writes `failureMessages` whatever happens to stdout. Do not pipe the plain command through `grep`.
 
 **`AUTH-FLAKE` — `auth.spec.ts:92` fails occasionally under full-suite load, undiagnosed.**
 Phase 4 §6.2 disproved the contention hypothesis and ruled out silent retries (`retries` is 0). It did
@@ -337,7 +333,9 @@ received URL from a real full-suite failure before changing anything. `--repeat-
 stressor for this suite — workers collide on the shared `admin` fixture account. **Note for the next
 attempt:** the e2e servers now run `build/index.js` with `ORIGIN` set, and each test gets its own
 client address, so the environment this was last chased in no longer exists. Re-establish the failure
-before trusting any earlier reasoning about it.
+before trusting any earlier reasoning about it. **`playwright.config.ts` now sets
+`trace: 'retain-on-failure'`** (2026-09-11), so the next real failure leaves a trace holding the URL
+this entry has been asking for — there was no trace configured at all through three attempts.
 
 **`EGRESS-FANOUT-FLAKE` — `egress-fanout.test.ts` failed six cases in one shuffled full run.**
 Found 2026-09-07 and **not attributed**. It passes alone (10/10), passes paired with the file whose
@@ -443,6 +441,54 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-09-11
+
+**`DOC-TAKEDOWN-IS-DELETE` — closed by making it a ladder rather than a swap.** 2026-09-11. The block
+now offers A6's `Unpublish document` on a published document and the delete only once it is already
+down, with the reversible rung needing no checkbox and the irreversible one keeping its own. The
+entry's instruction — *"the reversible half may exist already… check that before designing anything"*
+— was the whole job: `Archive` was a header button posting to `?/setStatus` ten lines above the block
+that offered the delete, so this was a block pointed at the wrong action rather than missing
+machinery. The header's Archive folded into the block so one operation has one control.
+
+**The guard is in the action, not only in the markup.** A hidden control is not a refusal, and
+`?/remove` destroys every stored file; it answers 409 for a published document, and the e2e case POSTs
+past the screen and asserts it — reporting 200 with the guard removed. Reasoning in §9.5.
+
+**And the delete's copy gained a sentence `AUDIT-SUBJECT-UNREADABLE` is what earned.**
+`document.deleted` declares no slug and the row is gone, so after a delete every audit event about
+that document reads as "a document" — the trail survives with nothing left to name. A real cost of the
+irreversible rung, invisible until the subject sentence made it legible, and now stated before the
+operator ticks the box.
+
+**`INDEX-NULLS-ORDERING` — closed, and the guard asserts the plan rather than the index's name.**
+2026-09-11, drizzle/0034. `.desc().nullsFirst()`, so `audit_event_published_idx` matches the
+`ORDER BY seq DESC` `lastPublishedAt` actually writes. `tests/integration/publish-plan.test.ts`
+asserts the **absence of a `Sort` node** — a name assertion passes on an index that has stopped
+helping, which is the entire failure mode — and against the old index it reported `Sort Key: seq DESC`
+sitting on top of the scan, so the defect was reproduced before it was fixed.
+
+The SQL is copied from `lastPublishedAt` rather than captured through a drizzle logger, which is the
+one departure from `queue-plan.test.ts` and is forced: that query is raw `db.execute`, so there is no
+logger seam. The copy is load-bearing rather than incidental — the index is partial, and Postgres
+matches a partial index by comparing predicates, so a copy that drifts fails the case instead of
+quietly measuring something else.
+
+**`INT-SHUFFLE-ONE-OFF` — the instrumentation it asked for exists; the entry itself stays open.**
+2026-09-11. The entry's own first instruction was *"capture the full output before anything else"*,
+and `pnpm test:integration:shuffle` now runs the json reporter alongside the default one so
+`failureMessages` reach `.test-logs/` whatever happens to stdout. `playwright.config.ts` gained
+`trace: 'retain-on-failure'`, which `AUTH-FLAKE` has been asking for since phase 4 — it wants the URL
+its assertion received, and there was no trace configured at all. Neither costs anything on a green run.
+
+**It paid for itself within the hour, on a flake that was this repository's own.** A shuffled run at
+seed 3 reported `1 failed | 590 passed` through a grep that ate the text — the entry's exact shape —
+and the new script named the case on the first re-run: `audit-subject-names.test.ts`'s erasure case
+purged the requester the other cases shared, so it could only ever run last, and
+`--sequence.shuffle.tests` does not promise that. Seed 1 had ordered it favourably. Fixed by giving
+the case its own requester; 591 passing at seeds 3, 1, 7 and 11.
+
+**The 31-test cascade the entry is actually about has still not recurred**, so it stays open — but the
+next occurrence is now diagnosable, which is what it asked for.
 
 **`AUDIT-SUBJECT-UNREADABLE` — closed by building A5's sentence, and the 32px followed.**
 2026-09-11. The SUBJECT column reads `l.reiter revoked s.oyelaran@zollern.example` for every one of
