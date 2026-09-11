@@ -288,6 +288,16 @@
 	<div class="grid gap-4">
 		<Panel title={m.admin_document_visibility()}>
 			<div data-testid="document-visibility" class="grid gap-2 text-sm">
+				{#if data.document.status !== 'published'}
+					<!-- Reachability needs both tier and status: the delivery route and
+					     the portal listing both gate on `status = 'published'`, so an
+					     unpublished document's scope below is not wrong, only not yet in
+					     effect — and a freshly created document is `draft`, so this is the
+					     ordinary case, not an edge one. One line above both branches,
+					     rather than a check inside each, so the class of "reachable
+					     according to the rail, unreachable in fact" is closed in one place. -->
+					<p class="text-warn">{m.admin_document_visibility_unpublished()}</p>
+				{/if}
 				{#if data.document.tier === 'public'}
 					<!-- No grant gates a `public` document, so `ScopeSummary` (built for
 					     the `request`/`nda` tiers a grant actually restricts) would render

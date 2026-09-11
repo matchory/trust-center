@@ -199,6 +199,7 @@
 	],
 	"admin_document_visibility": "Who can see it",
 	"admin_document_visibility_public": "Public — anyone can download it from the portal. No request and no grant is involved.",
+	"admin_document_visibility_unpublished": "Not on the portal. While this document is unpublished nobody can reach it, whatever the scope below says.",
 	"admin_dpa_url": "DPA link",
 	"admin_ended_at": "End",
 	"admin_error_pattern": "An exact domain (acme.example) or one leading wildcard (*.acme.example).",

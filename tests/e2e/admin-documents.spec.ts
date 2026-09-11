@@ -147,11 +147,46 @@ test('a public-tier document names itself public rather than showing an empty sc
 	await signInAsAdmin(page);
 	await createDocument(page, slug);
 
+	// A `<select>` with no explicit `selected` defaults to its first option,
+	// and that option happens to be `public` (`DOCUMENT_TIERS[0]`) — so
+	// selecting `public` straight after creation would be a no-op that a
+	// reordering of that array would silently stop testing. Set a different
+	// tier first, so the switch below is an actual transition.
+	await page.getByLabel('Zugriffsstufe').selectOption('request');
+	await submitAndWait(page, 'document-save', '?/saveMeta');
+	// `use:enhance` invalidates and re-renders after the response `submitAndWait`
+	// already waited for, and that re-render lands asynchronously — selecting
+	// again before it settles would have the incoming render clobber it. Waiting
+	// for the select to reflect the save gives it a settled state to start from.
+	await expect(page.getByLabel('Zugriffsstufe')).toHaveValue('request');
+
 	await page.getByLabel('Zugriffsstufe').selectOption('public');
 	await submitAndWait(page, 'document-save', '?/saveMeta');
 
 	// Asserts the arrival of the public wording, never the absence of the
 	// "Nothing" fallback — an absence assertion would pass before the save
 	// response lands.
+	await expect(page.getByTestId('document-visibility')).toContainText('Öffentlich');
+});
+
+test('the visibility panel warns that an unpublished document reaches nobody, tier or scope aside', async ({
+	page
+}) => {
+	// Reachability needs both tier and status: the delivery route and the
+	// portal listing both gate on `status = 'published'`, so an unpublished
+	// document's scope below the caveat is not wrong, only not yet in effect.
+	// A freshly created document is `draft`, which is why this is the ordinary
+	// case, not an edge one.
+	const slug = `draft-${randomUUID().slice(0, 8)}`;
+	await signInAsAdmin(page);
+	await createDocument(page, slug);
+
+	await expect(page.getByTestId('document-visibility')).toContainText('Nicht im Portal');
+
+	await submitAndWait(page, 'document-publish', '?/setStatus');
+
+	// Asserts the arrival of the normal scope text, not merely the caveat's
+	// absence — an absence assertion is satisfied the instant it is evaluated,
+	// before the publish response could possibly have landed.
 	await expect(page.getByTestId('document-visibility')).toContainText('Öffentlich');
 });
