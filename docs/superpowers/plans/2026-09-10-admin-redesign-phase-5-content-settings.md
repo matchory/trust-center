@@ -75,7 +75,7 @@
 **Interfaces:**
 - Produces: `DataTable`'s `density?: 'default' | 'dense'` prop, default `'default'`.
 
-- [ ] **Step 1: Add the prop**
+- [x] **Step 1: Add the prop**
 
 In `src/lib/components/admin/DataTable.svelte`, add to the destructured props, after `rowClass`:
 
@@ -100,7 +100,7 @@ and to the type block, after `rowClass`'s entry:
 		density?: 'default' | 'dense';
 ```
 
-- [ ] **Step 2: Emit it**
+- [x] **Step 2: Emit it**
 
 Above the markup, after the `SORT_GLYPH` declaration:
 
@@ -117,7 +117,7 @@ and on the data row's `<td>`, replace `class="px-3 py-2.5 align-middle text-ink`
 						class="{CELL_PADDING[density]} align-middle text-ink
 ```
 
-- [ ] **Step 3: Verify nothing moved**
+- [x] **Step 3: Verify nothing moved**
 
 ```sh
 pnpm check
@@ -127,7 +127,7 @@ pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app
 
 Expected: PASS. The default is unchanged, so every existing call site renders byte-identically — which is what this step is checking, since a density regression would show up as a layout change on fifteen screens nobody is looking at.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```sh
 npx prettier --write src/lib/components/admin/DataTable.svelte
@@ -154,7 +154,7 @@ The glyph follows phase 4's rule — **tone decides the shape** — so the badge
 - Consumes: `DataTable`'s `density` (Task 1), `AdminColumn.cell` / `.sortValue`.
 - Produces: `AUDIT_VERB_TONE: Record<AuditVerb, BadgeTone>`, `auditTone(action: string): BadgeTone`, `DESTRUCTIVE_VERBS: readonly AuditVerb[]`, and `AuditActionBadge` taking `{ action: string }`.
 
-- [ ] **Step 1: Write the failing unit test**
+- [x] **Step 1: Write the failing unit test**
 
 Create `tests/unit/audit-tone.test.ts`:
 
@@ -207,7 +207,7 @@ describe('the audit tone map', () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:unit tests/unit/audit-tone.test.ts
@@ -215,7 +215,7 @@ pnpm test:unit tests/unit/audit-tone.test.ts
 
 Expected: FAIL — `Cannot find module '../../src/lib/admin/audit-tone'`.
 
-- [ ] **Step 3: Write the map**
+- [x] **Step 3: Write the map**
 
 Create `src/lib/admin/audit-tone.ts`:
 
@@ -327,7 +327,7 @@ export function auditTone(action: string): BadgeTone {
 }
 ```
 
-- [ ] **Step 4: Run the unit test and watch it pass**
+- [x] **Step 4: Run the unit test and watch it pass**
 
 ```sh
 pnpm test:unit tests/unit/audit-tone.test.ts
@@ -335,11 +335,11 @@ pnpm test:unit tests/unit/audit-tone.test.ts
 
 Expected: PASS, 4 cases.
 
-- [ ] **Step 5: Mutate, to prove the exhaustiveness case works**
+- [x] **Step 5: Mutate, to prove the exhaustiveness case works**
 
 Delete the `revoked: 'danger',` line and re-run. Expected: **two** failures — `knows the verb of every declared action` naming `revoked`, and `never reads a destructive verb as neutral`. Restore, re-run, expect PASS. A map this long is exactly the kind of thing that gets a line dropped in a merge, and a test that cannot notice is worse than none.
 
-- [ ] **Step 6: Write the badge**
+- [x] **Step 6: Write the badge**
 
 Create `src/lib/components/admin/AuditActionBadge.svelte`:
 
@@ -389,7 +389,7 @@ Create `src/lib/components/admin/AuditActionBadge.svelte`:
 <Badge {tone} icon={GLYPH[tone]} {...rest}>{action}</Badge>
 ```
 
-- [ ] **Step 7: Write the failing e2e test**
+- [x] **Step 7: Write the failing e2e test**
 
 Append to `tests/e2e/admin-audit.spec.ts`:
 
@@ -423,7 +423,7 @@ test('the ledger tones an action by what happened, and copies a record', async (
 
 Add `gotoAdmin` to that file's import from `../helpers/admin` if it is not already there.
 
-- [ ] **Step 8: Run it and watch it fail**
+- [x] **Step 8: Run it and watch it fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -432,7 +432,7 @@ pnpm test:e2e tests/e2e/admin-audit.spec.ts --project=app -g 'tones an action'
 
 Expected: FAIL — no `data-tone` attribute and no `audit-immutable-` element.
 
-- [ ] **Step 9: Give `Badge` the attribute the test reads**
+- [x] **Step 9: Give `Badge` the attribute the test reads**
 
 In `src/lib/components/ui/Badge.svelte`, add `data-tone={tone}` to the rendered `<span>`, before `{...rest}`:
 
@@ -451,7 +451,7 @@ Before `{...rest}`, so a caller can still override it — the same ordering rule
 	 */
 ```
 
-- [ ] **Step 10: Rebuild the audit table**
+- [x] **Step 10: Rebuild the audit table**
 
 In `src/routes/(admin)/admin/audit/+page.svelte`, delete the `columns` `$derived` block and the whole `{#snippet cell(row, key)}` block, and replace them with per-column snippets (spec §5.2). The imports gain:
 
@@ -576,7 +576,7 @@ Then the `DataTable` call becomes:
 
 **Sorting here is within the page, and that is the honest reading of it.** The log is keyset-paginated on `seq`, so a header click reorders the hundred rows on screen and not the table — which is what `manualPagination` means (spec §5.1) and why `at` sorts on `getTime()` rather than on the string. Do **not** be tempted to wire the header into the query string; that is a server-sort feature and `queryEvents` orders by `seq` for a reason.
 
-- [ ] **Step 11: Add the three new strings**
+- [x] **Step 11: Add the three new strings**
 
 `messages/en.json`, each beside its `admin_audit_*` neighbours:
 
@@ -594,7 +594,7 @@ Then the `DataTable` call becomes:
 	"admin_audit_immutable": "Dieser Eintrag ist unveränderlich. Ihn zu kopieren ist die einzige verfügbare Aktion.",
 ```
 
-- [ ] **Step 12: Run everything and watch it pass**
+- [x] **Step 12: Run everything and watch it pass**
 
 ```sh
 pnpm check
@@ -605,7 +605,7 @@ pnpm test:e2e tests/e2e/admin-audit.spec.ts tests/e2e/analytics.spec.ts tests/e2
 
 Expected: all PASS. `analytics.spec.ts` drives the audit export from this page and is what says the filter form still works; `admin-primitives.spec.ts` includes the filtered-empty case, which reads `audit-no-matches`.
 
-- [ ] **Step 13: Commit**
+- [x] **Step 13: Commit**
 
 ```sh
 npx prettier --write src/lib/admin/audit-tone.ts src/lib/components/admin/AuditActionBadge.svelte src/lib/components/ui/Badge.svelte "src/routes/(admin)/admin/audit/+page.svelte" tests/unit/audit-tone.test.ts messages/en.json messages/de.json tests/e2e/admin-audit.spec.ts
@@ -630,7 +630,7 @@ So: two implementations in production, for two different jobs, and two more in t
 **Interfaces:**
 - Produces: `relativeLuminance(hex: string): number`, `contrastRatio(a: string, b: string): number`, `WCAG_AA_TEXT = 4.5`, `WCAG_AA_LARGE = 3`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/unit/contrast.test.ts`:
 
@@ -674,7 +674,7 @@ describe('WCAG contrast', () => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:unit tests/unit/contrast.test.ts
@@ -682,7 +682,7 @@ pnpm test:unit tests/unit/contrast.test.ts
 
 Expected: FAIL — `Cannot find module '../../src/lib/contrast'`.
 
-- [ ] **Step 3: Write the module**
+- [x] **Step 3: Write the module**
 
 Create `src/lib/contrast.ts`:
 
@@ -748,7 +748,7 @@ export function contrastRatio(a: string, b: string): number {
 }
 ```
 
-- [ ] **Step 4: Run it and watch it pass**
+- [x] **Step 4: Run it and watch it pass**
 
 ```sh
 pnpm test:unit tests/unit/contrast.test.ts
@@ -756,11 +756,11 @@ pnpm test:unit tests/unit/contrast.test.ts
 
 Expected: PASS, 4 cases.
 
-- [ ] **Step 5: Mutate, to prove the linearisation case works**
+- [x] **Step 5: Mutate, to prove the linearisation case works**
 
 Temporarily replace the channel expression with the bare `srgb` (dropping the transfer function), and re-run. Expected: FAIL on the `#767676` case with **2.048** rather than 4.54, and on the 21:1 case. (2.048 is the arithmetic: with the transfer function dropped, luminance collapses to the flat channel average, 118/255 = 0.4627, and (1 + 0.05) / (0.4627 + 0.05) = 2.048.) Restore, re-run, expect PASS. This is the mistake the case exists for: a contrast function that skips linearisation looks plausible everywhere and is wrong everywhere.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```sh
 npx prettier --write src/lib/contrast.ts tests/unit/contrast.test.ts
@@ -785,7 +785,7 @@ git commit -m "feat(admin): WCAG contrast a component can import, for A7's reado
 - Consumes: `contrastRatio`, `WCAG_AA_TEXT` (Task 3).
 - Produces: the load additionally returns `updatedAt: Date | null`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/e2e/admin-branding.spec.ts`:
 
@@ -840,7 +840,7 @@ test('the page says what branding does not affect', async ({ page }) => {
 });
 ```
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -849,7 +849,7 @@ pnpm test:e2e tests/e2e/admin-branding.spec.ts --project=app
 
 Expected: FAIL on all three — no readout, no discard link, no "what this affects" block.
 
-- [ ] **Step 3: Return the last-saved time**
+- [x] **Step 3: Return the last-saved time**
 
 `getBranding` returns the parsed branding and not the row's `updatedAt`. Read the timestamp in the load rather than widening `getBranding`: this page is the only caller that wants it, and `getBranding` is on the public portal's render path. `BRANDING_SETTING_KEY` is already exported from `branding.ts` and `setting.updatedAt` already exists (`db/schema/setting.ts:6`), so neither needs adding.
 
@@ -882,7 +882,7 @@ import { BRANDING_SETTING_KEY } from '$lib/server/content/branding';
 import { setting } from '$lib/server/db/schema';
 ```
 
-- [ ] **Step 4: Build the readout and the rail copy**
+- [x] **Step 4: Build the readout and the rail copy**
 
 In `src/routes/(admin)/admin/settings/branding/+page.svelte`, add to the imports:
 
@@ -1003,7 +1003,7 @@ And after the `</form>`, the static copy:
 </div>
 ```
 
-- [ ] **Step 5: Add the seven new strings**
+- [x] **Step 5: Add the seven new strings**
 
 `messages/en.json`:
 
@@ -1029,7 +1029,7 @@ And after the `</form>`, the static copy:
 	"admin_never_saved": "Noch nie gespeichert",
 ```
 
-- [ ] **Step 6: Run the tests and watch them pass**
+- [x] **Step 6: Run the tests and watch them pass**
 
 ```sh
 pnpm check
@@ -1039,7 +1039,7 @@ pnpm test:e2e tests/e2e/admin-branding.spec.ts tests/e2e/admin-theme.spec.ts tes
 
 Expected: all PASS. `admin-theme.spec.ts` is what says the console's own theme control still works — the thing the copy above claims branding does not touch — and `portal.spec.ts` is what says the branding still reaches the portal.
 
-- [ ] **Step 7: Mutate, to prove the readout's verdict can fail**
+- [x] **Step 7: Mutate, to prove the readout's verdict can fail**
 
 Temporarily hard-code `let passes = $derived(true)` and re-run:
 
@@ -1049,7 +1049,7 @@ pnpm test:e2e tests/e2e/admin-branding.spec.ts --project=app -g 'contrast readou
 
 Expected: FAIL on the pale-yellow case, `data-passes` reading `true` where `false` was expected. Restore, re-run, expect PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```sh
 npx prettier --write "src/routes/(admin)/admin/settings/branding/+page.server.ts" "src/routes/(admin)/admin/settings/branding/+page.svelte" messages/en.json messages/de.json tests/e2e/admin-branding.spec.ts
@@ -1073,7 +1073,7 @@ Note what it is **not**: `grantConfersDocument()` already exists in `grants.ts` 
 **Interfaces:**
 - Produces: `grantIsLive(now: Date): SQL` exported from `$lib/server/access/grants`.
 
-- [ ] **Step 1: Extract the predicate**
+- [x] **Step 1: Extract the predicate**
 
 In `src/lib/server/access/grants.ts`, add above `grantConfersDocument`:
 
@@ -1110,7 +1110,7 @@ export function grantIsLive(now: Date): SQL {
 
 `SQL`, `and`, `or`, `gt` and `isNull` are already imported in that file — check the import line and add only what is missing.
 
-- [ ] **Step 2: Make `blockedGrants` its first caller**
+- [x] **Step 2: Make `blockedGrants` its first caller**
 
 In `src/lib/server/access/blocked.ts`, replace the inline predicate. The `.where(...)` becomes:
 
@@ -1138,7 +1138,7 @@ import { grantIsLive } from './grants';
 
 Keep the `innerJoin(accessGrant, …)` — the predicate names `accessGrant`'s columns, so the join is what makes it resolvable.
 
-- [ ] **Step 3: Check for an import cycle**
+- [x] **Step 3: Check for an import cycle**
 
 `blocked.ts` now imports `grants.ts`. Confirm `grants.ts` does not import `blocked.ts`:
 
@@ -1148,7 +1148,7 @@ grep -n "from './blocked'" src/lib/server/access/grants.ts
 
 Expected: no output. If there is any, stop — the extraction belongs in a third module rather than in `grants.ts`, and that is a decision to raise rather than to work around.
 
-- [ ] **Step 4: Run the tests and watch them pass**
+- [x] **Step 4: Run the tests and watch them pass**
 
 ```sh
 pnpm check
@@ -1157,11 +1157,11 @@ pnpm test:integration tests/integration/blocked-grants.test.ts tests/integration
 
 Expected: PASS. The four existing cases in `blocked-grants.test.ts` — including phase 4's revoked and lapsed cases — are the evidence the extraction changed nothing, which is the only claim this task makes.
 
-- [ ] **Step 5: Mutate, to prove the extraction is load-bearing**
+- [x] **Step 5: Mutate, to prove the extraction is load-bearing**
 
 Temporarily change `grantIsLive` to `return isNull(accessGrant.revokedAt)!;` (dropping the expiry half) and re-run. Expected: FAIL on `stops reporting a grant whose acceptance deadline has passed`. Restore, re-run, expect PASS. Without this check, a refactor that quietly weakened the predicate would ship green.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```sh
 npx prettier --write src/lib/server/access/grants.ts src/lib/server/access/blocked.ts
@@ -1183,7 +1183,7 @@ git commit -m "refactor(admin): §4's liveness is one predicate, before it becom
 - Consumes: `grantIsLive` (Task 5), `grantCoversDocument` (private, already in that file).
 - Produces: `documentGrantCount(db, documentId, now?): Promise<number>`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Create `tests/integration/document-grant-count.test.ts`:
 
@@ -1291,7 +1291,7 @@ grep -n "export async function seedDocument\|export async function seedGrant\|ex
 
 If `seedDocument` or `seedGrant` does not exist or takes a different shape, adapt the calls to what is there rather than adding a fixture — `seedInertGrant` and `seedGrantRequiringAgreement` are the two grant fixtures phase 4 used, and one of them plus a direct `db.insert(accessGrant)` covers every case above. Do not add a fixture helper for a single file.
 
-- [ ] **Step 2: Run it and watch it fail**
+- [x] **Step 2: Run it and watch it fail**
 
 ```sh
 pnpm test:integration tests/integration/document-grant-count.test.ts
@@ -1299,7 +1299,7 @@ pnpm test:integration tests/integration/document-grant-count.test.ts
 
 Expected: FAIL — `documentGrantCount is not a function`.
 
-- [ ] **Step 3: Write the count**
+- [x] **Step 3: Write the count**
 
 In `src/lib/server/access/grants.ts`, after `grantConfersDocument`:
 
@@ -1340,7 +1340,7 @@ export async function documentGrantCount(
 
 **The `innerJoin` on `document` is what makes `grantCoversDocument()` resolvable** — that predicate references `document.id` and `document.tier`, so the table has to be in the query. Joining it on the id being counted is what restricts it to one document, which is why there is no second `eq` in the `where`.
 
-- [ ] **Step 4: Run the tests and watch them pass**
+- [x] **Step 4: Run the tests and watch them pass**
 
 ```sh
 pnpm test:integration tests/integration/document-grant-count.test.ts
@@ -1348,7 +1348,7 @@ pnpm test:integration tests/integration/document-grant-count.test.ts
 
 Expected: PASS, 4 cases.
 
-- [ ] **Step 5: Run it shuffled, on two seeds**
+- [x] **Step 5: Run it shuffled, on two seeds**
 
 ```sh
 pnpm test:integration --sequence.shuffle.files --sequence.shuffle.tests --sequence.seed=5
@@ -1357,7 +1357,7 @@ pnpm test:integration --sequence.shuffle.files --sequence.shuffle.tests --sequen
 
 Expected: PASS on both. Two seeds rather than one, because phase 4 shipped a case that passed on seed 10 and failed on seed 33 — a single green shuffle proves the ordering it happened to draw, and nothing else.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```sh
 npx prettier --write src/lib/server/access/grants.ts tests/integration/document-grant-count.test.ts
@@ -1387,7 +1387,7 @@ git commit -m "feat(admin): count the live grants a take-down would cost"
 - Consumes: `documentGrantCount` (Task 6), `queryEvents`.
 - Produces: `LocaleTabs`'s `layout?: 'tabs' | 'stacked'`; the load additionally returns `history` and `liveGrantCount`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `tests/e2e/admin-documents.spec.ts`:
 
@@ -1446,7 +1446,7 @@ test('the editor shows one filled button', async ({ page }) => {
 
 Add a `createDocument(page, slug)` helper to that file if one is not already there — the existing first case walks the category-and-document creation flow, so lift its steps into a helper rather than repeating them three times, and have it leave the browser on the editor for the document it made.
 
-- [ ] **Step 2: Run them and watch them fail**
+- [x] **Step 2: Run them and watch them fail**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -1455,7 +1455,7 @@ pnpm test:e2e tests/e2e/admin-documents.spec.ts --project=app
 
 Expected: FAIL on all three new cases — the `en` pane is `hidden`, there is no rail, no take-down block, and four primary buttons.
 
-- [ ] **Step 3: Give `LocaleTabs` a layout**
+- [x] **Step 3: Give `LocaleTabs` a layout**
 
 In `src/lib/components/admin/LocaleTabs.svelte`, add to the props:
 
@@ -1542,7 +1542,7 @@ and extract the chip's contents into a snippet above that markup, so the two bra
 {/snippet}
 ```
 
-- [ ] **Step 4: Read the rail's two answers**
+- [x] **Step 4: Read the rail's two answers**
 
 In `src/routes/(admin)/admin/documents/[id]/+page.server.ts`, extend the load. Add the imports:
 
@@ -1590,7 +1590,7 @@ and replace the load's return with:
 
 **Every key the existing return already had stays** — `document`, `breadcrumb`, `categories`, `groups`, `groupIds`. The two new ones are additions, and the page's own `$types` is what will tell you if one went missing.
 
-- [ ] **Step 5: Rebuild the screen**
+- [x] **Step 5: Rebuild the screen**
 
 In `src/routes/(admin)/admin/documents/[id]/+page.svelte`:
 
@@ -1791,7 +1791,7 @@ grep -n "disabled" src/lib/components/ui/Button.svelte
 
 If `Button` renders an `<a>` when `href` is set, note that `disabled` is meaningless there — this call site has no `href`, so it renders a `<button>` and the attribute applies.
 
-- [ ] **Step 6: Add the seven new strings**
+- [x] **Step 6: Add the seven new strings**
 
 `messages/en.json`:
 
@@ -1823,7 +1823,7 @@ If `Button` renders an `<a>` when `href` is set, note that `disabled` is meaning
 grep -n "admin_locale_fields_missing" -A 12 messages/en.json
 ```
 
-- [ ] **Step 7: Run the tests and watch them pass**
+- [x] **Step 7: Run the tests and watch them pass**
 
 ```sh
 pnpm check
@@ -1833,7 +1833,7 @@ pnpm test:e2e tests/e2e/admin-documents.spec.ts tests/e2e/admin-upload.spec.ts t
 
 Expected: all PASS. `admin-upload.spec.ts` is the important one — nine of its cases drive `file-input-{locale}` and `file-upload-{locale}` inside a pane that was hidden and is now not, and it must pass **untouched**. `admin-content.spec.ts` drives the five editors that kept `layout="tabs"`, and is what says the default did not move.
 
-- [ ] **Step 8: Mutate, to prove the take-down gate can fail**
+- [x] **Step 8: Mutate, to prove the take-down gate can fail**
 
 Temporarily drop `disabled={!takedownConfirmed}` and re-run:
 
@@ -1843,7 +1843,7 @@ pnpm test:e2e tests/e2e/admin-documents.spec.ts --project=app -g 'names what it 
 
 Expected: FAIL on `toBeDisabled()`. Restore, re-run, expect PASS.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```sh
 npx prettier --write src/lib/components/admin/LocaleTabs.svelte "src/routes/(admin)/admin/documents/[id]/+page.server.ts" "src/routes/(admin)/admin/documents/[id]/+page.svelte" messages/en.json messages/de.json tests/e2e/admin-documents.spec.ts
@@ -1859,6 +1859,14 @@ git commit -m "feat(admin): A6 — a rail, both locales at once, and a take-down
 
 **`tests/e2e/api.spec.ts` must pass untouched.** It fills the form on `/admin/tokens/new`, submits, and reads `token-value`. After this change that element renders on the list page instead — which the spec cannot tell apart, because it never asserts the URL between those two steps. That is the contract this task is built to keep, and the reason the reveal keeps its three ids.
 
+> **Corrected while executing, 2026-09-11 — three things below are wrong; the spec's §9.7 carries the amended version.**
+>
+> 1. **Step 2's `use:enhance` cannot work.** Kit applies an action result only when `location.pathname === action.pathname` (`app/forms.js`), so an enhanced cross-route post discards it — the credential would be lost with no error. The form must be a plain native POST, which is also what makes dismissal work: the browser sits on `?/mint`, so `token-done` is a real navigation. Step 6's suggested remedy (an `onsubmit` handler) is worse than the problem, because it leaves the URL clean and that link then does nothing.
+> 2. **Step 6's path (1) does land on the list page**, and the decision the owner took is a `redirect(303, '…/tokens/new?error=<field>')` from the `mint` action. `error-token` stays where it is; a new e2e case pins it, using `capabilities` rather than `name`, because `name` is natively `required` and never reaches the server.
+> 3. **`api.spec.ts` needed exactly one edit**, and not the kind this task was guarding against: `submitAndWait`'s **response-URL predicate**, since §9.7's whole point is that the POST target moves. Every frozen id survived verbatim. Verified by running it untouched first — five cases time out on `waitForResponse`.
+>
+> Step 4's `admin_token_created_column` is also not needed: `admin_token_created` **is** the list's "Created" header, not a reveal title. The reveal reuses `admin_token_value` and `admin_token_shown_once`; only `admin_token_done` is new.
+
 **Files:**
 - Modify: `src/routes/(admin)/admin/tokens/+page.server.ts`, `+page.svelte`
 - Modify: `src/routes/(admin)/admin/tokens/new/+page.server.ts`, `+page.svelte`
@@ -1867,7 +1875,7 @@ git commit -m "feat(admin): A6 — a rail, both locales at once, and a take-down
 **Interfaces:**
 - Produces: the list route's `mint` action, returning `{ token: string }` or `fail(400, { field })`.
 
-- [ ] **Step 1: Move the action**
+- [x] **Step 1: Move the action**
 
 Cut the whole `mintSchema` const and the `actions` block out of `src/routes/(admin)/admin/tokens/new/+page.server.ts` and paste them into `src/routes/(admin)/admin/tokens/+page.server.ts`, renaming the action from `default` to `mint`. The new file's `actions` becomes:
 
@@ -1920,7 +1928,7 @@ Move `mintSchema` with its comments intact — the end-of-day expiry comment is 
 
 **A `+page.server.ts` with a `load` and no `actions` is fine.** What is not fine is leaving an unused import behind: `pnpm lint` fails on it, which is the check that catches a half-finished move.
 
-- [ ] **Step 2: Point the form at the list route**
+- [x] **Step 2: Point the form at the list route**
 
 In `src/routes/(admin)/admin/tokens/new/+page.svelte`, give the form its action and delete the reveal block. The form tag becomes:
 
@@ -1940,7 +1948,7 @@ Add `localizePath` to the imports if it is not there. Delete the whole `{#if for
 
 **Keep `error-token`**: a failed mint returns `fail(400, { field })` from the list route's action, and `use:enhance` renders that result on the page the form is on. Check after Step 4 that a rejected mint still shows it.
 
-- [ ] **Step 3: Put the reveal on the list**
+- [x] **Step 3: Put the reveal on the list**
 
 In `src/routes/(admin)/admin/tokens/+page.svelte`, change the props to take `form`, and add the block between the `PageHeader` and the table:
 
@@ -1983,7 +1991,7 @@ Add `Notice` to the imports. Check which of `admin_token_created`, `admin_token_
 grep -n "admin_token_created\|admin_token_done" messages/en.json
 ```
 
-- [ ] **Step 4: Migrate the table to per-column cells**
+- [x] **Step 4: Migrate the table to per-column cells**
 
 §5.2: *as each screen is rebuilt in phases 4 and 5, it moves to real per-column `ColumnDef`s, replacing that page's one large `{#if key === '…'}` chain.* This is A8's screen, so this is when its table moves. Every `data-testid` in the chain is frozen and every one of them keeps its place.
 
@@ -2071,7 +2079,7 @@ and `import type { PageData, PageProps } from './$types';`. The `DataTable` call
 `messages/en.json`: `"admin_token_created_column": "Created",`
 `messages/de.json`: `"admin_token_created_column": "Erstellt",`
 
-- [ ] **Step 5: Run the tests and watch them pass**
+- [x] **Step 5: Run the tests and watch them pass**
 
 ```sh
 pnpm check
@@ -2082,7 +2090,7 @@ pnpm test:e2e tests/e2e/api.spec.ts tests/e2e/admin-primitives.spec.ts --project
 
 Expected: all PASS, and **`api.spec.ts` unchanged** — `git status` must show it unmodified. If it needed an edit, a frozen id moved and the change is wrong; find out which before touching the file.
 
-- [ ] **Step 6: Check the two paths the tests do not cover**
+- [x] **Step 6: Check the two paths the tests do not cover**
 
 Manually, with `pnpm dev` running:
 
@@ -2091,7 +2099,7 @@ Manually, with `pnpm dev` running:
 
 Record what you saw. If (1) lands on the list page, stop and raise it — the fix is a decision about where a rejected mint belongs, not a workaround.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```sh
 npx prettier --write "src/routes/(admin)/admin/tokens/+page.server.ts" "src/routes/(admin)/admin/tokens/+page.svelte" "src/routes/(admin)/admin/tokens/new/+page.server.ts" "src/routes/(admin)/admin/tokens/new/+page.svelte" messages/en.json messages/de.json
@@ -2110,11 +2118,11 @@ Seven decisions in this plan depart from the spec as written. The spec is the go
 - Modify: `docs/superpowers/backlog.md`
 - Modify: `docs/superpowers/plans/2026-09-10-admin-redesign-phase-5-content-settings.md`
 
-- [ ] **Step 1: Amend §2.4**
+- [x] **Step 1: Amend §2.4**
 
 Record that the sentence *"The same helper backs A7's live readout (§9.6) and `brandingCss()`'s normalisation — one implementation, three callers"* is **wrong and was not implemented as written**. There are four implementations and three of them are load-bearing: `$lib/contrast.ts` for the client-side readout, `branding.ts`'s linear-space arithmetic for the ramp derivation (a different domain — closed-form luminance scaling on triples, not a ratio between hexes), and the two unit tests' own copies, which exist *because* a contrast guarantee checked with the function that produced the colours is not checked at all. Both test files say so themselves. Name the trap: a future reader tidying this into one module deletes the independence that makes the ramp's contrast claim evidence.
 
-- [ ] **Step 2: Amend §9.4**
+- [x] **Step 2: Amend §9.4**
 
 Record three things. The tone scheme is **by verb**, with the reasoning: 91 actions, 28 subject families, 31 verbs, and the verbs cluster (23 `updated`, 15 `created`, 14 `deleted`). Name the four tone groups and the two deliberate choices inside them — `archived` and `retired` grouped with the deletions because both take something out of service and A6 draws take-down as danger; `warn` unused, because amber would have to mean "needs attention" and nothing in an immutable ledger does. Record that the tone falls back to neutral for an unrecognised action, and why that is load-bearing rather than defensive: the log is append-only and holds rows written by every version that ever ran, including actions a later release stopped declaring.
 
@@ -2122,17 +2130,17 @@ Record that **sorting on this screen sorts the page, not the table**, and that t
 
 Record that **Newer does not exist and was not invented** — see Step 5.
 
-- [ ] **Step 3: Amend §9.5 and §9.6**
+- [x] **Step 3: Amend §9.5 and §9.6**
 
 §9.5: record that the stacked panes are an **opt-in `layout` prop** and that only the document editor passes it, with the reason (six call sites, one mockup) and the cost stated (one component, two behaviours). Record that the take-down confirmation **replaces the `window.confirm()`** the delete button guarded itself with, and both reasons: a checkbox naming the cost is a confirmation where a dialog is a keystroke, and a JS dialog blocks Playwright's event loop until a handler dismisses it. Record that "active grants" means **§4-live** — an inert grant counts, an expired one does not — and that this is `documentGrantCount`, which reaches liveness through `grantIsLive` rather than through the stricter `grantConfersDocument`. Record that the history block reads `subjectType: 'document'` and therefore does **not** include file uploads and deletions, which are recorded against `document_file`. Record that A6 came down to **one filled button**, Publish, and that §11's walk was left nav-only, so the other detail routes are not audited.
 
 §9.6: record that **Discard is a link**, not a `type="reset"`, because there is no client state to roll back and a reset after a failed submit would restore the rejected values. Record that the readout measures the operator's primary colour against **their own surface colour**, which is the pair §2.4 measures and the pair a portal visitor has to resolve — not against the console, which the page's own copy says branding does not affect.
 
-- [ ] **Step 4: Amend §12**
+- [x] **Step 4: Amend §12**
 
 Record what phase 5 landed: A5, A6, A7, A8, plus two pieces of shared groundwork the phase list did not schedule — `DataTable`'s density and `$lib/contrast.ts` — and one refactor §4 had been asking for since phase 4 wrote its liveness inline (`grantIsLive`). Note that `settings/access` and `settings/integrations` were deliberately left out: §12 scopes the phase as A5–A8, neither has a mockup, and inventing layouts for them would make the design mine rather than the A-series'.
 
-- [ ] **Step 5: File the one thing that was not built**
+- [x] **Step 5: File the one thing that was not built**
 
 Add to `docs/superpowers/backlog.md`, under **Product gaps**:
 
@@ -2151,11 +2159,11 @@ Newer link, and "am I on the first page" is not answerable from a keyset cursor 
 for one row more in the other direction — the same trick `+page.server.ts` already uses for Older.
 ```
 
-- [ ] **Step 6: Tick this plan's checkboxes**
+- [x] **Step 6: Tick this plan's checkboxes**
 
 Every `- [ ]` in this file becomes `- [x]`. Phase 2 shipped with all 55 unticked and the git log was the only record of progress.
 
-- [ ] **Step 7: Run the whole suite**
+- [x] **Step 7: Run the whole suite**
 
 ```sh
 lsof -ti :4173 | xargs kill
@@ -2171,7 +2179,7 @@ pnpm test:integration --sequence.shuffle.files --sequence.shuffle.tests --sequen
 
 §11's contract-preservation rule says every spec but the ones this plan names should pass on markup this phase changed. The files this plan edits deliberately are `tests/e2e/admin-audit.spec.ts`, `tests/e2e/admin-documents.spec.ts`, `tests/e2e/admin-upload.spec.ts` and the new `tests/e2e/admin-branding.spec.ts`. **`api.spec.ts` needing a change is a signal that A8's move broke its contract** — find out which id moved before editing it.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```sh
 npx prettier --write docs/superpowers/specs/2026-09-08-admin-redesign-design.md docs/superpowers/backlog.md docs/superpowers/plans/2026-09-10-admin-redesign-phase-5-content-settings.md
@@ -2185,7 +2193,7 @@ git commit -m "docs(admin): amend §2.4, §9.4, §9.5 and §9.6 where phase 5 de
 
 **Three of the four screens need something that does not exist yet, and Tasks 1–3, 5 and 6 are those things.** Do not start a screen before its groundwork task is committed. A5 without the tone map is a colour picked per call site; A7 without `$lib/contrast.ts` is a component importing a server module, which `vite build` will refuse in a way that reads as a bundler problem rather than as an architecture one.
 
-**`api.spec.ts` is the whole evidence for Task 8, and its value is that it is untouched.** It fills a form on one page and reads a revealed secret; the point of §9.7's resolution is that the secret moves pages and the spec cannot tell. If you find yourself editing it, the move is wrong.
+**`api.spec.ts` is the whole evidence for Task 8, and its value is that it is untouched.** It fills a form on one page and reads a revealed secret; the point of §9.7's resolution is that the secret moves pages and the spec cannot tell. If you find yourself editing it, the move is wrong. — *Corrected on execution: one edit was needed, to the response-URL `submitAndWait` waits on. The id contract held; the URL was always going to move. See the block at the head of Task 8.*
 
 **`admin-upload.spec.ts` is the whole evidence for Task 7's stacked panes.** Nine cases drive a file input inside a pane that used to be `hidden`. A pane that is now always visible cannot break them — but a pane that is now always visible *and* whose id changed will break all nine at once, which is what the frozen-id rule is for.
 

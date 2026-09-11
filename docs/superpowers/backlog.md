@@ -116,6 +116,19 @@ counters that cannot. Judged correct during review (a list of labelled zeros —
 Approved 0, Denied 0, Granted 0 — is self-explanatory where a blank list is not) and recorded here
 only so the choice is visible rather than reading as an oversight.
 
+**`AUDIT-NO-NEWER` — the audit log pages backwards and cannot page forward again.**
+Phase 5, 2026-09-10. §9.4 says "Cursor display and Newer/Older keep their contract", but only Older
+exists: `queryEvents` takes `beforeSeq` and nothing else, so an auditor three pages deep has to clear
+the filter and start over. Not invented in phase 5, on §8.5.3's precedent — A2 draws a `withdrawn`
+status, no such status exists, and a layout phase is the wrong place to add behaviour that needs its
+own test surface.
+
+The fix is small and known: an `afterSeq` on `AuditFilter`, ordered `seq ASC` and reversed in JS
+before it is returned, plus a `Newer` link built the way `older` already is. What makes it worth
+doing deliberately rather than incidentally is the cursor's edge: the newest page must not offer a
+Newer link, and "am I on the first page" is not answerable from a keyset cursor alone without asking
+for one row more in the other direction — the same trick `+page.server.ts` already uses for Older.
+
 **`REDESIGN-MOCKUPS-MISSING` — the admin redesign spec's every figure reference is dangling.**
 Phase 1, 2026-09-08. `2026-09-08-admin-redesign-design.md` cites "A1" through "A10" throughout and
 the images are not in the repository — they exist only in the conversation that produced the design.

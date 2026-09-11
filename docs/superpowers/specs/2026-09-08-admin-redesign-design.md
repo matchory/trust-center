@@ -147,8 +147,25 @@ legibility. A10's 300 for descriptions is therefore **not implemented anywhere**
   draws exactly that pair, and light `warn` measures 4.85
 
 This converts A7's "5.4:1 on white" readout from an annotation into a build-time invariant, and it is
-what stops a later palette edit from quietly failing. The same helper backs A7's live readout (§9.6)
-and `brandingCss()`'s normalisation — one implementation, three callers.
+what stops a later palette edit from quietly failing.
+
+**Amended in phase 5. The sentence that stood here — *"The same helper backs A7's live readout (§9.6)
+and `brandingCss()`'s normalisation — one implementation, three callers"* — is wrong, and was not
+built.** There are **four** implementations of WCAG luminance in this repository and three of them are
+load-bearing:
+
+- `$lib/contrast.ts` — the ratio between two hexes, for A7's readout. It has to run in the browser as
+  the operator drags a colour picker, and a component may never import `$lib/server/**`.
+- `src/lib/server/content/branding.ts` — closed-form luminance *scaling* on linear-light sRGB
+  triples, which is what deriving the accent ramp needs. A different question in a different domain,
+  not a caller of the first.
+- `tests/unit/branding-accent.test.ts` and `tests/unit/theme-tokens.test.ts` — one copy each, and
+  **their independence is the assertion**. A contrast guarantee checked with the same function that
+  produced the colours is not checked at all: a sign error would cancel out and the suite would stay
+  green. Both files say so in their own comments.
+
+Name the trap, because it is the kind a tidy-up walks into: a future reader consolidating these into
+one module deletes the independence that makes the ramp's contrast claim evidence, and nothing fails.
 
 ---
 
@@ -717,6 +734,37 @@ The expander is `<details>`, so it works with no JavaScript. The copy button is 
 page and degrades to a selectable `<pre>`. Cursor display and Newer/Older keep their contract.
 `manualPagination` per §5.1.
 
+**Amended in phase 5, three ways.**
+
+**"Per-action colour coding" names no scheme; the tone is decided by the action's verb.** `META_KEYS`
+declares **91 actions across 28 subject families and 31 distinct verbs**, so a hue per family needs 28
+hues the token layer does not have and a grouping nothing in the codebase defines. The verbs cluster
+instead — 23 `updated`, 15 `created`, 14 `deleted`, 7 `published` — and answer the question an auditor
+scanning a ledger is actually asking, which is *what happened*, not *to what*. Four tone groups
+(`src/lib/admin/audit-tone.ts`): **ok** for what came into being, was granted or succeeded; **danger**
+for what was removed, refused or failed; **info** for the two verbs where data left the box as a file
+(`downloaded`, `generated`), because "who exported what" is the question those rows exist to answer;
+**neutral** for the routine bulk, which must stay quiet or the other three stop being visible.
+
+Two choices inside those groups are deliberate rather than incidental. `archived` and `retired` sit
+with the deletions because both take something out of service and A6 draws take-down as a danger block
+— one word, one tone, across two screens. And **`warn` is unused**: amber here would have to mean
+"needs attention", and nothing in an immutable ledger does, which is A5's own line.
+
+An unrecognised action falls back to neutral, and that fallback is **load-bearing rather than
+defensive**: `audit_event` is append-only and never pruned, so it holds rows written by every version
+that ever ran, including actions a later release stopped declaring. The ledger renders them.
+
+**Sorting on this screen sorts the page, not the table.** A header click reorders the hundred rows in
+the payload and nothing more — which is the honest reading of `manualPagination`, not a shortfall
+against it. Wiring the sort to the query string would be a server-sort feature, and `queryEvents`
+orders by `seq` deliberately.
+
+**"Newer/Older keep their contract" overstates what exists, and phase 5 did not invent the
+difference.** Only Older was ever built: `AuditFilter` takes `beforeSeq` and nothing else. Filed as
+`AUDIT-NO-NEWER`, on §8.5.3's precedent — a layout phase is the wrong place to add behaviour that
+needs its own test surface.
+
 ### 9.5 Document editor (A6)
 
 The file panel with its replace dropzone; the right rail (Who can see it / History / a danger "Take
@@ -731,6 +779,44 @@ Deutsch in amber beneath — not one tab at a time. Read as deliberate: translat
 visible is the actual task, and the panes are all mounted anyway (§6.1). The chips therefore become
 status-and-anchor rather than tabs. `locale-tab-{locale}` test ids stay.
 
+**Amended in phase 5.**
+
+**The stacked panes are an opt-in `layout` prop, and only the document editor passes it.** The
+interpretation above is right for the screen A6 draws, but `LocaleTabs` is shared by **six** editors —
+documents, faq, certifications, controls, subprocessors, updates — and only this one has a mockup.
+Making `stacked` the component's behaviour would silently redesign five screens nobody drew and whose
+specs assert tab visibility. `layout` therefore defaults to `tabs`. The cost is one component with two
+behaviours, and it is recorded here as deliberate so it does not later read as drift.
+
+**The take-down confirmation replaces the `window.confirm()`** the delete button guarded itself with,
+for two reasons. A checkbox naming the cost is a confirmation; a dialog asking "are you sure" is a
+keystroke. And a JS dialog blocks Playwright's event loop entirely until a handler dismisses it, so
+any spec reaching that button would have had to register one or hang — `admin-requesters.spec.ts`
+carries exactly that workaround for its own screen, and nothing covered `document-delete`, which is
+why nothing had hung yet.
+
+**"Active grants" means §4-live.** An inert grant counts — its holder was invited to this document and
+would lose it — and an expired or revoked one does not. That is `documentGrantCount`, which reaches
+liveness through `grantIsLive` rather than through the stricter `grantConfersDocument`.
+
+**The History block reads `subjectType: 'document'`,** so file uploads and deletions are **not** in
+it: those are recorded against `document_file` with the document id in `meta`. The block is about the
+document's own life — published, archived, retitled — and the file list above it already says what
+files exist. It projects `{ id, at, action }` rather than returning `queryEvents`' rows, because a
+load's return value is serialised to the browser whether a component reads it or not and those rows
+carry `ip` and `ua` (§10, and CLAUDE.md's audit invariant).
+
+**The visibility panel answers from tier *and* status.** The delivery route and the portal listing both
+gate on `status = 'published'`, so an unpublished document's scope is not wrong, only not yet in
+effect — and a freshly created document is `draft`, which makes that the ordinary reading rather than
+an edge case. A `public`-tier document states itself directly instead of rendering `ScopeSummary`'s
+empty-scope fallback, which would read as an assurance of restriction that is not true.
+
+**A6 came down to one filled button** (A10): Publish, because it is the action the screen exists to
+reach; the two saves and the upload are `secondary`. §11's walk reads the nav and so never checked a
+detail route — that was left as it is, so the *other* detail routes are not audited in this phase, and
+the e2e case added for this screen is the only thing watching it.
+
 ### 9.6 Branding (A7)
 
 The live contrast readout is the only new mechanism, and it shares §2.4's function.
@@ -738,6 +824,18 @@ The live contrast readout is the only new mechanism, and it shares §2.4's funct
 Save/Discard with a last-saved line. "What this affects" is static copy, including its load-bearing
 line — **not this console** — which is true precisely because the console's accent is a `--ui-` token
 and the operator's is `--tc-`, and it stays true only while that boundary does.
+
+**Amended in phase 5.**
+
+**Discard is a link, not a `type="reset"`.** There is no client state to roll back — the fields are
+what the load returned — so discarding *is* re-reading the server. A reset after a failed submit would
+restore the rejected values, which is the opposite of what the word means. It carries
+`data-sveltekit-reload`, because SvelteKit's client router treats a link to the page it is already on
+as a no-op and never re-runs the load, leaving every field exactly as the operator left it.
+
+**The readout measures the operator's primary colour against their own surface colour.** That is the
+pair §2.4 measures and the pair a portal visitor has to resolve — not a measurement against the
+console, which the page's own copy says branding does not affect.
 
 ### 9.7 API tokens (A8)
 
@@ -753,6 +851,29 @@ moment the credential exists outside the caller's hands (§3.2).
 
 A8's other note is kept as written: the reveal is a block on the page, not a modal, because a modal
 would be the only path to the secret and closing it by accident would lose it.
+
+**Amended in phase 5, by building it.** The resolution above is right and is what shipped, but it
+depends on two things it did not say, and one of them would have failed silently.
+
+**The form carries no `use:enhance`, and must not.** Kit's fallback applies an action result only when
+`location.pathname === action.pathname` — *"otherwise `form` will be updated erroneously"*,
+`@sveltejs/kit/src/runtime/app/forms.js` — so an enhanced cross-route post discards the result
+entirely. The one credential this form exists to produce would have been dropped on the floor without
+an error. The native POST is also what makes the dismissal work: the browser sits on
+`/{locale}/admin/tokens?/mint` afterwards, so "I have stored it" is a *real* navigation to the clean
+path. Enhance it and the URL is already clean, and that link does nothing.
+
+**A rejected mint redirects back to the form** rather than returning `fail()`, which — unenhanced —
+would render the token table while telling the operator a field is required, with no field on screen.
+`redirect(303, '/{locale}/admin/tokens/new?error=<field>')` names the field in the query, which is all
+there is to carry: a rejected mint produced no token and no row, so nothing is persisted and nothing
+secret travels. `error-token` stays exactly where it is.
+
+**And the claim that `api.spec.ts` could not tell the difference was too strong.** Every frozen id
+survives verbatim, which is §10's contract and the thing that mattered; what needed one edit is the
+response-URL predicate its `submitAndWait` waits on, because the POST target moving is the whole point
+of this resolution. Five cases time out on `waitForResponse` without it — verified by running the spec
+untouched first.
 
 ### 9.8 Insights (new route)
 
@@ -850,7 +971,15 @@ Each ends green. Nothing half-lands.
    consumes it (§5.2). And `/admin/grants/[id]`, a route this spec did not schedule, was built to
    close `GRANT-DETAIL-MISSING` — §7.4 sheds two columns *into the detail view*, and until this phase
    there was no detail view to shed them into.
-5. **Content and settings screens** — A5, A6, A7, A8.
+5. **Content and settings screens** — A5, A6, A7, A8. **Landed with three additions and one
+   deliberate omission.** Two pieces of shared groundwork this list did not schedule: `DataTable`'s
+   **density** prop, because A5's 32px ledger row is a property of the table and not of the page; and
+   **`$lib/contrast.ts`**, because A7's readout runs in the browser and the maths it needs lived in a
+   server module a component may never import. Plus one refactor §4 had been asking for since phase 4
+   wrote its liveness inline: **`grantIsLive`**, named once in SQL before A6's take-down count became
+   its second caller. Left out deliberately: **`settings/access` and `settings/integrations`**. This
+   list scopes the phase as A5–A8, neither screen has a mockup, and inventing layouts for them would
+   make the design mine rather than the A-series'.
 6. **Sweep** — a screenshot pass at 1440×900 and 900×900 against the mockups, and the backlog
    entries below.
 

@@ -46,7 +46,13 @@ async function mintTokenViaAdmin(
 	for (const key of labelKeys) {
 		await page.getByTestId(`token-label-${key}`).check();
 	}
-	await submitAndWait(page, 'token-create', '/admin/tokens/new');
+	// `/admin/tokens`, not `/admin/tokens/new`: the form posts to the *list*
+	// route's `mint` (spec §9.7), so the response carrying the secret comes back
+	// from `/de/admin/tokens?/mint`. Every id above is unchanged — the move was
+	// always going to alter the URL and nothing else. `api.spec.ts` carries the
+	// same line for the same reason; the duplication is the one this file's own
+	// header explains.
+	await submitAndWait(page, 'token-create', '/admin/tokens');
 
 	const token = (await page.getByTestId('token-value').innerText()).trim();
 	expect(token).toMatch(/^tc_[A-Z2-7]{8}_[A-Z2-7]{52}$/);

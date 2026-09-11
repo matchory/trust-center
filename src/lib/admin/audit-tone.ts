@@ -2,7 +2,7 @@
  * What tone an audit action reads in — spec §9.4's "per-action colour coding",
  * resolved by the action's **verb** rather than by its subject.
  *
- * `META_KEYS` declares 93 actions across 28 subject families and 31 verbs. A
+ * `META_KEYS` declares 91 actions across 28 subject families and 31 verbs. A
  * hue per family needs 28 hues the token layer does not have; the verbs, by
  * contrast, cluster hard — 23 `updated`, 15 `created`, 14 `deleted` — and
  * answer the question an auditor scanning a ledger is actually asking, which
