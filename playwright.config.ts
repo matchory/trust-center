@@ -24,14 +24,19 @@ export default defineConfig({
 	// Pin the browser's locale so Accept-Language (which resolveLocale()
 	// honours at the unprefixed root) is deterministic across machines/CI,
 	// rather than depending on the host's LANG/OS locale.
-	use: { baseURL: PREVIEW, locale: 'de-DE' },
+	// `trace` costs nothing on a green run and is the difference between a flake
+	// that can be diagnosed and one that can only be re-filed. `AUTH-FLAKE` has
+	// been open since phase 4 asking for exactly what a trace holds — the URL the
+	// assertion actually received — and three attempts to reproduce it have come
+	// back with nothing to read because there was nothing to read.
+	use: { baseURL: PREVIEW, locale: 'de-DE', trace: 'retain-on-failure' },
 
 	projects: [
 		{ name: 'app', testIgnore: /origin\.spec\.ts$/ },
 		{
 			name: 'origin',
 			testMatch: /origin\.spec\.ts$/,
-			use: { baseURL: ORIGIN_PREVIEW, locale: 'de-DE' }
+			use: { baseURL: ORIGIN_PREVIEW, locale: 'de-DE', trace: 'retain-on-failure' }
 		}
 	],
 

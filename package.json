@@ -22,6 +22,7 @@
 		"format": "prettier --write .",
 		"test:unit": "vitest run --config vitest.config.ts",
 		"test:integration": "vitest run --config vitest.integration.config.ts",
+		"test:integration:shuffle": "vitest run --config vitest.integration.config.ts --sequence.shuffle.files --sequence.shuffle.tests --reporter=default --reporter=json --outputFile=.test-logs/integration-shuffle.json",
 		"test:e2e": "node --env-file-if-exists=.env node_modules/@playwright/test/cli.js test",
 		"bench": "vitest run --config tests/bench/vitest.bench.config.ts"
 	},

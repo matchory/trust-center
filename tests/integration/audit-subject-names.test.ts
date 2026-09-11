@@ -30,6 +30,20 @@ const requesterId = randomUUID();
 const requestId = randomUUID();
 const grantId = randomUUID();
 
+/**
+ * A second requester, and its own request and grant, used by nothing but the
+ * erasure case.
+ *
+ * `purgeRequester` is destructive and irreversible within the run, so a case
+ * that purges the shared fixture is a case that can only ever run last — and
+ * `--sequence.shuffle.tests` does not promise that. It ran first at seed 3 and
+ * took the two cases above down with it, which is CLAUDE.md's own line about
+ * a suite passing because of an ordering rather than because of the code.
+ */
+const erasedRequesterId = randomUUID();
+const erasedRequestId = randomUUID();
+const erasedGrantId = randomUUID();
+
 /** A storage adapter that records nothing: `purgeRequester` deletes orphaned
  *  record PDFs after the transaction, and this fixture signs none. */
 const storage = { delete: async () => {} } as unknown as Parameters<
@@ -71,6 +85,27 @@ beforeAll(async () => {
 		termDays: 90,
 		expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
 	});
+
+	await db.insert(requester).values({
+		id: erasedRequesterId,
+		email: 'erased@zollern.example',
+		name: 'To Be Erased',
+		company: 'Zollern',
+		companyDomain: 'zollern.example',
+		locale: 'en'
+	});
+
+	await db
+		.insert(accessRequest)
+		.values({ id: erasedRequestId, requesterId: erasedRequesterId, status: 'approved' });
+
+	await db.insert(accessGrant).values({
+		id: erasedGrantId,
+		requesterId: erasedRequesterId,
+		requestId: erasedRequestId,
+		termDays: 90,
+		expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
+	});
 });
 
 afterAll(async () => {
@@ -78,9 +113,9 @@ afterAll(async () => {
 	// suite shares one database, so an unscoped sweep turns this file's leftovers
 	// into another file's failure. `audit_event` is not deleted from at all —
 	// drizzle/0003's trigger forbids it — which is why nothing here writes one.
-	await db.delete(accessGrant).where(inArray(accessGrant.id, [grantId]));
-	await db.delete(accessRequest).where(inArray(accessRequest.id, [requestId]));
-	await db.delete(requester).where(inArray(requester.id, [requesterId]));
+	await db.delete(accessGrant).where(inArray(accessGrant.id, [grantId, erasedGrantId]));
+	await db.delete(accessRequest).where(inArray(accessRequest.id, [requestId, erasedRequestId]));
+	await db.delete(requester).where(inArray(requester.id, [requesterId, erasedRequesterId]));
 	await db.delete(staffUser).where(inArray(staffUser.id, [staffId]));
 	await sql.end();
 });
@@ -184,23 +219,31 @@ describe('resolveAuditNames', () => {
 	});
 
 	it('reports an erased requester as erased and never returns the blanked address', async () => {
-		await purgeRequester(db, { requesterId, staffUserId: staffId, ip: null, storage });
+		// Purges its *own* requester, not the shared one. `purgeRequester` cannot be
+		// undone inside a run, so a case that erases the shared fixture is a case
+		// that must run last — and shuffling tests does not promise that.
+		await purgeRequester(db, {
+			requesterId: erasedRequesterId,
+			staffUserId: staffId,
+			ip: null,
+			storage
+		});
 
 		const names = await resolveAuditNames(db, [
-			row({}),
+			row({ subjectId: erasedGrantId }),
 			row({
 				action: 'access_request.approved',
 				subjectType: 'access_request',
-				subjectId: requestId
+				subjectId: erasedRequestId
 			})
 		]);
 
-		expect(names[`access_grant:${grantId}`]).toEqual({ label: null, erased: true });
-		expect(names[`access_request:${requestId}`]).toEqual({ label: null, erased: true });
+		expect(names[`access_grant:${erasedGrantId}`]).toEqual({ label: null, erased: true });
+		expect(names[`access_request:${erasedRequestId}`]).toEqual({ label: null, erased: true });
 
-		// The assertion that matters, and the reason this test is last: a resolver
-		// that joined naively would publish `purged-<uuid>@invalid` into a ledger
-		// that can never be corrected, which is worse than the uuid it replaced.
+		// The assertion that matters: a resolver that joined naively would publish
+		// `purged-<uuid>@invalid` into a ledger that can never be corrected, which
+		// is worse than the uuid it replaced.
 		expect(JSON.stringify(names)).not.toContain('@invalid');
 	});
 });

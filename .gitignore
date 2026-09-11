@@ -27,6 +27,9 @@ Thumbs.db
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 
+# Flake capture — INT-SHUFFLE-ONE-OFF
+.test-logs/
+
 # Playwright
 test-results/
 playwright-report/
