@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { AUDIT_VERB_TONE } from '../../src/lib/admin/audit-tone';
 import {
+	AUDIT_SUBJECT,
 	AUDIT_VERB_SENTENCE,
 	DETAIL,
+	LOOKUP_KINDS,
 	SUBJECT_KINDS,
 	SUBJECT_NOUN
 } from '../../src/lib/admin/audit-subject';
+import { META_KEYS } from '../../src/lib/server/audit/meta-keys';
 
 const EN = { locale: 'en' } as const;
 const DE = { locale: 'de' } as const;
@@ -69,5 +72,66 @@ describe('the audit sentence vocabulary', () => {
 		for (const [key, detail] of Object.entries(DETAIL)) {
 			expect(detail.metaKey, key).toBeTruthy();
 		}
+	});
+});
+
+describe('the audit subject map', () => {
+	it('declares a subject for every action META_KEYS declares', () => {
+		// The exhaustiveness that matters, and it cannot be a compile error: action
+		// names are strings in a `Record<string, …>`, so a new action type-checks
+		// fine and would render the unknown-action fallback forever. This names the
+		// action it did not know, so the fix is one line.
+		const undeclared = Object.keys(META_KEYS).filter((action) => !(action in AUDIT_SUBJECT));
+
+		expect(undeclared).toEqual([]);
+	});
+
+	it('declares no subject for an action META_KEYS does not have', () => {
+		// The other direction. An action renamed in META_KEYS leaves a dead entry
+		// here that renders for nothing and reads as coverage it is not.
+		const orphaned = Object.keys(AUDIT_SUBJECT).filter((action) => !(action in META_KEYS));
+
+		expect(orphaned).toEqual([]);
+	});
+
+	it('never reads a meta key its action does not publish', () => {
+		// The check `audit-tone` had no equivalent of, and the cheapest one here.
+		// `applyMetaFreeze` drops an undeclared key at the write, so a spec naming
+		// one renders a blank cell with nothing anywhere to notice — a silent hole
+		// in a compliance record. Both the name source and the detail clause read
+		// `meta`, so both are checked.
+		const bad: string[] = [];
+
+		for (const [action, spec] of Object.entries(AUDIT_SUBJECT)) {
+			const declared = META_KEYS[action] ?? [];
+			if (spec.name.from === 'meta' && !declared.includes(spec.name.key)) {
+				bad.push(`${action} reads meta.${spec.name.key}`);
+			}
+			if (spec.detail && !declared.includes(DETAIL[spec.detail].metaKey)) {
+				bad.push(`${action} details on meta.${DETAIL[spec.detail].metaKey}`);
+			}
+		}
+
+		expect(bad).toEqual([]);
+	});
+
+	it('looks up only the kinds the resolver can probe', () => {
+		// `resolveAuditNames` probes staff_user, requester, api_token and document,
+		// plus the three tables that resolve *through* to a requester. A spec asking
+		// for a lookup of anything else resolves to nothing and silently degrades to
+		// the bare noun, which reads as a design choice rather than as a bug.
+		const unprobed = Object.entries(AUDIT_SUBJECT)
+			.filter(([, spec]) => spec.name.from === 'lookup' && !LOOKUP_KINDS.has(spec.kind))
+			.map(([action]) => action);
+
+		expect(unprobed).toEqual([]);
+	});
+
+	it('declares a kind the noun map has a word for', () => {
+		const unnamed = Object.entries(AUDIT_SUBJECT)
+			.filter(([, spec]) => !(spec.kind in SUBJECT_NOUN))
+			.map(([action]) => action);
+
+		expect(unnamed).toEqual([]);
 	});
 });

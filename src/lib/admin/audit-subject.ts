@@ -303,3 +303,241 @@ function countOf(value: unknown): number {
 function listOf(value: unknown): string {
 	return Array.isArray(value) ? value.join(', ') : String(value);
 }
+
+/**
+ * Where a subject's name comes from. The four sources are not alternatives a
+ * caller picks between — each action has exactly one, decided by what spec §10
+ * permits the event to hold.
+ */
+export type NameSource =
+	/** `meta[key]`, frozen at write time. 39 of the 91 actions. */
+	| { readonly from: 'meta'; readonly key: string }
+	/** `subject_id` is already the name: a company domain, a settings key. */
+	| { readonly from: 'id' }
+	/** Resolved server-side, because §10 forbids the event to carry it. */
+	| { readonly from: 'lookup' }
+	/** There is no name and there never was — the noun alone. */
+	| { readonly from: 'none' };
+
+export interface SubjectSpec {
+	/**
+	 * The noun this reads as, and — where `name` is a lookup — which table the
+	 * resolver probes. **Not always the row's `subject_type`**: `nda_record.
+	 * downloaded`'s subject is an acceptance, but its `meta` names the template,
+	 * so it reads as an agreement. The column says what was touched; this says
+	 * what an auditor is looking at.
+	 */
+	readonly kind: SubjectKind;
+	readonly name: NameSource;
+	readonly detail?: DetailKey;
+}
+
+/**
+ * The kinds `resolveAuditNames` can actually probe. A spec asking for a lookup
+ * of anything else resolves to nothing and degrades silently to the bare noun,
+ * which reads as a design choice rather than as a bug — so the unit test
+ * refuses it.
+ */
+export const LOOKUP_KINDS: ReadonlySet<SubjectKind> = new Set([
+	'access_grant',
+	'access_request',
+	'api_token',
+	'document',
+	'document_file'
+]);
+
+const meta = (key: string) => ({ from: 'meta', key }) as const;
+const id = { from: 'id' } as const;
+const lookup = { from: 'lookup' } as const;
+const none = { from: 'none' } as const;
+
+/**
+ * Every declared action and what its subject reads as. Grouped and commented to
+ * match `META_KEYS`, so the two files can be read side by side — the freeze says
+ * what a row may carry, this says what the ledger makes of it.
+ *
+ * `tests/unit/audit-subject.test.ts` holds four lines here that the type system
+ * cannot: that this map and `META_KEYS` name the same 91 actions in both
+ * directions, that no `meta` source or detail clause reads a key its action does
+ * not publish, and that no lookup asks for a kind the resolver cannot probe.
+ */
+export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
+	// --- Access requests -----------------------------------------------------
+	// Every one a lookup. The name is a requester's address, which §10 confines
+	// to ip/ua/actor_id — it is not in the event and cannot be put there. This
+	// group is the constraint the whole module was built around.
+	'access_request.submitted': { kind: 'access_request', name: lookup, detail: 'documentCount' },
+	'access_request.pending': { kind: 'access_request', name: lookup },
+	'access_request.approved': { kind: 'access_request', name: lookup, detail: 'tiers' },
+	'access_request.denied': { kind: 'access_request', name: lookup, detail: 'tiers' },
+	'access_request.info_requested': { kind: 'access_request', name: lookup },
+
+	// --- Grants, requesters, erasure ----------------------------------------
+	// The four `requester.*` verbs take no subject slot at all — their subject
+	// *is* their actor, and naming the same person twice in one sentence is
+	// noise. `none` rather than `lookup` so they cost no probe either.
+	//
+	// `requester.purged` is `none` for a sharper reason: its subject is the
+	// person who was just erased, so a lookup would resolve to `erased
+	// requester` and the row would read "l.reiter erased erased requester".
+	'access_grant.invited': { kind: 'access_grant', name: lookup, detail: 'termDays' },
+	'access_grant.revoked': { kind: 'access_grant', name: lookup },
+	'requester.sign_in_requested': { kind: 'requester', name: none },
+	'requester.signed_in': { kind: 'requester', name: none },
+	'requester.signed_out': { kind: 'requester', name: none },
+	'requester.purged': { kind: 'requester', name: none, detail: 'eventsPseudonymized' },
+
+	// --- Access rules --------------------------------------------------------
+	// `pattern` is in the event, frozen. A rule is editable and deletable, so the
+	// pattern as it read on the day is the honest one — the same argument
+	// `access/attribution.ts` makes about which rule decided a request.
+	'access_rule.created': { kind: 'access_rule', name: meta('pattern') },
+	'access_rule.updated': { kind: 'access_rule', name: meta('pattern') },
+	'access_rule.deleted': { kind: 'access_rule', name: meta('pattern') },
+
+	// --- Labels and CRM facts ------------------------------------------------
+	// A deleted label's row is gone and its event declares no keys, so `a label`
+	// is the whole honest sentence. The facts carry the domain they are about in
+	// `pattern`, which is the clause, not the name.
+	'label.created': { kind: 'label', name: meta('key') },
+	'label.deleted': { kind: 'label', name: none },
+	'api.fact.asserted': { kind: 'label', name: meta('label'), detail: 'pattern' },
+	'api.fact.retracted': { kind: 'label', name: meta('label'), detail: 'pattern' },
+	'api.fact.deleted': { kind: 'label', name: none, detail: 'pattern' },
+
+	// --- Inbound API tokens --------------------------------------------------
+	// `revoked` declares nothing, but a revoked token keeps its row — unlike a
+	// deleted label — so this one is a lookup rather than a bare noun.
+	'api_token.created': { kind: 'api_token', name: meta('name') },
+	'api_token.revoked': { kind: 'api_token', name: lookup },
+
+	// --- Access groups -------------------------------------------------------
+	'access_group.created': { kind: 'access_group', name: meta('slug') },
+	'access_group.updated': { kind: 'access_group', name: meta('slug') },
+	'access_group.translation.updated': { kind: 'access_group', name: none, detail: 'locales' },
+	'access_group.deleted': { kind: 'access_group', name: meta('slug'), detail: 'documentCount' },
+
+	// --- Documents -----------------------------------------------------------
+	// The one content family worth a probe: `document.downloaded` and
+	// `document_file.*` are the rows §9.4's `info` tone exists for — "who
+	// exported what" — and their `meta` carries a uuid rather than a name.
+	// `document.deleted` is `none` because the row is gone; every other document
+	// action resolves, including a file's, through `meta.documentId`.
+	'document.created': { kind: 'document', name: meta('slug') },
+	'document.updated': { kind: 'document', name: meta('slug') },
+	'document.translation.updated': { kind: 'document', name: lookup, detail: 'locales' },
+	'document.published': { kind: 'document', name: lookup },
+	'document.archived': { kind: 'document', name: lookup },
+	'document.deleted': { kind: 'document', name: none },
+	'document.downloaded': { kind: 'document_file', name: lookup, detail: 'version' },
+	'document_file.uploaded': { kind: 'document_file', name: lookup, detail: 'filename' },
+	'document_file.deleted': { kind: 'document_file', name: lookup },
+	'document_category.created': { kind: 'document_category', name: meta('slug') },
+	'document_category.updated': { kind: 'document_category', name: none },
+	'document_category.deleted': { kind: 'document_category', name: none },
+
+	// --- FAQ answers ---------------------------------------------------------
+	'answer.created': { kind: 'answer', name: meta('slug') },
+	'answer.updated': { kind: 'answer', name: meta('slug') },
+	'answer.published': { kind: 'answer', name: meta('slug') },
+	'answer.translation.updated': { kind: 'answer', name: none, detail: 'locales' },
+	'answer.deleted': { kind: 'answer', name: none },
+
+	// --- Certifications ------------------------------------------------------
+	'certification.created': { kind: 'certification', name: meta('slug') },
+	'certification.updated': { kind: 'certification', name: meta('slug') },
+	'certification.published': { kind: 'certification', name: meta('slug') },
+	'certification.translation.updated': { kind: 'certification', name: none, detail: 'locales' },
+	'certification.deleted': { kind: 'certification', name: none },
+
+	// --- Controls ------------------------------------------------------------
+	'control.created': { kind: 'control', name: meta('slug') },
+	'control.updated': { kind: 'control', name: meta('slug') },
+	'control.published': { kind: 'control', name: meta('slug') },
+	'control.translation.updated': { kind: 'control', name: none, detail: 'locales' },
+	'control.deleted': { kind: 'control', name: none },
+	'control_group.created': { kind: 'control_group', name: meta('slug') },
+	'control_group.updated': { kind: 'control_group', name: none },
+	'control_group.deleted': { kind: 'control_group', name: none },
+
+	// --- Subprocessors -------------------------------------------------------
+	'subprocessor.created': { kind: 'subprocessor', name: meta('slug') },
+	'subprocessor.updated': { kind: 'subprocessor', name: meta('slug') },
+	'subprocessor.published': { kind: 'subprocessor', name: meta('slug') },
+	'subprocessor.translation.updated': { kind: 'subprocessor', name: none, detail: 'locales' },
+	'subprocessor.deleted': { kind: 'subprocessor', name: none },
+
+	// --- Update posts --------------------------------------------------------
+	// The action reads `update.*` while the subject type is `update_post`; the
+	// noun follows the subject, as it does everywhere else.
+	'update.created': { kind: 'update_post', name: meta('slug') },
+	'update.updated': { kind: 'update_post', name: meta('slug') },
+	'update.published': { kind: 'update_post', name: meta('slug') },
+	'update.translation.updated': { kind: 'update_post', name: none, detail: 'locales' },
+	'update.deleted': { kind: 'update_post', name: none },
+
+	// --- NDA templates -------------------------------------------------------
+	// `nda_record.downloaded` is the one row whose noun deliberately parts from
+	// its `subject_type`: the subject is an acceptance, but `meta` names the
+	// template and the version, and "downloaded agreement mutual-nda — version 4"
+	// is what an auditor is looking at.
+	//
+	// `nda_acceptance.recorded` is `none` because its actor is the person who
+	// signed: "l.kaya@trumpf.example recorded a signature" says it once.
+	'nda_template.created': { kind: 'nda_template', name: meta('slug') },
+	'nda_template.updated': { kind: 'nda_template', name: meta('slug') },
+	'nda_template.translation.updated': { kind: 'nda_template', name: none, detail: 'locales' },
+	'nda_template.retired': { kind: 'nda_template', name: none },
+	'nda_template_version.created': { kind: 'nda_template_version', name: meta('version') },
+	'nda_template_version.updated': {
+		kind: 'nda_template_version',
+		name: none,
+		detail: 'locales'
+	},
+	'nda_template_version.published': { kind: 'nda_template_version', name: none },
+	'nda_acceptance.recorded': { kind: 'nda_acceptance', name: none },
+	'nda_record.downloaded': { kind: 'nda_template', name: meta('slug'), detail: 'version' },
+
+	// --- Reports and exports -------------------------------------------------
+	// `access_report.generated`'s subject id *is* the company domain, so it reads
+	// without a probe and without a meta key. The two CSV exports have no subject
+	// at all — the noun is the export and the clause is how much left the box,
+	// which is the whole question those rows exist to answer.
+	'access_report.generated': { kind: 'company', name: id },
+	'audit_export.generated': { kind: 'audit_export', name: none, detail: 'rowCount' },
+	'request_export.generated': { kind: 'request_export', name: none, detail: 'rowCount' },
+
+	// --- Settings ------------------------------------------------------------
+	// `subject_id` is the settings key — `access`, `branding` — so `id` again.
+	'settings.access.updated': { kind: 'setting', name: id },
+	'settings.branding.updated': { kind: 'setting', name: id, detail: 'changed' },
+
+	// --- Event endpoints (egress) -------------------------------------------
+	// `name` is the operator's label for the endpoint. The URL is deliberately
+	// not in `meta` and is deliberately not here: it carries a shared secret in
+	// its query string.
+	'event_endpoint.created': { kind: 'event_endpoint', name: meta('name') },
+	'event_endpoint.updated': { kind: 'event_endpoint', name: meta('name') },
+	'event_endpoint.deleted': { kind: 'event_endpoint', name: meta('name') },
+	'event_endpoint.disabled': { kind: 'event_endpoint', name: meta('name'), detail: 'reason' },
+
+	// --- Subscriptions -------------------------------------------------------
+	// Never named, and that is a decision rather than an omission: a subscriber's
+	// address is personal data that `purgeRequester` does not reach, so it must
+	// not be rendered into a ledger that can never be corrected. The topic count
+	// is company data and is what these rows have to say.
+	'subscription.requested': { kind: 'subscription', name: none, detail: 'topicCount' },
+	'subscription.confirmed': { kind: 'subscription', name: none },
+	'subscription.topics_changed': { kind: 'subscription', name: none, detail: 'topicCount' },
+	'subscription.unsubscribed': { kind: 'subscription', name: none },
+
+	// --- Staff authentication ------------------------------------------------
+	// All four take their actor as their subject, so none renders a subject name.
+	// A refused login has no `staff_user` row to point at at all — the IdP claims
+	// are in `meta` and withheld from every consumer (`WITHHELD_META_KEYS`), so
+	// `reason` is the clause and the identity stays where it was put.
+	'staff.login_failed': { kind: 'staff', name: none, detail: 'reason' },
+	'staff.login.denied': { kind: 'staff', name: none, detail: 'reason' },
+	'staff.login.succeeded': { kind: 'staff', name: none, detail: 'role' },
+	'staff.logout': { kind: 'staff', name: none }
+};
