@@ -27,11 +27,17 @@ column is the only thing that separates them:
    are the largest group, and treating them as FIX is how this phase would turn into phase 7 without
    anybody deciding to start phase 7.
 
-## Coverage, and two figures this harness cannot photograph
+## Coverage
+
+The seed was extended once, after a first pass against an almost-empty console produced two false
+findings — A1-3 and A4-2 both reported as missing something the build renders only when there is
+something to render. It now produces a blocked grant, one expiring inside the week, a revoked one and
+therefore a populated attention registry. **An empty screen is not a cheap comparison, it is a
+misleading one.**
 
 | Figure | Captured | Note |
 | ------ | -------- | ---- |
-| A1 | `1440x900-en/overview.png` | Compared. Three of its four tiles have no data to draw a sub-line from — see A1-7. |
+| A1 | `1440x900-en/overview.png` | Compared, against a console with all four tiles non-zero. |
 | A1d | — | Not captured: the console's dark mode is a viewer preference, and the harness photographs the default theme. The top bar's Light/Dark/System control is itself a finding (A1-12). |
 | A2 | `1440x900-en/requests.png` | Compared. |
 | A3 | `1440x900-en/request-detail.png` | Compared. |
@@ -39,7 +45,7 @@ column is the only thing that separates them:
 | A5 | `1440x900-en/audit.png` | Compared. |
 | A6 | `1440x900-en/document-detail.png` | Compared. |
 | A7 | `1440x900-en/settings-branding.png` | Compared. |
-| A8 | `1440x900-en/tokens.png` | Compared **except the secret reveal**, which is A8's whole subject — the harness navigates to the page, and navigation is what dismisses a one-shot reveal. See A8-1. |
+| A8 | `1440x900-en/tokens.png`, `tokens-reveal.png` | Compared, reveal included. The reveal cannot be a manifest entry — it is one-shot and the walk's own `goto` dismisses it — so each pass mints its own token and photographs where the mint lands. |
 | A9 | `900x900-de/grants.png` | Compared. The only figure drawn in German, and the only one at 900×900. |
 | A10 | — | **Cannot be captured.** `/admin/_states` returns 404 outside dev (§9.9, deliberately), and the harness runs `build/index.js`. A10's type ladder was checked against `src/app.css` instead, which is better evidence than a screenshot — see A10-1. |
 
@@ -51,11 +57,11 @@ column is the only thing that separates them:
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
 | A1-1 | The "Waiting for a decision" sub-line renders a **date** (`Oldest since 09/11/2026`) where §8.1's own table says **"age of the oldest"** and A1 draws `Oldest has waited 2 d 4 h`. `admin_overview_waiting_oldest` is `"Oldest since {date}"` through `formatDate`. This contradicts the spec, not just the figure. | FIX     |               |
 | A1-2 | A1 gives the page two header actions — `Export audit` (secondary) and `Review 4 requests` (filled). The build has none.                                                                                           | FILE    |               |
-| A1-3 | A1 tones all four tiles: accent for Waiting, white for Active, **amber for Expiring**, **red for Blocked**. The build tones only Waiting; the other three are white regardless of what they report.                | FIX     |               |
+| A1-3 | ~~A1 tones all four tiles and the build tones only Waiting.~~ **Withdrawn — this was a fixture artifact.** The first capture had zero in every tile but the first; with the extended seed the Expiring tile is amber and Blocked is red, exactly as A1 draws. | ✓ | no action |
 | A1-4 | Each A1 tile carries a small glyph top-right (arrow, wrench, clock, triangle). The build has none.                                                                                                                | FIX     |               |
 | A1-5 | A1's "Needs attention" header carries a **count badge** and a right-aligned hint. The build renders that hint as the empty-state body and has no count.                                                           | FIX     |               |
-| A1-6 | A1 collapses the remainder into `1 more — two grants expire within 7 days`. §8.2 specifies this ("shows the top two, and collapses the rest"). Unverified — the seed produced no attention items.                 | —       | needs a fixture |
-| A1-7 | Expiring and Blocked tiles draw no sub-line in the capture. §8.1 wants "nearest two by name" and "Agreement will not render". Both counts are 0, so this is **unverified rather than absent**.                    | —       | needs a fixture |
+| A1-6 | **Verified, and it diverges.** The registry now produces two items and ranks them. But each renders as a **bare underlined sentence**; A1 draws a severity glyph, a bold title, a detail line and a right-aligned action link per item. The collapse row is untested at two items (§8.2 shows the top two). | FIX | |
+| A1-7 | **Verified good.** With data the Expiring tile reads `Simi Oyelaran` (§8.1's "nearest two by name") and Blocked reads `Agreement will not render`, verbatim as §8.1 specifies. | ✓ | no action |
 | A1-8 | A1's "Portal & delivery" lists four rows with **status dots** (Public portal / Webhook / Syslog / Untranslated content). The build lists three without dots (Last published / Audit delivery / Missing translations). | FILE    |               |
 | A1-9 | A1 puts the segment tabs **inside** the embedded panel's header, on one line with "4 of 31 shown" and "All requests →". The build stacks them above the panel with the link on its own line.                       | FIX     |               |
 | A1-10 | A1's embedded table carries SCOPE and WAITING columns and a per-row `Review` button. The build has REQUESTER / STATUS / RECEIVED and no row action.                                                              | FILE    |               |
@@ -111,13 +117,14 @@ migration and no new query.
 | #    | What differs                                                                                                                                                      | Verdict | Where it went |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
 | A4-1 | Segment vocabulary and default, as above.                                                                                                                           | FIX     |               |
-| A4-2 | A4 gives a blocked grant its **own full-width sub-row** under its row, with the reason and an `Open agreement` action. The figure's caption makes this the point: _"never a red sentence squeezed into a cell."_ The build renders a `Blocked` badge in the STATUS cell. | FIX |               |
-| A4-3 | A4 keeps a revoked row **visible and struck through**, with the time and reason under the badge. The build's revoked handling is unverified — the seed produced none. | — | needs a fixture |
+| A4-2 | ~~The build renders a `Blocked` badge instead of A4's sub-row.~~ **Withdrawn — another fixture artifact.** With a blocked grant present the build renders the badge **and** a full-width sub-row beneath its own grant, which is what A4 draws. What is genuinely missing is the sub-row's `Open agreement` action. | FIX |               |
+| A4-3 | **Verified good.** The revoked row stays visible, struck through, with the revocation date under the badge. Only the *reason* is absent, and A4-4 covers that. | ✓ | no action |
 | A4-4 | The revocation **reason** A4 draws does not exist anywhere: §9.2 already decided _"'and reason' comes out. No revocation reason is recorded."_                        | AMEND   |               |
 | A4-5 | A4 has no page-level primary button. The build has a filled `Invite`.                                                                                               | AMEND   |               |
 | A4-6 | A4's EXPIRES cell pairs the date with a remaining-days count (`10 Oct 2026 · 33 d`). The build renders the date alone.                                               | FIX     |               |
 | A4-7 | A4 has a per-row `…` overflow menu. The build has none.                                                                                                             | FILE    |               |
 | A4-8 | Column header sort glyphs (`⇅`) appear on the build and in no figure. Sorting was brought forward from phase 5 by the repository owner's decision (§12).             | AMEND   |               |
+| A4-9 | **§4's first drift has no operator-reachable mechanism.** §4 says a grant becomes blocked when "the effective version was retired", and `effectiveVersion` does filter on `nda_template_version.retired_at` — but **nothing writes that column**. `?/retire` on the agreement sets `nda_template.retired_at`, which `effectiveVersion` never consults. Every test that needs a blocked grant writes the column directly, and so does this phase's seed. The reading is sound; the way an operator reaches it is missing. | FILE | |
 
 ## A5 — Audit log (§9.4)
 
@@ -167,10 +174,10 @@ The divergences are about what goes in it and what the page leads with.
 
 | #    | What differs                                                                                                                                                                            | Verdict | Where it went |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
-| A8-1 | **The reveal block could not be photographed.** It is one-shot and dismissed by navigation, and the harness navigates. This is a harness gap, not a defect — `tests/e2e/api.spec.ts` proves the reveal works. Fix the harness before calling A8 compared. | — | harness |
+| A8-1 | **Now captured** (`tokens-reveal.png`) — the harness mints inside each pass and photographs where the mint lands. The block is there and reads as A8's does, but it has **no `Copy` button**; A8 pairs the field with a filled Copy. A5's Copy JSON shows the pattern already exists. | FIX | |
 | A8-2 | A8 has a **PREFIX** column (`tc_live_9fJ2…`) so an operator can tie a log line to a token. The build has none.                                                                            | FIX     |               |
 | A8-3 | The build carries seven columns to A8's six, adding `ASSERTABLE LABELS` and `CREATED`. Both are real features the figure predates.                                                        | AMEND   |               |
-| A8-4 | A8's revoked row is struck through with `—` in the action column. Unverified — the seed revokes nothing.                                                                                  | —       | needs a fixture |
+| A8-4 | Still unverified — the seed mints tokens but revokes none. Lower value than the grant equivalent, which A4-3 confirmed works.                                                              | —       | needs a fixture |
 | A8-5 | A8's scope vocabulary (`audit:read`, `content:write`, `grants:read`) is illustrative; the real one is `activity:read`, `facts:write`.                                                     | AMEND   |               |
 | A8-6 | A8's button is `New token`; the build's is `Create`.                                                                                                                                     | FIX     |               |
 

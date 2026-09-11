@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { API_CAPABILITIES } from '../../src/lib/api-types';
 import { createDb } from '../../src/lib/server/db';
-import { outboundEmail } from '../../src/lib/server/db/schema';
+import { ndaTemplate, ndaTemplateVersion, outboundEmail } from '../../src/lib/server/db/schema';
 import { gotoAdmin, seedRequestForAgreement, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import { awaitHydration } from '../helpers/hydration';
 
@@ -92,19 +92,6 @@ if (!databaseUrl) {
 }
 
 /**
- * Puts a row on each of the screens a figure covers, by driving the forms an
- * operator would drive. Returns the manifest entries whose ids only exist once
- * the seed has run.
- *
- * An approval rather than an inserted grant, and a minted token rather than an
- * inserted one, because a screenshot's job here is to show a console somebody
- * could have produced — a hand-inserted row can be in a state the forms cannot
- * reach, and then the figure is compared against a screen that does not exist.
- *
- * Everything below also writes audit events, which is A5's corpus at no extra
- * cost: the ledger photographs itself as a side effect of the seed.
- */
-/**
  * Submits and verifies one request against an already-published document,
  * under a **realistic** address.
  *
@@ -147,15 +134,110 @@ async function seedRealisticRequest(
 	await page.getByTestId('verify-confirm').click();
 }
 
+/**
+ * Mints a token through the real form, leaving the browser on the list route
+ * with the one-shot secret revealed.
+ *
+ * The landing is the point: A8's subject is that reveal, and phase 5 moved the
+ * mint action onto the list so the secret appears where it is minted (§9.7).
+ * It cannot be a manifest entry, because the walk's own `goto` is exactly what
+ * dismisses it — so every pass mints its own and photographs where it lands.
+ */
+async function mintToken(page: Page, locale: string): Promise<void> {
+	await gotoAdmin(page, `/${locale}/admin/tokens/new`);
+	await page.getByTestId('token-name').fill(`SIEM export ${randomUUID().slice(0, 4)}`);
+	for (const capability of API_CAPABILITIES) {
+		await page.getByTestId(`token-capability-${capability}`).check();
+	}
+	await submitAndWait(page, 'token-create', '/admin/tokens');
+}
+
+/**
+ * A published `request`-tier document behind **no** group, and therefore behind
+ * no agreement. Returns its id.
+ *
+ * The distinction matters for what it makes possible downstream: §9.2's term
+ * "begins with acceptance", so a grant carrying an NDA requirement has a null
+ * `expires_at` until the requester signs. Only a grant with nothing to sign can
+ * be active with a date on it, which is what "Expiring in 7 days" counts.
+ */
+async function seedPlainDocument(page: Page): Promise<string> {
+	const stamp = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
+
+	await gotoAdmin(page, '/de/admin/documents/categories');
+	await page.getByTestId('category-slug').fill(`plain-${stamp}`);
+	await page.getByTestId('category-name-de').fill(`Berichte ${stamp}`);
+	await page.getByTestId('category-name-en').fill(`Reports ${stamp}`);
+	await submitAndWait(page, 'category-create', '?/create');
+
+	await gotoAdmin(page, '/de/admin/documents/new');
+	await page.getByTestId('document-slug').fill(`pentest-${stamp}`);
+	await page.getByTestId('document-category').selectOption({ label: `Berichte ${stamp}` });
+	await page.getByTestId('document-tier').selectOption('request');
+	await submitAndWait(page, 'document-create', '/admin/documents/new');
+	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
+	const documentId = page.url().split('/').pop()!;
+
+	await submitAndWait(page, 'document-publish', '?/setStatus');
+	return documentId;
+}
+
+/**
+ * Puts a row on each of the screens a figure covers, by driving the forms an
+ * operator would drive. Returns the manifest entries whose ids only exist once
+ * the seed has run.
+ *
+ * An approval rather than an inserted grant, and a minted token rather than an
+ * inserted one, because a screenshot's job here is to show a console somebody
+ * could have produced — a hand-inserted row can be in a state the forms cannot
+ * reach, and then the figure is compared against a screen that does not exist.
+ *
+ * Everything below also writes audit events, which is A5's corpus at no extra
+ * cost: the ledger photographs itself as a side effect of the seed.
+ */
+/**
+ * Opens a verified request from the queue by its holder's address and approves
+ * it, optionally setting the term first.
+ *
+ * By address rather than by id because `seedRealisticRequest` does not return
+ * one: verification moves the address onto the requester and clears
+ * `submitted_email`, so the window in which a row is identifiable by what was
+ * typed into the form has already closed by the time this is called.
+ */
+async function approveFromQueue(page: Page, email: string, termDays?: string): Promise<void> {
+	await gotoAdmin(page, '/de/admin/requests');
+	await page.getByRole('link', { name: email }).click();
+	await awaitHydration(page);
+	if (termDays) await page.getByTestId('decision-term-days').fill(termDays);
+	await submitAndWait(page, 'decision-approve', '?/approve');
+}
+
 async function seedConsole(page: Page): Promise<[slug: string, path: string][]> {
 	const { db, close } = createDb(databaseUrl!);
 	try {
+		// The order below is constrained in three ways, and every one of them was
+		// found by running it:
+		//
+		// 1. **Four public submissions, not five.** `/request` allows five per
+		//    client address per hour, and the walk gets its own address from
+		//    `tests/e2e/fixtures.ts` — so four leaves a margin and five does not.
+		// 2. **Every approval happens while the agreement still renders.** §4:
+		//    `recordRequirements` refuses a decision whose required agreement has
+		//    no renderable version, so the retirement that blocks a grant has to
+		//    come last. Retiring earlier silently refuses the approvals after it.
+		// 3. **Only an `active` grant can be revoked** — the list renders the
+		//    control under `row.state === 'active'` — and a grant carrying an NDA
+		//    requirement is `pending_acceptance` until somebody signs. So the row
+		//    that gets revoked has to hang off the agreement-free document.
 		const seeded = await seedRequestForAgreement(page, db);
 
-		// Two more rows, under addresses that photograph like the figures'. The
-		// per-test client address (`tests/e2e/fixtures.ts`) gives this walk its
-		// own limiter bucket, and three submissions is inside the five-per-hour
-		// allowance — so this spends nobody else's and needs nobody's cleared.
+		// A2's queue needs something in it, under an address that photographs
+		// like the figures'. `seedRequestForAgreement` mints a 60-character
+		// `nda-<epoch>-<uuid>@nomatch-<epoch>-<uuid>`, which is right for a row
+		// assertion and wrong for a photograph: it squeezes every other column
+		// and wraps both the SCOPE cell and the ACCESS EXPIRES header, so a
+		// comparison against a figure drawn with `j.moreau@acme.example` would
+		// report the fixture as a layout defect.
 		await seedRealisticRequest(
 			page,
 			db,
@@ -164,34 +246,79 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 			'Jean Moreau',
 			'Acme Industrie SA'
 		);
+
+		// Approve the NDA-backed request. The proposal names an agreement, so the
+		// grant waits on acceptance — §4's reading, and what A4 draws.
+		await gotoAdmin(page, `/de/admin/requests/${seeded.requestId}`);
+		await submitAndWait(page, 'decision-approve', '?/approve');
+
+		// A8 needs a token on the list, minted through the form rather than
+		// inserted so the row reads as one an operator produced.
+		await mintToken(page, 'de');
+
+		// Two grants that are live *now*, which needs a document with no
+		// agreement behind it: §9.2's term "begins with acceptance", so a grant
+		// still awaiting an NDA has a null `expires_at` and can be neither
+		// expiring nor revocable.
+		const plain = await seedPlainDocument(page);
+
+		// One expiring inside the week — A1's "Expiring in 7 days" tile and A4's
+		// "Expiring soon" segment.
 		await seedRealisticRequest(
 			page,
 			db,
-			seeded.documentId,
+			plain,
+			's.oyelaran@zollern.example',
+			'Simi Oyelaran',
+			'Zollern GmbH & Co. KG'
+		);
+		await approveFromQueue(page, 's.oyelaran@zollern.example', '3');
+
+		// One revoked, for A4's struck-through row.
+		await seedRealisticRequest(
+			page,
+			db,
+			plain,
 			'p.kowalski@jungheinrich.example',
 			'Piotr Kowalski',
 			'Jungheinrich AG'
 		);
+		await approveFromQueue(page, 'p.kowalski@jungheinrich.example');
 
-		// Approve it, which is what puts a grant on A4 and a decided row on A2.
-		// The proposal names an agreement, so the grant waits on acceptance —
-		// which is §4's reading and exactly what A4 draws, rather than a
-		// shortcoming of the seed.
-		await gotoAdmin(page, `/de/admin/requests/${seeded.requestId}`);
-		await submitAndWait(page, 'decision-approve', '?/approve');
+		await gotoAdmin(page, '/de/admin/grants?segment=all');
+		const revoke = page
+			.locator('tr', { hasText: 'p.kowalski@jungheinrich.example' })
+			.locator('[data-testid^="grant-revoke-"]');
+		const revokeId = await revoke.getAttribute('data-testid');
+		if (!revokeId) throw new Error('no revoke control on the grant just approved');
+		await submitAndWait(page, revokeId, '?/revoke');
 
-		// A8 needs a token on the list. Minted through the form so the reveal
-		// block phase 5's move produced is on screen when the shot is taken.
-		await gotoAdmin(page, '/de/admin/tokens/new');
-		await page.getByTestId('token-name').fill(`shots-${randomUUID().slice(0, 8)}`);
-		for (const capability of API_CAPABILITIES) {
-			await page.getByTestId(`token-capability-${capability}`).check();
-		}
-		await submitAndWait(page, 'token-create', '/admin/tokens');
+		// Block the NDA-backed grant, last. §4: a grant cannot be born blocked,
+		// it can only become blocked, and the first of its two drifts is the
+		// effective *version* being retired.
+		//
+		// Written straight to the column, which is what `blocked-grants.test.ts`,
+		// `overview.test.ts` and `nda-templates.test.ts` all do, and for a reason
+		// this seed otherwise refuses to insert state: **no code path writes
+		// `nda_template_version.retired_at`.** `effectiveVersion` reads it and the
+		// version page renders a badge for it, but `?/retire` on the agreement
+		// sets `nda_template.retired_at` — a different column `effectiveVersion`
+		// never consults. §4's first drift has no operator-reachable mechanism,
+		// which is a finding of its own (A4-9) and the reason this cannot be done
+		// the way an operator would.
+		const [template] = await db
+			.select({ id: ndaTemplate.id })
+			.from(ndaTemplate)
+			.where(eq(ndaTemplate.slug, seeded.agreementSlug));
+		if (!template) throw new Error(`no agreement row for ${seeded.agreementSlug}`);
+		await db
+			.update(ndaTemplateVersion)
+			.set({ retiredAt: new Date() })
+			.where(eq(ndaTemplateVersion.templateId, template.id));
 
 		// `testIdPrefix="grant"` composes as `grant-{row.id}` with no `-row-`
 		// segment — read what DataTable emits, not what the call site intends.
-		await gotoAdmin(page, '/de/admin/grants');
+		await gotoAdmin(page, '/de/admin/grants?segment=all');
 		const grantTestId = await page
 			.locator('[data-testid^="grant-"]')
 			.first()
@@ -216,6 +343,13 @@ test('photograph the console', async ({ page }) => {
 	// for an assertion, not a walk.
 	test.setTimeout(15 * 60 * 1000);
 
+	// But a *locator* still gets seconds, not the whole budget. Playwright's
+	// per-action default is the test timeout, so one unresolvable selector in
+	// the seed spends all fifteen minutes waiting and reports a timeout rather
+	// than the selector — which is exactly how this file's first extended run
+	// was debugged the slow way.
+	page.setDefaultTimeout(15_000);
+
 	await signInAsAdmin(page);
 	const seeded = await seedConsole(page);
 
@@ -229,5 +363,10 @@ test('photograph the console', async ({ page }) => {
 			// full-page capture of the audit log compares against nothing.
 			await page.screenshot({ path: `screenshots/${pass.label}/${slug}.png` });
 		}
+
+		// Outside the manifest loop, because the reveal does not survive a
+		// navigation and the loop's next `goto` is a navigation.
+		await mintToken(page, pass.locale);
+		await page.screenshot({ path: `screenshots/${pass.label}/tokens-reveal.png` });
 	}
 });
