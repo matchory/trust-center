@@ -415,6 +415,7 @@
 	"admin_token_capabilities": "Berechtigungen",
 	"admin_token_capabilities_hint": "Mindestens eine. Mehr als das Angekreuzte kann ein Token nicht.",
 	"admin_token_created": "Angelegt",
+	"admin_token_done": "Ich habe es gespeichert",
 	"admin_token_expiry": "Läuft ab am",
 	"admin_token_expiry_hint": "Optional. Leer lassen für ein Token ohne Ablauf.",
 	"admin_token_labels": "Zuweisbare Labels",

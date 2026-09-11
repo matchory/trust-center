@@ -415,6 +415,7 @@
 	"admin_token_capabilities": "Capabilities",
 	"admin_token_capabilities_hint": "At least one. A token can do nothing beyond what is checked here.",
 	"admin_token_created": "Created",
+	"admin_token_done": "I have stored it",
 	"admin_token_expiry": "Expires",
 	"admin_token_expiry_hint": "Optional. Leave empty for a token that never expires.",
 	"admin_token_labels": "Assertable labels",
