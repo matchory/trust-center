@@ -5,8 +5,15 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { API_CAPABILITIES } from '../../src/lib/api-types';
 import { createDb } from '../../src/lib/server/db';
-import { ndaTemplate, ndaTemplateVersion, outboundEmail } from '../../src/lib/server/db/schema';
+import {
+	accessRequest,
+	ndaTemplate,
+	ndaTemplateVersion,
+	outboundEmail,
+	requester
+} from '../../src/lib/server/db/schema';
 import { gotoAdmin, seedRequestForAgreement, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { blankPdf } from '../helpers/pdf';
 import { awaitHydration } from '../helpers/hydration';
 
 /**
@@ -112,7 +119,7 @@ async function seedRealisticRequest(
 	email: string,
 	name: string,
 	company: string
-): Promise<void> {
+): Promise<string> {
 	await page.goto('/en/request');
 	await awaitHydration(page);
 	await page.fill('input[name="email"]', email);
@@ -132,6 +139,18 @@ async function seedRealisticRequest(
 	await page.goto(`/en/access/verify?token=${encodeURIComponent(token)}`);
 	await awaitHydration(page);
 	await page.getByTestId('verify-confirm').click();
+
+	// The id, so a caller can photograph this request's detail page. Joined to
+	// `requester` rather than read off the request: `submitted_email` is nulled
+	// by the verification transaction above, so after this point the address
+	// lives in exactly one place.
+	const [row] = await db
+		.select({ id: accessRequest.id })
+		.from(accessRequest)
+		.innerJoin(requester, eq(requester.id, accessRequest.requesterId))
+		.where(eq(requester.email, email));
+	if (!row) throw new Error(`no access request was recorded for ${email}`);
+	return row.id;
 }
 
 /**
@@ -180,6 +199,25 @@ async function seedPlainDocument(page: Page): Promise<string> {
 
 	await submitAndWait(page, 'document-publish', '?/setStatus');
 	return documentId;
+}
+
+/**
+ * Puts a PDF on a document, through the form an operator would use.
+ *
+ * A6's subject is the File panel — the current file, its version, its size, who
+ * uploaded it — and a document with no file photographs an empty panel that
+ * compares against nothing. That is how phase 6 first read A6-2 as *"the build
+ * puts an **empty** per-locale File panel at the bottom"*: half of that was the
+ * layout and half was the fixture.
+ */
+async function uploadFile(page: Page, documentId: string, locale: string): Promise<void> {
+	await gotoAdmin(page, `/de/admin/documents/${documentId}`);
+	await page.getByTestId(`file-input-${locale}`).setInputFiles({
+		name: `report-${Date.now().toString(36)}.pdf`,
+		mimeType: 'application/pdf',
+		buffer: Buffer.from(await blankPdf(2))
+	});
+	await submitAndWait(page, `file-upload-${locale}`, '?/uploadFile');
 }
 
 /**
@@ -238,7 +276,7 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 		// and wraps both the SCOPE cell and the ACCESS EXPIRES header, so a
 		// comparison against a figure drawn with `j.moreau@acme.example` would
 		// report the fixture as a layout defect.
-		await seedRealisticRequest(
+		const pendingRequestId = await seedRealisticRequest(
 			page,
 			db,
 			seeded.documentId,
@@ -251,6 +289,10 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 		// grant waits on acceptance — §4's reading, and what A4 draws.
 		await gotoAdmin(page, `/de/admin/requests/${seeded.requestId}`);
 		await submitAndWait(page, 'decision-approve', '?/approve');
+
+		// The document A6 is compared against is the agreement-backed one, so the
+		// file goes there rather than on the plain document the grants need.
+		await uploadFile(page, seeded.documentId, 'de');
 
 		// A8 needs a token on the list, minted through the form rather than
 		// inserted so the row reads as one an operator produced.
@@ -326,7 +368,11 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 
 		// Unprefixed, like ROUTES — each pass adds its own locale.
 		const entries: [string, string][] = [
-			['request-detail', `/admin/requests/${seeded.requestId}`], // A3
+			// **The pending one, not `seeded.requestId`.** That request is approved
+			// during the seed so a grant exists to photograph, and a decided request
+			// renders no decision rail at all — which is A3's entire subject. This
+			// one is also the address A3 itself draws.
+			['request-detail', `/admin/requests/${pendingRequestId}`], // A3
 			['document-detail', `/admin/documents/${seeded.documentId}`] // A6
 		];
 		if (grantTestId) {
