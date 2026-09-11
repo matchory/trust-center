@@ -55,12 +55,12 @@ misleading one.**
 
 | #    | What differs                                                                                                                                                                                                     | Verdict | Where it went |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
-| A1-1 | The "Waiting for a decision" sub-line renders a **date** (`Oldest since 09/11/2026`) where §8.1's own table says **"age of the oldest"** and A1 draws `Oldest has waited 2 d 4 h`. `admin_overview_waiting_oldest` is `"Oldest since {date}"` through `formatDate`. This contradicts the spec, not just the figure. | FIX     |               |
+| A1-1 | The "Waiting for a decision" sub-line renders a **date** (`Oldest since 09/11/2026`) where §8.1's own table says **"age of the oldest"** and A1 draws `Oldest has waited 2 d 4 h`. `admin_overview_waiting_oldest` is `"Oldest since {date}"` through `formatDate`. This contradicts the spec, not just the figure. | FIX     | 4782716 |
 | A1-2 | A1 gives the page two header actions — `Export audit` (secondary) and `Review 4 requests` (filled). The build has none.                                                                                           | FILE    |               |
 | A1-3 | ~~A1 tones all four tiles and the build tones only Waiting.~~ **Withdrawn — this was a fixture artifact.** The first capture had zero in every tile but the first; with the extended seed the Expiring tile is amber and Blocked is red, exactly as A1 draws. | ✓ | no action |
-| A1-4 | Each A1 tile carries a small glyph top-right (arrow, wrench, clock, triangle). The build has none.                                                                                                                | FIX     |               |
-| A1-5 | A1's "Needs attention" header carries a **count badge** and a right-aligned hint. The build renders that hint as the empty-state body and has no count.                                                           | FIX     |               |
-| A1-6 | **Verified, and it diverges.** The registry now produces two items and ranks them. But each renders as a **bare underlined sentence**; A1 draws a severity glyph, a bold title, a detail line and a right-aligned action link per item. The collapse row is untested at two items (§8.2 shows the top two). | FIX | |
+| A1-4 | Each A1 tile carries a small glyph top-right (arrow, wrench, clock, triangle). The build has none.                                                                                                                | FIX     | fab697d |
+| A1-5 | A1's "Needs attention" header carries a **count badge** and a right-aligned hint. The build renders that hint as the empty-state body and has no count.                                                           | FIX     | fab697d |
+| A1-6 | **Verified, and it diverges.** The registry now produces two items and ranks them. But each renders as a **bare underlined sentence**; A1 draws a severity glyph, a bold title, a detail line and a right-aligned action link per item. The collapse row is untested at two items (§8.2 shows the top two). | FIX | fab697d |
 | A1-7 | **Verified good.** With data the Expiring tile reads `Simi Oyelaran` (§8.1's "nearest two by name") and Blocked reads `Agreement will not render`, verbatim as §8.1 specifies. | ✓ | no action |
 | A1-8 | A1's "Portal & delivery" lists four rows with **status dots** (Public portal / Webhook / Syslog / Untranslated content). The build lists three without dots (Last published / Audit delivery / Missing translations). | FILE    |               |
 | A1-9 | A1 puts the segment tabs **inside** the embedded panel's header, on one line with "4 of 31 shown" and "All requests →". The build stacks them above the panel with the link on its own line.                       | FIX     |               |
@@ -75,10 +75,10 @@ misleading one.**
 
 | #    | What differs                                                                                                                                              | Verdict | Where it went |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
-| A2-1 | A2 has a **DOMAIN** column in mono (`acme.example`); the build has **COMPANY** instead. The domain is what a rule matches on, which is why A2 shows it.    | FIX     |               |
-| A2-2 | A2 stacks the requester cell — email in medium over `Name · Department` in faint. The build puts email and name side by side on one line.                  | FIX     |               |
+| A2-1 | A2 has a **DOMAIN** column in mono (`acme.example`); the build has **COMPANY** instead. The domain is what a rule matches on, which is why A2 shows it.    | FIX     | 2b016ce |
+| A2-2 | A2 stacks the requester cell — email in medium over `Name · Department` in faint. The build puts email and name side by side on one line.                  | FIX     | 2b016ce |
 | A2-3 | A2 gives every row a `Review` button (pending) or `Open →` link (decided). The build makes the email the only link and has no row action.                  | FILE    |               |
-| A2-4 | A2's RECEIVED is `5 Sep 09:12` — date and time, mono. The build renders `09/11/2026`, numeric date only.                                                   | FIX     |               |
+| A2-4 | A2's RECEIVED is `5 Sep 09:12` — date and time, mono. The build renders `09/11/2026`, numeric date only.                                                   | FIX     | 2b016ce |
 | A2-5 | Segment vocabulary and counts (`Pending 4 · Decided 27 · All 31`) **match** the build exactly.                                                             | ✓       | no action     |
 | A2-6 | Page description differs; A2's names the auto-approved case explicitly.                                                                                    | AMEND   |               |
 | A2-7 | A2 draws a `Withdrawn` status. That is `REDESIGN-DEFERRED-SURFACES`' fourth surface, deliberate.                                                           | AMEND   |               |
@@ -116,12 +116,12 @@ migration and no new query.
 
 | #    | What differs                                                                                                                                                      | Verdict | Where it went |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
-| A4-1 | Segment vocabulary and default, as above.                                                                                                                           | FIX     |               |
+| A4-1 | Segment vocabulary and default, as above.                                                                                                                           | FIX     | 4782716 (vocabulary; the default stands — see the row) |
 | A4-2 | ~~The build renders a `Blocked` badge instead of A4's sub-row.~~ **Withdrawn — another fixture artifact.** With a blocked grant present the build renders the badge **and** a full-width sub-row beneath its own grant, which is what A4 draws. What is genuinely missing is the sub-row's `Open agreement` action. | FIX |               |
 | A4-3 | **Verified good.** The revoked row stays visible, struck through, with the revocation date under the badge. Only the *reason* is absent, and A4-4 covers that. | ✓ | no action |
 | A4-4 | The revocation **reason** A4 draws does not exist anywhere: §9.2 already decided _"'and reason' comes out. No revocation reason is recorded."_                        | AMEND   |               |
 | A4-5 | A4 has no page-level primary button. The build has a filled `Invite`.                                                                                               | AMEND   |               |
-| A4-6 | A4's EXPIRES cell pairs the date with a remaining-days count (`10 Oct 2026 · 33 d`). The build renders the date alone.                                               | FIX     |               |
+| A4-6 | A4's EXPIRES cell pairs the date with a remaining-days count (`10 Oct 2026 · 33 d`). The build renders the date alone.                                               | FIX     | 2b016ce |
 | A4-7 | A4 has a per-row `…` overflow menu. The build has none.                                                                                                             | FILE    |               |
 | A4-8 | Column header sort glyphs (`⇅`) appear on the build and in no figure. Sorting was brought forward from phase 5 by the repository owner's decision (§12).             | AMEND   |               |
 | A4-9 | **§4's first drift has no operator-reachable mechanism.** §4 says a grant becomes blocked when "the effective version was retired", and `effectiveVersion` does filter on `nda_template_version.retired_at` — but **nothing writes that column**. `?/retire` on the agreement sets `nda_template.retired_at`, which `effectiveVersion` never consults. Every test that needs a blocked grant writes the column directly, and so does this phase's seed. The reading is sound; the way an operator reaches it is missing. | FILE | |
@@ -151,7 +151,7 @@ The divergences are about what goes in it and what the page leads with.
 | A6-2 | A6 leads with the **File panel** (current file, version, size, uploader, Download, and a dashed replacement dropzone). The build leads with the metadata form and puts an empty per-locale File panel at the bottom. | FIX |    |
 | A6-3 | A6's page title is the document's **translated title** with a slug sub-line (`soc2-type-ii · nda tier · 2 groups · 148 downloads`). The build titles the page with the raw slug and has no sub-line. | FIX |   |
 | A6-4 | **A6's "Who can see it" rail is editable** — Tier select, Groups chips with `+ Add`, Portal order. The build's rail is read-only prose and keeps those controls in the left-hand form. | FILE |     |
-| A6-5 | A6's Translations panel holds the locale tabs **inside** it, badges the incomplete locale (`2 fields missing`), and tints the untranslated pane amber with `Not translated — the portal falls back to English` in each empty field. The build renders bare `de empty` / `en empty` labels above an untinted panel. | FIX |   |
+| A6-5 | A6's Translations panel holds the locale tabs **inside** it, badges the incomplete locale (`2 fields missing`), and tints the untranslated pane amber with `Not translated — the portal falls back to English` in each empty field. The build renders bare `de empty` / `en empty` labels above an untinted panel. | FIX | 79c407f |
 | A6-6 | A6's header is a `Published` pill and **one** filled `Save changes`. The build has the pill plus `Publish` (filled) and `Archive`. §11's one-primary rule holds either way.       | AMEND   |               |
 | A6-7 | A6's History entries are compact sentences (`6 Sep 19:44 · file replaced, v4 — k.ito`). The build renders raw action badges with a timestamp beneath — the same problem as A5-1. | —       | follows A5-1  |
 | A6-8 | The take-down checkbox counts **grants** in A6 (_"2 active grants reference this document"_) and **people** in the build (_"one person loses access"_).                            | AMEND   |               |
@@ -160,12 +160,12 @@ The divergences are about what goes in it and what the page leads with.
 
 | #    | What differs                                                                                                                                                                                | Verdict | Where it went |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
-| A7-1 | **The contrast readout has no verdict.** A7 draws a green badge `✓ 5.4:1 on white`; the build renders a plain grey sentence `Contrast against your surface colour: 17.18:1` — a number with no pass, no fail and no tone. §9.6 makes the readout "the only new mechanism" on this screen, so the number being toneless is a gap in the thing the section is about. | FIX |  |
+| A7-1 | **The contrast readout has no verdict.** A7 draws a green badge `✓ 5.4:1 on white`; the build renders a plain grey sentence `Contrast against your surface colour: 17.18:1` — a number with no pass, no fail and no tone. §9.6 makes the readout "the only new mechanism" on this screen, so the number being toneless is a gap in the thing the section is about. | FIX | fab697d |
 | A7-2 | A7 lays the screen out in **two columns**, with "What this affects" as a right-hand panel. The build is one narrow column with that panel below the fold.                                     | FIX     |               |
 | A7-3 | A7 groups the fields into two named panels, **Identity** and **Portal appearance**. The build has one unnamed panel.                                                                          | FIX     |               |
-| A7-4 | A7 pairs the swatch with a **hex text input** (`#1F7A5A`). The build has only a native colour input, so an operator cannot type or paste a brand hex.                                         | FIX     |               |
+| A7-4 | A7 pairs the swatch with a **hex text input** (`#1F7A5A`). The build has only a native colour input, so an operator cannot type or paste a brand hex.                                         | FIX     | 79c407f |
 | A7-5 | A7's logo control is a preview tile plus a dashed `Replace logo · SVG or PNG, ≥ 104×52` dropzone. The build renders a bare `Choose File No file chosen`.                                      | FIX     |               |
-| A7-6 | A7's "What this affects" is a four-item checklist with ✓/⊘ glyphs whose last item is a negative. The build has the same content as a prose paragraph. §9.6 specifies the copy, not the shape.  | FIX     |               |
+| A7-6 | A7's "What this affects" is a four-item checklist with ✓/⊘ glyphs whose last item is a negative. The build has the same content as a prose paragraph. §9.6 specifies the copy, not the shape.  | FIX     | 79c407f |
 | A7-7 | A7 measures **"on white"**; §9.6 amended this deliberately — the readout measures the operator's primary against their own **surface** colour, which is the pair a portal visitor resolves.    | AMEND   |               |
 | A7-8 | A7 shows one accent colour; the build has three (primary, surface, text). CLAUDE.md records the three-hex model as deliberate.                                                                | AMEND   |               |
 | A7-9 | A7 has `Portal domain` (with a Visit link) and `Requester contact`; the build has `Imprint`, `Privacy` and `Contact email`.                                                                   | AMEND   |               |
@@ -174,12 +174,12 @@ The divergences are about what goes in it and what the page leads with.
 
 | #    | What differs                                                                                                                                                                            | Verdict | Where it went |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
-| A8-1 | **Now captured** (`tokens-reveal.png`) — the harness mints inside each pass and photographs where the mint lands. The block is there and reads as A8's does, but it has **no `Copy` button**; A8 pairs the field with a filled Copy. A5's Copy JSON shows the pattern already exists. | FIX | |
-| A8-2 | A8 has a **PREFIX** column (`tc_live_9fJ2…`) so an operator can tie a log line to a token. The build has none.                                                                            | FIX     |               |
+| A8-1 | **Now captured** (`tokens-reveal.png`) — the harness mints inside each pass and photographs where the mint lands. The block is there and reads as A8's does, but it has **no `Copy` button**; A8 pairs the field with a filled Copy. A5's Copy JSON shows the pattern already exists. | FIX | 2b016ce |
+| A8-2 | A8 has a **PREFIX** column (`tc_live_9fJ2…`) so an operator can tie a log line to a token. The build has none.                                                                            | FIX     | 2b016ce |
 | A8-3 | The build carries seven columns to A8's six, adding `ASSERTABLE LABELS` and `CREATED`. Both are real features the figure predates.                                                        | AMEND   |               |
 | A8-4 | Still unverified — the seed mints tokens but revokes none. Lower value than the grant equivalent, which A4-3 confirmed works.                                                              | —       | needs a fixture |
 | A8-5 | A8's scope vocabulary (`audit:read`, `content:write`, `grants:read`) is illustrative; the real one is `activity:read`, `facts:write`.                                                     | AMEND   |               |
-| A8-6 | A8's button is `New token`; the build's is `Create`.                                                                                                                                     | FIX     |               |
+| A8-6 | A8's button is `New token`; the build's is `Create`.                                                                                                                                     | FIX     | 2b016ce |
 
 ## A9 — Narrow viewport (§7.4)
 
@@ -194,7 +194,7 @@ declared `hideBelow: 'md'` = 768px — but the conclusion was backwards: A9 shed
 
 | #    | What differs                                                                                                                                                                                              | Verdict | Where it went |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- | ------------- |
-| A9-1 | **The shell reflows at `lg` (1024) and the grants columns shed at `md` (768) — 256px apart.** At 900px the capture shows the nav strip *and* `UNTERNEHMEN` and `ERTEILT` still in the table; A9 shows the strip with both gone. `hideBelow: 'md'` should be `hideBelow: 'lg'`. | FIX |   |
+| A9-1 | **The shell reflows at `lg` (1024) and the grants columns shed at `md` (768) — 256px apart.** At 900px the capture shows the nav strip *and* `UNTERNEHMEN` and `ERTEILT` still in the table; A9 shows the strip with both gone. `hideBelow: 'md'` should be `hideBelow: 'lg'`. | FIX | 4782716 |
 | A9-2 | The nav strip itself is correct: one set of markup, horizontally scrolling, all entries in the DOM, with the group label inline. §7.4's mechanism works.                                                     | ✓       | no action     |
 | A9-3 | The build puts the **user block and Sign out between the nav strip and the content** at narrow width, consuming a row. A9 puts an avatar in the top bar instead.                                             | FIX     |               |
 | A9-4 | German page title: A9 says `Zugriffsrechte`, the build says `Zugänge`. The descriptions differ too.                                                                                                          | FIX     |               |
@@ -204,7 +204,7 @@ declared `hideBelow: 'md'` = 768px — but the conclusion was backwards: A9 shed
 
 | #     | What differs                                                                                                                                                                                                                                                                                                                          | Verdict | Where it went |
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
-| A10-1 | **`TYPE-DESCRIPTION-WEIGHT` is confirmed exactly as phase 1 wrote it.** A10's ladder reads `28/600` title, `14.5/600` panel title, **`13.5/300` description**, `12.5/500` table cell, `10/500` micro-label. `--text-base` is `0.84375rem` = **13.5px**, so the description step *is* `text-base` and the console's descriptions sit one step low at `text-sm` (12.5px). The entry's blocker also stands: `--text-base--font-weight: 300` cannot return, because portal body copy reads `text-base`. The fix is `text-base font-light` **at `PageHeader` (`size="md"`) and `Panel`**, never at the token. | FIX |   |
+| A10-1 | **`TYPE-DESCRIPTION-WEIGHT` is confirmed exactly as phase 1 wrote it.** A10's ladder reads `28/600` title, `14.5/600` panel title, **`13.5/300` description**, `12.5/500` table cell, `10/500` micro-label. `--text-base` is `0.84375rem` = **13.5px**, so the description step *is* `text-base` and the console's descriptions sit one step low at `text-sm` (12.5px). The entry's blocker also stands: `--text-base--font-weight: 300` cannot return, because portal body copy reads `text-base`. The fix is `text-base font-light` **at `PageHeader` (`size="md"`) and `Panel`**, never at the token. | FIX | 4782716 |
 | A10-2 | A10's status vocabulary includes `Withdrawn`, `Expired` and `On file`, which the build has no states for. `Withdrawn` is a deferred surface; the other two are unverified.                                                                                                                                                            | AMEND   |               |
 | A10-3 | The sheet itself could not be captured (§9.9's 404 outside dev, and the harness runs the production build). Every primitive it draws appears on a real screen, so the pass is not blind — but the one place a drifted primitive would be visible at a glance is not photographable by this harness.                                     | —       | harness       |
 
@@ -217,3 +217,21 @@ seed put a row.
 | Screen | What is wrong | Verdict | Where it went |
 | ------ | ------------- | ------- | ------------- |
 | _(not yet swept — Task 3 Step 4 and Task 4 Step 3)_ | | | |
+
+## What was fixed, and what was left
+
+Of 36 rows verdicted FIX, **18 were applied** — the six where the build
+contradicted a written section, plus the cheap figure-driven ones. The rest were
+left deliberately, and they are the structural rebuilds: A7's two-column layout
+and panel grouping, A6's editable visibility rail and panel order, A5's filter
+bar and header, A2's and A1's per-row actions. Each is a screen rebuilt rather
+than a defect repaired, and doing them here is how a sweep becomes a build
+phase without anybody deciding to start one.
+
+**One FIX was refused after being applied.** A4's segment *vocabulary* is the
+figure's and now ships; its *default* is not. A4 highlights `Active` while
+listing a revoked row and a blocked one under "6 of 142 shown" — 142 being its
+own `All` count — so its row list is a sample, not evidence about what rests.
+Phase 4's reason for `All` is explicit and still true, and `admin-access.spec.ts`
+made the cost concrete the moment a just-revoked row vanished from the list it
+was revoked on.
