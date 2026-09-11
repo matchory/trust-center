@@ -4,6 +4,7 @@
 	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
 	import { stripLocale } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
+	import SignOutForm from '$lib/components/admin/SignOutForm.svelte';
 	import { THEMES } from '$lib/theme';
 
 	let {
@@ -19,17 +20,14 @@
 	 * content — a row spent on something that is not navigation.
 	 *
 	 * Initials from the local part, which is the only name this component has:
-	 * `l.reiter@matchory.com` reads `LR`, `admin@…` reads `AD`. The address itself
-	 * stays as the accessible name, because two letters identify nobody.
+	 * `l.reiter@matchory.com` reads `LR`, `admin@…` reads `AD`. The address is the
+	 * avatar's accessible name, because two letters identify nobody — and below
+	 * `lg` this is the only place it appears, the sidebar's footer being hidden.
 	 */
 	let initials = $derived.by(() => {
 		const local = staffEmail.split('@')[0] ?? '';
 		const parts = local.split(/[._-]+/).filter(Boolean);
-		const letters =
-			parts.length > 1
-				? `${parts[0]![0]}${parts[1]![0]}`
-				: local.slice(0, 2) || staffEmail.slice(0, 2);
-		return letters.toUpperCase();
+		return (parts.length > 1 ? parts[0]![0]! + parts[1]![0]! : local.slice(0, 2)).toUpperCase();
 	});
 
 	const THEME_LABEL: Record<string, () => string> = {
@@ -91,27 +89,20 @@
 
 		<!-- Below `lg` only: at wide widths the sidebar's own footer carries the
 		     address, the role and Sign out, and two of each would be worse than
-		     none. The sign-out stays a real form beside the avatar rather than
-		     hiding in a menu, because a menu needs JavaScript and this is the only
-		     way out of the console on a narrow screen. -->
+		     none. The sign-out sits beside the avatar rather than inside a menu,
+		     because a menu needs JavaScript and this is the only way out of the
+		     console on a narrow screen. -->
 		<div class="flex items-center gap-2 lg:hidden">
 			<span
 				data-testid="staff-avatar"
+				role="img"
+				aria-label={staffEmail}
 				title={staffEmail}
-				aria-hidden="true"
 				class="grid size-7 place-items-center rounded-full bg-accent-surface text-xs text-accent"
 			>
 				{initials}
 			</span>
-			<form method="POST" action="/auth/logout">
-				<button
-					data-testid="sign-out-narrow"
-					type="submit"
-					class="text-sm text-ink-muted underline underline-offset-4 hover:text-ink"
-				>
-					{m.admin_sign_out()}
-				</button>
-			</form>
+			<SignOutForm testId="sign-out-narrow" />
 		</div>
 	</div>
 </div>

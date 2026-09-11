@@ -5,6 +5,12 @@
    rather than change hue. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
+/* A5's row disclosure: a `<details>` toggle in one table row revealing the row
+   *after* it. CSS has no previous-sibling combinator, so the rule reads forward
+   from the row holding the toggle — named here rather than spelled inline so a
+   row template carries a word instead of a selector. */
+@custom-variant reveals-next (&:has(details[open]) + tr);
+
 /* `inline`, never a bare `@theme`: a bare block inlines each value into the
    utility it generates, so `bg-canvas` would compile to a literal hex and the
    two dark selectors at the bottom of this file would repaint nothing.

@@ -7,6 +7,10 @@
 	 * A5 draws, and phase 6 corrected: this was a filled `Badge` until the figure
 	 * was readable. §9.4 specifies the tone *map*, never the chrome.
 	 *
+	 * Both surfaces that render an action name use it — the ledger and the document
+	 * editor's History rail — and A5 and A6 draw the same thing in each: a coloured
+	 * name on the row's own ground, never a filled pill.
+	 *
 	 * The glyphs went with the chrome, and the rule they came from survives.
 	 * A10 gives every non-neutral badge a glyph because a badge's whole content
 	 * is a state word whose meaning is carried by colour; here the content is

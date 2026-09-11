@@ -30,9 +30,6 @@
 	// §8.1's sub-line is "age of the oldest", and A1 draws it as `2 d 4 h`. It
 	// rendered a *date* until phase 6 — which answers a different question, and
 	// the one an operator is least likely to be asking of a queue.
-	//
-	// Two messages rather than one: under a day, "0 d 4 h" reads as a rounding
-	// artefact rather than as four hours.
 	let waitingAge = $derived.by(() => {
 		const oldest = data.tiles.waiting.oldestAt;
 		if (!oldest) return null;
@@ -227,7 +224,6 @@
 		rows={data.requests}
 		columns={requestColumns}
 		testIdPrefix="overview-requests"
-		embedded
 		segments={REQUEST_SEGMENTS.map((value) => ({
 			value,
 			label: REQUEST_SEGMENT_LABEL[value](),

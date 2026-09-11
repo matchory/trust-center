@@ -66,6 +66,9 @@ export function formatDateTime(date: Date, locale: string): string {
  *
  * Clamped at zero: a clock skew between the database and the renderer must read
  * as "just now", never as a negative age.
+ *
+ * Callers branch on `days > 0` and render a different sentence under a day,
+ * because "0 d 4 h" reads as a rounding artefact rather than as four hours.
  */
 export function elapsedParts(since: Date, now = new Date()): { days: number; hours: number } {
 	const elapsed = Math.max(0, now.getTime() - since.getTime());

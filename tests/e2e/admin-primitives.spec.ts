@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { submitRequest } from '../../src/lib/server/access/requests';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -113,9 +113,13 @@ test('a filter matching nothing keeps the header and says so', async ({ page }) 
 
 	// A key, lowercase with no dots (`^[a-z0-9][a-z0-9_-]*$`), unique per run:
 	// worker processes share one database.
-	await page.getByTestId('label-key').fill(`empty-${randomUUID().slice(0, 8)}`);
-	await page.getByTestId('label-create').click();
-	await expect(page.getByTestId('label-row-search')).toBeVisible();
+	const key = `empty-${randomUUID().slice(0, 8)}`;
+	await page.getByTestId('label-key').fill(key);
+	await submitAndWait(page, 'label-create', '?/create');
+
+	// The row, not the search box: the box renders whether or not the create
+	// landed, so waiting on it would be waiting on nothing.
+	await expect(page.getByTestId(`label-row-${key}`)).toBeVisible();
 
 	await page.getByTestId('label-row-search').fill('zzzzzz-no-such-entry');
 

@@ -12,7 +12,13 @@ import {
 	outboundEmail,
 	requester
 } from '../../src/lib/server/db/schema';
-import { gotoAdmin, seedRequestForAgreement, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import {
+	gotoAdmin,
+	seedRequestForAgreement,
+	signInAsAdmin,
+	submitAndWait,
+	uploadFile
+} from '../helpers/admin';
 import { blankPdf } from '../helpers/pdf';
 import { awaitHydration } from '../helpers/hydration';
 
@@ -202,25 +208,6 @@ async function seedPlainDocument(page: Page): Promise<string> {
 }
 
 /**
- * Puts a PDF on a document, through the form an operator would use.
- *
- * A6's subject is the File panel — the current file, its version, its size, who
- * uploaded it — and a document with no file photographs an empty panel that
- * compares against nothing. That is how phase 6 first read A6-2 as *"the build
- * puts an **empty** per-locale File panel at the bottom"*: half of that was the
- * layout and half was the fixture.
- */
-async function uploadFile(page: Page, documentId: string, locale: string): Promise<void> {
-	await gotoAdmin(page, `/de/admin/documents/${documentId}`);
-	await page.getByTestId(`file-input-${locale}`).setInputFiles({
-		name: `report-${Date.now().toString(36)}.pdf`,
-		mimeType: 'application/pdf',
-		buffer: Buffer.from(await blankPdf(2))
-	});
-	await submitAndWait(page, `file-upload-${locale}`, '?/uploadFile');
-}
-
-/**
  * Puts a row on each of the screens a figure covers, by driving the forms an
  * operator would drive. Returns the manifest entries whose ids only exist once
  * the seed has run.
@@ -290,9 +277,15 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 		await gotoAdmin(page, `/de/admin/requests/${seeded.requestId}`);
 		await submitAndWait(page, 'decision-approve', '?/approve');
 
-		// The document A6 is compared against is the agreement-backed one, so the
-		// file goes there rather than on the plain document the grants need.
-		await uploadFile(page, seeded.documentId, 'de');
+		// A6's subject is the File panel — the current file, its version, its size
+		// — and a document with none photographs an empty panel that compares
+		// against nothing. The agreement-backed document is the one A6 is compared
+		// against, so the file goes there rather than on the plain one.
+		await gotoAdmin(page, `/de/admin/documents/${seeded.documentId}`);
+		await uploadFile(page, 'de', {
+			name: `report-${Date.now().toString(36)}.pdf`,
+			buffer: Buffer.from(await blankPdf(2))
+		});
 
 		// A8 needs a token on the list, minted through the form rather than
 		// inserted so the row reads as one an operator produced.

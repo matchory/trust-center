@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { ADMIN_SECTIONS, isSectionActive, SECTION_GROUPS } from '$lib/admin/sections';
 	import AdminTopBar from '$lib/components/admin/AdminTopBar.svelte';
+	import SignOutForm from '$lib/components/admin/SignOutForm.svelte';
 	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
 	import { localizePath, stripLocale } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -148,15 +149,7 @@
 				</span>
 			</div>
 
-			<form method="POST" action="/auth/logout" class="px-2">
-				<button
-					data-testid="sign-out"
-					type="submit"
-					class="text-sm text-ink-muted underline underline-offset-4 hover:text-ink"
-				>
-					{m.admin_sign_out()}
-				</button>
-			</form>
+			<SignOutForm testId="sign-out" class="px-2" />
 		</div>
 	</div>
 

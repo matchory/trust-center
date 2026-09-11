@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import Field from '$lib/components/ui/Field.svelte';
+	import FileDropzone from '$lib/components/ui/FileDropzone.svelte';
 	import Input from '$lib/components/ui/Input.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Panel from '$lib/components/ui/Panel.svelte';
@@ -33,10 +34,6 @@
 	// is the pair §2.4 measures and the pair a reader actually has to resolve.
 	// Not against the console: this page changes nothing here (see the copy
 	// below).
-	// Whether a file is currently over the logo dropzone. One flag, not a
-	// per-locale one as on the document editor: there is a single logo.
-	let dropping = $state(false);
-
 	let ratio = $derived(contrastRatio(primary, surface));
 	let passes = $derived(ratio >= WCAG_AA_TEXT);
 </script>
@@ -68,10 +65,8 @@
 				<Field label={m.admin_logo()}>
 					<!-- A7 draws the current logo as a preview tile beside a dashed
 					     replacement target, where this was a bare "Choose File / No file
-					     chosen". The dropzone is the document editor's, for the same
-					     reason it is written that way there: the target wraps the real
-					     `<input type="file">` rather than replacing it, so with no
-					     JavaScript the control still works and the test id never moved. -->
+					     chosen". `FileDropzone` is the document editor's, extracted when
+					     this became its second copy. -->
 					<div class="flex flex-wrap items-stretch gap-3">
 						<div
 							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
@@ -88,22 +83,7 @@
 							{/if}
 						</div>
 
-						<label
-							class="grid flex-1 gap-1 rounded-md border border-dashed px-3 py-4 text-sm
-								{dropping ? 'border-accent bg-accent-surface' : 'border-line'}"
-							ondragover={(event) => {
-								event.preventDefault();
-								dropping = true;
-							}}
-							ondragleave={() => (dropping = false)}
-							ondrop={(event) => {
-								event.preventDefault();
-								dropping = false;
-								const input = event.currentTarget.querySelector('input[type=file]');
-								if (input instanceof HTMLInputElement && event.dataTransfer)
-									input.files = event.dataTransfer.files;
-							}}
-						>
+						<FileDropzone class="flex-1">
 							<span>
 								{m.admin_branding_logo_replace()}
 								<span class="text-ink-muted">· {m.admin_branding_logo_hint()}</span>
@@ -114,7 +94,7 @@
 								name="logo"
 								accept="image/png,image/svg+xml,image/webp"
 							/>
-						</label>
+						</FileDropzone>
 					</div>
 				</Field>
 			</div>

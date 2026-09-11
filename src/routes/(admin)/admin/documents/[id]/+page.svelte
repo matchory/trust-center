@@ -3,6 +3,7 @@
 	import Badge from '$lib/components/ui/Badge.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
+	import FileDropzone from '$lib/components/ui/FileDropzone.svelte';
 	import Input from '$lib/components/ui/Input.svelte';
 	import Notice from '$lib/components/ui/Notice.svelte';
 	import Panel from '$lib/components/ui/Panel.svelte';
@@ -82,16 +83,8 @@
 
 	// Which pane is being dragged over — a locale rather than a boolean, because
 	// every pane is on screen now and two drop targets must not both light up.
-	let dropping: string | null = $state(null);
 </script>
 
-<!-- A6 titles this page with the document's **translated title** and puts the
-     slug in a sub-line beside what the document is — `soc2-type-ii · nda tier ·
-     2 groups`. The slug is the operator's URL handle, not the document's name,
-     and it was the whole heading until phase 6.
-     A6's fourth element, a download count, has no source: downloads are only in
-     the audit log with the document id inside `meta`, so counting them is a
-     jsonb scan rather than a column. Left out rather than approximated. -->
 <!-- A6 **leads with the file**: the current file, what it is, and a dashed
      target to replace it — then the translations, then everything else. The
      build led with the metadata form and left this at the bottom of each locale
@@ -129,27 +122,8 @@
 		>
 			<input type="hidden" name="locale" value={locale} />
 
-			<!-- §9.5's replace dropzone. A drop target *around* the input rather
-			     than instead of it: with no JavaScript the input is still there and
-			     still works, which is the whole reason the id did not move. The
-			     handlers only assign what was dropped to the input the form
-			     already posts. -->
-			<label
-				class="grid gap-1 rounded-md border border-dashed px-3 py-4 text-sm sm:col-span-2
-					{dropping === locale ? 'border-accent bg-accent-surface' : 'border-line'}"
-				ondragover={(event) => {
-					event.preventDefault();
-					dropping = locale;
-				}}
-				ondragleave={() => (dropping = null)}
-				ondrop={(event) => {
-					event.preventDefault();
-					dropping = null;
-					const input = event.currentTarget.querySelector('input[type=file]');
-					if (input instanceof HTMLInputElement && event.dataTransfer)
-						input.files = event.dataTransfer.files;
-				}}
-			>
+			<!-- §9.5's replace dropzone, shared with A7's logo control. -->
+			<FileDropzone class="sm:col-span-2">
 				<span>{m.admin_file_drop()}</span>
 				<input
 					data-testid="file-input-{locale}"
@@ -158,7 +132,7 @@
 					accept="application/pdf"
 					required
 				/>
-			</label>
+			</FileDropzone>
 
 			<Field label={m.admin_valid_from()}>
 				<Input type="date" name="validFrom" />
@@ -179,6 +153,13 @@
 	</Panel>
 {/snippet}
 
+<!-- A6 titles this page with the document's **translated title** and puts the
+     slug in a sub-line beside what the document is — `soc2-type-ii · nda tier ·
+     2 groups`. The slug is the operator's URL handle, not the document's name,
+     and it was the whole heading until phase 6.
+     A6's fourth element, a download count, has no source: downloads are only in
+     the audit log with the document id inside `meta`, so counting them is a
+     jsonb scan rather than a column. Left out rather than approximated. -->
 <PageHeader title={documentTitle} description={subline}>
 	{#snippet actions()}
 		<Badge tone={STATUS_TONE[data.document.status] ?? 'neutral'} data-testid="document-status">
@@ -203,9 +184,11 @@
 
 <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
 	<div>
-		{#each data.locales as locale (locale)}
-			<div class="mb-8">{@render filePanel(locale)}</div>
-		{/each}
+		<div class="mb-8 grid gap-8">
+			{#each data.locales as locale (locale)}
+				{@render filePanel(locale)}
+			{/each}
+		</div>
 
 		<LocaleTabs
 			locales={data.locales}

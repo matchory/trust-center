@@ -3,7 +3,13 @@ import { expect, test } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { documentCategory, documentFile } from '../../src/lib/server/db/schema';
-import { draftVersion, gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import {
+	draftVersion,
+	gotoAdmin,
+	signInAsAdmin,
+	submitAndWait,
+	uploadFile
+} from '../helpers/admin';
 import { blankPdf } from '../helpers/pdf';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -48,18 +54,10 @@ async function emptyDocument(page: import('@playwright/test').Page): Promise<str
 	return page.url().split('/').pop()!;
 }
 
-async function upload(
-	page: import('@playwright/test').Page,
-	name: string,
-	buffer: Buffer
-): Promise<void> {
-	await page.getByTestId('file-input-de').setInputFiles({
-		name,
-		mimeType: 'application/pdf',
-		buffer
-	});
-	await submitAndWait(page, 'file-upload-de', '?/uploadFile');
-}
+/** This spec always uploads into the German pane; `uploadFile` is the shared
+ *  step, and every case here builds its own buffer. */
+const upload = (page: import('@playwright/test').Page, name: string, buffer: Buffer) =>
+	uploadFile(page, 'de', { name, buffer });
 
 test('an operator uploads a PDF and it becomes the current file', async ({ page }) => {
 	// The caps below are unit-tested; the route applying them had never been

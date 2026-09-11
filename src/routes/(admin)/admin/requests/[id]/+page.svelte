@@ -64,8 +64,6 @@
 		);
 
 		if (!decided) {
-			// Two messages rather than one, for the reason the Overview's own age
-			// gives: under a day, "0 d 4 h" reads as a rounding artefact.
 			const { days, hours } = elapsedParts(data.request.createdAt);
 			parts.push(
 				days > 0

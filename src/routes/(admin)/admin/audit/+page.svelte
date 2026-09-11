@@ -109,10 +109,8 @@
 <!-- A5 renders the actor as the word alone — `staff`, `rule`, `requester`,
      `system`. The id was a second line of raw uuid under every row, which is
      half of what stops these rows reaching §9.4's 32px; it stays in the copied
-     record and in `searchText`, so nothing that could be looked up is lost. -->
-{#snippet actorCell(row: Row)}
-	<span>{row.actorType}</span>
-{/snippet}
+     record, so nothing that could be looked up is lost. -->
+{#snippet actorCell(row: Row)}{row.actorType}{/snippet}
 
 {#snippet subjectCell(row: Row)}
 	{#if row.subjectType}
@@ -128,43 +126,41 @@
      which is this. The chevron and the sub-row are the table's; what is inside
      the sub-row is this page's. -->
 {#snippet expanded(row: Row)}
-	<div>
-		<!-- `text-sm`, not `text-xs`: under the retuned ladder `xs` is a 10px
-		     micro-label, and everything in here is content — the meta JSON, the
-		     user agent, the request id. -->
-		<dl class="space-y-2 text-sm">
-			<div>
-				<dt class="text-ink-muted">{m.admin_audit_meta()}</dt>
-				<dd>
-					<pre class="mt-1 overflow-x-auto rounded bg-panel-muted p-2">{row.meta
-							? JSON.stringify(row.meta, null, 2)
-							: '—'}</pre>
-				</dd>
-			</div>
-			<div>
-				<dt class="text-ink-muted">{m.admin_audit_ua()}</dt>
-				<dd class="break-all">{row.ua ?? '—'}</dd>
-			</div>
-			<div>
-				<dt class="text-ink-muted">{m.admin_audit_request_id()}</dt>
-				<dd class="break-all">{row.requestId ?? '—'}</dd>
-			</div>
-		</dl>
+	<!-- `text-sm`, not `text-xs`: under the retuned ladder `xs` is a 10px
+	     micro-label, and everything in here is content — the meta JSON, the
+	     user agent, the request id. -->
+	<dl class="space-y-2 text-sm">
+		<div>
+			<dt class="text-ink-muted">{m.admin_audit_meta()}</dt>
+			<dd>
+				<pre class="mt-1 overflow-x-auto rounded bg-panel-muted p-2">{row.meta
+						? JSON.stringify(row.meta, null, 2)
+						: '—'}</pre>
+			</dd>
+		</div>
+		<div>
+			<dt class="text-ink-muted">{m.admin_audit_ua()}</dt>
+			<dd class="break-all">{row.ua ?? '—'}</dd>
+		</div>
+		<div>
+			<dt class="text-ink-muted">{m.admin_audit_request_id()}</dt>
+			<dd class="break-all">{row.requestId ?? '—'}</dd>
+		</div>
+	</dl>
 
-		<!-- A5: *this record is immutable, copying it is the only action
-		     available.* The sentence is not decoration — it is why there is no
-		     edit control here, and drizzle/0003 and 0004 are what make it true. -->
-		<p data-testid="audit-immutable-{row.id}" class="mt-3 text-sm text-ink-muted">
-			{m.admin_audit_immutable()}
-		</p>
+	<!-- A5: *this record is immutable, copying it is the only action
+	     available.* The sentence is not decoration — it is why there is no
+	     edit control here, and drizzle/0003 and 0004 are what make it true. -->
+	<p data-testid="audit-immutable-{row.id}" class="mt-3 text-sm text-ink-muted">
+		{m.admin_audit_immutable()}
+	</p>
 
-		<!-- The page's only JavaScript. With none, the `<pre>` above is still
-		     selectable text, which is why this is a button beside the record
-		     rather than a replacement for showing it. -->
-		<Button size="sm" variant="ghost" data-testid="audit-copy-{row.id}" onclick={() => copy(row)}>
-			{copied === row.id ? m.admin_audit_copied() : m.admin_audit_copy()}
-		</Button>
-	</div>
+	<!-- The page's only JavaScript. With none, the `<pre>` above is still
+	     selectable text, which is why this is a button beside the record
+	     rather than a replacement for showing it. -->
+	<Button size="sm" variant="ghost" data-testid="audit-copy-{row.id}" onclick={() => copy(row)}>
+		{copied === row.id ? m.admin_audit_copied() : m.admin_audit_copy()}
+	</Button>
 {/snippet}
 
 <!-- **No `searchText`, and that is A5.** Its filter bar is one row and there is

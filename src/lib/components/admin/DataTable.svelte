@@ -19,7 +19,6 @@
 		hasProblem = () => true,
 		expand = null,
 		aside = null,
-		embedded = false,
 		rowClass = () => '',
 		density = 'default'
 	}: {
@@ -70,31 +69,27 @@
 		 * full-width panel under it. Given, the table grows a leading toggle
 		 * column and a hidden sub-row per row; omitted, nothing changes.
 		 *
-		 * The toggle is a `<details>` and the sub-row is revealed by CSS —
-		 * `tr:has(details[open]) + tr` — rather than by client state, because
-		 * §5.1 allows interaction to need JavaScript but not *rendering*, and an
-		 * operator without it would otherwise lose the meta JSON entirely. There
-		 * is no previous-sibling combinator, so the rule is written from the data
-		 * row outward; that is why the arbitrary variant sits on the `<tr>` above
-		 * rather than on the row it shows.
+		 * The toggle is a `<details>` and the sub-row is revealed by CSS rather
+		 * than by client state, because §5.1 allows interaction to need
+		 * JavaScript but not *rendering*, and an operator without it would
+		 * otherwise lose the meta JSON entirely. The selector is `reveals-next`,
+		 * declared once in `app.css` beside `dark`: CSS has no previous-sibling
+		 * combinator, so the rule has to be written from the data row outward,
+		 * and naming it there keeps that out of the row template.
 		 */
 		expand?: import('svelte').Snippet<[Row]> | null;
 		/**
-		 * The right-hand end of the filter bar, beside the result count — A1's
-		 * *"All requests →"*. A snippet rather than a `{href, label}` pair
-		 * because the one caller's link needs `localizePath` and a test id, and a
-		 * second shape here would be a second place to describe a link.
+		 * A1's embedded table (§8.4): the filter bar moves **inside** the card, on
+		 * one line with the result count and whatever this snippet renders at its
+		 * right-hand end — A1's *"All requests →"*.
+		 *
+		 * One prop rather than a snippet plus an `embedded` flag: the two were
+		 * never independent, the one caller always set both, and a snippet passed
+		 * without the flag rendered nowhere at all. Its presence *is* the
+		 * decision. Absent, the bar floats above the card, which is what A2 and A4
+		 * draw for their own lists.
 		 */
 		aside?: import('svelte').Snippet | null;
-		/**
-		 * A1's embedded table (§8.4): the filter bar moves **inside** the panel,
-		 * on one line with the count and `aside`, rather than floating above it.
-		 *
-		 * Opt-in and false by default, because A2 and A4 draw the opposite — their
-		 * pills and search sit above the card — and this is the one table a figure
-		 * draws inside one.
-		 */
-		embedded?: boolean;
 		/**
 		 * A per-row class, for a row whose *whole* state is a reading — A4's
 		 * revoked grant, struck through, kept visible because these screens get
@@ -192,11 +187,18 @@
 	// `columns.length`, which was right only while the table had no column of
 	// its own.
 	let columnSpan = $derived(columns.length + (expand ? 1 : 0));
+
+	// One predicate for both placements, so a bar can never render in neither.
+	let hasBar = $derived(Boolean(segments || searchText || aside));
+
+	// Row-invariant, so it resolves once rather than once per row — the audit
+	// log renders a hundred of them.
+	let revealClass = $derived(expand ? 'reveals-next:table-row' : '');
 </script>
 
 {#snippet bar()}
 	<div
-		class="flex flex-wrap items-center gap-3 {embedded ? 'border-b border-line px-3 py-2' : 'pb-3'}"
+		class="flex flex-wrap items-center gap-3 {aside ? 'border-b border-line px-3 py-2' : 'pb-3'}"
 	>
 		{#if segments}
 			<SegmentedFilter {segments} active={activeSegment} testIdPrefix="{testIdPrefix}-segment" />
@@ -216,7 +218,7 @@
 	</div>
 {/snippet}
 
-{#if !embedded && (segments || searchText)}
+{#if !aside && hasBar}
 	{@render bar()}
 {/if}
 
@@ -227,7 +229,7 @@
 	<!-- A1 draws the segments, the count and the way out on one line *inside* the
 	     card, above the column heads. Same markup either way — only where it is
 	     rendered changes, so the pills keep their test ids and their component. -->
-	{#if embedded && (segments || searchText || aside)}
+	{#if aside && hasBar}
 		{@render bar()}
 	{/if}
 	<table class="w-full text-left text-sm">
@@ -276,8 +278,9 @@
 			{#each visible as row (row.id)}
 				<tr
 					data-testid="{testIdPrefix}-{row.id}"
-					class="border-t border-line hover:bg-panel-muted/60
-						{expand ? '[&:has(details[open])+tr]:table-row' : ''} {rowClass(row.original)}"
+					class="border-t border-line hover:bg-panel-muted/60 {revealClass} {rowClass(
+						row.original
+					)}"
 				>
 					{#if expand}
 						<td class={CELL_PADDING[density]}>

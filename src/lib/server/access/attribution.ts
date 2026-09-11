@@ -2,6 +2,17 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { accessRule, auditEvent } from '../db/schema';
 import type { Db } from '../db';
 
+/**
+ * The one key either reader wants out of a decision's meta, projected in SQL.
+ *
+ * Not the whole `meta` document: a decision also carries the domain, the tiers,
+ * the grant id and the requirement list, and `rulesThatDecided` reads every
+ * decided request there has ever been. Measured over 2,000 of them: 13.2ms and
+ * 845kB sorted, against 8.8ms and 252kB — plus 2,000 JSON parses in Node that
+ * nothing reads.
+ */
+const RULE_ID_FROM_META = sql<string | null>`${auditEvent.meta} ->> 'ruleId'`;
+
 /** The rule a decision names, and what that rule is called today. */
 export interface DecidingRule {
 	ruleId: string;
@@ -41,16 +52,7 @@ export async function rulesThatDecided(
 	if (requestIds.length === 0) return new Map();
 
 	const events = await db
-		// The one key, projected in SQL rather than the whole `meta` document: a
-		// decision's meta also carries the domain, the tiers, the grant id and the
-		// requirement list, and on the Decided segment this reads every decided
-		// request there has ever been. Measured over 2,000 of them: 13.2ms and
-		// 845kB sorted, against 8.8ms and 252kB — plus 2,000 JSON parses in Node
-		// that nothing reads.
-		.select({
-			subjectId: auditEvent.subjectId,
-			ruleId: sql<string | null>`${auditEvent.meta} ->> 'ruleId'`
-		})
+		.select({ subjectId: auditEvent.subjectId, ruleId: RULE_ID_FROM_META })
 		.from(auditEvent)
 		.where(
 			and(
@@ -119,12 +121,19 @@ export interface RequestArrival {
  * that already leads with the subject.
  */
 export async function requestArrival(db: Db, requestId: string): Promise<RequestArrival | null> {
-	const [event] = await db
+	const [row] = await db
 		.select({
 			at: auditEvent.at,
-			ruleId: sql<string | null>`${auditEvent.meta} ->> 'ruleId'`
+			ruleId: RULE_ID_FROM_META,
+			// Left-joined rather than looked up afterwards: `access_rule.id` is a
+			// primary key, so this is a one-row index probe rather than a second
+			// round trip on a page load that already waits for two.  A rule deleted
+			// since reads as a null pattern, which is the same "a rule that no
+			// longer exists" `rulesThatDecided` reports and needs no branch here.
+			pattern: accessRule.pattern
 		})
 		.from(auditEvent)
+		.leftJoin(accessRule, sql`${accessRule.id} = (${RULE_ID_FROM_META})::uuid`)
 		.where(
 			and(
 				eq(auditEvent.subjectType, 'access_request'),
@@ -139,14 +148,10 @@ export async function requestArrival(db: Db, requestId: string): Promise<Request
 		.orderBy(asc(auditEvent.seq))
 		.limit(1);
 
-	if (!event) return null;
-	if (!event.ruleId) return { verifiedAt: event.at, rule: null };
+	if (!row) return null;
 
-	const [rule] = await db
-		.select({ pattern: accessRule.pattern })
-		.from(accessRule)
-		.where(eq(accessRule.id, event.ruleId))
-		.limit(1);
-
-	return { verifiedAt: event.at, rule: { ruleId: event.ruleId, pattern: rule?.pattern ?? null } };
+	return {
+		verifiedAt: row.at,
+		rule: row.ruleId ? { ruleId: row.ruleId, pattern: row.pattern } : null
+	};
 }

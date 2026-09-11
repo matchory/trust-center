@@ -87,6 +87,30 @@ export async function submitAndWait(page: Page, testId: string, action: string) 
 }
 
 /**
+ * Puts a PDF on a document through the form an operator would use, and waits
+ * for the upload to land.
+ *
+ * The caller is already on the document's page and owns the buffer: the upload
+ * spec builds fixtures of a deliberate page count and size, and the screenshot
+ * harness wants a plausible one. What is shared is the three-part contract this
+ * form has — `file-input-{locale}`, `file-upload-{locale}`, `?/uploadFile` —
+ * which was asserted from two spec files that cannot import each other, so a
+ * renamed test id broke one of them silently.
+ */
+export async function uploadFile(
+	page: Page,
+	locale: string,
+	file: { name: string; buffer: Buffer }
+) {
+	await page.getByTestId(`file-input-${locale}`).setInputFiles({
+		name: file.name,
+		mimeType: 'application/pdf',
+		buffer: file.buffer
+	});
+	await submitAndWait(page, `file-upload-${locale}`, '?/uploadFile');
+}
+
+/**
  * An operator publishes an agreement, files a `request`-tier document behind a
  * group carrying it; a prospect then requests that document and verifies.
  * Leaves a pending request whose proposal names exactly that one agreement.
