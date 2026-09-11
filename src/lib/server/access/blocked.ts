@@ -7,6 +7,8 @@ import type { Db } from '../db';
 
 /** An agreement a grant requires that cannot currently be rendered. */
 export interface BlockedAgreement {
+	/** The template row, so a sub-row can link to the thing that is broken. */
+	id: string;
 	slug: string;
 	names: Record<string, string>;
 	/** The enabled locales the effective version has no body for. */
@@ -67,7 +69,10 @@ export async function blockedGrants(
 	const blockedById = new Map(
 		templates
 			.filter((row) => row.effectiveVersionNumber === null)
-			.map((row) => [row.id, { names: row.names, slug: row.slug, locales: row.blockedLocales }])
+			.map((row) => [
+				row.id,
+				{ id: row.id, names: row.names, slug: row.slug, locales: row.blockedLocales }
+			])
 	);
 
 	if (blockedById.size === 0) return new Map();

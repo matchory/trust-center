@@ -267,9 +267,14 @@
 				</Panel>
 			</div>
 
+			<!-- A3 puts the qualifier *beside* the heading, right-aligned — "Reason
+			     is sent to the requester", "Stays pending" — not as a sentence under
+			     it, which is what §9.2 guessed at before the figure was readable. -->
 			<Panel title={m.admin_decision_deny()}>
+				{#snippet actions()}
+					<span class="text-sm text-ink-muted">{m.admin_decision_deny_hint()}</span>
+				{/snippet}
 				<div class="grid gap-3">
-					<p class="text-sm text-ink-muted">{m.admin_decision_deny_hint()}</p>
 					<!-- A10: destructive is outlined until pressed, filling only on
 					     :active, so it can never be hit by muscle memory aimed at a
 					     filled button. Approve stays the page's only filled one, which
@@ -281,8 +286,15 @@
 			</Panel>
 
 			<Panel title={m.admin_decision_request_info()}>
+				{#snippet actions()}
+					<span class="text-sm text-ink-muted">{m.admin_decision_request_info_hint()}</span>
+				{/snippet}
 				<div class="grid gap-3">
-					<p class="text-sm text-ink-muted">{m.admin_decision_request_info_hint()}</p>
+					<!-- Kept in the body rather than folded into the note above, because
+					     A3 draws a branch that mails the requester and this one does not
+					     (`REQUEST-INFO-BRANCH`). An operator must not read "Ask for more
+					     information" as "a question was sent". -->
+					<p class="text-sm text-ink-muted">{m.admin_decision_request_info_outofband()}</p>
 					<Button
 						variant="secondary"
 						formaction="?/requestInfo"

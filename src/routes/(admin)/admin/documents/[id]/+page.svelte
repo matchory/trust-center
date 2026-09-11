@@ -9,7 +9,7 @@
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Select from '$lib/components/ui/Select.svelte';
 	import Textarea from '$lib/components/ui/Textarea.svelte';
-	import AuditActionBadge from '$lib/components/admin/AuditActionBadge.svelte';
+	import AuditActionName from '$lib/components/admin/AuditActionName.svelte';
 	import LocaleTabs from '$lib/components/admin/LocaleTabs.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
 	import { DOCUMENT_TIERS } from '$lib/content-types';
@@ -21,6 +21,23 @@
 
 	const translationFor = (locale: string) =>
 		data.document.translations.find((translation) => translation.locale === locale) ?? null;
+
+	// The same fallback order the documents list uses, so a document is called
+	// the same thing on both screens: the operator's locale, then the
+	// deployment's default, then the slug.
+	let documentTitle = $derived(
+		translationFor(data.locale)?.title ??
+			translationFor(data.defaultLocale)?.title ??
+			data.document.slug
+	);
+
+	let subline = $derived(
+		[
+			data.document.slug,
+			m.admin_document_tier_summary({ tier: data.document.tier }),
+			m.admin_scope_group_count({ count: data.groupIds.length })
+		].join(' · ')
+	);
 
 	/**
 	 * `title` only. `summary` is deliberately excluded: the column is nullable
@@ -68,7 +85,14 @@
 	let dropping: string | null = $state(null);
 </script>
 
-<PageHeader title={data.document.slug}>
+<!-- A6 titles this page with the document's **translated title** and puts the
+     slug in a sub-line beside what the document is — `soc2-type-ii · nda tier ·
+     2 groups`. The slug is the operator's URL handle, not the document's name,
+     and it was the whole heading until phase 6.
+     A6's fourth element, a download count, has no source: downloads are only in
+     the audit log with the document id inside `meta`, so counting them is a
+     jsonb scan rather than a column. Left out rather than approximated. -->
+<PageHeader title={documentTitle} description={subline}>
 	{#snippet actions()}
 		<Badge tone={STATUS_TONE[data.document.status] ?? 'neutral'} data-testid="document-status">
 			{data.document.status}
@@ -329,7 +353,7 @@
 			<ul class="grid gap-2 text-sm" data-testid="document-history">
 				{#each data.history as event (event.id)}
 					<li class="grid gap-0.5">
-						<AuditActionBadge action={event.action} />
+						<AuditActionName action={event.action} />
 						<span class="text-ink-muted">{formatDateTime(event.at, data.locale)}</span>
 					</li>
 				{:else}

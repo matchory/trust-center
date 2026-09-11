@@ -6,7 +6,7 @@
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
-	import AuditActionBadge from '$lib/components/admin/AuditActionBadge.svelte';
+	import AuditActionName from '$lib/components/admin/AuditActionName.svelte';
 	import { formatDateTime } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -31,7 +31,22 @@
 	}
 </script>
 
-<PageHeader title={m.nav_audit()} description={m.admin_audit_intro()} />
+<PageHeader title={m.nav_audit()} description={m.admin_audit_intro()}>
+	{#snippet actions()}
+		<!-- A5 puts the export in the page header, not in the filter bar: it is an
+		     action on the page, and the bar is the filter's own row.
+		     Current query string, not just the filter fields: what downloads must
+		     match what is on screen, `before` cursor included. -->
+		<Button
+			href={`${localizePath('/admin/audit/export', data.locale)}${page.url.search}`}
+			size="sm"
+			variant="secondary"
+			data-testid="audit-export"
+		>
+			{m.admin_audit_export()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <!-- GET, so a filtered view is a URL an auditor can be pointed at. Omitting
      `before` is deliberate: changing the filter starts paging over. -->
@@ -71,19 +86,11 @@
 			<a href={localizePath('/admin/audit', data.locale)} class="px-1 py-1 underline"
 				>{m.admin_audit_clear()}</a
 			>
-			<!-- Current query string, not just the filter fields: what downloads
-			     must match what is on screen, `before` cursor included. -->
-			<Button
-				href={`${localizePath('/admin/audit/export', data.locale)}${page.url.search}`}
-				size="sm"
-				variant="ghost"
-				data-testid="audit-export"
-			>
-				{m.admin_audit_export()}
-			</Button>
 			<!-- Stated unconditionally rather than only past the cap: a downloaded
 			     file carries no "there is more" affordance, so a truncated export
-			     must never look identical to a complete one. -->
+			     must never look identical to a complete one. It stays beside the
+			     filter the export inherits, while the button itself sits in the
+			     page header (A5). -->
 			<span class="text-sm text-ink-muted" data-testid="audit-export-cap">
 				{m.admin_audit_export_cap({ count: data.exportCap })}
 			</span>
@@ -96,12 +103,15 @@
 {/snippet}
 
 {#snippet actionCell(row: Row)}
-	<AuditActionBadge action={row.action} data-testid="audit-action-{row.id}" />
+	<AuditActionName action={row.action} data-testid="audit-action-{row.id}" />
 {/snippet}
 
+<!-- A5 renders the actor as the word alone — `staff`, `rule`, `requester`,
+     `system`. The id was a second line of raw uuid under every row, which is
+     half of what stops these rows reaching §9.4's 32px; it stays in the copied
+     record and in `searchText`, so nothing that could be looked up is lost. -->
 {#snippet actorCell(row: Row)}
 	<span>{row.actorType}</span>
-	{#if row.actorId}<span class="ml-1 block text-sm text-ink-muted">{row.actorId}</span>{/if}
 {/snippet}
 
 {#snippet subjectCell(row: Row)}
