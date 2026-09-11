@@ -853,9 +853,9 @@ the badge, because §11 reads the tone off the attribute rather than off a class
 `staff`, `rule`, `requester`, `system` — where the build put a raw uuid on a second line under every
 row; it stays in the copied record and in the row's search text, so nothing that could be looked up
 is lost. And **the export is a page-header action**, where A5 draws it, not a control inside the
-filter bar; the cap line stays in the bar, beside the filter the export inherits. The subject cell is
-the same defect unfixed and is the one thing keeping these rows off 32px — `AUDIT-SUBJECT-UNREADABLE`,
-which needs a summary renderer across all 91 actions and is a phase of its own.
+filter bar; the cap line stays in the bar, beside the filter the export inherits. The subject cell was
+the same defect unfixed and was the one thing keeping these rows off 32px;
+`AUDIT-SUBJECT-UNREADABLE` is the phase that fixed it, and the amendment below is what it decided.
 
 **Amended in phase 6 a second time, on the row's disclosure and on the two things beside it.**
 
@@ -879,6 +879,97 @@ one row more than the page instead, which is what tells it a next page exists. T
 sentence beside the count is what the header gains; the number is not worth a second query on every
 render of this screen, and A5's footer line (*"Showing 50 newest of 1,204 matching"*) is the same
 number by another route.
+
+**Amended after `AUDIT-SUBJECT-UNREADABLE`, on the subject cell itself — the largest single
+divergence phase 6 found, and the one that was keeping these rows off the 32px this section
+specifies.** A5 draws the SUBJECT column as a sentence, `l.reiter revoked s.oyelaran@zollern.example`,
+where the build drew a subject *type* over a raw uuid. The sentence is now built, in full: **actor
+name, verb, subject, and an optional clause**. The actor's identity appearing here is what *completes*
+the phase-6 amendment above rather than contradicting it — that amendment took the uuid out of the
+ACTOR cell because the row could not hold it, and A5's design is that the actor's name reappears in
+the sentence. The verb being said twice, once in monospace and once in prose, is A5's own shape and is
+accepted.
+
+**The name is already in the event for 39 of the 91 actions, and reading it there is better than
+joining for it.** `access_rule.*` carries `pattern`, `api_token.created` carries `name`, every content
+family carries `slug`. That is the name **as it read on the day**, which is the argument
+`access/attribution.ts` already makes about which rule decided a request: rules are editable and
+deletable, so today's lookup answers a different question than the ledger was asked. Two more
+subjects need nothing at all — `access_report.generated`'s `subject_id` *is* the company domain and
+`settings.*.updated`'s is the settings key.
+
+**So the join is confined to exactly what §10 forbids the event to hold.** Requester personal data
+appears in `audit_event` only in `ip`, `ua` and `actor_id`, so a sentence naming a requester cannot
+read the address out of the event and has to join for it from an id. `subject-names.ts` reads four
+tables — `staff_user`, `requester`, `api_token`, `document` — plus the two that resolve through to a
+requester. Nothing was added to `meta` to make this easier; doing so would put an address into a
+column that can never be corrected.
+
+**Seven probes, and none of them grows with the page.** Each is an index probe on a primary key, each
+is skipped when its id set is empty, and all are issued together after `queryEvents` returns — so the
+keyset on `seq` is untouched, and a page whose names are all in `meta` reaches the database not at
+all. `collectIds` asks `AUDIT_SUBJECT` what each row needs rather than switching on `subject_type` a
+second time, which is what makes that true by construction rather than by luck.
+
+**An erased requester reads `erased requester`, and A5 does not draw this case.** `purgeRequester`
+blanks the row rather than deleting it — `email` becomes `purged-<uuid>@invalid` — so a renderer that
+joined naively would print that address into a record that can never be corrected, which is worse
+than the uuid it replaced. The branch is on `purged_at` and the address is never selected on a purged
+row. No date: the ledger already holds exactly one `requester.purged` row naming it, and repeating it
+on every referencing row is noise in a 32px cell.
+
+**A null `actor_id` is ambiguous between *erased* and *never identified*, by construction, and the
+sentence does not pretend otherwise.** `purgeRequester` nulls the column, and an anonymous public
+download writes `{type: 'requester', id: null}` — the same state. Both read as the actor-type word.
+The subject side is not ambiguous, because the subject id survives erasure and `purged_at` is
+readable; it is only the actor that cannot be told apart.
+
+**The sentence is translated; the action name beside it is still not.** Neither half of
+`AuditActionName`'s reasoning transfers — the sentence is a rendering rather than a permanent
+identifier, and the CSV export publishes raw columns with no sentence in it, so there is no exported
+string for a screen to disagree with. What travels with that decision is German word order, which is
+why the templates are **per verb** rather than one `{actor} {verb} {subject}` frame; a shared frame
+cannot move a verb.
+
+**And why the German is preterite rather than the perfect.** `{actor} hat {subject} widerrufen` is the
+natural translation and it was the first one written. The cell truncates, and the perfect parks the
+verb exactly where truncation starts: the first German capture of this screen read *"admin0@example.
+test hat die Anfrage von p.kowalski@…"* with `genehmigt` gone — the sentence naming everything except
+what happened. Preterite puts the verb in second position, so it survives, and it is the better
+register for a ledger besides. A legibility decision, not a stylistic one.
+
+**The cell truncates rather than wraps, and both halves are load-bearing.** A wrapped cell is exactly
+the 32px failure this amendment exists to fix; an untruncated one is wider than its column and pushes
+A5's SOURCE off the end of the table, which is what the first capture showed. The full sentence is in
+the `title` and the whole record is a Copy JSON away, which is A5's own line about what this screen is
+for. What makes the truncation affordable is the redundancy noted at the top: the ACTION column, two
+cells to the left, already says what happened.
+
+**Two of A5's clauses are unreachable, and that is a consequence of §10 rather than an omission.**
+A5 draws `— contract ended` on a revoke and `— consumer mailbox` on a deny. Both are free-text
+reasons no call site records, and recording them means widening `meta` — the one thing this design
+may not do. The clauses that *are* built read only keys `META_KEYS` already declares, and
+`tests/unit/audit-subject.test.ts` refuses one that names a key its action does not publish, because
+`applyMetaFreeze` would drop it at the write and the cell would render blank with nothing to notice.
+
+**Document names render as the slug, not A5's translated title.** `soc2-type-ii`, not `SOC 2 Type II`.
+A translated title means choosing a locale inside a ledger whose action names are deliberately
+untranslated; the slug is what an auditor can grep and what the CSV holds.
+
+**The three rails that read the same table do not inherit this, and `A6-7` stays open for that
+reason rather than for want of a mechanism.** The document editor's History rail and the actor-keyed
+rails on `/admin/requesters/[id]` and `/admin/requests/[id]` each fix one axis of the sentence by
+context — every row on the document page is about that document, every row on a requester rail is by
+that person — so the full sentence would repeat the same word down the column. A6-7 draws a different
+arrangement for exactly that reason (`6 Sep 19:44 · file replaced, v4 — k.ito`, actor last, subject
+dropped), and a second arrangement is a decision rather than a flag.
+
+**The exhaustiveness pairing is `audit-tone.ts`'s, with one check it could not have.**
+`AUDIT_SUBJECT` is an exhaustive `Record` over action names in `$lib/admin/**` — outside
+`$lib/server/**` because a component renders it — and `tests/unit/audit-subject.test.ts` imports
+`META_KEYS` to hold four lines the type system cannot see: that the two name the same 91 actions in
+*both* directions, that no `meta` source or detail clause reads an undeclared key, and that no lookup
+asks for a kind the resolver cannot probe. An action added to the vocabulary fails that test by name.
 
 ### 9.5 Document editor (A6)
 
@@ -1175,8 +1266,9 @@ Each ends green. Nothing half-lands.
    of the oldest" rendering a date, §7.4's columns shedding at `md` where A9 says 1024, A10's
    description weight, §9.6's contrast readout showing a number with no verdict, and A4's segment
    vocabulary. The rest were cheap figure-driven repairs. What was left is filed rather than
-   forgotten: `AUDIT-SUBJECT-UNREADABLE` (the largest, and also why A5's rows are not the 32px §9.4
-   specifies), `REDESIGN-STRUCTURAL-GAPS`, `REDESIGN-ROW-AFFORDANCES`, `DOC-TAKEDOWN-IS-DELETE`,
+   forgotten: `AUDIT-SUBJECT-UNREADABLE` (the largest, and also why A5's rows were not the 32px §9.4
+   specifies — **since built**, and §9.4's last amendment is what it decided),
+   `REDESIGN-STRUCTURAL-GAPS`, `REDESIGN-ROW-AFFORDANCES`, `DOC-TAKEDOWN-IS-DELETE`,
    `REQUEST-INFO-BRANCH` and `NDA-VERSION-RETIRE-UNREACHABLE` — the last being a hole this spec did
    not know it had, since §4's first drift turns out to have no operator-reachable mechanism.
 

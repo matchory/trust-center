@@ -196,23 +196,6 @@ brand hexes define the **light** theme only, and CLAUDE.md records why — two f
 carry no information about how they behave on a dark ground. Whoever takes this decides what a dark
 portal does with a brand colour before writing any CSS.
 
-**`AUDIT-SUBJECT-UNREADABLE` — the audit log renders a subject type and a UUID where A5 renders a
-sentence.** Phase 6, 2026-09-11, and the largest single divergence the screenshot pass found. A5
-draws `l.reiter revoked s.oyelaran@zollern.example — contract ended`; the console draws
-`access_request` over `72422470-7434-4090-b2e6-edc0a986d436`. The consequence is not only legibility:
-it is also why the rows are not the **32px** §9.4 specifies. Phase 5's `density` prop is applied and
-correct; the height is blown out by two wrapped UUIDs per row, so **fixing this fixes the density and
-nothing else will**.
-
-Two things make it a phase rather than a patch. It needs a summary renderer across the **91 actions
-`META_KEYS` declares**, which is the same surface `audit-tone.ts` had to cover and the same
-exhaustiveness discipline applies. And it meets the personal-data invariant head-on: CLAUDE.md's
-append-only rule is that requester personal data appears in `audit_event` only in `ip`, `ua` and
-`actor_id` — never in `meta`, never in `subject_id` — so a readable subject naming a requester cannot
-read one out of the event. It has to **join** for it at render time, from a subject id, and then
-answer what it renders when the requester has since been erased. A5's own sentence is the design; the
-erasure path is the part A5 does not draw.
-
 **`NDA-VERSION-RETIRE-UNREACHABLE` — §4's first drift has no operator-reachable mechanism.** Phase 6,
 2026-09-11. §4 says a live grant becomes blocked by one of exactly two drifts, the first being that
 "the effective version was retired", and `effectiveVersion` does filter on
@@ -460,6 +443,45 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-09-11
+
+**`AUDIT-SUBJECT-UNREADABLE` — closed by building A5's sentence, and the 32px followed.**
+2026-09-11. The SUBJECT column reads `l.reiter revoked s.oyelaran@zollern.example` for every one of
+the 91 actions `META_KEYS` declares, and the rows measure 32px where the wrapped uuid gave 49.25 —
+mutation-checked in both directions, because phase 5's `density` prop was never the problem and a
+passing height assertion proves nothing unless it fails on the old cell. §9.4 carries the reasoning;
+what follows is what the entry itself asked and what the answers turned out to be.
+
+**The renderer is smaller than the entry expected, and the reason is worth keeping.** "A summary
+renderer across the 91 actions" suggested 91 pieces of prose. In fact **39 of the 91 actions already
+carry their subject's name in `meta`** — `pattern`, `slug`, `key`, `name`, `version` — frozen as it
+read on the day, which is *better* than a join for the reason `access/attribution.ts` gives about
+rules: today's lookup answers a different question than the ledger was asked. Two more need nothing
+at all, because their `subject_id` already is the name. So the vocabulary factors into 31 verb
+templates, 26 nouns and 13 clauses rather than 91 sentences.
+
+**The personal-data invariant turned out to shape the design rather than obstruct it.** The join is
+confined to exactly what §10 forbids the event to hold — four tables, plus two that resolve through to
+a requester — and it is bounded at seven index probes that do not grow with the page, so `queryEvents`
+and its keyset on `seq` are untouched and a page whose names are all in `meta` never reaches the
+database at all. Nothing was added to `meta`.
+
+**Erasure, the part A5 does not draw, reads `erased requester`.** Branched on `purged_at`, and the
+blanked `purged-<uuid>@invalid` address is never selected on a purged row — printing it would have
+been worse than the uuid it replaced. One asymmetry is recorded in §9.4 rather than papered over: a
+null `actor_id` is ambiguous between *erased* and *never identified* by construction, since
+`purgeRequester` nulls the column and an anonymous public download writes the same state.
+
+**Three defects only the capture found**, which is the entry's own lesson restated: the count clauses
+read "1 documents"; the nowrap cell pushed A5's SOURCE column off the end of the table; and the German
+perfect parked the participle exactly where truncation starts, so the first German capture read
+*"… hat die Anfrage von p.kowalski@…"* with `genehmigt` gone — the sentence naming everything except
+what happened. All 31 German templates are preterite now, verb in second position.
+
+**What stays open.** `A6-7` — the document editor's History rail — was filed as "follows A5-1". The
+mechanism it was waiting for now exists, so its reason changes rather than disappears: that rail and
+the two actor-keyed requester rails each fix one axis of the sentence by context, so the full sentence
+would repeat the same word down the column, and A6-7 draws a different arrangement for exactly that
+reason. A second arrangement is a decision, not a flag.
 
 **`REDESIGN-MOCKUPS-MISSING` — closed by the files arriving, and by the comparison they unblocked.**
 2026-09-11. The A-series is in `docs/design/admin-redesign/` as `A1.png`–`A10.png` plus `A1d.png`, the
