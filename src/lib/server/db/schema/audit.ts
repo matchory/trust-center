@@ -49,8 +49,18 @@ export const auditEvent = pgTable(
 		// Postgres matches a partial index by comparing predicates, so the two
 		// must stay identical or the index is silently unused. `seq DESC` so the
 		// LIMIT 1 is the index's first row.
+		//
+		// **`.nullsFirst()` is load-bearing** (`INDEX-NULLS-ORDERING`, drizzle/0034).
+		// Drizzle's bare `.desc()` emits `DESC NULLS LAST`; `lastPublishedAt`'s
+		// `ORDER BY seq DESC` means `DESC NULLS FIRST`, and Postgres treats those
+		// as different orderings even on a NOT NULL column. Declared the first
+		// way, this index was used for its predicate and the plan sorted anyway —
+		// no error, no slower measurement, the benefit simply gone with the
+		// index's name still in the plan. `tests/integration/publish-plan.test.ts`
+		// asserts the absence of the `Sort` node, because asserting the name
+		// passes on an index that has stopped helping.
 		index('audit_event_published_idx')
-			.on(table.seq.desc())
+			.on(table.seq.desc().nullsFirst())
 			.where(sql`${table.action} LIKE '%.published'`),
 		// Widened by hand in drizzle/0025 for the 'subscriber' actor (spec §10.1)
 		// and in drizzle/0029 for 'api-token' (spec §8.1): Drizzle regenerates
