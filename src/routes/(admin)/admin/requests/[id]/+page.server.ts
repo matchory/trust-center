@@ -7,6 +7,7 @@ import {
 	requestableDocuments,
 	type Decision
 } from '$lib/server/access/requests';
+import { requestArrival } from '$lib/server/access/attribution';
 import { countGrantDocuments, defaultGrantDays } from '$lib/server/access/grants';
 import { listGroups } from '$lib/server/access/groups';
 import { PHASE_TIERS } from '$lib/server/access/scope';
@@ -59,9 +60,19 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	// three columns §10 confines their personal data to. The panel renders a
 	// date and an action name (precedent: the companies page, which lists its
 	// returned fields one by one for exactly this reason).
-	const history = (await queryEvents(db, { actorId: request.requesterId, limit: 5 })).map(
-		(event) => ({ id: event.id, at: event.at, action: event.action })
-	);
+	const [historyRows, arrival] = await Promise.all([
+		queryEvents(db, { actorId: request.requesterId, limit: 5 }),
+		// A3's header sentence. Its two facts — when the address was verified and
+		// which rule sent the request to review — are both in the event
+		// verification wrote and in no column.
+		requestArrival(db, request.id)
+	]);
+
+	const history = historyRows.map((event) => ({
+		id: event.id,
+		at: event.at,
+		action: event.action
+	}));
 
 	// The proposal is computed for the *requested* scope, so the form arrives
 	// pre-filled. The approver may then change the scope; what is stored is only
@@ -90,6 +101,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		// so the bar and the heading never disagree (spec §7.3).
 		breadcrumb: request.email,
 		history,
+		arrival,
 		documents,
 		groups,
 		tiers: [...PHASE_TIERS],

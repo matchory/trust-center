@@ -56,3 +56,21 @@ export function formatDateTime(date: Date, locale: string): string {
 		timeZoneName: 'short'
 	}).format(date);
 }
+
+/**
+ * How long something has been waiting, split the way A1 and A3 both draw it —
+ * `2 d 4 h`. The caller picks the sentence, because the Overview says "Oldest
+ * has waited …" and the request header says "waiting …"; what is shared is the
+ * arithmetic, which was written twice before phase 6 and is the kind of
+ * duplicate that drifts by a rounding rule nobody compares.
+ *
+ * Clamped at zero: a clock skew between the database and the renderer must read
+ * as "just now", never as a negative age.
+ */
+export function elapsedParts(since: Date, now = new Date()): { days: number; hours: number } {
+	const elapsed = Math.max(0, now.getTime() - since.getTime());
+	return {
+		days: Math.floor(elapsed / 86_400_000),
+		hours: Math.floor((elapsed % 86_400_000) / 3_600_000)
+	};
+}

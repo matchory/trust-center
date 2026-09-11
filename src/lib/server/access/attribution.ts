@@ -90,3 +90,63 @@ export async function rulesThatDecided(
 		])
 	);
 }
+
+/** How a request reached the queue, read from the event verification wrote. */
+export interface RequestArrival {
+	/** When the requester proved the address. */
+	verifiedAt: Date;
+	/**
+	 * The rule that sent it to review, or null when none matched — which is A3's
+	 * *"no matching access rule, so it came to review"*.
+	 */
+	rule: DecidingRule | null;
+}
+
+/**
+ * A3's provenance header, for one request.
+ *
+ * The verification transaction writes exactly one `access_request.<status>`
+ * event with the requester as its actor, carrying the rule that won in
+ * `meta.ruleId` (null when none matched). That event is therefore both the
+ * verification timestamp — which no column stores — and the arrival provenance,
+ * read from the ledger for the same reason `rulesThatDecided` reads it there:
+ * rules are editable and deletable, so re-evaluating them now would answer a
+ * different question than "how did this request get here".
+ *
+ * Ordered by `seq` and taken first because a later staff decision writes
+ * `access_request.approved` under the same subject; the actor type would
+ * separate them too, and the ordering is the cheaper predicate over an index
+ * that already leads with the subject.
+ */
+export async function requestArrival(db: Db, requestId: string): Promise<RequestArrival | null> {
+	const [event] = await db
+		.select({
+			at: auditEvent.at,
+			ruleId: sql<string | null>`${auditEvent.meta} ->> 'ruleId'`
+		})
+		.from(auditEvent)
+		.where(
+			and(
+				eq(auditEvent.subjectType, 'access_request'),
+				eq(auditEvent.subjectId, requestId),
+				inArray(auditEvent.action, [
+					'access_request.pending',
+					'access_request.approved',
+					'access_request.denied'
+				])
+			)
+		)
+		.orderBy(asc(auditEvent.seq))
+		.limit(1);
+
+	if (!event) return null;
+	if (!event.ruleId) return { verifiedAt: event.at, rule: null };
+
+	const [rule] = await db
+		.select({ pattern: accessRule.pattern })
+		.from(accessRule)
+		.where(eq(accessRule.id, event.ruleId))
+		.limit(1);
+
+	return { verifiedAt: event.at, rule: { ruleId: event.ruleId, pattern: rule?.pattern ?? null } };
+}

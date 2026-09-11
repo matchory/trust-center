@@ -123,13 +123,16 @@
 
 {#snippet ipCell(row: Row)}{row.ip ?? '—'}{/snippet}
 
-{#snippet detailsCell(row: Row)}
-	<details data-testid="audit-details-{row.id}">
-		<summary class="cursor-pointer text-ink-muted">{m.admin_audit_details()}</summary>
+<!-- A5 puts the disclosure at the **left** of the row and opens the whole row,
+     rather than in a trailing DETAILS column — `DataTable`'s `expand` snippet,
+     which is this. The chevron and the sub-row are the table's; what is inside
+     the sub-row is this page's. -->
+{#snippet expanded(row: Row)}
+	<div>
 		<!-- `text-sm`, not `text-xs`: under the retuned ladder `xs` is a 10px
-		     micro-label, and everything under this `<summary>` is content — the
-		     meta JSON, the user agent, the request id. -->
-		<dl class="mt-2 space-y-2 text-sm">
+		     micro-label, and everything in here is content — the meta JSON, the
+		     user agent, the request id. -->
+		<dl class="space-y-2 text-sm">
 			<div>
 				<dt class="text-ink-muted">{m.admin_audit_meta()}</dt>
 				<dd>
@@ -161,17 +164,19 @@
 		<Button size="sm" variant="ghost" data-testid="audit-copy-{row.id}" onclick={() => copy(row)}>
 			{copied === row.id ? m.admin_audit_copied() : m.admin_audit_copy()}
 		</Button>
-	</details>
+	</div>
 {/snippet}
 
+<!-- **No `searchText`, and that is A5.** Its filter bar is one row and there is
+     no second box, which is also the honest shape: this log is server-filtered
+     and keyset-paginated, so a client-side box narrows the hundred rows in the
+     payload while looking like it searches 1,204 events. The filter above is the
+     search, and it is in the URL. -->
 <DataTable
 	rows={data.events}
 	testIdPrefix="audit"
 	density="dense"
-	searchText={(row) =>
-		[row.action, row.actorType, row.actorId, row.subjectType, row.subjectId, row.ip]
-			.filter(Boolean)
-			.join(' ')}
+	expand={expanded}
 	columns={[
 		{ key: 'at', header: m.admin_audit_time(), cell: atCell, sortValue: (row) => row.at.getTime() },
 		{
@@ -187,8 +192,7 @@
 			sortValue: (row) => row.actorType
 		},
 		{ key: 'subject', header: m.admin_audit_subject(), cell: subjectCell },
-		{ key: 'ip', header: m.admin_audit_ip(), hideBelow: 'md', cell: ipCell },
-		{ key: 'details', header: m.admin_audit_details(), cell: detailsCell }
+		{ key: 'ip', header: m.admin_audit_ip(), hideBelow: 'md', cell: ipCell }
 	]}
 />
 

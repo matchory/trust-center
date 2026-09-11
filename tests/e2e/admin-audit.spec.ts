@@ -143,11 +143,18 @@ test('the ledger tones an action by what happened, and copies a record', async (
 	await expect(row).toHaveAttribute('data-tone', 'ok');
 
 	// A5: *this record is immutable, copying it is the only action available.*
-	const details = page.locator('[data-testid^="audit-details-"]').first();
-	await details.locator('summary').click();
-	await expect(details.getByTestId(/^audit-immutable-/)).toBeVisible();
+	// The chevron is at the left of the row and what it opens is a full-width
+	// sub-row, so the toggle and the panel are two elements — the `<details>`
+	// holds no content of its own, and the CSS rule that reveals the sub-row is
+	// keyed on `[open]`.
+	const toggle = page.locator('[data-testid^="audit-details-"]').first();
+	const expanded = page.locator('[data-testid$="-expanded"]').first();
+	await expect(expanded).toBeHidden();
+	await toggle.locator('summary').click();
+	await expect(expanded).toBeVisible();
+	await expect(expanded.getByTestId(/^audit-immutable-/)).toBeVisible();
 
 	// The copy button is the page's only JavaScript and must degrade, so what is
 	// asserted is that the JSON is selectable text either way.
-	await expect(details.locator('pre')).toContainText('{');
+	await expect(expanded.locator('pre')).toContainText('{');
 });

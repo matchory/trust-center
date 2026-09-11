@@ -92,6 +92,93 @@
      A6's fourth element, a download count, has no source: downloads are only in
      the audit log with the document id inside `meta`, so counting them is a
      jsonb scan rather than a column. Left out rather than approximated. -->
+<!-- A6 **leads with the file**: the current file, what it is, and a dashed
+     target to replace it — then the translations, then everything else. The
+     build led with the metadata form and left this at the bottom of each locale
+     pane, which is the reverse of the order the screen is used in.
+     One panel per locale, where A6 draws one: a document's files are per-locale
+     in this data model, and the figure does not know that. -->
+{#snippet filePanel(locale: string)}
+	<Panel title={`${m.admin_file()} (${locale})`}>
+		<ul class="mb-4 divide-y text-sm">
+			{#each filesFor(locale) as file (file.id)}
+				<li class="flex flex-wrap items-center gap-3 py-2">
+					<span class="font-mono">{file.filename}</span>
+					<span class="text-ink-muted">{fileMeta(file)}</span>
+					{#if file.validUntil}
+						<span class="text-ink-muted">{formatDate(file.validUntil, data.locale)}</span>
+					{/if}
+					{#if file.isCurrent}<Badge tone="ok">{m.documents_status_current()}</Badge>{/if}
+
+					<form method="POST" action="?/deleteFile" use:enhance class="ml-auto">
+						<input type="hidden" name="fileId" value={file.id} />
+						<button class="text-danger underline">{m.admin_delete()}</button>
+					</form>
+				</li>
+			{:else}
+				<li class="py-2 text-ink-muted">{m.admin_no_entries()}</li>
+			{/each}
+		</ul>
+
+		<form
+			method="POST"
+			action="?/uploadFile"
+			enctype="multipart/form-data"
+			use:enhance
+			class="grid gap-3 sm:grid-cols-4 sm:items-end"
+		>
+			<input type="hidden" name="locale" value={locale} />
+
+			<!-- §9.5's replace dropzone. A drop target *around* the input rather
+			     than instead of it: with no JavaScript the input is still there and
+			     still works, which is the whole reason the id did not move. The
+			     handlers only assign what was dropped to the input the form
+			     already posts. -->
+			<label
+				class="grid gap-1 rounded-md border border-dashed px-3 py-4 text-sm sm:col-span-2
+					{dropping === locale ? 'border-accent bg-accent-surface' : 'border-line'}"
+				ondragover={(event) => {
+					event.preventDefault();
+					dropping = locale;
+				}}
+				ondragleave={() => (dropping = null)}
+				ondrop={(event) => {
+					event.preventDefault();
+					dropping = null;
+					const input = event.currentTarget.querySelector('input[type=file]');
+					if (input instanceof HTMLInputElement && event.dataTransfer)
+						input.files = event.dataTransfer.files;
+				}}
+			>
+				<span>{m.admin_file_drop()}</span>
+				<input
+					data-testid="file-input-{locale}"
+					type="file"
+					name="file"
+					accept="application/pdf"
+					required
+				/>
+			</label>
+
+			<Field label={m.admin_valid_from()}>
+				<Input type="date" name="validFrom" />
+			</Field>
+
+			<Field label={m.admin_valid_until()}>
+				<Input type="date" name="validUntil" />
+			</Field>
+
+			{#if form?.field === 'file' && form?.locale === locale}
+				<p class="text-sm text-danger sm:col-span-4">{form.message}</p>
+			{/if}
+
+			<Button variant="secondary" data-testid="file-upload-{locale}" class="justify-self-start">
+				{m.admin_upload()}
+			</Button>
+		</form>
+	</Panel>
+{/snippet}
+
 <PageHeader title={documentTitle} description={subline}>
 	{#snippet actions()}
 		<Badge tone={STATUS_TONE[data.document.status] ?? 'neutral'} data-testid="document-status">
@@ -116,6 +203,69 @@
 
 <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
 	<div>
+		{#each data.locales as locale (locale)}
+			<div class="mb-8">{@render filePanel(locale)}</div>
+		{/each}
+
+		<LocaleTabs
+			locales={data.locales}
+			initial={data.locale}
+			completeness={completenessFor}
+			layout="stacked"
+		>
+			{#snippet children(locale)}
+				<!-- Associated with the translation form by id rather than nested in it.
+		     This pane also carries the upload and delete forms, and a <form>
+		     inside a <form> is dropped by the parser — wrapping the tab strip
+		     would silently disable uploading. -->
+				<div class="mb-8">
+					<Panel>
+						<div class="grid gap-3">
+							<Field label={m.admin_title()}>
+								<Input
+									data-testid="translation-title-{locale}"
+									form="document-translations"
+									name="title.{locale}"
+									value={translationFor(locale)?.title ?? ''}
+								/>
+							</Field>
+
+							<Field label={m.admin_summary()}>
+								<Textarea
+									data-testid="translation-summary-{locale}"
+									form="document-translations"
+									name="summary.{locale}"
+									rows={3}
+									value={translationFor(locale)?.summary ?? ''}
+								/>
+							</Field>
+
+							{#if form?.field === 'title' && form?.locale === locale}
+								<p class="text-sm text-danger">{m.admin_error_required()}</p>
+							{/if}
+						</div>
+					</Panel>
+				</div>
+			{/snippet}
+		</LocaleTabs>
+
+		<form
+			id="document-translations"
+			method="POST"
+			action="?/saveTranslations"
+			use:enhance
+			class="mb-8"
+		>
+			<Button variant="secondary" data-testid="translation-save">
+				{m.admin_save()}
+			</Button>
+		</form>
+
+		<!-- Last, because A6 does not draw it at all: its tier, groups and portal
+		     order live in the "Who can see it" rail, which is a rail this phase
+		     files rather than rebuilds (`REDESIGN-STRUCTURAL-GAPS`). Until then the
+		     fields have to be somewhere, and somewhere is after the two things the
+		     screen is actually opened for. -->
 		<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
 			<Panel>
 				<div class="grid gap-3">
@@ -169,143 +319,6 @@
 					</Button>
 				</div>
 			</Panel>
-		</form>
-
-		<LocaleTabs
-			locales={data.locales}
-			initial={data.locale}
-			completeness={completenessFor}
-			layout="stacked"
-		>
-			{#snippet children(locale)}
-				<!-- Associated with the translation form by id rather than nested in it.
-		     This pane also carries the upload and delete forms, and a <form>
-		     inside a <form> is dropped by the parser — wrapping the tab strip
-		     would silently disable uploading. -->
-				<div class="mb-8">
-					<Panel>
-						<div class="grid gap-3">
-							<Field label={m.admin_title()}>
-								<Input
-									data-testid="translation-title-{locale}"
-									form="document-translations"
-									name="title.{locale}"
-									value={translationFor(locale)?.title ?? ''}
-								/>
-							</Field>
-
-							<Field label={m.admin_summary()}>
-								<Textarea
-									data-testid="translation-summary-{locale}"
-									form="document-translations"
-									name="summary.{locale}"
-									rows={3}
-									value={translationFor(locale)?.summary ?? ''}
-								/>
-							</Field>
-
-							{#if form?.field === 'title' && form?.locale === locale}
-								<p class="text-sm text-danger">{m.admin_error_required()}</p>
-							{/if}
-						</div>
-					</Panel>
-				</div>
-
-				<Panel title={`${m.admin_file()} (${locale})`}>
-					<ul class="mb-4 divide-y text-sm">
-						{#each filesFor(locale) as file (file.id)}
-							<li class="flex flex-wrap items-center gap-3 py-2">
-								<span class="font-mono">{file.filename}</span>
-								<span class="text-ink-muted">{fileMeta(file)}</span>
-								{#if file.validUntil}
-									<span class="text-ink-muted">{formatDate(file.validUntil, data.locale)}</span>
-								{/if}
-								{#if file.isCurrent}<Badge tone="ok">{m.documents_status_current()}</Badge>{/if}
-
-								<form method="POST" action="?/deleteFile" use:enhance class="ml-auto">
-									<input type="hidden" name="fileId" value={file.id} />
-									<button class="text-danger underline">{m.admin_delete()}</button>
-								</form>
-							</li>
-						{:else}
-							<li class="py-2 text-ink-muted">{m.admin_no_entries()}</li>
-						{/each}
-					</ul>
-
-					<form
-						method="POST"
-						action="?/uploadFile"
-						enctype="multipart/form-data"
-						use:enhance
-						class="grid gap-3 sm:grid-cols-4 sm:items-end"
-					>
-						<input type="hidden" name="locale" value={locale} />
-
-						<!-- §9.5's replace dropzone. A drop target *around* the input rather
-				     than instead of it: with no JavaScript the input is still there and
-				     still works, which is the whole reason the id did not move. The
-				     handlers only assign what was dropped to the input the form
-				     already posts. -->
-						<label
-							class="grid gap-1 rounded-md border border-dashed px-3 py-4 text-sm sm:col-span-2
-						{dropping === locale ? 'border-accent bg-accent-surface' : 'border-line'}"
-							ondragover={(event) => {
-								event.preventDefault();
-								dropping = locale;
-							}}
-							ondragleave={() => (dropping = null)}
-							ondrop={(event) => {
-								event.preventDefault();
-								dropping = null;
-								const input = event.currentTarget.querySelector('input[type=file]');
-								if (input instanceof HTMLInputElement && event.dataTransfer)
-									input.files = event.dataTransfer.files;
-							}}
-						>
-							<span>{m.admin_file_drop()}</span>
-							<input
-								data-testid="file-input-{locale}"
-								type="file"
-								name="file"
-								accept="application/pdf"
-								required
-							/>
-						</label>
-
-						<Field label={m.admin_valid_from()}>
-							<Input type="date" name="validFrom" />
-						</Field>
-
-						<Field label={m.admin_valid_until()}>
-							<Input type="date" name="validUntil" />
-						</Field>
-
-						{#if form?.field === 'file' && form?.locale === locale}
-							<p class="text-sm text-danger sm:col-span-4">{form.message}</p>
-						{/if}
-
-						<Button
-							variant="secondary"
-							data-testid="file-upload-{locale}"
-							class="justify-self-start"
-						>
-							{m.admin_upload()}
-						</Button>
-					</form>
-				</Panel>
-			{/snippet}
-		</LocaleTabs>
-
-		<form
-			id="document-translations"
-			method="POST"
-			action="?/saveTranslations"
-			use:enhance
-			class="mb-8"
-		>
-			<Button variant="secondary" data-testid="translation-save">
-				{m.admin_save()}
-			</Button>
 		</form>
 	</div>
 

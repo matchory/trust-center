@@ -6,7 +6,7 @@
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import StatCard from '$lib/components/ui/StatCard.svelte';
 	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '$lib/admin-types';
-	import { formatDate } from '$lib/format';
+	import { elapsedParts, formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import KeyRound from '@lucide/svelte/icons/key-round';
@@ -36,9 +36,7 @@
 	let waitingAge = $derived.by(() => {
 		const oldest = data.tiles.waiting.oldestAt;
 		if (!oldest) return null;
-		const elapsed = Math.max(0, Date.now() - oldest.getTime());
-		const days = Math.floor(elapsed / 86_400_000);
-		const hours = Math.floor((elapsed % 86_400_000) / 3_600_000);
+		const { days, hours } = elapsedParts(oldest);
 		return days > 0
 			? m.admin_overview_waiting_oldest({ days, hours })
 			: m.admin_overview_waiting_oldest_hours({ hours });
@@ -216,17 +214,7 @@
 	</div>
 </div>
 
-<div class="mt-6 flex flex-col gap-3">
-	<div class="flex justify-end">
-		<a
-			data-testid="overview-requests-all"
-			href={localizePath('/admin/requests', data.locale)}
-			class="text-sm text-accent underline underline-offset-4"
-		>
-			{m.admin_overview_all_requests()}
-		</a>
-	</div>
-
+<div class="mt-6">
 	<!-- `segments` is `DataTable`'s own, built in phase 1 for this table: "A1's
 	     embedded table has none; A2 and A4 do". A `SegmentedFilter` beside the
 	     table would have been a second copy of what the component renders, and
@@ -239,6 +227,7 @@
 		rows={data.requests}
 		columns={requestColumns}
 		testIdPrefix="overview-requests"
+		embedded
 		segments={REQUEST_SEGMENTS.map((value) => ({
 			value,
 			label: REQUEST_SEGMENT_LABEL[value](),
@@ -246,6 +235,18 @@
 		}))}
 		activeSegment={data.segment}
 	>
+		{#snippet aside()}
+			<!-- A1 puts the way out on the same line as the segments and the count,
+			     inside the panel header — not on a line of its own above it. -->
+			<a
+				data-testid="overview-requests-all"
+				href={localizePath('/admin/requests', data.locale)}
+				class="text-sm text-accent underline underline-offset-4"
+			>
+				{m.admin_overview_all_requests()}
+			</a>
+		{/snippet}
+
 		{#snippet cell(row, key)}
 			{#if key === 'requester'}
 				<span class="font-medium">{row.email}</span>

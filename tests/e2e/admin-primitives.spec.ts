@@ -95,11 +95,13 @@ test.describe('with JavaScript disabled', () => {
  * filter has been applied, so an absence assertion here could not fail.
  */
 test('a filter matching nothing keeps the header and says so', async ({ page }) => {
-	// The audit log rather than the documents list: the e2e database is minted
-	// empty per run, so `/admin/documents` would have zero rows and hit the
-	// *empty* branch instead of the *filtered-empty* one under test.
-	// `signInAsAdmin` itself writes a `staff.login.succeeded` event, so the
-	// audit log has rows by construction.
+	// **The labels list, not the audit log.** The e2e database is minted empty
+	// per run, so most admin tables would hit the *empty* branch rather than the
+	// *filtered-empty* one under test; the audit log used to be the way round
+	// that, because signing in writes a row into it by construction. It no
+	// longer has a search box — A5's filter bar is one row and a client-side box
+	// over a keyset-paginated log narrows only the page it can see (§9.4) — so
+	// this case seeds the one row it needs instead, through the form.
 	await signInAsAdmin(page);
 
 	// `gotoAdmin`, not `page.goto`: this case types into a form, and the helper
@@ -107,11 +109,17 @@ test('a filter matching nothing keeps the header and says so', async ({ page }) 
 	// silent failure. `bind:value` happens to adopt a pre-hydration value, so
 	// this would mostly pass — "mostly" is the reason every admin spec goes
 	// through the helper rather than deciding case by case.
-	await gotoAdmin(page, '/en/admin/audit');
+	await gotoAdmin(page, '/en/admin/labels');
 
-	await page.getByTestId('audit-search').fill('zzzzzz-no-such-entry');
+	// A key, lowercase with no dots (`^[a-z0-9][a-z0-9_-]*$`), unique per run:
+	// worker processes share one database.
+	await page.getByTestId('label-key').fill(`empty-${randomUUID().slice(0, 8)}`);
+	await page.getByTestId('label-create').click();
+	await expect(page.getByTestId('label-row-search')).toBeVisible();
 
-	await expect(page.getByTestId('audit-no-matches')).toBeVisible();
+	await page.getByTestId('label-row-search').fill('zzzzzz-no-such-entry');
+
+	await expect(page.getByTestId('label-row-no-matches')).toBeVisible();
 	await expect(page.getByRole('columnheader').first()).toBeVisible();
 });
 
@@ -209,6 +217,19 @@ test('the grants table sheds two columns at a narrow viewport', async ({ page })
 	// And the ones that stay, stay — a shed column must not take the table
 	// with it.
 	await expect(page.getByRole('columnheader', { name: 'Status' })).toBeVisible();
+
+	// A9 also moves the operator into the top bar at this width: the sidebar's
+	// footer would otherwise be a third full-width row between the nav strip and
+	// the content. The way out has to survive the move, which is why the avatar
+	// is not alone there.
+	await expect(page.getByTestId('sign-out')).toBeHidden();
+	await expect(page.getByTestId('staff-avatar')).toBeVisible();
+	await expect(page.getByTestId('sign-out-narrow')).toBeVisible();
+
+	// Wide again: exactly one of the two, never both.
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await expect(page.getByTestId('sign-out')).toBeVisible();
+	await expect(page.getByTestId('sign-out-narrow')).toBeHidden();
 });
 
 test('no admin screen shows two filled buttons', async ({ page }) => {
