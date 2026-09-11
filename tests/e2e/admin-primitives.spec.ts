@@ -194,8 +194,15 @@ test('the grants table sheds two columns at a narrow viewport', async ({ page })
 	await expect(page.getByRole('columnheader', { name: 'Company' })).toBeVisible();
 	await expect(page.getByRole('columnheader', { name: 'Granted' })).toBeVisible();
 
-	// Narrow: A9 moves Firma and Erteilt into the detail view.
-	await page.setViewportSize({ width: 640, height: 900 });
+	// Narrow: A9 moves Firma and Erteilt into the detail view — and it names the
+	// width at which that happens, "unter 1024 px", which is `lg`.
+	//
+	// 900, not 640. At 640 this assertion held under `hideBelow: 'md'` too, so it
+	// never pinned the breakpoint it exists to pin — which is how the columns
+	// came to shed 256px later than A9 draws them without the suite noticing.
+	// 900 is A9's own frame, and it is the width the shell already becomes a nav
+	// strip at, so the two now have to move together or this fails.
+	await page.setViewportSize({ width: 900, height: 900 });
 	await expect(page.getByRole('columnheader', { name: 'Company' })).toBeHidden();
 	await expect(page.getByRole('columnheader', { name: 'Granted' })).toBeHidden();
 

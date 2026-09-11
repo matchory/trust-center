@@ -6,6 +6,9 @@
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Notice from '$lib/components/ui/Notice.svelte';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Check from '@lucide/svelte/icons/check';
+	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
 	import { contrastRatio, WCAG_AA_TEXT } from '$lib/contrast';
 	import { formatDateTime } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
@@ -71,15 +74,22 @@
 			     suite, because the number alone cannot be asserted stably — it moves
 			     with the picker — and the verdict is what the operator is being told.
 			     With no JavaScript this renders the saved pair's ratio, which is
-			     still true, just not live. -->
-			<p
-				data-testid="branding-contrast"
-				data-passes={passes}
-				class="text-sm {passes ? 'text-ink-muted' : 'text-danger'}"
-			>
-				{m.admin_branding_contrast({ ratio: ratio.toFixed(2) })}
+			     still true, just not live.
+			     A badge rather than a sentence, corrected in phase 6 against A7,
+			     which draws the readout as a green `5.4:1` beside the field. The
+			     failing state was already loud; the passing one was grey prose, so
+			     the mechanism §9.6 calls this screen's only new one said nothing at
+			     all in the case it is in almost all of the time. A10's rule decides
+			     the rest: non-neutral badges carry a glyph, and tone decides the
+			     shape. -->
+			<p data-testid="branding-contrast" data-passes={passes} class="flex items-center gap-2">
+				<Badge tone={passes ? 'ok' : 'danger'} icon={passes ? Check : OctagonAlert}>
+					{m.admin_branding_contrast({ ratio: ratio.toFixed(2) })}
+				</Badge>
 				{#if !passes}
-					· {m.admin_branding_contrast_fails({ target: WCAG_AA_TEXT.toFixed(1) })}
+					<span class="text-sm text-danger">
+						{m.admin_branding_contrast_fails({ target: WCAG_AA_TEXT.toFixed(1) })}
+					</span>
 				{/if}
 			</p>
 

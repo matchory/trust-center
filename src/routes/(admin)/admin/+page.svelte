@@ -8,6 +8,11 @@
 	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '$lib/admin-types';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
+	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
+	import KeyRound from '@lucide/svelte/icons/key-round';
+	import Clock from '@lucide/svelte/icons/clock';
+	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -69,6 +74,7 @@
 	<StatCard
 		data-testid="overview-tile-waiting"
 		tone="accent"
+		icon={ArrowUpRight}
 		label={m.admin_overview_waiting()}
 		value={data.tiles.waiting.count}
 		detail={waitingAge}
@@ -76,6 +82,7 @@
 	/>
 	<StatCard
 		data-testid="overview-tile-grants"
+		icon={KeyRound}
 		label={m.admin_overview_grants()}
 		value={data.tiles.activeGrants.count}
 		detail={m.admin_overview_grants_net({ net })}
@@ -83,6 +90,7 @@
 	/>
 	<StatCard
 		data-testid="overview-tile-expiring"
+		icon={Clock}
 		tone={data.tiles.expiring.count > 0 ? 'warn' : 'neutral'}
 		label={m.admin_overview_expiring()}
 		value={data.tiles.expiring.count}
@@ -93,6 +101,7 @@
 	/>
 	<StatCard
 		data-testid="overview-tile-blocked"
+		icon={OctagonAlert}
 		tone={data.tiles.blocked.count > 0 ? 'danger' : 'neutral'}
 		label={m.admin_overview_blocked()}
 		value={data.tiles.blocked.count}
@@ -106,7 +115,16 @@
 	     spreads no rest attributes, so one written on the component would be
 	     dropped silently. -->
 	<div data-testid="overview-attention">
-		<Panel title={m.admin_overview_attention()}>
+		<Panel
+			title={m.admin_overview_attention()}
+			count={data.attention.length > 0 ? data.attention.length : null}
+		>
+			{#snippet actions()}
+				<!-- A1 keeps this line in the header whether or not the panel is
+				     empty: it says what an empty panel *means*, which is the one
+				     thing a reader cannot infer from seeing nothing. -->
+				<span class="text-sm text-ink-muted">{m.admin_overview_attention_hint()}</span>
+			{/snippet}
 			{#if data.attention.length === 0}
 				<!-- A1's own line, and it is a sentence rather than a zero: "nothing
 				     here means nothing is blocked" is what an operator needs told. -->
@@ -117,12 +135,19 @@
 			{:else}
 				<ul class="flex flex-col gap-3">
 					{#each shown as item, index (`${item.kind}-${index}`)}
-						<li>
-							<a
-								href={localizePath(item.href, data.locale)}
-								class="text-sm underline underline-offset-4
-									{item.severity === 'danger' ? 'text-danger' : 'text-warn'}"
-							>
+						<!-- A1's row: the severity as a glyph, the sentence, and the way
+						     out on the right. It was a bare underlined sentence until
+						     phase 6, which made every item look the same weight and put
+						     the only action behind the whole line.
+						     `tone decides the shape` (phase 4's rule, `NOTICE-GLYPH-
+						     COLLISION`): danger takes the octagon, warn the triangle. -->
+						<li class="flex items-start gap-2">
+							{#if item.severity === 'danger'}
+								<OctagonAlert size={16} class="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
+							{:else}
+								<TriangleAlert size={16} class="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
+							{/if}
+							<span class="text-sm text-ink">
 								<!-- Translated here, by `kind`, because the registry returns a
 								     key and its parameters rather than a rendered string: a
 								     server module calling m.*() renders in the base locale, so
@@ -141,6 +166,12 @@
 										date: formatDate(item.expiresAt, data.locale)
 									})}
 								{/if}
+							</span>
+							<a
+								href={localizePath(item.href, data.locale)}
+								class="ml-auto shrink-0 text-sm text-accent underline underline-offset-4"
+							>
+								{m.admin_overview_attention_open()} →
 							</a>
 						</li>
 					{/each}
