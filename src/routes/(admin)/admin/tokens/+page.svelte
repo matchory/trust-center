@@ -38,6 +38,15 @@
 		const until = row.expiresAt ? day(row.expiresAt) : m.admin_token_no_expiry();
 		return `${m.admin_token_state_active()} · ${until}`;
 	}
+
+	// Whether the secret has been copied this visit. A boolean, not an id: the
+	// reveal is one block and there is only ever one of it.
+	let copied = $state(false);
+
+	async function copySecret(token: string) {
+		await navigator.clipboard.writeText(token);
+		copied = true;
+	}
 </script>
 
 <PageHeader title={m.nav_tokens()} description={m.admin_tokens_intro()}>
@@ -47,7 +56,7 @@
 			variant="primary"
 			data-testid="token-new"
 		>
-			{m.admin_new()}
+			{m.admin_token_new()}
 		</Button>
 	{/snippet}
 </PageHeader>
@@ -65,16 +74,32 @@
 				<code data-testid="token-value" class="block rounded bg-panel-muted p-2 font-mono break-all"
 					>{form.token}</code
 				>
-				<!-- Hand-rolled rather than `Notice`'s `action` prop, which renders
-				     right-aligned and takes no `data-testid`: `token-done` is one of
-				     the three ids §10 freezes on this block. -->
-				<a
-					href={localizePath('/admin/tokens', data.locale)}
-					data-testid="token-done"
-					class="justify-self-start underline underline-offset-4"
-				>
-					{m.admin_token_done()}
-				</a>
+				<div class="flex items-center gap-3">
+					<!-- A8 pairs the field with a Copy button, and this is the one place
+					     in the console where not copying loses something unrecoverable.
+					     The same shape as A5's Copy JSON: the page's only JavaScript,
+					     beside the value rather than instead of it, so with none the
+					     `<code>` above is still selectable text. -->
+					<Button
+						size="sm"
+						variant="secondary"
+						data-testid="token-copy"
+						onclick={() => copySecret(form!.token!)}
+					>
+						{copied ? m.admin_token_copied() : m.admin_token_copy()}
+					</Button>
+
+					<!-- Hand-rolled rather than `Notice`'s `action` prop, which renders
+					     right-aligned and takes no `data-testid`: `token-done` is one of
+					     the three ids §10 freezes on this block. -->
+					<a
+						href={localizePath('/admin/tokens', data.locale)}
+						data-testid="token-done"
+						class="underline underline-offset-4"
+					>
+						{m.admin_token_done()}
+					</a>
+				</div>
 			</div>
 		</Notice>
 	</div>
@@ -83,6 +108,11 @@
 {#snippet nameCell(row: Row)}
 	<span data-testid="token-name-{row.id}">{row.name}</span>
 {/snippet}
+
+<!-- A8's PREFIX column. Mono because it is an identifier, and truncated the way
+     the token itself is never shown: this is the public half, so the ellipsis is
+     about the column's width rather than about secrecy. -->
+{#snippet prefixCell(row: Row)}<span class="mono text-ink-muted">tc_{row.lookup}…</span>{/snippet}
 
 {#snippet capabilitiesCell(row: Row)}
 	<span class="font-mono text-sm">{row.capabilities.join(', ')}</span>
@@ -126,6 +156,13 @@
 		searchText={(row) => [row.name, row.capabilities.join(' ')].join(' ')}
 		columns={[
 			{ key: 'name', header: m.admin_token_name(), cell: nameCell, sortValue: (row) => row.name },
+			{
+				key: 'prefix',
+				header: m.admin_token_prefix(),
+				hideBelow: 'lg',
+				cell: prefixCell,
+				sortValue: (row) => row.lookup
+			},
 			{ key: 'capabilities', header: m.admin_token_capabilities(), cell: capabilitiesCell },
 			{ key: 'labels', header: m.admin_token_labels(), hideBelow: 'md', cell: labelsCell },
 			{ key: 'status', header: m.admin_status(), cell: statusCell },

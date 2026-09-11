@@ -6,7 +6,7 @@
 	import Notice from '$lib/components/ui/Notice.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
-	import { GRANT_SEGMENTS } from '$lib/admin-types';
+	import { EXPIRING_WINDOW_DAYS, GRANT_SEGMENTS } from '$lib/admin-types';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -49,8 +49,24 @@
 
 {#snippet grantedAtCell(row: Row)}{formatDate(row.grantedAt, data.locale)}{/snippet}
 
+<!-- A4 pairs the date with what an operator actually reads off it: "10 Oct
+     2026 · 33 d". A date alone makes every row an arithmetic problem, and the
+     column exists to answer which grant needs dealing with first.
+     The remaining count is tinted once inside `EXPIRING_WINDOW_DAYS` — the same
+     window the "Expiring soon" pill and the Overview's tile use, so the row, the
+     pill and the tile cannot disagree about what "soon" means. -->
 {#snippet expiresAtCell(row: Row)}
-	{row.expiresAt ? formatDate(row.expiresAt, data.locale) : '—'}
+	{#if row.expiresAt}
+		{@const remaining = Math.ceil((row.expiresAt.getTime() - Date.now()) / 86_400_000)}
+		{formatDate(row.expiresAt, data.locale)}
+		{#if remaining >= 0}
+			<span class={remaining <= EXPIRING_WINDOW_DAYS ? 'text-warn' : 'text-ink-muted'}>
+				· {m.admin_grant_days_left({ days: remaining })}
+			</span>
+		{/if}
+	{:else}
+		—
+	{/if}
 {/snippet}
 
 {#snippet stateCell(row: Row)}
