@@ -105,10 +105,14 @@
 	"admin_auditsink_pending": "{count} batches waiting",
 	"admin_body": "Body",
 	"admin_branding": "Branding",
-	"admin_branding_affects_body": "Your colours, logo and links appear on the public trust portal and on the documents it hands out. They do not affect this console — the admin area has its own theme, which each operator sets from the top bar.",
+	"admin_branding_affects_mail": "Emails sent to requesters, including magic links",
+	"admin_branding_affects_not_console": "Not this console — the admin area has its own theme, which each operator sets from the top bar",
+	"admin_branding_affects_pdf": "Rendered agreement PDFs",
+	"admin_branding_affects_portal": "The public trust portal",
 	"admin_branding_affects_title": "What this affects",
 	"admin_branding_contrast": "Contrast against your surface colour: {ratio}:1",
 	"admin_branding_contrast_fails": "below the {target}:1 that body text needs, so visitors may not be able to read it",
+	"admin_branding_hex": "Hex value",
 	"admin_breadcrumb": "Breadcrumb",
 	"admin_cancel": "Cancel",
 	"admin_categories": "Categories",
@@ -296,6 +300,7 @@
 	"admin_labels_intro": "Labels are what an external system may assert about a domain, and what an access rule can require. Only labels created here can be asserted.",
 	"admin_last_saved": "Last saved {at}",
 	"admin_legal_entity": "Legal entity",
+	"admin_locale_complete": "complete",
 	"admin_locale_empty": "empty",
 	"admin_locale_fields_missing": [
 		{

@@ -8,6 +8,7 @@
 	import Notice from '$lib/components/ui/Notice.svelte';
 	import Badge from '$lib/components/ui/Badge.svelte';
 	import Check from '@lucide/svelte/icons/check';
+	import Ban from '@lucide/svelte/icons/ban';
 	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
 	import { contrastRatio, WCAG_AA_TEXT } from '$lib/contrast';
 	import { formatDateTime } from '$lib/format';
@@ -51,23 +52,59 @@
 			</Field>
 
 			<Field label={m.admin_color_primary()}>
-				<input
-					type="color"
-					data-testid="branding-primary-color"
-					name="primaryColor"
-					bind:value={primary}
-					class="h-9 w-16 rounded border border-line"
-				/>
+				<div class="flex items-center gap-2">
+					<input
+						type="color"
+						data-testid="branding-primary-color"
+						name="primaryColor"
+						bind:value={primary}
+						class="h-9 w-16 rounded border border-line"
+					/>
+					<!-- A7 pairs the swatch with the hex. A native colour input can
+					     only be dragged, and an operator arrives holding a brand hex
+					     from a style guide — so the one interaction this screen exists
+					     for was the one it did not offer. Bound to the same value, so
+					     either control moves the readout and the form still posts one
+					     field. No `name`: the swatch above is what submits.
+					     Not a `Field` of its own — it labels nothing new, it is a
+					     second way into the same one. -->
+					<input
+						type="text"
+						data-testid="branding-primary-hex"
+						bind:value={primary}
+						spellcheck="false"
+						aria-label={m.admin_branding_hex()}
+						class="mono w-28 rounded border border-line bg-panel px-2 py-1.5 text-sm"
+					/>
+				</div>
 			</Field>
 
 			<Field label={m.admin_color_surface()}>
-				<input
-					type="color"
-					data-testid="branding-surface-color"
-					name="surfaceColor"
-					bind:value={surface}
-					class="h-9 w-16 rounded border border-line"
-				/>
+				<div class="flex items-center gap-2">
+					<input
+						type="color"
+						data-testid="branding-surface-color"
+						name="surfaceColor"
+						bind:value={surface}
+						class="h-9 w-16 rounded border border-line"
+					/>
+					<!-- A7 pairs the swatch with the hex. A native colour input can
+					     only be dragged, and an operator arrives holding a brand hex
+					     from a style guide — so the one interaction this screen exists
+					     for was the one it did not offer. Bound to the same value, so
+					     either control moves the readout and the form still posts one
+					     field. No `name`: the swatch above is what submits.
+					     Not a `Field` of its own — it labels nothing new, it is a
+					     second way into the same one. -->
+					<input
+						type="text"
+						data-testid="branding-surface-hex"
+						bind:value={surface}
+						spellcheck="false"
+						aria-label={m.admin_branding_hex()}
+						class="mono w-28 rounded border border-line bg-panel px-2 py-1.5 text-sm"
+					/>
+				</div>
 			</Field>
 
 			<!-- §9.6's one new mechanism. `data-passes` carries the verdict for the
@@ -161,12 +198,28 @@
 
 <div class="mt-8 max-w-prose">
 	<Notice tone="info" title={m.admin_branding_affects_title()} data-testid="branding-affects">
-		<!-- Static copy, and the second sentence is the load-bearing one: it is
-		     true because the console's accent is a `--ui-` token and the
-		     operator's is `--tc-`, and `tests/unit/theme-tokens.test.ts` (which
-		     forbids `--tc-` in app.css) is what keeps it true. If that boundary
-		     ever moves, this sentence becomes a lie on a compliance product's
-		     settings screen. -->
-		{m.admin_branding_affects_body()}
+		<!-- Static copy, and the last item is the load-bearing one: it is true
+		     because the console's accent is a `--ui-` token and the operator's is
+		     `--tc-`, and `tests/unit/theme-tokens.test.ts` (which forbids `--tc-`
+		     in app.css) is what keeps it true. If that boundary ever moves, this
+		     line becomes a lie on a compliance product's settings screen.
+		     A list rather than a paragraph, as A7 draws it, and the last item
+		     carries a *negative* glyph rather than a tick. What an operator is
+		     checking here is the boundary — one prose sentence ending "they do
+		     not affect this console" puts the only thing they came to confirm at
+		     the end of a paragraph, in the same voice as the three things that
+		     are affected. -->
+		<ul class="grid gap-1.5">
+			{#each [m.admin_branding_affects_portal(), m.admin_branding_affects_mail(), m.admin_branding_affects_pdf()] as item (item)}
+				<li class="flex items-start gap-2">
+					<Check size={16} class="mt-0.5 shrink-0 text-ok" aria-hidden="true" />
+					<span>{item}</span>
+				</li>
+			{/each}
+			<li class="flex items-start gap-2" data-testid="branding-affects-not">
+				<Ban size={16} class="mt-0.5 shrink-0 text-ink-muted" aria-hidden="true" />
+				<span>{m.admin_branding_affects_not_console()}</span>
+			</li>
+		</ul>
 	</Notice>
 </div>

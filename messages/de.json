@@ -105,10 +105,14 @@
 	"admin_auditsink_pending": "{count} Stapel warten",
 	"admin_body": "Text",
 	"admin_branding": "Erscheinungsbild",
-	"admin_branding_affects_body": "Ihre Farben, Ihr Logo und Ihre Links erscheinen im öffentlichen Trust-Portal und auf den Dokumenten, die es herausgibt. Auf diese Konsole haben sie keinen Einfluss — der Administrationsbereich hat ein eigenes Design, das jede Person selbst in der Kopfzeile einstellt.",
+	"admin_branding_affects_mail": "E-Mails an Anfragende, einschließlich Magic Links",
+	"admin_branding_affects_not_console": "Nicht diese Konsole — der Admin-Bereich hat ein eigenes Theme, das jede Person selbst in der Kopfzeile wählt",
+	"admin_branding_affects_pdf": "Gerenderte Vereinbarungs-PDFs",
+	"admin_branding_affects_portal": "Das öffentliche Trust Center",
 	"admin_branding_affects_title": "Was davon betroffen ist",
 	"admin_branding_contrast": "Kontrast gegen Ihre Flächenfarbe: {ratio}:1",
 	"admin_branding_contrast_fails": "unter den {target}:1, die Fließtext benötigt — Besucher können ihn möglicherweise nicht lesen",
+	"admin_branding_hex": "Hex-Wert",
 	"admin_breadcrumb": "Brotkrümelnavigation",
 	"admin_cancel": "Abbrechen",
 	"admin_categories": "Kategorien",
@@ -296,6 +300,7 @@
 	"admin_labels_intro": "Labels sind das, was ein externes System über eine Domain aussagen darf und was eine Zugriffsregel verlangen kann. Nur hier angelegte Labels können gesetzt werden.",
 	"admin_last_saved": "Zuletzt gespeichert {at}",
 	"admin_legal_entity": "Rechtsträger",
+	"admin_locale_complete": "vollständig",
 	"admin_locale_empty": "leer",
 	"admin_locale_fields_missing": [
 		{

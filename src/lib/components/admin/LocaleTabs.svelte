@@ -93,7 +93,29 @@
 	     its own form; with one form spanning every locale, an unmounted pane
 	     posts no fields at all and saving would blank the locales nobody had
 	     opened. -->
-	<div id="locale-pane-{locale}" hidden={layout === 'tabs' && locale !== active}>
+	{@const state = completeness(locale)}
+	<!-- A6 tints an incomplete pane and heads it with the locale and its state.
+	     Stacked, every pane is on screen at once and they were indistinguishable
+	     — so the one an operator has to act on looked exactly like the one they
+	     had finished, which is the whole reason A6 stacks them.
+	     `warn` rather than `danger`: an untranslated document is not broken, it
+	     falls back (`pickTranslation` reports `isFallback` and the portal labels
+	     it). Tabs keep their plain pane: there is only ever one on screen, and
+	     its chip above already carries the state. -->
+	<div
+		id="locale-pane-{locale}"
+		hidden={layout === 'tabs' && locale !== active}
+		class={layout === 'stacked' && state.missing > 0
+			? 'rounded-md border border-warn/30 bg-warn-surface p-3'
+			: ''}
+	>
+		{#if layout === 'stacked'}
+			<p class="mb-2 text-xs {state.missing > 0 ? 'text-warn' : 'text-ink-muted'}">
+				{locale.toUpperCase()} · {state.missing === 0
+					? m.admin_locale_complete()
+					: m.admin_locale_fields_missing({ count: state.missing })}
+			</p>
+		{/if}
 		{@render children(locale)}
 	</div>
 {/each}
