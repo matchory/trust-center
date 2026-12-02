@@ -24,10 +24,11 @@
 	}
 </script>
 
-<nav aria-label={m.portal_language()} class="flex items-center gap-3 text-base">
-	{#each locales as locale (locale)}
+<nav aria-label={m.portal_language()} class="flex items-center gap-2">
+	{#each locales as locale, index (locale)}
+		{#if index > 0}<span aria-hidden="true" class="text-ink-muted">/</span>{/if}
 		{#if locale === current}
-			<span data-testid="locale-switch-{locale}" aria-current="true" class="font-semibold"
+			<span data-testid="locale-switch-{locale}" aria-current="true" class="font-medium text-ink"
 				>{endonym(locale)}</span
 			>
 		{:else}
@@ -35,7 +36,8 @@
 				data-testid="locale-switch-{locale}"
 				href={href(locale)}
 				hreflang={locale}
-				class="underline underline-offset-4 hover:no-underline">{endonym(locale)}</a
+				class="py-1 text-ink-muted hover:text-ink hover:underline hover:underline-offset-4"
+				>{endonym(locale)}</a
 			>
 		{/if}
 	{/each}

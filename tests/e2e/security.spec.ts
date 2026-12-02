@@ -2,6 +2,7 @@ import { expect, test } from './fixtures';
 import { and, eq, gte } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	answer,
 	auditEvent,
 	documentCategory,
 	document,
@@ -15,6 +16,7 @@ import {
 	setDocumentTranslation,
 	updateDocument
 } from '../../src/lib/server/content/documents';
+import { createAnswer, setAnswerTranslation } from '../../src/lib/server/content/answers';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -42,6 +44,21 @@ test.beforeAll(async () => {
 		await setDocumentTranslation(db, id, 'de', { title: `Fixture ${slug}`, summary: null });
 		await setDocumentTranslation(db, id, 'en', { title: `Fixture ${slug}`, summary: null });
 		await updateDocument(db, id, { status: 'published' });
+	}
+
+	// An empty section answers 404 (portal design spec §6.1), and the cookie case
+	// below asserts `/de/faq` renders: it needs a public answer of its own rather
+	// than whichever spec happened to publish one first.
+	const answerId = await createAnswer(db, {
+		slug: 'security-fixture-answer',
+		category: 'security',
+		visibility: 'public'
+	});
+	for (const locale of ['de', 'en']) {
+		await setAnswerTranslation(db, answerId, locale, {
+			question: 'Fixture question',
+			answer: 'Fixture answer'
+		});
 	}
 
 	const storage = createLocalStorage(process.env.STORAGE_DIR ?? './data/storage');
@@ -76,6 +93,7 @@ test.afterAll(async () => {
 	await db.delete(document).where(eq(document.slug, 'gated-fixture'));
 	await db.delete(document).where(eq(document.slug, 'nda-fixture'));
 	await db.delete(documentCategory).where(eq(documentCategory.slug, 'security-fixture'));
+	await db.delete(answer).where(eq(answer.slug, 'security-fixture-answer'));
 	await closeDb();
 });
 

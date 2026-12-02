@@ -14,7 +14,7 @@
 </script>
 
 <!-- Indexable, unlike the two token-bearing pages below it (backlog
-     `SUBSCRIBE-INDEX`). It is a `PORTAL_SECTIONS` entry, so every indexed
+     `SUBSCRIBE-INDEX`). The portal footer links it, so every indexed
      portal page links to it; `noindex` here also suppressed its canonical URL
      and its hreflang alternates and kept it out of the sitemap, which is a
      lot of SEO damage for a page that holds no secret. -->

@@ -7,11 +7,12 @@
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import { fileValidity, formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
-	import { PORTAL_SECTIONS } from '$lib/portal/sections';
+	import { presentPortalSections } from '$lib/portal/sections';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	let sections = $derived(presentPortalSections(data.sections));
 </script>
 
 <Seo
@@ -78,7 +79,7 @@
 	</section>
 {/if}
 
-{#if PORTAL_SECTIONS.length === 0}
+{#if sections.length === 0}
 	<EmptyState data-testid="no-sections" message={m.portal_no_sections()} />
 {:else}
 	<!-- A whole card is the link, so `Panel` cannot be it: it renders a
@@ -86,7 +87,7 @@
 	     an <a> wrapping a <section> is invalid. The token classes here are the
 	     one surface in the portal a primitive does not cover. -->
 	<ul class="grid gap-4 sm:grid-cols-2">
-		{#each PORTAL_SECTIONS as section (section.path)}
+		{#each sections as section (section.path)}
 			<li>
 				<a
 					href={localizePath(section.path, data.locale)}

@@ -1,0 +1,105 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createDb, type Db } from '../../src/lib/server/db';
+import {
+	answer,
+	control,
+	document,
+	documentCategory,
+	subprocessor,
+	updatePost
+} from '../../src/lib/server/db/schema';
+import { presentSections } from '../../src/lib/server/content/presence';
+
+let db: Db;
+let close: () => Promise<void>;
+
+beforeAll(() => {
+	const url = process.env.TEST_DATABASE_URL;
+	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
+	({ db, close } = createDb(url));
+});
+
+afterAll(async () => {
+	await close();
+});
+
+class Rollback extends Error {}
+
+/**
+ * `presentSections` answers about the whole database, and the integration files
+ * share one. Rather than sweep other files' rows away, each case withdraws every
+ * published row inside a transaction it then rolls back, so it sees an empty
+ * portal and leaves nothing behind either way.
+ */
+async function inEmptyPortal(body: (tx: Db) => Promise<void>): Promise<void> {
+	await db
+		.transaction(async (tx) => {
+			await tx.update(document).set({ status: 'draft' });
+			await tx.update(control).set({ published: false });
+			await tx.update(subprocessor).set({ published: false });
+			await tx.update(answer).set({ visibility: 'internal' });
+			await tx.update(updatePost).set({ publishedAt: null });
+			// A transaction is a database for every query presentSections makes; the
+			// types differ only in the pool handle it never touches.
+			await body(tx as unknown as Db);
+			throw new Rollback();
+		})
+		.catch((error) => {
+			if (!(error instanceof Rollback)) throw error;
+		});
+}
+
+async function insertDocument(tx: Db, status: 'draft' | 'published') {
+	const [category] = await tx
+		.insert(documentCategory)
+		.values({ slug: `presence-${status}-${crypto.randomUUID()}` })
+		.returning({ id: documentCategory.id });
+	await tx.insert(document).values({
+		slug: `presence-${status}-${crypto.randomUUID()}`,
+		categoryId: category!.id,
+		tier: 'request',
+		status
+	});
+}
+
+describe('presentSections', () => {
+	it('is empty when nothing is published', async () => {
+		await inEmptyPortal(async (tx) => {
+			expect(await presentSections(tx)).toEqual(new Set());
+		});
+	});
+
+	it('counts a published document of any tier, and not a draft', async () => {
+		await inEmptyPortal(async (tx) => {
+			await insertDocument(tx, 'draft');
+			expect(await presentSections(tx)).toEqual(new Set());
+
+			await insertDocument(tx, 'published');
+			expect(await presentSections(tx)).toEqual(new Set(['documents']));
+		});
+	});
+
+	it('counts each section by its own notion of published', async () => {
+		await inEmptyPortal(async (tx) => {
+			await tx.insert(answer).values({
+				slug: `presence-${crypto.randomUUID()}`,
+				category: 'security',
+				visibility: 'public'
+			});
+			// Scheduled is not live: a future date must not reveal the section early.
+			await tx.insert(updatePost).values({
+				slug: `presence-future-${crypto.randomUUID()}`,
+				kind: 'advisory',
+				publishedAt: new Date(Date.now() + 86_400_000)
+			});
+			expect(await presentSections(tx)).toEqual(new Set(['faq']));
+
+			await tx.insert(updatePost).values({
+				slug: `presence-live-${crypto.randomUUID()}`,
+				kind: 'advisory',
+				publishedAt: new Date(Date.now() - 86_400_000)
+			});
+			expect(await presentSections(tx)).toEqual(new Set(['faq', 'updates']));
+		});
+	});
+});

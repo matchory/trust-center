@@ -1,4 +1,40 @@
+import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import { createDb, type Db } from '../../src/lib/server/db';
+import { documentCategory } from '../../src/lib/server/db/schema';
+import {
+	createCategory,
+	createDocument,
+	setCategoryTranslation,
+	setDocumentTranslation,
+	updateDocument
+} from '../../src/lib/server/content/documents';
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) throw new Error('DATABASE_URL is not set — see .env.example');
+
+let db: Db;
+let closeDb: (() => Promise<void>) | undefined;
+
+// An empty section answers 404 (portal design spec §6.1), so the documents page
+// these cases read needs a published document of their own rather than one
+// another spec happened to leave. Deleting the category cascades to it.
+test.beforeAll(async () => {
+	({ db, close: closeDb } = createDb(databaseUrl));
+	const categoryId = await createCategory(db, { slug: 'seo-fixture', position: 99 });
+	await setCategoryTranslation(db, categoryId, 'de', { name: 'SEO-Fixture' });
+	const id = await createDocument(db, { slug: 'seo-fixture', categoryId, tier: 'public' });
+	await setDocumentTranslation(db, id, 'de', { title: 'SEO-Fixture', summary: null });
+	await updateDocument(db, id, { status: 'published' });
+});
+
+test.afterAll(async () => {
+	try {
+		await db.delete(documentCategory).where(eq(documentCategory.slug, 'seo-fixture'));
+	} finally {
+		await closeDb?.();
+	}
+});
 
 test('every portal page carries a canonical URL and one alternate per locale', async ({ page }) => {
 	await page.goto('/de/documents');

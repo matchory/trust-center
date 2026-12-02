@@ -424,10 +424,91 @@
 	}
 }
 
+/* The footer's ground is the ink colour in light (spec §6.1), which is the one
+   pair §4.3's validation already holds legible against the operator's canvas.
+   In dark the ink is light, so the pair would invert into a pale slab; the
+   muted panel keeps it a dark band instead. The focus ring follows the text,
+   because the accent is tuned against light grounds and the canvas, not the ink. */
+.portal-shell .p-footer {
+	background-color: var(--ui-ink);
+	color: var(--ui-canvas);
+
+	:focus-visible {
+		outline-color: currentColor;
+	}
+}
+
+/* A light ground for a logo drawn for one (spec §4.4). The light ramp's panel
+   rather than the active alias: in dark mode the alias is dark, and the chip
+   exists precisely to stay light there. */
+.portal-shell .p-logo-chip {
+	box-sizing: content-box;
+	padding: 6px 10px;
+	border-radius: var(--ui-radius);
+	background-color: var(--ui-light-panel);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) .portal-shell .p-footer {
+		background-color: var(--ui-panel-muted);
+		color: var(--ui-ink);
+	}
+
+	/* The header's light-ground logo, when no dark-ground one exists. */
+	:root:not([data-theme='light']) .portal-shell .p-logo-chip-dark {
+		box-sizing: content-box;
+		padding: 6px 10px;
+		border-radius: var(--ui-radius);
+		background-color: var(--ui-light-panel);
+	}
+}
+
+/* Paper (spec §6.1): what can be clicked goes, what was said stays. Ink on
+   white throughout, because browsers drop backgrounds by default and the
+   footer's light-on-ink text would print as nothing. */
 @media print {
+	.portal-shell {
+		background: none;
+		color: var(--ui-light-ink);
+	}
+
+	.portal-shell .p-noprint,
+	.portal-shell [role='search'],
+	.portal-shell a[data-variant],
+	.portal-shell button,
+	.portal-shell [data-testid='skip-to-content'] {
+		display: none !important;
+	}
+
+	.portal-shell .p-footer {
+		background: none;
+		color: inherit;
+		border-top: 1px solid var(--ui-line);
+	}
+
 	.portal-shell .p-card {
 		box-shadow: none;
 		border: 1px solid var(--ui-line);
+	}
+
+	.portal-shell details::details-content {
+		content-visibility: visible;
+		display: block;
+	}
+
+	.portal-shell tr {
+		break-inside: avoid;
+	}
+
+	.portal-shell h2,
+	.portal-shell h3 {
+		break-after: avoid;
+	}
+
+	/* For document links, which carry this class from the pages that list them:
+	   on paper the link is only useful if its target is written out. */
+	.portal-shell .p-print-href::after {
+		content: ' (' attr(href) ')';
 	}
 }
 

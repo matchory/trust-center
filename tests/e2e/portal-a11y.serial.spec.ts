@@ -1,10 +1,11 @@
 import { eq, inArray } from 'drizzle-orm';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { certification } from '../../src/lib/server/db/schema';
 import { expectAccessible } from '../helpers/a11y';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
-import { applyFixtureTheme, resetTheme } from '../helpers/theme';
+import { applyFixtureTheme, FIXTURE_THEME, resetTheme } from '../helpers/theme';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -14,8 +15,8 @@ if (!databaseUrl) {
 const SCHEMES = ['light', 'dark'] as const;
 
 let db: Db;
-let closeDb: () => Promise<void>;
-let seed: PortalSeed;
+let closeDb: (() => Promise<void>) | undefined;
+let seed: PortalSeed | undefined;
 
 // The branding setting is global, so the whole file runs in one worker, in
 // order: the default-theme cases first, then the fixture theme, which is reset
@@ -24,39 +25,90 @@ test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
-	// A home page with something on it: an empty one passes axe trivially.
+	// Pages with something on them: an empty one passes axe trivially.
 	seed = await seedPortal(db);
 });
 
+// Each step runs whatever the one before it did: a reset that throws must not
+// leave the seed behind, nor the connection open.
 test.afterAll(async () => {
-	await resetTheme(db);
-	await cleanupPortal(db, seed);
-	await closeDb();
-});
-
-test.describe('home page, default theme', () => {
-	for (const scheme of SCHEMES) {
-		test(`has no accessibility violations in ${scheme} mode`, async ({ page }) => {
-			await page.emulateMedia({ colorScheme: scheme });
-			await page.goto('/en');
-			await expect(page.getByTestId('certifications')).toBeVisible();
-			await expectAccessible(page);
-		});
+	try {
+		await resetTheme(db);
+	} finally {
+		try {
+			if (seed) await cleanupPortal(db, seed);
+		} finally {
+			await closeDb?.();
+		}
 	}
 });
 
-test.describe('home page, fixture theme', () => {
+/**
+ * Proves the emulated scheme reached the page before axe judges it: the shell's
+ * ground must be that scheme's canvas token. Without this a dark case that
+ * silently rendered light would pass as a dark result.
+ */
+async function expectScheme(page: Page, scheme: (typeof SCHEMES)[number]) {
+	expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(
+		scheme === 'dark'
+	);
+	const [actual, expected] = await page.evaluate((name) => {
+		const shell = document.querySelector('.portal-shell')!;
+		const probe = document.createElement('div');
+		probe.style.backgroundColor = `var(--ui-${name}-canvas)`;
+		shell.append(probe);
+		const want = getComputedStyle(probe).backgroundColor;
+		probe.remove();
+		return [getComputedStyle(shell).backgroundColor, want];
+	}, scheme);
+	expect(actual).toBe(expected);
+}
+
+/** The pages under test, each with something that proves its content rendered. */
+const PAGES = [
+	{ name: 'home page', path: '/en', ready: (page: Page) => page.getByTestId('certifications') },
+	{
+		name: 'documents page',
+		path: '/en/documents',
+		ready: (page: Page) => page.getByTestId(`document-${seed!.documents.public.slug}`)
+	}
+] as const;
+
+for (const target of PAGES) {
+	test.describe(`${target.name}, default theme`, () => {
+		for (const scheme of SCHEMES) {
+			test(`has no accessibility violations in ${scheme} mode`, async ({ page }) => {
+				await page.emulateMedia({ colorScheme: scheme });
+				await page.goto(target.path);
+				await expect(target.ready(page)).toBeVisible();
+				await expectScheme(page, scheme);
+				await expectAccessible(page);
+			});
+		}
+	});
+}
+
+test.describe('fixture theme', () => {
 	test.beforeAll(async () => {
 		await applyFixtureTheme(db);
 	});
 
-	for (const scheme of SCHEMES) {
-		test(`has no accessibility violations in ${scheme} mode`, async ({ page }) => {
-			await page.emulateMedia({ colorScheme: scheme });
-			await page.goto('/en');
-			await expect(page.getByTestId('certifications')).toBeVisible();
-			await expectAccessible(page);
-		});
+	for (const target of PAGES) {
+		for (const scheme of SCHEMES) {
+			test(`the ${target.name} has no accessibility violations in ${scheme} mode`, async ({
+				page
+			}) => {
+				await page.emulateMedia({ colorScheme: scheme });
+				await page.goto(target.path);
+				await expect(target.ready(page)).toBeVisible();
+				// The theme, not the default, is what axe is about to judge.
+				await expect(page.getByTestId('header-logo')).toHaveAccessibleName(
+					FIXTURE_THEME.organizationName
+				);
+				await expectScheme(page, scheme);
+				await expectAccessible(page);
+			});
+		}
 	}
 
 	test('the theme is served: stylesheet, typeface and seeded content', async ({
@@ -72,7 +124,7 @@ test.describe('home page, fixture theme', () => {
 		expect(font.headers()['content-type']).toBe('font/woff2');
 
 		await page.goto('/en');
-		await expect(page.getByTestId(`certification-${seed.certifications[0]!.slug}`)).toBeVisible();
+		await expect(page.getByTestId(`certification-${seed!.certifications[0]!.slug}`)).toBeVisible();
 	});
 
 	test('resetTheme takes the typeface away again', async ({ request }) => {
@@ -105,6 +157,6 @@ test('cleanupPortal removes every row seedPortal wrote', async () => {
 		await db
 			.select({ id: certification.id })
 			.from(certification)
-			.where(eq(certification.id, seed.certifications[0]!.id))
+			.where(eq(certification.id, seed!.certifications[0]!.id))
 	).toHaveLength(1);
 });

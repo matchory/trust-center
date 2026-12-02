@@ -1,12 +1,8 @@
 import { getConfig } from '$lib/server/config';
-import { listPublicAnswers } from '$lib/server/content/answers';
-import { listPublicCertifications } from '$lib/server/content/certifications';
-import { listPublicControlGroups } from '$lib/server/content/controls';
-import { listPublicDocuments } from '$lib/server/content/documents';
-import { listPublicSubprocessors } from '$lib/server/content/subprocessors';
-import { listPublicUpdates } from '$lib/server/content/updates';
+import { presentSections } from '$lib/server/content/presence';
 import { getDb } from '$lib/server/db/instance';
 import { localizePath } from '$lib/i18n/locale';
+import { PORTAL_SECTIONS } from '$lib/portal/sections';
 import type { RequestHandler } from './$types';
 
 const escapeXml = (value: string) =>
@@ -23,31 +19,16 @@ const escapeXml = (value: string) =>
 	);
 
 export const GET: RequestHandler = async ({ setHeaders }) => {
-	const { baseUrl, locales, defaultLocale } = getConfig();
-	const db = getDb();
-	const opts = { locale: defaultLocale, defaultLocale };
+	const { baseUrl, locales } = getConfig();
+	const present = await presentSections(getDb());
 
-	// A section appears only when it has something published. Listing an empty
-	// page invites a crawler to index nothing, and — more importantly — the
-	// content queries are the same public read models the pages use, so a gated
-	// document cannot reach the sitemap by a different path than it reaches the
-	// page. That equivalence is what the security test relies on.
-	const [documents, controls, subprocessors, answers, updates, certifications] = await Promise.all([
-		listPublicDocuments(db, opts),
-		listPublicControlGroups(db, opts),
-		listPublicSubprocessors(db, opts),
-		listPublicAnswers(db, opts),
-		listPublicUpdates(db, opts),
-		listPublicCertifications(db, opts)
-	]);
-
+	// A section appears only when it has something published, by the same
+	// answer the navigation and the section's own 404 use, so the sitemap can
+	// never list a URL that answers 404. It lists section paths only: no
+	// document, gated or not, has a URL of its own here.
 	const paths = [
 		'/',
-		...(documents.length > 0 ? ['/documents'] : []),
-		...(controls.length > 0 ? ['/controls'] : []),
-		...(subprocessors.current.length + subprocessors.former.length > 0 ? ['/subprocessors'] : []),
-		...(answers.length > 0 ? ['/faq'] : []),
-		...(updates.length > 0 ? ['/updates'] : []),
+		...PORTAL_SECTIONS.filter((section) => present.has(section.key)).map((section) => section.path),
 		// Unconditional, unlike the content sections: the subscribe form exists
 		// whether or not anything has been published, and it is the one portal
 		// page a visitor might search for by name (backlog `SUBSCRIBE-INDEX`).
@@ -56,7 +37,6 @@ export const GET: RequestHandler = async ({ setHeaders }) => {
 		// would be the worst of both.
 		'/subscribe'
 	];
-	void certifications; // rendered on '/', which is always listed
 
 	const urls = paths
 		.flatMap((path) =>

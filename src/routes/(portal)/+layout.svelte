@@ -1,7 +1,6 @@
 <script lang="ts">
-	import LocaleSwitcher from '$lib/components/portal/LocaleSwitcher.svelte';
-	import { localizePath } from '$lib/i18n/locale';
-	import { PORTAL_SECTIONS } from '$lib/portal/sections';
+	import PortalFooter from '$lib/components/portal/PortalFooter.svelte';
+	import PortalHeader from '$lib/components/portal/PortalHeader.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { LayoutProps } from './$types';
 
@@ -22,7 +21,7 @@
      and overrides both accent ramps with one derived from their primary, so
      this markup neither names --tc-* nor needs to know an operator exists.
      Dark mode is the token layer's, deliberately — see brandingCss(). -->
-<div class="portal-shell min-h-screen bg-canvas text-ink">
+<div class="portal-shell flex min-h-screen flex-col bg-canvas text-ink">
 	<!-- Tailwind preflight makes `a` inherit colour, so without an explicit
 	     colour pair this went to ~1.05:1 against a hardcoded white background
 	     under OS dark mode — the keyboard affordance disappeared for every
@@ -36,62 +35,28 @@
 		{m.portal_skip_to_content()}
 	</a>
 
-	<header class="border-b border-line bg-panel">
-		<div class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-4">
-			<a
-				href={localizePath('/', data.locale)}
-				class="flex items-center gap-2 text-xl font-semibold tracking-tight"
-			>
-				{#if data.branding.logoStorageKey}
-					<img src="/api/branding/logo" alt={data.branding.organizationName} class="h-8 w-auto" />
-				{:else}
-					{data.branding.organizationName}
-				{/if}
-			</a>
+	<PortalHeader
+		locale={data.locale}
+		locales={data.locales}
+		sections={data.sections}
+		organizationName={data.branding.organizationName}
+		hasLogo={data.branding.logoStorageKey !== null}
+		hasDarkLogo={data.branding.darkLogoStorageKey !== null}
+	/>
 
-			<nav
-				class="flex flex-wrap items-center gap-4 text-base"
-				aria-label={data.branding.organizationName}
-			>
-				{#each PORTAL_SECTIONS as section (section.path)}
-					<a
-						href={localizePath(section.path, data.locale)}
-						data-testid="nav-{section.path.slice(1)}"
-						class="text-ink-muted hover:text-ink">{section.label()}</a
-					>
-				{/each}
-			</nav>
-
-			<div class="ml-auto">
-				<LocaleSwitcher locales={data.locales} current={data.locale} />
-			</div>
-		</div>
-	</header>
-
-	<main id="content" class="mx-auto max-w-5xl px-6 py-12">
+	<main id="content" class="mx-auto w-full max-w-[1120px] flex-1 px-8 py-12">
 		{@render children()}
 	</main>
 
-	<footer
-		data-testid="portal-footer"
-		class="mt-16 border-t border-line bg-panel px-6 py-8 text-base text-ink-muted"
-	>
-		<div class="mx-auto flex max-w-5xl flex-wrap items-center gap-4">
-			<span>{data.branding.organizationName}</span>
-			{#if data.branding.imprintUrl}
-				<a href={data.branding.imprintUrl} rel="noreferrer noopener external" class="underline"
-					>{m.portal_imprint()}</a
-				>
-			{/if}
-			{#if data.branding.privacyUrl}
-				<a href={data.branding.privacyUrl} rel="noreferrer noopener external" class="underline"
-					>{m.portal_privacy()}</a
-				>
-			{/if}
-			<a data-testid="admin-link-label" href={localizePath('/admin', data.locale)}>
-				{m.nav_admin()}
-			</a>
-			<a data-testid="sign-in" href="/auth/login" class="underline">{m.admin_sign_in()}</a>
-		</div>
-	</footer>
+	<PortalFooter
+		locale={data.locale}
+		organizationName={data.branding.organizationName}
+		hasLogo={data.branding.logoStorageKey !== null}
+		hasDarkLogo={data.branding.darkLogoStorageKey !== null}
+		imprintUrl={data.branding.imprintUrl}
+		privacyUrl={data.branding.privacyUrl}
+		securityContactEmail={data.branding.securityContactEmail}
+		vulnerabilityPolicyUrl={data.branding.vulnerabilityPolicyUrl}
+		statusPageUrl={data.branding.statusPageUrl}
+	/>
 </div>
