@@ -32,6 +32,9 @@
 	--color-accent-hover: var(--ui-accent-hover);
 	--color-accent-ink: var(--ui-accent-ink);
 	--color-accent-surface: var(--ui-accent-surface);
+	--color-action: var(--ui-action);
+	--color-action-hover: var(--ui-action-hover);
+	--color-action-ink: var(--ui-action-ink);
 	--color-ok: var(--ui-ok);
 	--color-ok-surface: var(--ui-ok-surface);
 	--color-warn: var(--ui-warn);
@@ -85,10 +88,13 @@
 	--ui-light-ink: #14181f;
 	--ui-light-ink-muted: #55606e;
 	--ui-light-ink-faint: #8a94a3;
-	--ui-light-accent: #1f7a5a;
-	--ui-light-accent-hover: #18624a;
+	--ui-light-accent: #1c6b80;
+	--ui-light-accent-hover: #16596b;
 	--ui-light-accent-ink: #ffffff;
-	--ui-light-accent-surface: #edf6f2;
+	--ui-light-accent-surface: #eef0f1;
+	--ui-light-action: #1c6b80;
+	--ui-light-action-hover: #16596b;
+	--ui-light-action-ink: #ffffff;
 	--ui-light-ok: #067647;
 	--ui-light-ok-surface: #e6f4ec;
 	--ui-light-warn: #b54708;
@@ -104,10 +110,13 @@
 	--ui-dark-ink: #e6eaf0;
 	--ui-dark-ink-muted: #9aa5b4;
 	--ui-dark-ink-faint: #6b7684;
-	--ui-dark-accent: #4fbf94;
-	--ui-dark-accent-hover: #6fd0aa;
+	--ui-dark-accent: #7f99a5;
+	--ui-dark-accent-hover: #9dafb7;
 	--ui-dark-accent-ink: #08120e;
-	--ui-dark-accent-surface: #102a21;
+	--ui-dark-accent-surface: #242d31;
+	--ui-dark-action: #7f99a5;
+	--ui-dark-action-hover: #9dafb7;
+	--ui-dark-action-ink: #0e1116;
 	--ui-dark-ok: #4ed08c;
 	--ui-dark-ok-surface: #12291f;
 	--ui-dark-warn: #e5a254;
@@ -128,12 +137,22 @@
 	--ui-accent-hover: var(--ui-light-accent-hover);
 	--ui-accent-ink: var(--ui-light-accent-ink);
 	--ui-accent-surface: var(--ui-light-accent-surface);
+	--ui-action: var(--ui-light-action);
+	--ui-action-hover: var(--ui-light-action-hover);
+	--ui-action-ink: var(--ui-light-action-ink);
 	--ui-ok: var(--ui-light-ok);
 	--ui-ok-surface: var(--ui-light-ok-surface);
 	--ui-warn: var(--ui-light-warn);
 	--ui-warn-surface: var(--ui-light-warn-surface);
 	--ui-danger: var(--ui-light-danger);
 	--ui-danger-surface: var(--ui-light-danger-surface);
+
+	/* Portal shape and type, overridable from /branding.css like the ramps.
+	   The face is the product's own: the console never reads it, so it is set
+	   on `.portal-shell` below and not on `:root` or `body`. */
+	--ui-radius: 8px;
+	--ui-body-weight: 400;
+	--ui-font-portal: 'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, sans-serif;
 }
 
 /* An explicit choice, written by hooks.server.ts from the theme cookie. */
@@ -150,6 +169,9 @@
 	--ui-accent-hover: var(--ui-dark-accent-hover);
 	--ui-accent-ink: var(--ui-dark-accent-ink);
 	--ui-accent-surface: var(--ui-dark-accent-surface);
+	--ui-action: var(--ui-dark-action);
+	--ui-action-hover: var(--ui-dark-action-hover);
+	--ui-action-ink: var(--ui-dark-action-ink);
 	--ui-ok: var(--ui-dark-ok);
 	--ui-ok-surface: var(--ui-dark-ok-surface);
 	--ui-warn: var(--ui-dark-warn);
@@ -174,6 +196,12 @@
 		--ui-accent-hover: var(--ui-dark-accent-hover);
 		--ui-accent-ink: var(--ui-dark-accent-ink);
 		--ui-accent-surface: var(--ui-dark-accent-surface);
+		--ui-action: var(--ui-dark-action);
+		--ui-action-hover: var(--ui-dark-action-hover);
+		--ui-action-ink: var(--ui-dark-action-ink);
+		--ui-action: var(--ui-dark-action);
+		--ui-action-hover: var(--ui-dark-action-hover);
+		--ui-action-ink: var(--ui-dark-action-ink);
 		--ui-ok: var(--ui-dark-ok);
 		--ui-ok-surface: var(--ui-dark-ok-surface);
 		--ui-warn: var(--ui-dark-warn);
@@ -274,5 +302,64 @@
 	time,
 	.tabular {
 		font-variant-numeric: tabular-nums;
+	}
+}
+
+/* The portal's type scale (spec 2026-12-02-portal-design-and-theme). Utility
+   classes under the shell rather than `@theme` steps: the console shares
+   Tailwind's `text-*` steps and must not move with these. The shell's own
+   defaults are the body step, so most text needs no class. */
+.portal-shell {
+	font-family: var(--ui-font-portal);
+	font-weight: var(--ui-body-weight);
+	font-size: 15px;
+	line-height: 1.6;
+
+	.p-title {
+		font-size: 34px;
+		font-weight: 700;
+		line-height: 1.2;
+	}
+
+	.p-section {
+		font-size: 26px;
+		font-weight: 700;
+		line-height: 1.2;
+	}
+
+	.p-group {
+		font-size: 17px;
+		font-weight: 600;
+	}
+
+	.p-lead {
+		font-size: 16.5px;
+	}
+
+	.p-body {
+		font-size: 15px;
+		line-height: 1.6;
+	}
+
+	.p-small {
+		font-size: 13.5px;
+	}
+
+	.p-th {
+		font-size: 12.5px;
+		font-weight: 500;
+	}
+
+	/* Operator corner style reaches the shared Button through this rule rather
+	   than a prop, so a page never has to know the theme. */
+	a[data-variant],
+	button[data-variant] {
+		border-radius: var(--ui-radius);
+	}
+}
+
+@media (max-width: 899px) {
+	.portal-shell .p-title {
+		font-size: 28px;
 	}
 }

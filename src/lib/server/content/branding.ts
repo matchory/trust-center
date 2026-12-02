@@ -151,7 +151,7 @@ export function withLuminance(rgb: Linear, target: number): Linear {
 const LIGHT_ACCENT_MAX_LUMINANCE = 0.13;
 const LIGHT_ACCENT_SURFACE_LUMINANCE = 0.87;
 
-/* Dark mode inverts the problem: the default `#171717` is invisible on
+/* Dark mode inverts the problem: a near-black accent is invisible on
    `#0e1116`, so the accent is lifted into a band bright enough to read as text
    on the dark panel (0.30 ≈ 5.9:1) and dark enough to carry near-black ink
    (0.55 ≈ 10.8:1 under `#0e1116`). */
@@ -211,59 +211,5 @@ export function accentRamp(primaryColor: string): { light: AccentRamp; dark: Acc
 	};
 }
 
-/**
- * Served from /branding.css rather than inlined in a <style> tag, which is the
- * only reason the Content-Security-Policy can keep style-src at 'self' with no
- * unsafe-inline. Colours are validated as six-digit hex above, so nothing here
- * can close the declaration block.
- *
- * Two blocks, and the second one's selector is doubled on purpose.
- *
- * **Why `:root:root`.** SvelteKit builds a page's `<head>` with the components'
- * own `svelte:head` output *before* its bundled stylesheet links (`Head.build`
- * in @sveltejs/kit), so the `<link>` to this file loads *before* `app.css` —
- * and on equal specificity the later sheet wins. A plain `:root` here would
- * therefore be discarded by `app.css`'s own `:root`, silently and only in
- * production order. `:root:root` scores (0,2,0) and wins whatever the order.
- *
- * **Why the ramp layer and not `--ui-accent`.** `app.css` re-aliases
- * `--ui-accent` under two dark selectors that also score (0,2,0), so an
- * override of the *active* token would be dropped in dark mode. Overriding the
- * `--ui-light-*` / `--ui-dark-*` ramp instead leaves the mode switch where it
- * belongs, in `app.css`, with no duplicated selector logic and no JavaScript.
- *
- * **Why only these tokens.** The operator's colours own the light theme —
- * canvas and ink come straight from `surfaceColor` and `inkColor`, as they did
- * when the portal read `--tc-surface` directly. The dark theme deliberately
- * does *not*: `surfaceColor` and `inkColor` are independently free-form, so a
- * palette chosen for a light page (dark ink on a pale surface) inverts into an
- * unreadable dark mode, and there is no way to tell from two hex values which
- * way round an operator meant them. Dark mode therefore comes from the token
- * layer, plus the accent — the one operator colour that *can* be carried
- * across, because it is derived rather than used as given.
- *
- * The admin area loads none of this: see `(admin)/admin/+layout.server.ts`.
- */
-export function brandingCss(branding: Branding): string {
-	const ramp = accentRamp(branding.primaryColor);
-
-	return (
-		`:root {\n` +
-		`\t--tc-primary: ${branding.primaryColor};\n` +
-		`\t--tc-surface: ${branding.surfaceColor};\n` +
-		`\t--tc-ink: ${branding.inkColor};\n` +
-		`}\n\n` +
-		`:root:root {\n` +
-		`\t--ui-light-canvas: var(--tc-surface);\n` +
-		`\t--ui-light-ink: var(--tc-ink);\n\n` +
-		`\t--ui-light-accent: ${ramp.light.accent};\n` +
-		`\t--ui-light-accent-hover: ${ramp.light.accentHover};\n` +
-		`\t--ui-light-accent-ink: ${ramp.light.accentInk};\n` +
-		`\t--ui-light-accent-surface: ${ramp.light.accentSurface};\n\n` +
-		`\t--ui-dark-accent: ${ramp.dark.accent};\n` +
-		`\t--ui-dark-accent-hover: ${ramp.dark.accentHover};\n` +
-		`\t--ui-dark-accent-ink: ${ramp.dark.accentInk};\n` +
-		`\t--ui-dark-accent-surface: ${ramp.dark.accentSurface};\n` +
-		`}\n`
-	);
-}
+// Lives beside the action ramp it emits; re-exported so importers keep one entry point.
+export { brandingCss } from './theme';

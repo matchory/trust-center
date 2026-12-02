@@ -41,7 +41,7 @@ const aliases = declarations(block('@theme inline'));
 // The block gained the type scale in phase 1 (spec §2.3). The colour
 // assertions below are about the colour mechanism, so they read the colour
 // half; `type-scale.test.ts` owns the rest. Partitioning here rather than
-// loosening the count keeps "eighteen, and every one an indirection" exact.
+// loosening the count keeps "twenty-one, and every one an indirection" exact.
 const colourAliases = new Map([...aliases].filter(([name]) => name.startsWith('--color-')));
 const root = declarations(block(':root {'));
 const explicitDark = declarations(block("[data-theme='dark'] {"));
@@ -56,8 +56,8 @@ describe('the token layer', () => {
 		expect(css).not.toMatch(/@theme\s+\{/);
 	});
 
-	it('declares eighteen colour aliases, each pointing at a --ui- property', () => {
-		expect(colourAliases.size).toBe(18);
+	it('declares twenty-one colour aliases, each pointing at a --ui- property', () => {
+		expect(colourAliases.size).toBe(21);
 
 		for (const [name, value] of colourAliases) {
 			expect(name).toMatch(/^--color-/);
@@ -169,6 +169,13 @@ describe.each([
 	// A filled primary button is accent-ink on accent.
 	it('reaches 4.5:1 for text on a filled accent', () => {
 		expect(contrast(value('accent-ink'), value('accent'))).toBeGreaterThanOrEqual(4.5);
+	});
+
+	// The action button is action-ink on action; it is the one main button per
+	// portal screen, so its label must clear the same bar as the accent's.
+	it('reaches 4.5:1 for text on a filled action', () => {
+		expect(contrast(value('action-ink'), value('action'))).toBeGreaterThanOrEqual(4.5);
+		expect(contrast(value('action-ink'), value('action-hover'))).toBeGreaterThanOrEqual(4.5);
 	});
 
 	// A link's hover state is body text too, and it is the only accent value the

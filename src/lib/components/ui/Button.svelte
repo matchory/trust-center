@@ -6,7 +6,7 @@
 	// `"submit" | "reset" | "button"` and `string`, which svelte-check reports
 	// at every call site rather than here.
 	type Props = {
-		variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
+		variant?: 'primary' | 'action' | 'secondary' | 'danger' | 'ghost';
 		size?: 'sm' | 'md';
 		href?: string;
 		children: import('svelte').Snippet;
@@ -24,6 +24,8 @@
 
 	const VARIANT = {
 		primary: 'bg-accent text-accent-ink hover:bg-accent-hover active:bg-accent-hover',
+		// The one main button per portal screen, on the operator's action colour.
+		action: 'bg-action text-action-ink hover:bg-action-hover active:bg-action-hover',
 		secondary: 'border border-line-strong bg-panel text-ink hover:bg-panel-muted active:bg-line',
 		// A10: destructive is outlined until pressed, and fills only on :active,
 		// so it can never be hit by muscle memory aimed at a filled button.
