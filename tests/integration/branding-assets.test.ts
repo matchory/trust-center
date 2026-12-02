@@ -2,7 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
@@ -211,14 +211,136 @@ describe('branding action: fonts and dark logo', () => {
 		expect(tooBig.data).toMatchObject({ field: 'font400' });
 	});
 
+	/** The keys `put` was asked to store while `run` ran: what a refused request must not leave behind. */
+	async function keysWritten(run: () => Promise<unknown>): Promise<string[]> {
+		const { getStorage } = await modules();
+		const spy = vi.spyOn(getStorage(), 'put');
+		try {
+			await run();
+			return spy.mock.calls.map(([key]) => key);
+		} finally {
+			spy.mockRestore();
+		}
+	}
+
 	it('requires a 400 weight when any weight is present, and stores nothing new', async () => {
 		await setBrandingTo({});
-		const result = (await submit({ font700: file(WOFF2) })) as { status: number; data: unknown };
+		let result: { status: number; data: unknown } | undefined;
+		const written = await keysWritten(async () => {
+			result = (await submit({ font700: file(WOFF2) })) as typeof result;
+		});
 		const { db, branding } = await modules();
 
-		expect(result.status).toBe(400);
-		expect(result.data).toMatchObject({ field: 'font400' });
+		expect(result!.status).toBe(400);
+		expect(result!.data).toMatchObject({ field: 'font400' });
 		expect((await branding.getBranding(db)).fonts).toEqual({});
+		// The 700 file was written before the missing 400 was noticed; refusing
+		// has to take it back out, or every refusal leaks an object.
+		expect(written).toHaveLength(1);
+		expect(await storedExists(written[0]!)).toBe(false);
+	});
+
+	it('discards every object a refused request wrote, whichever refusal it was', async () => {
+		await setBrandingTo({});
+		const logo = new File([PNG as BlobPart], 'dark.png', { type: 'image/png' });
+		let result: { status: number; data: unknown } | undefined;
+		// A valid font and logo are stored, then the theme is refused for its ink.
+		const written = await keysWritten(async () => {
+			result = (await submit({
+				font400: file(WOFF2),
+				logoDark: logo,
+				inkColor: '#cccccc'
+			})) as typeof result;
+		});
+		const { db, branding } = await modules();
+
+		expect(result!.status).toBe(400);
+		expect(result!.data).toMatchObject({ field: 'inkColor' });
+		expect(written).toHaveLength(2);
+		for (const key of written) expect(await storedExists(key)).toBe(false);
+		const saved = await branding.getBranding(db);
+		expect(saved.fonts).toEqual({});
+		expect(saved.darkLogoStorageKey).toBeNull();
+	});
+
+	it('refuses a theme no text colour can sit on, naming every fault', async () => {
+		await setBrandingTo({});
+		const result = (await submit({
+			actionColor: '#808080',
+			inkColor: '#707070'
+		})) as {
+			status: number;
+			data: { field: string; message: string; issues: { field: string }[] };
+		};
+
+		expect(result.status).toBe(400);
+		expect(result.data.issues.map((issue) => issue.field)).toEqual(['inkColor', 'actionColor']);
+		expect(result.data).toMatchObject({ field: 'inkColor' });
+		expect(result.data.message).toBeTruthy();
+	});
+
+	it('keeps every theme field when a submission omits them, and stamps savedAt', async () => {
+		const theme = {
+			actionColor: '#e89500',
+			inkColor: '#00162e',
+			cornerStyle: 'crisp',
+			bodyWeight: 'light',
+			securityContactEmail: 'security@acme.example',
+			vulnerabilityPolicyUrl: 'https://acme.example/policy',
+			statusPageUrl: 'https://status.acme.example'
+		} as const;
+		await setBrandingTo(theme);
+		const { db, branding } = await modules();
+
+		// Saved twice, from a form that posts none of the theme fields: the carried
+		// value is the stored one, not the schema default.
+		await submit({ inkColor: '#00162e' });
+		const first = await branding.getBranding(db);
+		await submit({ inkColor: '#00162e' });
+		const second = await branding.getBranding(db);
+
+		expect(first).toMatchObject(theme);
+		expect(second).toMatchObject(theme);
+		expect(second.savedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+		expect(new Date(second.savedAt!).getTime()).toBeGreaterThanOrEqual(
+			new Date(first.savedAt!).getTime()
+		);
+	});
+
+	it('reads a posted theme field, and "same as accent" clears the action colour', async () => {
+		await setBrandingTo({ actionColor: '#e89500', inkColor: '#00162e' });
+		const { db, branding } = await modules();
+
+		await submit({ inkColor: '#00162e', cornerStyle: 'crisp', actionSameAsAccent: 'on' });
+		const saved = await branding.getBranding(db);
+
+		expect(saved.actionColor).toBeNull();
+		expect(saved.cornerStyle).toBe('crisp');
+	});
+
+	it('replaces the light logo only after the save, and keeps the old one when the save is refused', async () => {
+		const { getStorage, newStorageKey } = await modules();
+		const oldKey = newStorageKey();
+		await getStorage().put(oldKey, PNG);
+		await setBrandingTo({ logoStorageKey: oldKey, logoContentType: 'image/png' });
+		const { db, branding } = await modules();
+		const logo = () => new File([PNG as BlobPart], 'logo.png', { type: 'image/png' });
+
+		// Refused: the setting still points at the old logo, which must still exist.
+		let written: string[] = [];
+		written = await keysWritten(() => submit({ logo: logo(), inkColor: '#cccccc' }));
+		expect((await branding.getBranding(db)).logoStorageKey).toBe(oldKey);
+		expect(await storedExists(oldKey)).toBe(true);
+		expect(written).toHaveLength(1);
+		expect(await storedExists(written[0]!)).toBe(false);
+
+		// Accepted: the new object is stored and the replaced one is gone.
+		const result = await submit({ logo: logo() });
+		const saved = await branding.getBranding(db);
+		expect(result).toEqual({ saved: true });
+		expect(saved.logoStorageKey).not.toBe(oldKey);
+		expect(await storedExists(saved.logoStorageKey!)).toBe(true);
+		expect(await storedExists(oldKey)).toBe(false);
 	});
 
 	it('deletes a replaced and a removed object after saving', async () => {

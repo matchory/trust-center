@@ -105,10 +105,12 @@ export const AUDIT_VERB_SENTENCE = {
 	login_failed: m.audit_sentence_login_failed,
 	logout: m.audit_sentence_logout,
 	pending: m.audit_sentence_pending,
+	personal_email_notice_set: m.audit_sentence_personal_email_notice_set,
 	published: m.audit_sentence_published,
 	purged: m.audit_sentence_purged,
 	recorded: m.audit_sentence_recorded,
 	requested: m.audit_sentence_requested,
+	response_time_set: m.audit_sentence_response_time_set,
 	retired: m.audit_sentence_retired,
 	retracted: m.audit_sentence_retracted,
 	revoked: m.audit_sentence_revoked,
@@ -522,6 +524,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// --- Settings ------------------------------------------------------------
 	// `subject_id` is the settings key — `access`, `branding` — so `id` again.
 	'settings.access.updated': { kind: 'setting', name: id },
+	'settings.access.response_time_set': { kind: 'setting', name: id },
+	'settings.access.personal_email_notice_set': { kind: 'setting', name: id },
 	'settings.branding.updated': { kind: 'setting', name: id, detail: 'changed' },
 
 	// --- Event endpoints (egress) -------------------------------------------

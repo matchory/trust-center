@@ -2,7 +2,6 @@ import { fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import type { AdminActionFailure } from '$lib/server/admin/actions';
 import { recordEvent } from '$lib/server/audit';
-import { getConfig } from '$lib/server/config';
 import {
 	BRANDING_SETTING_KEY,
 	getBranding,
@@ -10,30 +9,13 @@ import {
 	setBranding,
 	type Branding
 } from '$lib/server/content/branding';
-import { sniffFontType } from '$lib/server/content/theme';
+import { themeIssues, type ThemeIssue } from '$lib/server/content/theme';
+import { applyThemeAssets, discard } from '$lib/server/content/theme-assets';
 import { getDb } from '$lib/server/db/instance';
 import { setting } from '$lib/server/db/schema';
 import { clientIp } from '$lib/server/http/client-ip';
-import { getStorage, newStorageKey } from '$lib/server/storage';
-import { readUpload, UploadRejected } from '$lib/server/upload';
+import { themeIssueMessage } from '$lib/theme-issue-message';
 import type { Actions, PageServerLoad } from './$types';
-
-const LOGO_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
-const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
-const MAX_FONT_BYTES = 1_048_576;
-
-const hasFile = (value: FormDataEntryValue | null): value is File =>
-	value instanceof File && value.size > 0;
-
-/** Best effort by design: an orphaned object is harmless, a failed save is not. */
-const discard = (keys: string[]) =>
-	Promise.all(
-		keys.map((key) =>
-			getStorage()
-				.delete(key)
-				.catch(() => undefined)
-		)
-	);
 
 export const load: PageServerLoad = async () => {
 	const db = getDb();
@@ -49,11 +31,35 @@ export const load: PageServerLoad = async () => {
 
 	// A7's last-saved line. Null before anything was ever saved, which is a real
 	// state on a fresh deployment and reads as "never" rather than as an epoch.
-	return { branding, updatedAt: row[0]?.updatedAt ?? null };
+	// Issues of the *stored* value: a theme saved before these rules existed
+	// keeps rendering, and the page warns until it is corrected.
+	return {
+		branding,
+		updatedAt: row[0]?.updatedAt ?? null,
+		issues: themeIssues(branding),
+		securityExpires: securityTxtExpiry(branding.savedAt)
+	};
 };
+
+/**
+ * A year after the last save: RFC 9116 asks for an `Expires` under a year out,
+ * and a deployment that is saved at least yearly keeps its security.txt fresh.
+ * Null before the first save, which stamps `savedAt`.
+ */
+function securityTxtExpiry(savedAt: string | null): Date | null {
+	if (!savedAt) return null;
+	const expires = new Date(savedAt);
+	expires.setUTCFullYear(expires.getUTCFullYear() + 1);
+	return expires;
+}
 
 const optionalText = (value: FormDataEntryValue | null): string | null =>
 	String(value ?? '').trim() || null;
+
+const issueView = (issue: ThemeIssue) => ({
+	field: issue.field,
+	message: themeIssueMessage(issue.reason)
+});
 
 export const actions: Actions = {
 	default: async (event) => {
@@ -62,109 +68,24 @@ export const actions: Actions = {
 		const db = getDb();
 		const current = await getBranding(db);
 
-		// Start from what is stored: a form that posts no file for a slot means
-		// "leave it", so only the slots this submission touches are changed. The
-		// asset work comes before the logo's so a refusal here has not yet
+		// Every field is read from the form or carried from the stored value, never
+		// left to its default: a submission that omits a field (an older form, a
+		// script) must not reset what an operator set elsewhere.
+		const read = (name: string, carried: unknown) => (form.has(name) ? form.get(name) : carried);
+		const readText = (name: string, carried: string | null) =>
+			form.has(name) ? optionalText(form.get(name)) : carried;
+
+		// The asset work comes before the logo's so a refusal here has not yet
 		// replaced a logo that the saved setting still points at.
-		const fonts = { ...current.fonts };
-		let darkLogoStorageKey = current.darkLogoStorageKey;
-		let darkLogoContentType = current.darkLogoContentType;
-		const written: string[] = [];
-		const replaced: string[] = [];
+		const outcome = await applyThemeAssets(form, current);
+		if (!outcome.ok) return outcome.failure;
+		const { assets, written, replaced, logoReplaced } = outcome;
 
-		for (const weight of FONT_WEIGHTS) {
-			const field = `font${weight}`;
-			const old = fonts[weight];
-
-			if (form.get(`removeFont${weight}`) && old) {
-				replaced.push(old.storageKey);
-				delete fonts[weight];
-			}
-
-			const file = form.get(field);
-			if (!hasFile(file)) continue;
-
-			// Size first: it is checked before any byte is read into memory.
-			const bytes = file.size <= MAX_FONT_BYTES ? new Uint8Array(await file.arrayBuffer()) : null;
-			const contentType = bytes && sniffFontType(bytes);
-			if (!bytes || !contentType) {
-				await discard(written);
-				return fail<AdminActionFailure>(400, { field });
-			}
-
-			const key = newStorageKey();
-			const stored = await getStorage().put(key, bytes);
-			written.push(key);
-
-			const previous = fonts[weight];
-			if (previous) replaced.push(previous.storageKey);
-			fonts[weight] = { storageKey: key, contentType, sha256: stored.sha256 };
-		}
-
-		// A face for weight 400 is what every other weight hangs off (see
-		// fontFaceCss); without it none would be declared, so refuse rather than
-		// store files that can never render.
-		if (Object.keys(fonts).length > 0 && !fonts['400']) {
-			await discard(written);
-			return fail<AdminActionFailure>(400, { field: 'font400' });
-		}
-
-		if (form.get('removeLogoDark') && darkLogoStorageKey) {
-			replaced.push(darkLogoStorageKey);
-			darkLogoStorageKey = null;
-			darkLogoContentType = null;
-		}
-
-		if (hasFile(form.get('logoDark'))) {
-			try {
-				const upload = await readUpload(form, 'logoDark', {
-					maxBytes: getConfig().maxUploadBytes,
-					allowedTypes: LOGO_TYPES
-				});
-
-				const key = newStorageKey();
-				await getStorage().put(key, upload.bytes);
-				written.push(key);
-
-				if (darkLogoStorageKey) replaced.push(darkLogoStorageKey);
-				darkLogoStorageKey = key;
-				darkLogoContentType = upload.contentType as Branding['darkLogoContentType'];
-			} catch (cause) {
-				await discard(written);
-				if (cause instanceof UploadRejected) return fail(400, { message: cause.message });
-				throw cause;
-			}
-		}
-
-		let logoStorageKey = current.logoStorageKey;
-		let logoContentType = current.logoContentType;
-		let uploaded = false;
-
-		// The file field is optional: an empty one means "keep the current logo",
-		// which is why readUpload's "no file" rejection is not an error here.
-		if (form.get('logo') instanceof File && (form.get('logo') as File).size > 0) {
-			try {
-				const upload = await readUpload(form, 'logo', {
-					maxBytes: getConfig().maxUploadBytes,
-					allowedTypes: LOGO_TYPES
-				});
-
-				const key = newStorageKey();
-				await getStorage().put(key, upload.bytes);
-
-				const previous = logoStorageKey;
-				logoStorageKey = key;
-				logoContentType = upload.contentType as Branding['logoContentType'];
-				uploaded = true;
-
-				// Only after the replacement is safely stored.
-				if (previous) await getStorage().delete(previous);
-			} catch (cause) {
-				await discard(written);
-				if (cause instanceof UploadRejected) return fail(400, { message: cause.message });
-				throw cause;
-			}
-		}
+		// "Same as accent" is a value of its own: the colour input always posts a
+		// colour, so only the checkbox can say "none".
+		const actionColor = form.has('actionSameAsAccent')
+			? null
+			: read('actionColor', current.actionColor);
 
 		let branding: Branding;
 		try {
@@ -173,18 +94,30 @@ export const actions: Actions = {
 				primaryColor: form.get('primaryColor'),
 				surfaceColor: form.get('surfaceColor'),
 				inkColor: form.get('inkColor'),
-				logoStorageKey,
-				logoContentType,
-				fonts,
-				darkLogoStorageKey,
-				darkLogoContentType,
-				imprintUrl: optionalText(form.get('imprintUrl')),
-				privacyUrl: optionalText(form.get('privacyUrl')),
-				contactEmail: optionalText(form.get('contactEmail'))
+				actionColor,
+				cornerStyle: read('cornerStyle', current.cornerStyle),
+				bodyWeight: read('bodyWeight', current.bodyWeight),
+				...assets,
+				imprintUrl: readText('imprintUrl', current.imprintUrl),
+				privacyUrl: readText('privacyUrl', current.privacyUrl),
+				contactEmail: readText('contactEmail', current.contactEmail),
+				securityContactEmail: readText('securityContactEmail', current.securityContactEmail),
+				vulnerabilityPolicyUrl: readText('vulnerabilityPolicyUrl', current.vulnerabilityPolicyUrl),
+				statusPageUrl: readText('statusPageUrl', current.statusPageUrl)
 			});
 		} catch {
 			await discard(written);
 			return fail(400, { message: 'invalid' });
+		}
+
+		// A save always validates what was submitted, even when the stored value
+		// already has issues: the warning does not block other edits, but it does
+		// not let the same fault be saved again either. Every issue is returned so
+		// the page can mark each field; `field` and `message` name the first.
+		const issues = themeIssues(branding).map(issueView);
+		if (issues.length > 0) {
+			await discard(written);
+			return fail<AdminActionFailure & { issues: typeof issues }>(400, { ...issues[0]!, issues });
 		}
 
 		try {
@@ -198,9 +131,10 @@ export const actions: Actions = {
 		await discard(replaced);
 
 		// Field names only, never values: contactEmail is personal data, and an
-		// audit row can never be corrected once written.
+		// audit row can never be corrected once written. `savedAt` moves on every
+		// save and is not a change an operator made.
 		const changed = (Object.keys(branding) as (keyof Branding)[]).filter(
-			(key) => JSON.stringify(branding[key]) !== JSON.stringify(current[key])
+			(key) => key !== 'savedAt' && JSON.stringify(branding[key]) !== JSON.stringify(current[key])
 		);
 
 		await recordEvent(db, {
@@ -209,7 +143,7 @@ export const actions: Actions = {
 			subjectType: 'setting',
 			subjectId: 'branding',
 			ip: clientIp(event) ?? undefined,
-			meta: { changed, logoReplaced: uploaded }
+			meta: { changed, logoReplaced }
 		});
 
 		return { saved: true };

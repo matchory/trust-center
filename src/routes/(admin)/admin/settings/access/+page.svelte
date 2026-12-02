@@ -102,6 +102,40 @@
 				</p>
 			{/if}
 
+			<Field label={m.admin_access_response_time()} hint={m.admin_access_response_time_hint()}>
+				<Select
+					name="responseTimeDays"
+					data-testid="access-response-time"
+					invalid={form?.field === 'responseTimeDays'}
+				>
+					<option value="" selected={data.responseTimeDays === null}>
+						{m.admin_access_response_time_none()}
+					</option>
+					{#each data.responseTimeChoices as days (days)}
+						<option value={days} selected={days === data.responseTimeDays}>
+							{days === 1
+								? m.admin_access_response_time_one()
+								: m.admin_access_response_time_other({ days })}
+						</option>
+					{/each}
+				</Select>
+			</Field>
+
+			<!-- Not a `Field`: its label is a heading above the control, and a
+			     checkbox carries its own text beside it. -->
+			<div class="grid gap-1">
+				<label class="flex items-center gap-2 text-sm font-medium text-ink">
+					<input
+						type="checkbox"
+						name="refusesPersonalEmail"
+						data-testid="access-refuses-personal-email"
+						checked={data.refusesPersonalEmail}
+					/>
+					{m.admin_access_refuses_personal_email()}
+				</label>
+				<span class="text-sm text-ink-muted">{m.admin_access_refuses_personal_email_hint()}</span>
+			</div>
+
 			{#if form?.saved}
 				<p data-testid="access-saved" class="text-sm text-ok">{m.admin_saved()}</p>
 			{/if}

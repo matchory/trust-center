@@ -1,0 +1,146 @@
+import { fail, type ActionFailure } from '@sveltejs/kit';
+import type { AdminActionFailure } from '../admin/actions';
+import { getConfig } from '../config';
+import { getStorage, newStorageKey } from '../storage';
+import { readUpload, UploadRejected } from '../upload';
+import type { Branding } from './branding';
+import { sniffFontType } from './theme';
+
+const LOGO_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
+const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
+const MAX_FONT_BYTES = 1_048_576;
+
+const hasFile = (value: FormDataEntryValue | null): value is File =>
+	value instanceof File && value.size > 0;
+
+/** Best effort by design: an orphaned object is harmless, a failed save is not. */
+export const discard = (keys: string[]) =>
+	Promise.all(
+		keys.map((key) =>
+			getStorage()
+				.delete(key)
+				.catch(() => undefined)
+		)
+	);
+
+export type ThemeAssets = Pick<
+	Branding,
+	'fonts' | 'logoStorageKey' | 'logoContentType' | 'darkLogoStorageKey' | 'darkLogoContentType'
+>;
+
+export type AssetOutcome =
+	| {
+			ok: true;
+			assets: ThemeAssets;
+			/** Objects this request stored: discarded if the save does not follow. */
+			written: string[];
+			/** Objects the saved setting no longer points at: discarded after the save. */
+			replaced: string[];
+			logoReplaced: boolean;
+	  }
+	| { ok: false; failure: ActionFailure<AdminActionFailure> };
+
+/**
+ * Applies the file slots of the branding form to what is stored. A slot with no
+ * file means "leave it", so only what this submission touches changes.
+ *
+ * Nothing replaced is deleted here: the caller deletes `replaced` after the
+ * setting is saved and `written` if it is not, so a refusal anywhere leaves the
+ * setting pointing at objects that still exist and no new object orphaned. On
+ * refusal this has already discarded `written`.
+ */
+export async function applyThemeAssets(form: FormData, current: Branding): Promise<AssetOutcome> {
+	const fonts = { ...current.fonts };
+	let { logoStorageKey, logoContentType, darkLogoStorageKey, darkLogoContentType } = current;
+	const written: string[] = [];
+	const replaced: string[] = [];
+	let logoReplaced = false;
+
+	const refuse = async (failure: ActionFailure<AdminActionFailure>): Promise<AssetOutcome> => {
+		await discard(written);
+		return { ok: false, failure };
+	};
+
+	for (const weight of FONT_WEIGHTS) {
+		const old = fonts[weight];
+
+		if (form.get(`removeFont${weight}`) && old) {
+			replaced.push(old.storageKey);
+			delete fonts[weight];
+		}
+
+		const file = form.get(`font${weight}`);
+		if (!hasFile(file)) continue;
+
+		// Size first: it is checked before any byte is read into memory.
+		const bytes = file.size <= MAX_FONT_BYTES ? new Uint8Array(await file.arrayBuffer()) : null;
+		const contentType = bytes && sniffFontType(bytes);
+		if (!bytes || !contentType) {
+			return refuse(fail<AdminActionFailure>(400, { field: `font${weight}` }));
+		}
+
+		const key = newStorageKey();
+		const stored = await getStorage().put(key, bytes);
+		written.push(key);
+
+		const previous = fonts[weight];
+		if (previous) replaced.push(previous.storageKey);
+		fonts[weight] = { storageKey: key, contentType, sha256: stored.sha256 };
+	}
+
+	// A face for weight 400 is what every other weight hangs off (see
+	// fontFaceCss); without it none would be declared, so refuse rather than
+	// store files that can never render.
+	if (Object.keys(fonts).length > 0 && !fonts['400']) {
+		return refuse(fail<AdminActionFailure>(400, { field: 'font400' }));
+	}
+
+	if (form.get('removeLogoDark') && darkLogoStorageKey) {
+		replaced.push(darkLogoStorageKey);
+		darkLogoStorageKey = null;
+		darkLogoContentType = null;
+	}
+
+	// The file field is optional: an empty one means "keep the current logo",
+	// which is why readUpload's "no file" rejection is not an error here.
+	for (const slot of ['logoDark', 'logo'] as const) {
+		if (!hasFile(form.get(slot))) continue;
+
+		try {
+			const upload = await readUpload(form, slot, {
+				maxBytes: getConfig().maxUploadBytes,
+				allowedTypes: LOGO_TYPES
+			});
+
+			const key = newStorageKey();
+			await getStorage().put(key, upload.bytes);
+			written.push(key);
+
+			const contentType = upload.contentType as NonNullable<Branding['logoContentType']>;
+			if (slot === 'logoDark') {
+				if (darkLogoStorageKey) replaced.push(darkLogoStorageKey);
+				darkLogoStorageKey = key;
+				darkLogoContentType = contentType;
+			} else {
+				if (logoStorageKey) replaced.push(logoStorageKey);
+				logoStorageKey = key;
+				logoContentType = contentType;
+				logoReplaced = true;
+			}
+		} catch (cause) {
+			if (cause instanceof UploadRejected) {
+				return refuse(fail<AdminActionFailure>(400, { field: slot, message: cause.message }));
+			}
+			await discard(written);
+			throw cause;
+		}
+	}
+
+	return {
+		ok: true,
+		assets: { fonts, logoStorageKey, logoContentType, darkLogoStorageKey, darkLogoContentType },
+		written,
+		replaced,
+		logoReplaced
+	};
+}

@@ -36,7 +36,8 @@ const schema = z.object({
 	securityContactEmail: z.string().email().nullable().default(null),
 	vulnerabilityPolicyUrl: httpsUrl.nullable().default(null),
 	statusPageUrl: httpsUrl.nullable().default(null),
-	// Declared only; setBranding does not write it yet.
+	// Stamped by setBranding on every save; the settings screen derives the
+	// security.txt expiry from it (a year on).
 	savedAt: z.string().datetime().nullable().default(null)
 });
 
@@ -58,13 +59,16 @@ export async function getBranding(db: Db): Promise<Branding> {
 	return parseBranding(row?.value);
 }
 
+/** Callers do not supply `savedAt`: a stamp the caller could set is a stamp that could lie. */
 export async function setBranding(db: Db, values: Branding): Promise<void> {
+	const value: Branding = { ...values, savedAt: new Date().toISOString() };
+
 	await db
 		.insert(setting)
-		.values({ key: BRANDING_SETTING_KEY, value: values })
+		.values({ key: BRANDING_SETTING_KEY, value })
 		.onConflictDoUpdate({
 			target: setting.key,
-			set: { value: values, updatedAt: new Date() }
+			set: { value, updatedAt: new Date() }
 		});
 }
 

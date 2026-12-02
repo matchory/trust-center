@@ -3,6 +3,7 @@
 	import Field from '$lib/components/ui/Field.svelte';
 	import FileDropzone from '$lib/components/ui/FileDropzone.svelte';
 	import Input from '$lib/components/ui/Input.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Panel from '$lib/components/ui/Panel.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -12,9 +13,10 @@
 	import Ban from '@lucide/svelte/icons/ban';
 	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
 	import { contrastRatio, WCAG_AA_TEXT } from '$lib/contrast';
-	import { formatDateTime } from '$lib/format';
+	import { formatDate, formatDateTime } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
+	import { themeIssueMessage } from '$lib/theme-issue-message';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -29,6 +31,28 @@
 	let primary = $state(data.branding.primaryColor);
 	// svelte-ignore state_referenced_locally
 	let surface = $state(data.branding.surfaceColor);
+	// svelte-ignore state_referenced_locally
+	let sameAsAccent = $state(data.branding.actionColor === null);
+	// A native colour input has no empty state, so while "same as accent" is on
+	// it shows the accent it stands for rather than black.
+	// svelte-ignore state_referenced_locally
+	let action = $state(data.branding.actionColor ?? data.branding.primaryColor);
+
+	const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
+
+	// What the page warns about: a refused save names every fault in what was
+	// submitted; otherwise it is whatever the stored theme still gets wrong (a
+	// value saved before these rules existed keeps rendering, and keeps warning).
+	let refusedIssues = $derived(
+		(form as { issues?: { field: string; message: string }[] } | null)?.issues
+	);
+	let issues = $derived(
+		refusedIssues ??
+			data.issues.map((issue) => ({
+				field: issue.field,
+				message: themeIssueMessage(issue.reason)
+			}))
+	);
 
 	// The operator's brand colour as *text on their own portal's surface*, which
 	// is the pair §2.4 measures and the pair a reader actually has to resolve.
@@ -39,6 +63,16 @@
 </script>
 
 <PageHeader title={m.admin_branding()} />
+
+{#if issues.length > 0}
+	<Notice tone="warn" title={m.admin_branding_issues_title()} data-testid="branding-issues">
+		<ul class="grid gap-1">
+			{#each issues as issue (issue.field)}
+				<li data-testid="branding-issue-{issue.field}">{issue.message}</li>
+			{/each}
+		</ul>
+	</Notice>
+{/if}
 
 <!-- A7 lays this screen out in two columns, with "What this affects" as a right
      rail rather than a panel below the fold. It is what an operator checks
@@ -62,45 +96,21 @@
 					/>
 				</Field>
 
-				<Field label={m.admin_logo()}>
-					<!-- A7 draws the current logo as a preview tile beside a dashed
-					     replacement target, where this was a bare "Choose File / No file
-					     chosen". `FileDropzone` is the document editor's, extracted when
-					     this became its second copy. -->
-					<div class="flex flex-wrap items-stretch gap-3">
-						<div
-							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
-								bg-panel-muted px-3 py-4"
-						>
-							{#if data.branding.logoStorageKey}
-								<img
-									src="/api/branding/logo"
-									alt={data.branding.organizationName}
-									class="max-h-10 w-auto"
-								/>
-							{:else}
-								<span class="text-sm text-ink-muted">{m.admin_branding_logo_none()}</span>
-							{/if}
-						</div>
+				<Field label={m.portal_imprint()}>
+					<Input type="url" name="imprintUrl" value={data.branding.imprintUrl ?? ''} />
+				</Field>
 
-						<FileDropzone class="flex-1">
-							<span>
-								{m.admin_branding_logo_replace()}
-								<span class="text-ink-muted">· {m.admin_branding_logo_hint()}</span>
-							</span>
-							<input
-								type="file"
-								data-testid="branding-logo"
-								name="logo"
-								accept="image/png,image/svg+xml,image/webp"
-							/>
-						</FileDropzone>
-					</div>
+				<Field label={m.portal_privacy()}>
+					<Input type="url" name="privacyUrl" value={data.branding.privacyUrl ?? ''} />
+				</Field>
+
+				<Field label={m.admin_contact_email()}>
+					<Input type="email" name="contactEmail" value={data.branding.contactEmail ?? ''} />
 				</Field>
 			</div>
 		</Panel>
 
-		<Panel title={m.admin_branding_appearance()}>
+		<Panel title={m.admin_branding_colours()}>
 			<div class="grid gap-4">
 				<Field label={m.admin_color_primary()}>
 					<div class="flex items-center gap-2">
@@ -178,28 +188,240 @@
 				<Field label={m.admin_color_ink()}>
 					<input
 						type="color"
+						data-testid="branding-ink-color"
 						name="inkColor"
 						value={data.branding.inkColor}
 						class="h-9 w-16 rounded border border-line"
 					/>
 				</Field>
 
-				<Field label={m.portal_imprint()}>
-					<Input type="url" name="imprintUrl" value={data.branding.imprintUrl ?? ''} />
+				<Field label={m.admin_branding_action_color()} hint={m.admin_branding_action_color_hint()}>
+					<div class="flex items-center gap-2">
+						<!-- The colour input always posts one. "Same as accent" is the
+						     checkbox's to say, so a stored null survives a save. -->
+						<input
+							type="color"
+							data-testid="branding-action-color"
+							name="actionColor"
+							bind:value={action}
+							disabled={sameAsAccent}
+							class="h-9 w-16 rounded border border-line disabled:opacity-50"
+						/>
+					</div>
+				</Field>
+				<label class="flex items-center gap-2 text-sm">
+					<input
+						type="checkbox"
+						data-testid="branding-action-same"
+						name="actionSameAsAccent"
+						bind:checked={sameAsAccent}
+					/>
+					{m.admin_branding_action_same()}
+				</label>
+			</div>
+		</Panel>
+
+		<Panel title={m.admin_branding_shape()}>
+			<div class="grid gap-4">
+				<Field label={m.admin_branding_corner_style()} hint={m.admin_branding_corner_style_hint()}>
+					<Select name="cornerStyle" data-testid="branding-corner-style">
+						<option value="soft" selected={data.branding.cornerStyle === 'soft'}>
+							{m.admin_branding_corner_soft()}
+						</option>
+						<option value="crisp" selected={data.branding.cornerStyle === 'crisp'}>
+							{m.admin_branding_corner_crisp()}
+						</option>
+					</Select>
 				</Field>
 
-				<Field label={m.portal_privacy()}>
-					<Input type="url" name="privacyUrl" value={data.branding.privacyUrl ?? ''} />
-				</Field>
-
-				<Field label={m.admin_contact_email()}>
-					<Input type="email" name="contactEmail" value={data.branding.contactEmail ?? ''} />
+				<Field label={m.admin_branding_body_weight()} hint={m.admin_branding_body_weight_hint()}>
+					<Select name="bodyWeight" data-testid="branding-body-weight">
+						<option value="regular" selected={data.branding.bodyWeight === 'regular'}>
+							{m.admin_branding_body_weight_regular()}
+						</option>
+						<option value="light" selected={data.branding.bodyWeight === 'light'}>
+							{m.admin_branding_body_weight_light()}
+						</option>
+					</Select>
 				</Field>
 			</div>
 		</Panel>
 
-		{#if form?.message}
+		<Panel title={m.admin_branding_typeface()} description={m.admin_branding_typeface_hint()}>
+			<div class="grid gap-3">
+				{#each FONT_WEIGHTS as weight (weight)}
+					{@const stored = data.branding.fonts[weight]}
+					<div class="grid items-center gap-2 sm:grid-cols-[6rem_minmax(0,1fr)_auto]">
+						<span class="text-sm font-medium text-ink"
+							>{m.admin_branding_font_weight({ weight })}</span
+						>
+						<input
+							type="file"
+							data-testid="branding-font-{weight}"
+							name="font{weight}"
+							accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf"
+							aria-label={m.admin_branding_font_weight({ weight })}
+							class="text-sm"
+						/>
+						{#if stored}
+							<label class="flex items-center gap-2 text-sm text-ink-muted">
+								<input type="checkbox" name="removeFont{weight}" />
+								{m.admin_branding_font_remove({ weight })}
+							</label>
+						{:else}
+							<span class="text-sm text-ink-muted">{m.admin_branding_font_none()}</span>
+						{/if}
+					</div>
+				{/each}
+
+				{#if form?.field && form.field.startsWith('font')}
+					<p data-testid="branding-font-error" class="text-sm text-danger">
+						{m.admin_branding_font_error()}
+					</p>
+				{/if}
+
+				<p class="text-sm text-ink-muted" data-testid="branding-font-licence">
+					{m.admin_branding_typeface_licence()}
+				</p>
+			</div>
+		</Panel>
+
+		<Panel title={m.admin_branding_logos()}>
+			<div class="grid gap-4">
+				<Field label={m.admin_logo()}>
+					<!-- A7 draws the current logo as a preview tile beside a dashed
+					     replacement target, where this was a bare "Choose File / No file
+					     chosen". `FileDropzone` is the document editor's, extracted when
+					     this became its second copy. -->
+					<div class="flex flex-wrap items-stretch gap-3">
+						<div
+							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
+								bg-panel-muted px-3 py-4"
+						>
+							{#if data.branding.logoStorageKey}
+								<img
+									src="/api/branding/logo"
+									alt={data.branding.organizationName}
+									class="max-h-10 w-auto"
+								/>
+							{:else}
+								<span class="text-sm text-ink-muted">{m.admin_branding_logo_none()}</span>
+							{/if}
+						</div>
+
+						<FileDropzone class="flex-1">
+							<span>
+								{m.admin_branding_logo_replace()}
+								<span class="text-ink-muted">· {m.admin_branding_logo_hint()}</span>
+							</span>
+							<input
+								type="file"
+								data-testid="branding-logo"
+								name="logo"
+								accept="image/png,image/svg+xml,image/webp"
+							/>
+						</FileDropzone>
+					</div>
+				</Field>
+
+				<Field label={m.admin_branding_logo_dark()} hint={m.admin_branding_logo_dark_hint()}>
+					<div class="flex flex-wrap items-stretch gap-3">
+						<!-- The dark ramp's canvas whatever the console's own mode: this
+						     logo is only ever shown on a dark ground, so that is the
+						     ground to judge it on. -->
+						<div
+							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
+								px-3 py-4"
+							style="background: var(--ui-dark-canvas)"
+						>
+							{#if data.branding.darkLogoStorageKey}
+								<img
+									src="/api/branding/logo-dark"
+									alt={data.branding.organizationName}
+									class="max-h-10 w-auto"
+								/>
+							{:else}
+								<span class="text-sm" style="color: var(--ui-dark-ink-muted)"
+									>{m.admin_branding_logo_none()}</span
+								>
+							{/if}
+						</div>
+
+						<FileDropzone class="flex-1">
+							<span>
+								{m.admin_branding_logo_replace()}
+								<span class="text-ink-muted">· {m.admin_branding_logo_hint()}</span>
+							</span>
+							<input
+								type="file"
+								data-testid="branding-logo-dark"
+								name="logoDark"
+								accept="image/png,image/svg+xml,image/webp"
+							/>
+						</FileDropzone>
+					</div>
+				</Field>
+
+				{#if data.branding.darkLogoStorageKey}
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" name="removeLogoDark" data-testid="branding-logo-dark-remove" />
+						{m.admin_branding_logo_dark_remove()}
+					</label>
+				{/if}
+			</div>
+		</Panel>
+
+		<Panel title={m.admin_branding_security()}>
+			<div class="grid gap-4">
+				<Field
+					label={m.admin_branding_security_contact()}
+					hint={m.admin_branding_security_contact_hint()}
+				>
+					<Input
+						type="email"
+						data-testid="branding-security-contact"
+						name="securityContactEmail"
+						value={data.branding.securityContactEmail ?? ''}
+					/>
+				</Field>
+
+				<Field
+					label={m.admin_branding_vulnerability_policy()}
+					hint={m.admin_branding_vulnerability_policy_hint()}
+				>
+					<Input
+						type="url"
+						data-testid="branding-vulnerability-policy"
+						name="vulnerabilityPolicyUrl"
+						value={data.branding.vulnerabilityPolicyUrl ?? ''}
+					/>
+				</Field>
+
+				<Field label={m.admin_branding_status_page()} hint={m.admin_branding_status_page_hint()}>
+					<Input
+						type="url"
+						data-testid="branding-status-page"
+						name="statusPageUrl"
+						value={data.branding.statusPageUrl ?? ''}
+					/>
+				</Field>
+
+				<p class="text-sm text-ink-muted" data-testid="branding-security-expires">
+					{data.securityExpires
+						? m.admin_branding_security_expires({
+								date: formatDate(data.securityExpires, data.locale)
+							})
+						: m.admin_branding_security_expires_never()}
+				</p>
+			</div>
+		</Panel>
+
+		{#if form?.message && !refusedIssues}
 			<p data-testid="branding-error" class="text-sm text-danger">{form.message}</p>
+		{/if}
+
+		{#if form?.saved}
+			<p data-testid="branding-saved" class="text-sm text-ok">{m.admin_saved()}</p>
 		{/if}
 
 		<!-- Outside both panels, as A7 draws them: they act on the form, not on
@@ -224,6 +446,18 @@
 				class="text-sm underline underline-offset-4"
 			>
 				{m.admin_discard()}
+			</a>
+
+			<!-- Opens the portal as visitors see it; a new tab so unsaved edits here
+			     are not lost. -->
+			<a
+				href={localizePath('/', data.locale)}
+				target="_blank"
+				rel="noopener"
+				data-testid="branding-preview"
+				class="text-sm underline underline-offset-4"
+			>
+				{m.admin_branding_preview()}
 			</a>
 
 			<span class="text-sm text-ink-muted" data-testid="branding-saved-at">
