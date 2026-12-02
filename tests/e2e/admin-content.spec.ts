@@ -1,7 +1,29 @@
+import { like } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import { createDb, type Db } from '../../src/lib/server/db';
+import { postureStatement } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const suffix = Date.now().toString(36);
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
+}
+
+let db: Db;
+let closeDb: () => Promise<void>;
+
+test.beforeAll(() => {
+	({ db, close: closeDb } = createDb(databaseUrl));
+});
+
+test.afterAll(async () => {
+	// The posture test deletes its own row through the console; this is the
+	// backstop for a run that failed before it got there.
+	await db.delete(postureStatement).where(like(postureStatement.slug, `post-${suffix}%`));
+	await closeDb();
+});
 
 test('an admin can publish a control and see it on the portal', async ({ page }) => {
 	await signInAsAdmin(page);
@@ -136,4 +158,49 @@ test('an update reaches the feed only once it carries a publication date', async
 	await expect(page.getByTestId(`update-upd-${suffix}`)).toContainText(
 		'Neuer Unterauftragsverarbeiter'
 	);
+});
+
+test('an admin writes a posture statement and the audit log names it in words', async ({
+	page
+}) => {
+	const slug = `post-${suffix}`;
+	await signInAsAdmin(page);
+
+	await gotoAdmin(page, '/de/admin/posture/new');
+	await page.getByTestId('posture-slug').fill(slug);
+	await page.getByTestId('posture-create').click();
+	await expect(page).toHaveURL(/\/admin\/posture\/[0-9a-f-]{36}$/);
+
+	await page.getByTestId('translation-label-de').fill('Hosting');
+	await page.getByTestId('translation-statement-de').fill('Nur Deutschland. Keine Übermittlung.');
+	await page.getByTestId('locale-tab-en').click();
+	await page.getByTestId('translation-label-en').fill('Hosting');
+	await page.getByTestId('translation-statement-en').fill('Germany only. No transfer.');
+	await submitAndWait(page, 'translation-save', '?/saveTranslations');
+
+	await page.getByTestId('posture-status').selectOption('current');
+	await page.getByTestId('posture-link-kind').selectOption('section');
+	await page.getByTestId('posture-link-section').selectOption('faq');
+	await page.getByTestId('posture-published').check();
+	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
+
+	// The list shows the label, the status and where the link points.
+	await gotoAdmin(page, '/de/admin/posture');
+	const row = page.getByRole('row').filter({ hasText: slug });
+	await expect(row).toContainText('Hosting');
+	await expect(row).toContainText('Aktuell');
+	await expect(row).toContainText('Ein Bereich des Portals: Häufige Fragen');
+
+	// A sentence naming the statement, not a subject type over a raw id.
+	await gotoAdmin(page, '/de/admin/audit?action=posture.published');
+	await expect(
+		page.getByTestId(/^audit-subject-/).filter({ hasText: `die Aussage „${slug}“` })
+	).toBeVisible();
+
+	await gotoAdmin(page, '/de/admin/posture');
+	await row.getByRole('link', { name: 'Hosting' }).click();
+	page.once('dialog', (dialog) => dialog.accept());
+	await page.getByTestId('posture-delete').click();
+	await expect(page).toHaveURL(/\/admin\/posture$/);
+	await expect(page.getByRole('row').filter({ hasText: slug })).toHaveCount(0);
 });

@@ -66,6 +66,7 @@ export const SUBJECT_KINDS = [
 	'nda_acceptance',
 	'nda_template',
 	'nda_template_version',
+	'posture_statement',
 	'request_export',
 	'requester',
 	'setting',
@@ -194,6 +195,10 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 	nda_template_version: {
 		named: m.audit_subject_nda_template_version_named,
 		bare: m.audit_subject_nda_template_version
+	},
+	posture_statement: {
+		named: m.audit_subject_posture_statement_named,
+		bare: m.audit_subject_posture_statement
 	},
 	request_export: {
 		named: m.audit_subject_request_export_named,
@@ -473,6 +478,13 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'control_group.created': { kind: 'control_group', name: meta('slug') },
 	'control_group.updated': { kind: 'control_group', name: none },
 	'control_group.deleted': { kind: 'control_group', name: none },
+
+	// --- Posture statements --------------------------------------------------
+	'posture.created': { kind: 'posture_statement', name: meta('slug') },
+	'posture.updated': { kind: 'posture_statement', name: meta('slug') },
+	'posture.published': { kind: 'posture_statement', name: meta('slug') },
+	'posture.translation.updated': { kind: 'posture_statement', name: none, detail: 'locales' },
+	'posture.deleted': { kind: 'posture_statement', name: none },
 
 	// --- Subprocessors -------------------------------------------------------
 	'subprocessor.created': { kind: 'subprocessor', name: meta('slug') },

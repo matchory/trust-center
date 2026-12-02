@@ -1,9 +1,12 @@
 import { eq, exists, sql } from 'drizzle-orm';
+import type { PortalSectionKey } from '../../content-types';
 import type { Db } from '../db';
 import { answer, control, document, subprocessor, updatePost } from '../db/schema';
 import { livePost } from './updates';
 
-export type PortalSectionKey = 'documents' | 'controls' | 'subprocessors' | 'faq' | 'updates';
+// Declared in content-types so the posture schema's check constraint can name the
+// same five keys without importing this module.
+export type { PortalSectionKey };
 
 /**
  * Which portal sections have anything published (spec §6.1: an empty section is

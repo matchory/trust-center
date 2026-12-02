@@ -325,6 +325,16 @@ function collectMetaKeys(
 function zodObjectKeys(expr: ts.Expression, file: string, source: ts.SourceFile): string[] {
 	const inner = unwrapParens(expr);
 
+	// A refinement adds a check to the parse and no field to the result, so the
+	// object it wraps is the schema (`posture`'s link consistency is one).
+	if (
+		ts.isCallExpression(inner) &&
+		ts.isPropertyAccessExpression(inner.expression) &&
+		['refine', 'superRefine'].includes(inner.expression.name.text)
+	) {
+		return zodObjectKeys(inner.expression.expression, file, source);
+	}
+
 	if (
 		ts.isCallExpression(inner) &&
 		ts.isPropertyAccessExpression(inner.expression) &&
@@ -678,7 +688,7 @@ describe('audit meta keys are frozen per action name', () => {
 		// A scan that finds nothing is a broken scan, not a clean tree.
 		expect(sites.length).toBeGreaterThan(40);
 		expect(sites.some((site) => site.keys.length > 0)).toBe(true);
-		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(9);
+		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(10);
 		expect(editors.filter((editor) => editor.kind === 'translations').length).toBeGreaterThan(0);
 	});
 

@@ -1,0 +1,31 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import { m } from '$lib/paraglide/messages.js';
+	import type { PageProps } from './$types';
+
+	let { form }: PageProps = $props();
+</script>
+
+<PageHeader title={m.admin_new()} />
+
+<form
+	method="POST"
+	use:enhance
+	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
+>
+	<Field label={m.admin_slug()}>
+		<Input data-testid="posture-slug" name="slug" required />
+	</Field>
+
+	{#if form?.field === 'slug'}
+		<p data-testid="error-slug" class="text-sm text-danger">{m.admin_error_slug()}</p>
+	{/if}
+
+	<Button variant="primary" data-testid="posture-create" class="justify-self-start">
+		{m.admin_new()}
+	</Button>
+</form>

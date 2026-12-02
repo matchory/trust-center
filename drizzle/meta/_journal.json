@@ -246,6 +246,13 @@
       "when": 1789161222226,
       "tag": "0034_real_kree",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796249666707,
+      "tag": "0035_many_white_tiger",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ export * from './documents';
 export * from './groups';
 export * from './controls';
 export * from './certifications';
+export * from './posture';
 export * from './subprocessors';
 export * from './answers';
 export * from './updates';

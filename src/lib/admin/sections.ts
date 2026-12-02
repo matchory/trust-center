@@ -7,6 +7,7 @@ import {
 	Database,
 	FilePen,
 	FileText,
+	ListChecks,
 	Inbox,
 	Key,
 	KeyRound,
@@ -63,9 +64,9 @@ export interface AdminSection {
 
 /** One entry per section, in the order the admin nav shows them.
  *
- *  Twenty-one, which is what §7.2 counted: phase 3 seated the Overview with the
- *  screen behind it, and `/admin` is that screen rather than a forward to
- *  Insights. `isSectionActive` carries the exact-match branch this entry needs. */
+ *  Twenty-two: the twenty-one §7.2 counted plus "At a glance". Phase 3 seated the
+ *  Overview with the screen behind it, and `/admin` is that screen rather than a
+ *  forward to Insights. `isSectionActive` carries the exact-match branch this entry needs. */
 export const ADMIN_SECTIONS: AdminSection[] = [
 	{ path: '/admin', label: () => m.nav_overview(), group: 'work', icon: LayoutDashboard },
 	{ path: '/admin/requests', label: () => m.nav_requests(), group: 'work', icon: Inbox },
@@ -82,6 +83,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 		group: 'content',
 		icon: BadgeCheck
 	},
+	{ path: '/admin/posture', label: () => m.nav_posture(), group: 'content', icon: ListChecks },
 	{
 		path: '/admin/subprocessors',
 		label: () => m.nav_subprocessors(),

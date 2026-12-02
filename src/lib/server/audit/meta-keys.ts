@@ -206,6 +206,31 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'certification.translation.updated': ['locales'],
 	'certification.deleted': [],
 
+	// --- Posture statements --------------------------------------------------
+	'posture.created': ['slug'],
+	'posture.updated': [
+		'slug',
+		'status',
+		'linkKind',
+		'linkDocumentId',
+		'linkSection',
+		'linkUrl',
+		'position',
+		'published'
+	],
+	'posture.published': [
+		'slug',
+		'status',
+		'linkKind',
+		'linkDocumentId',
+		'linkSection',
+		'linkUrl',
+		'position',
+		'published'
+	],
+	'posture.translation.updated': ['locales'],
+	'posture.deleted': [],
+
 	// --- Controls ------------------------------------------------------------
 	// `evidence` is a set of document ids the editor's `meta` override replaces
 	// with `evidenceCount`: ids are references, not control metadata.
