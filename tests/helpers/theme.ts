@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 import {
 	BRANDING_SETTING_KEY,
 	parseBranding,
-	setBranding
+	setBranding,
+	type Branding
 } from '../../src/lib/server/content/branding';
 import { sniffFontType } from '../../src/lib/server/content/theme';
 import { setting } from '../../src/lib/server/db/schema';
@@ -46,8 +47,11 @@ let applied: { previous: { value: unknown } | null; keys: string[] } | undefined
  * Stores the fixture typeface and logos through the storage adapter, then the
  * branding that points at them. What was stored before is captured first, so
  * `resetTheme` can put back exactly that and not merely the defaults.
+ *
+ * `darkLogo: false` stores the light-ground logo only, the operator the shell
+ * puts on a light chip in dark mode.
  */
-export async function applyFixtureTheme(db: Db): Promise<void> {
+export async function applyFixtureTheme(db: Db, opts: { darkLogo?: boolean } = {}): Promise<void> {
 	if (applied) throw new Error('applyFixtureTheme was called twice without resetTheme');
 
 	const [row] = await db.select().from(setting).where(eq(setting.key, BRANDING_SETTING_KEY));
@@ -67,7 +71,7 @@ export async function applyFixtureTheme(db: Db): Promise<void> {
 	const font400 = await put('fixture-serif-400.woff2');
 	const font700 = await put('fixture-serif-700.woff2');
 	const logo = await put('logo-light.svg');
-	const darkLogo = await put('logo-dark.svg');
+	const darkLogo = opts.darkLogo === false ? null : await put('logo-dark.svg');
 
 	const fontFile = (stored: typeof font400) => {
 		const contentType = sniffFontType(stored.bytes);
@@ -82,8 +86,8 @@ export async function applyFixtureTheme(db: Db): Promise<void> {
 			fonts: { '400': fontFile(font400), '700': fontFile(font700) },
 			logoStorageKey: logo.key,
 			logoContentType: 'image/svg+xml',
-			darkLogoStorageKey: darkLogo.key,
-			darkLogoContentType: 'image/svg+xml'
+			darkLogoStorageKey: darkLogo?.key ?? null,
+			darkLogoContentType: darkLogo ? 'image/svg+xml' : null
 		})
 	);
 }
@@ -105,4 +109,29 @@ export async function resetTheme(db: Db): Promise<void> {
 
 	const store = storage();
 	for (const key of keys) await store.delete(key);
+}
+
+/**
+ * Runs `body` with some branding fields changed, then puts back exactly the
+ * stored row (or its absence), whether or not `body` passed.
+ */
+export async function withBranding(
+	db: Db,
+	patch: Partial<Branding>,
+	body: () => Promise<void>
+): Promise<void> {
+	const [row] = await db.select().from(setting).where(eq(setting.key, BRANDING_SETTING_KEY));
+	await setBranding(db, parseBranding({ ...parseBranding(row?.value), ...patch }));
+	try {
+		await body();
+	} finally {
+		if (row) {
+			await db
+				.update(setting)
+				.set({ value: row.value })
+				.where(eq(setting.key, BRANDING_SETTING_KEY));
+		} else {
+			await db.delete(setting).where(eq(setting.key, BRANDING_SETTING_KEY));
+		}
+	}
 }

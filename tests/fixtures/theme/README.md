@@ -9,4 +9,6 @@ Test-only assets for the second, deliberately different operator theme
   Font License 1.1.
 - `logo-light.svg`, `logo-dark.svg`: hand-drawn marks for the invented company "Nordwind
   Logistik", one dark for light grounds and one white for dark grounds. They resemble no real
-  company's logo.
+  company's logo. The wordmark names the generic `serif` family and a fixed `textLength`, so it
+  fills the same width whichever serif a machine has installed: with a named face that was
+  missing, the fallback ran wider than the viewBox and cropped the name to "Nordwind Logis".

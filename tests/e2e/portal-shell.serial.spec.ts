@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
+import { expectAccessible } from '../helpers/a11y';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
 import { applyFixtureTheme, FIXTURE_THEME, resetTheme } from '../helpers/theme';
 
@@ -148,6 +149,48 @@ test.describe('fixture theme', () => {
 	test('the footer shows the dark-ground logo', async ({ page }) => {
 		await page.goto('/en');
 		await expect(page.getByTestId('footer-logo')).toHaveAttribute('src', '/api/branding/logo-dark');
+	});
+});
+
+test.describe('an operator with only a light-ground logo', () => {
+	test('in dark mode the logo sits on a light chip, and the page stays accessible', async ({
+		page
+	}) => {
+		await applyFixtureTheme(db, { darkLogo: false });
+		try {
+			await page.emulateMedia({ colorScheme: 'dark' });
+			await page.goto('/en');
+			const header = page.getByTestId('header-logo');
+			await expect(header).toHaveAccessibleName(FIXTURE_THEME.organizationName);
+			// No dark-ground source to swap to: the light logo is what is drawn.
+			await expect
+				.poll(() => header.evaluate((image: HTMLImageElement) => image.currentSrc))
+				.toMatch(/\/api\/branding\/logo$/);
+			await expect(page.getByTestId('footer-logo')).toHaveAttribute('src', '/api/branding/logo');
+
+			const [lightPanel, darkCanvas] = await page.evaluate(() => {
+				const shell = document.querySelector('.portal-shell')!;
+				const probe = document.createElement('div');
+				shell.append(probe);
+				probe.style.backgroundColor = 'var(--ui-light-panel)';
+				const light = getComputedStyle(probe).backgroundColor;
+				probe.style.backgroundColor = 'var(--ui-dark-canvas)';
+				const dark = getComputedStyle(probe).backgroundColor;
+				probe.remove();
+				return [light, dark];
+			});
+			// The page really is dark, or a light chip would prove nothing.
+			expect(
+				await page.locator('.portal-shell').evaluate((el) => getComputedStyle(el).backgroundColor)
+			).toBe(darkCanvas);
+			for (const logo of [header, page.getByTestId('footer-logo')]) {
+				expect(await logo.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(lightPanel);
+			}
+
+			await expectAccessible(page);
+		} finally {
+			await resetTheme(db);
+		}
 	});
 });
 
