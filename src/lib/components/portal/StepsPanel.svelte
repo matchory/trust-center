@@ -10,7 +10,13 @@
 		...rest
 	}: {
 		title: string;
-		steps: { title: string; detail: string; state: 'done' | 'current' | 'later' }[];
+		steps: {
+			title: string;
+			detail: string;
+			state: 'done' | 'current' | 'later';
+			/** On the detail, the part that differs between deployments. */
+			'data-testid'?: string;
+		}[];
 	} & HTMLAttributes<HTMLElement> = $props();
 
 	const id = $props.id();
@@ -54,7 +60,7 @@
 							>, {m.portal_word_done()}</span
 						>{/if}
 				</span>
-				<span class="p-small text-ink-muted">{step.detail}</span>
+				<span data-testid={step['data-testid']} class="p-small text-ink-muted">{step.detail}</span>
 			</li>
 		{/each}
 	</ol>

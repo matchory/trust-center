@@ -73,7 +73,7 @@ async function createLabelViaAdmin(page: Page, key: string): Promise<void> {
 }
 
 /**
- * A requester at `domain` submits a `request`-tier request and verifies by the
+ * A requester at `domain` asks for everything available and verifies by the
  * queued magic link, returning the request's final status. Modelled on
  * `seedRequestForAgreement` in `tests/helpers/admin.ts`, which cannot be
  * imported here for the same reason `mintTokenViaAdmin` cannot: it seeds a
@@ -88,7 +88,10 @@ async function requestAndVerify(page: Page, domain: string): Promise<string | un
 	await page.getByTestId('request-email').fill(email);
 	await page.fill('input[name="name"]', 'E2E Person');
 	await page.fill('input[name="company"]', 'Acme');
-	await page.getByTestId('request-tier-request').check();
+	// "Everything" stands where the `request` tier's own checkbox did. The
+	// rule under test confers no tier, so `verify.ts` intersects the request's
+	// tiers with an empty set and the outcome turns on the label alone.
+	await page.getByTestId('request-everything').check();
 	await page.getByTestId('request-submit').click();
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 

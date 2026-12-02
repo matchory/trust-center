@@ -859,6 +859,88 @@
 	"portal_questions_lead": "Answers to what security questionnaires usually ask.",
 	"portal_questions_lead_contact_before": "If yours is not here,",
 	"portal_questions_lead_contact_link": "write to us",
+	"portal_request_again": "Already asked, or lost your link?",
+	"portal_request_again_link": "Email me a new link",
+	"portal_request_email_hint": "Use your company address. We send a confirmation link here.",
+	"portal_request_error_scope": "Choose at least one document, or everything available to your company.",
+	"portal_request_everything_description": "We share all restricted documents you qualify for.",
+	"portal_request_everything_title": "Everything available to my company",
+	"portal_request_help_later": "Still nothing after five minutes?",
+	"portal_request_help_sender": "The sender is {from}.",
+	"portal_request_help_spam": "Look in your spam or quarantine folder.",
+	"portal_request_help_start_again": "Start again",
+	"portal_request_help_title": "Nothing arrived?",
+	"portal_request_help_try_again": "Try again",
+	"portal_request_help_typos": "Check the address above for typos.",
+	"portal_request_hours": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} hour",
+				"countPlural=other": "{count} hours"
+			}
+		}
+	],
+	"portal_request_inbox_body": "If {address} can receive mail, a confirmation link is on its way. Open it within {lifetime} to send your request to our team.",
+	"portal_request_inbox_close": "You can close this page.",
+	"portal_request_inbox_title": "Check your inbox",
+	"portal_request_lead": "Some documents are shared only with customers and with companies evaluating us. Tell us who you are and what you need, and we email you a link to confirm your address.",
+	"portal_request_minutes": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} minute",
+				"countPlural=other": "{count} minutes"
+			}
+		}
+	],
+	"portal_request_name": "Full name",
+	"portal_request_nda_note": "Documents marked “Needs a signed NDA” are released after you accept a confidentiality agreement online. That takes a few minutes.",
+	"portal_request_need_hint": "Pick everything your review asks for. You can request more later.",
+	"portal_request_need_title": "What do you need?",
+	"portal_request_no_documents": "No individual documents are listed for request right now. You can still ask, and we will share what applies to your company.",
+	"portal_request_personal_email": "Personal addresses such as Gmail are not accepted.",
+	"portal_request_privacy": "We process these details to handle your request.",
+	"portal_request_privacy_link": "Privacy notice",
+	"portal_request_purpose": "What is this for?",
+	"portal_request_purpose_hint": "For example: annual supplier security review, due 15 December. A sentence here usually gets you a faster answer.",
+	"portal_request_resume_inbox_body": "If {address} has asked for access before, a sign-in link is on its way. Open it within {lifetime}.",
+	"portal_request_step_confirm": "You confirm your email",
+	"portal_request_step_confirm_detail": "We send a link that works for {lifetime}.",
+	"portal_request_step_confirm_sent_detail": "The link works for {lifetime}.",
+	"portal_request_step_download": "You download your documents",
+	"portal_request_step_download_detail": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "From a personal page. Access lasts {count} day.",
+				"countPlural=other": "From a personal page. Access lasts {count} days."
+			}
+		}
+	],
+	"portal_request_step_review": "We review your request",
+	"portal_request_step_review_days": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Usually within {count} working day.",
+				"countPlural=other": "Usually within {count} working days."
+			}
+		}
+	],
+	"portal_request_step_review_open": "We email you as soon as it is decided.",
+	"portal_request_step_send": "You send this form",
+	"portal_request_step_send_detail": "Takes about a minute.",
+	"portal_request_step_sent": "You sent the form",
+	"portal_request_step_sent_detail": "Done.",
+	"portal_request_steps_title": "What happens next",
+	"portal_request_title": "Request restricted documents",
+	"portal_request_who_hint": "We use these details to decide on your request and to mark your copies.",
+	"portal_request_who_title": "Who is asking?",
 	"portal_skip_to_content": "Skip to content",
 	"portal_subprocessors_agreement_label": "{label}, {name} (opens in a new tab)",
 	"portal_subprocessors_agreement_link": "Data processing agreement",
@@ -914,22 +996,13 @@
 	"record_intro": "Version {version}. The text reproduced below is the exact text that was presented and accepted, and its SHA-256 is recorded at the end of this document.",
 	"record_title": "Record of acceptance: {name}",
 	"request_company": "Company",
-	"request_documents": "Documents",
 	"request_email": "Work email address",
 	"request_error_email": "Enter a valid email address.",
 	"request_error_required": "This field is required.",
 	"request_error_throttled": "Too many requests. Try again later.",
-	"request_intro": "Tell us who you are and which documents you need. We will email you a link to confirm your address.",
-	"request_justification": "What do you need these for?",
-	"request_name": "Your name",
-	"request_none_available": "No documents are currently available on request.",
-	"request_requires_agreement": "an agreement is required before this opens",
 	"request_submit": "Send request",
-	"request_submitted_body": "If that address can receive mail, a confirmation link is on its way. The link works once and expires shortly.",
-	"request_submitted_title": "Check your email",
 	"request_tier_nda": "All documents requiring an agreement",
 	"request_tier_request": "All restricted documents",
-	"request_title": "Request document access",
 	"resume_email": "Work email address",
 	"resume_error_email": "Enter a valid email address.",
 	"resume_error_throttled": "Too many attempts. Try again later.",
@@ -938,8 +1011,6 @@
 	"resume_notice_body": "Sessions are short by design. If you have asked for access before, we can email you a new sign-in link — there is no need to file another request.",
 	"resume_notice_title": "Your session has expired",
 	"resume_send": "Send sign-in link",
-	"resume_submitted_body": "If that address has asked for access before, a sign-in link is on its way. The link works once and expires shortly.",
-	"resume_submitted_title": "Check your email",
 	"site_title": "Trust Center",
 	"subprocessors_country": "Country",
 	"subprocessors_data": "Data categories",

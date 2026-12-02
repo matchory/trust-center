@@ -1,29 +1,74 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import RequestForm from '$lib/components/portal/RequestForm.svelte';
+	import RequestSubmitted from '$lib/components/portal/RequestSubmitted.svelte';
+	import ResumeForm from '$lib/components/portal/ResumeForm.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Textarea from '$lib/components/ui/Textarea.svelte';
+	import StepsPanel from '$lib/components/portal/StepsPanel.svelte';
+	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
-	// A label per tier rather than one interpolated message: a tier's slug is a
-	// database value, and rendering it inside German copy would leave an English
-	// word in the sentence.
-	const TIER_LABEL: Record<string, () => string> = {
-		request: () => m.request_tier_request(),
-		nda: () => m.request_tier_nda()
-	};
+	let requestPath = $derived(localizePath('/request', data.locale));
+
+	// Whole hours read as hours; anything else stays in minutes rather than
+	// being rounded into a promise the link does not keep.
+	let lifetime = $derived(
+		data.linkTtlMinutes >= 60 && data.linkTtlMinutes % 60 === 0
+			? m.portal_request_hours({ count: data.linkTtlMinutes / 60 })
+			: m.portal_request_minutes({ count: data.linkTtlMinutes })
+	);
+
+	// Kit types `form` as every action's result with the others' keys optional,
+	// so the refusal is told apart by its own key having a value.
+	let refused = $derived(form?.field !== undefined ? form : null);
+	let resumeRefused = $derived(form?.resumeField ?? null);
+
+	// Spec §6.9: every duration here is a configured value, and the review step
+	// names a time only when the operator has set one.
+	function steps(sent: boolean) {
+		return [
+			{
+				title: sent ? m.portal_request_step_sent() : m.portal_request_step_send(),
+				detail: sent ? m.portal_request_step_sent_detail() : m.portal_request_step_send_detail(),
+				state: sent ? ('done' as const) : ('current' as const)
+			},
+			{
+				title: m.portal_request_step_confirm(),
+				detail: sent
+					? m.portal_request_step_confirm_sent_detail({ lifetime })
+					: m.portal_request_step_confirm_detail({ lifetime }),
+				state: sent ? ('current' as const) : ('later' as const)
+			},
+			{
+				title: m.portal_request_step_review(),
+				detail:
+					data.responseDays === null
+						? m.portal_request_step_review_open()
+						: m.portal_request_step_review_days({ count: data.responseDays }),
+				state: 'later' as const,
+				'data-testid': 'request-step-review'
+			},
+			{
+				title: m.portal_request_step_download(),
+				detail: m.portal_request_step_download_detail({ count: data.grantDays }),
+				state: 'later' as const
+			}
+		];
+	}
+
+	// The form and the panel side by side from 900px, the panel level with the
+	// top of the page's own content (P2). Narrower, the panel follows the form:
+	// the form is the task.
+	const LAYOUT =
+		'grid items-start gap-12 pt-4 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,360px)] min-[900px]:gap-[72px]';
 </script>
 
 <Seo
 	baseUrl={data.baseUrl}
-	title={m.request_title()}
-	description={m.request_intro()}
+	title={m.portal_request_title()}
+	description={m.portal_request_lead()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -31,142 +76,119 @@
 	noindex
 />
 
-{#snippet resumeForm()}
-	<section class="max-w-xl space-y-4 border-t border-line pt-6">
-		<div>
-			<h2 class="text-xl font-medium">{m.resume_heading()}</h2>
-			<p class="mt-1 max-w-prose text-base text-ink-muted">{m.resume_intro()}</p>
-		</div>
-
-		<form method="POST" action="?/resume" use:enhance class="space-y-4">
-			<Field
-				label={m.resume_email()}
-				error={form?.resumeField === 'email' ? m.resume_error_email() : null}
-			>
-				<Input name="email" type="email" required autocomplete="email" data-testid="resume-email" />
-			</Field>
-
-			{#if form?.resumeField === 'throttled'}
-				<p data-testid="resume-throttled" class="text-base text-danger">
-					{m.resume_error_throttled()}
-				</p>
-			{/if}
-
-			<Button type="submit" variant="secondary" data-testid="resume-send">{m.resume_send()}</Button>
-		</form>
-	</section>
+{#snippet spamHelp()}
+	<li>
+		{m.portal_request_help_spam()}
+		{m.portal_request_help_sender({ from: data.mailFrom })}
+	</li>
 {/snippet}
 
 {#if form?.submitted}
-	<PageHeader size="lg" title={m.request_submitted_title()} />
-	<p data-testid="request-submitted" class="max-w-prose">
-		{m.request_submitted_body()}
-	</p>
+	<div class={LAYOUT}>
+		<div>
+			<!-- "If … can receive mail" is deliberate: this page must not say
+			     whether the address is known (spec §6.9). -->
+			<RequestSubmitted
+				data-testid="request-submitted"
+				helpTestid="request-help"
+				address={form.email}
+				{lifetime}
+				body={m.portal_request_inbox_body}
+			>
+				{@render spamHelp()}
+				<li>
+					{m.portal_request_help_typos()}
+					<a href={requestPath} class="p-link">{m.portal_request_help_start_again()}</a>
+				</li>
+				<li>
+					{m.portal_request_help_later()}
+					<!-- A real navigation to the ask page's resume form, so this page
+					     stays the one answer it is (P3). -->
+					<a href="{requestPath}#resume" class="p-link">{m.portal_request_again_link()}</a>
+				</li>
+			</RequestSubmitted>
+		</div>
+		<StepsPanel
+			data-testid="request-steps"
+			title={m.portal_request_steps_title()}
+			steps={steps(true)}
+		/>
+	</div>
 {:else if form?.resumed}
-	<PageHeader size="lg" title={m.resume_submitted_title()} />
-	<p data-testid="resume-submitted" class="max-w-prose">
-		{m.resume_submitted_body()}
-	</p>
+	<!-- No steps panel: a returning visitor is signing back in, not starting
+	     the request the panel walks through. -->
+	<RequestSubmitted
+		data-testid="resume-submitted"
+		helpTestid="resume-help"
+		address={form.email}
+		{lifetime}
+		body={m.portal_request_resume_inbox_body}
+	>
+		{@render spamHelp()}
+		<li>
+			{m.portal_request_help_typos()}
+			<a href="{requestPath}#resume" class="p-link">{m.portal_request_help_try_again()}</a>
+		</li>
+	</RequestSubmitted>
 {:else}
-	{#if data.resume}
-		<!--
-			Arrived here from the /access redirect, so lead with the account of what
-			happened and with the form that fixes it. Filing a second request is the
-			answer to a different question, and it is still below.
-		-->
-		<PageHeader size="lg" title={m.resume_notice_title()} />
-		<p data-testid="resume-notice" class="max-w-prose">{m.resume_notice_body()}</p>
-
-		{@render resumeForm()}
-
-		<h2 class="mt-10 text-xl font-medium">{m.request_title()}</h2>
-		<p class="mt-1 max-w-prose text-base text-ink-muted">{m.request_intro()}</p>
-	{:else}
-		<PageHeader size="lg" title={m.request_title()} description={m.request_intro()} />
-	{/if}
-
-	<form method="POST" action="?/request" use:enhance class="max-w-xl space-y-4">
-		<Field
-			label={m.request_email()}
-			error={form?.field === 'email' ? m.request_error_email() : null}
-		>
-			<Input name="email" type="email" required autocomplete="email" data-testid="request-email" />
-		</Field>
-
-		<Field
-			label={m.request_name()}
-			error={form?.field === 'name' ? m.request_error_required() : null}
-		>
-			<Input name="name" required autocomplete="name" />
-		</Field>
-
-		<Field
-			label={m.request_company()}
-			error={form?.field === 'company' ? m.request_error_required() : null}
-		>
-			<Input name="company" required autocomplete="organization" />
-		</Field>
-
-		<Field label={m.request_justification()}>
-			<Textarea name="justification" rows={3} />
-		</Field>
-
-		<fieldset>
-			<legend class="mb-2 text-base font-medium">{m.request_documents()}</legend>
-
-			{#each data.tiers as tier (tier)}
-				<label class="mb-2 flex items-center gap-2">
-					<!-- No checkbox primitive: `Input` carries a text field's border and
-					     padding, which a checkbox must not have. `accent-accent` is the
-					     one thing a native checkbox lets us colour. -->
-					<input
-						data-testid="request-tier-{tier}"
-						type="checkbox"
-						name="tiers"
-						value={tier}
-						class="accent-accent"
-					/>
-					<span>
-						{TIER_LABEL[tier]?.() ?? tier}
-						{#if tier === 'nda'}
-							<span data-testid="request-tier-nda-agreement" class="text-base text-ink-muted">
-								— {m.request_requires_agreement()}
-							</span>
-						{/if}
-					</span>
-				</label>
-			{/each}
-
-			{#each data.documents as doc (doc.id)}
-				<label class="flex items-center gap-2">
-					<input type="checkbox" name="documentIds" value={doc.id} class="accent-accent" />
-					<span>
-						{doc.title}
-						{#if doc.requiresAgreement}
-							<span
-								data-testid="request-document-agreement-{doc.slug}"
-								class="text-base text-ink-muted"
-							>
-								— {m.request_requires_agreement()}
-							</span>
-						{/if}
-					</span>
-				</label>
+	<div class={LAYOUT}>
+		<div class="grid gap-14">
+			{#if data.resume}
+				<!--
+					Arrived here from the /access redirect, so lead with the account of
+					what happened and with the form that fixes it. Filing a second
+					request is the answer to a different question, and it is still below.
+				-->
+				<div class="grid gap-8">
+					<header>
+						<h1 class="max-w-[18ch] p-title text-balance">{m.resume_notice_title()}</h1>
+						<p data-testid="resume-notice" class="mt-4 max-w-[50ch] p-lead text-ink-muted">
+							{m.resume_notice_body()}
+						</p>
+					</header>
+					<ResumeForm refusedField={resumeRefused} />
+				</div>
+				<header class="-mb-2 border-t border-line pt-10">
+					<h2 class="p-section">{m.portal_request_title()}</h2>
+					<p class="mt-4 max-w-[50ch] p-lead text-ink-muted">{m.portal_request_lead()}</p>
+				</header>
 			{:else}
-				<p class="text-base text-ink-muted">{m.request_none_available()}</p>
-			{/each}
-
-			{#if form?.field === 'throttled'}
-				<p class="mt-2 text-base text-danger">{m.request_error_throttled()}</p>
+				<header class="-mb-2">
+					<h1 class="max-w-[18ch] p-title text-balance">{m.portal_request_title()}</h1>
+					<p class="mt-4 max-w-[50ch] p-lead text-ink-muted">{m.portal_request_lead()}</p>
+				</header>
 			{/if}
-		</fieldset>
 
-		<Button type="submit" variant="primary" data-testid="request-submit"
-			>{m.request_submit()}</Button
-		>
-	</form>
+			<RequestForm
+				documents={data.documents}
+				preselected={data.preselected}
+				{refused}
+				refusesPersonalEmail={data.refusesPersonalEmail}
+				privacyUrl={data.branding.privacyUrl}
+			/>
+		</div>
+
+		<div class="grid gap-5">
+			<StepsPanel
+				data-testid="request-steps"
+				title={m.portal_request_steps_title()}
+				steps={steps(false)}
+			/>
+			{#if !data.resume}
+				<p class="px-1 p-small text-ink-muted">
+					{m.portal_request_again()}
+					<a href="#resume" class="p-link">{m.portal_request_again_link()}</a>
+				</p>
+			{/if}
+		</div>
+	</div>
 
 	{#if !data.resume}
-		{@render resumeForm()}
+		<!-- After the panel, not inside the form's column: narrow, the order is
+		     the form, what happens next, then this. Wide, the same grid keeps it
+		     under the form. -->
+		<div class={LAYOUT}>
+			<ResumeForm refusedField={resumeRefused} class="mt-14 border-t border-line pt-8" />
+		</div>
 	{/if}
 {/if}

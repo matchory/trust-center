@@ -3,8 +3,10 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	accessRequest,
 	certification,
 	controlEvidence,
+	outboundEmail,
 	subprocessor,
 	subscription,
 	subscriptionTopic
@@ -32,6 +34,8 @@ let seed: PortalSeed | undefined;
 let postureIds: string[] = [];
 let subscriptionId: string | undefined;
 const MANAGE_TOKEN = `a11y-manage-${Date.now()}`;
+// The request cases' one address; their rows and mail are removed in afterAll.
+const REQUEST_EMAIL = `a11y-request-${Date.now()}@acme.example`;
 
 // The branding setting is global, so the whole file runs in one worker, in
 // order: the default-theme cases first, then the fixture theme, which is reset
@@ -81,6 +85,9 @@ test.afterAll(async () => {
 	try {
 		// The topics go with it (cascade).
 		if (subscriptionId) await db.delete(subscription).where(eq(subscription.id, subscriptionId));
+		// Before the seed: the request's scope names a seeded document.
+		await db.delete(accessRequest).where(eq(accessRequest.submittedEmail, REQUEST_EMAIL));
+		await db.delete(outboundEmail).where(eq(outboundEmail.to, REQUEST_EMAIL));
 		await resetTheme(db);
 	} finally {
 		try {
@@ -170,6 +177,19 @@ const PAGES = [
 		name: 'confirm page',
 		path: '/en/subscribe/confirm?token=none',
 		ready: (page: Page) => page.getByTestId('confirm-submit')
+	},
+	{
+		// Arrives with a document chosen, so the selected card is judged too.
+		name: 'request page',
+		get path() {
+			return `/en/request?document=${seed!.documents.request.id}`;
+		},
+		ready: (page: Page) => page.getByTestId('request-steps')
+	},
+	{
+		name: 'request page after a lapsed session',
+		path: '/en/request?resume=1',
+		ready: (page: Page) => page.getByTestId('resume-notice')
 	}
 ] as const;
 
@@ -199,6 +219,54 @@ test.describe('a refused subscribe form, default theme', () => {
 			await expect(page.getByTestId('subscribe-email')).toHaveAccessibleDescription(
 				/valid email address/
 			);
+			await expectScheme(page, scheme);
+			await expectAccessible(page);
+		});
+	}
+});
+
+test.describe('the request page in its other states, default theme', () => {
+	for (const scheme of SCHEMES) {
+		test(`a refused request has no accessibility violations in ${scheme} mode`, async ({
+			page
+		}) => {
+			await page.emulateMedia({ colorScheme: scheme });
+			await page.goto('/en/request');
+			// An address the server refuses, past the browser's own check.
+			await page.locator('form[action="?/request"]').evaluate((form) => {
+				(form as HTMLFormElement).noValidate = true;
+			});
+			await page.getByTestId('request-email').fill('not-an-email');
+			await page.getByTestId('request-submit').click();
+			await expect(page.getByTestId('request-email')).toHaveAccessibleDescription(
+				/valid email address/
+			);
+			await expectScheme(page, scheme);
+			await expectAccessible(page);
+		});
+
+		test(`the submitted state has no accessibility violations in ${scheme} mode`, async ({
+			page
+		}) => {
+			await page.emulateMedia({ colorScheme: scheme });
+			await page.goto(`/en/request?document=${seed!.documents.request.id}`);
+			await page.getByTestId('request-email').fill(REQUEST_EMAIL);
+			await page.getByLabel('Full name').fill('A11y Person');
+			await page.getByLabel('Company', { exact: true }).fill('Acme');
+			await page.getByTestId('request-submit').click();
+			await expect(page.getByTestId('request-submitted')).toBeVisible();
+			await expectScheme(page, scheme);
+			await expectAccessible(page);
+		});
+
+		test(`the resume confirmation has no accessibility violations in ${scheme} mode`, async ({
+			page
+		}) => {
+			await page.emulateMedia({ colorScheme: scheme });
+			await page.goto('/en/request#resume');
+			await page.getByTestId('resume-email').fill(REQUEST_EMAIL);
+			await page.getByTestId('resume-send').click();
+			await expect(page.getByTestId('resume-submitted')).toBeVisible();
 			await expectScheme(page, scheme);
 			await expectAccessible(page);
 		});

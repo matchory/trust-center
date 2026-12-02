@@ -1,0 +1,225 @@
+<script lang="ts">
+	import { CircleAlert } from '@lucide/svelte';
+	import { enhance } from '$app/forms';
+	import type { DocumentTier } from '$lib/content-types';
+	import Button from '$lib/components/ui/Button.svelte';
+	import { m } from '$lib/paraglide/messages.js';
+	import AccessPill from './AccessPill.svelte';
+	import ChoiceCard from './ChoiceCard.svelte';
+	import PortalField from './PortalField.svelte';
+	import { PORTAL_INPUT_CLASS } from './styles';
+
+	let {
+		documents,
+		preselected,
+		refused,
+		refusesPersonalEmail,
+		privacyUrl
+	}: {
+		documents: {
+			id: string;
+			slug: string;
+			title: string;
+			summary: string | null;
+			tier: DocumentTier;
+		}[];
+		preselected: string | null;
+		/** What the visitor sent last time, when the server refused it. */
+		refused: {
+			field: string;
+			documents: string[];
+			everything: boolean;
+			email: string;
+			name: string;
+			company: string;
+			justification: string;
+		} | null;
+		refusesPersonalEmail: boolean;
+		privacyUrl: string | null;
+	} = $props();
+
+	const id = $props.id();
+
+	// With nothing to name, "everything" is the only way to ask, so it arrives
+	// chosen rather than leaving the visitor to discover that.
+	let everythingChecked = $derived(refused ? refused.everything : documents.length === 0);
+	let hasNda = $derived(documents.some((doc) => doc.tier === 'nda'));
+	let scopeError = $derived(refused?.field === 'scope');
+
+	// Ids rather than order: what is said about the group is whichever of these
+	// is drawn, hint first, error last, the order they are read in.
+	let groupDescribedBy = $derived(
+		[`${id}-need-hint`, hasNda ? `${id}-need-nda` : null, scopeError ? `${id}-need-error` : null]
+			.filter(Boolean)
+			.join(' ')
+	);
+
+	function fieldError(field: string): string | null {
+		if (refused?.field !== field) return null;
+		return field === 'email' ? m.request_error_email() : m.request_error_required();
+	}
+</script>
+
+{#snippet emailHint()}
+	{m.portal_request_email_hint()}
+	{#if refusesPersonalEmail}
+		<span data-testid="request-personal-email-notice">{m.portal_request_personal_email()}</span>
+	{/if}
+{/snippet}
+
+<form method="POST" action="?/request" use:enhance class="grid gap-12">
+	<section aria-labelledby="{id}-need">
+		<h2 id="{id}-need" class="p-group">{m.portal_request_need_title()}</h2>
+		{#if documents.length === 0}
+			<p
+				id="{id}-need-hint"
+				data-testid="request-no-documents"
+				class="mt-1 mb-4 p-small text-ink-muted"
+			>
+				{m.portal_request_no_documents()}
+			</p>
+		{:else}
+			<p id="{id}-need-hint" class="mt-1 mb-4 p-small text-ink-muted">
+				{m.portal_request_need_hint()}
+			</p>
+		{/if}
+		<!-- A plain list however long it gets: no inner scroll area and no
+		     filter, so every card is reached by Tab in the order it is read. -->
+		<div
+			role="group"
+			aria-labelledby="{id}-need"
+			aria-describedby={groupDescribedBy}
+			class="grid gap-2"
+		>
+			{#each documents as doc (doc.id)}
+				<ChoiceCard
+					name="documents"
+					value={doc.id}
+					checked={refused ? refused.documents.includes(doc.id) : doc.id === preselected}
+					title={doc.title}
+					description={doc.summary ?? undefined}
+					data-testid="request-document-{doc.slug}"
+				>
+					<AccessPill tier={doc.tier} where="request" />
+				</ChoiceCard>
+			{/each}
+			<ChoiceCard
+				name="everything"
+				value="on"
+				checked={everythingChecked}
+				title={m.portal_request_everything_title()}
+				description={m.portal_request_everything_description()}
+				data-testid="request-everything"
+			/>
+		</div>
+		{#if hasNda}
+			<p id="{id}-need-nda" data-testid="request-nda-note" class="mt-3 p-small text-ink-muted">
+				{m.portal_request_nda_note()}
+			</p>
+		{/if}
+		{#if scopeError}
+			<!-- A circle, not the warning triangle: a field error is not a notice
+			     (spec §8, NOTICE-GLYPH-COLLISION). -->
+			<p
+				id="{id}-need-error"
+				data-testid="request-error-scope"
+				class="mt-3 flex items-center gap-1.5 p-small text-danger"
+			>
+				<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+				{m.portal_request_error_scope()}
+			</p>
+		{/if}
+	</section>
+
+	<section aria-labelledby="{id}-who" aria-describedby="{id}-who-hint" class="grid gap-5">
+		<div>
+			<h2 id="{id}-who" class="p-group">{m.portal_request_who_title()}</h2>
+			<p id="{id}-who-hint" class="mt-1 p-small text-ink-muted">{m.portal_request_who_hint()}</p>
+		</div>
+
+		<PortalField label={m.request_email()} hint={emailHint} error={fieldError('email')}>
+			{#snippet children({ id: fieldId, describedBy, invalid })}
+				<input
+					id={fieldId}
+					type="email"
+					name="email"
+					value={refused?.email ?? ''}
+					required
+					autocomplete="email"
+					aria-describedby={describedBy}
+					aria-invalid={invalid ? 'true' : undefined}
+					data-testid="request-email"
+					class={PORTAL_INPUT_CLASS}
+				/>
+			{/snippet}
+		</PortalField>
+
+		<div class="grid gap-5 min-[640px]:grid-cols-2 min-[640px]:gap-4">
+			<PortalField label={m.portal_request_name()} error={fieldError('name')}>
+				{#snippet children({ id: fieldId, describedBy, invalid })}
+					<input
+						id={fieldId}
+						name="name"
+						value={refused?.name ?? ''}
+						required
+						autocomplete="name"
+						aria-describedby={describedBy}
+						aria-invalid={invalid ? 'true' : undefined}
+						class={PORTAL_INPUT_CLASS}
+					/>
+				{/snippet}
+			</PortalField>
+
+			<PortalField label={m.request_company()} error={fieldError('company')}>
+				{#snippet children({ id: fieldId, describedBy, invalid })}
+					<input
+						id={fieldId}
+						name="company"
+						value={refused?.company ?? ''}
+						required
+						autocomplete="organization"
+						aria-describedby={describedBy}
+						aria-invalid={invalid ? 'true' : undefined}
+						class={PORTAL_INPUT_CLASS}
+					/>
+				{/snippet}
+			</PortalField>
+		</div>
+
+		<!-- No placeholder: the example lives in the hint, where it stays visible
+		     while the visitor types and is read out with the field. -->
+		<PortalField label={m.portal_request_purpose()} hint={m.portal_request_purpose_hint()} optional>
+			{#snippet children({ id: fieldId, describedBy })}
+				<textarea
+					id={fieldId}
+					name="justification"
+					rows="3"
+					value={refused?.justification ?? ''}
+					aria-describedby={describedBy}
+					class={PORTAL_INPUT_CLASS}></textarea>
+			{/snippet}
+		</PortalField>
+	</section>
+
+	<div class="grid gap-4">
+		{#if refused?.field === 'throttled'}
+			<p data-testid="request-throttled" class="flex items-center gap-1.5 p-small text-danger">
+				<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+				{m.request_error_throttled()}
+			</p>
+		{/if}
+		<div class="flex flex-wrap items-center gap-x-5 gap-y-3">
+			<Button type="submit" variant="action" data-testid="request-submit"
+				>{m.request_submit()}</Button
+			>
+			<p data-testid="request-privacy" class="max-w-[44ch] p-small text-ink-muted">
+				{m.portal_request_privacy()}
+				{#if privacyUrl}
+					<a href={privacyUrl} rel="noreferrer noopener external" class="p-link"
+						>{m.portal_request_privacy_link()}</a
+					>
+				{/if}
+			</p>
+		</div>
+	</div>
+</form>

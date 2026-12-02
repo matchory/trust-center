@@ -24,9 +24,11 @@
 
 <!-- A native checkbox inside its label, and the selected look from
      `:has(:checked)`: the card works and shows its state with JavaScript off,
-     and the whole card is the click target. -->
+     and the whole card is the click target. A grid rather than a row so that
+     below 640px the trailing pill moves under the text instead of squeezing
+     the title into a word per line. -->
 <label
-	class="flex cursor-pointer items-start gap-3.5 rounded-[var(--ui-radius)] border border-line-strong bg-panel px-4 py-3.5 has-[input:checked]:border-accent has-[input:checked]:bg-accent-surface"
+	class="grid cursor-pointer grid-cols-[18px_minmax(0,1fr)] items-start gap-x-3.5 gap-y-2 rounded-[var(--ui-radius)] border border-line-strong bg-panel px-4 py-3.5 has-[input:checked]:border-accent has-[input:checked]:bg-accent-surface min-[640px]:grid-cols-[18px_minmax(0,1fr)_auto]"
 >
 	<input
 		type="checkbox"
@@ -34,11 +36,14 @@
 		{value}
 		{checked}
 		data-testid={testid}
-		class="mt-[3px] size-[18px] shrink-0 accent-accent"
+		class="mt-[3px] size-[18px] accent-accent"
 	/>
 	<span class="grid min-w-0 flex-1">
 		<span class="font-medium">{title}</span>
 		{#if description}<span class="p-small text-ink-muted">{description}</span>{/if}
 	</span>
-	{#if children}<span class="self-center">{@render children()}</span>{/if}
+	{#if children}<span
+			class="col-start-2 justify-self-start min-[640px]:col-start-3 min-[640px]:row-start-1 min-[640px]:self-center"
+			>{@render children()}</span
+		>{/if}
 </label>

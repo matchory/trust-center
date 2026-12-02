@@ -859,6 +859,88 @@
 	"portal_questions_lead": "Antworten auf das, was Sicherheitsfragebögen üblicherweise abfragen.",
 	"portal_questions_lead_contact_before": "Fehlt Ihre Frage,",
 	"portal_questions_lead_contact_link": "schreiben Sie uns",
+	"portal_request_again": "Schon angefragt oder Link verloren?",
+	"portal_request_again_link": "Neuen Link senden",
+	"portal_request_email_hint": "Verwenden Sie Ihre geschäftliche Adresse. Wir senden einen Bestätigungslink dorthin.",
+	"portal_request_error_scope": "Wählen Sie mindestens ein Dokument oder alles, was für Ihr Unternehmen verfügbar ist.",
+	"portal_request_everything_description": "Wir teilen alle vertraulichen Dokumente, für die Sie infrage kommen.",
+	"portal_request_everything_title": "Alles, was für mein Unternehmen verfügbar ist",
+	"portal_request_help_later": "Nach fünf Minuten immer noch nichts?",
+	"portal_request_help_sender": "Der Absender ist {from}.",
+	"portal_request_help_spam": "Sehen Sie in Ihrem Spam- oder Quarantäneordner nach.",
+	"portal_request_help_start_again": "Neu beginnen",
+	"portal_request_help_title": "Nichts angekommen?",
+	"portal_request_help_try_again": "Erneut versuchen",
+	"portal_request_help_typos": "Prüfen Sie die Adresse oben auf Tippfehler.",
+	"portal_request_hours": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Stunde",
+				"countPlural=other": "{count} Stunden"
+			}
+		}
+	],
+	"portal_request_inbox_body": "Sofern {address} E-Mails empfangen kann, ist ein Bestätigungslink unterwegs. Öffnen Sie ihn innerhalb von {lifetime}, um Ihre Anfrage an unser Team zu senden.",
+	"portal_request_inbox_close": "Sie können diese Seite schließen.",
+	"portal_request_inbox_title": "Bitte prüfen Sie Ihr Postfach",
+	"portal_request_lead": "Manche Dokumente teilen wir nur mit Kunden und mit Unternehmen, die uns prüfen. Sagen Sie uns, wer Sie sind und was Sie brauchen. Wir senden Ihnen dann einen Link, um Ihre Adresse zu bestätigen.",
+	"portal_request_minutes": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Minute",
+				"countPlural=other": "{count} Minuten"
+			}
+		}
+	],
+	"portal_request_name": "Vollständiger Name",
+	"portal_request_nda_note": "Dokumente mit dem Hinweis „Nach NDA“ geben wir frei, nachdem Sie online eine Vertraulichkeitsvereinbarung akzeptiert haben. Das dauert wenige Minuten.",
+	"portal_request_need_hint": "Wählen Sie alles, was Ihre Prüfung verlangt. Sie können später weitere Dokumente anfordern.",
+	"portal_request_need_title": "Was brauchen Sie?",
+	"portal_request_no_documents": "Derzeit sind keine einzelnen Dokumente zur Anfrage aufgeführt. Sie können trotzdem anfragen, und wir teilen, was für Ihr Unternehmen gilt.",
+	"portal_request_personal_email": "Private Adressen wie Gmail werden nicht akzeptiert.",
+	"portal_request_privacy": "Wir verarbeiten diese Angaben, um Ihre Anfrage zu bearbeiten.",
+	"portal_request_privacy_link": "Datenschutzhinweise",
+	"portal_request_purpose": "Wofür benötigen Sie die Dokumente?",
+	"portal_request_purpose_hint": "Zum Beispiel: jährliche Sicherheitsprüfung von Lieferanten, fällig am 15. Dezember. Ein Satz hier führt meist zu einer schnelleren Antwort.",
+	"portal_request_resume_inbox_body": "Sofern {address} zuvor Zugang angefragt hat, ist ein Anmeldelink unterwegs. Öffnen Sie ihn innerhalb von {lifetime}.",
+	"portal_request_step_confirm": "Sie bestätigen Ihre E-Mail-Adresse",
+	"portal_request_step_confirm_detail": "Wir senden einen Link, der {lifetime} lang gilt.",
+	"portal_request_step_confirm_sent_detail": "Der Link gilt {lifetime} lang.",
+	"portal_request_step_download": "Sie laden Ihre Dokumente herunter",
+	"portal_request_step_download_detail": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Von einer persönlichen Seite. Der Zugang gilt {count} Tag.",
+				"countPlural=other": "Von einer persönlichen Seite. Der Zugang gilt {count} Tage."
+			}
+		}
+	],
+	"portal_request_step_review": "Wir prüfen Ihre Anfrage",
+	"portal_request_step_review_days": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "In der Regel innerhalb von {count} Werktag.",
+				"countPlural=other": "In der Regel innerhalb von {count} Werktagen."
+			}
+		}
+	],
+	"portal_request_step_review_open": "Wir schreiben Ihnen, sobald entschieden ist.",
+	"portal_request_step_send": "Sie senden dieses Formular",
+	"portal_request_step_send_detail": "Dauert etwa eine Minute.",
+	"portal_request_step_sent": "Sie haben das Formular gesendet",
+	"portal_request_step_sent_detail": "Erledigt.",
+	"portal_request_steps_title": "Wie es weitergeht",
+	"portal_request_title": "Vertrauliche Dokumente anfordern",
+	"portal_request_who_hint": "Mit diesen Angaben entscheiden wir über Ihre Anfrage und kennzeichnen Ihre Exemplare.",
+	"portal_request_who_title": "Wer fragt an?",
 	"portal_skip_to_content": "Zum Inhalt springen",
 	"portal_subprocessors_agreement_label": "{label}, {name} (öffnet in einem neuen Tab)",
 	"portal_subprocessors_agreement_link": "Auftragsverarbeitungsvertrag",
@@ -914,22 +996,13 @@
 	"record_intro": "Version {version}. Der nachstehend wiedergegebene Text ist genau der Text, der vorgelegt und angenommen wurde; sein SHA-256 ist am Ende dieses Dokuments festgehalten.",
 	"record_title": "Nachweis der Annahme: {name}",
 	"request_company": "Unternehmen",
-	"request_documents": "Dokumente",
 	"request_email": "Geschäftliche E-Mail-Adresse",
 	"request_error_email": "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
 	"request_error_required": "Dieses Feld ist erforderlich.",
 	"request_error_throttled": "Zu viele Anfragen. Bitte versuchen Sie es später erneut.",
-	"request_intro": "Sagen Sie uns, wer Sie sind und welche Dokumente Sie benötigen. Wir senden Ihnen einen Link zur Bestätigung Ihrer Adresse.",
-	"request_justification": "Wofür benötigen Sie die Unterlagen?",
-	"request_name": "Ihr Name",
-	"request_none_available": "Derzeit sind keine Dokumente auf Anfrage verfügbar.",
-	"request_requires_agreement": "erfordert eine Vereinbarung, bevor der Zugriff möglich ist",
 	"request_submit": "Anfrage senden",
-	"request_submitted_body": "Sofern diese Adresse E-Mails empfangen kann, ist ein Bestätigungslink unterwegs. Der Link ist einmalig gültig und läuft in Kürze ab.",
-	"request_submitted_title": "Bitte prüfen Sie Ihr Postfach",
 	"request_tier_nda": "Alle Dokumente mit Vereinbarung",
 	"request_tier_request": "Alle zugriffsbeschränkten Dokumente",
-	"request_title": "Dokumentenzugriff anfragen",
 	"resume_email": "Geschäftliche E-Mail-Adresse",
 	"resume_error_email": "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
 	"resume_error_throttled": "Zu viele Versuche. Bitte versuchen Sie es später erneut.",
@@ -938,8 +1011,6 @@
 	"resume_notice_body": "Sitzungen sind bewusst kurz. Wenn Sie bereits Zugriff angefragt haben, senden wir Ihnen einen neuen Anmeldelink — eine erneute Anfrage ist nicht nötig.",
 	"resume_notice_title": "Ihre Sitzung ist abgelaufen",
 	"resume_send": "Anmeldelink senden",
-	"resume_submitted_body": "Sofern diese Adresse zuvor Zugriff angefragt hat, ist ein Anmeldelink unterwegs. Der Link ist einmalig gültig und läuft in Kürze ab.",
-	"resume_submitted_title": "Bitte prüfen Sie Ihr Postfach",
 	"site_title": "Trust Center",
 	"subprocessors_country": "Land",
 	"subprocessors_data": "Datenkategorien",

@@ -11,7 +11,8 @@
 		children
 	}: {
 		label: string;
-		hint?: string;
+		/** A snippet where part of the hint must be addressable on its own. */
+		hint?: string | Snippet;
 		error?: string | null;
 		optional?: boolean;
 		/**
@@ -43,7 +44,9 @@
 			>{/if}
 	</label>
 	{@render children({ id, describedBy, invalid: Boolean(error) })}
-	{#if hint}<p id="{id}-hint" class="p-small text-ink-muted">{hint}</p>{/if}
+	{#if hint}<p id="{id}-hint" class="p-small text-ink-muted">
+			{#if typeof hint === 'string'}{hint}{:else}{@render hint()}{/if}
+		</p>{/if}
 	{#if error}
 		<!-- A circle, not the warning triangle: a field error is not a notice
 		     (spec §8, NOTICE-GLYPH-COLLISION). -->

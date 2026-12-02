@@ -107,13 +107,17 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 
 	const publicHtml = await page.content();
 
-	// 3. Submit the form for that one document, not the whole tier.
-	await page.goto('/de/request');
+	// 3. Follow the listing's request link: the form arrives with that one
+	// document chosen, by name, and nothing else — not "everything".
+	await page.getByTestId(`request-access-${SLUG}`).click();
+	await expect(page).toHaveURL(new RegExp(`/de/request\\?document=${documentId}$`));
 	await awaitHydration(page);
+	await expect(page.getByTestId(`request-document-${SLUG}`)).toBeChecked();
+	await expect(page.locator('input[name="documents"]:checked')).toHaveCount(1);
+	await expect(page.getByTestId('request-everything')).not.toBeChecked();
 	await page.getByTestId('request-email').fill(email);
 	await page.fill('input[name="name"]', 'Journey Person');
 	await page.fill('input[name="company"]', 'Acme');
-	await page.check(`input[name="documentIds"][value="${documentId}"]`);
 	await page.getByTestId('request-submit').click();
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 

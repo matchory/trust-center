@@ -36,6 +36,8 @@ test('the request page carries no such notice when it was not a redirect', async
 	// first-time visitor their session had expired, which they never had.
 	await page.goto('/de/request');
 
+	// The page has arrived, so the absence below is the page's and not a race.
+	await expect(page.getByTestId('request-submit')).toBeVisible();
 	await expect(page.getByTestId('resume-notice')).toHaveCount(0);
 });
 
@@ -49,17 +51,22 @@ test('a known and an unknown address produce the same response', async ({ page }
 		locale: 'de'
 	});
 
+	const unknown = `e2e-resume-nobody-${Date.now()}@acme.example`;
+
 	await page.goto('/de/request?resume=1');
 	await page.getByTestId('resume-email').fill(known.email);
 	await page.getByTestId('resume-send').click();
-	const first = await page.getByTestId('resume-submitted').textContent();
+	const first = await page.getByTestId('resume-submitted').innerHTML();
 
 	await page.goto('/de/request?resume=1');
-	await page.getByTestId('resume-email').fill(`e2e-resume-nobody-${Date.now()}@acme.example`);
+	await page.getByTestId('resume-email').fill(unknown);
 	await page.getByTestId('resume-send').click();
-	const second = await page.getByTestId('resume-submitted').textContent();
+	const second = await page.getByTestId('resume-submitted').innerHTML();
 
-	expect(second).toBe(first);
+	// The confirmation repeats the typed address, which is the visitor's own
+	// input and differs by construction; everything else must not.
+	expect(first).toContain(known.email);
+	expect(second.replaceAll(unknown, '{address}')).toBe(first.replaceAll(known.email, '{address}'));
 });
 
 test('the resume form sets no cookie', async ({ page, context }) => {

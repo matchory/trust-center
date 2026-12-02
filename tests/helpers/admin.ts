@@ -208,7 +208,7 @@ export async function seedRequestForAgreement(
 	await page.fill('input[name="email"]', email);
 	await page.fill('input[name="name"]', 'E2E Person');
 	await page.fill('input[name="company"]', 'Acme');
-	await page.check(`input[name="documentIds"][value="${documentId}"]`);
+	await page.check(`input[name="documents"][value="${documentId}"]`);
 	await page.click('button[type="submit"]');
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 

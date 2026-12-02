@@ -131,7 +131,7 @@ async function seedRealisticRequest(
 	await page.fill('input[name="email"]', email);
 	await page.fill('input[name="name"]', name);
 	await page.fill('input[name="company"]', company);
-	await page.check(`input[name="documentIds"][value="${documentId}"]`);
+	await page.check(`input[name="documents"][value="${documentId}"]`);
 	await page.click('button[type="submit"]');
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 

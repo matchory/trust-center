@@ -7,6 +7,7 @@ import {
 	outboundEmail,
 	rateLimit
 } from '../../src/lib/server/db/schema';
+import { upsertRequester } from '../../src/lib/server/identity/requester';
 import { rateLimitKey } from '../../src/lib/server/ratelimit';
 import { expect, test, type Page } from './fixtures';
 
@@ -42,7 +43,9 @@ async function fillAndSubmit(page: Page, email: string) {
 	await page.getByTestId('request-email').fill(email);
 	await page.fill('input[name="name"]', 'E2E Person');
 	await page.fill('input[name="company"]', 'Acme');
-	await page.getByTestId('request-tier-request').check();
+	// "Everything", not a named document: it is the one choice every deployment
+	// offers whatever is published, so these cases need no document of their own.
+	await page.getByTestId('request-everything').check();
 	await page.getByTestId('request-submit').click();
 }
 
@@ -62,17 +65,50 @@ test('the request form sets no cookie', async ({ page, context }) => {
 	expect(await context.cookies()).toHaveLength(0);
 });
 
-test('an unknown and an already-seen email produce the same response', async ({ page }) => {
-	// Spec §9.1's enumeration resistance, asserted on the rendered text.
-	const email = `e2e-dup-${Date.now()}@acme.example`;
+test.describe('the response says nothing about the address', () => {
+	// Spec §9.1's enumeration resistance, asserted on the markup itself rather
+	// than its text. Without JavaScript, so what is compared is the server's
+	// own rendering of the action's result: the whole of <main>, which holds
+	// the confirmation, the steps panel and the resume form.
+	test.use({ javaScriptEnabled: false });
 
-	await fillAndSubmit(page, email);
-	const first = await page.getByTestId('request-submitted').textContent();
+	async function submittedMain(page: Page, email: string) {
+		await fillAndSubmit(page, email);
+		await expect(page.getByTestId('request-submitted')).toBeVisible();
+		return page.locator('main').innerHTML();
+	}
 
-	await fillAndSubmit(page, email);
-	const second = await page.getByTestId('request-submitted').textContent();
+	test('an unseen and an already-seen email produce the same markup', async ({ page }) => {
+		const email = `e2e-dup-${Date.now()}@acme.example`;
 
-	expect(second).toBe(first);
+		const first = await submittedMain(page, email);
+		const second = await submittedMain(page, email);
+
+		expect(second).toBe(first);
+	});
+
+	test('a known and an unknown email differ only in the address typed', async ({ page }) => {
+		// The page repeats the typed address, so two different addresses can
+		// only be compared with each one replaced by the same placeholder. Equal
+		// lengths as well, so not even the length of the response differs.
+		const stamp = Date.now();
+		const known = await upsertRequester(db, {
+			email: `e2e-known-${stamp}@acme.example`,
+			name: 'E2E Person',
+			company: 'Acme',
+			locale: 'de'
+		});
+		const unknown = `e2e-nobdy-${stamp}@acme.example`;
+		expect(unknown.length).toBe(known.email.length);
+
+		const forKnown = await submittedMain(page, known.email);
+		const forUnknown = await submittedMain(page, unknown);
+
+		expect(forKnown).toContain(known.email);
+		expect(forKnown.replaceAll(known.email, '{address}')).toBe(
+			forUnknown.replaceAll(unknown, '{address}')
+		);
+	});
 });
 
 test('the request form is not indexed and carries no canonical URL', async ({ page }) => {
@@ -91,9 +127,13 @@ test('a malformed email is rejected without claiming anything was sent', async (
 	await page.getByTestId('request-email').fill('not-an-email');
 	await page.fill('input[name="name"]', 'E2E Person');
 	await page.fill('input[name="company"]', 'Acme');
-	await page.getByTestId('request-tier-request').check();
+	await page.getByTestId('request-everything').check();
 	await page.getByTestId('request-submit').click();
 
+	// The refusal arrives on the field; only then is the absence worth asserting.
+	await expect(page.getByTestId('request-email')).toHaveAccessibleDescription(
+		/gültige E-Mail-Adresse/
+	);
 	await expect(page.getByTestId('request-submitted')).toHaveCount(0);
 });
 
@@ -151,19 +191,9 @@ test('an unverified request holds the submission and names no requester', async 
 	expect(row).toBeDefined();
 	expect(row!.status).toBe('unverified');
 	expect(row!.requesterId).toBeNull();
-	expect(await requestTiers(db, row!.id)).toEqual(['request']);
-});
-
-test('the form offers the nda tier and says an agreement is required', async ({ page }) => {
-	// The subject of this case did not change, only the answer. 3b honours the
-	// NDA tier, so `load` returns it — and §9.1 wants a prospect to know what
-	// they are asking for before they ask, rather than first hearing of it in an
-	// approval mail that opens nothing.
-	await page.goto('/de/request');
-
-	await expect(page.getByTestId('request-tier-request')).toBeVisible();
-	await expect(page.getByTestId('request-tier-nda')).toBeVisible();
-	await expect(page.getByTestId('request-tier-nda-agreement')).toBeVisible();
+	// "Everything" is the blanket the form offered as one checkbox per tier
+	// before it named documents: both tiers, and no document.
+	expect(await requestTiers(db, row!.id)).toEqual(['nda', 'request']);
 });
 
 test('the submission limiter refuses a flood to one address', async ({ page, clientAddress }) => {
