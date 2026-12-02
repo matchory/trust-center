@@ -424,6 +424,19 @@
 	}
 }
 
+/* A tinted band runs edge to edge while its content keeps the portal's column
+   (spec §5.3). Every page renders inside `main`, which holds that column, so
+   the tint is painted past the band's own box instead of the band breaking out
+   of it: a shadow spread far beyond the window, clipped back to the band's
+   height. A shadow is never part of the scrollable area, which is what rules
+   out the `100vw` margin trick: with a classic scrollbar `100vw` is wider than
+   the page and scrolls it sideways. */
+.portal-shell .p-band-tinted {
+	background-color: var(--ui-accent-surface);
+	box-shadow: 0 0 0 100vmax var(--ui-accent-surface);
+	clip-path: inset(0 -100vmax);
+}
+
 /* The footer's ground is the ink colour in light (spec §6.1), which is the one
    pair §4.3's validation already holds legible against the operator's canvas.
    In dark the ink is light, so the pair would invert into a pale slab; the
@@ -489,6 +502,12 @@
 	.portal-shell .p-card {
 		box-shadow: none;
 		border: 1px solid var(--ui-line);
+	}
+
+	/* The tint is a shadow past the band's box; paper gets neither. */
+	.portal-shell .p-band-tinted {
+		background: none;
+		box-shadow: none;
 	}
 
 	.portal-shell details::details-content {

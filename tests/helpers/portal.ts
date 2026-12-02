@@ -14,6 +14,8 @@ import {
 	documentCategoryTranslation,
 	documentFile,
 	documentTranslation,
+	postureStatement,
+	postureStatementTranslation,
 	subprocessor,
 	subprocessorTranslation,
 	updatePost,
@@ -601,6 +603,85 @@ async function insertPortal(
 		answers: { publicIds, internalId },
 		updates
 	};
+}
+
+/**
+ * Three published posture statements, one per link kind a visitor follows: a
+ * portal section, a gated document from `seed`, and an external page. Kept out
+ * of `seedPortal` so the specs that count panel rows decide whether they exist.
+ * Deleting a statement cascades to its translations; nothing references it.
+ */
+export async function seedPostureStatements(
+	db: Db,
+	seed: PortalSeed
+): Promise<{ hosting: string; pentest: string; privacy: string; ids: string[] }> {
+	const defs = [
+		{
+			base: 'hosting',
+			status: 'current',
+			link: { linkKind: 'section', linkSection: 'subprocessors' },
+			label: { en: 'Hosting', de: 'Hosting' },
+			statement: {
+				en: 'Germany only. No transfer outside the EU.',
+				de: 'Ausschließlich in Deutschland. Keine Übermittlung außerhalb der EU.'
+			}
+		},
+		{
+			base: 'penetration-test',
+			status: 'on_request',
+			link: { linkKind: 'document', linkDocumentId: seed.documents.request.id },
+			label: { en: 'Penetration test', de: 'Penetrationstest' },
+			statement: {
+				en: 'Independent test completed this year.',
+				de: 'Unabhängiger Test in diesem Jahr abgeschlossen.'
+			}
+		},
+		{
+			base: 'privacy',
+			status: 'none',
+			link: { linkKind: 'url', linkUrl: 'https://privacy.nordwind.example/' },
+			label: { en: 'Privacy', de: 'Datenschutz' },
+			statement: {
+				en: 'Personal data is processed under the GDPR.',
+				de: 'Personenbezogene Daten werden nach der DSGVO verarbeitet.'
+			}
+		}
+	] as const;
+
+	const slugs: Record<string, string> = {};
+	const ids: string[] = [];
+	for (const [position, def] of defs.entries()) {
+		const [row] = await db
+			.insert(postureStatement)
+			.values({
+				slug: `${def.base}-${seed.suffix}`,
+				status: def.status,
+				...def.link,
+				published: true,
+				position
+			})
+			.returning({ id: postureStatement.id, slug: postureStatement.slug });
+		ids.push(row!.id);
+		slugs[def.base] = row!.slug;
+		await db.insert(postureStatementTranslation).values(
+			(['en', 'de'] as const).map((locale) => ({
+				statementId: row!.id,
+				locale,
+				label: def.label[locale],
+				statement: def.statement[locale]
+			}))
+		);
+	}
+	return {
+		hosting: slugs.hosting!,
+		pentest: slugs['penetration-test']!,
+		privacy: slugs.privacy!,
+		ids
+	};
+}
+
+export async function cleanupPostureStatements(db: Db, ids: string[]): Promise<void> {
+	if (ids.length > 0) await db.delete(postureStatement).where(inArray(postureStatement.id, ids));
 }
 
 /**

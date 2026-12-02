@@ -4,7 +4,13 @@ import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { certification } from '../../src/lib/server/db/schema';
 import { expectAccessible } from '../helpers/a11y';
-import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
+import {
+	cleanupPortal,
+	cleanupPostureStatements,
+	seedPortal,
+	seedPostureStatements,
+	type PortalSeed
+} from '../helpers/portal';
 import { applyFixtureTheme, FIXTURE_THEME, resetTheme } from '../helpers/theme';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -17,6 +23,7 @@ const SCHEMES = ['light', 'dark'] as const;
 let db: Db;
 let closeDb: (() => Promise<void>) | undefined;
 let seed: PortalSeed | undefined;
+let postureIds: string[] = [];
 
 // The branding setting is global, so the whole file runs in one worker, in
 // order: the default-theme cases first, then the fixture theme, which is reset
@@ -27,6 +34,8 @@ test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
 	// Pages with something on them: an empty one passes axe trivially.
 	seed = await seedPortal(db);
+	// Every kind of row the home page's panel can draw, so axe judges all of them.
+	postureIds = (await seedPostureStatements(db, seed)).ids;
 });
 
 // Each step runs whatever the one before it did: a reset that throws must not
@@ -36,6 +45,7 @@ test.afterAll(async () => {
 		await resetTheme(db);
 	} finally {
 		try {
+			await cleanupPostureStatements(db, postureIds);
 			if (seed) await cleanupPortal(db, seed);
 		} finally {
 			await closeDb?.();
@@ -66,7 +76,8 @@ async function expectScheme(page: Page, scheme: (typeof SCHEMES)[number]) {
 
 /** The pages under test, each with something that proves its content rendered. */
 const PAGES = [
-	{ name: 'home page', path: '/en', ready: (page: Page) => page.getByTestId('certifications') },
+	// The last block on the page, so everything above it has rendered too.
+	{ name: 'home page', path: '/en', ready: (page: Page) => page.getByTestId('home-updates') },
 	{
 		name: 'documents page',
 		path: '/en/documents',

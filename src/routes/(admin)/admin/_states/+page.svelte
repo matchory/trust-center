@@ -72,6 +72,9 @@
 		de: { missing: 2, total: 4 },
 		fr: { missing: 4, total: 4 }
 	};
+
+	/** The portal's column, which a portal page's `main` provides and this sheet does not. */
+	const COLUMN = 'mx-auto w-full max-w-[1120px] px-8';
 </script>
 
 {#snippet group(label: string, note: string | null, body: import('svelte').Snippet)}
@@ -265,7 +268,9 @@
      sheet. -->
 <section data-testid="states-portal" class="grid gap-6 border-b border-line py-6">
 	<h2 class="text-xs tracking-[0.06em] text-ink-muted uppercase">Portal</h2>
-	<div class="portal-shell grid gap-8 bg-panel py-8 text-ink">
+	<!-- `overflow-hidden` bounds the tinted band, whose tint a real portal page
+	     paints past the band's box to the window's edges. -->
+	<div class="portal-shell grid gap-8 overflow-hidden bg-panel py-8 text-ink">
 		<div class="mx-auto grid w-full max-w-[1120px] gap-8 px-8">
 			<div class="grid gap-3">
 				<h3 class="p-group">Access and status pills</h3>
@@ -293,7 +298,8 @@
 			</div>
 		</div>
 
-		<Band tinted labelledby="states-portal-documents">
+		<!-- A band takes the column it is placed in; here that is its own. -->
+		<Band tinted labelledby="states-portal-documents" class={COLUMN}>
 			<div class="grid gap-6">
 				<h3 id="states-portal-documents" class="p-section">Documents, in a tinted band</h3>
 				<Register
@@ -340,7 +346,7 @@
 			</div>
 		</Band>
 
-		<Band labelledby="states-portal-request">
+		<Band labelledby="states-portal-request" class={COLUMN}>
 			<div class="grid gap-8 md:grid-cols-[minmax(0,1fr)_360px]">
 				<div class="grid content-start gap-6">
 					<h3 id="states-portal-request" class="p-section">An untinted band</h3>

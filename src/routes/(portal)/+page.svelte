@@ -1,101 +1,157 @@
 <script lang="ts">
+	import AccessPill from '$lib/components/portal/AccessPill.svelte';
+	import Band from '$lib/components/portal/Band.svelte';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
+	import HomeControls from '$lib/components/portal/HomeControls.svelte';
+	import HomeUpdates from '$lib/components/portal/HomeUpdates.svelte';
+	import Register from '$lib/components/portal/Register.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
+	import StandPanel from '$lib/components/portal/StandPanel.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import { fileValidity, formatDate } from '$lib/format';
+	import { formatDay } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
-	import { presentPortalSections } from '$lib/portal/sections';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	let sections = $derived(presentPortalSections(data.sections));
+
+	const documentsId = $props.id();
+
+	let title = $derived(m.portal_home_title({ organisation: data.branding.organizationName }));
+	let hasPanel = $derived(
+		data.certifications.length > 0 ||
+			data.posture.length > 0 ||
+			data.branding.statusPageUrl !== null
+	);
+	let showDocuments = $derived(data.sections.includes('documents') && data.documents.length > 0);
+	let showControls = $derived(data.sections.includes('controls') && data.controlGroups.length > 0);
+	let showUpdates = $derived(data.sections.includes('updates') && data.updates.length > 0);
+	let requestHref = $derived(localizePath('/request', data.locale));
+
+	// Below 900px four columns squeeze the title into a word per line, so the
+	// register keeps the document and its action, and the access pill moves
+	// under the title. The date stays on the documents page.
+	const WIDE = 'max-[899px]:hidden';
 </script>
 
 <Seo
 	baseUrl={data.baseUrl}
-	title={m.site_title()}
-	description={m.portal_tagline()}
+	{title}
+	description={m.portal_home_lead()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
 	defaultLocale={data.defaultLocale}
 />
 
-<PageHeader size="lg" title={m.site_title()} description={m.portal_tagline()} />
+<!-- Title and panel side by side from 900px, so a reviewer's first screen
+     answers "certified, until when, where is the proof" (spec §6.2). Without a
+     panel the title block takes the width. -->
+<div
+	class="grid items-start gap-9 pt-4 pb-14{hasPanel
+		? ' min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,440px)] min-[900px]:gap-14'
+		: ''}"
+>
+	<div>
+		<h1 class="max-w-[15ch] p-title">{title}</h1>
+		<p class="mt-5 max-w-[46ch] p-lead text-ink-muted">{m.portal_home_lead()}</p>
+		<!-- Task 14: the search form goes here, between the lead and the link below. -->
+		{#if data.hasRestricted}
+			<p class="mt-6">
+				<a data-testid="home-restricted" href={requestHref} class="p-link inline-block leading-6"
+					>{m.portal_home_restricted_link()}</a
+				>
+			</p>
+		{/if}
+	</div>
 
-{#if data.certifications.length > 0}
-	<section class="mb-12" data-testid="certifications">
-		<h2 class="mb-4 text-xl font-medium">{m.nav_certifications()}</h2>
-		<ul class="grid gap-4 sm:grid-cols-2">
-			{#each data.certifications as item (item.id)}
-				{@const validity = fileValidity({ validFrom: item.validFrom, validUntil: item.validUntil })}
-				<li data-testid="certification-{item.slug}">
-					<Panel>
-						<div class="flex flex-wrap items-baseline gap-2">
-							<span class="font-medium">{item.framework}</span>
-							<Badge
-								tone={validity === 'expired' ? 'danger' : validity === 'expiring' ? 'warn' : 'ok'}
-							>
-								{validity === 'expired'
-									? m.documents_status_expired()
-									: validity === 'expiring'
-										? m.documents_status_expiring()
-										: m.documents_status_current()}
-							</Badge>
-							{#if item.isScopeFallback}<FallbackNotice locale={item.scopeLocale} />{/if}
-						</div>
+	{#if hasPanel}
+		<StandPanel
+			certifications={data.certifications}
+			posture={data.posture}
+			statusPageUrl={data.branding.statusPageUrl}
+			lastUpdated={data.lastUpdated}
+			locale={data.locale}
+		/>
+	{/if}
+</div>
 
-						<p class="mt-1 text-base text-ink-muted">{item.scope}</p>
-						<p class="mt-1 text-base text-ink-muted">
-							{m.certifications_issued_by({ issuer: item.issuer })}
-						</p>
-
-						{#if item.validFrom && item.validUntil}
-							<p class="text-base text-ink-muted">
-								{m.certifications_valid({
-									from: formatDate(item.validFrom, data.locale),
-									until: formatDate(item.validUntil, data.locale)
-								})}
-							</p>
-						{/if}
-
-						{#if item.certificateFileId}
-							<a
-								data-testid="certificate-{item.slug}"
-								href="/api/documents/{item.certificateFileId}"
-								class="mt-2 inline-block text-base text-accent underline underline-offset-4"
-							>
-								{m.certifications_certificate()}
-							</a>
-						{/if}
-					</Panel>
-				</li>
-			{/each}
-		</ul>
-	</section>
+{#if !hasPanel && data.sections.length === 0}
+	<EmptyState data-testid="no-sections" message={m.portal_no_sections()} />
 {/if}
 
-{#if sections.length === 0}
-	<EmptyState data-testid="no-sections" message={m.portal_no_sections()} />
-{:else}
-	<!-- A whole card is the link, so `Panel` cannot be it: it renders a
-	     <section>, and a <section> wrapping an <a> is not a clickable card while
-	     an <a> wrapping a <section> is invalid. The token classes here are the
-	     one surface in the portal a primitive does not cover. -->
-	<ul class="grid gap-4 sm:grid-cols-2">
-		{#each sections as section (section.path)}
-			<li>
-				<a
-					href={localizePath(section.path, data.locale)}
-					class="block rounded-md border border-line bg-panel p-5 hover:border-line-strong"
-				>
-					<span class="font-medium">{section.label()}</span>
-				</a>
-			</li>
-		{/each}
-	</ul>
+{#if showDocuments}
+	<Band tinted labelledby="{documentsId}-documents" data-testid="home-documents">
+		<div class="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+			<h2 id="{documentsId}-documents" class="p-section">{m.nav_documents()}</h2>
+			<a
+				href={localizePath('/documents', data.locale)}
+				class="p-link ml-auto inline-block leading-6"
+				>{m.portal_home_documents_all({ count: data.documentCount })}</a
+			>
+		</div>
+		<p class="mb-6 max-w-[62ch] text-ink-muted">
+			{m.portal_home_documents_public()}
+			{#if data.hasRestricted}{m.portal_home_documents_restricted()}{/if}
+		</p>
+
+		<Register
+			caption={m.nav_documents()}
+			columns={[
+				{ key: 'document', label: m.portal_home_col_document() },
+				{ key: 'access', label: m.portal_home_col_access(), class: WIDE },
+				{ key: 'updated', label: m.portal_home_col_updated(), class: WIDE },
+				{ key: 'action', label: m.portal_home_col_action(), hidden: true }
+			]}
+		>
+			{#each data.documents as item (item.id)}
+				<tr data-testid="home-document-{item.slug}">
+					<td>
+						<span class="block font-medium">{item.title}</span>
+						{#if item.summary}
+							<span class="block p-small text-ink-muted">{item.summary}</span>
+						{/if}
+						{#if item.isTranslationFallback}
+							<FallbackNotice locale={item.translationLocale} />
+						{/if}
+						<AccessPill tier={item.tier} where="list" class="mt-1.5 min-[900px]:hidden" />
+					</td>
+					<td class={WIDE}><AccessPill tier={item.tier} where="list" /></td>
+					<td class="whitespace-nowrap text-ink-muted {WIDE}">
+						<time datetime={item.updatedAt.toISOString()}
+							>{formatDay(item.updatedAt, data.locale)}</time
+						>
+					</td>
+					<td class="text-right whitespace-nowrap">
+						{#if item.tier === 'public'}
+							{#if item.file}
+								<a
+									href="/api/documents/{item.file.id}"
+									aria-label="{m.portal_home_download_pdf()}, {item.title}"
+									class="p-link p-print-href">{m.portal_home_download_pdf()}</a
+								>
+							{/if}
+						{:else}
+							<a
+								href="{requestHref}?document={item.id}"
+								aria-label="{m.documents_request_access()}, {item.title}"
+								class="p-link">{m.documents_request_access()}</a
+							>
+						{/if}
+					</td>
+				</tr>
+			{/each}
+		</Register>
+	</Band>
+{/if}
+
+{#if showControls || showUpdates}
+	<div
+		class="grid gap-14{showDocuments ? ' pt-14' : ''}{showControls && showUpdates
+			? ' min-[900px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]'
+			: ''}"
+	>
+		{#if showControls}<HomeControls groups={data.controlGroups} locale={data.locale} />{/if}
+		{#if showUpdates}<HomeUpdates updates={data.updates} locale={data.locale} />{/if}
+	</div>
 {/if}

@@ -14,9 +14,11 @@
 		/**
 		 * `hidden` keeps a header for a screen reader where a sighted reader needs
 		 * none (the action column). `align` sets the header only; the caller's
-		 * cells in that column align themselves.
+		 * cells in that column align themselves. `class` goes on the header, for
+		 * a column the caller shows only from some width up; its cells carry the
+		 * same class.
 		 */
-		columns: { key: string; label: string; hidden?: boolean; align?: 'end' }[];
+		columns: { key: string; label: string; hidden?: boolean; align?: 'end'; class?: string }[];
 		/** The `<tr>` rows. Cell rhythm and row hover are applied from here. */
 		children: Snippet;
 	} & HTMLAttributes<HTMLDivElement> = $props();
@@ -24,14 +26,17 @@
 
 <!-- The wrapper scrolls instead of the page when a narrow screen cannot fit
      the table (WCAG 1.4.10). A scroll region must be reachable by keyboard to
-     be scrollable without a pointer, and a focusable region needs a name. -->
+     be scrollable without a pointer, and a focusable region needs a name.
+     `relative` makes it the containing block of the hidden header's
+     absolutely positioned text, which otherwise escapes the scroll clip and
+     widens the whole page at 390px. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
 	{...rest}
 	role="region"
 	aria-label={caption}
 	tabindex="0"
-	class="p-card overflow-x-auto bg-panel{className ? ` ${className}` : ''}"
+	class="p-card relative overflow-x-auto bg-panel{className ? ` ${className}` : ''}"
 >
 	<table class="w-full border-collapse">
 		<caption class="sr-only">{caption}</caption>
@@ -43,7 +48,7 @@
 						class="p-th border-b border-line bg-panel-muted/60 px-5 py-3 text-ink-muted {column.align ===
 						'end'
 							? 'text-right'
-							: 'text-left'}"
+							: 'text-left'}{column.class ? ` ${column.class}` : ''}"
 					>
 						{#if column.hidden}<span class="sr-only">{column.label}</span>{:else}{column.label}{/if}
 					</th>

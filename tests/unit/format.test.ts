@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileValidity, formatBytes, formatDate } from '../../src/lib/format';
+import { fileValidity, formatBytes, formatDate, formatDay } from '../../src/lib/format';
 
 const now = new Date('2026-06-01T12:00:00Z');
 
@@ -53,5 +53,15 @@ describe('formatBytes', () => {
 describe('formatDate', () => {
 	it('formats in the requested locale', () => {
 		expect(formatDate(new Date('2026-03-09T00:00:00Z'), 'de')).toBe('09.03.2026');
+	});
+});
+
+describe('formatDay', () => {
+	it('names the month in English, so the day and month cannot be swapped', () => {
+		expect(formatDay(new Date('2028-01-12T00:00:00Z'), 'en')).toBe('Jan 12, 2028');
+	});
+
+	it('keeps the day-first numeric date in German', () => {
+		expect(formatDay(new Date('2028-01-12T00:00:00Z'), 'de')).toBe('12.01.2028');
 	});
 });

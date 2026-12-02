@@ -715,8 +715,6 @@
 	"audit_subject_update_post": "an update post",
 	"audit_subject_update_post_named": "update post {name}",
 	"certifications_certificate": "Certificate",
-	"certifications_issued_by": "Issued by {issuer}",
-	"certifications_valid": "Valid {from} – {until}",
 	"confirm_button": "Confirm",
 	"confirm_done_body": "You will now receive notifications for your topics. Every email carries a link to change them or unsubscribe.",
 	"confirm_done_title": "Subscription confirmed",
@@ -810,6 +808,48 @@
 	"portal_footer_security": "Report a vulnerability",
 	"portal_footer_status": "Service status",
 	"portal_footer_subscribe": "Subscribe to updates",
+	"portal_home_col_access": "Access",
+	"portal_home_col_action": "Action",
+	"portal_home_col_document": "Document",
+	"portal_home_col_updated": "Updated",
+	"portal_home_controls_all": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 control",
+				"countPlural=other": "All {count} controls"
+			}
+		}
+	],
+	"portal_home_controls_in_place": "{count} in place",
+	"portal_home_documents_all": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 document",
+				"countPlural=other": "All {count} documents"
+			}
+		}
+	],
+	"portal_home_documents_public": "Public documents download straight away.",
+	"portal_home_documents_restricted": "For the others, tell us who you are once and we will email you a link.",
+	"portal_home_download_pdf": "Download PDF",
+	"portal_home_last_updated": "Last updated",
+	"portal_home_lead": "Everything your security and procurement teams need for a vendor review, in one place. Each statement links to the document that proves it.",
+	"portal_home_restricted_link": "How restricted documents work",
+	"portal_home_stand_audited": "Audited by {issuer}.",
+	"portal_home_stand_learn_more": "Learn more",
+	"portal_home_stand_status_link": "Status page",
+	"portal_home_stand_status_sentence": "Live availability of the service.",
+	"portal_home_stand_title": "Where we stand today",
+	"portal_home_stand_valid_until": "Valid until {date}.",
+	"portal_home_subscribe_body": "We email you about every change. You can narrow that or stop at any time.",
+	"portal_home_subscribe_title": "Get told when something changes",
+	"portal_home_title": "How {organisation} protects your data",
+	"portal_home_updates_all": "All updates",
+	"portal_home_updates_title": "Recent changes",
 	"portal_imprint": "Imprint",
 	"portal_language": "Language",
 	"portal_nav_controls": "Security controls",
@@ -819,7 +859,6 @@
 	"portal_no_sections": "No content has been published on this trust center yet.",
 	"portal_privacy": "Privacy",
 	"portal_skip_to_content": "Skip to content",
-	"portal_tagline": "Security, privacy, and compliance — documented and verifiable.",
 	"portal_word_control_implemented": "In place",
 	"portal_word_control_in_progress": "In progress",
 	"portal_word_control_planned": "Planned",

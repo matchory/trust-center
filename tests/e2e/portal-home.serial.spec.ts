@@ -1,0 +1,299 @@
+import { expect, test } from './fixtures';
+import { createDb, type Db } from '../../src/lib/server/db';
+import {
+	cleanupPortal,
+	cleanupPostureStatements,
+	seedPortal,
+	seedPostureStatements,
+	type PortalSeed
+} from '../helpers/portal';
+import { applyFixtureTheme, FIXTURE_THEME, resetTheme, withBranding } from '../helpers/theme';
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
+}
+
+// Serial: the cases count rows and assert absence, and the fixture theme is
+// global. Everything seeded here is removed in afterAll.
+
+let db: Db;
+let closeDb: (() => Promise<void>) | undefined;
+let seed: PortalSeed | undefined;
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async () => {
+	({ db, close: closeDb } = createDb(databaseUrl));
+	seed = await seedPortal(db);
+});
+
+test.afterAll(async () => {
+	try {
+		await resetTheme(db);
+	} finally {
+		try {
+			if (seed) await cleanupPortal(db, seed);
+		} finally {
+			await closeDb?.();
+		}
+	}
+});
+
+test.describe('default theme', () => {
+	test('answers "certified, until when, where is the proof" in the panel', async ({ page }) => {
+		await page.goto('/en');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+			'How Trust Center protects your data'
+		);
+		await expect(page.locator('h1')).toHaveCount(1);
+
+		const panel = page.getByTestId('stand-panel');
+		await expect(panel.getByRole('heading', { name: 'Where we stand today' })).toBeVisible();
+
+		const [valid, expiring] = seed!.certifications;
+		const first = panel.getByTestId(`certification-${valid!.slug}`);
+		await expect(first).toContainText('ISO/IEC 27001:2022');
+		await expect(first).toContainText(
+			/Audited by TÜV Nord CERT\. Valid until [A-Z][a-z]{2} \d{1,2}, \d{4}\./
+		);
+		await expect(first.locator('[data-tone]')).toHaveText('Current');
+		await expect(first.getByRole('link')).toHaveAccessibleName('Certificate, ISO/IEC 27001:2022');
+		await expect(first.getByRole('link')).toHaveAttribute(
+			'href',
+			`/api/documents/${seed!.documents.public.fileId}`
+		);
+
+		const second = panel.getByTestId(`certification-${expiring!.slug}`);
+		await expect(second).toContainText('Audited by Bureau Veritas.');
+		await expect(second.locator('[data-tone="warn"]')).toHaveText('Expiring soon');
+		// No certificate is attached to this one, so it offers no link.
+		await expect(second.getByRole('link')).toHaveCount(0);
+
+		// Label and statement are a pair to a screen reader, not two headings.
+		await expect(panel.locator('dl dt')).toHaveText(['ISO/IEC 27001:2022', 'ISO 22301:2019']);
+		await expect(panel.getByTestId('stand-last-updated').locator('time')).toHaveAttribute(
+			'datetime',
+			/^\d{4}-\d{2}-\d{2}T/
+		);
+		// No status page is configured by default.
+		await expect(panel.getByTestId('stand-status-page')).toHaveCount(0);
+	});
+
+	test('lists the first documents with a plain-word access and the right action', async ({
+		page
+	}) => {
+		await page.goto('/en');
+		const band = page.getByTestId('home-documents');
+		await expect(band.getByRole('heading', { name: 'Documents' })).toBeVisible();
+		await expect(band.getByRole('link', { name: 'All 3 documents' })).toHaveAttribute(
+			'href',
+			'/en/documents'
+		);
+		await expect(band).toContainText(
+			'Public documents download straight away. For the others, tell us who you are once and we will email you a link.'
+		);
+
+		const { public: open, request, nda } = seed!.documents;
+		const publicRow = band.getByTestId(`home-document-${open.slug}`);
+		await expect(publicRow).toContainText('ISO/IEC 27001 certificate');
+		await expect(publicRow).toContainText('Public');
+		await expect(publicRow.getByRole('link', { name: /^Download PDF/ })).toHaveAttribute(
+			'href',
+			`/api/documents/${open.fileId}`
+		);
+
+		const requestRow = band.getByTestId(`home-document-${request.slug}`);
+		await expect(requestRow).toContainText('On request');
+		const requestLink = requestRow.getByRole('link', { name: /^Request access/ });
+		await expect(requestLink).toHaveAttribute('href', `/en/request?document=${request.id}`);
+
+		const ndaRow = band.getByTestId(`home-document-${nda.slug}`);
+		await expect(ndaRow).toContainText('After NDA');
+		await expect(ndaRow.getByRole('link', { name: /^Request access/ })).toHaveAttribute(
+			'href',
+			`/en/request?document=${nda.id}`
+		);
+
+		await expect(page.getByTestId('home-restricted')).toHaveAttribute('href', '/en/request');
+		await expect(page.getByTestId('home-restricted')).toHaveText('How restricted documents work');
+	});
+
+	test('summarises the controls per group and lists the latest three changes', async ({ page }) => {
+		await page.goto('/en');
+		const controls = page.getByTestId('home-controls');
+		// Four seeded controls, one not applicable: it is neither shown nor counted.
+		await expect(controls.getByRole('link', { name: 'All 3 controls' })).toHaveAttribute(
+			'href',
+			'/en/controls'
+		);
+		await expect(controls.getByRole('listitem')).toHaveCount(2);
+		await expect(controls.getByRole('listitem').nth(0)).toContainText('Access control');
+		await expect(controls.getByRole('listitem').nth(0)).toContainText('1 in place');
+		await expect(controls.getByRole('listitem').nth(1)).toContainText('Resilience');
+		await expect(controls.getByRole('listitem').nth(1)).toContainText('0 in place');
+
+		const updates = page.getByTestId('home-updates');
+		const entries = updates.locator('ol > li');
+		await expect(entries).toHaveCount(3);
+		for (const [index, title] of [
+			'Penetration test summary 2026 published',
+			'Supportdesk added as a subprocessor',
+			'ISO/IEC 27001 certificate renewed'
+		].entries()) {
+			await expect(entries.nth(index)).toContainText(title);
+		}
+		await expect(entries.nth(0)).toContainText(
+			'The summary of this year’s external penetration test is available on request.'
+		);
+		await expect(updates.locator('ol > li time').first()).toHaveAttribute('datetime', /^\d{4}-/);
+		await expect(updates.getByRole('link', { name: 'All updates' })).toHaveAttribute(
+			'href',
+			'/en/updates'
+		);
+	});
+
+	test('names nothing by its internal word', async ({ page }) => {
+		await page.goto('/en');
+		await expect(page.getByTestId('home-updates')).toBeVisible();
+		const text = await page.locator('body').innerText();
+		expect(text).not.toMatch(/tier/i);
+		expect(text).not.toMatch(/request tier/i);
+		// "After NDA" is the plain-word label; the internal key is lower case.
+		expect(text).not.toMatch(/\bnda\b/);
+		expect(text).not.toContain(seed!.documents.request.slug);
+	});
+
+	test('subscribing from the home page lands on the subscribe page’s success state', async ({
+		page
+	}) => {
+		await page.goto('/en');
+		const form = page.getByTestId('home-updates').locator('form');
+		await expect(form.locator('input[type="hidden"][name="topics"]')).toHaveCount(4);
+		await page.getByTestId('home-subscribe-email').fill(`home-${seed!.suffix}@example.com`);
+		await page.getByTestId('home-subscribe-send').click();
+		await expect(page.getByTestId('subscribe-submitted')).toBeVisible();
+		await expect(page).toHaveURL(/\/en\/subscribe/);
+	});
+
+	test('posture statements follow the certifications, each with the link its kind asks for', async ({
+		page
+	}) => {
+		const posture = await seedPostureStatements(db, seed!);
+		try {
+			await page.goto('/en');
+			const panel = page.getByTestId('stand-panel');
+			await expect(panel.locator('dl dt')).toHaveText([
+				'ISO/IEC 27001:2022',
+				'ISO 22301:2019',
+				'Hosting',
+				'Penetration test',
+				'Privacy'
+			]);
+
+			const hosting = panel.getByTestId(`posture-${posture.hosting}`);
+			await expect(hosting).toContainText('Germany only. No transfer outside the EU.');
+			await expect(hosting.locator('[data-tone="ok"]')).toHaveText('Current');
+			await expect(hosting.getByRole('link')).toHaveAccessibleName('Subprocessors, Hosting');
+			await expect(hosting.getByRole('link')).toHaveAttribute('href', '/en/subprocessors');
+
+			const pentest = panel.getByTestId(`posture-${posture.pentest}`);
+			await expect(pentest.locator('[data-tone="warn"]')).toHaveText('On request');
+			await expect(pentest.getByRole('link')).toHaveAccessibleName(
+				'Request access, Penetration test'
+			);
+			await expect(pentest.getByRole('link')).toHaveAttribute(
+				'href',
+				`/en/request?document=${seed!.documents.request.id}`
+			);
+
+			const privacy = panel.getByTestId(`posture-${posture.privacy}`);
+			await expect(privacy.locator('[data-tone]')).toHaveCount(0);
+			await expect(privacy.getByRole('link')).toHaveAccessibleName('Learn more, Privacy');
+			await expect(privacy.getByRole('link')).toHaveAttribute(
+				'rel',
+				'noreferrer noopener external'
+			);
+		} finally {
+			await cleanupPostureStatements(db, posture.ids);
+		}
+	});
+
+	test('reads in German, addressing the visitor formally', async ({ page }) => {
+		await page.goto('/de');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+			'So schützt Trust Center Ihre Daten'
+		);
+		await expect(page.getByTestId('stand-panel')).toContainText('Unser aktueller Stand');
+		await expect(page.getByTestId('stand-panel')).toContainText('Geprüft von TÜV Nord CERT.');
+		await expect(page.getByTestId('home-restricted')).toHaveText(
+			'So funktionieren geschützte Dokumente'
+		);
+		await expect(page.getByTestId('home-subscribe-send')).toHaveText('Abonnieren');
+	});
+});
+
+test.describe('fixture theme', () => {
+	test.beforeAll(async () => {
+		await applyFixtureTheme(db);
+	});
+
+	test.afterAll(async () => {
+		await resetTheme(db);
+	});
+
+	test('the panel lists both certifications and the status page', async ({ page }) => {
+		await page.goto('/en');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+			`How ${FIXTURE_THEME.organizationName} protects your data`
+		);
+		const panel = page.getByTestId('stand-panel');
+		for (const item of seed!.certifications) {
+			await expect(panel.getByTestId(`certification-${item.slug}`)).toBeVisible();
+		}
+		const status = panel.getByTestId('stand-status-page');
+		await expect(status).toContainText('Service status');
+		await expect(status).toContainText('Live availability of the service.');
+		const link = status.getByRole('link', { name: /^Status page/ });
+		await expect(link).toHaveAttribute('href', FIXTURE_THEME.statusPageUrl);
+		await expect(link).toHaveAttribute('rel', 'noreferrer noopener external');
+	});
+});
+
+// Not a test: a look at the home page, run on demand with SHOTS=1 and compared
+// by eye against docs/design/portal/P1-home.png. `screenshots/` is git-ignored.
+test.describe('screenshots', () => {
+	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
+
+	for (const theme of ['default', 'fixture'] as const) {
+		test(`the home page under the ${theme} theme`, async ({ page }) => {
+			const posture = await seedPostureStatements(db, seed!);
+			if (theme === 'fixture') await applyFixtureTheme(db);
+			try {
+				await withBranding(db, { statusPageUrl: 'https://status.example' }, async () => {
+					for (const scheme of ['light', 'dark'] as const) {
+						for (const [width, height] of [
+							[1440, 900],
+							[390, 844]
+						] as const) {
+							await page.setViewportSize({ width, height });
+							await page.emulateMedia({ colorScheme: scheme });
+							await page.goto('/en');
+							await expect(page.getByTestId('home-updates')).toBeVisible();
+							await page.evaluate(async () => {
+								await document.fonts.ready;
+							});
+							await page.screenshot({
+								path: `screenshots/portal/home-${theme}-${scheme}-${width}.png`,
+								fullPage: true
+							});
+						}
+					}
+				});
+			} finally {
+				if (theme === 'fixture') await resetTheme(db);
+				await cleanupPostureStatements(db, posture.ids);
+			}
+		});
+	}
+});

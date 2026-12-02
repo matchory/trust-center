@@ -30,3 +30,30 @@ test('the sitemap lists no empty section', async ({ request }) => {
 	expect(body).toMatch(/<loc>[^<]*\/en\/subscribe<\/loc>/);
 	expect(body).not.toMatch(/\/(documents|controls|subprocessors|faq|updates)</);
 });
+
+test('an empty portal shows the title and nothing that would have no rows', async ({ page }) => {
+	await page.goto('/en');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+		'How Trust Center protects your data'
+	);
+	await expect(page.getByTestId('no-sections')).toBeVisible();
+	await expect(page.getByTestId('stand-panel')).toHaveCount(0);
+	await expect(page.getByTestId('home-documents')).toHaveCount(0);
+	await expect(page.getByTestId('home-controls')).toHaveCount(0);
+	await expect(page.getByTestId('home-updates')).toHaveCount(0);
+	// No document exists, so there is nothing restricted to explain.
+	await expect(page.getByTestId('home-restricted')).toHaveCount(0);
+});
+
+// Not a test: the empty home page, compared by eye with the seeded one. Run on
+// demand with SHOTS=1; `screenshots/` is git-ignored.
+test('screenshot of the empty home page', async ({ page }) => {
+	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/en');
+	await expect(page.getByTestId('no-sections')).toBeVisible();
+	await page.evaluate(async () => {
+		await document.fonts.ready;
+	});
+	await page.screenshot({ path: 'screenshots/portal/home-empty-1440.png', fullPage: true });
+});

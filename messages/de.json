@@ -715,8 +715,6 @@
 	"audit_subject_update_post": "eine Meldung",
 	"audit_subject_update_post_named": "die Meldung {name}",
 	"certifications_certificate": "Zertifikat",
-	"certifications_issued_by": "Ausgestellt von {issuer}",
-	"certifications_valid": "Gültig {from} – {until}",
 	"confirm_button": "Bestätigen",
 	"confirm_done_body": "Sie erhalten ab jetzt Benachrichtigungen zu Ihren Themen. Jede E-Mail enthält einen Link zum Ändern oder Abbestellen.",
 	"confirm_done_title": "Anmeldung bestätigt",
@@ -810,6 +808,48 @@
 	"portal_footer_security": "Sicherheitslücke melden",
 	"portal_footer_status": "Dienststatus",
 	"portal_footer_subscribe": "Neuigkeiten abonnieren",
+	"portal_home_col_access": "Zugang",
+	"portal_home_col_action": "Aktion",
+	"portal_home_col_document": "Dokument",
+	"portal_home_col_updated": "Aktualisiert",
+	"portal_home_controls_all": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 Maßnahme",
+				"countPlural=other": "Alle {count} Maßnahmen"
+			}
+		}
+	],
+	"portal_home_controls_in_place": "{count} umgesetzt",
+	"portal_home_documents_all": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 Dokument",
+				"countPlural=other": "Alle {count} Dokumente"
+			}
+		}
+	],
+	"portal_home_documents_public": "Öffentliche Dokumente können Sie sofort herunterladen.",
+	"portal_home_documents_restricted": "Für alle anderen sagen Sie uns einmal, wer Sie sind, und wir senden Ihnen einen Link per E-Mail.",
+	"portal_home_download_pdf": "PDF herunterladen",
+	"portal_home_last_updated": "Zuletzt aktualisiert am",
+	"portal_home_lead": "Alles, was Ihre Sicherheits- und Einkaufsteams für eine Lieferantenprüfung brauchen, an einem Ort. Jede Aussage verweist auf das Dokument, das sie belegt.",
+	"portal_home_restricted_link": "So funktionieren geschützte Dokumente",
+	"portal_home_stand_audited": "Geprüft von {issuer}.",
+	"portal_home_stand_learn_more": "Mehr erfahren",
+	"portal_home_stand_status_link": "Statusseite",
+	"portal_home_stand_status_sentence": "Aktuelle Verfügbarkeit des Dienstes.",
+	"portal_home_stand_title": "Unser aktueller Stand",
+	"portal_home_stand_valid_until": "Gültig bis {date}.",
+	"portal_home_subscribe_body": "Wir informieren Sie per E-Mail über jede Änderung. Sie können das jederzeit eingrenzen oder beenden.",
+	"portal_home_subscribe_title": "Benachrichtigung bei Änderungen",
+	"portal_home_title": "So schützt {organisation} Ihre Daten",
+	"portal_home_updates_all": "Alle Neuigkeiten",
+	"portal_home_updates_title": "Letzte Änderungen",
 	"portal_imprint": "Impressum",
 	"portal_language": "Sprache",
 	"portal_nav_controls": "Sicherheitsmaßnahmen",
@@ -819,7 +859,6 @@
 	"portal_no_sections": "Für dieses Trust Center wurden noch keine Inhalte veröffentlicht.",
 	"portal_privacy": "Datenschutz",
 	"portal_skip_to_content": "Zum Inhalt springen",
-	"portal_tagline": "Sicherheit, Datenschutz und Compliance — nachvollziehbar dokumentiert.",
 	"portal_word_control_implemented": "Umgesetzt",
 	"portal_word_control_in_progress": "In Umsetzung",
 	"portal_word_control_planned": "Geplant",

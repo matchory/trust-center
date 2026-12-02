@@ -17,13 +17,13 @@
 	} & HTMLAttributes<HTMLElement> = $props();
 </script>
 
+<!-- The band sits in the portal's column like everything else on the page, so
+     its content lines up with the column without a wrapper of its own; the
+     tint alone reaches the window's edges (`.p-band-tinted` in app.css). -->
 <section
 	{...rest}
 	aria-labelledby={labelledby}
-	class="py-14{tinted ? ' bg-accent-surface' : ''}{className ? ` ${className}` : ''}"
+	class="py-14{tinted ? ' p-band-tinted' : ''}{className ? ` ${className}` : ''}"
 >
-	<!-- Full-bleed tint, content held to the portal's column (spec §5.3). -->
-	<div class="mx-auto max-w-[1120px] px-8">
-		{@render children()}
-	</div>
+	{@render children()}
 </section>

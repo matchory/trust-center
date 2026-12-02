@@ -36,6 +36,13 @@ export interface PublicDocument {
 	/** Always `null` for a gated tier — see `listDocumentsByTier`. */
 	file: PublicDocumentFile | null;
 	isFileFallback: boolean;
+	/**
+	 * The later of the document's last edit and its newest current file. An
+	 * upload never touches the document row, yet a new version is the change a
+	 * reviewer most wants dated. Carried for gated rows too: a date is not a
+	 * download URL.
+	 */
+	updatedAt: Date;
 }
 
 export interface PublicDocumentCategory {
@@ -73,7 +80,11 @@ async function listDocumentsByTier(
 			categorySlug: documentCategory.slug,
 			documentId: document.id,
 			documentSlug: document.slug,
-			documentTier: document.tier
+			documentTier: document.tier,
+			updatedAt: sql`greatest(${document.updatedAt}, (
+				select max(${documentFile.createdAt}) from ${documentFile}
+				where ${documentFile.documentId} = ${document.id} and ${documentFile.isCurrent}
+			))`.mapWith(document.updatedAt)
 		})
 		.from(document)
 		.innerJoin(documentCategory, eq(document.categoryId, documentCategory.id))
@@ -171,7 +182,8 @@ async function listDocumentsByTier(
 							validUntil: pickedFile.value.validUntil
 						}
 					: null,
-				isFileFallback: pickedFile?.isFallback ?? false
+				isFileFallback: pickedFile?.isFallback ?? false,
+				updatedAt: row.updatedAt
 			});
 		}
 

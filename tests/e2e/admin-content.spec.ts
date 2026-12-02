@@ -74,8 +74,13 @@ test('an admin can publish a certification and see its badge on the landing page
 
 	await page.goto('/de');
 	await expect(page.getByTestId(`certification-cert-${suffix}`)).toBeVisible();
+	// The home page's panel names the auditor; the scope sentence stays with the
+	// documents and controls (spec §6.2).
 	await expect(page.getByTestId(`certification-cert-${suffix}`)).toContainText(
-		'Betrieb der Plattform'
+		'ISO/IEC 27001:2022'
+	);
+	await expect(page.getByTestId(`certification-cert-${suffix}`)).toContainText(
+		'Geprüft von TÜV Süd.'
 	);
 });
 

@@ -40,6 +40,17 @@ export function formatDate(date: Date, locale: string): string {
 }
 
 /**
+ * A day for a visitor to read, with the month in words where the locale writes
+ * it so. `formatDate`'s numeric form is ambiguous in English: a reviewer used
+ * to day-first dates reads "12/01/2028" as January when the certificate runs
+ * to December. Medium style is "Jan 12, 2028" in English and stays
+ * "12.01.2028" in German, where the numeric order is unambiguous.
+ */
+export function formatDay(date: Date, locale: string): string {
+	return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
+}
+
+/**
  * Audit timestamps, always in UTC and always saying so. A log read by someone
  * correlating it with server logs must not silently shift by the reader's
  * offset, so the zone is part of the rendered string rather than implied.

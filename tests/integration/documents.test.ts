@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { documentCategory, document as documentTable } from '../../src/lib/server/db/schema';
@@ -153,6 +154,38 @@ describe('document repository', () => {
 
 		expect(doc?.tier).toBe('public');
 		expect(doc?.file?.filename).toBe('avv.pdf');
+	});
+
+	it('dates a document by its last edit or its newest current file, whichever is later', async () => {
+		// A gated row carries the date too: a date is not a download URL.
+		const { documentId } = await seedPublishedDocument({ tier: 'request' });
+		const edited = new Date('2026-03-01T00:00:00Z');
+		await db
+			.update(documentTable)
+			.set({ updatedAt: edited })
+			.where(eq(documentTable.id, documentId));
+
+		const listed = async () =>
+			(await listPortalDocuments(db, { locale: 'de', defaultLocale: 'de' }))[0]?.documents[0];
+		expect((await listed())?.updatedAt).toEqual(edited);
+
+		// Uploading a new version does not touch the document row, and is still
+		// the change a reviewer most wants dated.
+		await addDocumentFile(db, {
+			documentId,
+			locale: 'de',
+			storageKey: 'dated-key',
+			sha256: 'e'.repeat(64),
+			sizeBytes: 12,
+			filename: 'avv.pdf',
+			contentType: 'application/pdf',
+			validFrom: null,
+			validUntil: null,
+			uploadedByStaffId: null
+		});
+		const updatedAt = (await listed())?.updatedAt;
+		expect(updatedAt).toBeInstanceOf(Date);
+		expect(updatedAt!.getTime()).toBeGreaterThan(edited.getTime());
 	});
 
 	it('falls back to the default locale and says so', async () => {
