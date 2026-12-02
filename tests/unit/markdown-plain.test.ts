@@ -34,6 +34,31 @@ describe('firstSentence', () => {
 		expect(result.slice(0, -1)).toMatch(/word$/);
 	});
 
+	describe('cuts on what a reader sees as one character', () => {
+		const graphemes = (text: string) => [
+			...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)
+		];
+		const noLoneSurrogate = (text: string) =>
+			Array.from(text).every((ch) => ch.codePointAt(0)! < 0xd800 || ch.codePointAt(0)! > 0xdfff);
+
+		for (const [name, body] of [
+			['an unbroken emoji run', `a${'😀'.repeat(200)}`],
+			['an unbroken run of flags and families', '🇩🇪👨‍👩‍👧'.repeat(100)],
+			['an unbroken CJK run', '数据保护'.repeat(60)]
+		] as const) {
+			it(`never splits a character in ${name}`, () => {
+				const result = firstSentence(body, 'en', 140);
+				expect(noLoneSurrogate(result)).toBe(true);
+				expect(result.endsWith('…')).toBe(true);
+				expect(graphemes(result).length).toBeLessThanOrEqual(141);
+				// Every grapheme kept is one the body had, whole.
+				const kept = graphemes(result.slice(0, -1)).map((part) => part.segment);
+				const source = graphemes(body).map((part) => part.segment);
+				expect(kept).toEqual(source.slice(0, kept.length));
+			});
+		}
+	});
+
 	it('is empty for an empty body', () => {
 		expect(firstSentence('', 'en')).toBe('');
 	});

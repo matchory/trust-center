@@ -21,7 +21,7 @@ function blocks(node: Nodes): string[] {
 
 /**
  * The first sentence of a Markdown body as plain text, cut at a word boundary
- * past `max` characters: the one-line preview of an update on the home page.
+ * past `max` characters (graphemes): the one-line preview of an update on the home page.
  *
  * Parsed rather than stripped with a pattern, so emphasis markers and raw HTML
  * never reach the page as literal text, and the result is only ever rendered
@@ -37,9 +37,19 @@ export function firstSentence(markdown: string, locale: string, max = 140): stri
 
 	const [first] = new Intl.Segmenter(locale, { granularity: 'sentence' }).segment(text);
 	const sentence = (first?.segment ?? '').trim();
-	if (sentence.length <= max) return sentence;
 
-	const cut = sentence.slice(0, max + 1);
+	// Counted and cut in graphemes, not UTF-16 units: a unit cut can leave half
+	// a surrogate pair (a stray replacement character on the page), and a code
+	// point cut can still split a flag or a family emoji.
+	const characters = Array.from(
+		new Intl.Segmenter(locale, { granularity: 'grapheme' }).segment(sentence),
+		(part) => part.segment
+	);
+	if (characters.length <= max) return sentence;
+
+	// Slicing the joined string at a space is safe: a space is a grapheme of its own.
+	const cut = characters.slice(0, max + 1).join('');
 	const boundary = cut.lastIndexOf(' ');
-	return `${(boundary > 0 ? cut.slice(0, boundary) : sentence.slice(0, max)).replace(/[\s,;:]+$/, '')}…`;
+	const kept = boundary > 0 ? cut.slice(0, boundary) : characters.slice(0, max).join('');
+	return `${kept.replace(/[\s,;:]+$/, '')}…`;
 }

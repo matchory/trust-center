@@ -1,5 +1,8 @@
+import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import { UPDATE_KINDS } from '../../src/lib/content-types';
 import { createDb, type Db } from '../../src/lib/server/db';
+import { outboundEmail, subscription, subscriptionTopic } from '../../src/lib/server/db/schema';
 import {
 	cleanupPortal,
 	cleanupPostureStatements,
@@ -169,13 +172,38 @@ test.describe('default theme', () => {
 	test('subscribing from the home page lands on the subscribe page’s success state', async ({
 		page
 	}) => {
-		await page.goto('/en');
-		const form = page.getByTestId('home-updates').locator('form');
-		await expect(form.locator('input[type="hidden"][name="topics"]')).toHaveCount(4);
-		await page.getByTestId('home-subscribe-email').fill(`home-${seed!.suffix}@example.com`);
-		await page.getByTestId('home-subscribe-send').click();
-		await expect(page.getByTestId('subscribe-submitted')).toBeVisible();
-		await expect(page).toHaveURL(/\/en\/subscribe/);
+		const email = `home-${seed!.suffix}@example.com`;
+		try {
+			await page.goto('/en');
+			const form = page.getByTestId('home-updates').locator('form');
+			await expect(form.locator('input[type="hidden"][name="topics"]')).toHaveCount(4);
+			await page.getByTestId('home-subscribe-email').fill(email);
+			await page.getByTestId('home-subscribe-send').click();
+			await expect(page.getByTestId('subscribe-submitted')).toBeVisible();
+			await expect(page).toHaveURL(/\/en\/subscribe/);
+
+			// Every kind arrived, as the line above the field promises.
+			const [row] = await db
+				.select({ id: subscription.id })
+				.from(subscription)
+				.where(eq(subscription.email, email));
+			expect(
+				(
+					await db
+						.select()
+						.from(subscriptionTopic)
+						.where(eq(subscriptionTopic.subscriptionId, row!.id))
+				)
+					.map((topic) => topic.topic)
+					.sort()
+			).toEqual([...UPDATE_KINDS].sort());
+		} finally {
+			// A pending confirmation mail left behind would be claimed by a later
+			// file's drainOutbox (CLAUDE.md: a leftover row is a leftover action).
+			// Topics cascade with the subscription.
+			await db.delete(outboundEmail).where(eq(outboundEmail.to, email));
+			await db.delete(subscription).where(eq(subscription.email, email));
+		}
 	});
 
 	test('posture statements follow the certifications, each with the link its kind asks for', async ({

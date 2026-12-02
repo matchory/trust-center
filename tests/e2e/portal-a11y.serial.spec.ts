@@ -46,9 +46,12 @@ test.afterAll(async () => {
 	} finally {
 		try {
 			await cleanupPostureStatements(db, postureIds);
-			if (seed) await cleanupPortal(db, seed);
 		} finally {
-			await closeDb?.();
+			try {
+				if (seed) await cleanupPortal(db, seed);
+			} finally {
+				await closeDb?.();
+			}
 		}
 	}
 });
