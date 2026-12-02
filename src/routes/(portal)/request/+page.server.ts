@@ -13,6 +13,7 @@ import { listPortalDocuments } from '$lib/server/content/documents';
 import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
 import { enqueueEmail } from '$lib/server/mail/queue';
+import { senderAddress } from '$lib/server/mail/sender';
 import { consumeRateLimit, rateLimitKey } from '$lib/server/ratelimit';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -87,8 +88,9 @@ export const load: PageServerLoad = async ({ locals, setHeaders, url }) => {
 		grantDays,
 		responseDays,
 		refusesPersonalEmail: refuses,
-		// The address every mail is sent from; it is on every mail already.
-		mailFrom: config.mail.from
+		// Deployment configuration only, never anything about the visitor, so the
+		// response stays the same for every address.
+		senderAddress: senderAddress(config.mail)
 	};
 };
 

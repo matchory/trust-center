@@ -305,7 +305,7 @@ test.describe('with the seed', () => {
 		).toHaveLength(0);
 	});
 
-	test('with JavaScript, "Start again" returns to an empty form', async ({ page }) => {
+	test('with JavaScript, sending again returns to an empty form', async ({ page }) => {
 		const email = address('again');
 		await page.goto(`/en/request?document=${seed!.documents.request.id}`);
 		await awaitHydration(page);
@@ -313,7 +313,7 @@ test.describe('with the seed', () => {
 		await page.getByTestId('request-submit').click();
 		await expect(page.getByRole('heading', { level: 1, name: 'Check your inbox' })).toBeFocused();
 
-		await page.getByRole('link', { name: 'Start again' }).click();
+		await page.getByRole('link', { name: 'send your request again' }).click();
 		await expect(page.getByTestId('request-submit')).toBeVisible();
 		await expect(page.getByTestId('request-email')).toHaveValue('');
 		await expect(page.getByTestId('request-submitted')).toHaveCount(0);
@@ -369,23 +369,39 @@ test.describe('with the seed', () => {
 			const help = page.getByTestId('request-help');
 			await expect(help).toHaveAttribute('open', '');
 			await expect(help).toContainText('Look in your spam or quarantine folder.');
-			// The suite's server runs on the default MAIL_FROM.
-			await expect(help).toContainText('The sender is trust-center@localhost.');
-			await expect(help.getByRole('link', { name: 'Start again' })).toHaveAttribute(
-				'href',
-				'/en/request'
+			// The suite's server sends from the placeholder MAIL_FROM, which is
+			// never named (the configured case is in tests/unit/mail-sender.test.ts).
+			await expect(help).not.toContainText('The sender is');
+			await expect(help).toContainText(
+				'Check the address above for typos, or send your request again.'
 			);
-			await help.getByRole('link', { name: 'Email me a new link' }).click();
-			await expect(page).toHaveURL(/\/en\/request#resume$/);
-			await expect(page.locator('#resume').getByTestId('resume-email')).toBeVisible();
-			await expect(page.getByTestId('resume-email')).toBeInViewport();
+			// One way on from here, and not the resume form: a first request has
+			// confirmed no address that form could sign in.
+			await expect(help.getByRole('link')).toHaveCount(1);
+			await help.getByRole('link', { name: 'send your request again' }).click();
+			await expect(page).toHaveURL(/\/en\/request$/);
+
+			// Asking again for the same unconfirmed address is accepted.
+			await fillIdentity(page, email);
+			await page.getByTestId('request-everything').check();
+			await page.getByTestId('request-submit').click();
+			await expect(page.getByTestId('request-submitted')).toBeVisible();
+			expect(
+				await db.select().from(accessRequest).where(eq(accessRequest.submittedEmail, email))
+			).toHaveLength(2);
 		});
 
 		test('the resume form works from its in-page link', async ({ page }) => {
 			const email = address('resume');
 			await page.goto('/en/request');
+			await expect(
+				page.getByText('Confirmed your address before, or lost your link?')
+			).toBeVisible();
 			await page.getByRole('link', { name: 'Email me a new link' }).click();
 			await expect(page).toHaveURL(/\/en\/request#resume$/);
+			await expect(page.locator('#resume')).toContainText(
+				'For people who have confirmed their address here before.'
+			);
 			await page.getByTestId('resume-email').fill(email);
 			await page.getByTestId('resume-send').click();
 

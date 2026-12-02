@@ -81,6 +81,17 @@ test.describe('default theme', () => {
 		await expect(page.getByTestId('header-request-access')).toHaveText('Request access');
 	});
 
+	test('the header does not link the request page to itself', async ({ page }) => {
+		await page.goto('/en/request');
+		// The header has arrived, so the absence below is the page's.
+		await expect(page.getByTestId('nav-overview')).toBeVisible();
+		await expect(page.getByTestId('header-request-access')).toHaveCount(0);
+
+		await page.goto('/en');
+		await expect(page.getByTestId('nav-overview')).toBeVisible();
+		await expect(page.getByTestId('header-request-access')).toBeVisible();
+	});
+
 	test('the footer offers subscribing and carries no staff links', async ({ page }) => {
 		await page.goto('/en');
 		await expect(page.getByTestId('footer-subscribe')).toBeVisible();

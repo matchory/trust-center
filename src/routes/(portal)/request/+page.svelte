@@ -22,6 +22,9 @@
 
 	// Kit types `form` as every action's result with the others' keys optional,
 	// so the refusal is told apart by its own key having a value.
+	// The link sits inside the sentence, wherever the language puts it.
+	let retry = $derived(m.portal_request_help_retry({ link: '\u0001' }).split('\u0001'));
+
 	let refused = $derived(form?.field !== undefined ? form : null);
 	let resumeRefused = $derived(form?.resumeField ?? null);
 
@@ -79,7 +82,7 @@
 {#snippet spamHelp()}
 	<li>
 		{m.portal_request_help_spam()}
-		{m.portal_request_help_sender({ from: data.mailFrom })}
+		{#if data.senderAddress}{m.portal_request_help_sender({ from: data.senderAddress })}{/if}
 	</li>
 {/snippet}
 
@@ -96,15 +99,11 @@
 				body={m.portal_request_inbox_body}
 			>
 				{@render spamHelp()}
+				<!-- Sending again, not the resume form: that form helps only an address
+				     confirmed before, and a first request has confirmed nothing. -->
 				<li>
-					{m.portal_request_help_typos()}
-					<a href={requestPath} class="p-link">{m.portal_request_help_start_again()}</a>
-				</li>
-				<li>
-					{m.portal_request_help_later()}
-					<!-- A real navigation to the ask page's resume form, so this page
-					     stays the one answer it is (P3). -->
-					<a href="{requestPath}#resume" class="p-link">{m.portal_request_again_link()}</a>
+					{retry[0]}<a href={requestPath} class="p-link">{m.portal_request_help_retry_link()}</a
+					>{retry[1]}
 				</li>
 			</RequestSubmitted>
 		</div>

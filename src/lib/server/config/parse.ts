@@ -4,6 +4,12 @@ import type { AllowEntry } from '../egress/destination';
 import { SYSLOG_FACILITIES } from '../auditsink/syslog-message';
 
 /**
+ * The sender a deployment gets when it sets none. A placeholder, not an
+ * address anybody reads mail from, so the portal never names it to a visitor.
+ */
+export const DEFAULT_MAIL_FROM = 'trust-center@localhost';
+
+/**
  * A `.env` conventionally spells "unset" as `KEY=`, which reaches us as an empty
  * string rather than as undefined — and `.optional()` accepts only the latter.
  * Without this, copying .env.example verbatim produces a deployment that
@@ -226,7 +232,7 @@ function buildSchema(compiledLocales: readonly string[]) {
 			// server. getMailer() throws a named error when a send is attempted
 			// without it, rather than the application refusing to start.
 			SMTP_URL: blankAsUndefined(z.string().url()),
-			MAIL_FROM: z.string().min(1).default('trust-center@localhost'),
+			MAIL_FROM: z.string().min(1).default(DEFAULT_MAIL_FROM),
 			MAIL_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
 			STAFF_NOTIFICATION_EMAIL: blankAsUndefined(z.string().email()),
 			// Standard OTel variable names, read and validated here rather than by

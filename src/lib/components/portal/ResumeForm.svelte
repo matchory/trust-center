@@ -28,8 +28,8 @@
 	class="grid scroll-mt-8 gap-4{className ? ` ${className}` : ''}"
 >
 	<div>
-		<h2 id="{id}-title" class="p-group">{m.resume_heading()}</h2>
-		<p class="mt-1 max-w-[62ch] p-small text-ink-muted">{m.resume_intro()}</p>
+		<h2 id="{id}-title" class="p-group">{m.portal_request_resume_title()}</h2>
+		<p class="mt-1 max-w-[62ch] p-small text-ink-muted">{m.portal_request_resume_intro()}</p>
 	</div>
 
 	<form method="POST" action="?/resume#resume" use:enhance class="grid max-w-[420px] gap-4">

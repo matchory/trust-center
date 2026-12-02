@@ -91,11 +91,15 @@
 
 		<div class="p-noprint flex items-center gap-4 min-[900px]:ml-auto">
 			<LocaleSwitcher {locales} current={locale} />
-			<ActionLink
-				href={localizePath('/request', locale)}
-				variant="action"
-				data-testid="header-request-access">{m.documents_request_access()}</ActionLink
-			>
+			<!-- Not on the request page itself, where it would link to where the
+			     visitor already is. -->
+			{#if path !== '/request'}
+				<ActionLink
+					href={localizePath('/request', locale)}
+					variant="action"
+					data-testid="header-request-access">{m.documents_request_access()}</ActionLink
+				>
+			{/if}
 		</div>
 	</div>
 </header>
