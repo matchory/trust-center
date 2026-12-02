@@ -61,6 +61,43 @@ type Pair = { en: string; de: string };
  * for the case where a list has to be long.
  */
 export async function seedPortal(db: Db, opts: { documents?: number } = {}): Promise<PortalSeed> {
+	const made: SeededIds = {
+		categories: [],
+		documents: [],
+		certifications: [],
+		controlGroups: [],
+		subprocessors: [],
+		answers: [],
+		updates: []
+	};
+	try {
+		return await insertPortal(db, opts, made);
+	} catch (error) {
+		// A seed that fails part-way would otherwise leave published rows behind
+		// for every later spec to find, with no `PortalSeed` for a cleanup to use.
+		await deleteSeeded(db, made).catch((cleanupError: unknown) => {
+			throw new AggregateError([error, cleanupError], 'seedPortal failed and so did its undo');
+		});
+		throw error;
+	}
+}
+
+/** Every id `seedPortal` wrote, recorded as each row lands. */
+interface SeededIds {
+	categories: string[];
+	documents: string[];
+	certifications: string[];
+	controlGroups: string[];
+	subprocessors: string[];
+	answers: string[];
+	updates: string[];
+}
+
+async function insertPortal(
+	db: Db,
+	opts: { documents?: number },
+	made: SeededIds
+): Promise<PortalSeed> {
 	const suffix = randomUUID().slice(0, 8);
 	const slug = (base: string) => `${base}-${suffix}`;
 	const now = Date.now();
@@ -78,6 +115,7 @@ export async function seedPortal(db: Db, opts: { documents?: number } = {}): Pro
 			.insert(documentCategory)
 			.values({ slug: slug(def.base), position })
 			.returning({ id: documentCategory.id, slug: documentCategory.slug });
+		made.categories.push(row!.id);
 		categories.push(row!);
 		await db.insert(documentCategoryTranslation).values(
 			(['en', 'de'] as const).map((locale) => ({
@@ -101,6 +139,7 @@ export async function seedPortal(db: Db, opts: { documents?: number } = {}): Pro
 			.insert(document)
 			.values({ slug: slug(base), categoryId, tier, status: 'published', position })
 			.returning({ id: document.id, slug: document.slug });
+		made.documents.push(doc!.id);
 		await db.insert(documentTranslation).values(
 			(['en', 'de'] as const).map((locale) => ({
 				documentId: doc!.id,
@@ -223,6 +262,7 @@ export async function seedPortal(db: Db, opts: { documents?: number } = {}): Pro
 				position
 			})
 			.returning({ id: certification.id, slug: certification.slug });
+		made.certifications.push(row!.id);
 		certifications.push(row!);
 		await db.insert(certificationTranslation).values(
 			(['en', 'de'] as const).map((locale) => ({
@@ -302,6 +342,7 @@ export async function seedPortal(db: Db, opts: { documents?: number } = {}): Pro
 			.insert(controlGroup)
 			.values({ slug: slug(def.base), position: groupPosition })
 			.returning({ id: controlGroup.id, slug: controlGroup.slug });
+		made.controlGroups.push(group!.id);
 		await db.insert(controlGroupTranslation).values(
 			(['en', 'de'] as const).map((locale) => ({
 				groupId: group!.id,
@@ -389,6 +430,7 @@ export async function seedPortal(db: Db, opts: { documents?: number } = {}): Pro
 				position
 			})
 			.returning({ id: subprocessor.id });
+		made.subprocessors.push(row!.id);
 		subprocessors.push(row!);
 		await db.insert(subprocessorTranslation).values(
 			(['en', 'de'] as const).map((locale) => ({
@@ -465,6 +507,7 @@ export async function seedPortal(db: Db, opts: { documents?: number } = {}): Pro
 				position
 			})
 			.returning({ id: answer.id });
+		made.answers.push(row!.id);
 		if (def.public) publicIds.push(row!.id);
 		else internalId = row!.id;
 		await db.insert(answerTranslation).values(
@@ -535,6 +578,7 @@ export async function seedPortal(db: Db, opts: { documents?: number } = {}): Pro
 				publishedAt: new Date(now - def.days * DAY)
 			})
 			.returning({ id: updatePost.id, slug: updatePost.slug, kind: updatePost.kind });
+		made.updates.push(row!.id);
 		updates.push(row!);
 		await db.insert(updatePostTranslation).values(
 			(['en', 'de'] as const).map((locale) => ({
@@ -578,53 +622,52 @@ export async function seedPortal(db: Db, opts: { documents?: number } = {}): Pro
  * after children so a later non-cascading reference fails here and not silently.
  */
 export async function cleanupPortal(db: Db, seed: PortalSeed): Promise<void> {
-	const documentIds = [
-		seed.documents.public.id,
-		seed.documents.request.id,
-		seed.documents.nda.id,
-		...seed.extraDocuments.map((item) => item.id)
-	];
+	await deleteSeeded(db, {
+		categories: seed.categories.map((item) => item.id),
+		documents: [
+			seed.documents.public.id,
+			seed.documents.request.id,
+			seed.documents.nda.id,
+			...seed.extraDocuments.map((item) => item.id)
+		],
+		certifications: seed.certifications.map((item) => item.id),
+		controlGroups: seed.controlGroups.map((item) => item.id),
+		subprocessors: seed.subprocessors.map((item) => item.id),
+		answers: [...seed.answers.publicIds, seed.answers.internalId],
+		updates: seed.updates.map((item) => item.id)
+	});
+}
 
-	// The files' bytes live outside the database, so their keys are read first.
-	const files = await db
-		.select({ storageKey: documentFile.storageKey })
-		.from(documentFile)
-		.where(inArray(documentFile.documentId, documentIds));
-	const store = storage();
-	for (const file of files) await store.delete(file.storageKey);
+/**
+ * Shared by `cleanupPortal` and a failed `seedPortal`, which may have written any
+ * prefix of the seed: an empty list is skipped rather than sent as `IN ()`.
+ */
+async function deleteSeeded(db: Db, ids: SeededIds): Promise<void> {
+	if (ids.documents.length > 0) {
+		// The files' bytes live outside the database, so their keys are read first.
+		const files = await db
+			.select({ storageKey: documentFile.storageKey })
+			.from(documentFile)
+			.where(inArray(documentFile.documentId, ids.documents));
+		const store = storage();
+		for (const file of files) await store.delete(file.storageKey);
+	}
 
-	await db.delete(updatePost).where(
-		inArray(
-			updatePost.id,
-			seed.updates.map((item) => item.id)
-		)
-	);
-	await db.delete(subprocessor).where(
-		inArray(
-			subprocessor.id,
-			seed.subprocessors.map((item) => item.id)
-		)
-	);
-	await db
-		.delete(answer)
-		.where(inArray(answer.id, [...seed.answers.publicIds, seed.answers.internalId]));
-	await db.delete(controlGroup).where(
-		inArray(
-			controlGroup.id,
-			seed.controlGroups.map((item) => item.id)
-		)
-	);
-	await db.delete(certification).where(
-		inArray(
-			certification.id,
-			seed.certifications.map((item) => item.id)
-		)
-	);
-	await db.delete(document).where(inArray(document.id, documentIds));
-	await db.delete(documentCategory).where(
-		inArray(
-			documentCategory.id,
-			seed.categories.map((item) => item.id)
-		)
-	);
+	if (ids.updates.length > 0)
+		await db.delete(updatePost).where(inArray(updatePost.id, ids.updates));
+	if (ids.subprocessors.length > 0) {
+		await db.delete(subprocessor).where(inArray(subprocessor.id, ids.subprocessors));
+	}
+	if (ids.answers.length > 0) await db.delete(answer).where(inArray(answer.id, ids.answers));
+	if (ids.controlGroups.length > 0) {
+		await db.delete(controlGroup).where(inArray(controlGroup.id, ids.controlGroups));
+	}
+	if (ids.certifications.length > 0) {
+		await db.delete(certification).where(inArray(certification.id, ids.certifications));
+	}
+	if (ids.documents.length > 0)
+		await db.delete(document).where(inArray(document.id, ids.documents));
+	if (ids.categories.length > 0) {
+		await db.delete(documentCategory).where(inArray(documentCategory.id, ids.categories));
+	}
 }
