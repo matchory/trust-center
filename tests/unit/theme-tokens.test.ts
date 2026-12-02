@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { accentRamp, parseBranding } from '../../src/lib/server/content/branding';
+import { actionRamp } from '../../src/lib/server/content/theme';
 
 const css = readFileSync(fileURLToPath(new URL('../../src/app.css', import.meta.url)), 'utf8');
 
@@ -206,5 +208,36 @@ describe.each([
 
 	it.each(['ok', 'warn', 'danger'])('reaches 4.5:1 for %s on its own surface', (tone) => {
 		expect(contrast(value(tone), value(`${tone}-surface`))).toBeGreaterThanOrEqual(4.5);
+	});
+});
+
+/**
+ * An unthemed console and portal must agree with a themed one that saved the
+ * default colour, so the literals in app.css are pinned to the derivation
+ * rather than trusted to have been copied by hand.
+ */
+describe('the default ramps in app.css', () => {
+	it('equal what accentRamp derives from the default primary colour', () => {
+		const { light, dark } = accentRamp(parseBranding({}).primaryColor);
+
+		for (const [mode, ramp] of [
+			['light', light],
+			['dark', dark]
+		] as const) {
+			expect(root.get(`--ui-${mode}-accent`)).toBe(ramp.accent);
+			expect(root.get(`--ui-${mode}-accent-hover`)).toBe(ramp.accentHover);
+			expect(root.get(`--ui-${mode}-accent-ink`)).toBe(ramp.accentInk);
+			expect(root.get(`--ui-${mode}-accent-surface`)).toBe(ramp.accentSurface);
+		}
+	});
+
+	it('give the action the values actionRamp derives with no action colour set', () => {
+		const ramp = actionRamp(parseBranding({}))!;
+
+		for (const mode of ['light', 'dark'] as const) {
+			expect(root.get(`--ui-${mode}-action`)).toBe(ramp[mode].action);
+			expect(root.get(`--ui-${mode}-action-hover`)).toBe(ramp[mode].actionHover);
+			expect(root.get(`--ui-${mode}-action-ink`)).toBe(ramp[mode].actionInk);
+		}
 	});
 });
