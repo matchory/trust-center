@@ -222,3 +222,27 @@ export function brandingCss(branding: Branding): string {
 		fontFaceCss(branding.fonts)
 	);
 }
+
+const FONT_SIGNATURES: [string, number[]][] = [
+	['font/woff2', [0x77, 0x4f, 0x46, 0x32]],
+	['font/woff', [0x77, 0x4f, 0x46, 0x46]],
+	['font/ttf', [0x00, 0x01, 0x00, 0x00]],
+	['font/otf', [0x4f, 0x54, 0x54, 0x4f]]
+];
+
+/**
+ * The type of an uploaded font, decided by its first four bytes alone. The
+ * filename and the browser-supplied type are both operator-controlled strings;
+ * the stored `contentType` is later served verbatim under `nosniff`, so it must
+ * come from the bytes or a mislabelled file is served as whatever it claims.
+ */
+export function sniffFontType(
+	bytes: Uint8Array
+): 'font/woff2' | 'font/woff' | 'font/ttf' | 'font/otf' | null {
+	for (const [type, signature] of FONT_SIGNATURES) {
+		if (bytes.length >= 4 && signature.every((byte, index) => bytes[index] === byte)) {
+			return type as 'font/woff2' | 'font/woff' | 'font/ttf' | 'font/otf';
+		}
+	}
+	return null;
+}
