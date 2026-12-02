@@ -32,7 +32,23 @@ export default defineConfig({
 	use: { baseURL: PREVIEW, locale: 'de-DE', trace: 'retain-on-failure' },
 
 	projects: [
-		{ name: 'app', testIgnore: /origin\.spec\.ts$/ },
+		// The branding setting and the published portal content are global to the one
+		// e2e database. A spec that applies a theme or seeds the portal must not share
+		// the run with specs that read or save them: that is how admin-branding's
+		// "discard returns the form to what is saved" failed once. These specs run on
+		// one worker and before `app`, so a spec needing an empty portal also sees
+		// the freshly provisioned database.
+		{
+			name: 'serial',
+			testMatch: /\.serial\.spec\.ts$/,
+			workers: 1,
+			fullyParallel: false
+		},
+		{
+			name: 'app',
+			testIgnore: [/origin\.spec\.ts$/, /\.serial\.spec\.ts$/],
+			dependencies: ['serial']
+		},
 		{
 			name: 'origin',
 			testMatch: /origin\.spec\.ts$/,
