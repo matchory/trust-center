@@ -56,6 +56,28 @@ describe('the English words', () => {
 	});
 });
 
+describe('the German words', () => {
+	it('are the ones spec §5.5 gives', () => {
+		overwriteGetLocale(() => 'de');
+
+		expect(DOCUMENT_TIERS.map((tier) => tierLabel(tier, 'list'))).toEqual([
+			'Öffentlich',
+			'Auf Anfrage',
+			'Nach NDA'
+		]);
+		expect(DOCUMENT_TIERS.map((tier) => tierLabel(tier, 'request'))).toEqual([
+			'Öffentlich',
+			'Auf Anfrage',
+			'Nach NDA'
+		]);
+		expect(SHOWN.map((status) => controlStatusLabel(status))).toEqual([
+			'Umgesetzt',
+			'In Umsetzung',
+			'Geplant'
+		]);
+	});
+});
+
 describe('isShownControl', () => {
 	it('hides only controls that do not apply', () => {
 		expect(CONTROL_STATUSES.filter(isShownControl)).toEqual([

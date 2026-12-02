@@ -1,4 +1,4 @@
-import type { ControlStatus, DocumentTier, UpdateKind } from '$lib/content-types';
+import type { ControlStatus, DocumentTier } from '$lib/content-types';
 import { m } from '$lib/paraglide/messages.js';
 
 /*
@@ -45,13 +45,5 @@ export function isShownControl(
 	return status !== 'not_applicable';
 }
 
-const UPDATE: Record<UpdateKind, () => string> = {
-	document: m.portal_word_update_document,
-	subprocessor: m.portal_word_update_subprocessor,
-	certification: m.portal_word_update_certification,
-	advisory: m.portal_word_update_advisory
-};
-
-export function updateKindLabel(kind: UpdateKind): string {
-	return UPDATE[kind]();
-}
+// One source for update-kind labels: the portal pages already read them from there.
+export { updateKindLabel } from './update-kinds';

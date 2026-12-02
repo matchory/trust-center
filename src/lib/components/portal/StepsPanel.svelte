@@ -28,7 +28,9 @@
 	class="rounded-[var(--ui-radius)] bg-accent-surface p-6{className ? ` ${className}` : ''}"
 >
 	<h2 id="{id}-title" class="p-group mb-4">{title}</h2>
-	<ol>
+	<!-- role="list": preflight removes the list style, and Safari with VoiceOver
+	     then drops list semantics, which carry the step order here. -->
+	<ol role="list">
 		{#each steps as step, index (index)}
 			<!-- The connecting line runs from under one marker to the next; the last
 			     step has nothing to connect to. -->
