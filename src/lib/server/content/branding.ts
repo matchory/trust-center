@@ -8,16 +8,36 @@ export const BRANDING_SETTING_KEY = 'branding';
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const httpsUrl = z.string().url().startsWith('https://');
 
+const logoContentType = z.enum(['image/png', 'image/svg+xml', 'image/webp']);
+const fontFile = z.object({
+	storageKey: z.string(),
+	contentType: z.string(),
+	sha256: z.string()
+});
+
 const schema = z.object({
 	organizationName: z.string().min(1).max(120).default('Trust Center'),
-	primaryColor: hexColor.default('#171717'),
-	surfaceColor: hexColor.default('#FAFAFA'),
-	inkColor: hexColor.default('#171717'),
+	primaryColor: hexColor.default('#1c6b80'),
+	surfaceColor: hexColor.default('#ffffff'),
+	inkColor: hexColor.default('#14181f'),
+	// Null means "use the accent": the action colour is optional so a value
+	// stored before it existed keeps rendering exactly as it did.
+	actionColor: hexColor.nullable().default(null),
+	cornerStyle: z.enum(['crisp', 'soft']).default('soft'),
+	bodyWeight: z.enum(['light', 'regular']).default('regular'),
+	fonts: z.partialRecord(z.enum(['300', '400', '500', '600', '700']), fontFile).default({}),
 	logoStorageKey: z.string().nullable().default(null),
-	logoContentType: z.enum(['image/png', 'image/svg+xml', 'image/webp']).nullable().default(null),
+	logoContentType: logoContentType.nullable().default(null),
+	darkLogoStorageKey: z.string().nullable().default(null),
+	darkLogoContentType: logoContentType.nullable().default(null),
 	imprintUrl: httpsUrl.nullable().default(null),
 	privacyUrl: httpsUrl.nullable().default(null),
-	contactEmail: z.string().email().nullable().default(null)
+	contactEmail: z.string().email().nullable().default(null),
+	securityContactEmail: z.string().email().nullable().default(null),
+	vulnerabilityPolicyUrl: httpsUrl.nullable().default(null),
+	statusPageUrl: httpsUrl.nullable().default(null),
+	// Declared only; setBranding does not write it yet.
+	savedAt: z.string().datetime().nullable().default(null)
 });
 
 export type Branding = z.infer<typeof schema>;
@@ -78,7 +98,7 @@ function toByte(linear: number): number {
 }
 
 /** The schema validates six-digit hex, so no parse here can produce NaN. */
-function parseHex(hex: string): Linear {
+export function parseHex(hex: string): Linear {
 	return [
 		toLinear(Number.parseInt(hex.slice(1, 3), 16)),
 		toLinear(Number.parseInt(hex.slice(3, 5), 16)),
@@ -86,11 +106,11 @@ function parseHex(hex: string): Linear {
 	];
 }
 
-function toHex(rgb: Linear): string {
+export function toHex(rgb: Linear): string {
 	return `#${rgb.map((channel) => toByte(channel).toString(16).padStart(2, '0')).join('')}`;
 }
 
-function luminance(rgb: Linear): number {
+export function luminance(rgb: Linear): number {
 	return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
 }
 
@@ -105,7 +125,7 @@ function luminance(rgb: Linear): number {
  * Neither branch can divide by zero: the multiply runs only when
  * `current > target ≥ 0`, and the blend only when `current < target ≤ 0.87`.
  */
-function withLuminance(rgb: Linear, target: number): Linear {
+export function withLuminance(rgb: Linear, target: number): Linear {
 	const current = luminance(rgb);
 
 	if (current > target) {
@@ -135,8 +155,8 @@ const LIGHT_ACCENT_SURFACE_LUMINANCE = 0.87;
    `#0e1116`, so the accent is lifted into a band bright enough to read as text
    on the dark panel (0.30 ≈ 5.9:1) and dark enough to carry near-black ink
    (0.55 ≈ 10.8:1 under `#0e1116`). */
-const DARK_ACCENT_MIN_LUMINANCE = 0.3;
-const DARK_ACCENT_MAX_LUMINANCE = 0.55;
+export const DARK_ACCENT_MIN_LUMINANCE = 0.3;
+export const DARK_ACCENT_MAX_LUMINANCE = 0.55;
 const DARK_ACCENT_SURFACE_LUMINANCE = 0.025;
 
 export interface AccentRamp {
