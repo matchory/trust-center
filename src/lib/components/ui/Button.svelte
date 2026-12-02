@@ -48,11 +48,17 @@
 </script>
 
 {#if href}
-	<a data-variant={variant} {href} {...rest as HTMLAnchorAttributes} class={classes}>
+	<a
+		data-variant={variant}
+		data-size={size}
+		{href}
+		{...rest as HTMLAnchorAttributes}
+		class={classes}
+	>
 		{@render children()}
 	</a>
 {:else}
-	<button data-variant={variant} {...rest as HTMLButtonAttributes} class={classes}>
+	<button data-variant={variant} data-size={size} {...rest as HTMLButtonAttributes} class={classes}>
 		{@render children()}
 	</button>
 {/if}

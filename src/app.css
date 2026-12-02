@@ -356,6 +356,79 @@
 	button[data-variant] {
 		border-radius: var(--ui-radius);
 	}
+
+	/* The portal's buttons sit next to 15px body text, so the console's compact
+	   size would read as a footnote; the figures draw them at 10px by 18px.
+	   Keyed on the size Button emits, so a deliberately small button stays
+	   small. */
+	a[data-variant][data-size='md'],
+	button[data-variant][data-size='md'] {
+		gap: 8px;
+		padding: 10px 18px;
+		font-size: 15px;
+	}
+
+	/* A raised card (spec §5.3): a shadow and no border on a light ground. The
+	   two rules after this block swap it for a line wherever a shadow cannot be
+	   seen — on a dark ground, and on paper. */
+	.p-card {
+		border-radius: var(--ui-radius);
+		box-shadow: 0 4px 20px rgb(0 0 0 / 0.1);
+	}
+
+	/* The underline is a quieter tint of the link's own colour rather than a
+	   second token, so it follows the accent into dark mode without a rule of
+	   its own; hover restores it in full. */
+	.p-link {
+		color: var(--ui-accent);
+		font-weight: 500;
+		text-decoration-line: underline;
+		text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+		text-underline-offset: 3px;
+	}
+
+	.p-link:hover {
+		text-decoration-color: currentColor;
+	}
+
+	/* Colour only, and only on what is pressed (spec §5.4): nothing moves. */
+	a[data-variant],
+	button[data-variant],
+	.p-link {
+		transition-property: color, background-color, border-color, text-decoration-color;
+		transition-duration: 150ms;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		a[data-variant],
+		button[data-variant],
+		.p-link {
+			transition: none;
+		}
+	}
+}
+
+/* The same two selectors that re-alias the ramps at the top of this file, so
+   the card loses its shadow exactly when the ground under it goes dark. The
+   portal never carries `[data-theme]`; the first selector is for the console's
+   states sheet, which shows the portal primitives under the console's switch. */
+[data-theme='dark'] .portal-shell .p-card {
+	box-shadow: none;
+	border: 1px solid var(--ui-line);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) .portal-shell .p-card {
+		box-shadow: none;
+		border: 1px solid var(--ui-line);
+	}
+}
+
+@media print {
+	.portal-shell .p-card {
+		box-shadow: none;
+		border: 1px solid var(--ui-line);
+	}
 }
 
 @media (max-width: 899px) {

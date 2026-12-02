@@ -4,6 +4,7 @@ import { submitRequest } from '../../src/lib/server/access/requests';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { expectAccessible } from '../helpers/a11y';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -266,5 +267,39 @@ test('no admin screen shows two filled buttons', async ({ page }) => {
 		// the route it found it on.
 		const filled = await page.locator('[data-variant="primary"]').count();
 		expect(filled, `${path} shows ${filled} filled buttons`).toBeLessThanOrEqual(1);
+	}
+});
+
+/**
+ * The portal primitives have no page of their own until the portal is rebuilt
+ * on them, so they are checked where they are shown: the states sheet, in both
+ * colour schemes.
+ *
+ * That sheet 404s in the build this suite runs against (asserted above), so
+ * this case needs a dev server and is skipped without one:
+ * `STATES_URL=http://localhost:5173 pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app --no-deps`.
+ * `SHOTS=1` also saves the section, for comparing against the figures.
+ */
+test.describe('the portal primitives on the states sheet', () => {
+	test.skip(!process.env.STATES_URL, 'the states sheet exists only on a dev server');
+	test.use({ baseURL: process.env.STATES_URL });
+	// One after the other: Vite answers a module compiled for one page with a
+	// full reload of every open page, which aborts the other case's navigation.
+	test.describe.configure({ mode: 'serial' });
+
+	for (const colorScheme of ['light', 'dark'] as const) {
+		test(`pass axe in ${colorScheme}`, async ({ page }) => {
+			await page.emulateMedia({ colorScheme });
+			await signInAsAdmin(page);
+			await gotoAdmin(page, '/en/admin/_states');
+
+			const section = page.getByTestId('states-portal');
+			await expect(section).toBeVisible();
+			await expectAccessible(page);
+
+			if (process.env.SHOTS) {
+				await section.screenshot({ path: `screenshots/portal-primitives-${colorScheme}.png` });
+			}
+		});
 	}
 });

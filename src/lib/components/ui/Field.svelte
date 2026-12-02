@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { TriangleAlert } from '@lucide/svelte';
+	import { CircleAlert } from '@lucide/svelte';
 
 	let {
 		label,
@@ -23,7 +23,7 @@
 	{#if hint}<span class="text-sm text-ink-muted">{hint}</span>{/if}
 	{#if error}
 		<span class="flex items-center gap-1 text-sm text-danger">
-			<TriangleAlert size={13} class="shrink-0" aria-hidden="true" />
+			<CircleAlert size={13} class="shrink-0" aria-hidden="true" />
 			{error}
 		</span>
 	{/if}

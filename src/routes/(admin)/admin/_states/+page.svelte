@@ -17,6 +17,16 @@
 	import type { ScopeTier } from '$lib/access-types';
 	import { GRANT_DISPLAY_STATES } from '$lib/nda-types';
 	import type { AdminColumn } from '$lib/admin/table';
+	import { DOCUMENT_TIERS } from '$lib/content-types';
+	import AccessPill from '$lib/components/portal/AccessPill.svelte';
+	import ActionLink from '$lib/components/portal/ActionLink.svelte';
+	import Band from '$lib/components/portal/Band.svelte';
+	import ChoiceCard from '$lib/components/portal/ChoiceCard.svelte';
+	import PortalField from '$lib/components/portal/PortalField.svelte';
+	import Register from '$lib/components/portal/Register.svelte';
+	import StatusPill from '$lib/components/portal/StatusPill.svelte';
+	import StepsPanel from '$lib/components/portal/StepsPanel.svelte';
+	import { PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
 
 	// Plain English, not paraglide: this page is dev-only, and twenty
 	// untranslated keys in both catalogs would be noise in the files an
@@ -73,6 +83,10 @@
 		</div>
 	</section>
 {/snippet}
+
+<!-- No console page sets a title yet; this one does because axe reads the whole
+     page when it checks the portal section below. -->
+<svelte:head><title>States sheet</title></svelte:head>
 
 <h1 class="text-2xl text-ink">States sheet</h1>
 <p class="mb-4 text-base text-ink-muted">
@@ -244,3 +258,166 @@
 	</div>
 {/snippet}
 {@render group('Type scale', null, typeScale)}
+
+<!-- The portal's primitives under the portal's own shell, so they render in the
+     portal's face, scale and corner style rather than the console's. Sample
+     content from the reference figures, in plain English like the rest of the
+     sheet. -->
+<section data-testid="states-portal" class="grid gap-6 border-b border-line py-6">
+	<h2 class="text-xs tracking-[0.06em] text-ink-muted uppercase">Portal</h2>
+	<div class="portal-shell grid gap-8 bg-panel py-8 text-ink">
+		<div class="mx-auto grid w-full max-w-[1120px] gap-8 px-8">
+			<div class="grid gap-3">
+				<h3 class="p-group">Access and status pills</h3>
+				<div class="flex flex-wrap items-center gap-2">
+					{#each DOCUMENT_TIERS as tier (tier)}<AccessPill {tier} />{/each}
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					{#each DOCUMENT_TIERS as tier (tier)}<AccessPill {tier} where="request" />{/each}
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					<StatusPill tone="ok">Current</StatusPill>
+					<StatusPill tone="warn">Expires soon</StatusPill>
+					<StatusPill tone="danger">Expired</StatusPill>
+					<StatusPill tone="neutral">Waiting for your NDA</StatusPill>
+				</div>
+			</div>
+
+			<div class="grid gap-3">
+				<h3 class="p-group">Action links</h3>
+				<div class="flex flex-wrap items-center gap-4">
+					<ActionLink href="#" variant="action">Request access</ActionLink>
+					<ActionLink href="#" variant="outline">Download the public pack</ActionLink>
+					<ActionLink href="#" variant="text">How restricted documents work</ActionLink>
+				</div>
+			</div>
+		</div>
+
+		<Band tinted labelledby="states-portal-documents">
+			<div class="grid gap-6">
+				<h3 id="states-portal-documents" class="p-section">Documents, in a tinted band</h3>
+				<Register
+					caption="Documents"
+					columns={[
+						{ key: 'document', label: 'Document' },
+						{ key: 'access', label: 'Access' },
+						{ key: 'updated', label: 'Updated' },
+						{ key: 'action', label: 'Action', hidden: true, align: 'end' }
+					]}
+				>
+					<tr>
+						<td>
+							<span class="block font-medium">ISO/IEC 27001 certificate</span>
+							<span class="p-small text-ink-muted">Proof of certification, including scope.</span>
+						</td>
+						<td><AccessPill tier="public" /></td>
+						<td class="whitespace-nowrap text-ink-muted">14 Mar 2026</td>
+						<td class="text-right whitespace-nowrap">
+							<ActionLink href="#" variant="text">Download PDF</ActionLink>
+						</td>
+					</tr>
+					<tr>
+						<td>
+							<span class="block font-medium">Penetration test summary 2026</span>
+							<span class="p-small text-ink-muted">Findings and remediation status.</span>
+						</td>
+						<td><AccessPill tier="request" /></td>
+						<td class="whitespace-nowrap text-ink-muted">21 Oct 2026</td>
+						<td></td>
+					</tr>
+					<tr>
+						<td>
+							<span class="block font-medium">Business continuity plan</span>
+							<span class="p-small text-ink-muted"
+								>Recovery objectives and the last restore test.</span
+							>
+						</td>
+						<td><AccessPill tier="nda" /></td>
+						<td class="whitespace-nowrap text-ink-muted">9 Jul 2026</td>
+						<td></td>
+					</tr>
+				</Register>
+			</div>
+		</Band>
+
+		<Band labelledby="states-portal-request">
+			<div class="grid gap-8 md:grid-cols-[minmax(0,1fr)_360px]">
+				<div class="grid content-start gap-6">
+					<h3 id="states-portal-request" class="p-section">An untinted band</h3>
+					<div class="grid gap-2">
+						<ChoiceCard
+							name="documentIds"
+							value="pentest"
+							checked
+							title="Penetration test summary 2026"
+							description="Findings and remediation status from the independent test."
+						>
+							<AccessPill tier="request" where="request" />
+						</ChoiceCard>
+						<ChoiceCard
+							name="documentIds"
+							value="everything"
+							title="Everything available to my company"
+							description="We will share all restricted documents you qualify for."
+						/>
+					</div>
+					<PortalField label="Work email" hint="Use your company address.">
+						{#snippet children({ id, describedBy, invalid })}
+							<input
+								{id}
+								type="email"
+								aria-describedby={describedBy}
+								aria-invalid={invalid || undefined}
+								value="j.moreau@acme.example"
+								class={PORTAL_INPUT_CLASS}
+							/>
+						{/snippet}
+					</PortalField>
+					<PortalField label="Company" error="Tell us which company you are asking for.">
+						{#snippet children({ id, describedBy, invalid })}
+							<input
+								{id}
+								aria-describedby={describedBy}
+								aria-invalid={invalid || undefined}
+								class={PORTAL_INPUT_CLASS}
+							/>
+						{/snippet}
+					</PortalField>
+					<PortalField
+						label="What is this for?"
+						optional
+						hint="A sentence here usually gets you a faster answer."
+					>
+						{#snippet children({ id, describedBy, invalid })}
+							<textarea
+								{id}
+								rows="3"
+								aria-describedby={describedBy}
+								aria-invalid={invalid || undefined}
+								placeholder="For example: annual supplier security review, due 15 December."
+								class={PORTAL_INPUT_CLASS}></textarea>
+						{/snippet}
+					</PortalField>
+				</div>
+				<div class="content-start">
+					<StepsPanel
+						title="What happens next"
+						steps={[
+							{ title: 'You sent the form', detail: 'Done.', state: 'done' },
+							{
+								title: 'You confirm your email',
+								detail: 'The link works for 30 minutes.',
+								state: 'current'
+							},
+							{
+								title: 'We review your request',
+								detail: 'Usually within one working day.',
+								state: 'later'
+							}
+						]}
+					/>
+				</div>
+			</div>
+		</Band>
+	</div>
+</section>
