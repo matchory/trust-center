@@ -33,9 +33,7 @@ test('the sitemap lists no empty section', async ({ request }) => {
 
 test('an empty portal shows the title and nothing that would have no rows', async ({ page }) => {
 	await page.goto('/en');
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-		'How Trust Center protects your data'
-	);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('How we protect your data');
 	await expect(page.getByTestId('no-sections')).toBeVisible();
 	await expect(page.getByTestId('stand-panel')).toHaveCount(0);
 	await expect(page.getByTestId('home-documents')).toHaveCount(0);

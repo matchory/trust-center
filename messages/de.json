@@ -822,7 +822,7 @@
 			}
 		}
 	],
-	"portal_home_controls_in_place": "{count} umgesetzt",
+	"portal_home_controls_in_place": "{count} von {total} umgesetzt",
 	"portal_home_documents_all": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -848,6 +848,7 @@
 	"portal_home_subscribe_body": "Wir informieren Sie per E-Mail über jede Änderung. Sie können das jederzeit eingrenzen oder beenden.",
 	"portal_home_subscribe_title": "Benachrichtigung bei Änderungen",
 	"portal_home_title": "So schützt {organisation} Ihre Daten",
+	"portal_home_title_we": "So schützen wir Ihre Daten",
 	"portal_home_updates_all": "Alle Neuigkeiten",
 	"portal_home_updates_title": "Letzte Änderungen",
 	"portal_imprint": "Impressum",

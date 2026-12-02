@@ -40,7 +40,7 @@
 					{/if}
 				</div>
 				<span class="p-small whitespace-nowrap text-ink-muted tabular"
-					>{m.portal_home_controls_in_place({ count: group.inPlace })}</span
+					>{m.portal_home_controls_in_place({ count: group.inPlace, total: group.shown })}</span
 				>
 			</li>
 		{/each}

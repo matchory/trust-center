@@ -15,8 +15,14 @@ const fontFile = z.object({
 	sha256: z.string()
 });
 
+/**
+ * What an operator who never named their organisation has stored. Exported so
+ * the portal can tell "no name set" from a name, and word its title around it.
+ */
+export const DEFAULT_ORGANIZATION_NAME = 'Trust Center';
+
 const schema = z.object({
-	organizationName: z.string().min(1).max(120).default('Trust Center'),
+	organizationName: z.string().min(1).max(120).default(DEFAULT_ORGANIZATION_NAME),
 	primaryColor: hexColor.default('#1c6b80'),
 	surfaceColor: hexColor.default('#ffffff'),
 	inkColor: hexColor.default('#14181f'),

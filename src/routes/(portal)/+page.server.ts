@@ -1,4 +1,5 @@
 import { getConfig } from '$lib/server/config';
+import { DEFAULT_ORGANIZATION_NAME } from '$lib/server/content/branding';
 import { listPublicCertifications } from '$lib/server/content/certifications';
 import { listPublicControlGroups } from '$lib/server/content/controls';
 import { listPortalDocuments } from '$lib/server/content/documents';
@@ -20,16 +21,23 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
 
 	// Everything here is public and the same for every visitor in a locale, which
 	// is what keeps the cache header below honest: no requester is read.
-	const [certifications, posture, categories, groups, updates, lastUpdated, { sections }] =
-		await Promise.all([
-			listPublicCertifications(db, opts),
-			listPublicPostureStatements(db, opts),
-			listPortalDocuments(db, opts),
-			listPublicControlGroups(db, opts),
-			listPublicUpdates(db, opts),
-			portalLastUpdated(db),
-			parent()
-		]);
+	const [
+		certifications,
+		posture,
+		categories,
+		groups,
+		updates,
+		lastUpdated,
+		{ sections, branding }
+	] = await Promise.all([
+		listPublicCertifications(db, opts),
+		listPublicPostureStatements(db, opts),
+		listPortalDocuments(db, opts),
+		listPublicControlGroups(db, opts),
+		listPublicUpdates(db, opts),
+		portalLastUpdated(db),
+		parent()
+	]);
 
 	const documents = categories.flatMap((category) => category.documents);
 
@@ -69,6 +77,9 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
 			...update,
 			excerpt: firstSentence(body, update.translationLocale)
 		})),
-		lastUpdated
+		lastUpdated,
+		// "How Trust Center protects your data" is not a sentence anyone would
+		// write, so with no name of its own the title speaks as "we".
+		hasOrganizationName: branding.organizationName !== DEFAULT_ORGANIZATION_NAME
 	};
 };

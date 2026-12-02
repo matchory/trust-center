@@ -17,7 +17,11 @@
 
 	const documentsId = $props.id();
 
-	let title = $derived(m.portal_home_title({ organisation: data.branding.organizationName }));
+	let title = $derived(
+		data.hasOrganizationName
+			? m.portal_home_title({ organisation: data.branding.organizationName })
+			: m.portal_home_title_we()
+	);
 	let hasPanel = $derived(
 		data.certifications.length > 0 ||
 			data.posture.length > 0 ||
@@ -53,7 +57,7 @@
 		: ''}"
 >
 	<div>
-		<h1 class="max-w-[15ch] p-title">{title}</h1>
+		<h1 class="max-w-[15ch] p-title text-balance">{title}</h1>
 		<p class="mt-5 max-w-[46ch] p-lead text-ink-muted">{m.portal_home_lead()}</p>
 		<!-- Task 14: the search form goes here, between the lead and the link below. -->
 		{#if data.hasRestricted}

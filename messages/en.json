@@ -822,7 +822,7 @@
 			}
 		}
 	],
-	"portal_home_controls_in_place": "{count} in place",
+	"portal_home_controls_in_place": "{count} of {total} in place",
 	"portal_home_documents_all": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -848,6 +848,7 @@
 	"portal_home_subscribe_body": "We email you about every change. You can narrow that or stop at any time.",
 	"portal_home_subscribe_title": "Get told when something changes",
 	"portal_home_title": "How {organisation} protects your data",
+	"portal_home_title_we": "How we protect your data",
 	"portal_home_updates_all": "All updates",
 	"portal_home_updates_title": "Recent changes",
 	"portal_imprint": "Imprint",

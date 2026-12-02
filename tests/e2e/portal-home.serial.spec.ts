@@ -43,10 +43,10 @@ test.afterAll(async () => {
 test.describe('default theme', () => {
 	test('answers "certified, until when, where is the proof" in the panel', async ({ page }) => {
 		await page.goto('/en');
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-			'How Trust Center protects your data'
-		);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How we protect your data');
 		await expect(page.locator('h1')).toHaveCount(1);
+		// The default name is not a name: the title speaks as "we", in the tab too.
+		await expect(page).toHaveTitle(/^How we protect your data · /);
 
 		const panel = page.getByTestId('stand-panel');
 		await expect(panel.getByRole('heading', { name: 'Where we stand today' })).toBeVisible();
@@ -129,9 +129,11 @@ test.describe('default theme', () => {
 		);
 		await expect(controls.getByRole('listitem')).toHaveCount(2);
 		await expect(controls.getByRole('listitem').nth(0)).toContainText('Access control');
-		await expect(controls.getByRole('listitem').nth(0)).toContainText('1 in place');
+		// Counted out of the group's shown controls, so work under way is not hidden
+		// behind a bare number: one in place, one in progress.
+		await expect(controls.getByRole('listitem').nth(0)).toContainText('1 of 2 in place');
 		await expect(controls.getByRole('listitem').nth(1)).toContainText('Resilience');
-		await expect(controls.getByRole('listitem').nth(1)).toContainText('0 in place');
+		await expect(controls.getByRole('listitem').nth(1)).toContainText('0 of 1 in place');
 
 		const updates = page.getByTestId('home-updates');
 		const entries = updates.locator('ol > li');
@@ -221,9 +223,7 @@ test.describe('default theme', () => {
 
 	test('reads in German, addressing the visitor formally', async ({ page }) => {
 		await page.goto('/de');
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-			'So schützt Trust Center Ihre Daten'
-		);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('So schützen wir Ihre Daten');
 		await expect(page.getByTestId('stand-panel')).toContainText('Unser aktueller Stand');
 		await expect(page.getByTestId('stand-panel')).toContainText('Geprüft von TÜV Nord CERT.');
 		await expect(page.getByTestId('home-restricted')).toHaveText(
@@ -246,6 +246,9 @@ test.describe('fixture theme', () => {
 		await page.goto('/en');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			`How ${FIXTURE_THEME.organizationName} protects your data`
+		);
+		await expect(page).toHaveTitle(
+			new RegExp(`^How ${FIXTURE_THEME.organizationName} protects your data · `)
 		);
 		const panel = page.getByTestId('stand-panel');
 		for (const item of seed!.certifications) {
