@@ -20,6 +20,9 @@
 		advisory: () => m.portal_subscribe_kind_advisory()
 	};
 
+	// The success payload has no choices to restore; a refusal always has.
+	let refused = $derived(form && 'field' in form ? form : null);
+
 	const id = $props.id();
 </script>
 
@@ -64,13 +67,12 @@
 				class="grid gap-2"
 			>
 				{#each UPDATE_KINDS as topic (topic)}
-					<!-- All selected on a fresh form. After a refusal for choosing none the
-					     page is drawn again with none; any other refusal leaves the page
-					     where it was, so the visitor's own choices stay. -->
+					<!-- All selected on a fresh form. After a refusal the page is drawn from
+					     what was submitted, so the choices survive without script too. -->
 					<ChoiceCard
 						name="topics"
 						value={topic}
-						checked={form?.field !== 'topics'}
+						checked={(refused?.topics ?? UPDATE_KINDS).includes(topic)}
 						title={updateKindLabel(topic)}
 						description={KIND_DESCRIPTION[topic]()}
 						data-testid="subscribe-topic-{topic}"
@@ -99,6 +101,7 @@
 						id={fieldId}
 						type="email"
 						name="email"
+						value={refused?.email ?? ''}
 						required
 						autocomplete="email"
 						aria-describedby={describedBy}

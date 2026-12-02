@@ -6,7 +6,8 @@ import {
 	controlEvidence,
 	document as documentTable,
 	documentFile,
-	subprocessor
+	subprocessor,
+	updatePost
 } from '../../src/lib/server/db/schema';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
 import { applyFixtureTheme, resetTheme, withBranding } from '../helpers/theme';
@@ -423,14 +424,51 @@ test.describe('subprocessors page', () => {
 	test('names the page, says what it lists and links to the subscribe page', async ({ page }) => {
 		await page.goto('/en/subprocessors');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Subprocessors');
-		await expect(page.getByTestId('subprocessors-lead')).toContainText(
-			'The companies that process data on our behalf, what they do and where. We announce changes before they take effect.'
+		await expect(page.getByTestId('subprocessors-lead')).toHaveText(
+			'The companies that process data on our behalf, what they do and where. Changes are posted under Updates.'
 		);
+		await expect(
+			page.getByTestId('subprocessors-lead').getByRole('link', { name: 'Updates' })
+		).toHaveAttribute('href', '/en/updates');
 		await expect(page.getByRole('link', { name: 'Get told about changes' })).toHaveAttribute(
 			'href',
 			'/en/subscribe'
 		);
 		await expect(page).toHaveTitle(/Subprocessors/);
+	});
+
+	test('without an updates section the lead stops after its first sentence', async ({ page }) => {
+		const originals = await db
+			.select({ id: updatePost.id, publishedAt: updatePost.publishedAt })
+			.from(updatePost)
+			.where(
+				inArray(
+					updatePost.id,
+					seed!.updates.map((item) => item.id)
+				)
+			);
+		await db
+			.update(updatePost)
+			.set({ publishedAt: null })
+			.where(
+				inArray(
+					updatePost.id,
+					seed!.updates.map((item) => item.id)
+				)
+			);
+		try {
+			await page.goto('/en/subprocessors');
+			await expect(page.getByTestId('subprocessors-lead')).toHaveText(
+				'The companies that process data on our behalf, what they do and where.'
+			);
+		} finally {
+			for (const item of originals) {
+				await db
+					.update(updatePost)
+					.set({ publishedAt: item.publishedAt })
+					.where(eq(updatePost.id, item.id));
+			}
+		}
 	});
 
 	test('current subprocessors sit in one register, in plain column words', async ({ page }) => {
@@ -528,8 +566,8 @@ test.describe('subprocessors page', () => {
 	test('reads in German with country names in German', async ({ page }) => {
 		await page.goto('/de/subprocessors');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Unterauftragsverarbeiter');
-		await expect(page.getByTestId('subprocessors-lead')).toContainText(
-			'Änderungen kündigen wir an, bevor sie wirksam werden.'
+		await expect(page.getByTestId('subprocessors-lead')).toHaveText(
+			'Die Unternehmen, die in unserem Auftrag Daten verarbeiten, was sie tun und wo. Änderungen veröffentlichen wir unter Neuigkeiten.'
 		);
 		const row = page.getByTestId(`subprocessor-${seed!.subprocessors[1]!.slug}`);
 		await expect(row).toContainText('Irland');

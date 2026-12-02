@@ -46,6 +46,12 @@
 	<h1 class="p-title">{m.nav_subprocessors()}</h1>
 	<p class="mt-3 max-w-[62ch] p-lead text-ink-muted" data-testid="subprocessors-lead">
 		{description}
+		{#if data.sections.includes('updates')}
+			{m.portal_subprocessors_lead_updates_before()}
+			<a href={localizePath('/updates', data.locale)} class="p-link"
+				>{m.portal_subprocessors_lead_updates_link()}</a
+			>.
+		{/if}
 	</p>
 	<p class="p-noprint mt-3">
 		<a href={localizePath('/subscribe', data.locale)} class="p-link"

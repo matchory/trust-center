@@ -143,6 +143,35 @@ test('a bad address is refused beside the field and the other choices survive', 
 	await expect(page.getByTestId('subscribe-submitted')).toHaveCount(0);
 });
 
+test.describe('without JavaScript', () => {
+	test.use({ javaScriptEnabled: false });
+
+	test('a refused submit redraws the form with the choices and the address as typed', async ({
+		page
+	}) => {
+		// Passes the browser's own check, which script-less cannot be switched off,
+		// and fails the server's (no dot in the domain).
+		const typed = `x${Date.now()}@localhost`;
+		await page.goto('/en/subscribe');
+		await page.getByTestId('subscribe-topic-document').uncheck();
+		await page.getByTestId('subscribe-topic-advisory').uncheck();
+		await page.getByTestId('subscribe-email').fill(typed);
+		await page.getByTestId('subscribe-submit').click();
+		await expect(page.getByTestId('subscribe-email')).toHaveAccessibleDescription(
+			/Please enter a valid email address\./
+		);
+		await expect(page.getByTestId('subscribe-topic-document')).not.toBeChecked();
+		await expect(page.getByTestId('subscribe-topic-advisory')).not.toBeChecked();
+		await expect(page.getByTestId('subscribe-topic-subprocessor')).toBeChecked();
+		await expect(page.getByTestId('subscribe-topic-certification')).toBeChecked();
+		await expect(page.getByTestId('subscribe-email')).toHaveValue(typed);
+		// A refusal creates nothing.
+		expect(await db.select().from(subscription).where(eq(subscription.email, typed))).toHaveLength(
+			0
+		);
+	});
+});
+
 test('choosing no topic is refused beside the topics', async ({ page }) => {
 	await page.goto('/en/subscribe');
 	await chooseOnly(page, 'subscribe', []);

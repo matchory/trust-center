@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import { UPDATE_KINDS } from '$lib/content-types';
+import { UPDATE_KINDS, type UpdateKind } from '$lib/content-types';
 import { localizePath } from '$lib/i18n/locale';
 import { recordEvent } from '$lib/server/audit';
 import { getConfig } from '$lib/server/config';
@@ -23,7 +23,10 @@ export const load: PageServerLoad = async ({ setHeaders }) => {
 	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
 };
 
-type SubscribeFailure = { field: string };
+// The submitted choices travel back with every refusal so the page can redraw
+// the form as the visitor left it: without script the page is rebuilt from this
+// payload alone. Only valid kinds are echoed, never an arbitrary string.
+type SubscribeFailure = { field: string; topics: UpdateKind[]; email: string };
 
 const schema = z.object({
 	email: z.string().trim().toLowerCase().email(),
@@ -40,10 +43,15 @@ export const actions: Actions = {
 			email: form.get('email'),
 			topics: form.getAll('topics').map(String)
 		});
+		const echo = {
+			topics: UPDATE_KINDS.filter((kind) => form.getAll('topics').includes(kind)),
+			email: String(form.get('email') ?? '')
+		};
 
 		if (!parsed.success) {
 			return fail<SubscribeFailure>(400, {
-				field: String(parsed.error.issues[0]?.path[0] ?? 'email')
+				field: String(parsed.error.issues[0]?.path[0] ?? 'email'),
+				...echo
 			});
 		}
 
@@ -59,7 +67,7 @@ export const actions: Actions = {
 			rateLimitKey('subscribe:ip', ip ?? 'unknown')
 		]) {
 			const limited = await consumeRateLimit(db, { key, limit: 5, windowSeconds: 3600 });
-			if (!limited.allowed) return fail<SubscribeFailure>(429, { field: 'throttled' });
+			if (!limited.allowed) return fail<SubscribeFailure>(429, { field: 'throttled', ...echo });
 		}
 
 		const result = await subscribe(db, {
