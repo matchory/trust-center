@@ -155,6 +155,31 @@ export function withLuminance(rgb: Linear, target: number): Linear {
 const LIGHT_ACCENT_MAX_LUMINANCE = 0.13;
 const LIGHT_ACCENT_SURFACE_LUMINANCE = 0.87;
 
+/* The light surface is the tinted band and the selected card, so it has to
+   read as the brand's colour and not as a second grey. Blending toward white
+   cannot give that: every blend of a colour with white lies on one line in
+   linear light, so at 0.87 its chroma is fixed at (1 − 0.87)/(1 − L) of the
+   brand's — about a sixth — whichever colour the blend starts from, and the
+   default teal came out `#eef0f1`. Instead the surface starts from the brand
+   colour itself (the darkened accent has less chroma still), takes half of its
+   offset from grey and sets that on a grey of exactly the target luminance.
+   The offset has zero luminance by construction, so the surface lands on
+   0.87 exactly and accent text keeps its ≈5.1:1 on it; the half is shrunk only
+   where a channel would leave the gamut. */
+const LIGHT_ACCENT_SURFACE_CHROMA = 0.5;
+
+function tint(brand: Linear, target: number): Linear {
+	const grey = luminance(brand);
+	const offset = brand.map((channel) => channel - grey) as Linear;
+	const scale = offset.reduce(
+		(limit, d) =>
+			d > 0 ? Math.min(limit, (1 - target) / d) : d < 0 ? Math.min(limit, target / -d) : limit,
+		LIGHT_ACCENT_SURFACE_CHROMA
+	);
+
+	return [target + scale * offset[0], target + scale * offset[1], target + scale * offset[2]];
+}
+
 /* Dark mode inverts the problem: a near-black accent is invisible on
    `#0e1116`, so the accent is lifted into a band bright enough to read as text
    on the dark panel (0.30 ≈ 5.9:1) and dark enough to carry near-black ink
@@ -204,7 +229,7 @@ export function accentRamp(primaryColor: string): { light: AccentRamp; dark: Acc
 			// 4.5:1 against the derived accent, not equality with another token,
 			// and the contrast test is what holds it.
 			accentInk: '#ffffff',
-			accentSurface: toHex(withLuminance(light, LIGHT_ACCENT_SURFACE_LUMINANCE))
+			accentSurface: toHex(tint(brand, LIGHT_ACCENT_SURFACE_LUMINANCE))
 		},
 		dark: {
 			accent: toHex(dark),
