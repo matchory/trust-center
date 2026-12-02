@@ -7,6 +7,7 @@
 		checked = false,
 		title,
 		description,
+		'data-testid': testid,
 		children
 	}: {
 		name: string;
@@ -14,6 +15,8 @@
 		checked?: boolean;
 		title: string;
 		description?: string;
+		/** On the checkbox itself, which is what a test checks and reads. */
+		'data-testid'?: string;
 		/** Trailing content, usually the pill that says how the document is shared. */
 		children?: Snippet;
 	} = $props();
@@ -30,6 +33,7 @@
 		{name}
 		{value}
 		{checked}
+		data-testid={testid}
 		class="mt-[3px] size-[18px] shrink-0 accent-accent"
 	/>
 	<span class="grid min-w-0 flex-1">

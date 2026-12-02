@@ -27,3 +27,13 @@ export const PILL_TONE = {
 } as const;
 
 export type PillTone = keyof typeof PILL_TONE;
+
+/**
+ * A dated list drawn as a timeline: the rule down the left and a marker per
+ * entry. Shared by the home page's recent changes and the updates page, so the
+ * two cannot drift. Entries add their own bottom padding, which differs: the
+ * home list is a teaser and the updates page carries whole bodies.
+ */
+export const TIMELINE_LIST = 'ml-[5px] border-l-2 border-accent/30';
+export const TIMELINE_ITEM =
+	'relative pl-5 before:absolute before:top-[7px] before:-left-[7px] before:size-3 before:rounded-full before:border-2 before:border-canvas before:bg-accent';

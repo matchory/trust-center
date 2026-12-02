@@ -40,8 +40,8 @@ export interface PortalSeed {
 		slug: string;
 		controls: { id: string; slug: string; status: string }[];
 	}[];
-	subprocessors: { id: string }[];
-	answers: { publicIds: string[]; internalId: string };
+	subprocessors: { id: string; slug: string }[];
+	answers: { publicIds: string[]; publicSlugs: string[]; internalId: string };
 	updates: { id: string; slug: string; kind: string }[];
 }
 
@@ -431,7 +431,7 @@ async function insertPortal(
 				published: true,
 				position
 			})
-			.returning({ id: subprocessor.id });
+			.returning({ id: subprocessor.id, slug: subprocessor.slug });
 		made.subprocessors.push(row!.id);
 		subprocessors.push(row!);
 		await db.insert(subprocessorTranslation).values(
@@ -498,6 +498,7 @@ async function insertPortal(
 		}
 	];
 	const publicIds: string[] = [];
+	const publicSlugs: string[] = [];
 	let internalId = '';
 	for (const [position, def] of answerDefs.entries()) {
 		const [row] = await db
@@ -508,10 +509,12 @@ async function insertPortal(
 				visibility: def.public ? 'public' : 'internal',
 				position
 			})
-			.returning({ id: answer.id });
+			.returning({ id: answer.id, slug: answer.slug });
 		made.answers.push(row!.id);
-		if (def.public) publicIds.push(row!.id);
-		else internalId = row!.id;
+		if (def.public) {
+			publicIds.push(row!.id);
+			publicSlugs.push(row!.slug);
+		} else internalId = row!.id;
 		await db.insert(answerTranslation).values(
 			(['en', 'de'] as const).map((locale) => ({
 				answerId: row!.id,
@@ -600,7 +603,7 @@ async function insertPortal(
 		extraDocuments,
 		controlGroups,
 		subprocessors,
-		answers: { publicIds, internalId },
+		answers: { publicIds, publicSlugs, internalId },
 		updates
 	};
 }

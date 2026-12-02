@@ -1,52 +1,88 @@
 <script lang="ts">
+	import { ChevronDown } from '@lucide/svelte';
+	import { onMount } from 'svelte';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
-	import EmptyState from '$lib/components/ui/EmptyState.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	let contactEmail = $derived(data.branding.contactEmail);
+
+	// A <details> is not opened by a fragment naming it in every browser, and a
+	// result page will link here with `#question-…`. Opening it is an
+	// enhancement only: without script the page reads the same, one click away.
+	onMount(() => {
+		function openTarget() {
+			const id = decodeURIComponent(location.hash.slice(1));
+			const target = id.startsWith('question-') ? document.getElementById(id) : null;
+			if (target instanceof HTMLDetailsElement) target.open = true;
+		}
+		openTarget();
+		addEventListener('hashchange', openTarget);
+		return () => removeEventListener('hashchange', openTarget);
+	});
 </script>
 
 <Seo
 	baseUrl={data.baseUrl}
-	title={m.nav_faq()}
-	description={m.faq_intro()}
+	title={m.portal_nav_faq()}
+	description={m.portal_questions_lead()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
 	defaultLocale={data.defaultLocale}
 />
 
-<PageHeader size="lg" title={m.nav_faq()} description={m.faq_intro()} />
+<header class="pt-4 pb-8">
+	<h1 class="p-title">{m.portal_nav_faq()}</h1>
+	<p class="mt-3 max-w-[62ch] p-lead text-ink-muted" data-testid="faq-lead">
+		{m.portal_questions_lead()}
+		{#if contactEmail}
+			{m.portal_questions_lead_contact_before()}
+			<a href="mailto:{contactEmail}" class="p-link">{m.portal_questions_lead_contact_link()}</a>.
+		{/if}
+	</p>
+</header>
+
+<!-- Task 14 puts the search field here, between the header and the first topic. -->
 
 {#if data.groups.length === 0}
-	<EmptyState data-testid="faq-empty" message={m.faq_empty()} />
+	<p data-testid="faq-empty" class="text-ink-muted">{m.portal_questions_empty()}</p>
 {:else}
 	{#each data.groups as group (group.category)}
-		<section class="mb-10" data-testid="faq-category-{group.category}">
-			<h2 class="mb-3 text-xl font-medium">{group.category}</h2>
+		<section class="mb-12" data-testid="faq-category-{group.category}">
+			<h2 class="mb-4 p-group first-letter:uppercase">{group.category}</h2>
 
-			<Panel flush>
-				<dl class="divide-y divide-line">
-					{#each group.answers as item (item.id)}
-						<div class="p-4" data-testid="answer-{item.slug}" id={item.slug}>
-							<dt class="font-medium">
+			<div class="p-card divide-y divide-line overflow-hidden bg-panel">
+				{#each group.answers as item (item.id)}
+					<!-- The whole summary is the control, so it is a comfortable target; the
+					     native marker is replaced by a chevron that turns when open. No
+					     transition on the turn: spec §5.4 allows colour changes only. -->
+					<details class="group" data-testid="answer-{item.slug}" id="question-{item.slug}">
+						<summary
+							class="flex cursor-pointer list-none items-start gap-4 px-5 py-4 font-medium marker:hidden hover:bg-accent-surface [&::-webkit-details-marker]:hidden"
+						>
+							<span class="flex-1">
 								{item.question}
 								{#if item.isTranslationFallback}
 									<FallbackNotice locale={item.translationLocale} />
 								{/if}
-							</dt>
-							<!-- Plain text, never markdown: the FAQ is the surface most likely
-							     to be pasted into from a questionnaire, and rendering markup
-							     would mean shipping a sanitiser or an XSS hole. -->
-							<dd class="mt-1 whitespace-pre-line text-ink-muted">{item.answer}</dd>
-						</div>
-					{/each}
-				</dl>
-			</Panel>
+							</span>
+							<ChevronDown
+								size={20}
+								aria-hidden="true"
+								class="mt-0.5 shrink-0 text-ink-muted group-open:rotate-180"
+							/>
+						</summary>
+						<!-- Plain text, never markdown: the Questions page is the surface most
+						     likely to be pasted into from a questionnaire, and rendering markup
+						     would mean shipping a sanitiser or an XSS hole. -->
+						<div class="max-w-[62ch] px-5 pr-14 pb-5 whitespace-pre-line">{item.answer}</div>
+					</details>
+				{/each}
+			</div>
 		</section>
 	{/each}
 {/if}

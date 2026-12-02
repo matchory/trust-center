@@ -2,7 +2,7 @@
 	import Button from '$lib/components/ui/Button.svelte';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
 	import PortalField from '$lib/components/portal/PortalField.svelte';
-	import { PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
+	import { PORTAL_INPUT_CLASS, TIMELINE_ITEM, TIMELINE_LIST } from '$lib/components/portal/styles';
 	import { UPDATE_KINDS } from '$lib/content-types';
 	import { formatDay } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
@@ -37,11 +37,9 @@
 
 	<!-- A timeline: the rule down the left and a marker per entry are drawn, the
 	     order is the list's. role="list" for the reason HomeControls gives. -->
-	<ol role="list" class="ml-[5px] border-l-2 border-accent/30">
+	<ol role="list" class={TIMELINE_LIST}>
 		{#each updates as update (update.id)}
-			<li
-				class="relative pb-[22px] pl-5 before:absolute before:top-[7px] before:-left-[7px] before:size-3 before:rounded-full before:border-2 before:border-canvas before:bg-accent"
-			>
+			<li class="{TIMELINE_ITEM} pb-[22px]">
 				<time datetime={update.publishedAt.toISOString()} class="block p-small text-ink-muted"
 					>{formatDay(update.publishedAt, locale)}</time
 				>

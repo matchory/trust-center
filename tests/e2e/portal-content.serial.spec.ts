@@ -5,10 +5,11 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	controlEvidence,
 	document as documentTable,
-	documentFile
+	documentFile,
+	subprocessor
 } from '../../src/lib/server/db/schema';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
-import { applyFixtureTheme, resetTheme } from '../helpers/theme';
+import { applyFixtureTheme, resetTheme, withBranding } from '../helpers/theme';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -93,7 +94,9 @@ test.describe('documents page', () => {
 		await expect(
 			publicRow.getByText('Public', { exact: true }).filter({ visible: true })
 		).toBeVisible();
-		await expect(publicRow.locator('time')).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+		await expect(publicRow.locator('time').filter({ visible: true })).toHaveText(
+			/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/
+		);
 		const download = publicRow.getByRole('link', { name: /^Download PDF, / });
 		await expect(download).toHaveAttribute('href', `/api/documents/${open.fileId}`);
 		await expect(download).toHaveAccessibleName('Download PDF, ISO/IEC 27001 certificate');
@@ -254,7 +257,12 @@ test.describe('documents page', () => {
 		await expect(page.getByTestId('documents-filter-all')).toHaveText('Alle');
 		await expect(page.getByTestId('documents-filter-nda')).toHaveText('Nach NDA (1)');
 		const publicRow = page.getByTestId(`document-${seed!.documents.public.slug}`);
-		await expect(publicRow.locator('time')).toHaveText(/^\d{2}\.\d{2}\.\d{4}$/);
+		await expect(publicRow.locator('time').filter({ visible: true })).toHaveText(
+			/^\d{2}\.\d{2}\.\d{4}$/
+		);
+		// Its only file is English and the default locale is German: the row is
+		// awaited above, and then it offers no action of any kind.
+		await expect(publicRow.getByRole('link')).toHaveCount(0);
 		// The seeded file is English only and the default locale is German, so the
 		// German page offers no download; the request link is what carries the verb.
 		await expect(
@@ -372,6 +380,314 @@ test.describe('security controls page', () => {
 	});
 });
 
+test.describe('documents page, narrow', () => {
+	test.use({ viewport: { width: 390, height: 844 } });
+
+	test('the narrow copy carries the validity text, a dated update and no empty action', async ({
+		page
+	}) => {
+		const { public: open, request } = seed!.documents;
+		const validUntil = new Date(Date.now() + 30 * DAY);
+		await db
+			.update(documentFile)
+			.set({ validFrom: new Date(Date.now() - 100 * DAY), validUntil })
+			.where(eq(documentFile.id, open.fileId));
+		try {
+			await page.goto('/en/documents');
+			const row = page.getByTestId(`document-${open.slug}`);
+			await expect(row).toBeVisible();
+			await expect(
+				row.getByText(/^Valid until [A-Z][a-z]{2} \d{1,2}, \d{4}$/).filter({ visible: true })
+			).toHaveCount(1);
+			await expect(row.locator('time').filter({ visible: true })).toHaveAttribute(
+				'datetime',
+				/^\d{4}-/
+			);
+			// A row with an action draws the narrow wrapper once.
+			await expect(page.getByTestId(`narrow-action-${request.slug}`)).toBeVisible();
+
+			await page.goto('/de/documents');
+			await expect(page.getByTestId(`document-${open.slug}`)).toBeVisible();
+			// English-only file under the German default: no action, so no wrapper.
+			await expect(page.getByTestId(`narrow-action-${open.slug}`)).toHaveCount(0);
+		} finally {
+			await db
+				.update(documentFile)
+				.set({ validFrom: null, validUntil: null })
+				.where(eq(documentFile.id, open.fileId));
+		}
+	});
+});
+
+test.describe('subprocessors page', () => {
+	test('names the page, says what it lists and links to the subscribe page', async ({ page }) => {
+		await page.goto('/en/subprocessors');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Subprocessors');
+		await expect(page.getByTestId('subprocessors-lead')).toContainText(
+			'The companies that process data on our behalf, what they do and where. We announce changes before they take effect.'
+		);
+		await expect(page.getByRole('link', { name: 'Get told about changes' })).toHaveAttribute(
+			'href',
+			'/en/subscribe'
+		);
+		await expect(page).toHaveTitle(/Subprocessors/);
+	});
+
+	test('current subprocessors sit in one register, in plain column words', async ({ page }) => {
+		await page.goto('/en/subprocessors');
+		const current = page.getByTestId('subprocessors-current');
+		await expect(current.getByRole('table', { name: 'Current subprocessors' })).toBeVisible();
+		await expect(current.getByRole('columnheader')).toHaveText([
+			'Company',
+			'What they do for us',
+			'Data involved',
+			'Where'
+		]);
+		await expect(page.getByTestId('subprocessors-former')).toHaveCount(0);
+
+		const row = page.getByTestId(`subprocessor-${seed!.subprocessors[0]!.slug}`);
+		await expect(row).toContainText('Nordhost Cloud GmbH');
+		await expect(row).toContainText('Hosting of the application and its database.');
+		await expect(row).toContainText('Customer account data, shipment data');
+		await expect(row).toContainText('Germany');
+		await expect(row).toContainText('Frankfurt am Main');
+		await expect(row).toContainText(/Since [A-Z][a-z]{2} \d{1,2}, \d{4}/);
+		// Nothing internal reaches the page.
+		await expect(page.locator('main')).not.toContainText(/subprocessor-|tier|slug/i);
+	});
+
+	test('a former subprocessor moves under its own heading with the day it ended', async ({
+		page
+	}) => {
+		const target = seed!.subprocessors[2]!;
+		await db
+			.update(subprocessor)
+			.set({ endedAt: new Date(Date.now() - 10 * DAY) })
+			.where(eq(subprocessor.id, target.id));
+		try {
+			await page.goto('/en/subprocessors');
+			const former = page.getByTestId('subprocessors-former');
+			await expect(former.getByRole('heading', { level: 2 })).toHaveText('Former subprocessors');
+			await expect(former.getByRole('table', { name: 'Former subprocessors' })).toBeVisible();
+			const row = former.getByTestId(`subprocessor-${target.slug}`);
+			await expect(row).toContainText('Supportdesk B.V.');
+			await expect(row).toContainText(/Until [A-Z][a-z]{2} \d{1,2}, \d{4}/);
+			await expect(
+				page.getByTestId('subprocessors-current').getByTestId(`subprocessor-${target.slug}`)
+			).toHaveCount(0);
+		} finally {
+			await db.update(subprocessor).set({ endedAt: null }).where(eq(subprocessor.id, target.id));
+		}
+	});
+
+	test('an agreement link is external, named in full and the column appears only with one', async ({
+		page
+	}) => {
+		const target = seed!.subprocessors[0]!;
+		await db
+			.update(subprocessor)
+			.set({ dpaUrl: 'https://nordhost.example/dpa' })
+			.where(eq(subprocessor.id, target.id));
+		try {
+			await page.goto('/en/subprocessors');
+			const row = page.getByTestId(`subprocessor-${target.slug}`);
+			const link = row.getByRole('link', { name: /^Data processing agreement/ }).first();
+			await expect(link).toHaveAttribute('href', 'https://nordhost.example/dpa');
+			await expect(link).toHaveAttribute('rel', /noopener/);
+			await expect(link).toHaveAttribute('target', '_blank');
+			await expect(link).toHaveAccessibleName(/^Data processing agreement, Nordhost Cloud GmbH/);
+			await expect(
+				page.getByTestId('subprocessors-current').getByRole('columnheader')
+			).toContainText(['Company', 'What they do for us', 'Data involved', 'Where', 'Agreement']);
+		} finally {
+			await db.update(subprocessor).set({ dpaUrl: null }).where(eq(subprocessor.id, target.id));
+		}
+	});
+
+	test.describe('narrow', () => {
+		test.use({ viewport: { width: 390, height: 844 } });
+
+		test('the first column carries what the hidden columns say', async ({ page }) => {
+			await page.goto('/en/subprocessors');
+			const row = page.getByTestId(`subprocessor-${seed!.subprocessors[0]!.slug}`);
+			for (const text of [
+				'Hosting of the application and its database.',
+				'Customer account data, shipment data',
+				'Germany',
+				'Frankfurt am Main'
+			]) {
+				await expect(row.getByText(text).filter({ visible: true })).toHaveCount(1);
+			}
+			const overflow = await page.evaluate(
+				() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+			);
+			expect(overflow).toBeLessThanOrEqual(0);
+		});
+	});
+
+	test('reads in German with country names in German', async ({ page }) => {
+		await page.goto('/de/subprocessors');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Unterauftragsverarbeiter');
+		await expect(page.getByTestId('subprocessors-lead')).toContainText(
+			'Änderungen kündigen wir an, bevor sie wirksam werden.'
+		);
+		const row = page.getByTestId(`subprocessor-${seed!.subprocessors[1]!.slug}`);
+		await expect(row).toContainText('Irland');
+		await expect(row).toContainText('Versand transaktionaler E-Mails.');
+		await expect(row).toContainText(/Seit \d{2}\.\d{2}\.\d{4}/);
+	});
+});
+
+test.describe('questions page', () => {
+	test('names the page; the contact sentence appears only with a contact address', async ({
+		page
+	}) => {
+		await page.goto('/en/faq');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Questions');
+		const lead = page.getByTestId('faq-lead');
+		await expect(lead).toHaveText('Answers to what security questionnaires usually ask.');
+		await expect(lead.getByRole('link')).toHaveCount(0);
+
+		await withBranding(db, { contactEmail: 'trust@nordwind.example' }, async () => {
+			await page.goto('/en/faq');
+			await expect(lead).toHaveText(
+				'Answers to what security questionnaires usually ask. If yours is not here, write to us.'
+			);
+			await expect(lead.getByRole('link', { name: 'write to us' })).toHaveAttribute(
+				'href',
+				'mailto:trust@nordwind.example'
+			);
+		});
+	});
+
+	test('every public answer is a disclosure whose summary is the question; the internal one is absent', async ({
+		page
+	}) => {
+		await page.goto('/en/faq');
+		const slugs = seed!.answers.publicSlugs;
+		expect(slugs).toHaveLength(4);
+		for (const slug of slugs) {
+			const item = page.getByTestId(`answer-${slug}`);
+			await expect(item).toBeVisible();
+			expect(await item.evaluate((el) => el.tagName)).toBe('DETAILS');
+			await expect(item).toHaveAttribute('id', `question-${slug}`);
+			expect(await item.locator('summary').count()).toBe(1);
+		}
+		await expect(page.locator('details')).toHaveCount(4);
+		await expect(page.getByText('Who is on call for incidents?')).toHaveCount(0);
+		await expect(page.getByText('internal runbook')).toHaveCount(0);
+
+		const first = page.getByTestId(`answer-${slugs[0]}`);
+		await expect(first.locator('summary')).toHaveText('Is customer data encrypted?');
+		await expect(first.getByText('AES-256')).toBeHidden();
+	});
+
+	test('a summary opens and closes from the keyboard', async ({ page }) => {
+		await page.goto('/en/faq');
+		const item = page.getByTestId(`answer-${seed!.answers.publicSlugs[1]}`);
+		const summary = item.locator('summary');
+		await summary.focus();
+		await page.keyboard.press('Enter');
+		await expect(item).toHaveJSProperty('open', true);
+		await expect(item.getByText('In data centres in Germany.')).toBeVisible();
+		await page.keyboard.press('Space');
+		await expect(item).toHaveJSProperty('open', false);
+	});
+
+	test('a fragment naming a question opens it', async ({ page }) => {
+		const slug = seed!.answers.publicSlugs[2]!;
+		await page.goto(`/en/faq#question-${slug}`);
+		const item = page.getByTestId(`answer-${slug}`);
+		await expect(item).toHaveJSProperty('open', true);
+		await expect(item.getByText('within 48 hours of confirmation')).toBeVisible();
+		await expect(page.getByTestId(`answer-${seed!.answers.publicSlugs[0]}`)).toHaveJSProperty(
+			'open',
+			false
+		);
+	});
+
+	test('in print every answer is readable', async ({ page }) => {
+		await page.goto('/en/faq');
+		await expect(page.getByTestId(`answer-${seed!.answers.publicSlugs[0]}`)).toBeVisible();
+		await page.emulateMedia({ media: 'print' });
+		for (const text of [
+			'at rest with AES-256',
+			'In data centres in Germany',
+			'within 48 hours of confirmation',
+			'Yearly, by an independent firm'
+		]) {
+			await expect(page.getByText(text)).toBeVisible();
+		}
+	});
+
+	test('reads in German', async ({ page }) => {
+		await page.goto('/de/faq');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fragen');
+		await expect(page.getByTestId('faq-lead')).toContainText(
+			'Antworten auf das, was Sicherheitsfragebögen üblicherweise abfragen.'
+		);
+		await expect(
+			page.getByTestId(`answer-${seed!.answers.publicSlugs[0]}`).locator('summary')
+		).toHaveText('Werden Kundendaten verschlüsselt?');
+	});
+});
+
+test.describe('updates page', () => {
+	test('lists the updates newest first as a dated list with the kind in words', async ({
+		page
+	}) => {
+		await page.goto('/en/updates');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Updates');
+		await expect(page.getByTestId('updates-lead')).toContainText(
+			'Changes to documents, subprocessors and certifications, newest first.'
+		);
+		await expect(page.getByRole('link', { name: 'Get these by email' })).toHaveAttribute(
+			'href',
+			'/en/subscribe'
+		);
+
+		const entries = page.locator('ol > li > article');
+		await expect(entries).toHaveCount(4);
+		await expect(entries.getByRole('heading', { level: 2 })).toHaveText([
+			'Penetration test summary 2026 published',
+			'Supportdesk added as a subprocessor',
+			'ISO/IEC 27001 certificate renewed',
+			'Retirement of TLS 1.1'
+		]);
+		await expect(entries.locator('[data-tone="neutral"]')).toHaveText([
+			'Document',
+			'Subprocessor',
+			'Certification',
+			'Advisory'
+		]);
+		await expect(entries.locator('time').first()).toHaveAttribute('datetime', /^\d{4}-/);
+		await expect(entries.locator('time').first()).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+	});
+
+	test('each entry has an anchor id, its test id and its full body', async ({ page }) => {
+		await page.goto('/en/updates');
+		for (const update of seed!.updates) {
+			const entry = page.getByTestId(`update-${update.slug}`);
+			await expect(entry).toHaveAttribute('id', `update-${update.slug}`);
+		}
+		await expect(page.getByTestId(`update-${seed!.updates[1]!.slug}`)).toContainText(
+			'Supportdesk B.V. now handles our customer support ticketing.'
+		);
+	});
+
+	test('reads in German with German dates', async ({ page }) => {
+		await page.goto('/de/updates');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Neuigkeiten');
+		await expect(page.getByTestId('updates-lead')).toContainText('neueste zuerst');
+		await expect(page.locator('ol > li > article time').first()).toHaveText(
+			/^\d{2}\.\d{2}\.\d{4}$/
+		);
+		await expect(
+			page.getByRole('link', { name: 'Diese Meldungen per E-Mail erhalten' })
+		).toBeVisible();
+	});
+});
+
 // Not a test: the two pages, compared by eye with the home page. Run on demand
 // with SHOTS=1; `screenshots/` is git-ignored.
 test.describe('screenshots', () => {
@@ -401,6 +717,29 @@ test.describe('screenshots', () => {
 					await shoot(page, `${target}-default-${scheme}-${width}`, width, height, `/en/${target}`);
 				});
 			}
+		}
+	}
+
+	// The pages of the second content pass. Questions with the second answer
+	// opened (by its fragment, as a result page will link it); the others as is.
+	const PASS_TWO = [
+		['subprocessors', '/en/subprocessors'],
+		['faq', '/en/faq'],
+		['updates', '/en/updates'],
+		['subscribe', '/en/subscribe']
+	] as const;
+	const shots: [number, number, 'light' | 'dark'][] = [
+		[1440, 900, 'light'],
+		[390, 844, 'light'],
+		[1440, 900, 'dark']
+	];
+	for (const [target, path] of PASS_TWO) {
+		for (const [width, height, scheme] of shots) {
+			test(`${target} ${scheme} ${width}`, async ({ page }) => {
+				await page.emulateMedia({ colorScheme: scheme });
+				const url = target === 'faq' ? `${path}#question-${seed!.answers.publicSlugs[1]}` : path;
+				await shoot(page, `${target}-default-${scheme}-${width}`, width, height, url);
+			});
 		}
 	}
 

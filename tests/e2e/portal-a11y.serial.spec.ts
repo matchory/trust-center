@@ -2,7 +2,13 @@ import { eq, inArray } from 'drizzle-orm';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { certification, controlEvidence } from '../../src/lib/server/db/schema';
+import {
+	certification,
+	controlEvidence,
+	subprocessor,
+	subscription,
+	subscriptionTopic
+} from '../../src/lib/server/db/schema';
 import { expectAccessible } from '../helpers/a11y';
 import {
 	cleanupPortal,
@@ -24,6 +30,8 @@ let db: Db;
 let closeDb: (() => Promise<void>) | undefined;
 let seed: PortalSeed | undefined;
 let postureIds: string[] = [];
+let subscriptionId: string | undefined;
+const MANAGE_TOKEN = `a11y-manage-${Date.now()}`;
 
 // The branding setting is global, so the whole file runs in one worker, in
 // order: the default-theme cases first, then the fixture theme, which is reset
@@ -42,12 +50,37 @@ test.beforeAll(async () => {
 		controlId: seed.controlGroups[0]!.controls[0]!.id,
 		documentId: seed.documents.public.id
 	});
+	// Both registers and the external link: one subprocessor has ended, one
+	// carries an agreement. The rows go with the seed.
+	await db
+		.update(subprocessor)
+		.set({ endedAt: new Date(Date.now() - 10 * 86_400_000) })
+		.where(eq(subprocessor.id, seed.subprocessors[2]!.id));
+	await db
+		.update(subprocessor)
+		.set({ dpaUrl: 'https://nordhost.example/dpa' })
+		.where(eq(subprocessor.id, seed.subprocessors[0]!.id));
+	// A confirmed subscription, so the manage page renders with its choices.
+	const [row] = await db
+		.insert(subscription)
+		.values({
+			email: `a11y-${Date.now()}@example.test`,
+			locale: 'en',
+			confirmedAt: new Date(),
+			manageToken: MANAGE_TOKEN,
+			lastNotifiedAt: new Date()
+		})
+		.returning({ id: subscription.id });
+	subscriptionId = row!.id;
+	await db.insert(subscriptionTopic).values({ subscriptionId, topic: 'document' });
 });
 
 // Each step runs whatever the one before it did: a reset that throws must not
 // leave the seed behind, nor the connection open.
 test.afterAll(async () => {
 	try {
+		// The topics go with it (cascade).
+		if (subscriptionId) await db.delete(subscription).where(eq(subscription.id, subscriptionId));
 		await resetTheme(db);
 	} finally {
 		try {
@@ -102,6 +135,41 @@ const PAGES = [
 		name: 'security controls page',
 		path: '/en/controls',
 		ready: (page: Page) => page.getByTestId(`control-${seed!.controlGroups[1]!.controls[0]!.slug}`)
+	},
+	{
+		name: 'subprocessors page',
+		path: '/en/subprocessors',
+		ready: (page: Page) => page.getByTestId('subprocessors-former')
+	},
+	{
+		// The fragment opens the second answer, so axe judges an open disclosure too.
+		name: 'questions page',
+		get path() {
+			return `/en/faq#question-${seed!.answers.publicSlugs[1]}`;
+		},
+		ready: (page: Page) => page.getByText('In data centres in Germany.')
+	},
+	{
+		name: 'updates page',
+		path: '/en/updates',
+		ready: (page: Page) => page.getByTestId(`update-${seed!.updates[3]!.slug}`)
+	},
+	{
+		name: 'subscribe page',
+		path: '/en/subscribe',
+		ready: (page: Page) => page.getByTestId('subscribe-submit')
+	},
+	{
+		name: 'manage page',
+		get path() {
+			return `/en/subscribe/manage?token=${MANAGE_TOKEN}`;
+		},
+		ready: (page: Page) => page.getByTestId('manage-unsubscribe')
+	},
+	{
+		name: 'confirm page',
+		path: '/en/subscribe/confirm?token=none',
+		ready: (page: Page) => page.getByTestId('confirm-submit')
 	}
 ] as const;
 
@@ -118,6 +186,24 @@ for (const target of PAGES) {
 		}
 	});
 }
+
+test.describe('a refused subscribe form, default theme', () => {
+	for (const scheme of SCHEMES) {
+		test(`has no accessibility violations in ${scheme} mode`, async ({ page }) => {
+			await page.emulateMedia({ colorScheme: scheme });
+			await page.goto('/en/subscribe');
+			await page.locator('form').evaluate((form) => ((form as HTMLFormElement).noValidate = true));
+			await page.getByTestId('subscribe-email').fill('not-an-email');
+			await page.getByTestId('subscribe-submit').click();
+			// The refusal has arrived before axe judges the page that shows it.
+			await expect(page.getByTestId('subscribe-email')).toHaveAccessibleDescription(
+				/valid email address/
+			);
+			await expectScheme(page, scheme);
+			await expectAccessible(page);
+		});
+	}
+});
 
 test.describe('fixture theme', () => {
 	test.beforeAll(async () => {

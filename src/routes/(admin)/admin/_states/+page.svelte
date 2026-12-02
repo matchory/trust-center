@@ -355,6 +355,7 @@
 							name="documentIds"
 							value="pentest"
 							checked
+							data-testid="states-choice-pentest"
 							title="Penetration test summary 2026"
 							description="Findings and remediation status from the independent test."
 						>

@@ -147,6 +147,7 @@
 		>
 			{#each category.documents as doc (doc.id)}
 				{@const validity = doc.file && hasDates(doc.file) ? fileValidity(doc.file) : null}
+				{@const hasAction = doc.tier !== 'public' || doc.file !== null}
 				{#snippet action(primary: boolean)}
 					<!-- Drawn twice, one copy per layout; test ids and the size go on the wide
 					     copy only, so a test id is never two elements. -->
@@ -189,11 +190,28 @@
 						<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
 							<AccessPill tier={doc.tier} where="list" />
 							{#if validity}<StatusPill tone={TONE[validity]}>{LABEL[validity]()}</StatusPill>{/if}
+							{#if validity && doc.file?.validUntil}
+								<span class="p-small text-ink-muted"
+									>{m.documents_valid_until({
+										date: formatDay(doc.file.validUntil, data.locale)
+									})}</span
+								>
+							{/if}
 							<span class="p-small text-ink-muted"
-								>{m.portal_home_col_updated()} {formatDay(doc.updatedAt, data.locale)}</span
+								>{m.portal_home_col_updated()}
+								<time datetime={doc.updatedAt.toISOString()}
+									>{formatDay(doc.updatedAt, data.locale)}</time
+								></span
 							>
 						</span>
-						<span class="mt-2 block min-[900px]:hidden">{@render action(false)}</span>
+						<!-- Not drawn at all when the row has nothing to offer (a public document
+						     with no file in this language): an empty wrapper would still add its
+						     margin under the row. -->
+						{#if hasAction}
+							<span class="mt-2 block min-[900px]:hidden" data-testid="narrow-action-{doc.slug}"
+								>{@render action(false)}</span
+							>
+						{/if}
 					</td>
 					<td class={WIDE}><AccessPill tier={doc.tier} where="list" /></td>
 					{#if dated}

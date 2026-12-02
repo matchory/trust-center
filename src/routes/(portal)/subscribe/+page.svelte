@@ -1,16 +1,26 @@
 <script lang="ts">
+	import { CircleAlert } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
+	import ChoiceCard from '$lib/components/portal/ChoiceCard.svelte';
+	import PortalField from '$lib/components/portal/PortalField.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
+	import { PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
 	import Button from '$lib/components/ui/Button.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import { UPDATE_KINDS } from '$lib/content-types';
+	import { UPDATE_KINDS, type UpdateKind } from '$lib/content-types';
 	import { m } from '$lib/paraglide/messages.js';
-	import { updateKindLabel } from '$lib/portal/update-kinds';
+	import { updateKindLabel } from '$lib/portal/words';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	const KIND_DESCRIPTION: Record<UpdateKind, () => string> = {
+		document: () => m.portal_subscribe_kind_document(),
+		subprocessor: () => m.portal_subscribe_kind_subprocessor(),
+		certification: () => m.portal_subscribe_kind_certification(),
+		advisory: () => m.portal_subscribe_kind_advisory()
+	};
+
+	const id = $props.id();
 </script>
 
 <!-- Indexable, unlike the two token-bearing pages below it (backlog
@@ -20,8 +30,8 @@
      lot of SEO damage for a page that holds no secret. -->
 <Seo
 	baseUrl={data.baseUrl}
-	title={m.subscribe_title()}
-	description={m.subscribe_intro()}
+	title={m.portal_subscribe_title()}
+	description={m.portal_subscribe_lead()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -29,52 +39,92 @@
 />
 
 {#if form?.submitted}
-	<PageHeader size="lg" title={m.subscribe_submitted_title()} />
-	<p data-testid="subscribe-submitted" class="max-w-prose">{m.subscribe_submitted_body()}</p>
+	<header class="pt-4 pb-8">
+		<h1 class="p-title">{m.subscribe_submitted_title()}</h1>
+		<p data-testid="subscribe-submitted" class="mt-3 max-w-[62ch] p-lead text-ink-muted">
+			{m.subscribe_submitted_body()}
+		</p>
+	</header>
 {:else}
-	<PageHeader size="lg" title={m.subscribe_title()} description={m.subscribe_intro()} />
+	<header class="pt-4 pb-8">
+		<h1 class="p-title">{m.portal_subscribe_title()}</h1>
+		<p class="mt-3 max-w-[62ch] p-lead text-ink-muted">{m.portal_subscribe_lead()}</p>
+	</header>
 
-	<form method="POST" use:enhance class="max-w-xl space-y-4">
-		<Field
-			label={m.subscribe_email()}
-			error={form?.field === 'email' ? m.subscribe_error_email() : null}
-		>
-			<Input
-				name="email"
-				type="email"
-				required
-				autocomplete="email"
-				data-testid="subscribe-email"
-			/>
-		</Field>
-
-		<fieldset>
-			<legend class="mb-1 block text-base font-medium">{m.subscribe_topics()}</legend>
-			{#each UPDATE_KINDS as topic (topic)}
-				<label class="flex items-center gap-2 py-1">
-					<input
-						type="checkbox"
+	<form method="POST" use:enhance class="mb-12 grid max-w-[624px] gap-10">
+		<section aria-labelledby="{id}-topics">
+			<h2 id="{id}-topics" class="p-group">{m.portal_subscribe_topics_title()}</h2>
+			<p id="{id}-topics-hint" class="mt-1 mb-3 p-small text-ink-muted">
+				{m.portal_subscribe_topics_hint()}
+			</p>
+			<div
+				role="group"
+				aria-labelledby="{id}-topics"
+				aria-describedby="{id}-topics-hint{form?.field === 'topics' ? ` ${id}-topics-error` : ''}"
+				class="grid gap-2"
+			>
+				{#each UPDATE_KINDS as topic (topic)}
+					<!-- All selected on a fresh form. After a refusal for choosing none the
+					     page is drawn again with none; any other refusal leaves the page
+					     where it was, so the visitor's own choices stay. -->
+					<ChoiceCard
 						name="topics"
 						value={topic}
+						checked={form?.field !== 'topics'}
+						title={updateKindLabel(topic)}
+						description={KIND_DESCRIPTION[topic]()}
 						data-testid="subscribe-topic-{topic}"
-						class="accent-accent"
 					/>
-					<span>{updateKindLabel(topic)}</span>
-				</label>
-			{/each}
+				{/each}
+			</div>
 			{#if form?.field === 'topics'}
-				<p class="mt-1 text-base text-danger">{m.subscribe_error_topics()}</p>
+				<!-- A circle, not the warning triangle: a field error is not a notice
+				     (spec §8, NOTICE-GLYPH-COLLISION). -->
+				<p id="{id}-topics-error" class="mt-2 flex items-center gap-1.5 p-small text-danger">
+					<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+					{m.subscribe_error_topics()}
+				</p>
 			{/if}
-		</fieldset>
+		</section>
 
-		{#if form?.field === 'throttled'}
-			<p data-testid="subscribe-throttled" class="text-base text-danger">
-				{m.subscribe_error_throttled()}
-			</p>
-		{/if}
+		<section aria-labelledby="{id}-where" class="grid gap-3">
+			<h2 id="{id}-where" class="p-group">{m.portal_subscribe_where_title()}</h2>
+			<PortalField
+				label={m.subscribe_email()}
+				hint={m.portal_subscribe_email_hint()}
+				error={form?.field === 'email' ? m.subscribe_error_email() : null}
+			>
+				{#snippet children({ id: fieldId, describedBy, invalid })}
+					<input
+						id={fieldId}
+						type="email"
+						name="email"
+						required
+						autocomplete="email"
+						aria-describedby={describedBy}
+						aria-invalid={invalid ? 'true' : undefined}
+						data-testid="subscribe-email"
+						class={PORTAL_INPUT_CLASS}
+					/>
+				{/snippet}
+			</PortalField>
+		</section>
 
-		<Button type="submit" variant="primary" data-testid="subscribe-submit"
-			>{m.subscribe_submit()}</Button
-		>
+		<div class="grid gap-4">
+			<p class="max-w-[62ch] p-small text-ink-muted">{m.portal_subscribe_explain()}</p>
+
+			{#if form?.field === 'throttled'}
+				<p data-testid="subscribe-throttled" class="flex items-center gap-1.5 p-small text-danger">
+					<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+					{m.subscribe_error_throttled()}
+				</p>
+			{/if}
+
+			<div>
+				<Button type="submit" variant="action" data-testid="subscribe-submit"
+					>{m.subscribe_submit()}</Button
+				>
+			</div>
+		</div>
 	</form>
 {/if}
