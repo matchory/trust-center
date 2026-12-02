@@ -2,7 +2,7 @@ import { eq, inArray } from 'drizzle-orm';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { certification } from '../../src/lib/server/db/schema';
+import { certification, controlEvidence } from '../../src/lib/server/db/schema';
 import { expectAccessible } from '../helpers/a11y';
 import {
 	cleanupPortal,
@@ -36,6 +36,12 @@ test.beforeAll(async () => {
 	seed = await seedPortal(db);
 	// Every kind of row the home page's panel can draw, so axe judges all of them.
 	postureIds = (await seedPostureStatements(db, seed)).ids;
+	// A control that cites a document, so the Evidence column and its links exist
+	// for axe to judge; the group's second control cites nothing.
+	await db.insert(controlEvidence).values({
+		controlId: seed.controlGroups[0]!.controls[0]!.id,
+		documentId: seed.documents.public.id
+	});
 });
 
 // Each step runs whatever the one before it did: a reset that throws must not
@@ -85,6 +91,17 @@ const PAGES = [
 		name: 'documents page',
 		path: '/en/documents',
 		ready: (page: Page) => page.getByTestId(`document-${seed!.documents.public.slug}`)
+	},
+	{
+		// The filter row is part of what axe judges here: a current link and two quiet ones.
+		name: 'documents page with a filter applied',
+		path: '/en/documents?access=request&access=nda',
+		ready: (page: Page) => page.getByTestId(`document-${seed!.documents.nda.slug}`)
+	},
+	{
+		name: 'security controls page',
+		path: '/en/controls',
+		ready: (page: Page) => page.getByTestId(`control-${seed!.controlGroups[1]!.controls[0]!.slug}`)
 	}
 ] as const;
 
