@@ -2,7 +2,7 @@ import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { expectAccessible } from '../helpers/a11y';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
-import { applyFixtureTheme, FIXTURE_THEME, resetTheme } from '../helpers/theme';
+import { applyFixtureTheme, FIXTURE_THEME, resetTheme, withBranding } from '../helpers/theme';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -202,6 +202,54 @@ test.describe('an operator with only a light-ground logo', () => {
 		} finally {
 			await resetTheme(db);
 		}
+	});
+});
+
+test.describe('security.txt', () => {
+	test('is a 404 while no security contact is set', async ({ page, request }) => {
+		await page.goto('/en');
+		// The portal has rendered, so the 404 below is the file's, not an outage.
+		await expect(page.getByTestId('footer-subscribe')).toBeVisible();
+
+		const response = await request.get('/.well-known/security.txt', { maxRedirects: 0 });
+		expect(response.status()).toBe(404);
+		expect(response.headers()['set-cookie']).toBeUndefined();
+	});
+
+	test('is served unprefixed, as plain text, with no cookie, once a contact is set', async ({
+		page,
+		request,
+		baseURL
+	}) => {
+		const policy = 'https://nordwind.example/security-policy';
+		await withBranding(
+			db,
+			{ securityContactEmail: 'security@nordwind.example', vulnerabilityPolicyUrl: policy },
+			async () => {
+				const response = await request.get('/.well-known/security.txt', { maxRedirects: 0 });
+				expect(response.status()).toBe(200);
+				expect(response.headers()['content-type']).toBe('text/plain; charset=utf-8');
+				expect(response.headers()['x-content-type-options']).toBe('nosniff');
+				expect(response.headers()['cache-control']).toBe(
+					'public, max-age=0, s-maxage=300, must-revalidate'
+				);
+				expect(response.headers()['set-cookie']).toBeUndefined();
+
+				const lines = (await response.text()).split('\n');
+				expect(lines.slice(0, 4)).toEqual([
+					'Contact: mailto:security@nordwind.example',
+					`Policy: ${policy}`,
+					expect.stringMatching(/^Preferred-Languages: \w{2}(, \w{2})*$/),
+					`Canonical: ${baseURL}/.well-known/security.txt`
+				]);
+				expect(lines[4]).toMatch(/^Expires: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+				expect(lines[5]).toBe('');
+				expect(lines).toHaveLength(6);
+
+				await page.goto('/en');
+				await expect(page.getByTestId('footer-security')).toHaveAttribute('href', policy);
+			}
+		);
 	});
 });
 

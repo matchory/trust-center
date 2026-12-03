@@ -9,6 +9,7 @@ import {
 	setBranding,
 	type Branding
 } from '$lib/server/content/branding';
+import { securityTxtExpiry } from '$lib/server/content/security-txt';
 import { themeIssues, type ThemeIssue } from '$lib/server/content/theme';
 import { applyThemeAssets, discard } from '$lib/server/content/theme-assets';
 import { getDb } from '$lib/server/db/instance';
@@ -40,18 +41,6 @@ export const load: PageServerLoad = async () => {
 		securityExpires: securityTxtExpiry(branding.savedAt)
 	};
 };
-
-/**
- * A year after the last save: RFC 9116 asks for an `Expires` under a year out,
- * and a deployment that is saved at least yearly keeps its security.txt fresh.
- * Null before the first save, which stamps `savedAt`.
- */
-function securityTxtExpiry(savedAt: string | null): Date | null {
-	if (!savedAt) return null;
-	const expires = new Date(savedAt);
-	expires.setUTCFullYear(expires.getUTCFullYear() + 1);
-	return expires;
-}
 
 const optionalText = (value: FormDataEntryValue | null): string | null =>
 	String(value ?? '').trim() || null;
