@@ -4,15 +4,18 @@
 # A separate install rather than pruning the build stage's tree: pnpm's default
 # symlinked layout does not survive a COPY between stages, so this one asks for
 # a hoisted layout that does.
-FROM node:22-bookworm-slim AS deps
-RUN corepack enable
+FROM node:26-trixie-slim AS deps
+# Node stopped bundling corepack with 25, so it is installed, pinned, before it
+# is enabled. It still reads the pnpm version from package.json's
+# `packageManager`, which keeps that field the one place the version is named.
+RUN npm install -g corepack@0.36.0 && corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts --config.node-linker=hoisted
 
 # --- build -------------------------------------------------------------------
-FROM node:22-bookworm-slim AS build
-RUN corepack enable
+FROM node:26-trixie-slim AS build
+RUN npm install -g corepack@0.36.0 && corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
@@ -26,7 +29,9 @@ RUN pnpm paraglide:compile && pnpm build
 RUN mkdir -p /data/storage && chown -R 65532:65532 /data
 
 # --- runtime -----------------------------------------------------------------
-FROM gcr.io/distroless/nodejs22-debian12:nonroot AS runtime
+# distroless publishes Node 26 on Debian 13 only, which is why the build stages
+# above are trixie as well: one Node major and one Debian release throughout.
+FROM gcr.io/distroless/nodejs26-debian13:nonroot AS runtime
 WORKDIR /app
 
 COPY --from=deps  /app/node_modules ./node_modules
