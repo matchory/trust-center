@@ -23,14 +23,14 @@ export const BUNDLE_MAX_BYTES = 200 * 1024 * 1024;
  * ceiling is passed), the answer is `null` and nothing is recorded, so the log
  * never shows a download nobody received and nobody receives part of a bundle.
  *
- * The events are written after the archive is built and before it is returned.
- * If writing one throws, the error propagates and the response fails, and the
- * events already written stay: the log is append-only. That is the deliberate,
- * conservative order — an event without a delivery is preferable to a delivery
- * without an event.
+ * The events are written after the archive is built and before it is returned,
+ * in one transaction: if writing any of them throws, none is kept, the error
+ * propagates and the response fails — so the log never holds part of a bundle
+ * either, and nothing is delivered unrecorded.
  *
  * `at` is stamped on every page and is the archive's modification time, so the
- * same input at the same `at` produces the same bytes.
+ * same input at the same `at` produces the same bytes. `maxBytes` and `record`
+ * exist for tests: the route passes neither.
  */
 export async function bundleReadyDocuments(
 	db: Db,
@@ -42,9 +42,13 @@ export async function bundleReadyDocuments(
 		ip: string | null;
 		ua: string | null;
 		at?: Date;
+		maxBytes?: number;
+		record?: typeof recordDownload;
 	}
 ): Promise<{ filename: string; bytes: Uint8Array } | null> {
 	const at = input.at ?? new Date();
+	const maxBytes = input.maxBytes ?? BUNDLE_MAX_BYTES;
+	const record = input.record ?? recordDownload;
 	const delivered: DeliveredFile[] = [];
 	let total = 0;
 
@@ -61,7 +65,7 @@ export async function bundleReadyDocuments(
 		if (!file) return null;
 
 		total += file.bytes.byteLength;
-		if (total > BUNDLE_MAX_BYTES) return null;
+		if (total > maxBytes) return null;
 
 		delivered.push(file);
 	}
@@ -77,13 +81,15 @@ export async function bundleReadyDocuments(
 	const bytes = zipSync(entries);
 	const filename = archiveName((await getBranding(db)).organizationName, at);
 
-	for (const file of delivered) {
-		await recordDownload(db, file, {
-			requesterId: input.requester.id,
-			ip: input.ip,
-			ua: input.ua
-		});
-	}
+	await db.transaction(async (tx) => {
+		for (const file of delivered) {
+			await record(tx, file, {
+				requesterId: input.requester.id,
+				ip: input.ip,
+				ua: input.ua
+			});
+		}
+	});
 
 	return { filename, bytes };
 }
@@ -93,11 +99,15 @@ const FALLBACK_ENTRY = 'document.pdf';
 /**
  * One safe, distinct entry name per file. A stored filename is whatever an
  * operator uploaded, and an archive entry is a path an unzip tool will write:
- * so only the last path segment survives, control characters and leading dots
- * go (no hidden files, no `..`), and a name left empty becomes `document.pdf`.
- * Names are compared without case, because the archive is unpacked on file
- * systems that do, and a later duplicate gets ` (2)`, ` (3)` before its
- * extension.
+ * so only the last path segment survives; control and format characters go
+ * (C0, C1, and bidirectional overrides that make `fdp.exe` read as `exe.pdf`);
+ * leading dots go (no hidden files, no `..`) and trailing dots and spaces,
+ * which Windows drops on its own; the stem is cut so the name stays within
+ * `MAX_ENTRY`; and a name left empty becomes `document.pdf`.
+ *
+ * Names are NFC-normalised and compared without case, because the archive is
+ * unpacked on file systems that do either, and a later duplicate gets ` (2)`,
+ * ` (3)` before its extension.
  */
 export function entryNames(filenames: readonly string[]): string[] {
 	const taken = new Set<string>();
@@ -110,7 +120,8 @@ export function entryNames(filenames: readonly string[]): string[] {
 
 		let name = base;
 		for (let count = 2; taken.has(name.toLowerCase()); count++) {
-			name = `${stem} (${count})${extension}`;
+			const suffix = ` (${count})`;
+			name = `${stem.slice(0, MAX_ENTRY - extension.length - suffix.length)}${suffix}${extension}`;
 		}
 
 		taken.add(name.toLowerCase());
@@ -118,13 +129,25 @@ export function entryNames(filenames: readonly string[]): string[] {
 	});
 }
 
+/**
+ * The longest entry name written, a ` (n)` suffix included: inside the 255-byte
+ * name limit of common file systems for most names, and readable in a listing.
+ */
+const MAX_ENTRY = 180;
+
 function safeBasename(raw: string): string {
-	const segment = raw.split(/[/\\]/).pop() ?? '';
+	const segment = raw.normalize('NFC').split(/[/\\]/).pop() ?? '';
 	const cleaned = segment
-		.replace(/[\u0000-\u001f\u007f]/g, '')
+		.replace(/[\p{Cc}\p{Cf}]/gu, '')
 		.replace(/^[.\s]+/, '')
-		.trim();
-	return cleaned.length > 0 ? cleaned : FALLBACK_ENTRY;
+		.replace(/[.\s]+$/, '');
+	if (cleaned.length === 0) return FALLBACK_ENTRY;
+	if (cleaned.length <= MAX_ENTRY) return cleaned;
+
+	// Cut the stem, never the extension: a PDF must still open as one.
+	const dot = cleaned.lastIndexOf('.');
+	const extension = dot > 0 && cleaned.length - dot <= 16 ? cleaned.slice(dot) : '';
+	return `${cleaned.slice(0, MAX_ENTRY - extension.length).trimEnd()}${extension}`;
 }
 
 /**
@@ -136,7 +159,7 @@ function safeBasename(raw: string): string {
 export function archiveName(organizationName: string, at: Date): string {
 	const slug = organizationName
 		.normalize('NFKD')
-		.replace(/[̀-ͯ]/g, '')
+		.replace(/[\u0300-\u036f]/g, '')
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, '-')
 		.replace(/^-+|-+$/g, '');

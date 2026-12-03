@@ -15,6 +15,7 @@ import {
 } from '../../src/lib/server/content/documents';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	accessGrant,
 	accessRequest,
 	accessRule,
 	documentCategory,
@@ -107,7 +108,7 @@ test.afterAll(async () => {
  * coverage in request.spec.ts, and what every case here is about starts after
  * verification.
  */
-async function signIn(page: Page, domain: string): Promise<string> {
+async function signIn(page: Page, domain: string, locale = 'de'): Promise<string> {
 	const email = `portal-${randomUUID()}@${domain}`;
 	if (domain === DENY_DOMAIN) submittedEmails.push(email);
 
@@ -118,11 +119,11 @@ async function signIn(page: Page, domain: string): Promise<string> {
 		justification: null,
 		documentIds: [documentId],
 		tiers: [],
-		locale: 'de',
+		locale,
 		linkTtlMinutes: 60
 	});
 
-	await page.goto(`/de/access/verify?token=${encodeURIComponent(magicLinkToken)}`);
+	await page.goto(`/${locale}/access/verify?token=${encodeURIComponent(magicLinkToken)}`);
 	await page.getByTestId('verify-confirm').click();
 
 	// The click's navigation has to land before this returns. Most callers
@@ -132,7 +133,7 @@ async function signIn(page: Page, domain: string): Promise<string> {
 	// cookie yet, which bounces to the *public* request form — and asserting on
 	// that response's headers fails on cache-control rather than on the sign-in
 	// that actually did not happen.
-	await page.waitForURL(/\/de\/access$/);
+	await page.waitForURL(new RegExp(`/${locale}/access$`));
 
 	return email;
 }
@@ -371,6 +372,44 @@ test.describe('your documents (P4)', () => {
 		]) {
 			expect(text).not.toContain(word);
 		}
+	});
+
+	// One state for every reason there is nothing to show, and the same words
+	// for each: captured once from the declined case and compared exactly, so
+	// the three cannot drift apart.
+	test('declined, still pending and ended all read the same', async ({ page, context }) => {
+		// One page throughout, so every request carries this case's own client
+		// address; the cookie is cleared between outcomes.
+		const nothingText = async (signInWith: () => Promise<void>) => {
+			await context.clearCookies();
+			await signInWith();
+			await page.goto('/en/access');
+			const nothing = page.getByTestId('access-nothing');
+			await expect(nothing).toBeVisible();
+			return nothing.innerText();
+		};
+
+		const declined = await nothingText(async () => {
+			await signIn(page, DENY_DOMAIN, 'en');
+		});
+		expect(declined).toContain('Nothing is shared with you right now');
+
+		const pending = await nothingText(async () => {
+			// No rule matches, so the request waits for a person.
+			submittedEmails.push(await signIn(page, `portal-pending-${Date.now()}.example`, 'en'));
+		});
+		expect(pending).toBe(declined);
+
+		const ended = await nothingText(async () => {
+			const seed = await seedAccess(db, { ready: 1, waiting: 0 });
+			seeds.push(seed);
+			await db
+				.update(accessGrant)
+				.set({ expiresAt: new Date(Date.now() - 60_000) })
+				.where(eq(accessGrant.requesterId, seed.requesterId));
+			await signInAs(db, context, seed.requesterId, 'en');
+		});
+		expect(ended).toBe(declined);
 	});
 
 	test('switching language on the documents page keeps the session', async ({ page, context }) => {

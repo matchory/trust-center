@@ -320,12 +320,102 @@ describe('bundleReadyDocuments', () => {
 
 	it('writes a hostile filename as a safe entry name', async () => {
 		const holder = await seedHolder();
-		const traversal = await seedFile({ filename: '../../etc/passwd' });
-		const newline = await seedFile({ filename: 'report\nfinal.pdf' });
-		await grant(holder, [traversal.documentId, newline.documentId]);
+		const names = [
+			'../../etc/passwd',
+			'report\nfinal.pdf',
+			// A right-to-left override makes `invoice\u202Efdp.exe` display as
+			// "invoiceexe.pdf"; a C1 control rides along.
+			'invoice\u202Efdp\u0085.exe',
+			`${'a'.repeat(396)}.pdf`,
+			'notes.pdf. . .',
+			// The same visible name, composed and decomposed: one name once
+			// normalised, so two entries.
+			'Pr\u00fcfbericht.pdf',
+			'Pru\u0308fbericht.pdf'
+		];
+		const files = [];
+		for (const filename of names) files.push(await seedFile({ filename }));
+		await grant(
+			holder,
+			files.map((file) => file.documentId)
+		);
 
-		const result = await bundle(holder, [traversal.fileId, newline.fileId]);
-		expect(Object.keys(unzipSync(result!.bytes))).toEqual(['passwd', 'reportfinal.pdf']);
+		const result = await bundle(
+			holder,
+			files.map((file) => file.fileId)
+		);
+		expect(Object.keys(unzipSync(result!.bytes))).toEqual([
+			'passwd',
+			'reportfinal.pdf',
+			'invoicefdp.exe',
+			`${'a'.repeat(176)}.pdf`,
+			'notes.pdf',
+			'Pr\u00fcfbericht.pdf',
+			'Pr\u00fcfbericht (2).pdf'
+		]);
+	});
+
+	// The ceiling is all or nothing like every other refusal: a bundle that
+	// passes it is refused whole, not cut short to what fitted.
+	it('returns null and records nothing when the files pass the size ceiling', async () => {
+		const { deliverGatedFile } = await import('../../src/lib/server/delivery/serve');
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		// One stamped file's size, delivered without recording: the ceiling
+		// admits one file and not two.
+		const one = await deliverGatedFile(await db(), {
+			fileId: first.fileId,
+			requester: holder,
+			locale: 'de',
+			tiers: TIERS
+		});
+		const maxBytes = Math.floor(one!.bytes.byteLength * 1.5);
+
+		const { bundleReadyDocuments } = await import('../../src/lib/server/delivery/bundle');
+		const result = await bundleReadyDocuments(await db(), {
+			requester: holder,
+			locale: 'de',
+			fileIds: [first.fileId, second.fileId],
+			tiers: TIERS,
+			ip: null,
+			ua: null,
+			maxBytes
+		});
+		expect(result).toBeNull();
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+
+	it('keeps no event when recording one of them fails', async () => {
+		const { recordDownload } = await import('../../src/lib/server/delivery/serve');
+		const { bundleReadyDocuments } = await import('../../src/lib/server/delivery/bundle');
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		// The first event is written for real; the second write fails.
+		let calls = 0;
+		const record: typeof recordDownload = async (handle, file, ctx) => {
+			if (++calls === 2) throw new Error('audit write failed');
+			await recordDownload(handle, file, ctx);
+		};
+
+		await expect(
+			bundleReadyDocuments(await db(), {
+				requester: holder,
+				locale: 'de',
+				fileIds: [first.fileId, second.fileId],
+				tiers: TIERS,
+				ip: null,
+				ua: null,
+				record
+			})
+		).rejects.toThrow('audit write failed');
+		expect(calls).toBe(2);
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
 	});
 
 	it('produces the same bytes for the same input at the same time', async () => {
@@ -516,5 +606,19 @@ describe('GET /access/documents/all', () => {
 		await expect(get(expired)).rejects.toMatchObject({ status: 404 });
 		await expect(get(revoked)).rejects.toMatchObject({ status: 404 });
 		expect(await downloadEvents([a.fileId, b.fileId, c.fileId, d.fileId])).toHaveLength(0);
+	});
+
+	// Per person, not only per address: ten an hour, and the eleventh refused
+	// even from a fresh address. The limit is spent before the ready set is
+	// read, so a requester with nothing to bundle exercises it cheaply.
+	it('refuses the eleventh bundle in an hour for one requester', async () => {
+		const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+		const holder = await seedHolder();
+		rateLimitKeys.push(rateLimitKey('download-all:requester', holder.id));
+
+		for (let attempt = 0; attempt < 10; attempt++) {
+			await expect(get(holder)).rejects.toMatchObject({ status: 404 });
+		}
+		await expect(get(holder)).rejects.toMatchObject({ status: 429 });
 	});
 });

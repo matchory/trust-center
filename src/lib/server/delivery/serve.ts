@@ -18,6 +18,14 @@ import type { Db } from '../db';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
+ * The tiers the gated routes declare — the single download and "Download all"
+ * alike, named once so the two cannot drift. Both gated tiers, explicitly,
+ * rather than "everything that is not public": adding a tier here is a
+ * decision about what a requester session may reach, not a refactor.
+ */
+export const GATED_TIERS = ['request', 'nda'] as const satisfies readonly DocumentTier[];
+
+/**
  * The single mediated path out of storage (spec §6.5). Everything a caller can
  * influence is a file id; the storage key never appears in a URL, a response
  * header, or the HTML.

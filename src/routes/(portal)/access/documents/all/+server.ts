@@ -3,6 +3,7 @@ import { grantedDocumentList, readyFileIds } from '$lib/server/access/your-docum
 import { getConfig } from '$lib/server/config';
 import { getDb } from '$lib/server/db/instance';
 import { bundleReadyDocuments } from '$lib/server/delivery/bundle';
+import { GATED_TIERS } from '$lib/server/delivery/serve';
 import { clientIp } from '$lib/server/http/client-ip';
 import { consumeRateLimit, rateLimitKey } from '$lib/server/ratelimit';
 import type { RequestHandler } from './$types';
@@ -25,9 +26,16 @@ export const GET: RequestHandler = async (event) => {
 	const db = getDb();
 	const ip = clientIp(event);
 
-	// Its own bucket, and a small one: one request here does the work of many
-	// single downloads. A missing client address shares a bucket rather than
-	// skipping the check.
+	// Its own buckets, and small ones: one request here does the work of many
+	// single downloads. Three things follow from how they are placed:
+	//
+	// - The address limit runs before the session check, so an anonymous caller
+	//   spends only its own address's allowance; a missing address shares a
+	//   bucket rather than skipping the check.
+	// - A bundle does not consume the single download's `download:ip`
+	//   allowance. Every file in it is still audited, one event each.
+	// - Peak memory per request is roughly twice the bundle ceiling: the
+	//   stamped files and the archive built beside them.
 	const limited = await consumeRateLimit(db, {
 		key: rateLimitKey('download-all:ip', ip ?? 'unknown'),
 		limit: 10,
@@ -37,6 +45,15 @@ export const GET: RequestHandler = async (event) => {
 
 	const requester = locals.requester;
 	if (!requester) error(404, 'Not found');
+
+	// Per person as well, before any work: one requester on many addresses
+	// still gets ten bundles an hour.
+	const perRequester = await consumeRateLimit(db, {
+		key: rateLimitKey('download-all:requester', requester.id),
+		limit: 10,
+		windowSeconds: 3600
+	});
+	if (!perRequester.allowed) error(429, 'Too many requests');
 
 	// The same list the page drew its links from, so the archive holds what the
 	// page offered and nothing else.
@@ -53,9 +70,7 @@ export const GET: RequestHandler = async (event) => {
 		requester,
 		locale: locals.locale,
 		fileIds,
-		// Both gated tiers, named as the single route names them: a new tier is
-		// not served by omission.
-		tiers: ['request', 'nda'],
+		tiers: GATED_TIERS,
 		ip,
 		ua: request.headers.get('user-agent')
 	});
