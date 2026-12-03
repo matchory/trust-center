@@ -253,6 +253,13 @@
       "when": 1796249666707,
       "tag": "0035_many_white_tiger",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796286605951,
+      "tag": "0036_open_swordsman",
+      "breakpoints": true
     }
   ]
 }
