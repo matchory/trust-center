@@ -424,6 +424,15 @@ const CASES: {
 		}
 	},
 	{
+		// The root error page: an address no route matches, outside the portal layout.
+		name: 'an address that matches nothing',
+		visit: async ({ page }) => {
+			const response = await page.goto('/en/this-page-does-not-exist');
+			expect(response?.status()).toBe(404);
+			await expect(page.getByTestId('root-error')).toBeVisible();
+		}
+	},
+	{
 		// The portal's own error page answers for a section with nothing published
 		// (spec §6.1), so the seeded answers are hidden for the length of the case.
 		// A URL no route matches is not this page: SvelteKit's bare default answers

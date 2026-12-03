@@ -89,17 +89,21 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
 	try {
-		if (previousBranding) {
-			await db
-				.update(setting)
-				.set({ value: previousBranding.value })
-				.where(eq(setting.key, BRANDING_SETTING_KEY));
-		} else {
-			await db.delete(setting).where(eq(setting.key, BRANDING_SETTING_KEY));
+		try {
+			if (previousBranding) {
+				await db
+					.update(setting)
+					.set({ value: previousBranding.value })
+					.where(eq(setting.key, BRANDING_SETTING_KEY));
+			} else {
+				await db.delete(setting).where(eq(setting.key, BRANDING_SETTING_KEY));
+			}
+		} finally {
+			// Whatever the restore did, the rows this file wrote still go.
+			await db.delete(subscription).where(like(subscription.email, `overflow-${RUN}-%`));
+			await db.delete(accessRequest).where(like(accessRequest.submittedEmail, `overflow-${RUN}-%`));
+			await db.delete(outboundEmail).where(like(outboundEmail.to, `overflow-${RUN}-%`));
 		}
-		await db.delete(subscription).where(like(subscription.email, `overflow-${RUN}-%`));
-		await db.delete(accessRequest).where(like(accessRequest.submittedEmail, `overflow-${RUN}-%`));
-		await db.delete(outboundEmail).where(like(outboundEmail.to, `overflow-${RUN}-%`));
 	} finally {
 		try {
 			if (holder) await cleanupAccess(db, holder);
@@ -365,6 +369,16 @@ const ROUTES: {
 			await signInAs(db, context, holder!.requesterId, 'en');
 			await page.goto(`/en/access/agreements/${holder!.templateId}`);
 			await expect(page.getByTestId('agreement-body')).toBeVisible();
+		}
+	},
+	{
+		// The root error page: an address no route matches, outside the portal layout.
+		name: 'an address that matches nothing',
+		visit: async ({ page }) => {
+			const response = await page.goto('/en/this-page-does-not-exist');
+			expect(response?.status()).toBe(404);
+			await expect(page.getByTestId('root-error')).toBeVisible();
+			await expect(page.getByTestId('root-error')).toContainText(LONG_NAME);
 		}
 	},
 	{

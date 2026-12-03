@@ -31,8 +31,8 @@ The figures also show the **Matchory theme** (Poppins, orange action, navy foote
 is against the **product default** theme, as the brief asks, so colour, typeface and corner
 differences that come from the theme are recorded once (P1-1) and not per figure.
 
-The skim found three things worth filing that no figure would show: what a mistyped URL renders,
-how much of a phone's first screen the header takes, and the dark-mode accent's hue.
+The skim found three things no figure would show: what a mistyped URL renders (now fixed), how
+much of a phone's first screen the header takes, and the dark-mode accent's hue.
 
 ## Coverage
 
@@ -112,7 +112,7 @@ and `portal-overflow.serial.spec.ts` (34 routes at 390 and 320) cover them, and 
 
 | # | What is wrong | Verdict | Where it went |
 | - | ------------- | ------- | ------------- |
-| S-1 | **A URL no route matches** (`/en/no-such-page`) renders SvelteKit's bare default: "404" and "Not Found", no header, no navigation, no styling, outside the portal layout. The portal's own error page is reached only by a route that throws, such as an empty section. A visitor following a stale or mistyped link is dropped out of the portal. Found by the accessibility matrix, whose "not found" row now reaches the portal page through an empty section instead. | FILE | `PORTAL-UNKNOWN-URL-404` |
+| S-1 | **A URL no route matches** (`/en/no-such-page`) renders SvelteKit's bare default: "404" and "Not Found", no header, no navigation, no styling, outside the portal layout. The portal's own error page is reached only by a route that throws, such as an empty section. A visitor following a stale or mistyped link is dropped out of the portal. Found by the accessibility matrix, whose "not found" row now reaches the portal page through an empty section instead. | FIX | Root `src/routes/+error.svelte`, in `feat(portal): a designed page for an address that matches nothing`; the review ruled it a fix rather than a filing. |
 | S-2 | In dark mode the accent and the action button read as a grey blue rather than the brand's teal (default theme; the fixture's purple keeps more hue). Contrast passes everywhere; the hue is what is lost by the dark ramp's lightening. | FILE | `PORTAL-DARK-ACCENT-HUE` |
 | S-3 | At 390px the header takes three to four rows (name, two rows of navigation, language and button), about 180px in English and 250px on the gated pages, before the page's title. | FILE | `PORTAL-NARROW-HEADER-HEIGHT` |
 | S-4 | A published document in a category with no name in any locale is omitted from the documents page, the home count and search, but offered on the request page (without its summary). The request page does this deliberately (its load says so); the pages disagreeing is the finding. Seen because the access seed creates such a category. | FILE | `PORTAL-UNNAMED-CATEGORY` |
@@ -124,12 +124,13 @@ and `portal-overflow.serial.spec.ts` (34 routes at 390 and 320) cover them, and 
 
 ## What was fixed, and what was left
 
-Three FIX rows, all applied in the commit that adds this document: the product name's case in two
-portal strings (P1-13), `lang` on the language names (P1-6a) and the harness's scroll position (S-5). Every other difference from the
-figures is a recorded ruling or a spec section. Four rows are filed (S-1 to S-4), each a decision
-or a mechanism rather than a repair: a catch-all portal route, a change to the dark ramp's
-derivation, a narrow-header pattern the spec ruled out (no menu button, §6.1), and which of two
-pages is right about an unnamed category.
+Three FIX rows were applied in the commit that adds this document: the product name's case in two
+portal strings (P1-13), `lang` on the language names (P1-6a) and the harness's scroll position
+(S-5). A fourth, S-1, was first filed and then ruled a fix in review: a root `+error.svelte` now
+answers an address no route matches, in its own commit. Every other difference from the figures is
+a recorded ruling or a spec section. Three rows are filed (S-2 to S-4), each a decision or a
+mechanism rather than a repair: a change to the dark ramp's derivation, a narrow-header pattern the
+spec ruled out (no menu button, §6.1), and which of two pages is right about an unnamed category.
 
 The print check (Task 16, Part A) is recorded here because it is a capture too: the home and
 documents pages printed to A4 with thirty extra documents split no row and strand no heading; it

@@ -367,6 +367,13 @@ const STATES: [name: string, visit: (v: Visit) => Promise<void | (() => Promise<
 		}
 	],
 	[
+		'unknown-url',
+		async ({ page, locale }) => {
+			await page.goto(`/${locale}/this-page-does-not-exist`);
+			await expect(page.getByTestId('root-error')).toBeVisible();
+		}
+	],
+	[
 		'not-found',
 		async ({ page, locale }) => {
 			const ids = seed!.answers.publicIds;

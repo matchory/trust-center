@@ -1,6 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
+import { subscription, subscriptionTopic } from '../../src/lib/server/db/schema';
 import { expectAccessible } from '../helpers/a11y';
+import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
+import { signInAsAdmin } from '../helpers/admin';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
 import { applyFixtureTheme, FIXTURE_THEME, resetTheme, withBranding } from '../helpers/theme';
 
@@ -16,6 +22,22 @@ let closeDb: (() => Promise<void>) | undefined;
 let seed: PortalSeed | undefined;
 
 test.describe.configure({ mode: 'serial' });
+
+const NOWHERE = '/en/this-page-does-not-exist';
+
+/**
+ * The designed answer for an address no route matches: a 404, the root error
+ * page rather than SvelteKit's bare default, no cookie, and a way back.
+ */
+async function expectDesignedNotFound(page: Page, path: string) {
+	const response = await page.goto(path);
+	expect(response?.status()).toBe(404);
+	await expect(page.getByTestId('root-error')).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('This page does not exist');
+	// A 404 is never stored as the page a shared cache hands the next visitor.
+	expect(response?.headers()['cache-control'] ?? '').not.toMatch(/s-maxage|public/);
+	expect(await page.context().cookies()).toHaveLength(0);
+}
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
@@ -109,6 +131,50 @@ test.describe('default theme', () => {
 		// No security contact is configured by default, so neither entry exists.
 		await expect(page.getByTestId('footer-security')).toHaveCount(0);
 		await expect(page.getByTestId('footer-status')).toHaveCount(0);
+	});
+
+	test('an address that matches nothing gets a designed page with the way back', async ({
+		page
+	}) => {
+		await expectDesignedNotFound(page, NOWHERE);
+		await expect(page.locator('header').getByRole('link').first()).toHaveText('Trust Center');
+		await page.getByTestId('root-error-back').click();
+		await expect(page).toHaveURL(/\/en$/);
+		await expect(page.getByTestId('nav-overview')).toBeVisible();
+	});
+
+	test('the designed 404 is accessible in both schemes', async ({ page }) => {
+		for (const scheme of ['light', 'dark'] as const) {
+			await page.emulateMedia({ colorScheme: scheme });
+			await expectDesignedNotFound(page, NOWHERE);
+			await expectAccessible(page);
+		}
+	});
+
+	test('an unprefixed unknown address is given a locale first, then the same 404', async ({
+		page
+	}) => {
+		// The browser asks for German (playwright.config.ts), so that is the prefix.
+		const response = await page.goto('/this-page-does-not-exist');
+		expect(response?.status()).toBe(404);
+		await expect(page).toHaveURL(/\/de\/this-page-does-not-exist$/);
+		await expect(page.getByTestId('root-error')).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Diese Seite gibt es nicht');
+	});
+
+	test('an unknown address under the console shows the same neutral page, signed out or in', async ({
+		page
+	}) => {
+		await expectDesignedNotFound(page, '/en/admin/this-page-does-not-exist');
+		// Nothing of the console: no navigation, no link into it.
+		await expect(page.locator('[data-testid^="admin-nav-"]')).toHaveCount(0);
+		await expect(page.locator('a[href*="/admin"]')).toHaveCount(0);
+
+		await signInAsAdmin(page);
+		const response = await page.goto('/en/admin/this-page-does-not-exist');
+		expect(response?.status()).toBe(404);
+		await expect(page.getByTestId('root-error')).toBeVisible();
+		await expect(page.locator('[data-testid^="admin-nav-"]')).toHaveCount(0);
 	});
 
 	test('print hides the navigation, the buttons and the footer links', async ({ page }) => {
@@ -209,28 +275,58 @@ test.describe('fixture theme', () => {
 
 	test('every portal page loads only same-origin resources, the theme files included', async ({
 		page,
+		context,
 		baseURL
 	}) => {
 		const origin = new URL(baseURL!).origin;
 		const seen: string[] = [];
 		page.on('request', (request) => seen.push(request.url()));
 
-		for (const path of [
-			'/en',
-			'/en/documents',
-			'/en/controls',
-			'/en/subprocessors',
-			'/en/faq',
-			'/en/updates',
-			'/en/subscribe',
-			'/en/search?q=iso',
-			'/en/request',
-			'/en/access/verify?token=x',
-			'/de'
-		]) {
-			const response = await page.goto(path);
-			expect(response?.status(), `${path} must render`).toBe(200);
+		// A gated page and a token page too: both render the theme, and the gated
+		// one is the only page that holds a visitor's documents.
+		const holder: AccessSeed = await seedAccess(db, { ready: 2, waiting: 0 });
+		const manageToken = `shell-manage-${randomUUID()}`;
+		const [row] = await db
+			.insert(subscription)
+			.values({
+				email: `shell-${randomUUID()}@example.test`,
+				locale: 'en',
+				confirmedAt: new Date(),
+				manageToken,
+				lastNotifiedAt: new Date()
+			})
+			.returning({ id: subscription.id });
+		await db.insert(subscriptionTopic).values({ subscriptionId: row!.id, topic: 'document' });
+
+		try {
+			for (const [path, status] of [
+				['/en', 200],
+				['/en/documents', 200],
+				['/en/controls', 200],
+				['/en/subprocessors', 200],
+				['/en/faq', 200],
+				['/en/updates', 200],
+				['/en/subscribe', 200],
+				[`/en/subscribe/manage?token=${manageToken}`, 200],
+				['/en/search?q=iso', 200],
+				['/en/request', 200],
+				['/en/access/verify?token=x', 200],
+				['/de', 200],
+				[NOWHERE, 404]
+			] as const) {
+				const response = await page.goto(path);
+				expect(response?.status(), `${path} must answer ${status}`).toBe(status);
+				await page.waitForLoadState('networkidle');
+			}
+
+			await signInAs(db, context, holder.requesterId, 'en');
+			const gated = await page.goto('/en/access');
+			expect(gated?.status()).toBe(200);
+			await expect(page.getByTestId('access-download-all')).toBeVisible();
 			await page.waitForLoadState('networkidle');
+		} finally {
+			await db.delete(subscription).where(eq(subscription.id, row!.id));
+			await cleanupAccess(db, holder);
 		}
 
 		// The theme really was loaded, or "nothing foreign" would prove little.
@@ -242,6 +338,20 @@ test.describe('fixture theme', () => {
 			return !['data:', 'blob:'].includes(parsed.protocol) && parsed.origin !== origin;
 		});
 		expect(foreign).toEqual([]);
+	});
+
+	test('the designed 404 carries the theme and stays accessible', async ({ page }) => {
+		for (const scheme of ['light', 'dark'] as const) {
+			await page.emulateMedia({ colorScheme: scheme });
+			await expectDesignedNotFound(page, NOWHERE);
+			await expect(page.getByTestId('header-logo')).toHaveAccessibleName(
+				FIXTURE_THEME.organizationName
+			);
+			expect(
+				await page.getByTestId('root-error').evaluate((el) => getComputedStyle(el).fontFamily)
+			).toMatch(/^"?Operator"?,/);
+			await expectAccessible(page);
+		}
 	});
 
 	test('the footer shows the dark-ground logo', async ({ page }) => {
