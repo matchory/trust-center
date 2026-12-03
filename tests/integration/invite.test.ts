@@ -1,0 +1,579 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+	InviteDeniedByRule,
+	inviteRequester,
+	InviteRejected
+} from '../../src/lib/server/access/requests';
+import { createRule } from '../../src/lib/server/access/rules';
+import { grantState, mayDownload } from '../../src/lib/server/access/grants';
+import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
+import { createDb, type Db } from '../../src/lib/server/db';
+import {
+	accessGrant,
+	accessGroup,
+	accessRule,
+	auditEvent,
+	document as documentTable,
+	documentCategory,
+	magicLink,
+	ndaAcceptance,
+	ndaTemplate,
+	ndaTemplateVersion,
+	outboundEmail,
+	requester as requesterTable,
+	requesterSession,
+	staffUser
+} from '../../src/lib/server/db/schema';
+import { consumeSignInLink } from '../../src/lib/server/access/verify';
+import {
+	createRequesterSession,
+	validateRequesterSession
+} from '../../src/lib/server/identity/requester';
+import { activateGrants } from '../../src/lib/server/nda/activation';
+import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
+import { seedAgreement, seedDocument, seedStaff } from '../setup/fixtures';
+
+const LOCALES = ['de', 'en'];
+const BASE_URL = 'https://trust.example';
+
+let db: Db;
+let close: () => Promise<void>;
+
+let staffId: string;
+/** A `request`-tier document nothing gates. */
+let openDoc: string;
+/** A `request`-tier document whose group carries an agreement. */
+let gatedDoc: string;
+let gatedGroup: string;
+/** A group carrying no agreement, holding `openDoc`. */
+let plainGroup: string;
+let templateId: string;
+let versionId: string;
+let sha256: string;
+
+/**
+ * Every row this file created, so the cleanup is scoped to them. The suite
+ * shares one database and vitest orders files by size, so a table-wide sweep
+ * here turns this file's leftovers into another file's failure.
+ */
+const emails: string[] = [];
+const categories: string[] = [];
+const ruleIds: string[] = [];
+
+/** The shape every test varies from: one open document, one term, no groups. */
+function invitation(overrides: Partial<Parameters<typeof inviteRequester>[1]> = {}) {
+	// Pushed after the overrides are merged, not before: a test that names its
+	// own address (the deny-rule cases all do) would otherwise leave the row it
+	// created out of the cleanup and register one that never existed.
+	const input = {
+		email: `invitee-${randomUUID()}@invited-${Date.now()}.example`,
+		name: 'Ingrid Invitee',
+		company: 'Invited GmbH',
+		locale: 'de',
+		documentIds: [openDoc],
+		tiers: [],
+		groupIds: [],
+		termDays: 30,
+		acceptanceDueDays: 14,
+		staffUserId: staffId,
+		locales: LOCALES,
+		acceptanceScope: 'person' as const,
+		defaultTemplateId: null,
+		linkTtlMinutes: 60,
+		baseUrl: BASE_URL,
+		organizationName: 'Acme GmbH',
+		ip: null,
+		ua: null,
+		...overrides
+	};
+
+	emails.push(input.email);
+	return input;
+}
+
+async function grantRow(grantId: string) {
+	const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId)).limit(1);
+	return row!;
+}
+
+/** The token the queued invitation actually carries — the only copy that exists. */
+async function queuedSignInToken(email: string): Promise<string> {
+	const [row] = await db.select().from(outboundEmail).where(eq(outboundEmail.to, email)).limit(1);
+
+	expect(row, 'no invitation was queued').toBeDefined();
+	expect(row!.template).toBe('invite');
+
+	const url = new URL(String((row!.payload as { url: string }).url));
+	return url.searchParams.get('token')!;
+}
+
+beforeAll(async () => {
+	const url = process.env.TEST_DATABASE_URL;
+	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
+	({ db, close } = createDb(url));
+
+	staffId = await seedStaff(db);
+
+	const openSlug = `inv-open-${randomUUID().slice(0, 8)}`;
+	const gatedSlug = `inv-gated-${randomUUID().slice(0, 8)}`;
+	openDoc = await seedDocument(db, { slug: openSlug, tier: 'request' });
+	gatedDoc = await seedDocument(db, { slug: gatedSlug, tier: 'request' });
+	categories.push(`cat-${openSlug}`, `cat-${gatedSlug}`);
+
+	({ templateId, versionId, sha256 } = await seedAgreement(db, {
+		slug: `inv-nda-${randomUUID().slice(0, 8)}`,
+		locales: LOCALES
+	}));
+
+	// The gate is a group carrying an agreement rather than the `nda` tier: that
+	// one needs `nda.default_template_id`, and `setting` is a global row other
+	// files in this suite delete wholesale.
+	gatedGroup = await createGroup(db, {
+		slug: `inv-grp-${randomUUID().slice(0, 8)}`,
+		position: 0,
+		ndaTemplateId: templateId
+	});
+	await setDocumentGroups(db, gatedDoc, [gatedGroup]);
+
+	// Carries no agreement, so an invitation scoped to it stays live — which is
+	// what makes the grant-derived document count observable at all. A group
+	// scope names no documents, so the count cannot come from the form.
+	plainGroup = await createGroup(db, {
+		slug: `inv-plain-${randomUUID().slice(0, 8)}`,
+		position: 0,
+		ndaTemplateId: null
+	});
+	await setDocumentGroups(db, openDoc, [plainGroup]);
+});
+
+afterAll(async () => {
+	// Children before parents, and grants before the group their scope names:
+	// `access_grant_group.group_id` is ON DELETE RESTRICT, and
+	// `nda_acceptance.version_id` and `access_group.nda_template_id` both are
+	// too. `audit_event` is append-only and is deliberately not swept.
+	const ids = await db
+		.select({ id: requesterTable.id })
+		.from(requesterTable)
+		.where(inArray(requesterTable.email, emails.length > 0 ? emails : ['']));
+
+	const requesterIds = ids.map((row) => row.id);
+
+	if (requesterIds.length > 0) {
+		await db.delete(accessGrant).where(inArray(accessGrant.requesterId, requesterIds));
+		await db.delete(ndaAcceptance).where(inArray(ndaAcceptance.requesterId, requesterIds));
+		await db.delete(requesterSession).where(inArray(requesterSession.requesterId, requesterIds));
+		await db.delete(magicLink).where(inArray(magicLink.requesterId, requesterIds));
+		await db.delete(requesterTable).where(inArray(requesterTable.id, requesterIds));
+	}
+
+	if (emails.length > 0) await db.delete(outboundEmail).where(inArray(outboundEmail.to, emails));
+
+	// Before any label a rule could point at — `access_rule.required_label_id`
+	// is RESTRICT. This file writes no labels, so there is nothing to order
+	// against yet; the delete stays here so that adding one cannot get it wrong.
+	// `access_rule_tier` cascades.
+	if (ruleIds.length > 0) await db.delete(accessRule).where(inArray(accessRule.id, ruleIds));
+
+	await db.delete(accessGroup).where(inArray(accessGroup.id, [gatedGroup, plainGroup]));
+	await db.delete(documentTable).where(inArray(documentTable.id, [openDoc, gatedDoc]));
+	await db.delete(documentCategory).where(inArray(documentCategory.slug, categories));
+	await db.delete(ndaTemplateVersion).where(eq(ndaTemplateVersion.id, versionId));
+	await db.delete(ndaTemplate).where(eq(ndaTemplate.id, templateId));
+	await db.delete(staffUser).where(eq(staffUser.id, staffId));
+
+	await close();
+});
+
+describe('inviteRequester', () => {
+	it('mints a grant with no request behind it', async () => {
+		const input = invitation();
+		const { grantId, requesterId, inert } = await inviteRequester(db, input);
+
+		const row = await grantRow(grantId);
+
+		// The point of the whole feature: a grant answering no request. Nothing
+		// wrote `access_request`, so `source = 'invite'` stays unwritten.
+		expect(row.requestId).toBeNull();
+		expect(row.requesterId).toBe(requesterId);
+		expect(inert).toBe(false);
+		expect(grantState(row, new Date())).toBe('active');
+		expect(row.termDays).toBe(30);
+	});
+
+	it('queues the invitation as mail rather than sending it', async () => {
+		const input = invitation();
+		await inviteRequester(db, input);
+
+		const [row] = await db
+			.select()
+			.from(outboundEmail)
+			.where(eq(outboundEmail.to, input.email))
+			.limit(1);
+
+		expect(row!.status).toBe('pending');
+		// Its own template, not the bare `sign_in` mail: an invitation is the one
+		// message here that arrives from an organisation the reader never
+		// contacted, and a link with no sender reads as phishing.
+		expect(row!.template).toBe('invite');
+		// The requester's locale, not the operator's.
+		expect(row!.locale).toBe('de');
+
+		const payload = row!.payload as Record<string, unknown>;
+		expect(String(payload.url)).toContain(`${BASE_URL}/de/access/verify`);
+		expect(payload.organization).toBe('Acme GmbH');
+		// What the invitation actually covers, and how long the link lasts —
+		// the two facts `sign_in` cannot carry.
+		expect(payload.documentCount).toBe(1);
+		expect(payload.linkTtlMinutes).toBe(60);
+		// Nothing about the operator who sent it, and no document titles.
+		expect(JSON.stringify(payload)).not.toContain('Ingrid');
+	});
+
+	it('counts what a live invitation confers rather than the documents it named', async () => {
+		// A group or a tier names no documents at all, so `documentIds.length`
+		// would tell the invitee they have nothing. The count is asked of the
+		// grant, exactly as the approval mail's is.
+		const input = invitation({ documentIds: [], groupIds: [plainGroup] });
+		const { inert } = await inviteRequester(db, input);
+		expect(inert).toBe(false);
+
+		const [row] = await db
+			.select()
+			.from(outboundEmail)
+			.where(eq(outboundEmail.to, input.email))
+			.limit(1);
+
+		expect(Number((row!.payload as { documentCount: number }).documentCount)).toBe(1);
+	});
+
+	it('records the invite against the grant, with no personal data in meta', async () => {
+		const input = invitation({ tiers: ['request'], groupIds: [] });
+		const { grantId } = await inviteRequester(db, input);
+
+		const [event] = await db
+			.select()
+			.from(auditEvent)
+			.where(and(eq(auditEvent.subjectId, grantId), eq(auditEvent.action, 'access_grant.invited')))
+			.limit(1);
+
+		expect(event, 'the invite recorded no audit event').toBeDefined();
+		expect(event!.subjectType).toBe('access_grant');
+		// The staff member asserted the address; they are the actor.
+		expect(event!.actorType).toBe('staff');
+		expect(event!.actorId).toBe(staffId);
+
+		// The invariant, stated as an assertion rather than as a convention:
+		// requester personal data reaches `audit_event` only through `ip`, `ua`
+		// and `actor_id`, because those three are the only columns
+		// `purgeRequester` may clear. An address in `meta` would survive erasure.
+		const meta = event!.meta as Record<string, unknown>;
+		expect(Object.keys(meta).sort()).toEqual(
+			['documentCount', 'domain', 'groupIds', 'requirements', 'termDays', 'tiers'].sort()
+		);
+
+		const published = JSON.stringify(meta).toLowerCase();
+		expect(published).not.toContain(input.email);
+		expect(published).not.toContain('ingrid');
+		expect(published).not.toContain('invited gmbh');
+		// The domain is the company's, which is what rules match on — the same
+		// line the staff decision event draws.
+		expect(meta.domain).toBe(input.email.split('@')[1]);
+	});
+
+	it('refuses an invitation that grants nothing', async () => {
+		await expect(
+			inviteRequester(db, invitation({ documentIds: [], tiers: [], groupIds: [] }))
+		).rejects.toThrow(InviteRejected);
+	});
+
+	it('refuses a document this phase cannot gate', async () => {
+		const slug = `inv-draft-${randomUUID().slice(0, 8)}`;
+		const draft = await seedDocument(db, { slug, tier: 'request', status: 'draft' });
+		categories.push(`cat-${slug}`);
+
+		await expect(inviteRequester(db, invitation({ documentIds: [draft] }))).rejects.toThrow(
+			InviteRejected
+		);
+
+		await db.delete(documentTable).where(eq(documentTable.id, draft));
+	});
+
+	it('keeps what a returning prospect declared themselves', async () => {
+		const input = invitation();
+		const { requesterId } = await inviteRequester(db, input);
+
+		await db
+			.update(requesterTable)
+			.set({ name: 'Self Declared', company: 'Self GmbH' })
+			.where(eq(requesterTable.id, requesterId));
+
+		// A second invitation to the same address must not overwrite the identity
+		// the person gave at their own verification with what an operator typed.
+		const second = await inviteRequester(db, {
+			...input,
+			name: 'Operator Typo',
+			company: 'Typo AG'
+		});
+
+		expect(second.requesterId).toBe(requesterId);
+
+		const [row] = await db
+			.select()
+			.from(requesterTable)
+			.where(eq(requesterTable.id, requesterId))
+			.limit(1);
+
+		expect(row!.name).toBe('Self Declared');
+		expect(row!.company).toBe('Self GmbH');
+	});
+});
+
+describe('an invitation whose scope carries an agreement', () => {
+	it('tells the invitee how many documents the scope names, not how many the form listed', async () => {
+		// Inert, so nothing is conferred yet and the live count is 0; and a group
+		// names no documents, so the form's own list is empty too. Either would
+		// put "0 document(s)" in the first mail a prospect ever gets.
+		const input = invitation({ documentIds: [], groupIds: [gatedGroup] });
+		const { inert } = await inviteRequester(db, input);
+		expect(inert).toBe(true);
+
+		const [row] = await db
+			.select()
+			.from(outboundEmail)
+			.where(eq(outboundEmail.to, input.email))
+			.limit(1);
+
+		expect(Number((row!.payload as { documentCount: number }).documentCount)).toBe(1);
+	});
+
+	it('mints an inert grant and hands nothing over until the link is followed and the agreement accepted', async () => {
+		const input = invitation({ documentIds: [], groupIds: [gatedGroup] });
+		const { grantId, requesterId, inert, agreementCount } = await inviteRequester(db, input);
+
+		expect(inert).toBe(true);
+		expect(agreementCount).toBe(1);
+
+		const row = await grantRow(grantId);
+		expect(row.requestId).toBeNull();
+		// Inert: no clock, a deadline instead. The agreement gates an invite
+		// exactly as it gates a staff approval.
+		expect(row.expiresAt).toBeNull();
+		expect(row.acceptanceDueAt).not.toBeNull();
+		expect(grantState(row, new Date())).toBe('pending_acceptance');
+		expect(await mayDownload(db, requesterId, gatedDoc, { locales: LOCALES })).toBe(false);
+
+		// No session exists yet. This is the property that replaces verification:
+		// a staff member asserted the address, so the requester row exists before
+		// anybody proved control of the mailbox — and no access is reachable,
+		// because a requester session only ever comes from consuming the link.
+		const sessions = await db
+			.select()
+			.from(requesterSession)
+			.where(eq(requesterSession.requesterId, requesterId));
+		expect(sessions).toHaveLength(0);
+
+		const token = await queuedSignInToken(input.email);
+
+		// Following the link is what proves control of the mailbox, and it is the
+		// only way to a session.
+		const signedIn = await consumeSignInLink(db, { token, ip: null, ua: null });
+		expect(signedIn?.requesterId).toBe(requesterId);
+
+		const { token: sessionToken } = await createRequesterSession(db, {
+			requesterId,
+			ttlHours: 1
+		});
+		expect((await validateRequesterSession(db, sessionToken))?.requester.id).toBe(requesterId);
+
+		// Single-use: the link is spent, so a leaked copy is not a second session.
+		expect(await consumeSignInLink(db, { token, ip: null, ua: null })).toBeNull();
+
+		// A session is not access. The agreement is still outstanding.
+		expect(await mayDownload(db, requesterId, gatedDoc, { locales: LOCALES })).toBe(false);
+
+		await recordAcceptance(db, {
+			requesterId,
+			versionId,
+			typedName: 'Ingrid Invitee',
+			sha256,
+			ip: null,
+			ua: null,
+			locales: LOCALES
+		});
+		await activateGrants(db, requesterId, { scope: 'person', locales: LOCALES });
+
+		expect(await mayDownload(db, requesterId, gatedDoc, { locales: LOCALES })).toBe(true);
+
+		const activated = await grantRow(grantId);
+		expect(activated.expiresAt).not.toBeNull();
+		expect(grantState(activated, new Date())).toBe('active');
+	});
+
+	it('activates immediately for an invitee who already holds the acceptance', async () => {
+		// §9.9's return-visit fast path, reached from the invite side: the
+		// acceptance already exists, so the grant has nothing to wait on.
+		const first = invitation({ documentIds: [], groupIds: [gatedGroup] });
+		const { requesterId } = await inviteRequester(db, first);
+
+		await recordAcceptance(db, {
+			requesterId,
+			versionId,
+			typedName: 'Ingrid Invitee',
+			sha256,
+			ip: null,
+			ua: null,
+			locales: LOCALES
+		});
+
+		const { grantId, inert } = await inviteRequester(db, {
+			...first,
+			documentIds: [],
+			groupIds: [gatedGroup]
+		});
+
+		// Still minted inert — the requirement is recorded either way — but
+		// activated in the same transaction.
+		expect(inert).toBe(true);
+		expect((await grantRow(grantId)).expiresAt).not.toBeNull();
+		expect(await mayDownload(db, requesterId, gatedDoc, { locales: LOCALES })).toBe(true);
+	});
+});
+
+describe('an invitation to a domain a deny rule covers', () => {
+	/** A unique wildcard `deny` rule, and the domain family it covers. */
+	async function denyRule() {
+		const base = `denied-${randomUUID().slice(0, 8)}.example`;
+		const id = await createRule(db, {
+			pattern: `*.${base}`,
+			action: 'deny',
+			tiers: [],
+			priority: 10,
+			requiredLabelId: null,
+			note: 'Competitor — do not send documents'
+		});
+		ruleIds.push(id);
+
+		return { id, base, pattern: `*.${base}` };
+	}
+
+	it('refuses an unconfirmed invitation and writes nothing', async () => {
+		const rule = await denyRule();
+		const input = invitation({ email: `invitee-${randomUUID().slice(0, 8)}@sub.${rule.base}` });
+
+		// Rules route submissions to a human and the inviting operator is that
+		// human — but they must not walk past a colleague's block unaware of it,
+		// so the first attempt is refused and names the rule.
+		const refusal = await inviteRequester(db, input).catch((cause: unknown) => cause);
+
+		expect(refusal).toBeInstanceOf(InviteDeniedByRule);
+		expect((refusal as InviteDeniedByRule).rule.id).toBe(rule.id);
+		expect((refusal as InviteDeniedByRule).rule.pattern).toBe(rule.pattern);
+		// The note is operator free text. It reaches the screen the operator is
+		// already on and nowhere else — never `meta`, never the mail.
+		expect((refusal as InviteDeniedByRule).rule.note).toBe('Competitor — do not send documents');
+
+		// The whole transaction rolled back: no grant, no requester, no mail.
+		const requesters = await db
+			.select()
+			.from(requesterTable)
+			.where(eq(requesterTable.email, input.email));
+		expect(requesters).toHaveLength(0);
+
+		const queued = await db.select().from(outboundEmail).where(eq(outboundEmail.to, input.email));
+		expect(queued).toHaveLength(0);
+	});
+
+	it('sends a confirmed invitation and records which rule was confirmed past', async () => {
+		const rule = await denyRule();
+		const input = invitation({
+			email: `invitee-${randomUUID().slice(0, 8)}@sub.${rule.base}`,
+			confirmedDenyRuleId: rule.id
+		});
+
+		const { grantId } = await inviteRequester(db, input);
+		expect((await grantRow(grantId)).requestId).toBeNull();
+
+		const [event] = await db
+			.select()
+			.from(auditEvent)
+			.where(and(eq(auditEvent.subjectId, grantId), eq(auditEvent.action, 'access_grant.invited')))
+			.limit(1);
+
+		const meta = event!.meta as Record<string, unknown>;
+		// The rule's id, not a bare boolean: the audit log has to name *which*
+		// colleague's block was overridden. And still no personal data — the note
+		// and the address are both absent from a column nothing can redact.
+		expect(meta.confirmedDenyRuleId).toBe(rule.id);
+		expect(JSON.stringify(meta)).not.toContain('Competitor');
+		expect(JSON.stringify(meta).toLowerCase()).not.toContain(input.email);
+	});
+
+	it('refuses a confirmation given for a different rule', async () => {
+		const rule = await denyRule();
+		const other = await denyRule();
+		const input = invitation({
+			email: `invitee-${randomUUID().slice(0, 8)}@sub.${rule.base}`,
+			confirmedDenyRuleId: other.id
+		});
+
+		// A confirmation is for one block. Carrying the id rather than a boolean
+		// is what stops one an operator ticked for a rule they read from clearing
+		// a different rule somebody wrote in the meantime.
+		await expect(inviteRequester(db, input)).rejects.toThrow(InviteDeniedByRule);
+	});
+
+	it('does not warn for a bare domain under a wildcard rule', async () => {
+		const rule = await denyRule();
+
+		// CLAUDE.md, and the rule engine's own rule: `acme.example` and
+		// `*.acme.example` are different patterns and neither implies the other.
+		// The matching here has to agree with what a submission would have got,
+		// which is why it goes through `decideFromRules` rather than a comparison
+		// of its own.
+		const input = invitation({ email: `invitee-${randomUUID().slice(0, 8)}@${rule.base}` });
+		const { grantId } = await inviteRequester(db, input);
+
+		const [event] = await db
+			.select()
+			.from(auditEvent)
+			.where(and(eq(auditEvent.subjectId, grantId), eq(auditEvent.action, 'access_grant.invited')))
+			.limit(1);
+
+		expect((event!.meta as Record<string, unknown>).confirmedDenyRuleId).toBeUndefined();
+	});
+
+	it('does not warn for a rule that denies some other domain', async () => {
+		await denyRule();
+
+		const { grantId } = await inviteRequester(db, invitation());
+
+		const [event] = await db
+			.select()
+			.from(auditEvent)
+			.where(and(eq(auditEvent.subjectId, grantId), eq(auditEvent.action, 'access_grant.invited')))
+			.limit(1);
+
+		expect((event!.meta as Record<string, unknown>).confirmedDenyRuleId).toBeUndefined();
+	});
+
+	it('does not warn for a rule that reviews rather than denies', async () => {
+		// Only a block needs confirming. A `review` rule asks for a human, and
+		// the operator typing the address is one.
+		const base = `reviewed-${randomUUID().slice(0, 8)}.example`;
+		ruleIds.push(
+			await createRule(db, {
+				pattern: `*.${base}`,
+				action: 'review',
+				tiers: [],
+				priority: 10,
+				requiredLabelId: null,
+				note: null
+			})
+		);
+
+		const input = invitation({ email: `invitee-${randomUUID().slice(0, 8)}@sub.${base}` });
+		await expect(inviteRequester(db, input)).resolves.toBeDefined();
+	});
+});

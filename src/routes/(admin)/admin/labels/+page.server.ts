@@ -1,0 +1,101 @@
+import { fail } from '@sveltejs/kit';
+import { z } from 'zod';
+import { requireAdminRole } from '$lib/server/admin/guard';
+import {
+	createLabel,
+	deleteLabel,
+	labelSchema,
+	LabelInUse,
+	listLabels
+} from '$lib/server/access/labels';
+import { recordEvent } from '$lib/server/audit';
+import { duplicateFail, type AdminActionFailure } from '$lib/server/admin/actions';
+import { getDb } from '$lib/server/db/instance';
+import { clientIp } from '$lib/server/http/client-ip';
+import type { Actions, PageServerLoad } from './$types';
+
+// Admin only, not approver: a label is what an access rule keys on, so creating
+// one edits the shape of the policy rather than working a queue.
+const MESSAGE = 'Labels are restricted to administrators.';
+
+export const load: PageServerLoad = async ({ locals }) => {
+	requireAdminRole(locals, MESSAGE);
+
+	return { labels: await listLabels(getDb()) };
+};
+
+export const actions: Actions = {
+	create: async (event) => {
+		const staff = requireAdminRole(event.locals, MESSAGE);
+
+		const form = await event.request.formData();
+		const parsed = labelSchema.safeParse({
+			key: form.get('key'),
+			description: form.get('description') ?? ''
+		});
+
+		if (!parsed.success) {
+			// Typed against the shared failure shape: the `delete` action below
+			// also returns a `message`, and svelte-kit's `form` is a union across
+			// every action in the file, so an untyped literal here would drop the
+			// property from that union rather than leaving it optional.
+			return fail<AdminActionFailure>(400, {
+				field: String(parsed.error.issues[0]?.path[0] ?? 'key')
+			});
+		}
+
+		const db = getDb();
+
+		let id: string;
+		try {
+			id = await createLabel(db, parsed.data);
+		} catch (cause) {
+			return duplicateFail(cause, 'key');
+		}
+
+		await recordEvent(db, {
+			action: 'label.created',
+			actor: { type: 'staff', id: staff.id },
+			subjectType: 'label',
+			subjectId: id,
+			ip: clientIp(event) ?? undefined,
+			meta: { key: parsed.data.key }
+		});
+
+		return { created: true };
+	},
+
+	delete: async (event) => {
+		const staff = requireAdminRole(event.locals, MESSAGE);
+
+		const form = await event.request.formData();
+		const parsed = z.string().uuid().safeParse(form.get('id'));
+		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'id' });
+
+		const db = getDb();
+
+		let deleted: boolean;
+		try {
+			deleted = await deleteLabel(db, parsed.data);
+		} catch (cause) {
+			// The same shape a group in use uses: 409, and the form says why.
+			if (cause instanceof LabelInUse)
+				return fail<AdminActionFailure>(409, { field: 'label', message: 'in_use' });
+			throw cause;
+		}
+
+		// Nothing transitioned, so nothing is narrated — the log is append-only
+		// and an event describing a deletion that did not happen is permanent.
+		if (!deleted) return { deleted: false };
+
+		await recordEvent(db, {
+			action: 'label.deleted',
+			actor: { type: 'staff', id: staff.id },
+			subjectType: 'label',
+			subjectId: parsed.data,
+			ip: clientIp(event) ?? undefined
+		});
+
+		return { deleted: true };
+	}
+};

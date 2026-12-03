@@ -98,8 +98,8 @@ describe('the delivery span', () => {
 	//
 	// The recipient assertions ride along here rather than in a case of their
 	// own, because a separate case would run after `beforeEach` reset the
-	// exporter and would pass over an empty array — the vacuous shape this
-	// branch's carry-over §4 exists to record.
+	// exporter and would pass over an empty array — a vacuous shape that
+	// asserts nothing.
 	it('encloses the watermark span on the gated path, so the buffering is measurable', async () => {
 		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
 		const { getDb } = await import('../../src/lib/server/db/instance');

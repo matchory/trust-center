@@ -1,8 +1,10 @@
-import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { subscription } from '../../src/lib/server/db/schema';
 import { lastMailUrl } from '../helpers/db';
+import { awaitHydration } from '../helpers/hydration';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is not set — see .env.example');
@@ -18,14 +20,34 @@ test.afterAll(async () => {
 	await closeDb();
 });
 
+// Every case below waits for hydration before touching the subscribe form:
+// a field filled first is written over when Svelte claims the tree, and the
+// submit then goes out with an empty address (see tests/helpers/hydration.ts).
+// It failed that way once in a loaded full run and never alone.
+const TOPICS = ['document', 'subprocessor', 'certification', 'advisory'] as const;
+
+/**
+ * Every topic starts selected, so a test that wants a narrower subscription
+ * says exactly which ones it keeps instead of relying on an empty form.
+ */
+async function chooseOnly(page: Page, prefix: string, keep: readonly (typeof TOPICS)[number][]) {
+	for (const topic of TOPICS) {
+		const box = page.getByTestId(`${prefix}-topic-${topic}`);
+		if (keep.includes(topic)) await box.check();
+		else await box.uncheck();
+	}
+}
+
 test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 	const email = `e2e-${Date.now()}@example.test`;
 
 	await page.goto('/de/subscribe');
+	await awaitHydration(page);
 	await page.getByTestId('subscribe-email').fill(email);
-	await page.getByTestId('subscribe-topic-advisory').check();
+	await chooseOnly(page, 'subscribe', ['advisory']);
 	await page.getByTestId('subscribe-submit').click();
 	await expect(page.getByTestId('subscribe-submitted')).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Prüfen Sie Ihr Postfach');
 
 	const confirmUrl = await lastMailUrl(db, email, 'subscription_confirm');
 
@@ -35,6 +57,7 @@ test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 	let [row] = await db.select().from(subscription).where(eq(subscription.email, email));
 	expect(row?.confirmedAt, 'a GET must not confirm').toBeNull();
 
+	await expect(page.getByTestId('confirm-submit')).toHaveText('Anmeldung bestätigen');
 	await page.getByTestId('confirm-submit').click();
 	await expect(page.getByTestId('confirm-done')).toBeVisible();
 	[row] = await db.select().from(subscription).where(eq(subscription.email, email));
@@ -49,6 +72,10 @@ test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 	// manage URL 404s — this is the one place the page actually renders with a
 	// valid token, which is the case worth guarding.
 	expect(await page.context().cookies(), 'the manage page must set no cookie').toHaveLength(0);
+
+	await expect(page.getByTestId('manage-topic-document')).not.toBeChecked();
+	// The unsubscribe button says what it does, and is not the page's main button.
+	await expect(page.getByTestId('manage-unsubscribe')).toHaveText('Alle E-Mails beenden');
 
 	await page.getByTestId('manage-topic-document').check();
 	await page.getByTestId('manage-save').click();
@@ -71,6 +98,112 @@ test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 	await expect(page.getByTestId('manage-gone')).toBeVisible();
 	const remaining = await db.select().from(subscription).where(eq(subscription.email, email));
 	expect(remaining).toHaveLength(0);
+});
+
+test('the form names its two groups, preselects every topic and says what happens', async ({
+	page
+}) => {
+	await page.goto('/en/subscribe');
+	await awaitHydration(page);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Subscribe to updates');
+
+	const topics = page.getByRole('group', { name: 'What do you want to hear about?' });
+	await expect(topics.getByRole('checkbox')).toHaveCount(4);
+	for (const topic of TOPICS) {
+		await expect(page.getByTestId(`subscribe-topic-${topic}`)).toBeChecked();
+	}
+	await expect(topics).toContainText('Document');
+	await expect(topics).toContainText('A new document, or a new version of one.');
+	await expect(topics).toContainText('A subprocessor is added, replaced or removed.');
+	await expect(topics).toContainText('Security notices that may need action on your side.');
+
+	await expect(
+		page.getByRole('heading', { level: 2, name: 'Where should we send it?' })
+	).toBeVisible();
+	await expect(page.getByTestId('subscribe-email')).toHaveAccessibleDescription(
+		'We use this address only for these updates.'
+	);
+	await expect(page.locator('main')).toContainText(
+		'We send one email to confirm your address. Every update email has a link to change what you get or to stop.'
+	);
+	await expect(page.getByTestId('subscribe-submit')).toHaveText('Subscribe');
+	expect(await page.context().cookies()).toHaveLength(0);
+});
+
+test('a bad address is refused beside the field and the other choices survive', async ({
+	page
+}) => {
+	await page.goto('/en/subscribe');
+	await awaitHydration(page);
+	// The browser would stop an address it can see is wrong; the server's
+	// refusal is what is under test.
+	await page.locator('form').evaluate((form) => ((form as HTMLFormElement).noValidate = true));
+	await chooseOnly(page, 'subscribe', ['advisory', 'document']);
+	const email = page.getByTestId('subscribe-email');
+	await email.fill('not-an-email');
+	await page.getByTestId('subscribe-submit').click();
+
+	// Awaited as something that arrives, then the choices are read.
+	await expect(email).toHaveAccessibleDescription(/Please enter a valid email address\./);
+	await expect(email).toHaveAttribute('aria-invalid', 'true');
+	await expect(page.getByTestId('subscribe-topic-advisory')).toBeChecked();
+	await expect(page.getByTestId('subscribe-topic-certification')).not.toBeChecked();
+	await expect(page.getByTestId('subscribe-submitted')).toHaveCount(0);
+});
+
+test.describe('without JavaScript', () => {
+	test.use({ javaScriptEnabled: false });
+
+	test('a refused submit redraws the form with the choices and the address as typed', async ({
+		page
+	}) => {
+		// Passes the browser's own check, which script-less cannot be switched off,
+		// and fails the server's (no dot in the domain).
+		const typed = `x${Date.now()}@localhost`;
+		await page.goto('/en/subscribe');
+		await awaitHydration(page);
+		await page.getByTestId('subscribe-topic-document').uncheck();
+		await page.getByTestId('subscribe-topic-advisory').uncheck();
+		await page.getByTestId('subscribe-email').fill(typed);
+		await page.getByTestId('subscribe-submit').click();
+		await expect(page.getByTestId('subscribe-email')).toHaveAccessibleDescription(
+			/Please enter a valid email address\./
+		);
+		await expect(page.getByTestId('subscribe-topic-document')).not.toBeChecked();
+		await expect(page.getByTestId('subscribe-topic-advisory')).not.toBeChecked();
+		await expect(page.getByTestId('subscribe-topic-subprocessor')).toBeChecked();
+		await expect(page.getByTestId('subscribe-topic-certification')).toBeChecked();
+		await expect(page.getByTestId('subscribe-email')).toHaveValue(typed);
+		// A refusal creates nothing.
+		expect(await db.select().from(subscription).where(eq(subscription.email, typed))).toHaveLength(
+			0
+		);
+	});
+});
+
+test('choosing no topic is refused beside the topics', async ({ page }) => {
+	await page.goto('/en/subscribe');
+	await awaitHydration(page);
+	await chooseOnly(page, 'subscribe', []);
+	await page.getByTestId('subscribe-email').fill(`e2e-none-${Date.now()}@example.test`);
+	await page.getByTestId('subscribe-submit').click();
+	// The refusal is tied to the group it is about, not merely drawn near it.
+	await expect(
+		page.getByRole('group', { name: 'What do you want to hear about?' })
+	).toHaveAccessibleDescription(/Please choose at least one topic\./);
+	await expect(page.getByTestId('subscribe-submitted')).toHaveCount(0);
+});
+
+test('reads in German with the formal address', async ({ page }) => {
+	await page.goto('/de/subscribe');
+	await awaitHydration(page);
+	await expect(
+		page.getByRole('group', { name: 'Worüber möchten Sie informiert werden?' })
+	).toBeVisible();
+	await expect(
+		page.getByRole('heading', { level: 2, name: 'Wohin sollen wir sie senden?' })
+	).toBeVisible();
+	await expect(page.getByTestId('subscribe-submit')).toHaveText('Abonnieren');
 });
 
 // The outcome-parity property, probed with a malformed body rather than the
@@ -112,8 +245,9 @@ test('re-subscribing a confirmed address changes nothing and mails a working man
 	const email = `e2e-again-${Date.now()}@example.test`;
 
 	await page.goto('/de/subscribe');
+	await awaitHydration(page);
 	await page.getByTestId('subscribe-email').fill(email);
-	await page.getByTestId('subscribe-topic-advisory').check();
+	await chooseOnly(page, 'subscribe', ['advisory']);
 	await page.getByTestId('subscribe-submit').click();
 	// use:enhance submits by fetch, not navigation, so click() resolves before
 	// the mail is queued unless something waits for the re-render it causes —
@@ -126,8 +260,9 @@ test('re-subscribing a confirmed address changes nothing and mails a working man
 	// Submit again, with different topics. The browser must not be able to tell
 	// this case from the first, and the topics must not move.
 	await page.goto('/de/subscribe');
+	await awaitHydration(page);
 	await page.getByTestId('subscribe-email').fill(email);
-	await page.getByTestId('subscribe-topic-document').check();
+	await chooseOnly(page, 'subscribe', ['document']);
 	await page.getByTestId('subscribe-submit').click();
 	await expect(page.getByTestId('subscribe-submitted')).toBeVisible();
 

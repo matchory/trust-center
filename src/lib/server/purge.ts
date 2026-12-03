@@ -51,10 +51,28 @@ export async function purgeRequester(
 		// Exactly the three columns spec §10 names. Written as an explicit SET of
 		// three NULLs rather than a dynamic column list, so widening it is a
 		// visible code change and not a configuration accident.
+		//
+		// Two kinds of row carry this person's address and browser. Their own
+		// actions are the obvious one. The other is what was recorded before they
+		// had proven anything, under the `system` actor: a request they submitted
+		// (`access_request.submitted`) and a sign-in link asked for in their name
+		// (`requester.sign_in_requested`). Matching on the actor alone left those
+		// behind. A staff row about the same subject is not touched: that address
+		// is the operator's.
 		const pseudonymized = await tx.execute<{ id: string }>(sql`
 			UPDATE audit_event
 			SET actor_id = NULL, ip = NULL, ua = NULL
-			WHERE actor_type = 'requester' AND actor_id = ${input.requesterId}
+			WHERE (actor_type = 'requester' AND actor_id = ${input.requesterId})
+				OR (
+					actor_type = 'system' AND (
+						(subject_type = 'requester' AND subject_id = ${input.requesterId})
+						OR (
+							subject_type = 'access_request' AND subject_id IN (
+								SELECT id::text FROM access_request WHERE requester_id = ${input.requesterId}
+							)
+						)
+					)
+				)
 			RETURNING id
 		`);
 

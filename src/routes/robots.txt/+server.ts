@@ -6,12 +6,16 @@ export const GET: RequestHandler = ({ setHeaders }) => {
 
 	// The portal is meant to be found — that is the point of a trust center —
 	// so crawling is allowed everywhere except the staff area and the endpoints
-	// that only exist to be called by the app.
+	// that only exist to be called by the app. Search results are not content:
+	// they echo whatever a visitor typed, so no crawler should be indexing them
+	// (the page also says noindex, but a disallowed URL is never fetched at all).
 	const body = [
 		'User-agent: *',
 		'Disallow: /admin',
 		'Disallow: /api',
 		'Disallow: /auth',
+		'Disallow: /search',
+		'Disallow: /*/search',
 		'',
 		`Sitemap: ${baseUrl}/sitemap.xml`,
 		''

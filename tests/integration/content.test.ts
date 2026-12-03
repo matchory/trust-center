@@ -237,6 +237,23 @@ describe('updates', () => {
 		expect(posts.map((post) => post.slug)).toEqual(['newer', 'older']);
 	});
 
+	it('fills a limit with posts it can list, not with ones nobody translated', async () => {
+		// The newest post has no German and no default-locale text, so it is not
+		// listed. Limited after the fetch it would still take one of two places.
+		for (const [slug, when, locale] of [
+			['oldest', '2026-01-01T00:00:00Z', 'de'],
+			['middle', '2026-03-01T00:00:00Z', 'de'],
+			['untranslated', '2026-06-01T00:00:00Z', 'fr']
+		] as const) {
+			const id = await createUpdate(db, { slug, kind: 'advisory' });
+			await setUpdateTranslation(db, id, locale, { title: slug, body: 'Text' });
+			await updateUpdate(db, id, { publishedAt: new Date(when) });
+		}
+
+		const posts = await listPublicUpdates(db, { locale: 'de', defaultLocale: 'de', limit: 2 });
+		expect(posts.map((post) => post.slug)).toEqual(['middle', 'oldest']);
+	});
+
 	it('hides an update with no publication date and one dated in the future', async () => {
 		const unpublished = await createUpdate(db, { slug: 'draft', kind: 'advisory' });
 		await setUpdateTranslation(db, unpublished, 'de', { title: 'Entwurf', body: 'x' });

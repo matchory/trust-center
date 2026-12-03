@@ -6,6 +6,18 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+	// @lucide/svelte ships its icons as raw `.svelte` source behind the package's `svelte`
+	// export condition — its `.js` entry points are thin wrappers that themselves
+	// `import ... from './icon-name.svelte'`. vite-plugin-svelte only auto-noExternals `svelte`
+	// itself, not third-party Svelte component packages, so in dev SvelteKit's SSR module
+	// loader leaves this package external and hands Node a raw `.svelte` file to `import()`,
+	// which Node's ESM loader rejects with ERR_UNKNOWN_FILE_EXTENSION. `vite build` bundles
+	// every SSR dependency regardless of externalization, so production was never affected —
+	// only `pnpm dev` 500s. noExternal forces Vite to process the package (and its `.svelte`
+	// files) through the Svelte plugin in dev too.
+	ssr: {
+		noExternal: ['@lucide/svelte']
+	},
 	plugins: [
 		paraglideVitePlugin({
 			project: './project.inlang',

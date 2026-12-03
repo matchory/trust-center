@@ -1,13 +1,17 @@
-import { expect, test } from '@playwright/test';
-import { desc, eq, like, not } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import { requestTiers } from '../../src/lib/server/access/scope';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessRequest,
 	auditEvent,
 	outboundEmail,
-	rateLimit
+	rateLimit,
+	requester
 } from '../../src/lib/server/db/schema';
+import { upsertRequester } from '../../src/lib/server/identity/requester';
+import { rateLimitKey } from '../../src/lib/server/ratelimit';
+import { expect, test, type Page } from './fixtures';
+import { awaitHydration } from '../helpers/hydration';
 
 // The queue and the audit trail are the parts a browser cannot see, and they
 // are the parts that matter: a request that renders a confirmation but queues
@@ -29,27 +33,22 @@ test.afterAll(async () => {
 	await closeDb();
 });
 
-// Every request in this file comes from the same address, and the submission
-// limiter allows five per hour per address — correct in production, and enough
-// to throttle this file into failing after its fifth test. Cleared per test so
-// each one starts from a known state; the limiter itself has its own coverage
-// in tests/integration/ratelimit.test.ts and in the case below.
-//
-// Every address bucket, and nothing else. A full run submits far more than the
-// five-per-hour the address limiter allows, so specs must clear it. The email
-// buckets are spared because the flood case below asserts one of them, and a
-// delete landing mid-flood is what made that case fail only in full runs.
-test.beforeEach(async () => {
-	await db.delete(rateLimit).where(not(like(rateLimit.key, 'request:email:%')));
-});
+// The submission limiter allows five per hour per client address, and this file
+// submits about a dozen times. Nothing resets it: `./fixtures` gives every case
+// its own address, so every case starts from an empty bucket and the reset that
+// used to stand here — a delete of every spec's buckets — is gone with the flake
+// it caused. The limiter's own coverage is in tests/integration/ratelimit.test.ts
+// and in the case at the bottom of this file.
 
-async function fillAndSubmit(page: import('@playwright/test').Page, email: string) {
+async function fillAndSubmit(page: Page, email: string) {
 	await page.goto('/de/request');
-	await page.fill('input[name="email"]', email);
+	await page.getByTestId('request-email').fill(email);
 	await page.fill('input[name="name"]', 'E2E Person');
 	await page.fill('input[name="company"]', 'Acme');
-	await page.getByTestId('request-tier-request').check();
-	await page.click('button[type="submit"]');
+	// "Everything", not a named document: it is the one choice every deployment
+	// offers whatever is published, so these cases need no document of their own.
+	await page.getByTestId('request-everything').check();
+	await page.getByTestId('request-submit').click();
 }
 
 test('a visitor submits a request and is told to check their email', async ({ page }) => {
@@ -68,17 +67,140 @@ test('the request form sets no cookie', async ({ page, context }) => {
 	expect(await context.cookies()).toHaveLength(0);
 });
 
-test('an unknown and an already-seen email produce the same response', async ({ page }) => {
-	// Spec §9.1's enumeration resistance, asserted on the rendered text.
-	const email = `e2e-dup-${Date.now()}@acme.example`;
+test.describe('the response says nothing about the address', () => {
+	// Spec §9.1's enumeration resistance, asserted on the markup itself rather
+	// than its text. Without JavaScript, so what is compared is the server's
+	// own rendering of the action's result: the whole of <main>, which holds
+	// the confirmation and the steps panel.
+	test.use({ javaScriptEnabled: false });
 
-	await fillAndSubmit(page, email);
-	const first = await page.getByTestId('request-submitted').textContent();
+	async function submittedMain(page: Page, email: string) {
+		await fillAndSubmit(page, email);
+		await expect(page.getByTestId('request-submitted')).toBeVisible();
+		return page.locator('main').innerHTML();
+	}
 
-	await fillAndSubmit(page, email);
-	const second = await page.getByTestId('request-submitted').textContent();
+	test('an unseen and an already-seen email produce the same markup', async ({ page }) => {
+		const email = `e2e-dup-${Date.now()}@acme.example`;
 
-	expect(second).toBe(first);
+		const first = await submittedMain(page, email);
+		const second = await submittedMain(page, email);
+
+		expect(second).toBe(first);
+	});
+
+	test('a known and an unknown email differ only in the address typed', async ({ page }) => {
+		// The page repeats the typed address, so two different addresses can
+		// only be compared with each one replaced by the same placeholder. Equal
+		// lengths as well, so not even the length of the response differs.
+		const stamp = Date.now();
+		const known = await upsertRequester(db, {
+			email: `e2e-known-${stamp}@acme.example`,
+			name: 'E2E Person',
+			company: 'Acme',
+			locale: 'de'
+		});
+		const unknown = `e2e-nobdy-${stamp}@acme.example`;
+		expect(unknown.length).toBe(known.email.length);
+
+		try {
+			const forKnown = await submittedMain(page, known.email);
+			const forUnknown = await submittedMain(page, unknown);
+
+			expect(forKnown).toContain(known.email);
+			expect(forKnown.replaceAll(known.email, '{address}')).toBe(
+				forUnknown.replaceAll(unknown, '{address}')
+			);
+		} finally {
+			// Only this case's two addresses. The requests take their scope and
+			// their verification links with them; the requester its sign-in links.
+			const emails = [known.email, unknown];
+			await db.delete(accessRequest).where(inArray(accessRequest.submittedEmail, emails));
+			await db.delete(outboundEmail).where(inArray(outboundEmail.to, emails));
+			await db.delete(requester).where(eq(requester.id, known.id));
+		}
+	});
+});
+
+test('a document value that is not an id is a refused choice, not a server error', async ({
+	request
+}) => {
+	const email = `e2e-notid-${Date.now()}@acme.example`;
+	const response = await request.post('/en/request?/request', {
+		headers: { origin: 'http://localhost:4173', accept: 'text/html' },
+		form: { documents: 'not-a-uuid', email, name: 'E2E Person', company: 'Acme' }
+	});
+
+	expect(response.status()).toBe(400);
+	expect(await response.text()).toContain('data-testid="request-error-scope"');
+	expect(
+		await db.select().from(accessRequest).where(eq(accessRequest.submittedEmail, email))
+	).toHaveLength(0);
+});
+
+test('a purpose that is too long is refused with a reason, and the text is kept', async ({
+	request
+}) => {
+	// Posted directly: the textarea's `maxlength` stops a browser, and this is
+	// the answer for everything that gets past it. It used to redraw the form
+	// with no message at all.
+	const email = `e2e-long-${Date.now()}@acme.example`;
+	const response = await request.post('/en/request?/request', {
+		headers: { origin: 'http://localhost:4173', accept: 'text/html' },
+		form: {
+			everything: 'on',
+			email,
+			name: 'E2E Person',
+			company: 'Acme',
+			justification: 'x'.repeat(2001)
+		}
+	});
+
+	expect(response.status()).toBe(400);
+	const html = await response.text();
+	expect(html).toContain('Keep this to 2,000 characters or fewer.');
+	expect(html).toContain('x'.repeat(2001));
+	expect(
+		await db.select().from(accessRequest).where(eq(accessRequest.submittedEmail, email))
+	).toHaveLength(0);
+});
+
+test('the form is cacheable; every answer to a submission is private', async ({ request }) => {
+	// The GET's header is the one the page has always sent.
+	const page = await request.get('/en/request');
+	expect(page.headers()['cache-control']).toBe('public, max-age=0, s-maxage=60, must-revalidate');
+
+	// Both shapes of answer carry the typed address: the page a native POST
+	// renders, and the JSON an enhanced one receives.
+	const email = `e2e-private-${Date.now()}@acme.example`;
+	const form = { everything: 'on', email, name: 'E2E Person', company: 'Acme' };
+	const origin = 'http://localhost:4173';
+	try {
+		const native = await request.post('/en/request?/request', {
+			headers: { origin, accept: 'text/html' },
+			form
+		});
+		expect(native.status()).toBe(200);
+		expect(await native.text()).toContain(email);
+		expect(native.headers()['cache-control']).toBe('private, no-store');
+
+		const enhanced = await request.post('/en/request?/request', {
+			headers: { origin, accept: 'application/json', 'x-sveltekit-action': 'true' },
+			form
+		});
+		expect(await enhanced.text()).toContain(email);
+		expect(enhanced.headers()['cache-control']).toBe('private, no-store');
+
+		const resume = await request.post('/en/request?/resume', {
+			headers: { origin, accept: 'text/html' },
+			form: { email }
+		});
+		expect(resume.status()).toBe(200);
+		expect(resume.headers()['cache-control']).toBe('private, no-store');
+	} finally {
+		await db.delete(accessRequest).where(eq(accessRequest.submittedEmail, email));
+		await db.delete(outboundEmail).where(eq(outboundEmail.to, email));
+	}
 });
 
 test('the request form is not indexed and carries no canonical URL', async ({ page }) => {
@@ -92,14 +214,18 @@ test('the request form is not indexed and carries no canonical URL', async ({ pa
 test('a malformed email is rejected without claiming anything was sent', async ({ page }) => {
 	await page.goto('/de/request');
 	// Bypass the browser's own validation so the server's is what answers.
-	await page.locator('input[name="email"]').evaluate((node) => node.removeAttribute('type'));
+	await page.getByTestId('request-email').evaluate((node) => node.removeAttribute('type'));
 
-	await page.fill('input[name="email"]', 'not-an-email');
+	await page.getByTestId('request-email').fill('not-an-email');
 	await page.fill('input[name="name"]', 'E2E Person');
 	await page.fill('input[name="company"]', 'Acme');
-	await page.getByTestId('request-tier-request').check();
-	await page.click('button[type="submit"]');
+	await page.getByTestId('request-everything').check();
+	await page.getByTestId('request-submit').click();
 
+	// The refusal arrives on the field; only then is the absence worth asserting.
+	await expect(page.getByTestId('request-email')).toHaveAccessibleDescription(
+		/gültige E-Mail-Adresse/
+	);
 	await expect(page.getByTestId('request-submitted')).toHaveCount(0);
 });
 
@@ -157,46 +283,51 @@ test('an unverified request holds the submission and names no requester', async 
 	expect(row).toBeDefined();
 	expect(row!.status).toBe('unverified');
 	expect(row!.requesterId).toBeNull();
-	expect(await requestTiers(db, row!.id)).toEqual(['request']);
+	// "Everything" is the blanket the form offered as one checkbox per tier
+	// before it named documents: both tiers, and no document.
+	expect(await requestTiers(db, row!.id)).toEqual(['nda', 'request']);
 });
 
-test('the form offers the nda tier and says an agreement is required', async ({ page }) => {
-	// The subject of this case did not change, only the answer. 3b honours the
-	// NDA tier, so `load` returns it — and §9.1 wants a prospect to know what
-	// they are asking for before they ask, rather than first hearing of it in an
-	// approval mail that opens nothing.
-	await page.goto('/de/request');
-
-	await expect(page.getByTestId('request-tier-request')).toBeVisible();
-	await expect(page.getByTestId('request-tier-nda')).toBeVisible();
-	await expect(page.getByTestId('request-tier-nda-agreement')).toBeVisible();
-});
-
-test('the submission limiter refuses a flood to one address', async ({ page }) => {
-	// One email, six times: the *email* limiter is what this asserts. It used to
-	// flood six different emails against the address limiter, whose bucket every
-	// spec in the run shares and several reset — see the fixture above. The
-	// address limiter keeps its coverage in tests/integration/ratelimit.test.ts.
+test('the submission limiter refuses a flood to one address', async ({ page, clientAddress }) => {
+	// One email, six times, from an address no other case uses. Both limiters
+	// therefore stand at five and both would refuse the sixth — the *email* one
+	// answers because the route consumes it first, which the counts below pin.
 	const email = `e2e-flood-${Date.now()}@acme.example`;
 
-	// Cleared before *every* submission here, not once in `beforeEach`. The
-	// address bucket is shared with every spec running in parallel, so a single
-	// clear leaves two ways to fail: a concurrent submission eats the allowance
-	// and one of the five confirmations never appears, or the address limiter
-	// rather than the email one produces the refusal at the end. Clearing each
-	// time leaves the email bucket as the only limiter that can trip.
-	const submit = async () => {
-		await db.delete(rateLimit).where(not(like(rateLimit.key, 'request:email:%')));
-		await fillAndSubmit(page, email);
-	};
-
 	for (let i = 0; i < 5; i++) {
-		await submit();
+		await fillAndSubmit(page, email);
 		await expect(page.getByTestId('request-submitted')).toBeVisible();
 	}
 
-	await submit();
+	// Enhanced, on purpose: without script the refused page loads afresh and a
+	// screen reader starts at the top; with it nothing moves unless the form
+	// moves focus, and no field is wrong to move it to.
+	await page.goto('/de/request');
+	await awaitHydration(page);
+	await page.getByTestId('request-email').fill(email);
+	await page.fill('input[name="name"]', 'E2E Person');
+	await page.fill('input[name="company"]', 'Acme');
+	await page.getByTestId('request-everything').check();
+	await page.getByTestId('request-submit').click();
 
 	await expect(page.getByTestId('request-submitted')).toHaveCount(0);
 	await expect(page.getByText(/Zu viele Anfragen|Too many requests/)).toBeVisible();
+	await expect(page.getByTestId('request-throttled')).toBeFocused();
+
+	// The buckets this case actually spent, and the guard on the isolation it
+	// now relies on: the address one is found under *this case's* synthetic
+	// address, which is only true if `ADDRESS_HEADER` reached the server under
+	// test. Without that the row would sit under the loopback address every
+	// worker shares — and this assertion is what says so, rather than the suite
+	// quietly going back to one bucket and this case back to failing one run in
+	// however many.
+	const bucket = async (key: string) => {
+		const [row] = await db.select().from(rateLimit).where(eq(rateLimit.key, key));
+		return row?.count;
+	};
+
+	// Six: the refusal counted, which is what makes the limit a limit.
+	expect(await bucket(rateLimitKey('request:email', email))).toBe(6);
+	// Five, not six: the sixth submission never reached the address check.
+	expect(await bucket(rateLimitKey('request:ip', clientAddress))).toBe(5);
 });

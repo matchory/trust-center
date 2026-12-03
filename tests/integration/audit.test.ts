@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { auditEvent } from '../../src/lib/server/db/schema';
-import { queryEvents, recordEvent } from '../../src/lib/server/audit';
+import { queryEvents, recordEvent, type AuditActor } from '../../src/lib/server/audit';
 import { rejectionCause } from '../helpers/db';
 
 let db: Db;
@@ -171,7 +171,35 @@ describe('audit log', () => {
 		);
 	});
 
-	it('rejects an actor_type outside the five the application defines', async () => {
+	// Keyed by `AuditActor['type']`, so a variant added to the union without a
+	// case here does not compile — and then does not pass, until the migration
+	// widens `audit_event_actor_type_check` to permit it. That is the whole
+	// point: the union is a TypeScript claim about a value the database has the
+	// final say on, and `recordEvent` writes `actor.type` verbatim.
+	it('accepts every actor the AuditActor union defines', async () => {
+		const actors: Record<AuditActor['type'], AuditActor> = {
+			staff: { type: 'staff', id: '7c2c4f4e-0000-4000-8000-000000000001' },
+			'staff-unresolved': { type: 'staff-unresolved', id: null },
+			requester: { type: 'requester', id: 'req-actor-1' },
+			subscriber: { type: 'subscriber', id: 'sub-actor-1' },
+			system: { type: 'system', id: null },
+			'api-token': { type: 'api-token', id: '7c2c4f4e-0000-4000-8000-000000000002' }
+		};
+
+		for (const actor of Object.values(actors)) {
+			await recordEvent(db, {
+				action: 'test.actor-accepted',
+				actor,
+				subjectType: 'actor-coverage',
+				subjectId: actor.type
+			});
+		}
+
+		const events = await queryEvents(db, { subjectType: 'actor-coverage' });
+		expect(events.map((event) => event.actorType).sort()).toEqual(Object.keys(actors).sort());
+	});
+
+	it('rejects an actor_type outside the six the application defines', async () => {
 		expect(
 			await rejectionCause(
 				db.execute(

@@ -31,6 +31,29 @@ afterAll(async () => {
 	await close();
 });
 
+/**
+ * Every mail an earlier file left pending is due *now*, and a drain in this
+ * file claims it: one extra `mail send` span, one extra `sent`. That is the
+ * whole of MAIL-SPAN-FLAKE — `recordingSpans()` already resets the exporter per
+ * test, so the surplus span is a surplus *send*, not a stale recording. It
+ * needed a file shuffle to put such a file first and a test shuffle to put the
+ * telemetry case ahead of the `attachments` block whose sweep used to hide it:
+ * seed 3 over the whole suite drained `expiry.test.ts`'s leftover
+ * `grant_expiring` row and read two spans where the case asserts one.
+ *
+ * Backing those rows off rather than deleting rows this file did not create,
+ * because a table-wide sweep here is what turned one file's leftovers into
+ * another file's failure elsewhere in this suite. It is also the queue's own
+ * idiom: `drainOutbox` moves `next_attempt_at` by five minutes to claim a row.
+ * An hour, so a slow run cannot walk back into the window.
+ */
+beforeEach(async () => {
+	await db
+		.update(outboundEmail)
+		.set({ nextAttemptAt: new Date(Date.now() + 60 * 60 * 1000) })
+		.where(eq(outboundEmail.status, 'pending'));
+});
+
 function mailerThat(behaviour: 'succeed' | 'fail'): { adapter: MailAdapter; sent: string[] } {
 	const sent: string[] = [];
 
@@ -169,12 +192,10 @@ describe('drainOutbox', () => {
 });
 
 describe('attachments', () => {
-	// These two assert on exact sent/failed counts, so the queue starts empty
-	// rather than carrying whatever the tests above left pending.
-	beforeEach(async () => {
-		await db.delete(outboundEmail);
-	});
-
+	// These two assert on exact sent/failed counts. What makes that safe is the
+	// file-level `beforeEach` above, not a sweep here: it used to delete the
+	// whole table, which both reached rows this file never created and only
+	// worked while this block happened to run before the telemetry one.
 	it('sends a queued attachment by resolving its storage key at send time', async () => {
 		const key = newStorageKey();
 		await storage.put(key, new TextEncoder().encode('%PDF-1.7 fixture'));

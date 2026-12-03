@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Button from '$lib/components/ui/Button.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -21,17 +23,17 @@
 	]);
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<div>
-		<h1 class="text-2xl font-semibold">{m.nav_rules()}</h1>
-		<p class="mt-1 text-sm text-neutral-600">{m.admin_rules_intro()}</p>
-	</div>
-	<a
-		href={localizePath('/admin/rules/new', data.locale)}
-		data-testid="rule-new"
-		class="ml-auto rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">{m.admin_new()}</a
-	>
-</div>
+<PageHeader title={m.nav_rules()} description={m.admin_rules_intro()}>
+	{#snippet actions()}
+		<Button
+			variant="primary"
+			href={localizePath('/admin/rules/new', data.locale)}
+			data-testid="rule-new"
+		>
+			{m.admin_new()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <DataTable
 	rows={data.rules}

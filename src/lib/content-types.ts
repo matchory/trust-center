@@ -9,7 +9,36 @@ export const CONTROL_STATUSES = [
 	'not_applicable'
 ] as const;
 export type ControlStatus = (typeof CONTROL_STATUSES)[number];
+/**
+ * The statuses the portal shows. Listed rather than derived by exclusion, so a
+ * status added later is hidden until someone decides to show it; the SQL
+ * predicate (`shownControl`) reads it, and the public list filters on that.
+ */
+export const SHOWN_CONTROL_STATUSES = ['implemented', 'in_progress', 'planned'] as const;
+export type ShownControlStatus = (typeof SHOWN_CONTROL_STATUSES)[number];
 export const ANSWER_VISIBILITIES = ['public', 'internal'] as const;
 export type AnswerVisibility = (typeof ANSWER_VISIBILITIES)[number];
 export const UPDATE_KINDS = ['document', 'subprocessor', 'certification', 'advisory'] as const;
 export type UpdateKind = (typeof UPDATE_KINDS)[number];
+export const POSTURE_STATUSES = ['none', 'current', 'on_request'] as const;
+export type PostureStatus = (typeof POSTURE_STATUSES)[number];
+export const POSTURE_LINK_KINDS = ['none', 'document', 'section', 'url'] as const;
+export type PostureLinkKind = (typeof POSTURE_LINK_KINDS)[number];
+/**
+ * The operator theme's closed lists: the weights a typeface may be uploaded in
+ * and the types a logo may be. One list each, because the stored schema, the
+ * upload, the serving route and the settings form all enumerate them, and a
+ * weight one of them missed is accepted in one place and a 404 in another.
+ */
+export const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
+export const LOGO_CONTENT_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
+/** What the "Where we stand today" panel has room for (spec §7.1). */
+export const MAX_PUBLIC_POSTURE_STATEMENTS = 6;
+export const PORTAL_SECTION_KEYS = [
+	'documents',
+	'controls',
+	'subprocessors',
+	'faq',
+	'updates'
+] as const;
+export type PortalSectionKey = (typeof PORTAL_SECTION_KEYS)[number];

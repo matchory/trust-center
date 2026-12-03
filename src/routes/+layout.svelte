@@ -1,5 +1,7 @@
 <script lang="ts">
 	import '../app.css';
+	// Bundled by Vite and served same-origin, which is what `font-src 'self'` needs.
+	import '@fontsource-variable/atkinson-hyperlegible-next';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();

@@ -50,7 +50,8 @@ export async function readUpload(
 }
 
 /**
- * Refuses a PDF with more pages than the deployment will watermark.
+ * Reads a PDF's page count, refusing one with more pages than the deployment
+ * will watermark.
  *
  * `MAX_UPLOAD_MB` bounds bytes, which is not the dimension the cost tracks.
  * Measured at that ceiling: 25 MB across 16,200 pages takes 9.1s and 1.4 GB of
@@ -64,7 +65,7 @@ export async function readUpload(
  * one we cannot prove we stamped, and an unstamped gated download is worse than
  * a refused upload.
  */
-export async function assertPdfPages(bytes: Uint8Array, maxPages: number): Promise<void> {
+export async function readPdfPageCount(bytes: Uint8Array, maxPages: number): Promise<number> {
 	let pages: number;
 	try {
 		pages = (await PDFDocument.load(bytes)).getPageCount();
@@ -75,4 +76,6 @@ export async function assertPdfPages(bytes: Uint8Array, maxPages: number): Promi
 	if (pages > maxPages) {
 		throw new UploadRejected(`PDF has too many pages: ${pages}, limit ${maxPages}.`);
 	}
+
+	return pages;
 }

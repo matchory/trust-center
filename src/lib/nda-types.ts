@@ -35,3 +35,16 @@ export const GRANT_STATES = [
 	'unaccepted'
 ] as const;
 export type GrantState = (typeof GRANT_STATES)[number];
+
+/**
+ * What a grant's row may *say*, which is not what the database stores.
+ *
+ * `blocked` is derived at read time — a live grant whose required agreement has
+ * no effective version under the currently enabled locales (spec §4). It is not
+ * a member of `GRANT_STATES` and must not become one: `recordRequirements`
+ * refuses a decision whose agreement cannot render, so no row is ever written
+ * in this state. It is a reading of two tables, and widening the stored enum
+ * would invite a writer.
+ */
+export const GRANT_DISPLAY_STATES = [...GRANT_STATES, 'blocked'] as const;
+export type GrantDisplayState = (typeof GRANT_DISPLAY_STATES)[number];

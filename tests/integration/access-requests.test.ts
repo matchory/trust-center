@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../../src/lib/server/db';
 import {
@@ -8,10 +8,22 @@ import {
 	document,
 	documentCategory,
 	documentTranslation,
-	magicLink
+	magicLink,
+	requester
 } from '../../src/lib/server/db/schema';
-import { requestableDocuments, submitRequest } from '../../src/lib/server/access/requests';
+import {
+	cachedOpenRequestCount,
+	listRequestsForAdmin,
+	openRequestCount,
+	openRequestSummary,
+	requestableDocuments,
+	requestSegmentCounts,
+	resetOpenRequestCache,
+	statusesForSegment,
+	submitRequest
+} from '../../src/lib/server/access/requests';
 import { requestTiers } from '../../src/lib/server/access/scope';
+import { REQUEST_SEGMENTS } from '../../src/lib/admin-types';
 import type { Db } from '../../src/lib/server/db';
 
 let db: Db;
@@ -233,5 +245,230 @@ describe('submitRequest', () => {
 
 		expect(second.requestId).not.toBe(first.requestId);
 		expect(second.magicLinkToken).not.toBe(first.magicLinkToken);
+	});
+});
+
+describe('openRequestCount', () => {
+	const seeded: string[] = [];
+	let personId: string | undefined;
+
+	beforeAll(async () => {
+		// The requester lives here rather than inside a case: `--sequence.shuffle.tests`
+		// runs them in any order, and a case that inserted against a fixture another
+		// case created would fail for a reason that has nothing to do with counting.
+		const [person] = await db
+			.insert(requester)
+			.values({
+				email: `waiting-${randomUUID()}@acme.example`,
+				name: 'A Person',
+				company: 'Acme',
+				companyDomain: 'acme.example',
+				locale: 'de'
+			})
+			.returning({ id: requester.id });
+		personId = person!.id;
+	});
+
+	afterAll(async () => {
+		// Scoped to the rows this block created: the suite shares one database,
+		// and a leftover `pending` row is what the next file's count would pick
+		// up. Guarded, so a failure inside the test surfaces as itself rather
+		// than as a cleanup error over a fixture that was never inserted.
+		if (seeded.length > 0) {
+			await db.delete(accessRequest).where(inArray(accessRequest.id, seeded));
+		}
+		if (personId) await db.delete(requester).where(eq(requester.id, personId));
+	});
+
+	it('counts the requests waiting on a human, and nothing else', async () => {
+		// A delta, not an absolute count. `openRequestCount` asks the whole table
+		// — the badge is a deployment-wide number — so another file's leftover
+		// `pending` row would decide an assertion written as `toBe(2)`. Measuring
+		// across the seed pins down exactly what this has to pin down: which of
+		// the four statuses below the count picks up.
+		const before = await openRequestCount(db);
+
+		const rows = await db
+			.insert(accessRequest)
+			.values([
+				{ requesterId: personId, status: 'pending' },
+				{ requesterId: personId, status: 'info_requested' },
+				// Decided, so nobody is waiting on it.
+				{ requesterId: personId, status: 'approved', decidedAt: new Date() },
+				// Waiting on the requester rather than on staff: nobody has proven
+				// they control that address yet, and the sweep job deletes it.
+				{
+					status: 'unverified',
+					submittedEmail: `unverified-${randomUUID()}@acme.example`,
+					submittedName: 'A Person',
+					submittedCompany: 'Acme'
+				}
+			])
+			.returning({ id: accessRequest.id });
+		// Pushed, never assigned: another case in this block seeds a row of its
+		// own, and an assignment here would drop it from the cleanup.
+		seeded.push(...rows.map((row) => row.id));
+
+		expect((await openRequestCount(db)) - before).toBe(2);
+	});
+
+	it('reports the oldest open request, and ignores decided ones', async () => {
+		// The tile's sub-line is "age of the oldest" (spec §8.1), so the summary
+		// carries the timestamp rather than making the page run a second query
+		// against the same index.
+		//
+		// Its own open row, because the count is deployment-wide: this case used
+		// to rely on the sibling above having run first, and under
+		// `--sequence.shuffle.tests` it runs first about half the time and finds
+		// an empty queue. Found by running the gate, not by reading the file.
+		const [own] = await db
+			.insert(accessRequest)
+			.values({ requesterId: personId!, status: 'pending' })
+			.returning({ id: accessRequest.id });
+		seeded.push(own!.id);
+
+		const summary = await openRequestSummary(db);
+
+		expect(summary.count).toBeGreaterThanOrEqual(1);
+		expect(summary.oldestAt).toBeInstanceOf(Date);
+	});
+
+	it('serves the badge from a memo, and forgets it on demand', async () => {
+		// The badge's number, not the tile's: one minute of staleness cannot
+		// mislead on "is anything waiting", and the layout runs this on every
+		// admin page render (spec §8.1, B1 §4.2).
+		resetOpenRequestCache();
+		const first = await cachedOpenRequestCount(db);
+
+		const [row] = await db
+			.insert(accessRequest)
+			.values({ requesterId: personId, status: 'pending' })
+			.returning({ id: accessRequest.id });
+		seeded.push(row!.id);
+
+		// Same window, so the memo answers and the new row is not seen yet.
+		expect(await cachedOpenRequestCount(db)).toBe(first);
+		// The live count is what the Overview's tile reads, and it sees it at once.
+		expect((await openRequestSummary(db)).count).toBe(first + 1);
+
+		resetOpenRequestCache();
+		expect(await cachedOpenRequestCount(db)).toBe(first + 1);
+	});
+});
+
+describe('the queue reads by segment', () => {
+	// Rows this block created, so the cleanup can name them: the suite shares one
+	// database, and an unscoped delete turns this file's leftovers into another
+	// file's failure.
+	const mine: string[] = [];
+	let personId: string | undefined;
+
+	beforeAll(async () => {
+		// In a `beforeAll` rather than in a case, for the reason the block above
+		// says: `--sequence.shuffle.tests` runs cases in any order, and a case
+		// inserting against a fixture another case created fails for a reason that
+		// has nothing to do with segments.
+		const [person] = await db
+			.insert(requester)
+			.values({
+				email: `segment-${randomUUID()}@segments.example`,
+				name: 'A Person',
+				company: 'Segments GmbH',
+				companyDomain: 'segments.example',
+				locale: 'de'
+			})
+			.returning({ id: requester.id });
+		personId = person!.id;
+	});
+
+	afterAll(async () => {
+		if (mine.length > 0) await db.delete(accessRequest).where(inArray(accessRequest.id, mine));
+		if (personId) await db.delete(requester).where(eq(requester.id, personId));
+	});
+
+	async function seed(status: string): Promise<string> {
+		const [row] = await db
+			.insert(accessRequest)
+			.values({ requesterId: personId!, status })
+			.returning({ id: accessRequest.id });
+		mine.push(row!.id);
+		return row!.id;
+	}
+
+	it('lists only the statuses a segment names', async () => {
+		const open = await seed('info_requested');
+		const done = await seed('approved');
+
+		const pending = await listRequestsForAdmin(db, { statuses: statusesForSegment('pending') });
+		const ids = pending.map((row) => row.id);
+
+		// `info_requested` waits on the requester but stays in the open set, and
+		// gets its own badge in the list — each row says which side the ball is on
+		// (spec §8.5.2).
+		expect(ids).toContain(open);
+		expect(ids).not.toContain(done);
+
+		const decided = await listRequestsForAdmin(db, { statuses: statusesForSegment('decided') });
+		expect(decided.map((row) => row.id)).toContain(done);
+
+		// `all` is not "every status": the queue never lists an unverified request,
+		// and that predicate is not the segment's to relax.
+		expect(statusesForSegment('all')).toBeUndefined();
+		expect(await listRequestsForAdmin(db, { statuses: undefined })).not.toHaveLength(0);
+	});
+
+	it('caps at the limit, newest first', async () => {
+		// Two rows seeded here rather than one, because the assertion below needs
+		// two to say anything: under `--sequence.shuffle.tests` the sibling cases
+		// whose rows this used to borrow may run after it, and the case then
+		// failed on the length rather than on the order it is about. Found on
+		// seed 33; seed 10 happened to order the file so that it passed.
+		await seed('pending');
+		await seed('pending');
+		const capped = await listRequestsForAdmin(db, { limit: 2 });
+
+		expect(capped).toHaveLength(2);
+		// The order the limit is applied in matters: "the newest few" is what the
+		// Overview's table asks for (spec §8.4), so a limit must not hand back an
+		// arbitrary window.
+		expect(capped[0]!.createdAt.getTime()).toBeGreaterThanOrEqual(capped[1]!.createdAt.getTime());
+	});
+
+	it('counts every segment, and the counts agree with the lists', async () => {
+		// Seeded here rather than relied on from a sibling case: under
+		// `--sequence.shuffle.tests` the case that seeds an `info_requested` row
+		// may run *after* this one, and without such a row in the table the
+		// pending count and the pending list agree no matter which statuses either
+		// of them thinks are open. A mutation moving `info_requested` out of the
+		// open set is what found that — it passed.
+		await seed('info_requested');
+		await seed('pending');
+		await seed('denied');
+
+		const counts = await requestSegmentCounts(db);
+
+		// Deltas are unnecessary here and a stronger assertion is available: the
+		// integration suite runs one file at a time, so the counts and the lists see
+		// the same table. Each pill is checked against *its own* list rather than
+		// against the sum of the others — a status classified into neither segment
+		// would satisfy `all === pending + decided` and still put a row under a pill
+		// that its list does not contain.
+		for (const segment of REQUEST_SEGMENTS) {
+			const listed = await listRequestsForAdmin(db, { statuses: statusesForSegment(segment) });
+			expect(listed, `the ${segment} pill counts what the ${segment} list holds`).toHaveLength(
+				counts[segment]
+			);
+		}
+	});
+
+	it('does not count an unverified request', async () => {
+		const before = await requestSegmentCounts(db);
+		const [row] = await db
+			.insert(accessRequest)
+			.values({ status: 'unverified', submittedEmail: `u-${randomUUID()}@segments.example` })
+			.returning({ id: accessRequest.id });
+		mine.push(row!.id);
+
+		expect(await requestSegmentCounts(db)).toEqual(before);
 	});
 });
