@@ -485,6 +485,42 @@ export async function grantedDocuments(
 	return [...latest].map(([documentId, expiresAt]) => ({ documentId, expiresAt }));
 }
 
+/**
+ * Documents a requester's grants will confer once they accept an agreement:
+ * covered by a live grant that is still inert — approved, waiting on an
+ * acceptance, its clock not started. What the portal lists as "Waiting for
+ * your NDA" (spec §6.9), so they can see what the agreement unlocks.
+ *
+ * A display read and nothing more: it confers nothing, and `mayDownload` never
+ * asks it. Only inert grants count, because theirs are the agreements
+ * `outstandingAgreements` lists for signing; a document an active grant cannot
+ * deliver for some other reason has no agreement the requester could sign, and
+ * listing it as waiting on one would be untrue. The caller removes what is
+ * already downloadable through another grant.
+ */
+export async function documentsAwaitingAcceptance(
+	db: Db,
+	requesterId: string,
+	now = new Date()
+): Promise<string[]> {
+	const rows = await db
+		.selectDistinct({ documentId: document.id })
+		.from(accessGrant)
+		.innerJoin(
+			document,
+			and(
+				eq(document.status, 'published'),
+				inArray(document.tier, [...PHASE_TIERS]),
+				grantCoversDocument()
+			)
+		)
+		.where(
+			and(eq(accessGrant.requesterId, requesterId), isNull(accessGrant.expiresAt), grantIsLive(now))
+		);
+
+	return rows.map((row) => row.documentId);
+}
+
 /** True when this requester may download this specific document. */
 export async function mayDownload(
 	db: Db,

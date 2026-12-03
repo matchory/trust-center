@@ -1,0 +1,489 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, eq, inArray } from 'drizzle-orm';
+import { unzipSync } from 'fflate';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { blankPdf, drawnText } from '../helpers/pdf';
+import { fakeRequestEvent } from '../helpers/request-event';
+import { inDays, SeededRows, seedAgreement, seedInertGrant } from '../setup/fixtures';
+import type { Db } from '../../src/lib/server/db';
+
+/**
+ * "Download all" (spec §6.9). The bundle is the one new path out of storage,
+ * so what is pinned here is that it is no wider than the single download: the
+ * same per-file checks, the same watermark, the same event per file — and all
+ * or nothing, so neither the log nor the visitor ever holds half a bundle.
+ *
+ * The environment is owned here for the same reason as delivery-serve.test.ts:
+ * `deliverGatedFile` reaches for the lazy config and storage singletons.
+ */
+let storageDir: string;
+
+beforeAll(async () => {
+	storageDir = await mkdtemp(join(tmpdir(), 'delivery-bundle-'));
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		STORAGE_DIR: storageDir
+	});
+});
+
+const seeded = new SeededRows();
+const staff: string[] = [];
+const rateLimitKeys: string[] = [];
+const TIERS = ['request', 'nda'] as const;
+
+/** A client address of this file's own, and the limiter row it will create, for cleanup. */
+async function address(scope: string): Promise<string> {
+	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+	const ip = `198.51.100.${rateLimitKeys.length + 1}`;
+	rateLimitKeys.push(rateLimitKey(scope, ip));
+	return ip;
+}
+
+async function revoke(grantId: string): Promise<void> {
+	const { revokeGrant } = await import('../../src/lib/server/access/grants');
+	const { seedStaff } = await import('../setup/fixtures');
+	const handle = await db();
+	const staffId = await seedStaff(handle);
+	staff.push(staffId);
+	await revokeGrant(handle, grantId, staffId);
+}
+
+async function db(): Promise<Db> {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	return getDb();
+}
+
+afterAll(async () => {
+	const { rateLimit, staffUser } = await import('../../src/lib/server/db/schema');
+	const handle = await db();
+	// The grants first, inside `cleanUp`: a revoked one names its staff member.
+	await seeded.cleanUp(handle);
+	if (staff.length > 0) await handle.delete(staffUser).where(inArray(staffUser.id, staff));
+	if (rateLimitKeys.length > 0) {
+		await handle.delete(rateLimit).where(inArray(rateLimit.key, rateLimitKeys));
+	}
+	// Every object this file stored lives in its own directory.
+	await rm(storageDir, { recursive: true, force: true });
+});
+
+interface Holder {
+	id: string;
+	email: string;
+	name: string;
+	company: string;
+}
+
+async function seedHolder(): Promise<Holder> {
+	const { requester } = await import('../../src/lib/server/db/schema');
+	const email = `bundle-${randomUUID()}@acme.example`;
+	const [row] = await (
+		await db()
+	)
+		.insert(requester)
+		.values({
+			email,
+			name: 'Bundle Holder',
+			company: 'Acme Bundles',
+			companyDomain: 'acme.example',
+			locale: 'de'
+		})
+		.returning({ id: requester.id });
+	seeded.requesters.push(row!.id);
+	return { id: row!.id, email, name: 'Bundle Holder', company: 'Acme Bundles' };
+}
+
+/** A published document with one current German file, stored for real. */
+async function seedFile(
+	input: { filename?: string; position?: number; tier?: 'request' | 'nda' } = {}
+): Promise<{ documentId: string; fileId: string; storageKey: string }> {
+	const { getStorage, newStorageKey } = await import('../../src/lib/server/storage');
+	const { document, documentCategory, documentFile } =
+		await import('../../src/lib/server/db/schema');
+	const handle = await db();
+
+	const [category] = await handle
+		.insert(documentCategory)
+		.values({ slug: `bundle-${randomUUID()}`, position: 0 })
+		.returning({ id: documentCategory.id });
+	seeded.categories.push(category!.id);
+
+	const [doc] = await handle
+		.insert(document)
+		.values({
+			slug: `bundle-${randomUUID()}`,
+			categoryId: category!.id,
+			tier: input.tier ?? 'request',
+			status: 'published',
+			position: input.position ?? 0
+		})
+		.returning({ id: document.id });
+	seeded.documents.push(doc!.id);
+
+	const storageKey = newStorageKey();
+	const stored = await getStorage().put(storageKey, await blankPdf(1));
+
+	const [file] = await handle
+		.insert(documentFile)
+		.values({
+			documentId: doc!.id,
+			locale: 'de',
+			version: 1,
+			storageKey,
+			sha256: stored.sha256,
+			sizeBytes: stored.size,
+			filename: input.filename ?? 'policy.pdf',
+			contentType: 'application/pdf',
+			isCurrent: true
+		})
+		.returning({ id: documentFile.id });
+
+	return { documentId: doc!.id, fileId: file!.id, storageKey };
+}
+
+async function grant(
+	holder: Holder,
+	documentIds: string[],
+	expiresAt: Date = inDays(30)
+): Promise<string> {
+	const { createGrant } = await import('../../src/lib/server/access/grants');
+	const { grantId } = await createGrant(await db(), {
+		requesterId: holder.id,
+		requestId: null,
+		documentIds,
+		tiers: [],
+		groupIds: [],
+		termDays: 30,
+		expiresAt,
+		acceptanceDueAt: null
+	});
+	seeded.grants.push(grantId);
+	return grantId;
+}
+
+async function downloadEvents(fileIds: string[]) {
+	const { auditEvent } = await import('../../src/lib/server/db/schema');
+	return (await db())
+		.select()
+		.from(auditEvent)
+		.where(
+			and(eq(auditEvent.action, 'document.downloaded'), inArray(auditEvent.subjectId, fileIds))
+		);
+}
+
+async function bundle(holder: Holder, fileIds: string[], at?: Date) {
+	const { bundleReadyDocuments } = await import('../../src/lib/server/delivery/bundle');
+	return bundleReadyDocuments(await db(), {
+		requester: holder,
+		locale: 'de',
+		fileIds,
+		tiers: TIERS,
+		ip: '203.0.113.9',
+		ua: 'bundle-test',
+		at
+	});
+}
+
+describe('bundleReadyDocuments', () => {
+	it('zips every granted file, watermarked, with one download event each', async () => {
+		const holder = await seedHolder();
+		const first = await seedFile({ filename: 'first.pdf' });
+		const second = await seedFile({ filename: 'second.pdf' });
+		await grant(holder, [first.documentId, second.documentId]);
+
+		const result = await bundle(holder, [first.fileId, second.fileId]);
+		expect(result).not.toBeNull();
+
+		const entries = unzipSync(result!.bytes);
+		expect(Object.keys(entries).sort()).toEqual(['first.pdf', 'second.pdf']);
+		for (const bytes of Object.values(entries)) {
+			expect(Buffer.from(bytes.subarray(0, 5)).toString('latin1')).toBe('%PDF-');
+			const drawn = await drawnText(bytes);
+			expect(drawn).toContain(holder.email);
+			expect(drawn).toContain(holder.name);
+			expect(drawn).toContain(holder.company);
+		}
+
+		const events = await downloadEvents([first.fileId, second.fileId]);
+		expect(events).toHaveLength(2);
+		expect(events.map((event) => event.subjectId).sort()).toEqual(
+			[first.fileId, second.fileId].sort()
+		);
+		for (const event of events) {
+			expect(event.actorType).toBe('requester');
+			expect(event.actorId).toBe(holder.id);
+			expect(event.subjectType).toBe('document_file');
+			expect((event.meta as { watermarked: boolean }).watermarked).toBe(true);
+		}
+	});
+
+	it('records each file exactly as a single download records it', async () => {
+		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
+		const holder = await seedHolder();
+		const single = await seedFile();
+		const bundled = await seedFile();
+		const another = await seedFile();
+		await grant(holder, [single.documentId, bundled.documentId, another.documentId]);
+
+		const response = await serveDocumentFile(
+			fakeRequestEvent({
+				params: { fileId: single.fileId },
+				locals: { locale: 'de', requester: holder },
+				clientAddress: await address('download:ip')
+			}),
+			{ tiers: TIERS, gated: true }
+		);
+		expect(response.status).toBe(200);
+		expect(await bundle(holder, [bundled.fileId, another.fileId])).not.toBeNull();
+
+		const [one] = await downloadEvents([single.fileId]);
+		const [two] = await downloadEvents([bundled.fileId]);
+		const shape = (event: typeof one) => ({
+			actorType: event!.actorType,
+			action: event!.action,
+			subjectType: event!.subjectType,
+			metaKeys: Object.keys(event!.meta as object).sort(),
+			watermarked: (event!.meta as { watermarked: boolean }).watermarked
+		});
+		expect(shape(two)).toEqual(shape(one));
+		expect(two!.meta).toMatchObject({ documentId: bundled.documentId, locale: 'de', version: 1 });
+	});
+
+	it('returns null and records nothing when one stored object is gone', async () => {
+		const { getStorage } = await import('../../src/lib/server/storage');
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+		await getStorage().delete(second.storageKey);
+
+		expect(await bundle(holder, [first.fileId, second.fileId])).toBeNull();
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+
+	it('returns null and records nothing when one file is outside the grant', async () => {
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const outside = await seedFile();
+		await grant(holder, [first.documentId]);
+
+		expect(await bundle(holder, [first.fileId, outside.fileId])).toBeNull();
+		expect(await downloadEvents([first.fileId, outside.fileId])).toHaveLength(0);
+	});
+
+	// The review's question: access that lapses between the page computing what
+	// is ready and the bundle delivering it. Every file is re-checked at
+	// delivery, so the second file's revoked grant refuses the whole bundle —
+	// after the first file was already delivered, which is what makes this the
+	// all-or-nothing case rather than an early exit.
+	it('refuses the whole bundle when access to a later file lapses before delivery', async () => {
+		const { grantedDocumentList, readyFileIds } =
+			await import('../../src/lib/server/access/your-documents');
+		const handle = await db();
+		const holder = await seedHolder();
+		const first = await seedFile({ position: 0 });
+		const second = await seedFile({ position: 1 });
+		await grant(holder, [first.documentId]);
+		const lapsing = await grant(holder, [second.documentId]);
+
+		const { documents } = await grantedDocumentList(handle, holder.id, {
+			locale: 'de',
+			locales: ['de', 'en']
+		});
+		const ready = readyFileIds(documents);
+		expect(ready).toEqual([first.fileId, second.fileId]);
+
+		await revoke(lapsing);
+
+		expect(await bundle(holder, ready)).toBeNull();
+		expect(await downloadEvents(ready)).toHaveLength(0);
+	});
+
+	it('gives two files with the same name two distinct entries', async () => {
+		const holder = await seedHolder();
+		const first = await seedFile({ filename: 'policy.pdf' });
+		const second = await seedFile({ filename: 'Policy.pdf' });
+		await grant(holder, [first.documentId, second.documentId]);
+
+		const result = await bundle(holder, [first.fileId, second.fileId]);
+		expect(Object.keys(unzipSync(result!.bytes))).toEqual(['policy.pdf', 'Policy (2).pdf']);
+	});
+
+	it('writes a hostile filename as a safe entry name', async () => {
+		const holder = await seedHolder();
+		const traversal = await seedFile({ filename: '../../etc/passwd' });
+		const newline = await seedFile({ filename: 'report\nfinal.pdf' });
+		await grant(holder, [traversal.documentId, newline.documentId]);
+
+		const result = await bundle(holder, [traversal.fileId, newline.fileId]);
+		expect(Object.keys(unzipSync(result!.bytes))).toEqual(['passwd', 'reportfinal.pdf']);
+	});
+
+	it('produces the same bytes for the same input at the same time', async () => {
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		// pdf-lib stamps its own modification date from the clock while loading,
+		// so the clock is part of the input; `at` is the rest of it.
+		const at = new Date('2026-11-02T10:00:00.000Z');
+		vi.useFakeTimers({ toFake: ['Date'], now: at });
+		try {
+			const one = await bundle(holder, [first.fileId, second.fileId], at);
+			const two = await bundle(holder, [first.fileId, second.fileId], at);
+			expect(one!.filename).toBe(two!.filename);
+			expect(Buffer.from(one!.bytes).equals(Buffer.from(two!.bytes))).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('names the archive after the organisation and the day', async () => {
+		const { archiveName } = await import('../../src/lib/server/delivery/bundle');
+		const at = new Date('2026-12-03T23:30:00.000Z');
+		expect(archiveName('Société Générale & Co.', at)).toBe(
+			'societe-generale-co-documents-2026-12-03.zip'
+		);
+		expect(archiveName('信頼センター', at)).toBe('documents-documents-2026-12-03.zip');
+	});
+});
+
+describe('entryNames', () => {
+	it('keeps the last segment, drops control characters and leading dots, never empty', async () => {
+		const { entryNames } = await import('../../src/lib/server/delivery/bundle');
+		expect(
+			entryNames(['..\\..\\boot.ini', '.hidden.pdf', '..', 'a\u0000b\u007f.pdf', '   ', 'x/'])
+		).toEqual([
+			'boot.ini',
+			'hidden.pdf',
+			'document.pdf',
+			'ab.pdf',
+			'document (2).pdf',
+			'document (3).pdf'
+		]);
+	});
+
+	it('suffixes past a name that is already taken', async () => {
+		const { entryNames } = await import('../../src/lib/server/delivery/bundle');
+		expect(entryNames(['a.pdf', 'a (2).pdf', 'a.pdf'])).toEqual([
+			'a.pdf',
+			'a (2).pdf',
+			'a (3).pdf'
+		]);
+	});
+});
+
+describe('the ready set', () => {
+	it('leaves out a document waiting on an unaccepted agreement', async () => {
+		const { grantedDocumentList, readyFileIds, waitingDocumentList } =
+			await import('../../src/lib/server/access/your-documents');
+		const { accessGrantDocument } = await import('../../src/lib/server/db/schema');
+		const handle = await db();
+		const holder = await seedHolder();
+		const ready = await seedFile({ position: 0 });
+		const waiting = await seedFile({ position: 1, tier: 'nda' });
+		await grant(holder, [ready.documentId]);
+
+		const { templateId } = await seedAgreement(handle, {
+			slug: `bundle-${randomUUID().slice(0, 8)}`,
+			locales: ['de', 'en']
+		});
+		seeded.templates.push(templateId);
+		const inert = await seedInertGrant(handle, { requesterId: holder.id, requires: [templateId] });
+		seeded.grants.push(inert);
+		await handle
+			.insert(accessGrantDocument)
+			.values({ grantId: inert, documentId: waiting.documentId });
+
+		const granted = await grantedDocumentList(handle, holder.id, {
+			locale: 'de',
+			locales: ['de', 'en']
+		});
+		expect(readyFileIds(granted.documents)).toEqual([ready.fileId]);
+		expect(
+			(
+				await waitingDocumentList(handle, holder.id, { locale: 'de', granted: granted.documents })
+			).map((row) => row.documentId)
+		).toEqual([waiting.documentId]);
+	});
+});
+
+describe('GET /access/documents/all', () => {
+	async function get(holder: Holder | null) {
+		const { GET } = await import('../../src/routes/(portal)/access/documents/all/+server');
+		return GET(
+			fakeRequestEvent({
+				params: {},
+				locals: { locale: 'de', requester: holder },
+				// Its own address per call, so this file never exhausts its own bucket.
+				clientAddress: await address('download-all:ip')
+			}) as Parameters<typeof GET>[0]
+		);
+	}
+
+	it('serves the archive with the download headers', async () => {
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		const response = await get(holder);
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-type')).toBe('application/zip');
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+		expect(response.headers.get('content-disposition')).toMatch(
+			/^attachment; filename\*=UTF-8''.+-documents-\d{4}-\d{2}-\d{2}\.zip$/
+		);
+		const body = new Uint8Array(await response.arrayBuffer());
+		expect(Number(response.headers.get('content-length'))).toBe(body.byteLength);
+		expect(Object.keys(unzipSync(body))).toHaveLength(2);
+	});
+
+	it('answers 404 without a session', async () => {
+		await expect(get(null)).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('answers 404 for a single ready file, which is the single download', async () => {
+		const holder = await seedHolder();
+		const only = await seedFile();
+		await grant(holder, [only.documentId]);
+
+		await expect(get(holder)).rejects.toMatchObject({ status: 404 });
+		expect(await downloadEvents([only.fileId])).toHaveLength(0);
+	});
+
+	it('answers 404 and records nothing once the grant has expired or been revoked', async () => {
+		const { accessGrant } = await import('../../src/lib/server/db/schema');
+		const handle = await db();
+
+		const expired = await seedHolder();
+		const a = await seedFile();
+		const b = await seedFile();
+		const expiredGrant = await grant(expired, [a.documentId, b.documentId]);
+		await handle
+			.update(accessGrant)
+			.set({ expiresAt: new Date(Date.now() - 60_000) })
+			.where(eq(accessGrant.id, expiredGrant));
+
+		const revoked = await seedHolder();
+		const c = await seedFile();
+		const d = await seedFile();
+		const revokedGrant = await grant(revoked, [c.documentId, d.documentId]);
+		await revoke(revokedGrant);
+
+		await expect(get(expired)).rejects.toMatchObject({ status: 404 });
+		await expect(get(revoked)).rejects.toMatchObject({ status: 404 });
+		expect(await downloadEvents([a.fileId, b.fileId, c.fileId, d.fileId])).toHaveLength(0);
+	});
+});
