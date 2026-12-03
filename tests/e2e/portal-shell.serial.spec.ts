@@ -75,6 +75,13 @@ test.describe('default theme', () => {
 		await expect(page.getByTestId('header-request-access')).toHaveText('Zugang anfragen');
 	});
 
+	test('names each language in its own language, marked as such', async ({ page }) => {
+		await page.goto('/en');
+		await expect(page.getByTestId('locale-switch-de')).toHaveText('Deutsch');
+		await expect(page.getByTestId('locale-switch-de')).toHaveAttribute('lang', 'de');
+		await expect(page.getByTestId('locale-switch-en')).toHaveAttribute('lang', 'en');
+	});
+
 	test('the header leads to the request form', async ({ page }) => {
 		await page.goto('/en/faq');
 		await expect(page.getByTestId('header-request-access')).toHaveAttribute('href', '/en/request');

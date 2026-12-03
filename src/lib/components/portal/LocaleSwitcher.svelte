@@ -28,14 +28,20 @@
 	{#each locales as locale, index (locale)}
 		{#if index > 0}<span aria-hidden="true" class="text-ink-muted">/</span>{/if}
 		{#if locale === current}
-			<span data-testid="locale-switch-{locale}" aria-current="true" class="font-medium text-ink"
-				>{endonym(locale)}</span
+			<!-- `lang` on each name: "Deutsch" on an English page is German, and a
+			     screen reader says it as German only when told (WCAG 3.1.2). -->
+			<span
+				data-testid="locale-switch-{locale}"
+				lang={locale}
+				aria-current="true"
+				class="font-medium text-ink">{endonym(locale)}</span
 			>
 		{:else}
 			<a
 				data-testid="locale-switch-{locale}"
 				href={href(locale)}
 				hreflang={locale}
+				lang={locale}
 				class="py-1 text-ink-muted hover:text-ink hover:underline hover:underline-offset-4"
 				>{endonym(locale)}</a
 			>
