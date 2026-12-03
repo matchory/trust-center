@@ -34,3 +34,9 @@ vite.config.ts.timestamp-*
 test-results/
 playwright-report/
 screenshots/
+
+# Working documents of the build: specs and plans written while each part was
+# designed. Kept on the machines that wrote them, not in the repository. Code
+# comments still cite their sections ("spec §6.5") as the record of why.
+docs/superpowers/specs/
+docs/superpowers/plans/

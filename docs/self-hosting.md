@@ -1591,8 +1591,7 @@ ceiling the mechanism imposes — that was measured, and one counter row sustain
 between several hundred and about 1,500 increments a second on a developer
 laptop, so the default spends well under 1% of what a single token's own counter
 can serve. What the default bounds is the work an admitted call goes on to do,
-not the counting of it. The method, the hardware and the numbers are in
-`docs/superpowers/specs/2026-09-05-inbound-api-design.md` §3.6.
+not the counting of it.
 
 The accepted range is 1 to 60,000. There is no value that switches the limiter
 off, and the top of the range is where the counter row itself becomes the queue
