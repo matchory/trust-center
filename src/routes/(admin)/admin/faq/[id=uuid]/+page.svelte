@@ -51,9 +51,9 @@
 			<Field label={m.admin_visibility()}>
 				<Select data-testid="answer-visibility" name="visibility">
 					{#each ANSWER_VISIBILITIES as visibility (visibility)}
-						<option value={visibility} selected={visibility === data.answer.visibility}
-							>{visibility}</option
-						>
+						<option value={visibility} selected={visibility === data.answer.visibility}>
+							{visibility}
+						</option>
 					{/each}
 				</Select>
 			</Field>

@@ -58,13 +58,14 @@
 					{#if step.state === 'done'}<Check size={16} strokeWidth={2.5} />{:else}{index + 1}{/if}
 				</span>
 				<span data-testid={step.detail ? undefined : step['data-testid']} class="font-medium">
-					{step.title}{#if step.state === 'done'}<span class="sr-only"
-							>, {m.portal_word_done()}</span
-						>{/if}
+					{step.title}{#if step.state === 'done'}<span class="sr-only">
+							, {m.portal_word_done()}
+						</span>{/if}
 				</span>
 				{#if step.detail}
-					<span data-testid={step['data-testid']} class="p-small text-ink-muted">{step.detail}</span
-					>
+					<span data-testid={step['data-testid']} class="p-small text-ink-muted">
+						{step.detail}
+					</span>
 				{/if}
 			</li>
 		{/each}

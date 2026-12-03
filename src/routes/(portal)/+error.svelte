@@ -33,8 +33,8 @@
 				: m.portal_error_body()}
 	</p>
 	<div class="mt-8">
-		<ActionLink href={localizePath('/', page.data.locale)} variant="outline"
-			>{m.portal_error_back()}</ActionLink
-		>
+		<ActionLink href={localizePath('/', page.data.locale)} variant="outline">
+			{m.portal_error_back()}
+		</ActionLink>
 	</div>
 </div>

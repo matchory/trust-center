@@ -44,12 +44,12 @@
 				{group.name}
 				{#if group.isNameFallback}<FallbackNotice locale={group.nameLocale} />{/if}
 			</h2>
-			<span class="ml-auto p-small whitespace-nowrap text-ink-muted tabular"
-				>{m.portal_home_controls_in_place({
+			<span class="ml-auto p-small whitespace-nowrap text-ink-muted tabular">
+				{m.portal_home_controls_in_place({
 					count: group.inPlace,
 					total: group.controls.length
-				})}</span
-			>
+				})}
+			</span>
 		</div>
 		{#if group.description}
 			<p class="mb-4 max-w-[62ch] p-small text-ink-muted">{group.description}</p>
@@ -80,24 +80,24 @@
 						{#if item.evidence.length > 0}
 							<span class="mt-1.5 block p-small min-[900px]:hidden">
 								{#each item.evidence as evidence (evidence.id)}
-									<a href="{documentsPath}#document-{evidence.slug}" class="p-link block"
-										>{evidence.title}</a
-									>
+									<a href="{documentsPath}#document-{evidence.slug}" class="p-link block">
+										{evidence.title}
+									</a>
 								{/each}
 							</span>
 						{/if}
 					</td>
 					<td class="whitespace-nowrap">
-						<StatusPill tone={CONTROL_STATUS_TONE[item.status]}
-							>{controlStatusLabel(item.status)}</StatusPill
-						>
+						<StatusPill tone={CONTROL_STATUS_TONE[item.status]}>
+							{controlStatusLabel(item.status)}
+						</StatusPill>
 					</td>
 					{#if group.hasEvidence}
 						<td class={WIDE}>
 							{#each item.evidence as evidence (evidence.id)}
-								<a href="{documentsPath}#document-{evidence.slug}" class="p-link block"
-									>{evidence.title}</a
-								>
+								<a href="{documentsPath}#document-{evidence.slug}" class="p-link block">
+									{evidence.title}
+								</a>
 							{:else}
 								<span class="sr-only">{m.portal_controls_no_document()}</span>
 							{/each}

@@ -30,9 +30,9 @@
 <section data-testid="home-updates" aria-labelledby="{id}-title">
 	<div class="mb-5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
 		<h2 id="{id}-title" class="p-section">{m.portal_home_updates_title()}</h2>
-		<a href={localizePath('/updates', locale)} class="p-link ml-auto inline-block leading-6"
-			>{m.portal_home_updates_all()}</a
-		>
+		<a href={localizePath('/updates', locale)} class="p-link ml-auto inline-block leading-6">
+			{m.portal_home_updates_all()}
+		</a>
 	</div>
 
 	<!-- A timeline: the rule down the left and a marker per entry are drawn, the
@@ -40,9 +40,9 @@
 	<ol role="list" class={TIMELINE_LIST}>
 		{#each updates as update (update.id)}
 			<li class="{TIMELINE_ITEM} pb-[22px]">
-				<time datetime={update.publishedAt.toISOString()} class="block p-small text-ink-muted"
-					>{formatDay(update.publishedAt, locale)}</time
-				>
+				<time datetime={update.publishedAt.toISOString()} class="block p-small text-ink-muted">
+					{formatDay(update.publishedAt, locale)}
+				</time>
 				<span class="block font-medium">{update.title}</span>
 				{#if update.isTranslationFallback}<FallbackNotice locale={update.translationLocale} />{/if}
 				{#if update.excerpt}
@@ -82,9 +82,9 @@
 			</div>
 			<!-- h-12 is the field's own height (11px padding, a 24px line, two 1px
 			     borders), so the two read as one control on the shared baseline. -->
-			<Button type="submit" variant="secondary" class="h-12" data-testid="home-subscribe-send"
-				>{m.subscribe_submit()}</Button
-			>
+			<Button type="submit" variant="secondary" class="h-12" data-testid="home-subscribe-send">
+				{m.subscribe_submit()}
+			</Button>
 		</div>
 	</form>
 </section>

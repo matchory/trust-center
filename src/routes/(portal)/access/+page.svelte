@@ -68,11 +68,11 @@
 				{m.portal_access_shared_with(identified)}
 			{/if}
 			{#if data.expiresAt}
-				{ends[0]}<strong class="font-medium text-ink"
-					><time data-testid="access-ends" datetime={data.expiresAt.toISOString()}
-						>{formatDay(data.expiresAt, data.locale)}</time
-					></strong
-				>{ends[1]}
+				{ends[0]}<strong class="font-medium text-ink">
+					<time data-testid="access-ends" datetime={data.expiresAt.toISOString()}>
+						{formatDay(data.expiresAt, data.locale)}
+					</time>
+				</strong>{ends[1]}
 			{/if}
 		</p>
 	{/if}
@@ -98,24 +98,25 @@
 				{m.portal_access_todo_body({ count: data.outstanding.length })}
 			</p>
 		</div>
-		<ActionLink href={agreementsHref} variant="action" data-testid="access-open-agreements"
-			>{m.portal_access_read_and_sign()}</ActionLink
-		>
+		<ActionLink href={agreementsHref} variant="action" data-testid="access-open-agreements">
+			{m.portal_access_read_and_sign()}
+		</ActionLink>
 	</section>
 {/if}
 
 {#if hasRows}
 	{#if data.downloadAll}
 		<div class="p-noprint mb-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-			<span class="p-small text-ink-muted"
-				>{m.portal_access_download_all_note({ count: data.readyCount })}</span
-			>
+			<span class="p-small text-ink-muted">
+				{m.portal_access_download_all_note({ count: data.readyCount })}
+			</span>
 			<ActionLink
 				href={localizePath('/access/documents/all', data.locale)}
 				variant="outline"
 				data-testid="access-download-all"
-				><Download size={16} aria-hidden="true" />{m.portal_access_download_all()}</ActionLink
 			>
+				<Download size={16} aria-hidden="true" />{m.portal_access_download_all()}
+			</ActionLink>
 		</div>
 	{/if}
 
@@ -138,8 +139,9 @@
 						variant="outline"
 						aria-label="{m.portal_home_download_pdf()}, {doc.title}"
 						data-testid={primary ? `access-download-${doc.slug}` : undefined}
-						><Download size={16} aria-hidden="true" />{m.portal_home_download_pdf()}</ActionLink
 					>
+						<Download size={16} aria-hidden="true" />{m.portal_home_download_pdf()}
+					</ActionLink>
 				{:else}
 					<span class="p-small text-ink-muted">{m.documents_no_file()}</span>
 				{/if}
@@ -150,12 +152,12 @@
 					{#if doc.summary}<span class="block p-small text-ink-muted">{doc.summary}</span>{/if}
 					<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
 						{#if doc.fileId}<StatusPill tone="ok">{m.portal_access_status_ready()}</StatusPill>{/if}
-						<span class="p-small text-ink-muted"
-							>{m.portal_home_col_updated()}
-							<time datetime={doc.updatedAt.toISOString()}
-								>{formatDay(doc.updatedAt, data.locale)}</time
-							></span
-						>
+						<span class="p-small text-ink-muted">
+							{m.portal_home_col_updated()}
+							<time datetime={doc.updatedAt.toISOString()}>
+								{formatDay(doc.updatedAt, data.locale)}
+							</time>
+						</span>
 					</span>
 					<span class="mt-2 block min-[900px]:hidden">{@render download(false)}</span>
 				</td>
@@ -163,8 +165,9 @@
 					{#if doc.fileId}<StatusPill tone="ok">{m.portal_access_status_ready()}</StatusPill>{/if}
 				</td>
 				<td class="whitespace-nowrap text-ink-muted {WIDE}">
-					<time datetime={doc.updatedAt.toISOString()}>{formatDay(doc.updatedAt, data.locale)}</time
-					>
+					<time datetime={doc.updatedAt.toISOString()}>
+						{formatDay(doc.updatedAt, data.locale)}
+					</time>
 				</td>
 				<td class="text-right whitespace-nowrap {ACTION}">{@render download(true)}</td>
 			</tr>
@@ -175,8 +178,10 @@
 					href={agreementsHref}
 					aria-label="{m.portal_access_read_and_sign()}, {doc.title}"
 					data-testid={primary ? `access-waiting-sign-${doc.slug}` : undefined}
-					class="p-link">{m.portal_access_read_and_sign()}</a
+					class="p-link"
 				>
+					{m.portal_access_read_and_sign()}
+				</a>
 			{/snippet}
 			<tr data-testid="access-waiting-{doc.slug}">
 				<td>
@@ -184,12 +189,12 @@
 					{#if doc.summary}<span class="block p-small text-ink-muted">{doc.summary}</span>{/if}
 					<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
 						<StatusPill tone="neutral">{m.portal_access_status_waiting()}</StatusPill>
-						<span class="p-small text-ink-muted"
-							>{m.portal_home_col_updated()}
-							<time datetime={doc.updatedAt.toISOString()}
-								>{formatDay(doc.updatedAt, data.locale)}</time
-							></span
-						>
+						<span class="p-small text-ink-muted">
+							{m.portal_home_col_updated()}
+							<time datetime={doc.updatedAt.toISOString()}>
+								{formatDay(doc.updatedAt, data.locale)}
+							</time>
+						</span>
 					</span>
 					<span class="mt-2 block min-[900px]:hidden">{@render sign(false)}</span>
 				</td>
@@ -197,8 +202,9 @@
 					<StatusPill tone="neutral">{m.portal_access_status_waiting()}</StatusPill>
 				</td>
 				<td class="whitespace-nowrap text-ink-muted {WIDE}">
-					<time datetime={doc.updatedAt.toISOString()}>{formatDay(doc.updatedAt, data.locale)}</time
-					>
+					<time datetime={doc.updatedAt.toISOString()}>
+						{formatDay(doc.updatedAt, data.locale)}
+					</time>
 				</td>
 				<td class="text-right whitespace-nowrap {ACTION}">{@render sign(true)}</td>
 			</tr>
@@ -227,9 +233,9 @@
 		</p>
 		{#if data.branding.contactEmail}
 			<p data-testid="access-nothing-contact" class="mt-3 p-small text-ink-muted">
-				{contact[0]}<a href="mailto:{data.branding.contactEmail}" class="p-link"
-					>{data.branding.contactEmail}</a
-				>{contact[1]}
+				{contact[0]}<a href="mailto:{data.branding.contactEmail}" class="p-link">
+					{data.branding.contactEmail}
+				</a>{contact[1]}
 			</p>
 		{/if}
 	</section>
@@ -252,27 +258,29 @@
 				<tr data-testid="access-record-{record.slug}">
 					<td>
 						<span class="block font-medium">{record.name}</span>
-						<span class="block p-small text-ink-muted"
-							>{m.documents_version({ version: record.version })}</span
-						>
-						<span class="block p-small text-ink-muted min-[900px]:hidden"
-							>{m.access_record_accepted_at({
+						<span class="block p-small text-ink-muted">
+							{m.documents_version({ version: record.version })}
+						</span>
+						<span class="block p-small text-ink-muted min-[900px]:hidden">
+							{m.access_record_accepted_at({
 								acceptedAt: formatDay(record.acceptedAt, data.locale)
-							})}</span
-						>
+							})}
+						</span>
 					</td>
 					<td class="whitespace-nowrap text-ink-muted {UPDATED}">
-						<time datetime={record.acceptedAt.toISOString()}
-							>{formatDay(record.acceptedAt, data.locale)}</time
-						>
+						<time datetime={record.acceptedAt.toISOString()}>
+							{formatDay(record.acceptedAt, data.locale)}
+						</time>
 					</td>
 					<td class="text-right whitespace-nowrap">
 						<a
 							href={localizePath(`/access/records/${record.acceptanceId}`, data.locale)}
 							data-testid="access-record-download-{record.slug}"
 							aria-label="{m.access_record_link()}, {record.name}"
-							class="p-link">{m.access_record_link()}</a
+							class="p-link"
 						>
+							{m.access_record_link()}
+						</a>
 					</td>
 				</tr>
 			{/each}

@@ -75,15 +75,17 @@
 						<li>
 							<a
 								href={localizePath('/documents', data.locale)}
-								class="p-link inline-block leading-6">{m.portal_search_browse_documents()}</a
+								class="p-link inline-block leading-6"
 							>
+								{m.portal_search_browse_documents()}
+							</a>
 						</li>
 					{/if}
 					{#if contactEmail}
 						<li>
-							<a href="mailto:{contactEmail}" class="p-link inline-block leading-6"
-								>{m.portal_search_ask()}</a
-							>
+							<a href="mailto:{contactEmail}" class="p-link inline-block leading-6">
+								{m.portal_search_ask()}
+							</a>
 						</li>
 					{/if}
 				</ul>
@@ -103,18 +105,20 @@
 									<a
 										href={localizePath(hit.href, data.locale)}
 										lang={hit.isFallback ? hit.locale : undefined}
-										class="p-link font-medium">{hit.title}</a
+										class="p-link font-medium"
 									>
+										{hit.title}
+									</a>
 									{#if hit.tier}<AccessPill tier={hit.tier} where="list" />{/if}
 									{#if hit.status}
-										<StatusPill tone={CONTROL_STATUS_TONE[hit.status]}
-											>{controlStatusLabel(hit.status)}</StatusPill
-										>
+										<StatusPill tone={CONTROL_STATUS_TONE[hit.status]}>
+											{controlStatusLabel(hit.status)}
+										</StatusPill>
 									{/if}
 									{#if hit.publishedAt && hit.updateKind}
-										<time datetime={hit.publishedAt.toISOString()} class="p-small text-ink-muted"
-											>{formatDay(hit.publishedAt, data.locale)}</time
-										>
+										<time datetime={hit.publishedAt.toISOString()} class="p-small text-ink-muted">
+											{formatDay(hit.publishedAt, data.locale)}
+										</time>
 										<StatusPill tone="neutral">{updateKindLabel(hit.updateKind)}</StatusPill>
 									{/if}
 								</div>

@@ -41,9 +41,9 @@
 			<Field label={m.admin_rule_action()}>
 				<Select data-testid="rule-action" name="action">
 					{#each ACCESS_RULE_ACTIONS as action (action)}
-						<option value={action} selected={action === data.rule.action}
-							>{ACTION_LABEL[action]?.() ?? action}</option
-						>
+						<option value={action} selected={action === data.rule.action}>
+							{ACTION_LABEL[action]?.() ?? action}
+						</option>
 					{/each}
 				</Select>
 			</Field>
@@ -80,13 +80,13 @@
 
 			<Field label={m.admin_rule_label()}>
 				<Select data-testid="rule-required-label" name="requiredLabelId">
-					<option value="" selected={data.rule.requiredLabelId === null}
-						>{m.admin_rule_label_none()}</option
-					>
+					<option value="" selected={data.rule.requiredLabelId === null}>
+						{m.admin_rule_label_none()}
+					</option>
 					{#each data.labels as label (label.id)}
-						<option value={label.id} selected={label.id === data.rule.requiredLabelId}
-							>{label.key}</option
-						>
+						<option value={label.id} selected={label.id === data.rule.requiredLabelId}>
+							{label.key}
+						</option>
 					{/each}
 				</Select>
 				<span class="text-sm text-ink-muted">{m.admin_rule_label_hint()}</span>

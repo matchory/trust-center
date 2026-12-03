@@ -42,9 +42,9 @@
      span is trimmed, and "(optional)" should not wrap away from its label. -->
 <div class="grid gap-1.5">
 	<label for={id} class="p-body font-medium text-ink">
-		{label}{#if optional}<span class="font-normal text-ink-muted"
-				>&nbsp;{m.portal_word_optional()}</span
-			>{/if}
+		{label}{#if optional}<span class="font-normal text-ink-muted">
+				&nbsp;{m.portal_word_optional()}
+			</span>{/if}
 	</label>
 	{@render children({ id, describedBy, invalid: Boolean(error) })}
 	{#if hint}<p id="{id}-hint" class="p-small text-ink-muted">

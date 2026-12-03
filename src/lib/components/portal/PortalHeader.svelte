@@ -76,8 +76,10 @@
 						href={localizePath('/', locale)}
 						data-testid="nav-overview"
 						aria-current={isCurrent('/') ? 'page' : undefined}
-						class={NAV_LINK}>{m.nav_overview()}</a
+						class={NAV_LINK}
 					>
+						{m.nav_overview()}
+					</a>
 				</li>
 				{#each presentPortalSections(sections) as section (section.key)}
 					<li>
@@ -85,8 +87,10 @@
 							href={localizePath(section.path, locale)}
 							data-testid="nav-{section.key}"
 							aria-current={isCurrent(section.path) ? 'page' : undefined}
-							class={NAV_LINK}>{section.label()}</a
+							class={NAV_LINK}
 						>
+							{section.label()}
+						</a>
 					</li>
 				{/each}
 			</ul>
@@ -99,16 +103,18 @@
 				     somebody holding documents is past asking for access (P4). A plain
 				     POST to an endpoint, so signing out works without script and after
 				     the session it ends has already lapsed. -->
-				<span data-testid="access-identity" class="min-w-0 break-all text-ink-muted"
-					><span class="sr-only">{m.portal_access_signed_in_as()}</span>
-					{requesterEmail}</span
-				>
+				<span data-testid="access-identity" class="min-w-0 break-all text-ink-muted">
+					<span class="sr-only">{m.portal_access_signed_in_as()}</span>
+					{requesterEmail}
+				</span>
 				<form method="POST" action={localizePath('/access/logout', locale)}>
 					<button
 						type="submit"
 						data-testid="access-sign-out"
-						class="p-link cursor-pointer py-1 whitespace-nowrap">{m.access_sign_out()}</button
+						class="p-link cursor-pointer py-1 whitespace-nowrap"
 					>
+						{m.access_sign_out()}
+					</button>
 				</form>
 			{:else if path !== '/request'}
 				<!-- Not on the request page itself, where it would link to where the
@@ -116,8 +122,10 @@
 				<ActionLink
 					href={localizePath('/request', locale)}
 					variant="action"
-					data-testid="header-request-access">{m.documents_request_access()}</ActionLink
+					data-testid="header-request-access"
 				>
+					{m.documents_request_access()}
+				</ActionLink>
 			{/if}
 		</div>
 	</div>

@@ -240,15 +240,15 @@
 			</FieldError>
 		{/if}
 		<div class="flex flex-wrap items-center gap-x-5 gap-y-3">
-			<Button type="submit" variant="action" data-testid="request-submit"
-				>{m.request_submit()}</Button
-			>
+			<Button type="submit" variant="action" data-testid="request-submit">
+				{m.request_submit()}
+			</Button>
 			<p data-testid="request-privacy" class="max-w-[44ch] p-small text-ink-muted">
 				{m.portal_request_privacy()}
 				{#if privacyUrl}
-					<a href={privacyUrl} rel="noreferrer noopener external" class="p-link"
-						>{m.portal_request_privacy_link()}</a
-					>
+					<a href={privacyUrl} rel="noreferrer noopener external" class="p-link">
+						{m.portal_request_privacy_link()}
+					</a>
 				{/if}
 			</p>
 		</div>
