@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { CircleAlert } from '@lucide/svelte';
+	import type { SubmitFunction } from '@sveltejs/kit';
+	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import type { DocumentTier } from '$lib/content-types';
 	import Button from '$lib/components/ui/Button.svelte';
@@ -54,6 +56,23 @@
 			.join(' ')
 	);
 
+	// Without script the refused page loads afresh and a screen reader starts
+	// at the top with the error in view; enhanced, nothing moves and nothing is
+	// said. So focus goes to what was refused, whose description carries the
+	// error: the first choice for an empty scope, otherwise the invalid field.
+	const focusRefusal: SubmitFunction = () => {
+		return async ({ result, update, formElement }) => {
+			await update();
+			if (result.type !== 'failure') return;
+			await tick();
+			const target =
+				result.data?.field === 'scope'
+					? formElement.querySelector<HTMLElement>('input[type="checkbox"]')
+					: formElement.querySelector<HTMLElement>('[aria-invalid="true"]');
+			target?.focus();
+		};
+	};
+
 	function fieldError(field: string): string | null {
 		if (refused?.field !== field) return null;
 		return field === 'email' ? m.request_error_email() : m.request_error_required();
@@ -67,7 +86,7 @@
 	{/if}
 {/snippet}
 
-<form method="POST" action="?/request" use:enhance class="grid gap-12">
+<form method="POST" action="?/request" use:enhance={focusRefusal} class="grid gap-12">
 	<section aria-labelledby="{id}-need">
 		<h2 id="{id}-need" class="p-group">{m.portal_request_need_title()}</h2>
 		{#if documents.length === 0}
@@ -99,6 +118,7 @@
 					title={doc.title}
 					description={doc.summary ?? undefined}
 					data-testid="request-document-{doc.slug}"
+					aria-describedby={scopeError ? `${id}-need-error` : undefined}
 				>
 					<AccessPill tier={doc.tier} where="request" />
 				</ChoiceCard>
@@ -110,6 +130,7 @@
 				title={m.portal_request_everything_title()}
 				description={m.portal_request_everything_description()}
 				data-testid="request-everything"
+				aria-describedby={scopeError ? `${id}-need-error` : undefined}
 			/>
 		</div>
 		{#if hasNda}

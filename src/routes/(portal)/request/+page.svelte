@@ -46,9 +46,11 @@
 			},
 			{
 				title: m.portal_request_step_review(),
+				// No time set, no line: "we email you when it is decided" would be false
+				// for a request a rule declines at verification, which mails nobody.
 				detail:
 					data.responseDays === null
-						? m.portal_request_step_review_open()
+						? undefined
 						: m.portal_request_step_review_days({ count: data.responseDays }),
 				state: 'later' as const,
 				'data-testid': 'request-step-review'

@@ -84,7 +84,7 @@ test.describe('with no requestable document', () => {
 		const everything = page.getByTestId('request-everything');
 		await expect(everything).toBeChecked();
 		await expect(page.getByTestId('request-no-documents')).toHaveText(
-			'No individual documents are listed for request right now. You can still ask, and we will share what applies to your company.'
+			'No individual documents are listed for request right now. You can still ask for everything available to your company.'
 		);
 		// Absence, asserted after the group above has arrived.
 		await expect(page.locator('[data-testid^="request-document-"]')).toHaveCount(0);
@@ -208,10 +208,13 @@ test.describe('with the seed', () => {
 		await setResponseTimeDays(db, null);
 		await page.goto('/en/request');
 		const review = page.getByTestId('request-step-review');
-		await expect(review).toHaveText('We email you as soon as it is decided.');
+		// No time set: the step is its title alone, with no promise beneath it.
+		await expect(review).toBeVisible();
+		await expect(review).toHaveText('We review your request');
 		expect(await review.innerText()).not.toMatch(/\d/);
-		await expect(page.getByTestId('request-steps').getByRole('listitem').nth(2)).toContainText(
-			'We review your request'
+		// The whole item is the drawn marker and the title: no detail line at all.
+		await expect(page.getByTestId('request-steps').getByRole('listitem').nth(2)).toHaveText(
+			/^\s*3\s*We review your request\s*$/
 		);
 
 		await setResponseTimeDays(db, 2);
@@ -242,7 +245,9 @@ test.describe('with the seed', () => {
 		await expect(items.nth(0)).toContainText('Takes about a minute.');
 		// The suite's server runs on the default MAGIC_LINK_TTL_MINUTES.
 		await expect(items.nth(1)).toContainText('We send a link that works for 30 minutes.');
-		await expect(items.nth(3)).toContainText(`From a personal page. Access lasts ${days} days.`);
+		await expect(items.nth(3)).toContainText(
+			`From a personal page. Access usually lasts ${days} days.`
+		);
 	});
 
 	test('the personal-email notice follows its setting', async ({ page }) => {
@@ -286,6 +291,7 @@ test.describe('with the seed', () => {
 	}) => {
 		const email = address('empty');
 		await page.goto('/en/request');
+		await awaitHydration(page);
 		await fillIdentity(page, email);
 		await page.getByTestId('request-submit').click();
 
@@ -298,11 +304,32 @@ test.describe('with the seed', () => {
 		).toHaveAccessibleDescription(
 			/Choose at least one document, or everything available to your company\./
 		);
+		// Enhanced, nothing reloads: focus is moved to the first choice, which
+		// carries the error in its own description.
+		const first = page.locator('input[name="documents"]').first();
+		await expect(first).toBeFocused();
+		await expect(first).toHaveAccessibleDescription(
+			'Choose at least one document, or everything available to your company.'
+		);
 		await expect(page.getByTestId('request-email')).toHaveValue(email);
 		await expect(page.getByTestId('request-submitted')).toHaveCount(0);
 		expect(
 			await db.select().from(accessRequest).where(eq(accessRequest.submittedEmail, email))
 		).toHaveLength(0);
+	});
+
+	test('with JavaScript, a refused field takes focus', async ({ page }) => {
+		await page.goto(`/en/request?document=${seed!.documents.request.id}`);
+		await awaitHydration(page);
+		// Passes the browser's own check, fails the server's: no top-level domain.
+		await page.getByTestId('request-email').fill('julie@acme');
+		await page.getByLabel('Full name').fill('Julie Moreau');
+		await page.getByLabel('Company', { exact: true }).fill('Acme Industrie SA');
+		await page.getByTestId('request-submit').click();
+
+		const email = page.getByTestId('request-email');
+		await expect(email).toHaveAccessibleDescription(/Enter a valid email address\./);
+		await expect(email).toBeFocused();
 	});
 
 	test('with JavaScript, sending again returns to an empty form', async ({ page }) => {
@@ -351,6 +378,30 @@ test.describe('with the seed', () => {
 				[seed!.documents.request.id, seed!.documents.nda.id].sort()
 			);
 			expect(await requestTiers(db, row!.id)).toEqual([]);
+		});
+
+		test('a refused submission comes back as it was sent', async ({ page }) => {
+			await page.goto('/en/request');
+			await page.getByTestId(`request-document-${seed!.documents.request.slug}`).check();
+			await page.getByTestId(`request-document-${seed!.documents.nda.slug}`).check();
+			await page.getByTestId('request-email').fill('julie@acme');
+			await page.getByLabel('Full name').fill('Julie Moreau');
+			await page.getByLabel('Company', { exact: true }).fill('Acme Industrie SA');
+			await page.getByLabel('What is this for?').fill('Annual supplier review.');
+			await page.getByTestId('request-submit').click();
+
+			await expect(page.getByTestId('request-email')).toHaveAccessibleDescription(
+				/Enter a valid email address\./
+			);
+			await expect(
+				page.getByTestId(`request-document-${seed!.documents.request.slug}`)
+			).toBeChecked();
+			await expect(page.getByTestId(`request-document-${seed!.documents.nda.slug}`)).toBeChecked();
+			await expect(page.getByTestId('request-everything')).not.toBeChecked();
+			await expect(page.getByTestId('request-email')).toHaveValue('julie@acme');
+			await expect(page.getByLabel('Full name')).toHaveValue('Julie Moreau');
+			await expect(page.getByLabel('Company', { exact: true })).toHaveValue('Acme Industrie SA');
+			await expect(page.getByLabel('What is this for?')).toHaveValue('Annual supplier review.');
 		});
 
 		test('the submitted page carries the steps on, and help when nothing arrives', async ({
@@ -406,7 +457,7 @@ test.describe('with the seed', () => {
 			await page.getByTestId('resume-send').click();
 
 			await expect(page.getByTestId('resume-submitted')).toContainText(
-				`If ${email} has asked for access before, a sign-in link is on its way.`
+				`If ${email} has confirmed a request here before, a sign-in link is on its way.`
 			);
 		});
 	});

@@ -17,11 +17,19 @@ import { senderAddress } from '$lib/server/mail/sender';
 import { consumeRateLimit, rateLimitKey } from '$lib/server/ratelimit';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals, setHeaders, url }) => {
+/** Answers that carry what a visitor typed, their address included. */
+const PRIVATE = { 'cache-control': 'private, no-store' };
+
+export const load: PageServerLoad = async ({ locals, request, setHeaders, url }) => {
 	// The form itself is public and identical for everyone, but it must not be
 	// indexed: it is a submission surface, not content. `?document=` makes it
 	// vary by URL, which a shared cache already keys on, so the header stays.
-	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
+	// Only for a GET: after a native POST this load renders the action's answer,
+	// and the action has already marked that private — Kit refuses a header set
+	// twice.
+	if (request.method === 'GET' || request.method === 'HEAD') {
+		setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
+	}
 
 	const db = getDb();
 	const config = getConfig();
@@ -110,6 +118,8 @@ type RequestEcho = {
 type RequestFailure = { field: string } & RequestEcho;
 type ResumeFailure = { resumeField: string };
 
+const uuid = z.string().uuid();
+
 const schema = z.object({
 	email: z.string().trim().toLowerCase().email(),
 	name: z.string().trim().min(1),
@@ -119,6 +129,9 @@ const schema = z.object({
 
 export const actions: Actions = {
 	request: async (event) => {
+		// Before anything can return: every answer from here names what was typed.
+		event.setHeaders(PRIVATE);
+
 		const form = await event.request.formData();
 		const parsed = schema.safeParse({
 			email: form.get('email'),
@@ -127,7 +140,13 @@ export const actions: Actions = {
 			justification: String(form.get('justification') ?? '').trim() || undefined
 		});
 
-		const documentIds = form.getAll('documents').map(String).filter(Boolean);
+		// A value that is not even a uuid would reach the uuid column and fail as
+		// a 500 on a public page. Dropped here; `submitRequest` stays the
+		// authority on which well-formed ids may be asked for.
+		const documentIds = form
+			.getAll('documents')
+			.map(String)
+			.filter((value) => uuid.safeParse(value).success);
 		// "Everything available to my company" is the blanket the form used to
 		// offer as one checkbox per tier, so it maps to exactly those tiers and
 		// `submitRequest` receives the shape it always has.
@@ -237,6 +256,8 @@ export const actions: Actions = {
 	 * is nothing to observe afterwards either.
 	 */
 	resume: async (event) => {
+		event.setHeaders(PRIVATE);
+
 		const form = await event.request.formData();
 		const parsed = z
 			.object({ email: z.string().trim().toLowerCase().email() })

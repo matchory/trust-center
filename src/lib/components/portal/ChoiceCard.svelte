@@ -8,6 +8,7 @@
 		title,
 		description,
 		'data-testid': testid,
+		'aria-describedby': describedBy,
 		children
 	}: {
 		name: string;
@@ -17,6 +18,8 @@
 		description?: string;
 		/** On the checkbox itself, which is what a test checks and reads. */
 		'data-testid'?: string;
+		/** A refusal about the whole group, said again by each of its boxes. */
+		'aria-describedby'?: string;
 		/** Trailing content, usually the pill that says how the document is shared. */
 		children?: Snippet;
 	} = $props();
@@ -36,6 +39,7 @@
 		{value}
 		{checked}
 		data-testid={testid}
+		aria-describedby={describedBy}
 		class="mt-[3px] size-[18px] accent-accent"
 	/>
 	<span class="grid min-w-0 flex-1">

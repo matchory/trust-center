@@ -12,9 +12,11 @@
 		title: string;
 		steps: {
 			title: string;
-			detail: string;
+			/** Absent where nothing true can be said, rather than a vague promise. */
+			detail?: string;
 			state: 'done' | 'current' | 'later';
-			/** On the detail, the part that differs between deployments. */
+			/** On the detail, the part that differs between deployments; on the
+			 *  title when the step has none. */
 			'data-testid'?: string;
 		}[];
 	} & HTMLAttributes<HTMLElement> = $props();
@@ -55,12 +57,15 @@
 				>
 					{#if step.state === 'done'}<Check size={16} strokeWidth={2.5} />{:else}{index + 1}{/if}
 				</span>
-				<span class="font-medium">
+				<span data-testid={step.detail ? undefined : step['data-testid']} class="font-medium">
 					{step.title}{#if step.state === 'done'}<span class="sr-only"
 							>, {m.portal_word_done()}</span
 						>{/if}
 				</span>
-				<span data-testid={step['data-testid']} class="p-small text-ink-muted">{step.detail}</span>
+				{#if step.detail}
+					<span data-testid={step['data-testid']} class="p-small text-ink-muted">{step.detail}</span
+					>
+				{/if}
 			</li>
 		{/each}
 	</ol>

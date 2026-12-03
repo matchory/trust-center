@@ -1,11 +1,12 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import { requestTiers } from '../../src/lib/server/access/scope';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessRequest,
 	auditEvent,
 	outboundEmail,
-	rateLimit
+	rateLimit,
+	requester
 } from '../../src/lib/server/db/schema';
 import { upsertRequester } from '../../src/lib/server/identity/requester';
 import { rateLimitKey } from '../../src/lib/server/ratelimit';
@@ -69,7 +70,7 @@ test.describe('the response says nothing about the address', () => {
 	// Spec §9.1's enumeration resistance, asserted on the markup itself rather
 	// than its text. Without JavaScript, so what is compared is the server's
 	// own rendering of the action's result: the whole of <main>, which holds
-	// the confirmation, the steps panel and the resume form.
+	// the confirmation and the steps panel.
 	test.use({ javaScriptEnabled: false });
 
 	async function submittedMain(page: Page, email: string) {
@@ -101,14 +102,77 @@ test.describe('the response says nothing about the address', () => {
 		const unknown = `e2e-nobdy-${stamp}@acme.example`;
 		expect(unknown.length).toBe(known.email.length);
 
-		const forKnown = await submittedMain(page, known.email);
-		const forUnknown = await submittedMain(page, unknown);
+		try {
+			const forKnown = await submittedMain(page, known.email);
+			const forUnknown = await submittedMain(page, unknown);
 
-		expect(forKnown).toContain(known.email);
-		expect(forKnown.replaceAll(known.email, '{address}')).toBe(
-			forUnknown.replaceAll(unknown, '{address}')
-		);
+			expect(forKnown).toContain(known.email);
+			expect(forKnown.replaceAll(known.email, '{address}')).toBe(
+				forUnknown.replaceAll(unknown, '{address}')
+			);
+		} finally {
+			// Only this case's two addresses. The requests take their scope and
+			// their verification links with them; the requester its sign-in links.
+			const emails = [known.email, unknown];
+			await db.delete(accessRequest).where(inArray(accessRequest.submittedEmail, emails));
+			await db.delete(outboundEmail).where(inArray(outboundEmail.to, emails));
+			await db.delete(requester).where(eq(requester.id, known.id));
+		}
 	});
+});
+
+test('a document value that is not an id is a refused choice, not a server error', async ({
+	request
+}) => {
+	const email = `e2e-notid-${Date.now()}@acme.example`;
+	const response = await request.post('/en/request?/request', {
+		headers: { origin: 'http://localhost:4173', accept: 'text/html' },
+		form: { documents: 'not-a-uuid', email, name: 'E2E Person', company: 'Acme' }
+	});
+
+	expect(response.status()).toBe(400);
+	expect(await response.text()).toContain('data-testid="request-error-scope"');
+	expect(
+		await db.select().from(accessRequest).where(eq(accessRequest.submittedEmail, email))
+	).toHaveLength(0);
+});
+
+test('the form is cacheable; every answer to a submission is private', async ({ request }) => {
+	// The GET's header is the one the page has always sent.
+	const page = await request.get('/en/request');
+	expect(page.headers()['cache-control']).toBe('public, max-age=0, s-maxage=60, must-revalidate');
+
+	// Both shapes of answer carry the typed address: the page a native POST
+	// renders, and the JSON an enhanced one receives.
+	const email = `e2e-private-${Date.now()}@acme.example`;
+	const form = { everything: 'on', email, name: 'E2E Person', company: 'Acme' };
+	const origin = 'http://localhost:4173';
+	try {
+		const native = await request.post('/en/request?/request', {
+			headers: { origin, accept: 'text/html' },
+			form
+		});
+		expect(native.status()).toBe(200);
+		expect(await native.text()).toContain(email);
+		expect(native.headers()['cache-control']).toBe('private, no-store');
+
+		const enhanced = await request.post('/en/request?/request', {
+			headers: { origin, accept: 'application/json', 'x-sveltekit-action': 'true' },
+			form
+		});
+		expect(await enhanced.text()).toContain(email);
+		expect(enhanced.headers()['cache-control']).toBe('private, no-store');
+
+		const resume = await request.post('/en/request?/resume', {
+			headers: { origin, accept: 'text/html' },
+			form: { email }
+		});
+		expect(resume.status()).toBe(200);
+		expect(resume.headers()['cache-control']).toBe('private, no-store');
+	} finally {
+		await db.delete(accessRequest).where(eq(accessRequest.submittedEmail, email));
+		await db.delete(outboundEmail).where(eq(outboundEmail.to, email));
+	}
 });
 
 test('the request form is not indexed and carries no canonical URL', async ({ page }) => {

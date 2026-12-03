@@ -20,7 +20,7 @@
 	"admin_acceptance_scope_hint": "Under company domain, one person's acceptance also satisfies the requirement for colleagues at the same company domain. This applies only to domains matched by an auto-approve rule or named explicitly by one — an operator's deliberate, informed widening, not the default.",
 	"admin_acceptance_scope_person": "Per person",
 	"admin_access_refuses_personal_email": "Tell visitors that personal email addresses are not accepted",
-	"admin_access_refuses_personal_email_hint": "Visitors see a line by the email field saying a work address is needed. It only informs them; it does not block anyone.",
+	"admin_access_refuses_personal_email_hint": "This only adds a sentence to the request form. To actually decline such addresses, add an access rule for them.",
 	"admin_access_response_time": "Typical response time",
 	"admin_access_response_time_hint": "Visitors see this on the request page as how long they can expect to wait for an answer. Choose Not stated to promise nothing.",
 	"admin_access_response_time_none": "Not stated",
@@ -900,13 +900,13 @@
 	"portal_request_nda_note": "Documents marked “Needs a signed NDA” are released after you accept a confidentiality agreement online. That takes a few minutes.",
 	"portal_request_need_hint": "Pick everything your review asks for. You can request more later.",
 	"portal_request_need_title": "What do you need?",
-	"portal_request_no_documents": "No individual documents are listed for request right now. You can still ask, and we will share what applies to your company.",
+	"portal_request_no_documents": "No individual documents are listed for request right now. You can still ask for everything available to your company.",
 	"portal_request_personal_email": "Personal addresses such as Gmail are not accepted.",
 	"portal_request_privacy": "We process these details to handle your request.",
 	"portal_request_privacy_link": "Privacy notice",
 	"portal_request_purpose": "What is this for?",
-	"portal_request_purpose_hint": "For example: annual supplier security review, due 15 December. A sentence here usually gets you a faster answer.",
-	"portal_request_resume_inbox_body": "If {address} has asked for access before, a sign-in link is on its way. Open it within {lifetime}.",
+	"portal_request_purpose_hint": "For example: annual supplier security review, due 15 December.",
+	"portal_request_resume_inbox_body": "If {address} has confirmed a request here before, a sign-in link is on its way. Open it within {lifetime}.",
 	"portal_request_resume_intro": "For people who have confirmed their address here before. Enter it and we email you a sign-in link.",
 	"portal_request_resume_title": "Get a new sign-in link",
 	"portal_request_step_confirm": "You confirm your email",
@@ -918,8 +918,8 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "From a personal page. Access lasts {count} day.",
-				"countPlural=other": "From a personal page. Access lasts {count} days."
+				"countPlural=one": "From a personal page. Access usually lasts {count} day.",
+				"countPlural=other": "From a personal page. Access usually lasts {count} days."
 			}
 		}
 	],
@@ -934,7 +934,6 @@
 			}
 		}
 	],
-	"portal_request_step_review_open": "We email you as soon as it is decided.",
 	"portal_request_step_send": "You send this form",
 	"portal_request_step_send_detail": "Takes about a minute.",
 	"portal_request_step_sent": "You sent the form",
