@@ -5,6 +5,7 @@
 	import HomeControls from '$lib/components/portal/HomeControls.svelte';
 	import HomeUpdates from '$lib/components/portal/HomeUpdates.svelte';
 	import Register from '$lib/components/portal/Register.svelte';
+	import SearchField from '$lib/components/portal/SearchField.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
 	import StandPanel from '$lib/components/portal/StandPanel.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
@@ -59,7 +60,13 @@
 	<div>
 		<h1 class="max-w-[15ch] p-title text-balance">{title}</h1>
 		<p class="mt-5 max-w-[46ch] p-lead text-ink-muted">{m.portal_home_lead()}</p>
-		<!-- Task 14: the search form goes here, between the lead and the link below. -->
+		<!-- Nothing to search on an empty portal, and a field that can only answer
+		     "nothing matches" would be a dead end. -->
+		{#if data.sections.length > 0}
+			<div class="mt-8 max-w-[460px]" data-testid="home-search">
+				<SearchField action={localizePath('/search', data.locale)} />
+			</div>
+		{/if}
 		{#if data.hasRestricted}
 			<p class="mt-6">
 				<a data-testid="home-restricted" href={requestHref} class="p-link inline-block leading-6"

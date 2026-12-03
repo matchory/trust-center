@@ -56,6 +56,15 @@ export interface PublicDocumentCategory {
 }
 
 /**
+ * What makes a document public at all: a draft or archived one is neither listed
+ * nor searchable. Exported so the search reads the same predicate the list does
+ * rather than a copy that could drift.
+ */
+export function publishedDocument() {
+	return eq(document.status, 'published');
+}
+
+/**
  * The portal read model, filtered to published documents in the given tiers in
  * the query rather than in the caller — the guarantee a gated document's file
  * never reaches public HTML, JSON, or the sitemap (spec §12) is only as good as
@@ -88,7 +97,7 @@ async function listDocumentsByTier(
 		})
 		.from(document)
 		.innerJoin(documentCategory, eq(document.categoryId, documentCategory.id))
-		.where(and(eq(document.status, 'published'), inArray(document.tier, [...tiers])))
+		.where(and(publishedDocument(), inArray(document.tier, [...tiers])))
 		.orderBy(
 			asc(documentCategory.position),
 			asc(documentCategory.slug),

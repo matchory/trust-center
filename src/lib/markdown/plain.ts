@@ -20,6 +20,17 @@ function blocks(node: Nodes): string[] {
 }
 
 /**
+ * A Markdown body as plain text, one block per line: what the search shows of an
+ * update around a match. Parsed rather than stripped, for the reasons below.
+ */
+export function plainText(markdown: string): string {
+	return blocks(processor.parse(markdown))
+		.map((block) => block.replace(/\s+/g, ' ').trim())
+		.filter(Boolean)
+		.join('\n');
+}
+
+/**
  * The first sentence of a Markdown body as plain text, cut at a word boundary
  * past `max` characters (graphemes): the one-line preview of an update on the home page.
  *
@@ -30,10 +41,7 @@ function blocks(node: Nodes): string[] {
  * (`Intl.Segmenter`), and a line break between blocks always ends one.
  */
 export function firstSentence(markdown: string, locale: string, max = 140): string {
-	const text = blocks(processor.parse(markdown))
-		.map((block) => block.replace(/\s+/g, ' ').trim())
-		.filter(Boolean)
-		.join('\n');
+	const text = plainText(markdown);
 
 	const [first] = new Intl.Segmenter(locale, { granularity: 'sentence' }).segment(text);
 	const sentence = (first?.segment ?? '').trim();

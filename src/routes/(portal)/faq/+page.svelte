@@ -2,7 +2,9 @@
 	import { ChevronDown } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
+	import SearchField from '$lib/components/portal/SearchField.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
+	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -15,7 +17,14 @@
 	// enhancement only: without script the page reads the same, one click away.
 	onMount(() => {
 		function openTarget() {
-			const id = decodeURIComponent(location.hash.slice(1));
+			// A fragment is anything the sender typed: `#%` is not valid
+			// percent-encoding and throws. A fragment that cannot be read names nothing.
+			let id: string;
+			try {
+				id = decodeURIComponent(location.hash.slice(1));
+			} catch {
+				return;
+			}
 			const target = id.startsWith('question-') ? document.getElementById(id) : null;
 			if (target instanceof HTMLDetailsElement) target.open = true;
 		}
@@ -46,14 +55,16 @@
 	</p>
 </header>
 
-<!-- Task 14 puts the search field here, between the header and the first topic. -->
+<div class="mb-10 max-w-[560px]" data-testid="faq-search">
+	<SearchField action={localizePath('/search', data.locale)} />
+</div>
 
 {#if data.groups.length === 0}
 	<p data-testid="faq-empty" class="text-ink-muted">{m.portal_questions_empty()}</p>
 {:else}
 	{#each data.groups as group (group.category)}
 		<section class="mb-12" data-testid="faq-category-{group.category}">
-			<h2 class="mb-4 p-group first-letter:uppercase">{group.category}</h2>
+			<h2 class="mb-4 p-group">{group.category}</h2>
 
 			<div class="p-card divide-y divide-line overflow-hidden bg-panel">
 				{#each group.answers as item (item.id)}

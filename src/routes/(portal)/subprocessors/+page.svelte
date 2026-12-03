@@ -102,7 +102,7 @@
 			]}
 		>
 			{#each rows as row (row.id)}
-				<tr data-testid="subprocessor-{row.slug}">
+				<tr id="subprocessor-{row.slug}" data-testid="subprocessor-{row.slug}">
 					<td class="align-top">
 						<span class="block font-medium">{row.name}</span>
 						{#if row.isPurposeFallback}<FallbackNotice locale={row.purposeLocale} />{/if}

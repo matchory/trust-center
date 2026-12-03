@@ -26,6 +26,11 @@ export interface PublicSubprocessor {
 	isPurposeFallback: boolean;
 }
 
+/** On the portal at all, ended entries included; exported for the search, which must agree with the list. */
+export function publishedSubprocessor() {
+	return eq(subprocessor.published, true);
+}
+
 /** Split rather than filtered: an ended entry stays visible under its own heading. */
 export async function listPublicSubprocessors(
 	db: Db,
@@ -34,7 +39,7 @@ export async function listPublicSubprocessors(
 	const rows = await db
 		.select()
 		.from(subprocessor)
-		.where(eq(subprocessor.published, true))
+		.where(publishedSubprocessor())
 		.orderBy(asc(subprocessor.position), asc(subprocessor.name));
 
 	if (rows.length === 0) return { current: [], former: [] };

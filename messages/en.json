@@ -974,6 +974,28 @@
 	"portal_request_title": "Request restricted documents",
 	"portal_request_who_hint": "We use these details to decide on your request and to mark your copies.",
 	"portal_request_who_title": "Who is asking?",
+	"portal_search_ask": "Ask us",
+	"portal_search_browse_documents": "Browse all documents",
+	"portal_search_button": "Search",
+	"portal_search_count": [
+		{
+			"declarations": ["input count", "input query", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 result for “{query}”",
+				"countPlural=other": "{count} results for “{query}”"
+			}
+		}
+	],
+	"portal_search_count_more": "More than {count} results for “{query}”.",
+	"portal_search_empty": "Nothing matches “{query}”.",
+	"portal_search_group": "{name} ({count})",
+	"portal_search_label": "Search the trust center",
+	"portal_search_lead": "Search documents, security controls, questions, subprocessors and updates.",
+	"portal_search_more": "Showing the first {count}. Add a word to narrow it down.",
+	"portal_search_throttled": "Too many searches. Wait a minute and try again.",
+	"portal_search_throttled_title": "Too many searches",
+	"portal_search_title": "Search",
 	"portal_skip_to_content": "Skip to content",
 	"portal_subprocessors_agreement_label": "{label}, {name} (opens in a new tab)",
 	"portal_subprocessors_agreement_link": "Data processing agreement",

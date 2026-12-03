@@ -18,6 +18,11 @@ export interface PublicAnswerGroup {
 	answers: PublicAnswer[];
 }
 
+/** The only visibility the portal shows; exported for the search, which must agree with the list. */
+export function publicAnswer() {
+	return eq(answer.visibility, 'public');
+}
+
 export async function listPublicAnswers(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
@@ -25,7 +30,7 @@ export async function listPublicAnswers(
 	const rows = await db
 		.select()
 		.from(answer)
-		.where(eq(answer.visibility, 'public'))
+		.where(publicAnswer())
 		.orderBy(asc(answer.category), asc(answer.position), asc(answer.slug));
 
 	if (rows.length === 0) return [];

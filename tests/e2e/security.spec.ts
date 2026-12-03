@@ -245,6 +245,7 @@ test('no public route sets a cookie', async ({ page, context }) => {
 		'/de',
 		'/de/documents',
 		'/de/faq',
+		'/de/search?q=x',
 		'/de/request',
 		'/de/subscribe',
 		'/de/subscribe/confirm',

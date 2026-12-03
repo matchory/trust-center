@@ -87,6 +87,8 @@ test('robots.txt disallows the admin area and names the sitemap', async ({ reque
 
 	expect(body).toMatch(/Disallow: \/admin/);
 	expect(body).toMatch(/Disallow: \/api/);
+	expect(body).toMatch(/Disallow: \/search/);
+	expect(body).toMatch(/Disallow: \/\*\/search/);
 	expect(body).toMatch(/Sitemap: https?:\/\/\S+\/sitemap\.xml/);
 });
 

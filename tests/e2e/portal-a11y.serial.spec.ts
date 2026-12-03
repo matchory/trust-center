@@ -163,6 +163,16 @@ const PAGES = [
 		ready: (page: Page) => page.getByTestId(`update-${seed!.updates[3]!.slug}`)
 	},
 	{
+		name: 'search results page',
+		path: '/en/search?q=penetr',
+		ready: (page: Page) => page.getByTestId('search-results')
+	},
+	{
+		name: 'search page with nothing found',
+		path: '/en/search?q=zzzznomatch',
+		ready: (page: Page) => page.getByTestId('search-empty')
+	},
+	{
 		name: 'subscribe page',
 		path: '/en/subscribe',
 		ready: (page: Page) => page.getByTestId('subscribe-submit')

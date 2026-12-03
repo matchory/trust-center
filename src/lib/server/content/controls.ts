@@ -39,6 +39,11 @@ export interface PublicControlGroup {
 	controls: PublicControl[];
 }
 
+/** On the portal at all; exported for the search, which must agree with the list. */
+export function publishedControl() {
+	return eq(control.published, true);
+}
+
 export async function listPublicControlGroups(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
@@ -53,7 +58,7 @@ export async function listPublicControlGroups(
 		})
 		.from(control)
 		.innerJoin(controlGroup, eq(control.groupId, controlGroup.id))
-		.where(eq(control.published, true))
+		.where(publishedControl())
 		.orderBy(
 			asc(controlGroup.position),
 			asc(controlGroup.slug),

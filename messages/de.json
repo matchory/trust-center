@@ -974,6 +974,28 @@
 	"portal_request_title": "Vertrauliche Dokumente anfordern",
 	"portal_request_who_hint": "Mit diesen Angaben entscheiden wir über Ihre Anfrage und kennzeichnen Ihre Exemplare.",
 	"portal_request_who_title": "Wer fragt an?",
+	"portal_search_ask": "Schreiben Sie uns",
+	"portal_search_browse_documents": "Alle Dokumente ansehen",
+	"portal_search_button": "Suchen",
+	"portal_search_count": [
+		{
+			"declarations": ["input count", "input query", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 Treffer für „{query}“",
+				"countPlural=other": "{count} Treffer für „{query}“"
+			}
+		}
+	],
+	"portal_search_count_more": "Mehr als {count} Treffer für „{query}“.",
+	"portal_search_empty": "Zu „{query}“ gibt es keine Treffer.",
+	"portal_search_group": "{name} ({count})",
+	"portal_search_label": "Trust Center durchsuchen",
+	"portal_search_lead": "Durchsuchen Sie Dokumente, Sicherheitsmaßnahmen, Fragen, Unterauftragsverarbeiter und Neuigkeiten.",
+	"portal_search_more": "Die ersten {count} werden angezeigt. Fügen Sie ein Wort hinzu, um die Suche einzugrenzen.",
+	"portal_search_throttled": "Zu viele Suchanfragen. Warten Sie eine Minute und versuchen Sie es erneut.",
+	"portal_search_throttled_title": "Zu viele Suchanfragen",
+	"portal_search_title": "Suche",
 	"portal_skip_to_content": "Zum Inhalt springen",
 	"portal_subprocessors_agreement_label": "{label}, {name} (öffnet in einem neuen Tab)",
 	"portal_subprocessors_agreement_link": "Auftragsverarbeitungsvertrag",

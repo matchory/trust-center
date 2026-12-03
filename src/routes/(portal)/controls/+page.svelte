@@ -69,7 +69,7 @@
 			]}
 		>
 			{#each group.controls as item (item.id)}
-				<tr data-testid="control-{item.slug}">
+				<tr id="control-{item.slug}" data-testid="control-{item.slug}">
 					<td>
 						<span class="block font-medium">{item.title}</span>
 						{#if item.isTranslationFallback}
