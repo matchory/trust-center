@@ -30,7 +30,7 @@
 		"@axe-core/playwright": "^4.14.1",
 		"@inlang/paraglide-js": "^2.24.1",
 		"@inlang/plugin-message-format": "4.6.2",
-		"@opentelemetry/context-async-hooks": "^2.11.0",
+		"@opentelemetry/context-async-hooks": "^3.1.1",
 		"@playwright/test": "^1.62.1",
 		"@sveltejs/adapter-node": "^5.5.8",
 		"@sveltejs/kit": "^2.70.4",
