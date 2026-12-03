@@ -478,18 +478,6 @@ deterministic key and the whole retry path depend on it; `list-object-versions` 
 delete without `s3:BypassGovernanceRetention` (refused) and with it (succeeds). Minutes, once
 credentials exist.
 
-**`MINIO-IMAGE-PULL` — the integration suite's MinIO image can no longer be pulled.** Found
-2026-12-03 (first seen during the portal project's Task 3). `tests/setup/minio.ts` starts
-`quay.io/minio/minio:latest`, and the pull is now refused (401), so `pnpm test:integration` cannot
-start on a fresh machine and the S3 audit-sink tests (`tests/integration/auditsink-s3.test.ts`, the
-only file reading the `TEST_S3_*` environment) cannot run at all. The portal project worked around it
-with a Postgres-only copy of the integration config kept outside the repository and excluded that one
-file; every other integration file passed, in order and shuffled. A real fix pins an image that can
-be pulled (a digest-pinned `minio/minio` from a registry that serves it, or another S3-compatible
-server such as an anonymous-pull mirror), pins it in one place alongside `compose.dev.yaml` the way
-`MAILPIT-PIN` asks, and makes the global setup fail with a sentence naming the image rather than a
-pull error.
-
 **`E2E-DB-LEAK` — throwaway e2e databases accumulate in the dev Postgres.** Found 2026-09-07: eight
 `trustcenter_e2e_*` databases left by runs killed before `globalTeardown`. Cosmetic and pre-existing,
 but it is unbounded, and the teardown is the only thing that drops them. A sweep of stale ones at

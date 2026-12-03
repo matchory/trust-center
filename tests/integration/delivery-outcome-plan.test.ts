@@ -52,6 +52,11 @@ it('reads the newest delivery per endpoint in index order, without a sort', asyn
 	const plan = await sql.begin(async (tx) => {
 		await tx.unsafe('SET LOCAL enable_seqscan = off');
 		await tx.unsafe('SET LOCAL enable_bitmapscan = off');
+		// As queue-plan.test.ts does, and for the reason it gives: statistics
+		// refreshed mid-suite must not decide this, and a sort is still planned
+		// when the index cannot deliver the order.
+		await tx.unsafe('ANALYZE event_delivery');
+		await tx.unsafe('SET LOCAL enable_sort = off');
 		const rows = await tx.unsafe(`EXPLAIN ${statement.query}`, statement.params as never[]);
 		return rows.map((row) => row['QUERY PLAN']).join('\n');
 	});

@@ -77,6 +77,18 @@ async function queuePlan(): Promise<string> {
 	return sql.begin(async (tx) => {
 		await tx.unsafe('SET LOCAL enable_seqscan = off');
 		await tx.unsafe('SET LOCAL enable_bitmapscan = off');
+		// Fresh statistics, then sorting priced out, and both for one reason: this
+		// case failed about once in twelve full runs and never alone. With no
+		// statistics the planner happens to prefer the ordered index; once
+		// autovacuum has analysed the table mid-suite it knows how few rows there
+		// are and finds `access_request_status_idx` plus a sort cheaper. ANALYZE
+		// puts every run in that second state rather than leaving it to timing,
+		// and `enable_sort = off` asks the real question again: a sort is still
+		// planned when nothing else can deliver the order, which is exactly the
+		// drifted-index case, and that was checked by dropping the index.
+		await tx.unsafe('ANALYZE access_request');
+		await tx.unsafe('ANALYZE requester');
+		await tx.unsafe('SET LOCAL enable_sort = off');
 		const rows = await tx.unsafe(`EXPLAIN ${statement.query}`, statement.params as never[]);
 		return rows.map((row) => row['QUERY PLAN']).join('\n');
 	});
