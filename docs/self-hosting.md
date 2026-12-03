@@ -500,6 +500,115 @@ signatory typed, and the template SHA-256 is taken over the template body, not
 over the rendering. Supply the four faces before you need them and you will never
 see an escape.
 
+## 7d. The portal's look, and what visitors see
+
+Everything in this section is set in the console under **Settings → Branding** and
+**Settings → Access**, and takes effect on the next page load. None of it needs a
+restart or an environment variable. Changes are recorded in the audit log like
+every other setting.
+
+### Theme fields
+
+| Field | What a visitor sees | When you set nothing |
+| ----- | ------------------- | -------------------- |
+| Organisation name | In the header and footer when there is no logo, and in the home page title, "How {name} protects your data". Up to 120 characters. | "Trust Center", and the title reads "How we protect your data". |
+| Primary colour (the accent) | Links, the focus ring, the current navigation entry, status pills and the tinted bands. It is darkened automatically where needed so text and the focus ring stay readable. | A deep teal-blue, `#1c6b80`. |
+| Main button colour | The background of the one main button on each screen, such as "Request access". It is never darkened; the text on it is your text colour or white, whichever reads better. | The primary colour. |
+| Background and text colour | The page ground and body text in the light colour scheme. The footer is drawn in your text colour. | White and near-black. |
+| Corners | Crisp (4 px) or soft (8 px) rounding on cards, buttons and fields. Status pills are always round. | Soft. |
+| Body text weight | Light (300) or regular (400) for paragraphs. Light suits a fine typeface and is harder to read. | Regular. |
+| Typeface | The whole portal set in your face. | Atkinson Hyperlegible Next, bundled. |
+| Logo | The header, on light grounds. PNG, SVG or WebP. | The organisation name as text. |
+| Logo for dark backgrounds | The footer, and the header in dark mode. | Your logo on a small light tile wherever the ground is dark, so a dark wordmark never sits on a dark ground. |
+| Imprint and privacy links | Footer links; the privacy link also appears in the request form's privacy line. | Not shown. |
+| Contact email | Offered where a visitor may be stuck: the search page when nothing matches, and a signed-in visitor's page when nothing is shared with them. | Not shown. |
+| Security contact email | "Report a vulnerability" in the footer, and `security.txt` (below). | Neither. |
+| Vulnerability policy link | Where "Report a vulnerability" leads. Without it the link opens a mail to the security contact. | — |
+| Status page link | "Service status" in the footer and as a row in the home page's "Where we stand today" panel. | Not shown. |
+
+The portal follows the visitor's light or dark setting and nothing else. Your
+background and text colours define the light scheme only: two colours say
+nothing about how a brand should look on a dark ground, so the dark scheme comes
+from the product's own palette with your primary and button colours carried
+over.
+
+The console takes the primary colour, the main button colour and the logo from
+the theme, and nothing else: it keeps its own typeface and corners.
+
+### Colour checks
+
+The settings screen refuses a theme that would make the portal hard to read, and
+says which field and why:
+
+- **The main button colour** must reach a contrast of 4.5:1 with either your
+  text colour or white. If neither does, choose a darker or lighter colour.
+- **The background** must be light (relative luminance of at least 0.85).
+  Panels are white and the footer uses your text colour, so a dark background
+  breaks the light scheme.
+- **The text colour** must reach 7:1 against both your background and white,
+  because the same colour is the footer's ground.
+
+A theme saved before these checks existed keeps working and keeps rendering as
+it did. The settings screen shows the same messages as a warning ("This theme
+needs attention") until the colours are corrected; it does not change anything
+on its own.
+
+### Typeface files
+
+Upload up to five files, one per weight: 300, 400, 500, 600 and 700. Each must be
+a `woff2`, `woff`, `ttf` or `otf` file of at most 1 MB; the type is read from
+the file's own bytes, not its name. **Weight 400 is required** once you upload
+any weight; a weight you leave out is drawn with the nearest one you uploaded.
+
+The files are served from your own deployment (`/api/branding/font/{weight}`),
+cached long under an address that changes with each new upload, so no visitor's browser contacts a
+font service. **You need a licence for web use of every file you upload.** A
+desktop licence usually does not cover serving the file to browsers.
+
+### Security contact and `security.txt`
+
+When a security contact email is set, the deployment serves
+`/.well-known/security.txt` ([RFC 9116](https://www.rfc-editor.org/rfc/rfc9116))
+with your contact, your vulnerability policy if set, the enabled languages, its
+own canonical address, and an `Expires` date **one year after the branding
+settings were last saved**. Without a contact the address answers 404.
+
+The settings page shows that expiry date. Re-save the branding form before it
+passes to renew it: an expired file is not served at all, because the RFC says an
+expired file must not be used. A contact stored before this feature existed has
+no save date to count from, so the file appears only after the first save.
+
+### Access settings visitors see
+
+- **Typical response time** (none, one, two, three or five working days). When
+  set, the request page's "We review your request" step says how long it usually
+  takes. When it is "Not stated", the page makes no promise about time.
+- **Tell visitors that personal email addresses are not accepted.** This only
+  adds a sentence to the request form's email hint. It declines nothing: to
+  actually refuse such addresses, add an access rule for them
+  ([§7b](#7b-access-governance)).
+
+### Search
+
+Every portal page offers a search field leading to `/{locale}/search`. It
+searches **published, public content only**: document names and summaries (of
+every access level, because a restricted document's name and summary are already
+on the documents page), security controls, public answers, subprocessors and
+updates, in the visitor's language with the usual fallback. Internal answers,
+drafts and file contents are never searched. Results are capped at 50, and each
+address may search 60 times a minute. The results page is marked `noindex` and
+`robots.txt` disallows it, so search engines do not index it, and it sets no
+cookie.
+
+### "Download all"
+
+A signed-in visitor with two or more ready documents can download them as one
+ZIP file. Each file in it is watermarked exactly as a single download would be,
+and each is recorded in the audit log as its own download. It is all or
+nothing: if any file cannot be delivered, or the archive would exceed 200 MB,
+nothing is sent and nothing is recorded, and the single downloads still work.
+Each address and each person may build ten archives an hour.
+
 ## 8. Reverse proxy
 
 The container serves plain HTTP. Terminate TLS in front of it and forward both

@@ -95,10 +95,17 @@ its docstring says so). Design §9.4 says "bulk invitation covers the reverse di
 direction is now covered; the batch is not. What bulk adds is where the sharp edges are — partial
 failure, per-recipient audit events, and one paste mailing a document set to the wrong company.
 
-**`INVITE-WAIVERS` — an invitation cannot waive an agreement.** From 2026-09-07. The server records
-the full proposal as `required`. The reasoning, in the code: an approver waives because they weighed a
-request against a paper NDA already on file, and an invitation weighs nothing. Adding the control is a
-product decision, not a gap in the implementation.
+**`INVITE-WAIVERS` — "agreement already on file": staff cannot record that a company already has
+an NDA or contract in place.** From 2026-09-07; widened on 2026-12-03 into its own piece of work, the
+third of the three the portal design spec names (`specs/2026-12-02-portal-design-and-theme.md` §1,
+§13). Today an invitation records the full proposal as `required`, and the reasoning in the code holds:
+an approver waives because they weighed a request against a paper NDA already on file, and an
+invitation weighs nothing. The gap is that the product has nowhere to *say* a paper agreement is on
+file, so the people at a company that signed one on paper are asked to click-sign a second. The work
+is a record (company or domain, which agreement, from when, by whom, with an audit event), a console
+surface for it, and a rule for when that record satisfies an agreement requirement on a request, an
+invitation or an existing grant. It touches how access is decided, which the portal project
+deliberately did not, so it needs its own spec before code.
 
 **`INVITE-COUNT-ZERO` — a group- or tier-scoped invitation that is waiting on an agreement mails
 "0 document(s)".** From 2026-09-07. The count comes from `countGrantDocuments`, which counts what a
@@ -129,37 +136,12 @@ doing deliberately rather than incidentally is the cursor's edge: the newest pag
 Newer link, and "am I on the first page" is not answerable from a keyset cursor alone without asking
 for one row more in the other direction — the same trick `+page.server.ts` already uses for Older.
 
-**`PORTAL-TYPE-RESIDUE` — three things the phase-1 type retune left wrong on the public portal.**
-Phase 1, 2026-09-08. The ladder is shared by both surfaces (`app.css` loads from the root layout),
-and the sweep could only be scoped to what the portal owns. What remains: (1) portal **form controls
-sit at 12.5px against 13.5px prose**, because `Input`/`Select`/`Textarea`/`Field`/`Panel` are shared
-primitives carrying one class each — bumping them would enlarge the console's fields and panel
-titles, contradicting A10's 14.5px panel title, and doing it properly needs a size prop on `Field`
-and `Panel`; (2) the portal's `<h2>`s are **20px against a 30px page title** where they were 20 vs 30
-before — restored, but the proportion was never designed; (3) portal body copy is 13.5px where it was
-14px. All three belong to the portal pass `2026-09-06-admin-visual-design.md` §9 already owes.
-
 **`TYPE-DESCRIPTION-WEIGHT` — A10's 300 weight for descriptions is specified and unimplemented.**
 Phase 1, 2026-09-08. `--text-base--font-weight: 300` was removed because the portal's body copy uses
 `text-base` and would have rendered public prose at weight 300 (a change phase 1 was not supposed to
 make). The console's descriptions are `text-sm` today — `PageHeader` at `size="md"`, which every admin
 call site uses, and `Panel` — so nothing carries the 300 now. Whoever moves descriptions to
 `text-base` in a later phase applies the weight at those call sites.
-
-**`NOTICE-GLYPH-COLLISION` — `TriangleAlert` means `warn` in `Notice` and `danger` everywhere else.**
-Phase 1, 2026-09-08, found by the final review and deliberately not fixed in the fix wave. `Notice`'s
-three tones do separate in monochrome (`Info` / `TriangleAlert` / `OctagonAlert`), which was the
-blocking half. What remains is cross-component: `GrantStateBadge` maps `blocked` to tone `danger` with
-the triangle, and `Field`'s validation error draws the triangle inside a `text-danger` span. A triangle
-reads "something is wrong" either way, so this is coherence rather than misinformation — but it hardens
-once screens adopt `Notice` in phases 3–5, which is the moment to settle it.
-
-**Narrowed in phase 4, 2026-09-10, to `Field` alone.** A4 was the screen that hardened it: a blocked
-grant draws its badge directly above a `danger` `Notice` saying the same thing, so
-`GrantStateBadge`'s `blocked` now takes `OctagonAlert`. The rule that settled it, and the one to
-apply to whatever comes next: **tone decides the shape.** What remains is `Field`'s validation error,
-which draws the triangle inside a `text-danger` span — out of scope here because it is a shared
-primitive the public portal renders, so changing it is a portal change.
 
 **`REDESIGN-DEFERRED-SURFACES` — global search, the notification bell, staff last-sign-in, and
 requester withdrawal.** Phase 1, 2026-09-08. The mockups draw the first three in the console header
@@ -176,25 +158,144 @@ that the figures still show what this entry says they show. They do — A1 draws
 bell and "Last sign-in 4 Sep, 16:20" in its top bar, and A2 draws a `Withdrawn` status. The fifth
 entry §12 named, the portal pass, was the one genuinely missing and is now `PORTAL-DESIGN-PASS`.
 
-**`PORTAL-DESIGN-PASS` — the public portal never got the pass the console got.** Phase 6,
-2026-09-11. `2026-09-06-admin-visual-design.md` §9 put the portal out of scope and listed what a
-portal pass owes: **adopting the primitives**, **merging `portal/Badge.svelte` into
-`ui/Badge.svelte`**, **deciding how `--tc-primary` composes with `--ui-accent`** when an operator has
-set both, and **a `prefers-color-scheme` dark palette that an operator's three branding colours do
-not break**. Six phases later the portal still inherits the token layer and keeps its markup, which
-was the deliberate choice each time and is now the only surface of the product that has not been
-designed.
+**`PORTAL-HOME-COPY` — the home page's title and lead cannot be edited by the operator.** Portal
+design spec §13, 2026-12-03. The title is "How {organisation} protects your data" (or "How we protect
+your data" with the default name) and the lead is a fixed product sentence, because the figure's
+"supplier data" was Matchory's wording and a generic string had to work for every operator (§6.2).
+An editable pair needs two translatable fields in the branding setting (or a small content type),
+fallback to the product strings when empty, and the same length care the overflow sweep gives the
+organisation name (`tests/e2e/portal-overflow.serial.spec.ts`).
 
-Two open entries are pieces of this one and should be closed by it rather than separately:
-`PORTAL-TYPE-RESIDUE` (portal form controls, the `<h2>`-to-page-title proportion, and 13.5px body
-copy — all three name this pass as their owner) and the remainder of `NOTICE-GLYPH-COLLISION`, which
-phase 4 narrowed to `Field`'s validation triangle and left alone precisely because `Field` is a
-shared primitive the portal renders, so changing it is a portal change.
+**`PORTAL-PUBLIC-PACK` — no "Download the public pack".** Portal design spec §2 non-goal and §13,
+2026-12-03. P1 draws the button; it was not built. It would be the public-tier sibling of "Download
+all" (`src/lib/server/delivery/bundle.ts`): every public document's current file for the locale in
+one ZIP, one `document.downloaded` event per file, the same all-or-nothing rule and size ceiling, on
+the public `/api/documents/…` path rather than under `/access`. Decide first whether a pack is
+cacheable (public files are not watermarked) and how it is rate-limited, since it is reachable
+without a session.
 
-The hard half is the third item, and it is a design decision rather than a task: an operator's three
-brand hexes define the **light** theme only, and CLAUDE.md records why — two free-form hex values
-carry no information about how they behave on a dark ground. Whoever takes this decides what a dark
-portal does with a brand colour before writing any CSS.
+**`CONSOLE-GUIDED-FLOWS` — the admin forms reworked for non-technical staff.** The second of the
+three pieces of work the portal design spec names (§1), 2026-12-03. Not designed yet; it re-tunes the
+console screens and decides whether the console adopts the product typeface (§4.5 deferred that
+here). The task reviews of the portal project deferred these console-facing items to it:
+
+- The branding settings' hints say "accent" where the field label says "Primary colour".
+- Several settings hints run longer than the one sentence §9 asks for.
+- "security.txt" appears as a visible term on the settings page; an operator who has not met RFC
+  9116 needs it explained or named in words.
+- The typeface inputs carry no per-field line saying what a visitor sees.
+- An invalid response time on the access settings page marks the field invalid but shows no message.
+- Posture statements have a plain list and editor (§7.1); their guided treatment was left to this
+  project.
+
+**`PORTAL-UNKNOWN-URL-404` — a URL no route matches drops the visitor out of the portal.** Findings
+S-1, 2026-12-03 (`plans/2026-12-02-portal-design-findings.md`). `/en/no-such-page` renders
+SvelteKit's bare default error ("404", "Not Found") outside the portal layout: no header, navigation,
+styling or way back. The portal's own `+error.svelte` answers only for errors thrown inside a portal
+route (an empty section, say). The repair is a route decision: a catch-all `(portal)/[...rest]` that
+throws 404 would render the portal page, but it would also answer for `/{locale}/admin/<typo>` and
+run the portal layout's load for every probe; a root `+error.svelte` that reuses the portal shell is
+the alternative. Either needs the no-cookie and same-origin assertions extended to the 404.
+
+**`PORTAL-DARK-ACCENT-HUE` — in dark mode the accent reads grey-blue rather than the brand's
+colour.** Findings S-2, 2026-12-03. The dark ramp lightens the accent for contrast against the dark
+canvas, and with the default `#1c6b80` the result is a desaturated blue-grey on links, the action
+button and the panel's top rule. Contrast holds (0 axe violations in 64 dark cases); the brand is
+what gets lost. The light ramp had the same problem for the accent surface and was fixed by deriving
+from a grey plus half the brand's offset (CLAUDE.md, Styling); the dark ramp needs the same kind of
+decision, pinned by the literals in `tests/unit/theme-tokens.test.ts`.
+
+**`PORTAL-NARROW-HEADER-HEIGHT` — at 390px the header takes three to four rows before the page
+title.** Findings S-3, 2026-12-03. Name, two rows of navigation, language and button: about 180px in
+English and 250px on the gated pages, where the signed-in address and "Sign out" add a row. Spec §6.1
+ruled out a menu button **(call)**, so the repair is a design decision: a horizontally scrolling
+navigation strip (the console's §7.4 pattern), moving the language switch into the footer at narrow
+widths, or accepting it.
+
+**`PORTAL-UNNAMED-CATEGORY` — a document in a category with no name is requestable but not listed.**
+Findings S-4, 2026-12-03. `listPublicDocuments` skips a category with no name in any locale, so its
+published documents are absent from the documents page, the home count and search, while the request
+page deliberately still offers them (its load says so) without a summary. Decide which is right:
+refuse a nameless category in the console, or list its documents under a fallback heading.
+
+**`PORTAL-REVIEW-MINORS` — minor findings the portal project's task reviews deferred.** Collected
+2026-12-03 from the ledger's "minor (deferred)" lines, each checked against the code on that date;
+the ones a later task fixed are left out. One line each.
+
+*Theme and settings*
+- `app.css` declares the three `--ui-action*` dark aliases twice in the `prefers-color-scheme` block.
+- `fontFaceCss` iterates `Object.entries(fonts)` without re-checking the weight keys (the schema
+  restricts them).
+- Branding action reads organisation name and the three colours straight from the form, so a
+  submission missing one fails generically instead of keeping the stored value.
+- A font `put` sits outside the try that discards written keys, so a storage exception mid-loop
+  leaves earlier uploads behind.
+- The two new access-settings audit events fire only on change (their neighbour fires every save)
+  and no test asserts they are recorded.
+- Untested: a failing storage delete not failing the save; the branding audit meta shape; the dark
+  logo route's 404 for a missing object; the stored-value warning on load; the security.txt expiry
+  date on the settings page; the preview link target.
+- The accent-surface hue test covers two teal inputs only.
+- `securityTxt` does not run the base URL and locales through its control-character check (both are
+  validated config).
+
+*Shell and pages*
+- The header compares the organisation name with the localised `site_title` to decide whether to
+  show "Trust Center" twice.
+- With only a dark-ground logo set, the footer shows it while the header shows the name as text.
+- The navigation may be stale after a client-side navigation until a full load.
+- 404 responses for empty sections carry no cache-control header.
+- The home page and the documents page treat a row's action differently at narrow widths.
+- Non-canonical `?access=` spellings are separate cache keys for the same content.
+- `portalLastUpdated` ignores translation edits and category changes.
+- `StandPanel.svelte` imports a type from `$lib/server`.
+- Subscribe and manage pages nest a group inside a section, so the name is announced twice; a
+  fieldset and legend would be quieter. The request page has the same doubled announcement.
+- A subprocessor's legal entity is hidden when it equals its name.
+- `Intl.Segmenter` is constructed per call in `plain.ts` and `search.ts`.
+
+*Request, access and delivery*
+- The request action spends its rate limits before refusing an empty scope.
+- "Shared with…" shows when only waiting rows exist, and the end date ignores waiting documents.
+- The agreement page's description meta is the agreements list's lead.
+- "Download all": peak memory about twice the 200 MB ceiling and no per-address concurrency bound;
+  the 180-character entry-name cap counts UTF-16 units, not bytes; `bundleReadyDocuments` carries a
+  `record` test hook in its production signature.
+- Bundle tests reach public-tier, draft and inert ids only indirectly.
+
+*Search*
+- A word over 2047 characters in published content raises a Postgres NOTICE per search.
+- The field's `maxlength` counts UTF-16 units where the server counts code points.
+- A negation-only query matches broadly within public rows.
+- The structural tier test would notice a wrong three-tier list only through `toContain`.
+
+*Tests*
+- `cleanupPortal` deletes stored files before the rows that name them.
+- `security.spec.ts`'s `afterAll` is not wrapped in try/finally.
+- `seo.spec.ts` still says an anonymous visitor to `/admin` is redirected to the portal (it now goes
+  to `/auth/login`).
+- No test for a posture link's file-for-locale fallback, for topic headings shown as written, or for
+  the pinned German update-kind labels.
+- Home coverage gaps: a public document without a file, a section link dropped when its section is
+  absent, a panel holding only the status row, a heading-only update body.
+- The access helper pushes the pending email onto the cleanup list only after `signIn` returns.
+- Over-long doc comment lines in `access/documents/[fileId]/+server.ts` and on `PORTAL_TIERS`.
+
+**`PORTAL-DECISIONS-TO-CONFIRM` — behaviour the portal project chose that the owner has not
+confirmed.** 2026-12-03. Not defects; each is true of the code today and each is a decision.
+
+- After signing out, visiting `/admin` goes to the identity provider, which signs the browser
+  straight back in while its own session lives (the anonymous `/admin` redirect, spec §6.1). Staff on
+  a shared machine must sign out of the identity provider too.
+- The subscribe page states "We use this address only for these updates." That is a public
+  data-use statement; it is true of the code, and it binds the operator.
+- The product typeface, Atkinson Hyperlegible Next, draws a slashed zero, visible in every date and
+  in "27001".
+- A portal whose published controls are all "not applicable" has no Security controls section:
+  navigation, page, sitemap and home agree.
+- The confirmation sentences ("We send one email to confirm your address", "If {address} can receive
+  mail, a confirmation link is on its way") presume a configured mail server; a deployment without
+  `SMTP_URL` queues mail and never sends it, which is a supported configuration.
 
 **`NDA-VERSION-RETIRE-UNREACHABLE` — §4's first drift has no operator-reachable mechanism.** Phase 6,
 2026-09-11. §4 says a live grant becomes blocked by one of exactly two drifts, the first being that
@@ -381,6 +482,18 @@ deterministic key and the whole retry path depend on it; `list-object-versions` 
 delete without `s3:BypassGovernanceRetention` (refused) and with it (succeeds). Minutes, once
 credentials exist.
 
+**`MINIO-IMAGE-PULL` — the integration suite's MinIO image can no longer be pulled.** Found
+2026-12-03 (first seen during the portal project's Task 3). `tests/setup/minio.ts` starts
+`quay.io/minio/minio:latest`, and the pull is now refused (401), so `pnpm test:integration` cannot
+start on a fresh machine and the S3 audit-sink tests (`tests/integration/auditsink-s3.test.ts`, the
+only file reading the `TEST_S3_*` environment) cannot run at all. The portal project worked around it
+with a Postgres-only copy of the integration config kept outside the repository and excluded that one
+file; every other integration file passed, in order and shuffled. A real fix pins an image that can
+be pulled (a digest-pinned `minio/minio` from a registry that serves it, or another S3-compatible
+server such as an anonymous-pull mirror), pins it in one place alongside `compose.dev.yaml` the way
+`MAILPIT-PIN` asks, and makes the global setup fail with a sentence naming the image rather than a
+pull error.
+
 **`E2E-DB-LEAK` — throwaway e2e databases accumulate in the dev Postgres.** Found 2026-09-07: eight
 `trustcenter_e2e_*` databases left by runs killed before `globalTeardown`. Cosmetic and pre-existing,
 but it is unbounded, and the teardown is the only thing that drops them. A sweep of stale ones at
@@ -439,6 +552,35 @@ argument in a spec.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-03
+
+**`PORTAL-DESIGN-PASS` — closed by the portal design and theme project.** Spec
+`specs/2026-12-02-portal-design-and-theme.md`, built 2026-12-03 in sixteen tasks on
+`feat/portal-design-and-theme`. All four things the entry said a pass owed were decided: the portal
+has its own primitives (`src/lib/components/portal/`) rather than adopting the console's;
+`portal/Badge.svelte` was already gone (`35156d6`), and the portal's pills are now `StatusPill` and
+`AccessPill`, both with a word for every status; `--tc-primary` no longer composes
+with `--ui-accent` at all, because `/branding.css` overrides the light and dark accent ramps (and a
+new action ramp) under `:root:root` and the token layer never names an operator colour; and the dark
+palette answers the entry's hard half by deriving dark grounds from the token layer with the
+operator's accent and action ramps carried over, leaving surface and ink to the light theme. Evidence:
+`tests/e2e/portal-a11y.serial.spec.ts` (128 axe cases, every route and state under both themes and
+schemes), `tests/e2e/portal-overflow.serial.spec.ts`, and the screenshot comparison in
+`plans/2026-12-02-portal-design-findings.md`.
+
+**`PORTAL-TYPE-RESIDUE` — closed by giving the portal its own type scale.** The three residues were
+all consequences of the portal sharing the console's ladder; spec §5.1 scopes a portal scale to
+`.portal-shell` instead (`06fa5f2`): page title 34px, section heading 26px, body 15px, lead 16.5px.
+Portal form controls are drawn by `PortalField` and the portal's own input classes, so they sit at the
+portal's body size without touching the console's `Field` or `Panel`. The `<h2>`-to-title proportion
+is now designed (26 to 34), and body copy is 15px.
+
+**`NOTICE-GLYPH-COLLISION` — remainder closed: `Field`'s validation error no longer draws the
+triangle.** Phase 4 had narrowed the entry to `Field` alone. `9e203a1` gave both `ui/Field.svelte` and
+the portal's `PortalField` a `CircleAlert` for a field error (spec §8: "a mark distinct from the
+warning triangle"), so the triangle now means `warn` everywhere and phase 4's rule — tone decides the
+shape — holds without exception.
 
 ### Closed 2026-09-11
 

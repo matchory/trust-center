@@ -21,7 +21,11 @@ Running one test:
 pnpm test:unit tests/unit/access-rules.test.ts        # extra args pass through to vitest
 pnpm test:integration tests/integration/audit.test.ts -t 'append-only'
 pnpm test:e2e tests/e2e/portal.spec.ts --project=app  # --project=origin runs origin.spec.ts only
+pnpm test:e2e tests/e2e/request.spec.ts --project=app --no-deps     # skip the serial project
+pnpm test:e2e tests/e2e/portal-a11y.serial.spec.ts --project=serial
 ```
+
+The **`serial` Playwright project** runs `*.serial.spec.ts` on one worker, in file-name order, on the freshly provisioned database, and `app` depends on it. A spec belongs there when it applies the fixture theme, changes branding or access settings that public pages read, or asserts on counts, absence or emptiness of portal content; each such spec restores what it changed in `afterAll`, and one that needs an empty portal is named to sort first (`portal-00-…`). A focused `app` run needs `--no-deps`, or it runs the whole serial project first.
 
 Locally `pnpm test:e2e` rebuilds first (`pnpm build && node build/index.js`); under `CI=1` it assumes the build already happened. It also needs `pnpm dev:up` running — it mints its own throwaway database _inside_ the dev Postgres and signs in against the dev IdP.
 
@@ -39,6 +43,10 @@ SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. S
 - `src/routes/(portal)/` — the public, cacheable, cookie-free trust portal, plus the gated `/access` subtree.
 - `src/routes/(admin)/admin/` — staff area, guarded by `locals.staff` in its layout load.
 - `src/lib/{content,access}-types.ts` — shared enums (tiers, statuses, rule actions) used by both schema and UI.
+- `src/lib/components/portal/` — the portal's own primitives (`Band`, `Register`, `PortalField`, `ChoiceCard`, `StatusPill`, `StepsPanel`, the shell's header and footer). The console's `ui/` primitives are not used on public pages.
+- `src/lib/portal/words.ts` — the plain words a visitor reads for internal names (tiers, control statuses; spec §5.5 of the portal design). A page never renders a database value for these.
+- `src/lib/server/content/theme.ts` and `theme-assets.ts` — the operator theme: colour ramps and validation (`themeIssues`), `brandingCss()`, typeface sniffing, and the upload handling the branding action shares.
+- `src/lib/server/content/search.ts` — portal search: Postgres full-text over published public content, built on the same public predicates as the pages.
 
 ### Lazy singletons
 
@@ -123,6 +131,7 @@ Each of these was found the expensive way. They are here rather than in a phase 
 - **An absence assertion cannot fail.** `expect(locator).toHaveCount(0)` is satisfied the instant it is evaluated — before the form response has landed — so a test asserting that a success element is _missing_ passes whatever the server did. Assert that the refusal **arrives** (`expect(getByTestId('...-throttled')).toBeVisible()`), which is why the refusal paths carry their own test ids. This cost two mutation checks that appeared to prove a limiter worked when the limiter had been removed.
 - **`reuseExistingServer` is true unless `CI` is set**, so a server left listening on 4173 by an interrupted run is reused and **your change is never built**. A mutation check against a stale server proves nothing and looks like a pass. `lsof -ti :4173 | xargs kill` before trusting an e2e result you are using as evidence.
 - The e2e suite has no `storageState`. A staff session is a real OIDC browser flow via `signInAsAdmin(page)`; an `APIRequestContext` has no session.
+- **Branding and published portal content are global to the one e2e database, and the `app` project runs spec files in parallel workers.** A spec that applied the fixture theme made `admin-branding`'s "discard returns the form to what is saved" fail in a combined run and pass alone; a spec asserting an _empty_ portal can never pass once another file has seeded one. Such specs are `*.serial.spec.ts` (see Commands), never `app` specs with a cleanup.
 - `--repeat-each` is not a valid stressor here: workers collide on the shared `admin` fixture account, and spec files build fixtures with fixed slugs. Repeat whole runs instead.
 
 **Forms and admin surfaces**
@@ -143,6 +152,7 @@ Each of these was found the expensive way. They are here rather than in a phase 
 
 - `noUncheckedIndexedAccess` is on, so `regex.exec(...)[1]` is `string | undefined`; the repo asserts with `!` (`parseToken`, `decodeCursor`).
 - `adapter-node` is configured **inside `vite.config.ts`'s `sveltekit({...})` call**. There is deliberately no `svelte.config.js` — adding one makes SvelteKit warn and ignore the inline config.
+- **Invisible characters in source are written as escapes, the BOM's sibling.** The bundle's entry-name normaliser strips combining marks with `/[\u0300-\u036f]/`; written with the literal marks, the range is invisible, survives review, and a diff cannot show which characters it holds. Any regex or string over control, format or combining characters (`security-txt.ts`'s `CONTROL` too) uses `\u` escapes.
 - The syslog format's BOM is written as the escape `\ufeff`, never as the character. A literal U+FEFF is invisible in every editor and diff viewer and has slipped in three times. `eslint`'s `local/no-literal-bom` now fails the lint instead of trusting a byte-scan.
 
 **Styling, tokens and branding**
@@ -150,6 +160,14 @@ Each of these was found the expensive way. They are here rather than in a phase 
 - **`/branding.css` loads _before_ `app.css`.** SvelteKit's `Head.build()` emits component `svelte:head` output ahead of its own stylesheet links, so an operator override written as a plain `:root` block loses the equal-specificity tie to the token layer. `brandingCss()` emits **`:root:root`** for exactly this reason \u2014 do not "simplify" it.
 - **Override the `--ui-light-*` / `--ui-dark-*` ramp, never the active `--ui-accent` alias.** `app.css` re-aliases the active token under two dark-mode selectors, so an override of the alias is silently dropped in dark mode. Overriding the ramp leaves the mode switch in one place and needs no JavaScript.
 - `tests/unit/theme-tokens.test.ts` forbids `--tc-` in `app.css`. That is why the portal's operator colours arrive through `branding.css` rather than through a `.portal-shell` variable block, and it is a deliberate boundary: the token layer must be readable without knowing what an operator configured.
+- **The action colour is never darkened; its ink is chosen.** The accent is darkened to a luminance ceiling because it is drawn as text and as the focus ring. The action colour is only ever a button's ground, so it keeps its value and its ink is whichever of the theme's ink and white contrasts more, with 4.5:1 required or the settings screen refuses it. Running it through the accent's derivation turns an orange `#e89500` brown.
+- **The accent surface is a grey plus half the brand's offset from grey**, not the accent blended toward white. Every blend toward white lands on the brand-to-white line, which at the band's luminance is grey for a dark teal: the tinted bands lost the brand's hue without any test failing, because contrast is by luminance. `tests/unit/theme-tokens.test.ts` pins the literals.
 - An operator's three brand hexes (`--tc-primary`, `--tc-surface`, `--tc-ink`) define the **light** theme only. Dark mode derives from the token layer plus the accent ramp, because two free-form hex values carry no information about how they behave on a dark ground.
+
+**Portal and delivery**
+
+- **Every visible sentence must be true on every supported deployment and for every outcome of the access flow.** Three shipped wrong before a review caught them: "We email you as soon as it is decided" (a request an access rule declines is never emailed a decision), "has asked for access before" on the resume confirmation (the form only works for an address that has _confirmed_ one), and "Access lasts {n} days" (staff can set another term on any decision). The same check covers sentences that presume a mail server (`SMTP_URL` unset is a supported configuration) or a response time nobody configured. Dictated copy is not exempt; verify each claim against the code that would make it true.
+- **"Download all" is all or nothing, and its events are written in one transaction.** Every file is delivered and stamped before any `document.downloaded` event is written; if one cannot be (lapsed access, unpublished file, missing object, the 200 MB ceiling), the answer is `null` and nothing is recorded. The events then go in one transaction so a failure part-way keeps none and fails the response. Either half alone lets the audit log disagree with what a person received, which is the one thing the log exists to rule out.
+- **Search, section presence and the pages share one predicate per content type: `portalDocument()`, `shownControl()`, `publicAnswer()`, `livePost()`.** Search once listed documents by a predicate without the page's tier clause, a latent widening the moment a tier is added; presence kept its own copies, free to drift until a section sat in the navigation with nothing on its page. A new public query composes these helpers rather than restating `published = true`.
 
 **And one about verification itself.** Reading a diff tells you what the code says, not what it does. Twice during D2 a conclusion was offered that had not been earned: an intermittent failure called "not reproduced" on the strength of one green run — it reproduced at roughly one run in three — and a stalled agent's edits inspected, judged correct and endorsed, after which actually running them found a deterministic failure. Run it.

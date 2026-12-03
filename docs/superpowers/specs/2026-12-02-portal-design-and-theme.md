@@ -1,7 +1,7 @@
 # Portal design and theme — Design
 
 **Date:** 2026-12-02
-**Status:** Draft, awaiting approval.
+**Status:** Built 2026-12-03; amended as built (see §14).
 **Author:** Moritz Friedrich (CISO, Matchory), with Claude
 **Governing design:** `docs/superpowers/specs/2026-08-28-trust-center-design.md`
 **Closes when built:** `PORTAL-DESIGN-PASS`, `PORTAL-TYPE-RESIDUE`, the remainder of
@@ -498,3 +498,34 @@ All of `CLAUDE.md` applies. The ones this work is most likely to trip over:
 - `INVITE-WAIVERS` becomes project 3, "agreement already on file".
 - An operator-editable home page title and lead (§6.2).
 - A downloadable public pack.
+
+## 14. Amendments made while building
+
+Each line is a ruling recorded in the build's ledger that changed what a section above says. The
+sections themselves are left as approved; this list is the record of where the build differs and
+why.
+
+- **§4.3, accent surface.** Said the existing derivation produces the accent ramps, which tinted the
+  bands by blending the already-darkened accent toward white. Built: the accent surface is a grey at
+  luminance 0.87 plus half the brand colour's offset from grey (`#1c6b80` gives `#e9f1f5`). Why:
+  blending toward white collapses onto the brand-to-white line and came out grey, so the tinted bands
+  lost the brand's hue; contrast is measured by luminance, so every guarantee still holds.
+- **§6.1, header.** Said the header carries the main button "Request access". Built: the button is
+  omitted on the request page itself. Why: there it links to the page the visitor is already on.
+- **§6.2, title.** Said "How {organisation} protects your data". Built: "How we protect your data"
+  while the organisation name is the default. Why: the default name is "Trust Center", and "How Trust
+  Center protects your data" reads as a broken sentence.
+- **§6.2, control groups.** Said "{n} in place". Built: "{n} of {m} in place", as §6.4 already says.
+  Why: a bare count read as a failure at 0, and gave no scale.
+- **§6.8 and §6.10, search's empty state.** Said it offers the security contact ("Report a
+  vulnerability"). Built: it offers the documents page and the general contact email. Why: the
+  security contact is for vulnerability reports, not for a visitor who could not find something.
+- **§6.9, confirm email.** P3's "Nothing arrived?" list offered "Email me a new link" through the
+  resume form. Built: the item says to send the request again, and the resume link and form say they
+  are for people who have confirmed an address before. Why: the resume form only works for a
+  previously confirmed address, so for a first request the offer was false.
+- **§6.9, the steps panel's last step.** Said the durations come from the default access length.
+  Built: "Access usually lasts {n} days". Why: staff can set another term on any decision.
+- **§6.9, agreement pages.** Said they carry "the same steps panel". Built: no steps panel. Why: the
+  request flow's steps describe sending and confirming a request, which are not true statements on an
+  agreement page.
