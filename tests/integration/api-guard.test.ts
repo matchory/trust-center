@@ -266,7 +266,7 @@ describe('a refused call is uncacheable too', () => {
 		// deliberately `public, max-age=3600`.
 		const response = await throughHooks(
 			`/api/documents/${randomUUID()}`,
-			'/api/documents/[fileId]',
+			'/api/documents/[fileId=uuid]',
 			null,
 			async () => json({ message: 'Not found' }, { status: 404 })
 		);

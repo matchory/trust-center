@@ -1,5 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
+import { type AdminActionFailure } from '$lib/server/admin/actions';
 import { API_CAPABILITIES } from '$lib/api-types';
 import { localizePath } from '$lib/i18n/locale';
 import { createToken, listTokens, revokeToken } from '$lib/server/api/tokens';
@@ -100,7 +101,7 @@ export const actions: Actions = {
 		const parsed = tokenId.safeParse(form.get('id'));
 		// Validated rather than passed through: an id that is not a uuid reaches
 		// Postgres as a cast error and 500s a page that should have said no.
-		if (!parsed.success) return fail(400, { failed: true });
+		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'id' });
 
 		// `revokeToken` records the audit event itself, and only for a call that
 		// actually transitioned a row — so nothing is recorded here.

@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import type { AdminActionFailure } from '$lib/server/admin/actions';
+import { z } from 'zod';
+import { invalidFail, type AdminActionFailure } from '$lib/server/admin/actions';
 import { recordEvent } from '$lib/server/audit';
 import {
 	BRANDING_SETTING_KEY,
@@ -17,6 +18,11 @@ import { setting } from '$lib/server/db/schema';
 import { clientIp } from '$lib/server/http/client-ip';
 import { themeIssueMessage } from '$lib/theme-issue-message';
 import type { Actions, PageServerLoad } from './$types';
+
+const issueView = (issue: ThemeIssue) => ({
+	field: issue.field,
+	message: themeIssueMessage(issue.reason)
+});
 
 export const load: PageServerLoad = async () => {
 	const db = getDb();
@@ -37,18 +43,13 @@ export const load: PageServerLoad = async () => {
 	return {
 		branding,
 		updatedAt: row[0]?.updatedAt ?? null,
-		issues: themeIssues(branding),
+		issues: themeIssues(branding).map(issueView),
 		securityExpires: securityTxtExpiry(branding.savedAt)
 	};
 };
 
 const optionalText = (value: FormDataEntryValue | null): string | null =>
 	String(value ?? '').trim() || null;
-
-const issueView = (issue: ThemeIssue) => ({
-	field: issue.field,
-	message: themeIssueMessage(issue.reason)
-});
 
 export const actions: Actions = {
 	default: async (event) => {
@@ -94,9 +95,13 @@ export const actions: Actions = {
 				vulnerabilityPolicyUrl: readText('vulnerabilityPolicyUrl', current.vulnerabilityPolicyUrl),
 				statusPageUrl: readText('statusPageUrl', current.statusPageUrl)
 			});
-		} catch {
+		} catch (cause) {
 			await discard(written);
-			return fail(400, { message: 'invalid' });
+			// Not one of the theme's own rules (those are the issues below) but a
+			// value the stored shape refuses outright. The page words it; a code
+			// here used to be shown to the operator as the word "invalid".
+			if (cause instanceof z.ZodError) return invalidFail(cause, 'organizationName');
+			throw cause;
 		}
 
 		// A save always validates what was submitted, even when the stored value

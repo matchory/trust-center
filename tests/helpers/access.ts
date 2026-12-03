@@ -19,12 +19,14 @@ import {
 	requester
 } from '../../src/lib/server/db/schema';
 import {
+	accessCookiePath,
 	createRequesterSession,
 	REQUESTER_SESSION_COOKIE
 } from '../../src/lib/server/identity/requester';
-import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
-import { seedAgreement, seedInertGrant } from '../setup/fixtures';
+import { newStorageKey } from '../../src/lib/server/storage/local';
+import { inDays, seedAgreement, seedInertGrant } from '../setup/fixtures';
 import { blankPdf } from './pdf';
+import { storage } from './theme';
 import type { Db } from '../../src/lib/server/db';
 
 /**
@@ -48,11 +50,6 @@ export interface AccessSeed {
 	templateId: string | null;
 	agreementSlug: string;
 	storageKeys: string[];
-}
-
-// Same directory the server under test reads.
-function storage() {
-	return createLocalStorage(process.env.STORAGE_DIR ?? './data/storage');
 }
 
 const TITLES = [
@@ -132,7 +129,7 @@ export async function seedAccess(
 			tiers: [],
 			groupIds: [],
 			termDays: 90,
-			expiresAt: new Date(Date.now() + 90 * 86_400_000),
+			expiresAt: inDays(90),
 			acceptanceDueAt: null
 		});
 	}
@@ -189,7 +186,7 @@ export async function signInAs(
 			name: REQUESTER_SESSION_COOKIE,
 			value: token,
 			domain: 'localhost',
-			path: `/${locale}/access`,
+			path: accessCookiePath(locale),
 			httpOnly: true,
 			secure: true,
 			sameSite: 'Lax',

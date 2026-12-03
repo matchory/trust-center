@@ -1,3 +1,4 @@
+import { type AdminActionFailure } from '$lib/server/admin/actions';
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { defaultGrantDays, setDefaultGrantDays } from '$lib/server/access/grants';
@@ -5,6 +6,7 @@ import {
 	refusesPersonalEmail,
 	RESPONSE_TIME_DAYS,
 	responseTimeDays,
+	responseTimeSchema,
 	setRefusesPersonalEmail,
 	setResponseTimeDays
 } from '$lib/server/access/portal-settings';
@@ -62,10 +64,7 @@ const scopeField = z.enum(ACCEPTANCE_SCOPES);
 // An empty choice is "no stated time", which is a value and not a missing field.
 const responseTimeField = z.preprocess(
 	(value) => (value === '' ? null : value),
-	z.coerce
-		.number()
-		.pipe(z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(5)]))
-		.nullable()
+	z.coerce.number().pipe(responseTimeSchema).nullable()
 );
 
 export const actions: Actions = {
@@ -73,19 +72,23 @@ export const actions: Actions = {
 		const form = await event.request.formData();
 
 		const grantDefaultDays = days.safeParse(form.get('grantDefaultDays'));
-		if (!grantDefaultDays.success) return fail(400, { field: 'grantDefaultDays' });
+		if (!grantDefaultDays.success)
+			return fail<AdminActionFailure>(400, { field: 'grantDefaultDays' });
 
 		const parsedTemplateId = templateIdField.safeParse(form.get('defaultTemplateId'));
-		if (!parsedTemplateId.success) return fail(400, { field: 'defaultTemplateId' });
+		if (!parsedTemplateId.success)
+			return fail<AdminActionFailure>(400, { field: 'defaultTemplateId' });
 
 		const parsedScope = scopeField.safeParse(form.get('acceptanceScope'));
-		if (!parsedScope.success) return fail(400, { field: 'acceptanceScope' });
+		if (!parsedScope.success) return fail<AdminActionFailure>(400, { field: 'acceptanceScope' });
 
 		const parsedDueDays = days.safeParse(form.get('acceptanceDueDays'));
-		if (!parsedDueDays.success) return fail(400, { field: 'acceptanceDueDays' });
+		if (!parsedDueDays.success)
+			return fail<AdminActionFailure>(400, { field: 'acceptanceDueDays' });
 
 		const parsedResponseTime = responseTimeField.safeParse(form.get('responseTimeDays'));
-		if (!parsedResponseTime.success) return fail(400, { field: 'responseTimeDays' });
+		if (!parsedResponseTime.success)
+			return fail<AdminActionFailure>(400, { field: 'responseTimeDays' });
 
 		// A checkbox posts nothing when it is clear, so absence is the value.
 		const personalEmail = form.has('refusesPersonalEmail');

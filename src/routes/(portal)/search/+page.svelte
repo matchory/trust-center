@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PAGE_HEADER } from '$lib/components/portal/styles';
 	import AccessPill from '$lib/components/portal/AccessPill.svelte';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
 	import SearchField from '$lib/components/portal/SearchField.svelte';
@@ -7,30 +8,19 @@
 	import { formatDay } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import { controlStatusLabel, updateKindLabel } from '$lib/portal/words';
+	import { PORTAL_SECTIONS } from '$lib/portal/sections';
+	import { CONTROL_STATUS_TONE, controlStatusLabel, updateKindLabel } from '$lib/portal/words';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const TONE = { implemented: 'ok', in_progress: 'warn', planned: 'neutral' } as const;
-
-	// The order the portal's own navigation uses, so a result group is where the
-	// visitor expects the section to be.
-	type Kind = PageProps['data']['hits'][number]['kind'];
-	const KINDS: { kind: Kind; heading: () => string }[] = [
-		{ kind: 'document', heading: () => m.nav_documents() },
-		{ kind: 'control', heading: () => m.portal_nav_controls() },
-		{ kind: 'answer', heading: () => m.portal_nav_faq() },
-		{ kind: 'subprocessor', heading: () => m.nav_subprocessors() },
-		{ kind: 'update', heading: () => m.portal_nav_updates() }
-	];
-
+	// Grouped and headed by the portal's own sections, in the navigation's
+	// order, so a result group is where the visitor expects the section to be.
 	let groups = $derived(
-		KINDS.map(({ kind, heading }) => ({
-			kind,
-			heading: heading(),
-			hits: data.hits.filter((hit) => hit.kind === kind)
-		})).filter((group) => group.hits.length > 0)
+		PORTAL_SECTIONS.map((section) => ({
+			heading: section.label(),
+			hits: data.hits.filter((hit) => hit.section === section.key)
+		})).flatMap((group) => (group.hits[0] ? [{ ...group, kind: group.hits[0].kind }] : []))
 	);
 	let showDocumentsLink = $derived(data.sections.includes('documents'));
 	let contactEmail = $derived(data.branding.contactEmail);
@@ -47,7 +37,7 @@
 	noindex
 />
 
-<header class="pt-4 pb-8">
+<header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_search_title()}</h1>
 	<div class="mt-6 max-w-[560px]" data-testid="search-form">
 		<SearchField action={localizePath('/search', data.locale)} value={data.query} />
@@ -117,7 +107,8 @@
 									>
 									{#if hit.tier}<AccessPill tier={hit.tier} where="list" />{/if}
 									{#if hit.status}
-										<StatusPill tone={TONE[hit.status]}>{controlStatusLabel(hit.status)}</StatusPill
+										<StatusPill tone={CONTROL_STATUS_TONE[hit.status]}
+											>{controlStatusLabel(hit.status)}</StatusPill
 										>
 									{/if}
 									{#if hit.publishedAt && hit.updateKind}

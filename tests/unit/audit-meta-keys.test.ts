@@ -68,7 +68,7 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'the auto-decision: `pending` when a rule blocked, else the rule action’s outcome.'
 	},
 	{
-		file: 'src/routes/(admin)/admin/requests/[id]/+page.server.ts',
+		file: 'src/routes/(admin)/admin/requests/[id=uuid]/+page.server.ts',
 		expr: '`access_request.${outcome.status}`',
 		actions: ['access_request.approved', 'access_request.denied', 'access_request.info_requested'],
 		note: 'decideRequest’s three outcomes. `unverified` and `pending` are not decisions.'
@@ -78,6 +78,22 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		expr: 'action',
 		actions: ['event_endpoint.created', 'event_endpoint.updated', 'event_endpoint.deleted'],
 		note: 'recordEndpointEvent’s `action` parameter, whose type annotation is these three.'
+	},
+	{
+		file: 'src/lib/server/admin/actions.ts',
+		expr: '`${opts.type}.deleted`',
+		actions: [
+			'answer.deleted',
+			'certification.deleted',
+			'control.deleted',
+			'posture.deleted',
+			'subprocessor.deleted',
+			'update.deleted'
+		],
+		note:
+			'removeAction, from its six call sites: one per content type whose deletion reads ' +
+			'nothing first. A seventh caller adds its name here, or check D reports the one it ' +
+			'declared as dead.'
 	}
 ];
 

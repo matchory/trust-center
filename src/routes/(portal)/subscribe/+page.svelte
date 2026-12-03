@@ -1,24 +1,17 @@
 <script lang="ts">
-	import { CircleAlert } from '@lucide/svelte';
+	import FieldError from '$lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
 	import ChoiceCard from '$lib/components/portal/ChoiceCard.svelte';
 	import PortalField from '$lib/components/portal/PortalField.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
-	import { PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
+	import { PAGE_HEADER, PAGE_LEAD, PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
 	import Button from '$lib/components/ui/Button.svelte';
-	import { UPDATE_KINDS, type UpdateKind } from '$lib/content-types';
+	import { UPDATE_KINDS } from '$lib/content-types';
 	import { m } from '$lib/paraglide/messages.js';
-	import { updateKindLabel } from '$lib/portal/words';
+	import { updateKindDescription, updateKindLabel } from '$lib/portal/words';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	const KIND_DESCRIPTION: Record<UpdateKind, () => string> = {
-		document: () => m.portal_subscribe_kind_document(),
-		subprocessor: () => m.portal_subscribe_kind_subprocessor(),
-		certification: () => m.portal_subscribe_kind_certification(),
-		advisory: () => m.portal_subscribe_kind_advisory()
-	};
 
 	// The success payload has no choices to restore; a refusal always has.
 	let refused = $derived(form && 'field' in form ? form : null);
@@ -42,16 +35,16 @@
 />
 
 {#if form?.submitted}
-	<header class="pt-4 pb-8">
+	<header class={PAGE_HEADER}>
 		<h1 class="p-title">{m.subscribe_submitted_title()}</h1>
-		<p data-testid="subscribe-submitted" class="mt-3 max-w-[62ch] p-lead text-ink-muted">
+		<p data-testid="subscribe-submitted" class={PAGE_LEAD}>
 			{m.subscribe_submitted_body()}
 		</p>
 	</header>
 {:else}
-	<header class="pt-4 pb-8">
+	<header class={PAGE_HEADER}>
 		<h1 class="p-title">{m.portal_subscribe_title()}</h1>
-		<p class="mt-3 max-w-[62ch] p-lead text-ink-muted">{m.portal_subscribe_lead()}</p>
+		<p class={PAGE_LEAD}>{m.portal_subscribe_lead()}</p>
 	</header>
 
 	<form method="POST" use:enhance class="mb-12 grid max-w-[624px] gap-10">
@@ -74,7 +67,7 @@
 						value={topic}
 						checked={(refused?.topics ?? UPDATE_KINDS).includes(topic)}
 						title={updateKindLabel(topic)}
-						description={KIND_DESCRIPTION[topic]()}
+						description={updateKindDescription(topic)}
 						data-testid="subscribe-topic-{topic}"
 					/>
 				{/each}
@@ -82,10 +75,9 @@
 			{#if form?.field === 'topics'}
 				<!-- A circle, not the warning triangle: a field error is not a notice
 				     (spec §8, NOTICE-GLYPH-COLLISION). -->
-				<p id="{id}-topics-error" class="mt-2 flex items-center gap-1.5 p-small text-danger">
-					<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+				<FieldError id="{id}-topics-error" class="mt-2">
 					{m.subscribe_error_topics()}
-				</p>
+				</FieldError>
 			{/if}
 		</section>
 
@@ -117,10 +109,9 @@
 			<p class="max-w-[62ch] p-small text-ink-muted">{m.portal_subscribe_explain()}</p>
 
 			{#if form?.field === 'throttled'}
-				<p data-testid="subscribe-throttled" class="flex items-center gap-1.5 p-small text-danger">
-					<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+				<FieldError data-testid="subscribe-throttled">
 					{m.subscribe_error_throttled()}
-				</p>
+				</FieldError>
 			{/if}
 
 			<div>

@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { subscription } from '../../src/lib/server/db/schema';
 import { lastMailUrl } from '../helpers/db';
+import { awaitHydration } from '../helpers/hydration';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is not set — see .env.example');
@@ -19,6 +20,10 @@ test.afterAll(async () => {
 	await closeDb();
 });
 
+// Every case below waits for hydration before touching the subscribe form:
+// a field filled first is written over when Svelte claims the tree, and the
+// submit then goes out with an empty address (see tests/helpers/hydration.ts).
+// It failed that way once in a loaded full run and never alone.
 const TOPICS = ['document', 'subprocessor', 'certification', 'advisory'] as const;
 
 /**
@@ -37,6 +42,7 @@ test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 	const email = `e2e-${Date.now()}@example.test`;
 
 	await page.goto('/de/subscribe');
+	await awaitHydration(page);
 	await page.getByTestId('subscribe-email').fill(email);
 	await chooseOnly(page, 'subscribe', ['advisory']);
 	await page.getByTestId('subscribe-submit').click();
@@ -98,6 +104,7 @@ test('the form names its two groups, preselects every topic and says what happen
 	page
 }) => {
 	await page.goto('/en/subscribe');
+	await awaitHydration(page);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Subscribe to updates');
 
 	const topics = page.getByRole('group', { name: 'What do you want to hear about?' });
@@ -127,6 +134,7 @@ test('a bad address is refused beside the field and the other choices survive', 
 	page
 }) => {
 	await page.goto('/en/subscribe');
+	await awaitHydration(page);
 	// The browser would stop an address it can see is wrong; the server's
 	// refusal is what is under test.
 	await page.locator('form').evaluate((form) => ((form as HTMLFormElement).noValidate = true));
@@ -153,6 +161,7 @@ test.describe('without JavaScript', () => {
 		// and fails the server's (no dot in the domain).
 		const typed = `x${Date.now()}@localhost`;
 		await page.goto('/en/subscribe');
+		await awaitHydration(page);
 		await page.getByTestId('subscribe-topic-document').uncheck();
 		await page.getByTestId('subscribe-topic-advisory').uncheck();
 		await page.getByTestId('subscribe-email').fill(typed);
@@ -174,6 +183,7 @@ test.describe('without JavaScript', () => {
 
 test('choosing no topic is refused beside the topics', async ({ page }) => {
 	await page.goto('/en/subscribe');
+	await awaitHydration(page);
 	await chooseOnly(page, 'subscribe', []);
 	await page.getByTestId('subscribe-email').fill(`e2e-none-${Date.now()}@example.test`);
 	await page.getByTestId('subscribe-submit').click();
@@ -186,6 +196,7 @@ test('choosing no topic is refused beside the topics', async ({ page }) => {
 
 test('reads in German with the formal address', async ({ page }) => {
 	await page.goto('/de/subscribe');
+	await awaitHydration(page);
 	await expect(
 		page.getByRole('group', { name: 'Worüber möchten Sie informiert werden?' })
 	).toBeVisible();
@@ -234,6 +245,7 @@ test('re-subscribing a confirmed address changes nothing and mails a working man
 	const email = `e2e-again-${Date.now()}@example.test`;
 
 	await page.goto('/de/subscribe');
+	await awaitHydration(page);
 	await page.getByTestId('subscribe-email').fill(email);
 	await chooseOnly(page, 'subscribe', ['advisory']);
 	await page.getByTestId('subscribe-submit').click();
@@ -248,6 +260,7 @@ test('re-subscribing a confirmed address changes nothing and mails a working man
 	// Submit again, with different topics. The browser must not be able to tell
 	// this case from the first, and the topics must not move.
 	await page.goto('/de/subscribe');
+	await awaitHydration(page);
 	await page.getByTestId('subscribe-email').fill(email);
 	await chooseOnly(page, 'subscribe', ['document']);
 	await page.getByTestId('subscribe-submit').click();

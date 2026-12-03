@@ -1,3 +1,4 @@
+import { type AdminActionFailure } from '$lib/server/admin/actions';
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireAdminRole } from '$lib/server/admin/guard';
@@ -62,7 +63,7 @@ export const actions: Actions = {
 
 		const form = await event.request.formData();
 		const parsed = z.string().uuid().safeParse(form.get('id'));
-		if (!parsed.success) return fail(400, { field: 'id' });
+		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'id' });
 
 		// `deleteFact` records the event itself, and only for a row that existed.
 		await deleteFact(getDb(), { id: parsed.data, staffId: staff.id });

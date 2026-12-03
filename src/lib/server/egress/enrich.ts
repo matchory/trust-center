@@ -327,7 +327,7 @@ const enrichDocumentDownloaded: Enricher = async (db, row, context) => {
 /**
  * Walked against `grep -rhoE "action: '[a-z0-9._-]+'" src/` plus the two
  * template-literal sites (`access/verify.ts` and
- * `admin/requests/[id]/+page.server.ts`, both `access_request.${status}`) —
+ * `admin/requests/[id=uuid]/+page.server.ts`, both `access_request.${status}`) —
  * not against memory. `access_request.submitted` is deliberately absent: its
  * data is unverified public-form input (spec §4.3).
  */

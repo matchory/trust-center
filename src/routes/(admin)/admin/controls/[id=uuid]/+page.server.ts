@@ -1,9 +1,7 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { CONTROL_STATUSES } from '$lib/content-types';
-import { localizePath } from '$lib/i18n/locale';
-import { saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
-import { recordEvent } from '$lib/server/audit';
+import { removeAction, saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
 import {
 	deleteControl,
 	getControlForAdmin,
@@ -14,7 +12,7 @@ import {
 } from '$lib/server/content/controls';
 import { listDocumentsForAdmin } from '$lib/server/content/documents';
 import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { slugField } from '$lib/server/slug';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -30,10 +28,7 @@ export const actions: Actions = {
 	saveMeta: saveMetaAction({
 		type: 'control',
 		schema: z.object({
-			slug: z
-				.string()
-				.trim()
-				.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+			slug: slugField,
 			groupId: z.string().uuid(),
 			status: z.enum(CONTROL_STATUSES),
 			position: z.coerce.number().int(),
@@ -50,10 +45,11 @@ export const actions: Actions = {
 		}),
 		update: async (db, id, data) => {
 			const { evidence, ...meta } = data;
-			await updateControl(db, id, meta);
+			if (!(await updateControl(db, id, meta))) return false;
 			// Evidence is submitted as the complete set every time, so an empty
 			// selection clears it — setControlEvidence deletes the rows.
 			await setControlEvidence(db, id, evidence);
+			return true;
 		},
 		isPublished: (data) => data.published,
 		// The id list, not a count of it (backlog META-ID-LISTS, decided
@@ -84,18 +80,9 @@ export const actions: Actions = {
 			})
 	}),
 
-	remove: async (event) => {
-		const db = getDb();
-		await deleteControl(db, event.params.id);
-
-		await recordEvent(db, {
-			action: 'control.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'control',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined
-		});
-
-		redirect(303, localizePath('/admin/controls', event.locals.locale));
-	}
+	remove: removeAction({
+		type: 'control',
+		remove: deleteControl,
+		redirectTo: '/admin/controls'
+	})
 };

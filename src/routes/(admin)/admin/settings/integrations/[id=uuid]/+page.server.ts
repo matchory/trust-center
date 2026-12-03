@@ -1,3 +1,4 @@
+import { type AdminActionFailure } from '$lib/server/admin/actions';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { localizePath } from '$lib/i18n/locale';
 import { getConfig } from '$lib/server/config';
@@ -95,7 +96,7 @@ export const actions: Actions = {
 			);
 		} catch (cause) {
 			if (cause instanceof EndpointInvalid) {
-				return fail(400, { field: cause.field });
+				return fail<AdminActionFailure>(400, { field: cause.field });
 			}
 			throw cause;
 		}

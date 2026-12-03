@@ -1,4 +1,4 @@
-import { and, eq, max, sql, type SQL } from 'drizzle-orm';
+import { and, eq, max, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import {
 	answer,
@@ -10,6 +10,12 @@ import {
 	subprocessor,
 	updatePost
 } from '../db/schema';
+import { publicAnswer } from './answers';
+import { publishedCertification } from './certifications';
+import { shownControl } from './controls';
+import { portalDocument } from './documents';
+import { publishedPosture } from './posture';
+import { publishedSubprocessor } from './subprocessors';
 import { livePost } from './updates';
 
 /**
@@ -28,43 +34,41 @@ import { livePost } from './updates';
  * and the answer is null only when nothing is published at all.
  */
 export async function portalLastUpdated(db: Db): Promise<Date | null> {
-	const newest = (query: SQL) => sql`(${query})`;
-
 	const sources = [
 		db
 			.select({ at: max(document.updatedAt) })
 			.from(document)
-			.where(eq(document.status, 'published')),
+			.where(portalDocument()),
 		db
 			.select({ at: max(documentFile.createdAt) })
 			.from(documentFile)
 			.innerJoin(document, eq(documentFile.documentId, document.id))
-			.where(and(eq(document.status, 'published'), eq(documentFile.isCurrent, true))),
+			.where(and(portalDocument(), eq(documentFile.isCurrent, true))),
 		db
 			.select({ at: max(certification.updatedAt) })
 			.from(certification)
-			.where(eq(certification.published, true)),
+			.where(publishedCertification()),
 		db
 			.select({ at: max(control.updatedAt) })
 			.from(control)
-			.where(eq(control.published, true)),
+			.where(shownControl()),
 		db
 			.select({ at: max(subprocessor.updatedAt) })
 			.from(subprocessor)
-			.where(eq(subprocessor.published, true)),
+			.where(publishedSubprocessor()),
 		db
 			.select({ at: max(answer.updatedAt) })
 			.from(answer)
-			.where(eq(answer.visibility, 'public')),
+			.where(publicAnswer()),
 		db
 			.select({ at: max(postureStatement.updatedAt) })
 			.from(postureStatement)
-			.where(eq(postureStatement.published, true)),
+			.where(publishedPosture()),
 		db
 			.select({ at: max(updatePost.publishedAt) })
 			.from(updatePost)
 			.where(livePost())
-	].map((query) => newest(query.getSQL()));
+	].map((query) => sql`(${query.getSQL()})`);
 
 	const [row] = await db
 		.select({

@@ -8,7 +8,11 @@ import {
 	updateGroup
 } from '$lib/server/access/groups';
 import { ScopeGroupInUse } from '$lib/server/access/scope';
-import { saveMetaAction, translationAction } from '$lib/server/admin/actions';
+import {
+	type AdminActionFailure,
+	saveMetaAction,
+	translationAction
+} from '$lib/server/admin/actions';
 import { saveTranslationsFromForm } from '$lib/server/content/translations';
 import { recordEvent } from '$lib/server/audit';
 import { getConfig } from '$lib/server/config';
@@ -92,7 +96,8 @@ export const actions: Actions = {
 		} catch (cause) {
 			// A grant still names this group, and deleting it would silently
 			// narrow that grant. The operator revokes or re-scopes first.
-			if (cause instanceof ScopeGroupInUse) return fail(409, { field: 'group', message: 'in_use' });
+			if (cause instanceof ScopeGroupInUse)
+				return fail<AdminActionFailure>(409, { field: 'group', message: 'in_use' });
 			throw cause;
 		}
 

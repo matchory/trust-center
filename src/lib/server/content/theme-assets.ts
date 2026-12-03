@@ -1,13 +1,12 @@
-import { fail, type ActionFailure } from '@sveltejs/kit';
+import { error, fail, type ActionFailure } from '@sveltejs/kit';
+import { FONT_WEIGHTS, LOGO_CONTENT_TYPES } from '../../content-types';
 import type { AdminActionFailure } from '../admin/actions';
 import { getConfig } from '../config';
-import { getStorage, newStorageKey } from '../storage';
+import { getStorage, newStorageKey, StorageObjectNotFound } from '../storage';
 import { readUpload, UploadRejected } from '../upload';
 import type { Branding } from './branding';
 import { sniffFontType } from './theme';
 
-const LOGO_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
-const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
 const MAX_FONT_BYTES = 1_048_576;
 
 const hasFile = (value: FormDataEntryValue | null): value is File =>
@@ -109,7 +108,7 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 		try {
 			const upload = await readUpload(form, slot, {
 				maxBytes: getConfig().maxUploadBytes,
-				allowedTypes: LOGO_TYPES
+				allowedTypes: LOGO_CONTENT_TYPES
 			});
 
 			const key = newStorageKey();
@@ -143,4 +142,38 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 		replaced,
 		logoReplaced
 	};
+}
+
+/**
+ * A stored theme asset as a response: the logos and the typefaces go through
+ * the storage port like every other stored object, so no publicly reachable
+ * URL to storage exists (spec §6.5). Unlike the document endpoint this writes
+ * no audit event (a logo is a page asset, not a document access), which is
+ * why it may be cached.
+ *
+ * A record with a key but no content type is incomplete, not a reason to
+ * guess: sniffing an operator-supplied file is how an SVG becomes a script.
+ */
+export async function serveThemeAsset(
+	storageKey: string | null | undefined,
+	contentType: string | null | undefined,
+	cacheControl: string
+): Promise<Response> {
+	if (!storageKey || !contentType) error(404, 'Not found');
+
+	let body: ReadableStream<Uint8Array>;
+	try {
+		body = await getStorage().stream(storageKey);
+	} catch (cause) {
+		if (cause instanceof StorageObjectNotFound) error(404, 'Not found');
+		throw cause;
+	}
+
+	return new Response(body, {
+		headers: {
+			'content-type': contentType,
+			'cache-control': cacheControl,
+			'x-content-type-options': 'nosniff'
+		}
+	});
 }

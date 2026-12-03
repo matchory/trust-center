@@ -1,5 +1,9 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { SHOWN_CONTROL_STATUSES, type ControlStatus } from '../../content-types';
+import {
+	SHOWN_CONTROL_STATUSES,
+	type ControlStatus,
+	type ShownControlStatus
+} from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import {
@@ -11,6 +15,7 @@ import {
 	document,
 	documentTranslation
 } from '../db/schema';
+import { publishedDocument } from './documents';
 
 export interface PublicControlEvidence {
 	id: string;
@@ -21,7 +26,7 @@ export interface PublicControlEvidence {
 export interface PublicControl {
 	id: string;
 	slug: string;
-	status: ControlStatus;
+	status: ShownControlStatus;
 	title: string;
 	description: string | null;
 	translationLocale: string;
@@ -37,6 +42,8 @@ export interface PublicControlGroup {
 	nameLocale: string;
 	isNameFallback: boolean;
 	controls: PublicControl[];
+	/** How many of `controls` are implemented: the "{n} of {m} in place" count. */
+	inPlace: number;
 }
 
 /** On the portal at all; exported for the search, which must agree with the list. */
@@ -46,8 +53,9 @@ export function publishedControl() {
 
 /**
  * A control the controls page draws a row for: published and not "not
- * applicable" (`isShownControl` is the same rule in code). The search and the
- * section's presence read this one.
+ * applicable". Listing one would invite the question of why it is missing, and
+ * counting it would make "{n} of {m} in place" unreachable (spec §5.5). The
+ * list, the search and the section's presence all read this one.
  */
 export function shownControl() {
 	return and(publishedControl(), inArray(control.status, [...SHOWN_CONTROL_STATUSES]));
@@ -67,7 +75,7 @@ export async function listPublicControlGroups(
 		})
 		.from(control)
 		.innerJoin(controlGroup, eq(control.groupId, controlGroup.id))
-		.where(publishedControl())
+		.where(shownControl())
 		.orderBy(
 			asc(controlGroup.position),
 			asc(controlGroup.slug),
@@ -104,7 +112,7 @@ export async function listPublicControlGroups(
 				and(
 					inArray(controlEvidence.controlId, controlIds),
 					eq(document.tier, 'public'),
-					eq(document.status, 'published')
+					publishedDocument()
 				)
 			)
 	]);
@@ -154,7 +162,7 @@ export async function listPublicControlGroups(
 			controls.push({
 				id: row.controlId,
 				slug: row.controlSlug,
-				status: row.status as ControlStatus,
+				status: row.status as ShownControlStatus,
 				title: pickedTitle.value.title,
 				description: pickedTitle.value.description,
 				translationLocale: pickedTitle.locale,
@@ -172,7 +180,8 @@ export async function listPublicControlGroups(
 			description: picked.value.description,
 			nameLocale: picked.locale,
 			isNameFallback: picked.isFallback,
-			controls
+			controls,
+			inPlace: controls.filter((item) => item.status === 'implemented').length
 		});
 	}
 
@@ -255,15 +264,18 @@ export async function updateControl(
 		published: boolean;
 		position: number;
 	}>
-): Promise<void> {
-	await db
+): Promise<boolean> {
+	const changed = await db
 		.update(control)
 		.set({ ...input, updatedAt: new Date() })
-		.where(eq(control.id, id));
+		.where(eq(control.id, id))
+		.returning({ id: control.id });
+	return changed.length > 0;
 }
 
-export async function deleteControl(db: Db, id: string): Promise<void> {
-	await db.delete(control).where(eq(control.id, id));
+export async function deleteControl(db: Db, id: string): Promise<boolean> {
+	const gone = await db.delete(control).where(eq(control.id, id)).returning({ id: control.id });
+	return gone.length > 0;
 }
 
 export async function setControlTranslation(
@@ -347,8 +359,13 @@ export async function updateControlGroup(
 	db: Db,
 	id: string,
 	input: Partial<{ slug: string; position: number }>
-): Promise<void> {
-	await db.update(controlGroup).set(input).where(eq(controlGroup.id, id));
+): Promise<boolean> {
+	const changed = await db
+		.update(controlGroup)
+		.set(input)
+		.where(eq(controlGroup.id, id))
+		.returning({ id: controlGroup.id });
+	return changed.length > 0;
 }
 
 export async function setControlGroupTranslation(
@@ -366,6 +383,10 @@ export async function setControlGroupTranslation(
 		});
 }
 
-export async function deleteControlGroup(db: Db, id: string): Promise<void> {
-	await db.delete(controlGroup).where(eq(controlGroup.id, id));
+export async function deleteControlGroup(db: Db, id: string): Promise<boolean> {
+	const gone = await db
+		.delete(controlGroup)
+		.where(eq(controlGroup.id, id))
+		.returning({ id: controlGroup.id });
+	return gone.length > 0;
 }

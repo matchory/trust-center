@@ -1,8 +1,6 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { localizePath } from '$lib/i18n/locale';
-import { saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
-import { recordEvent } from '$lib/server/audit';
+import { removeAction, saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
 import {
 	deleteSubprocessor,
 	getSubprocessorForAdmin,
@@ -10,7 +8,7 @@ import {
 	updateSubprocessor
 } from '$lib/server/content/subprocessors';
 import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { slugField } from '$lib/server/slug';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -35,10 +33,7 @@ export const actions: Actions = {
 	saveMeta: saveMetaAction({
 		type: 'subprocessor',
 		schema: z.object({
-			slug: z
-				.string()
-				.trim()
-				.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+			slug: slugField,
 			name: z.string().trim().min(1),
 			legalEntity: z.string().trim().min(1),
 			country: z
@@ -81,18 +76,9 @@ export const actions: Actions = {
 			})
 	}),
 
-	remove: async (event) => {
-		const db = getDb();
-		await deleteSubprocessor(db, event.params.id);
-
-		await recordEvent(db, {
-			action: 'subprocessor.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'subprocessor',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined
-		});
-
-		redirect(303, localizePath('/admin/subprocessors', event.locals.locale));
-	}
+	remove: removeAction({
+		type: 'subprocessor',
+		remove: deleteSubprocessor,
+		redirectTo: '/admin/subprocessors'
+	})
 };

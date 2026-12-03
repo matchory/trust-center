@@ -2,10 +2,12 @@ import { sql, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import {
 	DOCUMENT_TIERS,
+	PORTAL_SECTION_KEYS,
 	SHOWN_CONTROL_STATUSES,
 	UPDATE_KINDS,
 	type ControlStatus,
 	type DocumentTier,
+	type PortalSectionKey,
 	type UpdateKind
 } from '../../content-types';
 import { plainText } from '../../markdown/plain';
@@ -30,12 +32,32 @@ import { publicAnswer } from './answers';
 import { shownControl } from './controls';
 import { portalDocument } from './documents';
 import { publishedSubprocessor } from './subprocessors';
+import { hasTranslation } from './translated';
 import { livePost } from './updates';
 
 export type SearchKind = 'document' | 'control' | 'answer' | 'subprocessor' | 'update';
 
+/**
+ * The portal section a kind of hit lives in. The one place a kind is tied to a
+ * section: the route drops a hit whose section is absent, the page groups and
+ * heads results by it, and the tiebreak below orders kinds as the navigation
+ * orders their sections.
+ */
+const SECTION: Record<SearchKind, PortalSectionKey> = {
+	document: 'documents',
+	control: 'controls',
+	answer: 'faq',
+	subprocessor: 'subprocessors',
+	update: 'updates'
+};
+
+/** A kind's place in the navigation, as a literal for the statement's tiebreak. */
+const kindOrder = (kind: SearchKind) =>
+	sql.raw(String(PORTAL_SECTION_KEYS.indexOf(SECTION[kind]) + 1));
+
 export interface SearchHit {
 	kind: SearchKind;
+	section: PortalSectionKey;
 	id: string;
 	title: string;
 	/** Plain text, about 160 characters around the first match. Never markup. */
@@ -85,12 +107,30 @@ function words(text: string): string[] {
 }
 
 /**
- * The last word, cleaned, when it is long enough to be a prefix worth matching.
- * Typing "penetr" finds "penetration": the visitor has not finished the word.
+ * The last word, cleaned, when it is long enough to be a prefix worth matching,
+ * and the query that came before it. Typing "penetr" finds "penetration": the
+ * visitor has not finished the word.
+ *
+ * `head` is kept because the prefix is an alternative reading of the *last
+ * word*, not of the query: "data processing agreem" means the first two words
+ * and something starting with the third. On its own the prefix term matched
+ * every row holding any word that starts that way.
+ *
+ * None for a last word the visitor excluded (`-secret`), whose prefix would
+ * mean the opposite of what was typed, and none inside a quoted phrase, which
+ * asks for those words exactly.
  */
-function prefixWord(query: string): string | null {
-	const last = words(query).at(-1);
-	return last !== undefined && Array.from(last).length >= 2 ? last : null;
+function prefixTerm(query: string): { head: string; word: string } | null {
+	if (query.includes('"')) return null;
+
+	const tokens = query.split(' ');
+	const last = tokens.at(-1) ?? '';
+	if (last.startsWith('-')) return null;
+
+	const word = words(last).join('');
+	if (Array.from(word).length < 2) return null;
+
+	return { head: tokens.slice(0, -1).join(' '), word };
 }
 
 /**
@@ -100,7 +140,6 @@ function prefixWord(query: string): string | null {
  * twice, once per locale.
  */
 function translationOf(
-	alias: string,
 	table: PgTable,
 	foreignKey: PgColumn,
 	locale: PgColumn,
@@ -112,21 +151,7 @@ function translationOf(
 		WHERE ${foreignKey} = ${owner} AND ${locale} IN (${input.locale}, ${input.defaultLocale})
 		ORDER BY (${locale} = ${input.locale}) DESC
 		LIMIT 1
-	) ${sql.raw(alias)}`;
-}
-
-/** Whether the owner has any translation the page could have picked. */
-function hasTranslation(
-	table: PgTable,
-	foreignKey: PgColumn,
-	locale: PgColumn,
-	owner: PgColumn,
-	input: { locale: string; defaultLocale: string }
-): SQL {
-	return sql`EXISTS (
-		SELECT 1 FROM ${table}
-		WHERE ${foreignKey} = ${owner} AND ${locale} IN (${input.locale}, ${input.defaultLocale})
-	)`;
+	) t`;
 }
 
 /**
@@ -182,7 +207,7 @@ const HREF: Record<SearchKind, (slug: string) => string> = {
  * family emoji is never split; the result is plain text and only ever rendered
  * as text.
  */
-function excerptOf(text: string, query: string, locale: string): string | null {
+function excerptOf(text: string, needles: readonly string[], locale: string): string | null {
 	const flat = text.replace(/\s+/g, ' ').trim();
 	if (flat === '') return null;
 
@@ -197,7 +222,7 @@ function excerptOf(text: string, query: string, locale: string): string | null {
 	const lower = flat.toLowerCase();
 	let at = -1;
 	if (lower.length === flat.length) {
-		for (const word of words(query.toLowerCase())) {
+		for (const word of needles) {
 			const found = lower.indexOf(word);
 			if (found >= 0 && (at < 0 || found < at)) at = found;
 		}
@@ -249,18 +274,18 @@ export async function searchPortal(
 	// a notice and no rows, so it is answered here without the statement.
 	if (!/[\p{L}\p{N}]/u.test(query)) return { query, hits: [], truncated: false };
 
-	const prefix = prefixWord(query);
+	const prefix = prefixTerm(query);
 	const locales = { locale: input.locale, defaultLocale: input.defaultLocale };
 
 	const documents = sql`
-		SELECT 'document' AS kind, 1 AS kind_order, ${document.id}::text AS id, t.title AS title,
+		SELECT 'document' AS kind, ${kindOrder('document')} AS kind_order, ${document.id}::text AS id, t.title AS title,
 			t.summary AS source, ${document.slug} AS slug, ${document.tier} AS tier,
 			${NONE} AS status, ${NONE} AS update_kind, ${NONE} AS published_at,
 			t.locale AS locale, (t.locale <> ${input.locale})::text AS is_fallback, ${RANK} AS rank
 		FROM q
 		CROSS JOIN ${document}
 		INNER JOIN ${documentCategory} ON ${document.categoryId} = ${documentCategory.id}
-		${translationOf('t', documentTranslation, documentTranslation.documentId, documentTranslation.locale, document.id, locales)}
+		${translationOf(documentTranslation, documentTranslation.documentId, documentTranslation.locale, document.id, locales)}
 		${vectors(sql`t.title`, sql`t.summary`)}
 		WHERE ${portalDocument()}
 			AND ${hasTranslation(documentCategoryTranslation, documentCategoryTranslation.categoryId, documentCategoryTranslation.locale, documentCategory.id, locales)}
@@ -269,27 +294,27 @@ export async function searchPortal(
 	// Only a control the page draws a row for (`shownControl`), in a group that has a
 	// name to draw.
 	const controls = sql`
-		SELECT 'control' AS kind, 2 AS kind_order, ${control.id}::text AS id, t.title AS title,
+		SELECT 'control' AS kind, ${kindOrder('control')} AS kind_order, ${control.id}::text AS id, t.title AS title,
 			t.description AS source, ${control.slug} AS slug, ${NONE} AS tier,
 			${control.status} AS status, ${NONE} AS update_kind, ${NONE} AS published_at,
 			t.locale AS locale, (t.locale <> ${input.locale})::text AS is_fallback, ${RANK} AS rank
 		FROM q
 		CROSS JOIN ${control}
 		INNER JOIN ${controlGroup} ON ${control.groupId} = ${controlGroup.id}
-		${translationOf('t', controlTranslation, controlTranslation.controlId, controlTranslation.locale, control.id, locales)}
+		${translationOf(controlTranslation, controlTranslation.controlId, controlTranslation.locale, control.id, locales)}
 		${vectors(sql`t.title`, sql`t.description`)}
 		WHERE ${shownControl()}
 			AND ${hasTranslation(controlGroupTranslation, controlGroupTranslation.groupId, controlGroupTranslation.locale, controlGroup.id, locales)}
 			AND ${MATCH}`;
 
 	const answers = sql`
-		SELECT 'answer' AS kind, 3 AS kind_order, ${answer.id}::text AS id, t.question AS title,
+		SELECT 'answer' AS kind, ${kindOrder('answer')} AS kind_order, ${answer.id}::text AS id, t.question AS title,
 			t.answer AS source, ${answer.slug} AS slug, ${NONE} AS tier,
 			${NONE} AS status, ${NONE} AS update_kind, ${NONE} AS published_at,
 			t.locale AS locale, (t.locale <> ${input.locale})::text AS is_fallback, ${RANK} AS rank
 		FROM q
 		CROSS JOIN ${answer}
-		${translationOf('t', answerTranslation, answerTranslation.answerId, answerTranslation.locale, answer.id, locales)}
+		${translationOf(answerTranslation, answerTranslation.answerId, answerTranslation.locale, answer.id, locales)}
 		${vectors(sql`t.question`, sql`t.answer`)}
 		WHERE ${publicAnswer()} AND ${MATCH}`;
 
@@ -297,35 +322,38 @@ export async function searchPortal(
 	// its name, legal entity, purpose, data and region; the hosting provider and
 	// the country code are not on the page, so they are not searched.
 	const subprocessors = sql`
-		SELECT 'subprocessor' AS kind, 4 AS kind_order, ${subprocessor.id}::text AS id,
+		SELECT 'subprocessor' AS kind, ${kindOrder('subprocessor')} AS kind_order, ${subprocessor.id}::text AS id,
 			${subprocessor.name} AS title, t.purpose || ' ' || t.data_categories AS source,
 			${subprocessor.slug} AS slug, ${NONE} AS tier,
 			${NONE} AS status, ${NONE} AS update_kind, ${NONE} AS published_at,
 			t.locale AS locale, (t.locale <> ${input.locale})::text AS is_fallback, ${RANK} AS rank
 		FROM q
 		CROSS JOIN ${subprocessor}
-		${translationOf('t', subprocessorTranslation, subprocessorTranslation.subprocessorId, subprocessorTranslation.locale, subprocessor.id, locales)}
+		${translationOf(subprocessorTranslation, subprocessorTranslation.subprocessorId, subprocessorTranslation.locale, subprocessor.id, locales)}
 		${vectors(sql`${subprocessor.name}`, sql`${subprocessor.legalEntity} || ' ' || ${subprocessor.region} || ' ' || t.purpose || ' ' || t.data_categories`)}
 		WHERE ${publishedSubprocessor()} AND ${MATCH}`;
 
 	const updates = sql`
-		SELECT 'update' AS kind, 5 AS kind_order, ${updatePost.id}::text AS id, t.title AS title,
+		SELECT 'update' AS kind, ${kindOrder('update')} AS kind_order, ${updatePost.id}::text AS id, t.title AS title,
 			t.body AS source, ${updatePost.slug} AS slug, ${NONE} AS tier,
 			${NONE} AS status, ${updatePost.kind} AS update_kind,
 			to_char(${updatePost.publishedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS published_at,
 			t.locale AS locale, (t.locale <> ${input.locale})::text AS is_fallback, ${RANK} AS rank
 		FROM q
 		CROSS JOIN ${updatePost}
-		${translationOf('t', updatePostTranslation, updatePostTranslation.postId, updatePostTranslation.locale, updatePost.id, locales)}
+		${translationOf(updatePostTranslation, updatePostTranslation.postId, updatePostTranslation.locale, updatePost.id, locales)}
 		${vectors(sql`t.title`, sql`t.body`)}
 		WHERE ${livePost()} AND ${MATCH}`;
 
-	// The prefix term is added only for a word of two letters or more. `CASE` is
-	// not evaluated eagerly, so `to_tsquery` never sees an empty word.
-	const tsquery = sql`websearch_to_tsquery('simple', ${query}) || CASE
-		WHEN ${prefix}::text IS NULL THEN ''::tsquery
-		ELSE to_tsquery('simple', ${prefix}::text || ':*')
-	END`;
+	// The query as typed, or the words before the last one together with
+	// anything the last one begins. An empty head is an empty tsquery, and `&&`
+	// with one is the other operand, so a single word is just its prefix.
+	const tsquery = prefix
+		? sql`websearch_to_tsquery('simple', ${query}) || (
+			websearch_to_tsquery('simple', ${prefix.head})
+			&& to_tsquery('simple', ${prefix.word}::text || ':*')
+		)`
+		: sql`websearch_to_tsquery('simple', ${query})`;
 
 	const rows = (await db.execute(sql`
 		WITH q AS (SELECT ${tsquery} AS tsq)
@@ -348,15 +376,18 @@ export async function searchPortal(
 			(row.update_kind === null || (UPDATE_KINDS as readonly string[]).includes(row.update_kind))
 	);
 
+	// Once for the page of hits, not once per hit.
+	const needles = words(query.toLowerCase());
 	const hits = known.slice(0, SEARCH_LIMIT).map((row): SearchHit => {
 		const text =
 			row.source === null ? null : row.kind === 'update' ? plainText(row.source) : row.source;
 
 		return {
 			kind: row.kind,
+			section: SECTION[row.kind],
 			id: row.id,
 			title: row.title,
-			excerpt: text === null ? null : excerptOf(text, query, row.locale),
+			excerpt: text === null ? null : excerptOf(text, needles, row.locale),
 			href: HREF[row.kind](row.slug),
 			...(row.tier !== null && { tier: row.tier as DocumentTier }),
 			...(row.status !== null && { status: row.status as SearchHit['status'] }),

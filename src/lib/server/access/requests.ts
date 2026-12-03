@@ -15,7 +15,7 @@ import { domainOf, findOrCreateInvitedRequester } from '../identity/requester';
 import { activateGrants } from '../nda/activation';
 import { proposeRequirements, recordRequirements } from '../nda/requirements';
 import { enqueueEmail } from '../mail/queue';
-import { countGrantDocuments, createGrant } from './grants';
+import { countGrantDocuments, countGrantScope, createGrant } from './grants';
 import { labelIdsForDomain } from './labels';
 import { decideFromRules, listRules } from './rules';
 import { honouredTiers, PHASE_TIERS, requestTiers, setRequestTiers } from './scope';
@@ -24,6 +24,7 @@ import type { RequestSegment } from '../../admin-types';
 import type { AcceptanceScope } from '../../nda-types';
 import type { RequirementChoice } from '../nda/requirements';
 import type { Db } from '../db';
+import { publishedDocument } from '../content/documents';
 
 /** A submission the server will not accept. Never surfaced to the submitter. */
 export class RequestRejected extends Error {}
@@ -56,7 +57,7 @@ export async function requestableDocuments(db: Db, locale: string): Promise<Requ
 			documentTranslation,
 			and(eq(documentTranslation.documentId, document.id), eq(documentTranslation.locale, locale))
 		)
-		.where(and(inArray(document.tier, [...PHASE_TIERS]), eq(document.status, 'published')))
+		.where(and(inArray(document.tier, [...PHASE_TIERS]), publishedDocument()))
 		.orderBy(document.position);
 
 	// A document with no translation in this locale still has to be selectable,
@@ -121,7 +122,7 @@ export async function submitRequest(
 					and(
 						inArray(document.id, [...input.documentIds]),
 						inArray(document.tier, [...PHASE_TIERS]),
-						eq(document.status, 'published')
+						publishedDocument()
 					)
 				);
 
@@ -272,7 +273,7 @@ export async function decideRequest(
 					and(
 						inArray(document.id, documentIds),
 						inArray(document.tier, [...PHASE_TIERS]),
-						eq(document.status, 'published')
+						publishedDocument()
 					)
 				);
 
@@ -495,7 +496,7 @@ export async function inviteRequester(
 					and(
 						inArray(document.id, documentIds),
 						inArray(document.tier, [...PHASE_TIERS]),
-						eq(document.status, 'published')
+						publishedDocument()
 					)
 				);
 
@@ -602,9 +603,11 @@ export async function inviteRequester(
 	// telling the invitee they have nothing.
 	//
 	// An inert grant confers nothing yet (`countGrantDocuments` filters on a
-	// started clock), so what it *will* cover falls back to the form's own scope.
+	// started clock), so it is asked what its scope names instead. Not the
+	// form's `documentIds`: a tier or a group names none, and the mail would
+	// offer "0 documents".
 	const documentCount = outcome.inert
-		? documentIds.length
+		? await countGrantScope(db, outcome.grantId)
 		: await countGrantDocuments(db, outcome.grantId, { locales: input.locales });
 
 	// After the commit, for the reason `verifyRequest` queues its notification

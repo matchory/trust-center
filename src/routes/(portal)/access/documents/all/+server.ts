@@ -3,7 +3,7 @@ import { grantedDocumentList, readyFileIds } from '$lib/server/access/your-docum
 import { getConfig } from '$lib/server/config';
 import { getDb } from '$lib/server/db/instance';
 import { bundleReadyDocuments } from '$lib/server/delivery/bundle';
-import { GATED_TIERS } from '$lib/server/delivery/serve';
+import { fileResponse, GATED_TIERS } from '$lib/server/delivery/serve';
 import { clientIp } from '$lib/server/http/client-ip';
 import { consumeRateLimit, rateLimitKey } from '$lib/server/ratelimit';
 import type { RequestHandler } from './$types';
@@ -76,14 +76,8 @@ export const GET: RequestHandler = async (event) => {
 	});
 	if (!bundle) error(404, 'Not found');
 
-	return new Response(bundle.bytes as Uint8Array<ArrayBuffer>, {
-		headers: {
-			'content-type': 'application/zip',
-			'content-length': String(bundle.bytes.byteLength),
-			'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(bundle.filename)}`,
-			// Every file in it is an audited download; no cache may answer for one.
-			'cache-control': 'no-store',
-			'x-content-type-options': 'nosniff'
-		}
-	});
+	return fileResponse(
+		{ contentType: 'application/zip', filename: bundle.filename },
+		{ body: bundle.bytes as Uint8Array<ArrayBuffer>, contentLength: bundle.bytes.byteLength }
+	);
 };

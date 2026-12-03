@@ -1,18 +1,16 @@
-import { duplicateFail } from '$lib/server/admin/actions';
+import { duplicateFail, type AdminActionFailure } from '$lib/server/admin/actions';
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { recordEvent } from '$lib/server/audit';
 import { createPosture } from '$lib/server/content/posture';
 import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
+import { slugField } from '$lib/server/slug';
 import { localizePath } from '$lib/i18n/locale';
 import type { Actions } from './$types';
 
 const schema = z.object({
-	slug: z
-		.string()
-		.trim()
-		.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+	slug: slugField
 });
 
 export const actions: Actions = {
@@ -21,7 +19,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const parsed = schema.safeParse({ slug: form.get('slug') });
 
-		if (!parsed.success) return fail(400, { field: 'slug' });
+		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'slug' });
 
 		const db = getDb();
 		let id: string;

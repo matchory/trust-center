@@ -119,8 +119,15 @@ export function decodeCursor(raw: string | null): { xmin: bigint; seq: bigint } 
 	const match = /^(\d+):(\d+)$/.exec(decoded);
 	if (!match) return null;
 
-	return { xmin: BigInt(match[1]!), seq: BigInt(match[2]!) };
+	const position = { xmin: BigInt(match[1]!), seq: BigInt(match[2]!) };
+	// Both are compared against `bigint` columns. A larger number is not one of
+	// ours, and passed on it is a Postgres range error, which is a 500.
+	if (position.xmin > MAX_BIGINT || position.seq > MAX_BIGINT) return null;
+
+	return position;
 }
+
+const MAX_BIGINT = 2n ** 63n - 1n;
 
 /**
  * The window subsystems A and B already read (B §1.1), for the reason they read

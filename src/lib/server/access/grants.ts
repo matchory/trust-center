@@ -20,6 +20,7 @@ import { grantGroups, grantTiers, PHASE_TIERS, setGrantGroups, setGrantTiers } f
 import type { ScopeTier } from '../../access-types';
 import type { GrantState } from '../../nda-types';
 import type { Db } from '../db';
+import { publishedDocument } from '../content/documents';
 
 /**
  * `locales` decides which version of an agreement is the effective one, and so
@@ -196,7 +197,7 @@ function grantConfersDocument() {
 	return and(
 		isNull(accessGrant.revokedAt),
 		gt(accessGrant.expiresAt, sql`now()`),
-		eq(document.status, 'published'),
+		publishedDocument(),
 		inArray(document.tier, [...PHASE_TIERS]),
 		grantCoversDocument()
 	)!;
@@ -443,6 +444,26 @@ export async function countGrantDocuments(
 }
 
 /**
+ * How many documents one grant's scope names, whether or not its clock has
+ * started. `countGrantDocuments` answers 0 for a grant still waiting on an
+ * agreement, which is right for "what can they download" and wrong for the
+ * invitation, which has to say what is on offer. Coverage and the document
+ * filters are the same ones the live count applies; only liveness is left out.
+ */
+export async function countGrantScope(db: Db, grantId: string): Promise<number> {
+	const [row] = await db
+		.select({ total: sql<number>`count(DISTINCT ${document.id})::int` })
+		.from(accessGrant)
+		.innerJoin(
+			document,
+			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())
+		)
+		.where(eq(accessGrant.id, grantId));
+
+	return row?.total ?? 0;
+}
+
+/**
  * Every document a requester may currently download. One query, because scope
  * is a join rather than an opaque column: three sources — explicit documents,
  * whole tiers, whole groups — unioned, and filtered to live grants and
@@ -508,11 +529,7 @@ export async function documentsAwaitingAcceptance(
 		.from(accessGrant)
 		.innerJoin(
 			document,
-			and(
-				eq(document.status, 'published'),
-				inArray(document.tier, [...PHASE_TIERS]),
-				grantCoversDocument()
-			)
+			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())
 		)
 		.where(
 			and(eq(accessGrant.requesterId, requesterId), isNull(accessGrant.expiresAt), grantIsLive(now))

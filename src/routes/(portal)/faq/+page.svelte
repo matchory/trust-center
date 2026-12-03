@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PAGE_HEADER, PAGE_LEAD } from '$lib/components/portal/styles';
 	import { ChevronDown } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
@@ -44,9 +45,9 @@
 	defaultLocale={data.defaultLocale}
 />
 
-<header class="pt-4 pb-8">
+<header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_nav_faq()}</h1>
-	<p class="mt-3 max-w-[62ch] p-lead text-ink-muted" data-testid="faq-lead">
+	<p class={PAGE_LEAD} data-testid="faq-lead">
 		{m.portal_questions_lead()}
 		{#if contactEmail}
 			{m.portal_questions_lead_contact_before()}

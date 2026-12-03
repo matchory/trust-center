@@ -13,9 +13,9 @@ import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
 import type { DocumentTier } from '../../content-types';
+import { isUuid } from '../../uuid';
 import type { Db } from '../db';
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { publishedDocument } from '../content/documents';
 
 /**
  * The tiers the gated routes declare — the single download and "Download all"
@@ -58,10 +58,8 @@ export async function serveDocumentFile(
 	const { tiers, gated } = route;
 	const { params, request, locals } = event;
 
-	// A malformed id must 404 like an unknown one rather than surfacing a
-	// database type error — the two must be indistinguishable to a caller.
-	if (!UUID.test(params.fileId)) error(404, 'Not found');
-
+	// `params.fileId` is a uuid: both routes are declared `[fileId=uuid]`, so a
+	// malformed id never reaches here and answers 404 like an unknown one.
 	const db = getDb();
 	const ip = clientIp(event);
 
@@ -92,7 +90,8 @@ export async function serveDocumentFile(
 		await recordDownload(db, file, {
 			requesterId: requester.id,
 			ip,
-			ua: request.headers.get('user-agent')
+			ua: request.headers.get('user-agent'),
+			watermarked: true
 		});
 
 		return fileResponse(file, {
@@ -131,30 +130,32 @@ export async function serveDocumentFile(
 		throw cause;
 	}
 
-	// Written before the body is returned so a download cannot complete
-	// unrecorded. `meta` carries no personal data: spec §10 confines that to
-	// ip, ua, and actor_id.
-	await recordEvent(db, {
-		action: 'document.downloaded',
-		actor: { type: 'requester', id: requester?.id ?? null },
-		subjectType: 'document_file',
-		subjectId: row.fileId,
-		ip: ip ?? undefined,
-		ua: request.headers.get('user-agent') ?? undefined,
-		meta: {
+	await recordDownload(
+		db,
+		{
+			fileId: row.fileId,
 			documentId: row.documentId,
-			locale: row.locale,
-			version: row.version,
-			sha256: row.sha256,
-			tier: row.tier,
+			audit: {
+				locale: row.locale,
+				version: row.version,
+				sha256: row.sha256,
+				// The column is text; the query admitted only a member of `tiers`.
+				tier: row.tier as DocumentTier
+			}
+		},
+		{
+			requesterId: requester?.id ?? null,
+			ip,
+			ua: request.headers.get('user-agent'),
 			watermarked: false
 		}
-	});
+	);
 
 	return fileResponse(row, { body, contentLength: row.sizeBytes });
 }
 
-function fileResponse(
+/** The one header set a download leaves with, single file or bundle. */
+export function fileResponse(
 	file: { contentType: string; filename: string },
 	payload: { body: BodyInit; contentLength: number }
 ): Response {
@@ -191,11 +192,7 @@ async function findFile(db: Db, fileId: string, tiers: readonly DocumentTier[]) 
 		.from(documentFile)
 		.innerJoin(document, eq(documentFile.documentId, document.id))
 		.where(
-			and(
-				eq(documentFile.id, fileId),
-				eq(document.status, 'published'),
-				inArray(document.tier, [...tiers])
-			)
+			and(eq(documentFile.id, fileId), publishedDocument(), inArray(document.tier, [...tiers]))
 		)
 		.limit(1);
 
@@ -240,7 +237,7 @@ export async function deliverGatedFile(
 	}
 ): Promise<DeliveredFile | null> {
 	const { requester } = input;
-	if (!UUID.test(input.fileId)) return null;
+	if (!isUuid(input.fileId)) return null;
 
 	const row = await findFile(db, input.fileId, input.tiers);
 	if (!row) return null;
@@ -313,8 +310,8 @@ export async function deliverGatedFile(
  */
 export async function recordDownload(
 	db: Db,
-	file: DeliveredFile,
-	ctx: { requesterId: string; ip: string | null; ua: string | null }
+	file: Pick<DeliveredFile, 'fileId' | 'documentId' | 'audit'>,
+	ctx: { requesterId: string | null; ip: string | null; ua: string | null; watermarked: boolean }
 ): Promise<void> {
 	await recordEvent(db, {
 		action: 'document.downloaded',
@@ -329,7 +326,7 @@ export async function recordDownload(
 			version: file.audit.version,
 			sha256: file.audit.sha256,
 			tier: file.audit.tier,
-			watermarked: true
+			watermarked: ctx.watermarked
 		}
 	});
 }

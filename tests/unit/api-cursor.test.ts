@@ -30,7 +30,11 @@ describe('activity cursor', () => {
 			Buffer.from('-1:5').toString('base64url'),
 			Buffer.from('1:2:3').toString('base64url'),
 			Buffer.from('1.5:2').toString('base64url'),
-			Buffer.from(':').toString('base64url')
+			Buffer.from(':').toString('base64url'),
+			// Past what a `bigint` column holds: Postgres would answer with a range
+			// error, and the caller with a 500 instead of the 400 a bad cursor gets.
+			Buffer.from('1:99999999999999999999').toString('base64url'),
+			Buffer.from('9223372036854775808:1').toString('base64url')
 		]) {
 			expect(decodeCursor(bad), bad).toBeNull();
 		}

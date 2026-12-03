@@ -5,13 +5,15 @@ import { getDb } from '$lib/server/db/instance';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
-	// Before anything else: an empty section is not a page (spec §6.1).
-	if (!(await parent()).sections.includes('updates')) error(404, 'Not found');
-
-	const posts = await listPublicUpdates(getDb(), {
-		locale: locals.locale,
-		defaultLocale: getConfig().defaultLocale
-	});
+	const [{ sections }, posts] = await Promise.all([
+		parent(),
+		listPublicUpdates(getDb(), {
+			locale: locals.locale,
+			defaultLocale: getConfig().defaultLocale
+		})
+	]);
+	// An empty section is not a page (spec §6.1).
+	if (!sections.includes('updates')) error(404, 'Not found');
 
 	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
 	return { posts };

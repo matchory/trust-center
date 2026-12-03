@@ -1,11 +1,12 @@
 <script lang="ts">
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
 	import StatusPill from '$lib/components/portal/StatusPill.svelte';
-	import { fileValidity, formatDay, type FileValidity } from '$lib/format';
+	import { fileValidity, formatDay } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
+	import { documentAction } from '$lib/portal/document-action';
 	import { PORTAL_SECTIONS } from '$lib/portal/sections';
-	import { tierLabel } from '$lib/portal/words';
+	import { tierLabel, VALIDITY_PILL } from '$lib/portal/words';
 	import type { PublicCertification } from '$lib/server/content/certifications';
 	import type { PublicPostureStatement } from '$lib/server/content/posture';
 
@@ -26,27 +27,16 @@
 
 	const id = $props.id();
 
-	const VALIDITY: Record<
-		FileValidity,
-		{ tone: 'ok' | 'warn' | 'danger' | 'neutral'; label: () => string }
-	> = {
-		current: { tone: 'ok', label: m.documents_status_current },
-		expiring: { tone: 'warn', label: m.documents_status_expiring },
-		expired: { tone: 'danger', label: m.documents_status_expired },
-		'not-yet-valid': { tone: 'neutral', label: m.documents_status_not_yet_valid }
-	};
-
 	type Link = { href: string; text: string; external?: boolean; download?: boolean };
 
 	function postureLink(link: PublicPostureStatement['link']): Link | null {
 		if (!link) return null;
 		if (link.kind === 'document') {
-			return link.tier === 'public' && link.fileId
-				? { href: `/api/documents/${link.fileId}`, text: m.documents_download(), download: true }
-				: {
-						href: `${localizePath('/request', locale)}?document=${link.documentId}`,
-						text: m.documents_request_access()
-					};
+			const action = documentAction({ id: link.documentId, ...link }, locale);
+			if (!action) return null;
+			return action.kind === 'download'
+				? { href: action.href, text: m.documents_download(), download: true }
+				: { href: action.href, text: m.documents_request_access() };
 		}
 		if (link.kind === 'section') {
 			const section = PORTAL_SECTIONS.find((item) => item.key === link.section);
@@ -83,7 +73,7 @@
 	     statement as a pair; the labels are not headings (spec §8). -->
 	<dl data-testid="certifications">
 		{#each certifications as item (item.id)}
-			{@const validity = VALIDITY[fileValidity(item)]}
+			{@const validity = VALIDITY_PILL[fileValidity(item)]}
 			<div data-testid="certification-{item.slug}" class={ROW}>
 				<dt class="font-medium">{item.framework}</dt>
 				<dd class={SENTENCE}>

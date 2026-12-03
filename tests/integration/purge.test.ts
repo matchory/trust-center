@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { recordEvent } from '../../src/lib/server/audit';
 import { createDb } from '../../src/lib/server/db';
 import {
+	accessRequest,
 	auditEvent,
 	ndaAcceptance,
 	ndaTemplate,
@@ -115,6 +116,75 @@ describe('purgeRequester', () => {
 		expect(event!.actorId).toBeNull();
 		expect(event!.ip).toBeNull();
 		expect(event!.ua).toBeNull();
+	});
+
+	it('clears the address recorded before the person had proven anything', async () => {
+		// A request and a sign-in link are both recorded under the `system` actor,
+		// with the asker's address and browser. Matching on the actor alone left
+		// them behind after an erasure.
+		const { id } = await person();
+		const [request] = await db
+			.insert(accessRequest)
+			.values({ requesterId: id, status: 'pending' })
+			.returning({ id: accessRequest.id });
+
+		const subjects = [
+			{ action: 'requester.sign_in_requested', subjectType: 'requester', subjectId: id },
+			{
+				action: 'access_request.submitted',
+				subjectType: 'access_request',
+				subjectId: request!.id
+			}
+		];
+		for (const subject of subjects) {
+			await recordEvent(db, {
+				...subject,
+				actor: { type: 'system', id: null },
+				ip: '203.0.113.9',
+				ua: 'Mozilla/5.0'
+			});
+		}
+		// Somebody else's sign-in request, and a staff action on this person: the
+		// first is another person's address, the second the operator's.
+		const other = await person();
+		await recordEvent(db, {
+			action: 'requester.sign_in_requested',
+			actor: { type: 'system', id: null },
+			subjectType: 'requester',
+			subjectId: other.id,
+			ip: '203.0.113.10',
+			ua: 'Mozilla/5.0'
+		});
+		await recordEvent(db, {
+			action: 'access_grant.revoked',
+			actor: { type: 'staff', id: staffUserId },
+			subjectType: 'requester',
+			subjectId: id,
+			ip: '198.51.100.7'
+		});
+
+		await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });
+
+		const about = (subjectId: string) =>
+			db
+				.select({ action: auditEvent.action, ip: auditEvent.ip, ua: auditEvent.ua })
+				.from(auditEvent)
+				.where(eq(auditEvent.subjectId, subjectId));
+
+		const mine = [...(await about(id)), ...(await about(request!.id))];
+		const cleared = mine.filter((row) => row.action !== 'access_grant.revoked');
+		expect(cleared.map((row) => row.action).sort()).toEqual([
+			'access_request.submitted',
+			'requester.purged',
+			'requester.sign_in_requested'
+		]);
+		for (const row of cleared) {
+			expect(row.ip, row.action).toBeNull();
+			expect(row.ua, row.action).toBeNull();
+		}
+
+		expect(mine.find((row) => row.action === 'access_grant.revoked')!.ip).toBe('198.51.100.7');
+		expect((await about(other.id))[0]!.ip).toBe('203.0.113.10');
 	});
 
 	it('writes its own audit event, as spec §10 requires', async () => {

@@ -1,12 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { CONTROL_STATUSES, DOCUMENT_TIERS, UPDATE_KINDS } from '../../src/lib/content-types';
 import { getLocale, overwriteGetLocale } from '../../src/lib/paraglide/runtime.js';
-import {
-	controlStatusLabel,
-	isShownControl,
-	tierLabel,
-	updateKindLabel
-} from '../../src/lib/portal/words';
+import { controlStatusLabel, tierLabel, updateKindLabel } from '../../src/lib/portal/words';
 
 // The unit suite runs outside `hooks.server.ts`'s AsyncLocalStorage, so the
 // locale is pinned per case; restoring the original keeps it from leaking.
@@ -74,16 +69,6 @@ describe('the German words', () => {
 			'Umgesetzt',
 			'In Umsetzung',
 			'Geplant'
-		]);
-	});
-});
-
-describe('isShownControl', () => {
-	it('hides only controls that do not apply', () => {
-		expect(CONTROL_STATUSES.filter(isShownControl)).toEqual([
-			'implemented',
-			'in_progress',
-			'planned'
 		]);
 	});
 });

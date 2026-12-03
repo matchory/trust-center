@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { CircleAlert } from '@lucide/svelte';
+	import FieldError from '$lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
 	import AgreementBody from '$lib/components/AgreementBody.svelte';
 	import PortalField from '$lib/components/portal/PortalField.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
-	import { PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
+	import { PAGE_HEADER, PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -26,7 +26,7 @@
 	noindex
 />
 
-<header class="pt-4 pb-8">
+<header class={PAGE_HEADER}>
 	<h1 class="p-title {MEASURE}">{data.name}</h1>
 </header>
 
@@ -83,15 +83,13 @@
 		<!-- Form-level, not the field's: the text moved, or the record could not
 		     be made. Each keeps its own test id. -->
 		{#if form?.moved}
-			<p data-testid="agreement-moved" class="flex items-center gap-1.5 p-small text-danger">
-				<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+			<FieldError data-testid="agreement-moved">
 				{m.agreement_moved()}
-			</p>
+			</FieldError>
 		{:else if form?.failed && !form?.nameRequired}
-			<p data-testid="agreement-error" class="flex items-center gap-1.5 p-small text-danger">
-				<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+			<FieldError data-testid="agreement-error">
 				{m.agreement_unavailable()}
-			</p>
+			</FieldError>
 		{/if}
 
 		<div>

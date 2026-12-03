@@ -1,7 +1,7 @@
-import { like } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { postureStatement } from '../../src/lib/server/db/schema';
+import { auditEvent, postureStatement } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const suffix = Date.now().toString(36);
@@ -23,6 +23,48 @@ test.afterAll(async () => {
 	// backstop for a run that failed before it got there.
 	await db.delete(postureStatement).where(like(postureStatement.slug, `post-${suffix}%`));
 	await closeDb();
+});
+
+test('an id that is not an id is a page that does not exist, for every editor', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+
+	// Every record route is declared `[id=uuid]`. Before that, a malformed id
+	// reached a uuid column and the editor answered 500 with a cast error.
+	for (const section of ['faq', 'controls', 'documents', 'updates', 'rules', 'groups']) {
+		const response = await page.goto(`/en/admin/${section}/not-an-id`);
+		expect(response?.status(), section).toBe(404);
+	}
+
+	// And an id nothing has is the same answer.
+	const unknown = await page.goto('/en/admin/faq/00000000-0000-4000-8000-000000000000');
+	expect(unknown?.status()).toBe(404);
+});
+
+test('a form for a record that is gone changes nothing and records nothing', async ({ page }) => {
+	await signInAsAdmin(page);
+	const gone = '00000000-0000-4000-8000-000000000001';
+	const headers = { origin: 'http://localhost:4173' };
+
+	// A second submit of a delete, or a tab left open after one. The log is
+	// append-only, so neither may add an event for something that did not happen.
+	const removed = await page.request.post(`/en/admin/faq/${gone}?/remove`, {
+		// As a browser's native form post asks: without it an action answers
+		// with its JSON envelope and a 200.
+		headers: { ...headers, accept: 'text/html' },
+		form: {},
+		maxRedirects: 0
+	});
+	expect(removed.status()).toBe(303);
+
+	const saved = await page.request.post(`/en/admin/faq/${gone}?/saveMeta`, {
+		headers: { ...headers, accept: 'text/html' },
+		form: { slug: 'gone-answer', category: 'security', visibility: 'internal', position: '0' }
+	});
+	expect(saved.status()).toBe(404);
+
+	expect(await db.select().from(auditEvent).where(eq(auditEvent.subjectId, gone))).toHaveLength(0);
 });
 
 test('an admin can publish a control and see it on the portal', async ({ page }) => {

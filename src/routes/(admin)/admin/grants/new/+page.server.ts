@@ -1,5 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
+import { type AdminActionFailure } from '$lib/server/admin/actions';
 import { localizePath } from '$lib/i18n/locale';
 import { defaultGrantDays } from '$lib/server/access/grants';
 import { listGroups } from '$lib/server/access/groups';
@@ -53,9 +54,7 @@ export const load: PageServerLoad = async ({ locals }) => {
  * see and then confirm past. The rule rides along so the form can name it;
  * `note` is operator free text and this is the screen it already lives on.
  */
-type InviteFailure = {
-	field: string;
-	unrenderable?: true;
+type InviteFailure = AdminActionFailure & {
 	deny?: { ruleId: string; pattern: string; note: string | null };
 };
 
@@ -85,6 +84,8 @@ export const actions: Actions = {
 			termDays: String(form.get('termDays') ?? '').trim() || undefined
 		});
 
+		// Not `invalidFail`: its plain `AdminActionFailure` would narrow the
+		// action's union and drop `deny`, which the form reads.
 		if (!parsed.success) {
 			return fail<InviteFailure>(400, {
 				field: String(parsed.error.issues[0]?.path[0] ?? 'email')
@@ -148,7 +149,7 @@ export const actions: Actions = {
 			// An agreement nobody could be shown (§5.2). Refused here, where a
 			// person is present, rather than at the click-through where one is not.
 			if (cause instanceof RequirementNotRenderable) {
-				return fail<InviteFailure>(409, { field: 'scope', unrenderable: true });
+				return fail<InviteFailure>(409, { field: 'scope', message: 'unrenderable' });
 			}
 			throw cause;
 		}

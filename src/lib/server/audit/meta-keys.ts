@@ -44,7 +44,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// Written from two call sites with different payloads, and the freeze is per
 	// action name, so a name reachable from both declares the union:
 	// `src/lib/server/access/verify.ts` (auto-decision, can write pending,
-	// approved and denied) and `src/routes/(admin)/admin/requests/[id]`
+	// approved and denied) and `src/routes/(admin)/admin/requests/[id=uuid]`
 	// (staff decision, can write approved, denied and info_requested).
 	'access_request.submitted': ['documentCount', 'tiers'],
 	'access_request.pending': ['ruleId', 'domain', 'grantId', 'blockedBy', 'labelFiltered'],

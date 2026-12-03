@@ -8,6 +8,7 @@ import {
 } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
+import { publishedDocument } from './documents';
 import {
 	document,
 	documentFile,
@@ -30,6 +31,11 @@ export interface PublicPostureStatement {
 	isTranslationFallback: boolean;
 }
 
+/** On the portal at all; exported so the "last updated" date counts by the list's own rule. */
+export function publishedPosture() {
+	return eq(postureStatement.published, true);
+}
+
 /**
  * Published statements in operator order, at most six.
  *
@@ -44,7 +50,7 @@ export async function listPublicPostureStatements(
 	const rows = await db
 		.select()
 		.from(postureStatement)
-		.where(eq(postureStatement.published, true))
+		.where(publishedPosture())
 		.orderBy(asc(postureStatement.position), asc(postureStatement.slug));
 
 	if (rows.length === 0) return [];
@@ -71,7 +77,7 @@ export async function listPublicPostureStatements(
 					// A draft or archived document is not offered at all: the
 					// request tier's own page would 404 it, so a link to it is a
 					// dead end the visitor cannot tell from a working one.
-					.where(and(inArray(document.id, documentIds), eq(document.status, 'published'))),
+					.where(and(inArray(document.id, documentIds), publishedDocument())),
 		documentIds.length === 0
 			? Promise.resolve([])
 			: db
@@ -130,16 +136,20 @@ function resolveLink(
 		const target = documents.find((item) => item.id === row.linkDocumentId);
 		if (!target) return null;
 
-		// Null when the document has no file for the visitor's locale or the
-		// default: the home page then offers access to the document's page
-		// instead of a download that would 404.
-		const file = pickTranslation(
-			files
-				.filter((item) => item.documentId === target.id)
-				.map((item) => ({ locale: item.locale, value: item.fileId })),
-			opts.locale,
-			opts.defaultLocale
-		);
+		// A gated document's file id never leaves the server: the documents list
+		// withholds it, and this is public page data. For a public one it is null
+		// when there is no file in the visitor's locale or the default, and the
+		// panel then offers no link rather than a download that would 404.
+		const file =
+			target.tier !== 'public'
+				? null
+				: pickTranslation(
+						files
+							.filter((item) => item.documentId === target.id)
+							.map((item) => ({ locale: item.locale, value: item.fileId })),
+						opts.locale,
+						opts.defaultLocale
+					);
 
 		return {
 			kind: 'document',
@@ -223,15 +233,22 @@ export async function updatePosture(
 		published: boolean;
 		position: number;
 	}>
-): Promise<void> {
-	await db
+): Promise<boolean> {
+	const changed = await db
 		.update(postureStatement)
 		.set({ ...input, updatedAt: new Date() })
-		.where(eq(postureStatement.id, id));
+		.where(eq(postureStatement.id, id))
+		.returning({ id: postureStatement.id });
+	return changed.length > 0;
 }
 
-export async function deletePosture(db: Db, id: string): Promise<void> {
-	await db.delete(postureStatement).where(eq(postureStatement.id, id));
+/** Whether a row went: the caller records the deletion only when one did. */
+export async function deletePosture(db: Db, id: string): Promise<boolean> {
+	const gone = await db
+		.delete(postureStatement)
+		.where(eq(postureStatement.id, id))
+		.returning({ id: postureStatement.id });
+	return gone.length > 0;
 }
 
 export async function setPostureTranslation(

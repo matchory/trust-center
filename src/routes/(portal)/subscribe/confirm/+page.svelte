@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PAGE_HEADER, PAGE_LEAD } from '$lib/components/portal/styles';
 	import { CircleAlert } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import Seo from '$lib/components/portal/Seo.svelte';
@@ -28,16 +29,16 @@
 />
 
 {#if form?.confirmed}
-	<header class="pt-4 pb-8">
+	<header class={PAGE_HEADER}>
 		<h1 class="p-title">{m.confirm_done_title()}</h1>
-		<p data-testid="confirm-done" class="mt-3 max-w-[62ch] p-lead text-ink-muted">
+		<p data-testid="confirm-done" class={PAGE_LEAD}>
 			{m.confirm_done_body()}
 		</p>
 	</header>
 {:else}
-	<header class="pt-4 pb-8">
+	<header class={PAGE_HEADER}>
 		<h1 class="p-title">{m.confirm_title()}</h1>
-		<p class="mt-3 max-w-[62ch] p-lead text-ink-muted">{m.confirm_intro()}</p>
+		<p class={PAGE_LEAD}>{m.confirm_intro()}</p>
 	</header>
 
 	{#if form?.expired}

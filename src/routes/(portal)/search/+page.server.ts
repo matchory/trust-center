@@ -1,20 +1,10 @@
 import { error } from '@sveltejs/kit';
 import { getConfig } from '$lib/server/config';
-import { normaliseQuery, searchPortal, type SearchKind } from '$lib/server/content/search';
+import { normaliseQuery, searchPortal } from '$lib/server/content/search';
 import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
 import { consumeRateLimit, rateLimitKey } from '$lib/server/ratelimit';
-import type { PortalSectionKey } from '$lib/content-types';
 import type { PageServerLoad } from './$types';
-
-/** The portal section a kind of hit lives in; a hit whose section is absent is dropped. */
-const SECTION: Record<SearchKind, PortalSectionKey> = {
-	document: 'documents',
-	control: 'controls',
-	answer: 'faq',
-	subprocessor: 'subprocessors',
-	update: 'updates'
-};
 
 export const load: PageServerLoad = async (event) => {
 	// Never cached, by a shared cache or the browser's: the response echoes the
@@ -47,7 +37,8 @@ export const load: PageServerLoad = async (event) => {
 
 	return {
 		query: result.query,
-		hits: result.hits.filter((hit) => sections.includes(SECTION[hit.kind])),
+		// A hit whose section is absent is dropped: its link would answer 404.
+		hits: result.hits.filter((hit) => sections.includes(hit.section)),
 		truncated: result.truncated
 	};
 };

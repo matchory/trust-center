@@ -1,4 +1,5 @@
-import { SHOWN_CONTROL_STATUSES, type ControlStatus, type DocumentTier } from '$lib/content-types';
+import type { DocumentTier, ShownControlStatus } from '$lib/content-types';
+import type { FileValidity } from '$lib/format';
 import { m } from '$lib/paraglide/messages.js';
 
 /*
@@ -24,26 +25,36 @@ export function tierLabel(tier: DocumentTier, where: 'list' | 'request'): string
 	return TIER[tier][where]();
 }
 
-const CONTROL: Record<Exclude<ControlStatus, 'not_applicable'>, () => string> = {
+const CONTROL: Record<ShownControlStatus, () => string> = {
 	implemented: m.portal_word_control_implemented,
 	in_progress: m.portal_word_control_in_progress,
 	planned: m.portal_word_control_planned
 };
 
-export function controlStatusLabel(status: Exclude<ControlStatus, 'not_applicable'>): string {
+export function controlStatusLabel(status: ShownControlStatus): string {
 	return CONTROL[status]();
 }
 
+/** The pill tone that goes with the word, so every page colours a status alike. */
+export const CONTROL_STATUS_TONE = {
+	implemented: 'ok',
+	in_progress: 'warn',
+	planned: 'neutral'
+} as const satisfies Record<ShownControlStatus, string>;
+
 /**
- * A control that does not apply is neither shown nor counted in "{n} of {m} in
- * place": listing it would invite the question of why it is missing, and
- * counting it would make the ratio unreachable (spec §5.5).
+ * A dated file's validity as a pill: the tone and the word together, so the
+ * home panel and the documents page cannot state one validity two ways.
  */
-export function isShownControl(
-	status: ControlStatus
-): status is Exclude<ControlStatus, 'not_applicable'> {
-	return (SHOWN_CONTROL_STATUSES as readonly string[]).includes(status);
-}
+export const VALIDITY_PILL: Record<
+	FileValidity,
+	{ tone: 'ok' | 'warn' | 'danger' | 'neutral'; label: () => string }
+> = {
+	current: { tone: 'ok', label: m.documents_status_current },
+	expiring: { tone: 'warn', label: m.documents_status_expiring },
+	expired: { tone: 'danger', label: m.documents_status_expired },
+	'not-yet-valid': { tone: 'neutral', label: m.documents_status_not_yet_valid }
+};
 
 // One source for update-kind labels: the portal pages already read them from there.
-export { updateKindLabel } from './update-kinds';
+export { updateKindDescription, updateKindLabel } from './update-kinds';

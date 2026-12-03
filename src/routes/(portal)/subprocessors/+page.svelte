@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '$lib/components/portal/styles';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
 	import Register from '$lib/components/portal/Register.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
@@ -21,7 +22,7 @@
 	// Below 900px five columns leave the company a word per line, so the
 	// register keeps the company and what the hidden columns said moves under
 	// its name (the same split the documents page makes).
-	const WIDE = 'max-[899px]:hidden';
+	const WIDE = REGISTER_WIDE;
 	// Fixed widths for every column but the company, so the current and the
 	// former register line up instead of each following its own longest cell.
 	const PURPOSE = `${WIDE} min-[900px]:w-[27%]`;
@@ -42,9 +43,9 @@
 	defaultLocale={data.defaultLocale}
 />
 
-<header class="pt-4 pb-8">
+<header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.nav_subprocessors()}</h1>
-	<p class="mt-3 max-w-[62ch] p-lead text-ink-muted" data-testid="subprocessors-lead">
+	<p class={PAGE_LEAD} data-testid="subprocessors-lead">
 		{description}
 		{#if data.sections.includes('updates')}
 			{m.portal_subprocessors_lead_updates_before()}

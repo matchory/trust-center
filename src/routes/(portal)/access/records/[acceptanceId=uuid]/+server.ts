@@ -8,8 +8,6 @@ import { consumeRateLimit, rateLimitKey } from '$lib/server/ratelimit';
 import { getStorage, StorageObjectNotFound } from '$lib/server/storage';
 import type { RequestHandler } from './$types';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * A requester's own acceptance record (§10.3), on the same terms as a gated
  * document: the storage key never appears in a URL, the read is audited, and an
@@ -22,8 +20,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export const GET: RequestHandler = async (event) => {
 	const { params, request, locals } = event;
-
-	if (!UUID.test(params.acceptanceId)) error(404, 'Not found');
 
 	const db = getDb();
 	const ip = clientIp(event);

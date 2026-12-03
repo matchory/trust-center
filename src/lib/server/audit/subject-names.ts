@@ -1,5 +1,5 @@
 import { eq, inArray, isNotNull, sql } from 'drizzle-orm';
-import { AUDIT_SUBJECT, type AuditNames, type SubjectKind } from '$lib/admin/audit-subject';
+import { ACTOR_LOOKUP, AUDIT_SUBJECT, type AuditNames } from '$lib/admin/audit-subject';
 import { accessGrant, accessRequest, apiToken, document, requester, staffUser } from '../db/schema';
 import type { Db } from '../db';
 import type { AuditEventRow } from './index';
@@ -63,17 +63,6 @@ type IdSets = Record<
 	Set<string>
 >;
 
-/** Which name table an actor type resolves through. `staff-unresolved` has a
- *  null id by construction, `system` never has one, and `subscriber` is
- *  deliberately never named — a subscriber's address is personal data
- *  `purgeRequester` does not reach, so it must not enter a ledger that cannot
- *  be corrected. */
-const ACTOR_TABLE: Record<string, keyof IdSets> = {
-	staff: 'staff',
-	requester: 'requester',
-	'api-token': 'api_token'
-};
-
 /**
  * What this page actually needs, asked of `AUDIT_SUBJECT` rather than switched
  * on `subject_type` a second time.
@@ -95,7 +84,7 @@ function collectIds(rows: readonly AuditEventRow[]): IdSets {
 	};
 
 	for (const row of rows) {
-		const table = ACTOR_TABLE[row.actorType];
+		const table = ACTOR_LOOKUP[row.actorType];
 		if (table && row.actorId) ids[table].add(row.actorId);
 
 		const spec = AUDIT_SUBJECT[row.action];
@@ -267,8 +256,3 @@ const ERASED = { label: null, erased: true } as const;
 function named(label: string | null): { label: string | null; erased: boolean } {
 	return { label, erased: false };
 }
-
-/** Narrowing helper kept honest by the unit test: `LOOKUP_KINDS` and the probes
- *  above must name the same set, or a spec asking for a lookup this file cannot
- *  perform degrades silently to the bare noun. */
-export type ProbedKind = Extract<SubjectKind, keyof IdSets>;

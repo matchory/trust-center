@@ -164,9 +164,11 @@
 	</Panel>
 </div>
 
-{#if form?.failed}
+{#if form?.field}
 	<p data-testid="decision-error" class="mb-4 max-w-prose text-sm text-danger">
-		{form.unrenderable ? m.admin_requirement_unrenderable() : m.admin_decision_error()}
+		{form.message === 'unrenderable'
+			? m.admin_requirement_unrenderable()
+			: m.admin_decision_error()}
 	</p>
 {/if}
 

@@ -1,6 +1,11 @@
 import { error, redirect } from '@sveltejs/kit';
 import { recordEvent } from '$lib/server/audit';
-import { completeLogin } from '$lib/server/auth/oidc';
+import {
+	completeLogin,
+	OIDC_STATE_COOKIE,
+	OIDC_VERIFIER_COOKIE,
+	oidcFlowCookieOptions
+} from '$lib/server/auth/oidc';
 import { extractGroups, mapRole } from '$lib/server/auth/roles';
 import {
 	SESSION_COOKIE,
@@ -56,11 +61,11 @@ export const GET: RequestHandler = async (event) => {
 		error(400, 'The identity provider refused the login.');
 	}
 
-	const state = cookies.get('tc_oidc_state');
-	const codeVerifier = cookies.get('tc_oidc_verifier');
+	const state = cookies.get(OIDC_STATE_COOKIE);
+	const codeVerifier = cookies.get(OIDC_VERIFIER_COOKIE);
 
-	cookies.delete('tc_oidc_state', { path: '/auth' });
-	cookies.delete('tc_oidc_verifier', { path: '/auth' });
+	cookies.delete(OIDC_STATE_COOKIE, oidcFlowCookieOptions());
+	cookies.delete(OIDC_VERIFIER_COOKIE, oidcFlowCookieOptions());
 
 	if (!state || !codeVerifier) {
 		await recordFailure('state_mismatch');

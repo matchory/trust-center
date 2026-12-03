@@ -159,15 +159,18 @@ export async function updateAnswer(
 		visibility: AnswerVisibility;
 		position: number;
 	}>
-): Promise<void> {
-	await db
+): Promise<boolean> {
+	const changed = await db
 		.update(answer)
 		.set({ ...input, updatedAt: new Date() })
-		.where(eq(answer.id, id));
+		.where(eq(answer.id, id))
+		.returning({ id: answer.id });
+	return changed.length > 0;
 }
 
-export async function deleteAnswer(db: Db, id: string): Promise<void> {
-	await db.delete(answer).where(eq(answer.id, id));
+export async function deleteAnswer(db: Db, id: string): Promise<boolean> {
+	const gone = await db.delete(answer).where(eq(answer.id, id)).returning({ id: answer.id });
+	return gone.length > 0;
 }
 
 export async function setAnswerTranslation(

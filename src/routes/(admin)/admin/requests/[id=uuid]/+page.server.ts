@@ -1,4 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
+import { type AdminActionFailure } from '$lib/server/admin/actions';
 import { localizePath } from '$lib/i18n/locale';
 import {
 	decideRequest,
@@ -112,8 +113,6 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
-type DecisionFailure = { failed: true; unrenderable?: true };
-
 /**
  * The mail a decision produces carries a `sign_in` magic link rather than a
  * bare portal URL. By the time a human decides, the requester's session from
@@ -173,7 +172,7 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		: await defaultGrantDays(db, config.accessGrantDefaultDays);
 
 	if (!Number.isInteger(termDays) || termDays < 1 || termDays > 3650) {
-		return fail<DecisionFailure>(400, { failed: true });
+		return fail<AdminActionFailure>(400, { field: 'termDays' });
 	}
 
 	const documentIds = form.getAll('documentIds').map(String).filter(Boolean);
@@ -212,11 +211,12 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 	} catch (cause) {
 		// A race with another approver, or a scope naming something out of
 		// bounds. Both are the operator's to see, unlike a submission rejection.
-		if (cause instanceof DecisionRejected) return fail<DecisionFailure>(409, { failed: true });
+		if (cause instanceof DecisionRejected)
+			return fail<AdminActionFailure>(409, { field: 'decision' });
 		// An agreement nobody could be shown. §5.2: the failure lands here, where
 		// a person is present, rather than at the click-through where one is not.
 		if (cause instanceof RequirementNotRenderable) {
-			return fail<DecisionFailure>(409, { failed: true, unrenderable: true });
+			return fail<AdminActionFailure>(409, { field: 'decision', message: 'unrenderable' });
 		}
 		throw cause;
 	}

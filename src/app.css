@@ -199,9 +199,6 @@
 		--ui-action: var(--ui-dark-action);
 		--ui-action-hover: var(--ui-dark-action-hover);
 		--ui-action-ink: var(--ui-dark-action-ink);
-		--ui-action: var(--ui-dark-action);
-		--ui-action-hover: var(--ui-dark-action-hover);
-		--ui-action-ink: var(--ui-dark-action-ink);
 		--ui-ok: var(--ui-dark-ok);
 		--ui-ok-surface: var(--ui-dark-ok-surface);
 		--ui-warn: var(--ui-dark-warn);

@@ -19,29 +19,41 @@ const escapeXml = (value: string) =>
 	);
 
 export const GET: RequestHandler = async ({ setHeaders }) => {
-	const { baseUrl, locales } = getConfig();
-	const present = await presentSections(getDb());
+	const { baseUrl, locales, defaultLocale } = getConfig();
+	const db = getDb();
+	// Asked once per locale, as the layout asks it: a section whose content
+	// exists in one language only is a page in that language only.
+	const present = new Map(
+		await Promise.all(
+			locales.map(
+				async (locale) => [locale, await presentSections(db, { locale, defaultLocale })] as const
+			)
+		)
+	);
 
 	// A section appears only when it has something published, by the same
 	// answer the navigation and the section's own 404 use, so the sitemap can
 	// never list a URL that answers 404. It lists section paths only: no
 	// document, gated or not, has a URL of its own here.
-	const paths = [
-		'/',
-		...PORTAL_SECTIONS.filter((section) => present.has(section.key)).map((section) => section.path),
+	const paths: { path: string; locales: readonly string[] }[] = [
+		{ path: '/', locales },
+		...PORTAL_SECTIONS.map((section) => ({
+			path: section.path,
+			locales: locales.filter((locale) => present.get(locale)?.has(section.key))
+		})),
 		// Unconditional, unlike the content sections: the subscribe form exists
 		// whether or not anything has been published, and it is the one portal
 		// page a visitor might search for by name (backlog `SUBSCRIBE-INDEX`).
 		// Its two token-bearing siblings stay out — they are `noindex`, and a
 		// sitemap entry for a page carrying a credential in its query string
 		// would be the worst of both.
-		'/subscribe'
+		{ path: '/subscribe', locales }
 	];
 
 	const urls = paths
-		.flatMap((path) =>
-			locales.map((locale) => {
-				const alternates = locales
+		.flatMap(({ path, locales: offered }) =>
+			offered.map((locale) => {
+				const alternates = offered
 					.map(
 						(alternate) =>
 							`\t\t<xhtml:link rel="alternate" hreflang="${alternate}" href="${escapeXml(

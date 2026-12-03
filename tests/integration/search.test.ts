@@ -410,6 +410,31 @@ describe('matching', () => {
 		expect(hits.map((hit) => hit.id)).toContain(doc.id);
 	});
 
+	it('reads the prefix as the last word of the query, not as a query of its own', async () => {
+		const first = token('alpha');
+		const last = token('omega');
+		const both = await addDocument('prefix-both', { title: { en: `${first} then ${last}` } });
+		const lastOnly = await addDocument('prefix-last', { title: { en: `Only ${last}` } });
+
+		// Every word must be there; only the last may be unfinished.
+		const ids = (await search(`${first} ${last.slice(0, -2)}`)).hits.map((hit) => hit.id);
+		expect(ids).toContain(both.id);
+		expect(ids).not.toContain(lastOnly.id);
+	});
+
+	it('does not turn an excluded word into a prefix that includes it', async () => {
+		const kept = token('kept');
+		const dropped = token('dropped');
+		const wanted = await addDocument('exclude-wanted', { title: { en: `${kept} report` } });
+		const unwanted = await addDocument('exclude-unwanted', {
+			title: { en: `${kept} ${dropped}` }
+		});
+
+		const ids = (await search(`${kept} -${dropped}`)).hits.map((hit) => hit.id);
+		expect(ids).toContain(wanted.id);
+		expect(ids).not.toContain(unwanted.id);
+	});
+
 	it('matches case-insensitively and ignores punctuation in the query', async () => {
 		const word = token('Mixed');
 		const doc = await addDocument('case', { title: { en: `Sheet ${word}` } });

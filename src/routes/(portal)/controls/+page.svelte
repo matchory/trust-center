@@ -1,16 +1,15 @@
 <script lang="ts">
+	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '$lib/components/portal/styles';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
 	import Register from '$lib/components/portal/Register.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
 	import StatusPill from '$lib/components/portal/StatusPill.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import { controlStatusLabel } from '$lib/portal/words';
+	import { CONTROL_STATUS_TONE, controlStatusLabel } from '$lib/portal/words';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-
-	const TONE = { implemented: 'ok', in_progress: 'warn', planned: 'neutral' } as const;
 
 	// An evidence link always points at the unfiltered documents page, so the
 	// row it names is there whatever filter the visitor last used.
@@ -18,7 +17,7 @@
 
 	// Below 900px the evidence column moves under the description, where a
 	// narrow register has room for it (the home page's split, by the same rule).
-	const WIDE = 'max-[899px]:hidden';
+	const WIDE = REGISTER_WIDE;
 </script>
 
 <Seo
@@ -31,9 +30,9 @@
 	defaultLocale={data.defaultLocale}
 />
 
-<header class="pt-4 pb-8">
+<header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_nav_controls()}</h1>
-	<p class="mt-3 max-w-[62ch] p-lead text-ink-muted" data-testid="controls-lead">
+	<p class={PAGE_LEAD} data-testid="controls-lead">
 		{m.portal_controls_lead()}
 	</p>
 </header>
@@ -89,7 +88,9 @@
 						{/if}
 					</td>
 					<td class="whitespace-nowrap">
-						<StatusPill tone={TONE[item.status]}>{controlStatusLabel(item.status)}</StatusPill>
+						<StatusPill tone={CONTROL_STATUS_TONE[item.status]}
+							>{controlStatusLabel(item.status)}</StatusPill
+						>
 					</td>
 					{#if group.hasEvidence}
 						<td class={WIDE}>

@@ -1,25 +1,18 @@
 <script lang="ts">
+	import FieldError from '$lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
-	import { CircleAlert } from '@lucide/svelte';
 	import ChoiceCard from '$lib/components/portal/ChoiceCard.svelte';
 	import PortalField from '$lib/components/portal/PortalField.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
-	import { PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
+	import { PAGE_HEADER, PAGE_LEAD, PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
 	import Button from '$lib/components/ui/Button.svelte';
-	import { UPDATE_KINDS, type UpdateKind } from '$lib/content-types';
+	import { UPDATE_KINDS } from '$lib/content-types';
 	import { endonym } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import { updateKindLabel } from '$lib/portal/words';
+	import { updateKindDescription, updateKindLabel } from '$lib/portal/words';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	const KIND_DESCRIPTION: Record<UpdateKind, () => string> = {
-		document: () => m.portal_subscribe_kind_document(),
-		subprocessor: () => m.portal_subscribe_kind_subprocessor(),
-		certification: () => m.portal_subscribe_kind_certification(),
-		advisory: () => m.portal_subscribe_kind_advisory()
-	};
 
 	const id = $props.id();
 </script>
@@ -39,16 +32,16 @@
 />
 
 {#if data.gone}
-	<header class="pt-4 pb-8">
+	<header class={PAGE_HEADER}>
 		<h1 class="p-title">{m.manage_gone_title()}</h1>
-		<p data-testid="manage-gone" class="mt-3 max-w-[62ch] p-lead text-ink-muted">
+		<p data-testid="manage-gone" class={PAGE_LEAD}>
 			{m.manage_gone_body()}
 		</p>
 	</header>
 {:else}
-	<header class="pt-4 pb-8">
+	<header class={PAGE_HEADER}>
 		<h1 class="p-title">{m.manage_title()}</h1>
-		<p class="mt-3 max-w-[62ch] p-lead text-ink-muted">{m.manage_intro()}</p>
+		<p class={PAGE_LEAD}>{m.manage_intro()}</p>
 	</header>
 
 	<form method="POST" action="?/save" use:enhance class="mb-12 grid max-w-[624px] gap-10">
@@ -71,16 +64,15 @@
 						value={topic}
 						checked={data.topics.includes(topic)}
 						title={updateKindLabel(topic)}
-						description={KIND_DESCRIPTION[topic]()}
+						description={updateKindDescription(topic)}
 						data-testid="manage-topic-{topic}"
 					/>
 				{/each}
 			</div>
 			{#if form?.field === 'topics'}
-				<p id="{id}-topics-error" class="mt-2 flex items-center gap-1.5 p-small text-danger">
-					<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+				<FieldError id="{id}-topics-error" class="mt-2">
 					{m.subscribe_error_topics()}
-				</p>
+				</FieldError>
 			{/if}
 		</section>
 

@@ -1,4 +1,5 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
+import { documentUpdatedAt } from '../content/documents';
 import { document, documentFile, documentTranslation } from '../db/schema';
 import { documentsAwaitingAcceptance, grantedDocuments, type DeliveryOptions } from './grants';
 import type { Db } from '../db';
@@ -10,15 +11,6 @@ import type { Db } from '../db';
  * A second copy of this query is how a bundle would come to carry a file the
  * page never showed, or leave out one it did.
  */
-
-/**
- * The latest of the document's own edit and its current file, as the public
- * documents page computes it, so a document reads the same date on both.
- */
-const updatedAt = sql`greatest(${document.updatedAt}, (
-	select max(${documentFile.createdAt}) from ${documentFile}
-	where ${documentFile.documentId} = ${document.id} and ${documentFile.isCurrent}
-))`.mapWith(document.updatedAt);
 
 export interface GrantedDocument {
 	documentId: string;
@@ -61,7 +53,7 @@ export async function grantedDocumentList(
 			sizeBytes: documentFile.sizeBytes,
 			version: documentFile.version,
 			validUntil: documentFile.validUntil,
-			updatedAt
+			updatedAt: documentUpdatedAt
 		})
 		.from(document)
 		.leftJoin(
@@ -137,7 +129,7 @@ export async function waitingDocumentList(
 			slug: document.slug,
 			title: documentTranslation.title,
 			summary: documentTranslation.summary,
-			updatedAt
+			updatedAt: documentUpdatedAt
 		})
 		.from(document)
 		.leftJoin(

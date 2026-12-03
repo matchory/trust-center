@@ -1,4 +1,5 @@
-import { fail, redirect } from '@sveltejs/kit';
+import { invalidFail } from '$lib/server/admin/actions';
+import { redirect } from '@sveltejs/kit';
 import { localizePath } from '$lib/i18n/locale';
 import { createRule, ruleSchema } from '$lib/server/access/rules';
 import { listLabels } from '$lib/server/access/labels';
@@ -24,9 +25,7 @@ export const actions: Actions = {
 			note: form.get('note') ?? ''
 		});
 
-		if (!parsed.success) {
-			return fail(400, { field: String(parsed.error.issues[0]?.path[0] ?? 'pattern') });
-		}
+		if (!parsed.success) return invalidFail(parsed.error, 'pattern');
 
 		const db = getDb();
 		// No duplicate guard here, deliberately: `access_rule.pattern` carries no

@@ -1,5 +1,4 @@
 import { error } from '@sveltejs/kit';
-import { z } from 'zod';
 import { blockedGrants } from '$lib/server/access/blocked';
 import { getGrantForAdmin } from '$lib/server/access/grants';
 import { groupNames } from '$lib/server/access/groups';
@@ -9,14 +8,7 @@ import { grantRequirements } from '$lib/server/nda/requirements';
 import { listTemplates } from '$lib/server/nda/templates';
 import type { PageServerLoad } from './$types';
 
-const grantId = z.string().uuid();
-
 export const load: PageServerLoad = async ({ params, locals }) => {
-	// Validated rather than passed through: a parameter that is not a uuid
-	// reaches Postgres as a cast error and 500s a page that should have said no
-	// (precedent: the list's ?/revoke action).
-	if (!grantId.safeParse(params.id).success) error(404, 'Not found');
-
 	const db = getDb();
 	const config = getConfig();
 

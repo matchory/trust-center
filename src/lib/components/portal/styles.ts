@@ -37,3 +37,14 @@ export type PillTone = keyof typeof PILL_TONE;
 export const TIMELINE_LIST = 'ml-[5px] border-l-2 border-accent/30';
 export const TIMELINE_ITEM =
 	'relative pl-5 before:absolute before:top-[7px] before:-left-[7px] before:size-3 before:rounded-full before:border-2 before:border-canvas before:bg-accent';
+
+/** The top of a portal page: its title, and the lead paragraph under it at a readable measure. */
+export const PAGE_HEADER = 'pt-4 pb-8';
+export const PAGE_LEAD = 'mt-3 max-w-[62ch] p-lead text-ink-muted';
+
+/**
+ * Hidden below 900px, where a register keeps one or two columns and what the
+ * others said moves under the row's title. One name for the breakpoint the
+ * registers share; each page still says which columns it drops and why.
+ */
+export const REGISTER_WIDE = 'max-[899px]:hidden';

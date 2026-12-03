@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { REGISTER_WIDE } from '$lib/components/portal/styles';
 	import AccessPill from '$lib/components/portal/AccessPill.svelte';
 	import Band from '$lib/components/portal/Band.svelte';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
@@ -11,6 +12,7 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import { formatDay } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
+	import { documentAction } from '$lib/portal/document-action';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -36,7 +38,7 @@
 	// Below 900px four columns squeeze the title into a word per line, so the
 	// register keeps the document and its action, and the access pill moves
 	// under the title. The date stays on the documents page.
-	const WIDE = 'max-[899px]:hidden';
+	const WIDE = REGISTER_WIDE;
 </script>
 
 <Seo
@@ -117,6 +119,10 @@
 			]}
 		>
 			{#each data.documents as item (item.id)}
+				{@const action = documentAction(
+					{ id: item.id, tier: item.tier, fileId: item.file?.id ?? null },
+					data.locale
+				)}
 				<tr data-testid="home-document-{item.slug}">
 					<td>
 						<span class="block font-medium">{item.title}</span>
@@ -135,17 +141,15 @@
 						>
 					</td>
 					<td class="text-right whitespace-nowrap">
-						{#if item.tier === 'public'}
-							{#if item.file}
-								<a
-									href="/api/documents/{item.file.id}"
-									aria-label="{m.portal_home_download_pdf()}, {item.title}"
-									class="p-link p-print-href">{m.portal_home_download_pdf()}</a
-								>
-							{/if}
-						{:else}
+						{#if action?.kind === 'download'}
 							<a
-								href="{requestHref}?document={item.id}"
+								href={action.href}
+								aria-label="{m.portal_home_download_pdf()}, {item.title}"
+								class="p-link p-print-href">{m.portal_home_download_pdf()}</a
+							>
+						{:else if action}
+							<a
+								href={action.href}
 								aria-label="{m.documents_request_access()}, {item.title}"
 								class="p-link">{m.documents_request_access()}</a
 							>

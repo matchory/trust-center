@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CircleAlert } from '@lucide/svelte';
+	import FieldError from '$lib/components/portal/FieldError.svelte';
 	import type { Snippet } from 'svelte';
 	import { m } from '$lib/paraglide/messages.js';
 
@@ -53,13 +53,8 @@
 	{#if error}
 		<!-- A circle, not the warning triangle: a field error is not a notice
 		     (spec §8, NOTICE-GLYPH-COLLISION). -->
-		<p
-			id="{id}-error"
-			data-testid={errorTestid}
-			class="p-small flex items-center gap-1.5 text-danger"
-		>
-			<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+		<FieldError id="{id}-error" data-testid={errorTestid}>
 			{error}
-		</p>
+		</FieldError>
 	{/if}
 </div>

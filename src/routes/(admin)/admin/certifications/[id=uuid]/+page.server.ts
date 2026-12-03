@@ -1,8 +1,6 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { localizePath } from '$lib/i18n/locale';
-import { saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
-import { recordEvent } from '$lib/server/audit';
+import { removeAction, saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
 import {
 	deleteCertification,
 	getCertificationForAdmin,
@@ -11,7 +9,7 @@ import {
 } from '$lib/server/content/certifications';
 import { listDocumentsForAdmin } from '$lib/server/content/documents';
 import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { slugField } from '$lib/server/slug';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -37,10 +35,7 @@ export const actions: Actions = {
 	saveMeta: saveMetaAction({
 		type: 'certification',
 		schema: z.object({
-			slug: z
-				.string()
-				.trim()
-				.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+			slug: slugField,
 			framework: z.string().trim().min(1),
 			issuer: z.string().trim().min(1),
 			position: z.coerce.number().int(),
@@ -75,18 +70,9 @@ export const actions: Actions = {
 			setCertificationTranslation(db, id, locale, { scope: values.scope! })
 	}),
 
-	remove: async (event) => {
-		const db = getDb();
-		await deleteCertification(db, event.params.id);
-
-		await recordEvent(db, {
-			action: 'certification.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'certification',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined
-		});
-
-		redirect(303, localizePath('/admin/certifications', event.locals.locale));
-	}
+	remove: removeAction({
+		type: 'certification',
+		remove: deleteCertification,
+		redirectTo: '/admin/certifications'
+	})
 };

@@ -37,7 +37,7 @@ const FIXTURE_DIR = new URL('../fixtures/theme/', import.meta.url);
  * against the repository root), and `pnpm test:e2e` loads the same `.env` into
  * this process, so both name one directory.
  */
-function storage() {
+export function storage() {
 	return createLocalStorage(process.env.STORAGE_DIR ?? './data/storage');
 }
 
@@ -92,12 +92,8 @@ export async function applyFixtureTheme(db: Db, opts: { darkLogo?: boolean } = {
 	);
 }
 
-/** Does nothing when `applyFixtureTheme` has not run. */
-export async function resetTheme(db: Db): Promise<void> {
-	if (!applied) return;
-	const { previous, keys } = applied;
-	applied = undefined;
-
+/** Puts back exactly the stored row, or its absence. */
+async function restoreBranding(db: Db, previous: { value: unknown } | null): Promise<void> {
 	if (previous) {
 		await db
 			.update(setting)
@@ -106,6 +102,15 @@ export async function resetTheme(db: Db): Promise<void> {
 	} else {
 		await db.delete(setting).where(eq(setting.key, BRANDING_SETTING_KEY));
 	}
+}
+
+/** Does nothing when `applyFixtureTheme` has not run. */
+export async function resetTheme(db: Db): Promise<void> {
+	if (!applied) return;
+	const { previous, keys } = applied;
+	applied = undefined;
+
+	await restoreBranding(db, previous);
 
 	const store = storage();
 	for (const key of keys) await store.delete(key);
@@ -125,13 +130,6 @@ export async function withBranding(
 	try {
 		await body();
 	} finally {
-		if (row) {
-			await db
-				.update(setting)
-				.set({ value: row.value })
-				.where(eq(setting.key, BRANDING_SETTING_KEY));
-		} else {
-			await db.delete(setting).where(eq(setting.key, BRANDING_SETTING_KEY));
-		}
+		await restoreBranding(db, row ?? null);
 	}
 }

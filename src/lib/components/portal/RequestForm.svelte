@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CircleAlert } from '@lucide/svelte';
+	import FieldError from '$lib/components/portal/FieldError.svelte';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
@@ -79,7 +79,10 @@
 
 	function fieldError(field: string): string | null {
 		if (refused?.field !== field) return null;
-		return field === 'email' ? m.request_error_email() : m.request_error_required();
+		if (field === 'email') return m.request_error_email();
+		// The one optional field: it can only be too long, never missing.
+		if (field === 'justification') return m.portal_request_error_purpose();
+		return m.request_error_required();
 	}
 </script>
 
@@ -145,14 +148,9 @@
 		{#if scopeError}
 			<!-- A circle, not the warning triangle: a field error is not a notice
 			     (spec §8, NOTICE-GLYPH-COLLISION). -->
-			<p
-				id="{id}-need-error"
-				data-testid="request-error-scope"
-				class="mt-3 flex items-center gap-1.5 p-small text-danger"
-			>
-				<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+			<FieldError id="{id}-need-error" data-testid="request-error-scope" class="mt-3">
 				{m.portal_request_error_scope()}
-			</p>
+			</FieldError>
 		{/if}
 	</section>
 
@@ -213,14 +211,23 @@
 
 		<!-- No placeholder: the example lives in the hint, where it stays visible
 		     while the visitor types and is read out with the field. -->
-		<PortalField label={m.portal_request_purpose()} hint={m.portal_request_purpose_hint()} optional>
-			{#snippet children({ id: fieldId, describedBy })}
+		<PortalField
+			label={m.portal_request_purpose()}
+			hint={m.portal_request_purpose_hint()}
+			error={fieldError('justification')}
+			optional
+		>
+			{#snippet children({ id: fieldId, describedBy, invalid })}
+				<!-- The server's limit, stated to the browser too; the error above is
+				     for what gets past it (a paste into a scripted form, no script). -->
 				<textarea
 					id={fieldId}
 					name="justification"
 					rows="3"
+					maxlength={2000}
 					value={refused?.justification ?? ''}
 					aria-describedby={describedBy}
+					aria-invalid={invalid ? 'true' : undefined}
 					class={PORTAL_INPUT_CLASS}></textarea>
 			{/snippet}
 		</PortalField>
@@ -228,15 +235,9 @@
 
 	<div class="grid gap-4">
 		{#if refused?.field === 'throttled'}
-			<p
-				id="{id}-throttled"
-				tabindex="-1"
-				data-testid="request-throttled"
-				class="flex items-center gap-1.5 p-small text-danger"
-			>
-				<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+			<FieldError id="{id}-throttled" tabindex={-1} data-testid="request-throttled">
 				{m.request_error_throttled()}
-			</p>
+			</FieldError>
 		{/if}
 		<div class="flex flex-wrap items-center gap-x-5 gap-y-3">
 			<Button type="submit" variant="action" data-testid="request-submit"

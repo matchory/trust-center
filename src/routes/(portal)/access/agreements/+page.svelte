@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PAGE_HEADER, PAGE_LEAD } from '$lib/components/portal/styles';
 	import ActionLink from '$lib/components/portal/ActionLink.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
 	import { localizePath } from '$lib/i18n/locale';
@@ -19,10 +20,10 @@
 	noindex
 />
 
-<header class="pt-4 pb-8">
+<header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_agreement_list_title()}</h1>
 	{#if data.agreements.length > 0}
-		<p class="mt-3 max-w-[62ch] p-lead text-ink-muted">{m.portal_agreement_list_lead()}</p>
+		<p class={PAGE_LEAD}>{m.portal_agreement_list_lead()}</p>
 	{/if}
 </header>
 

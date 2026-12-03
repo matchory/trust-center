@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CircleAlert } from '@lucide/svelte';
+	import FieldError from '$lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { m } from '$lib/paraglide/messages.js';
@@ -53,10 +53,9 @@
 		</PortalField>
 
 		{#if refusedField === 'throttled'}
-			<p data-testid="resume-throttled" class="flex items-center gap-1.5 p-small text-danger">
-				<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
+			<FieldError data-testid="resume-throttled">
 				{m.resume_error_throttled()}
-			</p>
+			</FieldError>
 		{/if}
 
 		<div>

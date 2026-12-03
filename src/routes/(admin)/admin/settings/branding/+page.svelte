@@ -12,11 +12,11 @@
 	import Check from '@lucide/svelte/icons/check';
 	import Ban from '@lucide/svelte/icons/ban';
 	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
+	import { FONT_WEIGHTS } from '$lib/content-types';
 	import { contrastRatio, WCAG_AA_TEXT } from '$lib/contrast';
 	import { formatDate, formatDateTime } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import { themeIssueMessage } from '$lib/theme-issue-message';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -38,21 +38,13 @@
 	// svelte-ignore state_referenced_locally
 	let action = $state(data.branding.actionColor ?? data.branding.primaryColor);
 
-	const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
-
 	// What the page warns about: a refused save names every fault in what was
 	// submitted; otherwise it is whatever the stored theme still gets wrong (a
 	// value saved before these rules existed keeps rendering, and keeps warning).
 	let refusedIssues = $derived(
 		(form as { issues?: { field: string; message: string }[] } | null)?.issues
 	);
-	let issues = $derived(
-		refusedIssues ??
-			data.issues.map((issue) => ({
-				field: issue.field,
-				message: themeIssueMessage(issue.reason)
-			}))
-	);
+	let issues = $derived(refusedIssues ?? data.issues);
 
 	// The operator's brand colour as *text on their own portal's surface*, which
 	// is the pair §2.4 measures and the pair a reader actually has to resolve.
@@ -416,8 +408,13 @@
 			</div>
 		</Panel>
 
-		{#if form?.message && !refusedIssues}
-			<p data-testid="branding-error" class="text-sm text-danger">{form.message}</p>
+		{#if form?.field && !refusedIssues && (form.message || !form.field.startsWith('font'))}
+			<!-- An upload's refusal arrives as its own sentence; anything else is a
+			     value the stored shape would not take. A typeface slot without a
+			     sentence is explained beside the slots, not here. -->
+			<p data-testid="branding-error" class="text-sm text-danger">
+				{form.message ?? m.admin_branding_error_invalid()}
+			</p>
 		{/if}
 
 		{#if form?.saved}

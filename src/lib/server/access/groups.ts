@@ -1,3 +1,4 @@
+import { slugField } from '../slug';
 import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { groupByKey } from '../collections';
@@ -28,11 +29,7 @@ export interface AdminGroupDetail extends AdminGroupRow {
  * cannot be typed into a URL is a defect at entry, not at read time.
  */
 export const groupSchema = z.object({
-	slug: z
-		.string()
-		.trim()
-		.min(1)
-		.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+	slug: slugField,
 	position: z.coerce.number().int().min(-10_000).max(10_000),
 	// Optional: the create form never sends it, and omitting the key on an
 	// update leaves the column untouched rather than clearing it. Only the
@@ -121,8 +118,13 @@ export async function createGroup(db: Db, input: GroupInput): Promise<string> {
 	return row.id;
 }
 
-export async function updateGroup(db: Db, id: string, input: GroupInput): Promise<void> {
-	await db.update(accessGroup).set(input).where(eq(accessGroup.id, id));
+export async function updateGroup(db: Db, id: string, input: GroupInput): Promise<boolean> {
+	const changed = await db
+		.update(accessGroup)
+		.set(input)
+		.where(eq(accessGroup.id, id))
+		.returning({ id: accessGroup.id });
+	return changed.length > 0;
 }
 
 /**

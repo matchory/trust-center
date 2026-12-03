@@ -86,7 +86,8 @@ export async function bundleReadyDocuments(
 			await record(tx, file, {
 				requesterId: input.requester.id,
 				ip: input.ip,
-				ua: input.ua
+				ua: input.ua,
+				watermarked: true
 			});
 		}
 	});

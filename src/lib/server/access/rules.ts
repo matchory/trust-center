@@ -339,9 +339,9 @@ export async function createRule(db: Db, input: RuleInput): Promise<string> {
 	});
 }
 
-export async function updateRule(db: Db, id: string, input: RuleInput): Promise<void> {
-	await db.transaction(async (tx) => {
-		await tx
+export async function updateRule(db: Db, id: string, input: RuleInput): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const changed = await tx
 			.update(accessRule)
 			.set({
 				pattern: input.pattern,
@@ -350,9 +350,13 @@ export async function updateRule(db: Db, id: string, input: RuleInput): Promise<
 				requiredLabelId: input.requiredLabelId,
 				note: input.note
 			})
-			.where(eq(accessRule.id, id));
+			.where(eq(accessRule.id, id))
+			.returning({ id: accessRule.id });
+		// No rule, so no tiers to hang on it: the tier rows reference the rule.
+		if (changed.length === 0) return false;
 
 		await setRuleTiers(tx, id, input.tiers);
+		return true;
 	});
 }
 

@@ -1,3 +1,4 @@
+import { getConfig } from '$lib/server/config';
 import { presentSections } from '$lib/server/content/presence';
 import { getDb } from '$lib/server/db/instance';
 import { PORTAL_SECTIONS } from '$lib/portal/sections';
@@ -8,8 +9,11 @@ import type { LayoutServerLoad } from './$types';
 // cacheability. A header set here would either make the public pages
 // uncacheable or collide with `/access`'s `no-store`. What it reads is public
 // and the same for every visitor, so it changes neither answer.
-export const load: LayoutServerLoad = async () => {
-	const present = await presentSections(getDb());
+export const load: LayoutServerLoad = async ({ locals }) => {
+	const present = await presentSections(getDb(), {
+		locale: locals.locale,
+		defaultLocale: getConfig().defaultLocale
+	});
 	// An array in display order rather than the Set, so layout data serialises
 	// and every consumer iterates in the same order.
 	return {

@@ -628,8 +628,12 @@ const ACTOR_NOUN: Record<string, (inputs?: Record<string, never>, o?: MessageLoc
 };
 
 /** Which name table an actor type resolves through. `staff-unresolved` has a
- *  null id by construction and `system` never has one, so neither appears. */
-const ACTOR_LOOKUP: Record<string, string> = {
+ *  null id by construction, `system` never has one, and `subscriber` is
+ *  deliberately never named — a subscriber's address is personal data
+ *  `purgeRequester` does not reach, so it must not enter a ledger that cannot
+ *  be corrected. Exported so the probes gather ids by the same map the
+ *  sentence reads names by. */
+export const ACTOR_LOOKUP: Record<string, 'staff' | 'requester' | 'api_token'> = {
 	staff: 'staff',
 	requester: 'requester',
 	'api-token': 'api_token'

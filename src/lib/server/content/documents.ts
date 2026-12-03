@@ -64,6 +64,15 @@ export function publishedDocument() {
 	return eq(document.status, 'published');
 }
 
+/**
+ * The latest of the document's own edit and its current file. One expression,
+ * so a document reads the same date on the public list and on `/access`.
+ */
+export const documentUpdatedAt = sql`greatest(${document.updatedAt}, (
+	select max(${documentFile.createdAt}) from ${documentFile}
+	where ${documentFile.documentId} = ${document.id} and ${documentFile.isCurrent}
+))`.mapWith(document.updatedAt);
+
 /** The tiers the documents page lists: every one, gated included. */
 export const PORTAL_TIERS = ['public', 'request', 'nda'] as const satisfies readonly DocumentTier[];
 
@@ -103,10 +112,7 @@ async function listDocumentsByTier(
 			documentId: document.id,
 			documentSlug: document.slug,
 			documentTier: document.tier,
-			updatedAt: sql`greatest(${document.updatedAt}, (
-				select max(${documentFile.createdAt}) from ${documentFile}
-				where ${documentFile.documentId} = ${document.id} and ${documentFile.isCurrent}
-			))`.mapWith(document.updatedAt)
+			updatedAt: documentUpdatedAt
 		})
 		.from(document)
 		.innerJoin(documentCategory, eq(document.categoryId, documentCategory.id))
@@ -378,11 +384,13 @@ export async function updateDocument(
 		status: DocumentStatus;
 		position: number;
 	}>
-): Promise<void> {
-	await db
+): Promise<boolean> {
+	const changed = await db
 		.update(document)
 		.set({ ...input, updatedAt: new Date() })
-		.where(eq(document.id, id));
+		.where(eq(document.id, id))
+		.returning({ id: document.id });
+	return changed.length > 0;
 }
 
 export async function deleteDocument(db: Db, id: string): Promise<string[]> {
@@ -530,8 +538,13 @@ export async function updateCategory(
 	db: Db,
 	id: string,
 	input: Partial<{ slug: string; position: number }>
-): Promise<void> {
-	await db.update(documentCategory).set(input).where(eq(documentCategory.id, id));
+): Promise<boolean> {
+	const changed = await db
+		.update(documentCategory)
+		.set(input)
+		.where(eq(documentCategory.id, id))
+		.returning({ id: documentCategory.id });
+	return changed.length > 0;
 }
 
 export async function setCategoryTranslation(
@@ -549,6 +562,10 @@ export async function setCategoryTranslation(
 		});
 }
 
-export async function deleteCategory(db: Db, id: string): Promise<void> {
-	await db.delete(documentCategory).where(eq(documentCategory.id, id));
+export async function deleteCategory(db: Db, id: string): Promise<boolean> {
+	const gone = await db
+		.delete(documentCategory)
+		.where(eq(documentCategory.id, id))
+		.returning({ id: documentCategory.id });
+	return gone.length > 0;
 }

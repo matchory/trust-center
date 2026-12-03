@@ -21,8 +21,9 @@ import {
 	updatePost,
 	updatePostTranslation
 } from '../../src/lib/server/db/schema';
-import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
+import { newStorageKey } from '../../src/lib/server/storage/local';
 import { blankPdf } from './pdf';
+import { storage } from './theme';
 import type { Db } from '../../src/lib/server/db';
 
 export interface PortalSeed {
@@ -46,11 +47,6 @@ export interface PortalSeed {
 }
 
 const DAY = 86_400_000;
-
-// Same directory the server under test reads; see tests/helpers/theme.ts.
-function storage() {
-	return createLocalStorage(process.env.STORAGE_DIR ?? './data/storage');
-}
 
 type Pair = { en: string; de: string };
 

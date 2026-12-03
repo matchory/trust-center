@@ -2,7 +2,12 @@
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
 	import StatusPill from '$lib/components/portal/StatusPill.svelte';
-	import { TIMELINE_ITEM, TIMELINE_LIST } from '$lib/components/portal/styles';
+	import {
+		PAGE_HEADER,
+		PAGE_LEAD,
+		TIMELINE_ITEM,
+		TIMELINE_LIST
+	} from '$lib/components/portal/styles';
 	import { formatDay } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -22,9 +27,9 @@
 	defaultLocale={data.defaultLocale}
 />
 
-<header class="pt-4 pb-8">
+<header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_nav_updates()}</h1>
-	<p class="mt-3 max-w-[62ch] p-lead text-ink-muted" data-testid="updates-lead">
+	<p class={PAGE_LEAD} data-testid="updates-lead">
 		{m.portal_updates_lead()}
 	</p>
 	<p class="p-noprint mt-3">

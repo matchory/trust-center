@@ -1,9 +1,7 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { UPDATE_KINDS } from '$lib/content-types';
-import { localizePath } from '$lib/i18n/locale';
-import { saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
-import { recordEvent } from '$lib/server/audit';
+import { removeAction, saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
 import { listSubprocessorOptions } from '$lib/server/content/subprocessors';
 import {
 	deleteUpdate,
@@ -13,7 +11,7 @@ import {
 	updateUpdate
 } from '$lib/server/content/updates';
 import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { slugField } from '$lib/server/slug';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -35,10 +33,7 @@ export const actions: Actions = {
 		// `update.*`; keeping both preserves continuity with existing rows.
 		subjectType: 'update_post',
 		schema: z.object({
-			slug: z
-				.string()
-				.trim()
-				.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+			slug: slugField,
 			kind: z.enum(UPDATE_KINDS),
 			// An empty datetime-local means "not published", not an invalid date.
 			publishedAt: z
@@ -58,11 +53,12 @@ export const actions: Actions = {
 		}),
 		update: async (db, id, data) => {
 			const { subprocessorIds, ...meta } = data;
-			await updateUpdate(db, id, meta);
+			if (!(await updateUpdate(db, id, meta))) return false;
 			// A set-valued field beside scalar metadata, exactly as the control
 			// editor's evidence set is. `update` receives `db` so a call site
 			// needing two statements does both here rather than forking the helper.
 			await setUpdateSubprocessors(db, id, subprocessorIds);
+			return true;
 		},
 		isPublished: (data) => data.publishedAt !== null && data.publishedAt.getTime() <= Date.now(),
 		// The id list, not a count of it (backlog META-ID-LISTS, decided
@@ -91,18 +87,10 @@ export const actions: Actions = {
 			setUpdateTranslation(db, id, locale, { title: values.title!, body: values.body! })
 	}),
 
-	remove: async (event) => {
-		const db = getDb();
-		await deleteUpdate(db, event.params.id);
-
-		await recordEvent(db, {
-			action: 'update.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'update_post',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined
-		});
-
-		redirect(303, localizePath('/admin/updates', event.locals.locale));
-	}
+	remove: removeAction({
+		type: 'update',
+		subjectType: 'update_post',
+		remove: deleteUpdate,
+		redirectTo: '/admin/updates'
+	})
 };

@@ -138,6 +138,33 @@ test('a document value that is not an id is a refused choice, not a server error
 	).toHaveLength(0);
 });
 
+test('a purpose that is too long is refused with a reason, and the text is kept', async ({
+	request
+}) => {
+	// Posted directly: the textarea's `maxlength` stops a browser, and this is
+	// the answer for everything that gets past it. It used to redraw the form
+	// with no message at all.
+	const email = `e2e-long-${Date.now()}@acme.example`;
+	const response = await request.post('/en/request?/request', {
+		headers: { origin: 'http://localhost:4173', accept: 'text/html' },
+		form: {
+			everything: 'on',
+			email,
+			name: 'E2E Person',
+			company: 'Acme',
+			justification: 'x'.repeat(2001)
+		}
+	});
+
+	expect(response.status()).toBe(400);
+	const html = await response.text();
+	expect(html).toContain('Keep this to 2,000 characters or fewer.');
+	expect(html).toContain('x'.repeat(2001));
+	expect(
+		await db.select().from(accessRequest).where(eq(accessRequest.submittedEmail, email))
+	).toHaveLength(0);
+});
+
 test('the form is cacheable; every answer to a submission is private', async ({ request }) => {
 	// The GET's header is the one the page has always sent.
 	const page = await request.get('/en/request');

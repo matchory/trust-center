@@ -47,7 +47,7 @@ describe('isAdminRoute', () => {
 	// A portal response must never carry the attribute: portal pages are
 	// cacheable and cookie-free, and HTML varying by cookie lets a shared cache
 	// serve one visitor's theme to another (spec §5.1).
-	it.each(['/(portal)/documents', '/api/documents/[fileId]', '/branding.css', null])(
+	it.each(['/(portal)/documents', '/api/documents/[fileId=uuid]', '/branding.css', null])(
 		'refuses %o',
 		(routeId) => {
 			expect(isAdminRoute(routeId)).toBe(false);

@@ -21,6 +21,7 @@ import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
 import { getStorage, newStorageKey } from '$lib/server/storage';
 import { readPdfPageCount, readUpload, UploadRejected } from '$lib/server/upload';
+import { slugField } from '$lib/server/slug';
 import type { Actions, PageServerLoad } from './$types';
 
 const ALLOWED_UPLOAD_TYPES = ['application/pdf'] as const;
@@ -76,10 +77,7 @@ export const actions: Actions = {
 	saveMeta: saveMetaAction({
 		type: 'document',
 		schema: z.object({
-			slug: z
-				.string()
-				.trim()
-				.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+			slug: slugField,
 			categoryId: z.string().uuid(),
 			tier: z.enum(DOCUMENT_TIERS),
 			position: z.coerce.number().int(),
@@ -94,8 +92,9 @@ export const actions: Actions = {
 		}),
 		update: async (db, id, data) => {
 			const { groupIds, ...meta } = data;
-			await updateDocument(db, id, meta);
+			if (!(await updateDocument(db, id, meta))) return false;
 			await setDocumentGroups(db, id, groupIds);
+			return true;
 		},
 		fallbackField: 'slug'
 	}),
@@ -117,7 +116,9 @@ export const actions: Actions = {
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'status' });
 
 		const db = getDb();
-		await updateDocument(db, event.params.id, { status: parsed.data });
+		if (!(await updateDocument(db, event.params.id, { status: parsed.data }))) {
+			error(404, 'Document not found');
+		}
 
 		// Publication and archival get their own audit actions rather than
 		// hiding inside document.updated: they are the events an auditor asks

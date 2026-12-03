@@ -14,7 +14,7 @@ export type ResponseTimeDays = (typeof RESPONSE_TIME_DAYS)[number];
 export const RESPONSE_TIME_SETTING_KEY = 'access.response_time_days';
 export const REFUSES_PERSONAL_EMAIL_SETTING_KEY = 'access.refuses_personal_email';
 
-const responseTimeSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(5)]);
+export const responseTimeSchema = z.literal(RESPONSE_TIME_DAYS);
 
 async function read(db: Db, key: string): Promise<unknown> {
 	const [row] = await db.select().from(setting).where(eq(setting.key, key)).limit(1);

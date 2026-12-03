@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { FONT_WEIGHTS, LOGO_CONTENT_TYPES } from '../../content-types';
 import type { Db } from '../db';
 import { setting } from '../db/schema';
 
@@ -8,7 +9,7 @@ export const BRANDING_SETTING_KEY = 'branding';
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const httpsUrl = z.string().url().startsWith('https://');
 
-const logoContentType = z.enum(['image/png', 'image/svg+xml', 'image/webp']);
+const logoContentType = z.enum(LOGO_CONTENT_TYPES);
 const fontFile = z.object({
 	storageKey: z.string(),
 	contentType: z.string(),
@@ -31,7 +32,7 @@ const schema = z.object({
 	actionColor: hexColor.nullable().default(null),
 	cornerStyle: z.enum(['crisp', 'soft']).default('soft'),
 	bodyWeight: z.enum(['light', 'regular']).default('regular'),
-	fonts: z.partialRecord(z.enum(['300', '400', '500', '600', '700']), fontFile).default({}),
+	fonts: z.partialRecord(z.enum(FONT_WEIGHTS), fontFile).default({}),
 	logoStorageKey: z.string().nullable().default(null),
 	logoContentType: logoContentType.nullable().default(null),
 	darkLogoStorageKey: z.string().nullable().default(null),

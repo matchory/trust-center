@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '$lib/components/portal/styles';
 	import { Download } from '@lucide/svelte';
 	import ActionLink from '$lib/components/portal/ActionLink.svelte';
 	import Register from '$lib/components/portal/Register.svelte';
@@ -14,6 +15,15 @@
 	let agreementsHref = $derived(localizePath('/access/agreements', data.locale));
 	let requestHref = $derived(localizePath('/request', data.locale));
 	let hasRows = $derived(data.documents.length > 0 || data.waiting.length > 0);
+
+	// An invitation may carry an address and nothing else, so the sentences that
+	// name the person and their company are said only when both are known:
+	// "Shared with  at ." is what the page read otherwise.
+	let identified = $derived(
+		data.requester?.name && data.requester.company
+			? { name: data.requester.name, company: data.requester.company }
+			: null
+	);
 
 	// A marker no translation contains, so the date can be drawn in its own
 	// weight wherever the language puts it.
@@ -33,7 +43,7 @@
 
 	// Below 900px four columns leave the title a word per line, so the status,
 	// date and action move under the title, as on the documents page.
-	const WIDE = 'max-[899px]:hidden';
+	const WIDE = REGISTER_WIDE;
 	const STATUS = `${WIDE} min-[900px]:w-48`;
 	const UPDATED = `${WIDE} min-[900px]:w-36`;
 	const ACTION = `${WIDE} min-[900px]:w-48`;
@@ -50,14 +60,13 @@
 	noindex
 />
 
-<header class="pt-4 pb-8">
+<header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_access_title()}</h1>
-	{#if hasRows && data.requester}
-		<p data-testid="access-lead" class="mt-3 max-w-[62ch] p-lead text-ink-muted">
-			{m.portal_access_shared_with({
-				name: data.requester.name,
-				company: data.requester.company
-			})}
+	{#if hasRows && (identified || data.expiresAt)}
+		<p data-testid="access-lead" class={PAGE_LEAD}>
+			{#if identified}
+				{m.portal_access_shared_with(identified)}
+			{/if}
 			{#if data.expiresAt}
 				{ends[0]}<strong class="font-medium text-ink"
 					><time data-testid="access-ends" datetime={data.expiresAt.toISOString()}
@@ -197,7 +206,7 @@
 	</Register>
 
 	<p data-testid="access-closing" class="mt-5 max-w-[70ch] p-small text-ink-muted">
-		{m.portal_access_watermark()}
+		{identified ? m.portal_access_watermark() : m.portal_access_watermark_address()}
 		<a href={requestHref} class="p-link">{m.portal_access_request_more()}</a>
 	</p>
 {:else}

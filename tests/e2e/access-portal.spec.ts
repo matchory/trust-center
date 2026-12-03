@@ -266,6 +266,25 @@ test('a grant holder downloads a watermarked copy that names them', async ({ pag
 });
 
 test.describe('your documents (P4)', () => {
+	test('names nobody when the invitation carried only an address', async ({ page, context }) => {
+		// An operator may invite an address and nothing else. The page then read
+		// "Shared with  at ." and promised a name and company on every copy.
+		const seed = await seedAccess(db, { ready: 1, waiting: 0 });
+		seeds.push(seed);
+		await db
+			.update(requester)
+			.set({ name: '', company: '' })
+			.where(eq(requester.id, seed.requesterId));
+		await signInAs(db, context, seed.requesterId, 'en');
+		await page.goto('/en/access');
+
+		await expect(page.getByTestId('access-lead')).toContainText('Your access ends on');
+		await expect(page.getByTestId('access-lead')).not.toContainText('Shared with');
+		await expect(page.getByTestId('access-closing')).toContainText(
+			'Each copy is marked with your email address and the time you downloaded it.'
+		);
+	});
+
 	test('lists ready and waiting documents, says who they are shared with, and offers all at once', async ({
 		page,
 		context

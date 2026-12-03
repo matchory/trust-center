@@ -86,7 +86,7 @@
 	{/each}
 </ul>
 
-{#if form?.failed}
+{#if form?.field}
 	<p data-testid="purge-error" class="mb-4 max-w-prose text-sm text-danger">
 		{m.admin_purge_already()}
 	</p>

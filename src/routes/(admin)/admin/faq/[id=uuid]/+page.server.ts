@@ -1,9 +1,7 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { ANSWER_VISIBILITIES } from '$lib/content-types';
-import { localizePath } from '$lib/i18n/locale';
-import { saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
-import { recordEvent } from '$lib/server/audit';
+import { removeAction, saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
 import {
 	deleteAnswer,
 	getAnswerForAdmin,
@@ -11,7 +9,7 @@ import {
 	updateAnswer
 } from '$lib/server/content/answers';
 import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { slugField } from '$lib/server/slug';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -24,10 +22,7 @@ export const actions: Actions = {
 	saveMeta: saveMetaAction({
 		type: 'answer',
 		schema: z.object({
-			slug: z
-				.string()
-				.trim()
-				.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+			slug: slugField,
 			category: z.string().trim().min(1),
 			visibility: z.enum(ANSWER_VISIBILITIES),
 			position: z.coerce.number().int()
@@ -53,18 +48,9 @@ export const actions: Actions = {
 			})
 	}),
 
-	remove: async (event) => {
-		const db = getDb();
-		await deleteAnswer(db, event.params.id);
-
-		await recordEvent(db, {
-			action: 'answer.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'answer',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined
-		});
-
-		redirect(303, localizePath('/admin/faq', event.locals.locale));
-	}
+	remove: removeAction({
+		type: 'answer',
+		remove: deleteAnswer,
+		redirectTo: '/admin/faq'
+	})
 };

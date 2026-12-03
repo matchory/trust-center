@@ -269,15 +269,21 @@ export async function updateSubprocessor(
 	db: Db,
 	id: string,
 	input: Partial<NewSubprocessor & { published: boolean; position: number }>
-): Promise<void> {
-	await db
+): Promise<boolean> {
+	const changed = await db
 		.update(subprocessor)
 		.set({ ...input, updatedAt: new Date() })
-		.where(eq(subprocessor.id, id));
+		.where(eq(subprocessor.id, id))
+		.returning({ id: subprocessor.id });
+	return changed.length > 0;
 }
 
-export async function deleteSubprocessor(db: Db, id: string): Promise<void> {
-	await db.delete(subprocessor).where(eq(subprocessor.id, id));
+export async function deleteSubprocessor(db: Db, id: string): Promise<boolean> {
+	const gone = await db
+		.delete(subprocessor)
+		.where(eq(subprocessor.id, id))
+		.returning({ id: subprocessor.id });
+	return gone.length > 0;
 }
 
 export async function setSubprocessorTranslation(

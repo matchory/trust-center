@@ -8,7 +8,6 @@ import { listPublicPostureStatements } from '$lib/server/content/posture';
 import { listPublicUpdates } from '$lib/server/content/updates';
 import { getDb } from '$lib/server/db/instance';
 import { firstSentence } from '$lib/markdown/plain';
-import { isShownControl } from '$lib/portal/words';
 import type { PageServerLoad } from './$types';
 
 /** The register shows the start of the list; the documents page has the rest (spec §6.2). */
@@ -41,21 +40,15 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
 
 	const documents = categories.flatMap((category) => category.documents);
 
-	// Groups with nothing to show are left out, as `not_applicable` controls are
-	// left out of the counts (spec §5.5).
-	const controlGroups = groups
-		.map((group) => {
-			const shown = group.controls.filter((control) => isShownControl(control.status));
-			return {
-				id: group.id,
-				slug: group.slug,
-				name: group.name,
-				description: group.description,
-				inPlace: shown.filter((control) => control.status === 'implemented').length,
-				shown: shown.length
-			};
-		})
-		.filter((group) => group.shown > 0);
+	// Counts only: the rows themselves are the controls page's to draw.
+	const controlGroups = groups.map((group) => ({
+		id: group.id,
+		slug: group.slug,
+		name: group.name,
+		description: group.description,
+		inPlace: group.inPlace,
+		shown: group.controls.length
+	}));
 
 	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
 	return {

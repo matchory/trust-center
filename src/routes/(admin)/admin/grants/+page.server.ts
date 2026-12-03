@@ -1,5 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
+import { type AdminActionFailure } from '$lib/server/admin/actions';
 import { matchesGrantSegment, parseGrantSegment } from '$lib/admin-types';
 import { blockedGrants } from '$lib/server/access/blocked';
 import { listGrantsForAdmin, revokeGrant } from '$lib/server/access/grants';
@@ -66,7 +67,7 @@ export const actions: Actions = {
 		const parsed = grantId.safeParse(form.get('grantId'));
 		// Validated rather than passed through: an id that is not a uuid reaches
 		// Postgres as a cast error and 500s a page that should have said no.
-		if (!parsed.success) return fail(400, { failed: true });
+		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'grantId' });
 
 		const db = getDb();
 		await revokeGrant(db, parsed.data, event.locals.staff!.id);

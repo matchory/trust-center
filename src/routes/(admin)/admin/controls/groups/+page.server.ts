@@ -1,5 +1,5 @@
-import { duplicateFail } from '$lib/server/admin/actions';
-import { fail } from '@sveltejs/kit';
+import { type AdminActionFailure, duplicateFail } from '$lib/server/admin/actions';
+import { error, fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { recordEvent } from '$lib/server/audit';
 import {
@@ -12,12 +12,10 @@ import {
 import { saveTranslationsFromForm } from '$lib/server/content/translations';
 import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
+import { slugField } from '$lib/server/slug';
 import type { Actions, PageServerLoad } from './$types';
 
-const slug = z
-	.string()
-	.trim()
-	.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const recordId = z.string().uuid();
 
 export const load: PageServerLoad = async () => ({ groups: await listControlGroups(getDb()) });
 
@@ -41,8 +39,8 @@ export const actions: Actions = {
 	create: async (event) => {
 		const { request, locals } = event;
 		const form = await request.formData();
-		const parsed = slug.safeParse(form.get('slug'));
-		if (!parsed.success) return fail(400, { field: 'slug' });
+		const parsed = slugField.safeParse(form.get('slug'));
+		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'slug' });
 
 		const db = getDb();
 		let id: string;
@@ -72,10 +70,17 @@ export const actions: Actions = {
 	update: async (event) => {
 		const { request, locals } = event;
 		const form = await request.formData();
-		const id = String(form.get('id'));
+		// Validated rather than passed through: an id that is not a uuid reaches
+		// Postgres as a cast error and 500s a page that should have said no.
+		const parsedId = recordId.safeParse(form.get('id'));
+		if (!parsedId.success) return fail<AdminActionFailure>(400, { field: 'id' });
+		const id = parsedId.data;
 		const db = getDb();
 
-		await updateControlGroup(db, id, { position: Number(form.get('position') ?? 0) });
+		// A row deleted in another tab: nothing to change, and nothing to record.
+		if (!(await updateControlGroup(db, id, { position: Number(form.get('position') ?? 0) }))) {
+			error(404, 'Not found');
+		}
 		await saveTranslations(db, id, form);
 
 		await recordEvent(db, {
@@ -92,10 +97,15 @@ export const actions: Actions = {
 	remove: async (event) => {
 		const { request, locals } = event;
 		const form = await request.formData();
-		const id = String(form.get('id'));
+		const parsedId = recordId.safeParse(form.get('id'));
+		if (!parsedId.success) return fail<AdminActionFailure>(400, { field: 'id' });
+		const id = parsedId.data;
 		const db = getDb();
 
-		await deleteControlGroup(db, id);
+		// Only a row that went is recorded: the log is append-only, and a second
+		// submit of the same form deletes nothing.
+		if (!(await deleteControlGroup(db, id))) return { saved: true };
+
 		await recordEvent(db, {
 			action: 'control_group.deleted',
 			actor: { type: 'staff', id: locals.staff!.id },

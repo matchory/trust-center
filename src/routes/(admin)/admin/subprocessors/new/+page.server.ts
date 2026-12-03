@@ -1,18 +1,16 @@
-import { duplicateFail } from '$lib/server/admin/actions';
-import { fail, redirect } from '@sveltejs/kit';
+import { duplicateFail, invalidFail } from '$lib/server/admin/actions';
+import { redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { localizePath } from '$lib/i18n/locale';
 import { recordEvent } from '$lib/server/audit';
 import { createSubprocessor } from '$lib/server/content/subprocessors';
 import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
+import { slugField } from '$lib/server/slug';
 import type { Actions } from './$types';
 
 const schema = z.object({
-	slug: z
-		.string()
-		.trim()
-		.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+	slug: slugField,
 	name: z.string().trim().min(1),
 	legalEntity: z.string().trim().min(1),
 	// ISO 3166-1 alpha-2, which Intl.DisplayNames resolves on the portal.
@@ -35,9 +33,7 @@ export const actions: Actions = {
 			region: form.get('region')
 		});
 
-		if (!parsed.success) {
-			return fail(400, { field: String(parsed.error.issues[0]?.path[0] ?? 'slug') });
-		}
+		if (!parsed.success) return invalidFail(parsed.error, 'slug');
 
 		const db = getDb();
 		let id: string;

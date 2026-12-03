@@ -1,9 +1,7 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { PORTAL_SECTION_KEYS, POSTURE_LINK_KINDS, POSTURE_STATUSES } from '$lib/content-types';
-import { localizePath } from '$lib/i18n/locale';
-import { saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
-import { recordEvent } from '$lib/server/audit';
+import { removeAction, saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
 import { listDocumentsForAdmin } from '$lib/server/content/documents';
 import {
 	deletePosture,
@@ -12,7 +10,7 @@ import {
 	updatePosture
 } from '$lib/server/content/posture';
 import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { slugField } from '$lib/server/slug';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -51,10 +49,7 @@ export const actions: Actions = {
 		subjectType: 'posture_statement',
 		schema: z
 			.object({
-				slug: z
-					.string()
-					.trim()
-					.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+				slug: slugField,
 				status: z.enum(POSTURE_STATUSES),
 				linkKind: z.enum(POSTURE_LINK_KINDS),
 				linkDocumentId: optional.pipe(z.uuid().nullable()),
@@ -107,18 +102,10 @@ export const actions: Actions = {
 			})
 	}),
 
-	remove: async (event) => {
-		const db = getDb();
-		await deletePosture(db, event.params.id);
-
-		await recordEvent(db, {
-			action: 'posture.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'posture_statement',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined
-		});
-
-		redirect(303, localizePath('/admin/posture', event.locals.locale));
-	}
+	remove: removeAction({
+		type: 'posture',
+		subjectType: 'posture_statement',
+		remove: deletePosture,
+		redirectTo: '/admin/posture'
+	})
 };

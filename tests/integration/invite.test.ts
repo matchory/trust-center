@@ -235,10 +235,6 @@ describe('inviteRequester', () => {
 		// A group or a tier names no documents at all, so `documentIds.length`
 		// would tell the invitee they have nothing. The count is asked of the
 		// grant, exactly as the approval mail's is.
-		//
-		// An inert grant confers nothing yet and falls back to the named scope —
-		// the same shape `request_acceptance_required` already has, and it cannot
-		// be improved on from here without a second copy of `grantCoversDocument`.
 		const input = invitation({ documentIds: [], groupIds: [plainGroup] });
 		const { inert } = await inviteRequester(db, input);
 		expect(inert).toBe(false);
@@ -335,6 +331,23 @@ describe('inviteRequester', () => {
 });
 
 describe('an invitation whose scope carries an agreement', () => {
+	it('tells the invitee how many documents the scope names, not how many the form listed', async () => {
+		// Inert, so nothing is conferred yet and the live count is 0; and a group
+		// names no documents, so the form's own list is empty too. Either would
+		// put "0 document(s)" in the first mail a prospect ever gets.
+		const input = invitation({ documentIds: [], groupIds: [gatedGroup] });
+		const { inert } = await inviteRequester(db, input);
+		expect(inert).toBe(true);
+
+		const [row] = await db
+			.select()
+			.from(outboundEmail)
+			.where(eq(outboundEmail.to, input.email))
+			.limit(1);
+
+		expect(Number((row!.payload as { documentCount: number }).documentCount)).toBe(1);
+	});
+
 	it('mints an inert grant and hands nothing over until the link is followed and the agreement accepted', async () => {
 		const input = invitation({ documentIds: [], groupIds: [gatedGroup] });
 		const { grantId, requesterId, inert, agreementCount } = await inviteRequester(db, input);

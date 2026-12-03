@@ -147,7 +147,9 @@
 				<!-- `deny` is not something the operator typed wrong, so it gets the
 				     warning above and no error line under it. -->
 				<p data-testid="invite-error" class="text-sm text-danger">
-					{form.unrenderable ? m.admin_requirement_unrenderable() : m.admin_invite_error_scope()}
+					{form.message === 'unrenderable'
+						? m.admin_requirement_unrenderable()
+						: m.admin_invite_error_scope()}
 				</p>
 			{/if}
 

@@ -6,14 +6,16 @@ import { getDb } from '$lib/server/db/instance';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) => {
-	// Before anything else: an empty section is not a page (spec §6.1).
-	if (!(await parent()).sections.includes('documents')) error(404, 'Not found');
-
 	const { defaultLocale } = getConfig();
-	const all = await listPortalDocuments(getDb(), {
-		locale: locals.locale,
-		defaultLocale
-	});
+	const [{ sections }, all] = await Promise.all([
+		parent(),
+		listPortalDocuments(getDb(), {
+			locale: locals.locale,
+			defaultLocale
+		})
+	]);
+	// An empty section is not a page (spec §6.1).
+	if (!sections.includes('documents')) error(404, 'Not found');
 
 	// Filtered after the fetch rather than in the query: the cache key is the
 	// URL either way, and the filter row needs the unfiltered counts. Only the

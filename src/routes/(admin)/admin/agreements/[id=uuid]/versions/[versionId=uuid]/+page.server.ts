@@ -1,5 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
+import { type AdminActionFailure } from '$lib/server/admin/actions';
 import { parseAgreementBody, MarkdownNotInSubset } from '$lib/markdown/subset';
 import { recordEvent } from '$lib/server/audit';
 import { getConfig } from '$lib/server/config';
@@ -40,8 +41,6 @@ export const load: PageServerLoad = async ({ params }) => {
 	return { template, version, bodies, locales: getConfig().locales };
 };
 
-type VersionFailure = { field: string; message?: string };
-
 export const actions: Actions = {
 	saveBody: async (event) => {
 		const db = getDb();
@@ -62,7 +61,7 @@ export const actions: Actions = {
 			for (const entry of submitted) parseAgreementBody(entry.body);
 		} catch (cause) {
 			if (cause instanceof MarkdownNotInSubset) {
-				return fail<VersionFailure>(400, { field: 'body', message: cause.nodeType });
+				return fail<AdminActionFailure>(400, { field: 'body', message: cause.nodeType });
 			}
 			throw cause;
 		}
@@ -76,7 +75,7 @@ export const actions: Actions = {
 			}
 		} catch (cause) {
 			if (cause instanceof VersionImmutable) {
-				return fail<VersionFailure>(409, { field: 'body', message: 'immutable' });
+				return fail<AdminActionFailure>(409, { field: 'body', message: 'immutable' });
 			}
 			throw cause;
 		}
@@ -105,7 +104,7 @@ export const actions: Actions = {
 		const locale = String(form.get('locale') ?? '');
 
 		if (!getConfig().locales.includes(locale)) {
-			return fail<VersionFailure>(400, { field: 'import', message: 'locale' });
+			return fail<AdminActionFailure>(400, { field: 'import', message: 'locale' });
 		}
 
 		// A version somebody has accepted is immutable, so offering to replace
@@ -117,7 +116,7 @@ export const actions: Actions = {
 			.limit(1);
 
 		if (version?.firstAcceptedAt) {
-			return fail<VersionFailure>(409, { field: 'import', message: 'immutable' });
+			return fail<AdminActionFailure>(409, { field: 'import', message: 'immutable' });
 		}
 
 		try {
@@ -139,10 +138,10 @@ export const actions: Actions = {
 			return { imported: { locale, ...imported } };
 		} catch (cause) {
 			if (cause instanceof PdfHasNoText) {
-				return fail<VersionFailure>(400, { field: 'import', message: 'no-text' });
+				return fail<AdminActionFailure>(400, { field: 'import', message: 'no-text' });
 			}
 			if (cause instanceof UploadRejected) {
-				return fail<VersionFailure>(400, { field: 'import', message: cause.message });
+				return fail<AdminActionFailure>(400, { field: 'import', message: cause.message });
 			}
 			throw cause;
 		}
@@ -162,14 +161,14 @@ export const actions: Actions = {
 			.limit(1);
 
 		if (existing?.effectiveFrom) {
-			return fail<VersionFailure>(409, { field: 'publish', message: 'already-published' });
+			return fail<AdminActionFailure>(409, { field: 'publish', message: 'already-published' });
 		}
 
 		try {
 			await publishVersion(db, event.params.versionId, getConfig().locales);
 		} catch (cause) {
 			if (cause instanceof VersionIncomplete) {
-				return fail<VersionFailure>(409, { field: 'publish', message: 'incomplete' });
+				return fail<AdminActionFailure>(409, { field: 'publish', message: 'incomplete' });
 			}
 			throw cause;
 		}

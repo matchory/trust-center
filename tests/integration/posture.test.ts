@@ -128,28 +128,37 @@ describe('posture statements', () => {
 		expect(item?.isTranslationFallback).toBe(false);
 	});
 
-	it('returns the tier and current file of a linked document', async () => {
-		const categoryId = await createCategory(db, { slug: `${prefix}-cat`, position: 0 });
-		const doc = await createDocument(db, { slug: `${prefix}-doc`, categoryId, tier: 'request' });
-		await updateDocument(db, doc, { status: 'published' });
-		const fileId = await addDocumentFile(db, {
-			documentId: doc,
-			locale: 'de',
-			storageKey: `${prefix}-key`,
-			sha256: 'a'.repeat(64),
-			sizeBytes: 1,
-			filename: 'x.pdf',
-			contentType: 'application/pdf',
-			validFrom: null,
-			validUntil: null,
-			uploadedByStaffId: null
-		});
-		await statement('doclink', { linkKind: 'document', linkDocumentId: doc });
+	it.each(['public', 'request'] as const)(
+		'returns the tier of a linked %s document, and its current file only when public',
+		async (tier) => {
+			const categoryId = await createCategory(db, { slug: `${prefix}-cat`, position: 0 });
+			const doc = await createDocument(db, { slug: `${prefix}-doc`, categoryId, tier });
+			await updateDocument(db, doc, { status: 'published' });
+			const fileId = await addDocumentFile(db, {
+				documentId: doc,
+				locale: 'de',
+				storageKey: `${prefix}-key`,
+				sha256: 'a'.repeat(64),
+				sizeBytes: 1,
+				filename: 'x.pdf',
+				contentType: 'application/pdf',
+				validFrom: null,
+				validUntil: null,
+				uploadedByStaffId: null
+			});
+			await statement('doclink', { linkKind: 'document', linkDocumentId: doc });
 
-		const [item] = mine(await listPublicPostureStatements(db, opts));
+			const [item] = mine(await listPublicPostureStatements(db, opts));
 
-		expect(item?.link).toEqual({ kind: 'document', documentId: doc, fileId, tier: 'request' });
-	});
+			// A gated file's id is not page data: the documents list withholds it too.
+			expect(item?.link).toEqual({
+				kind: 'document',
+				documentId: doc,
+				fileId: tier === 'public' ? fileId : null,
+				tier
+			});
+		}
+	);
 
 	it('returns a null file id for a published document with no file', async () => {
 		const categoryId = await createCategory(db, { slug: `${prefix}-cat`, position: 0 });

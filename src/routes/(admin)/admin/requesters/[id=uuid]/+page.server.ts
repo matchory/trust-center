@@ -1,4 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
+import { type AdminActionFailure } from '$lib/server/admin/actions';
 import { groupNames } from '$lib/server/access/groups';
 import { queryEvents } from '$lib/server/audit';
 import { getDb } from '$lib/server/db/instance';
@@ -31,7 +32,9 @@ export const actions: Actions = {
 
 		// Irreversible, so a second purge is refused rather than quietly
 		// rewriting an already-blanked row and logging a second erasure.
-		if (person.purgedAt) return fail(409, { failed: true });
+		if (person.purgedAt) {
+			return fail<AdminActionFailure>(409, { field: 'requester', message: 'purged' });
+		}
 
 		await purgeRequester(db, {
 			requesterId: event.params.id,
