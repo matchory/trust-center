@@ -329,6 +329,19 @@
 		font-weight: 600;
 	}
 
+	/* A heading is one long word often enough in German ("Sicherheitsmaßnahmen"
+	   at 26px is wider than a 320px window's column), and a word that cannot
+	   break widens the page instead. Hyphenated where the browser knows how,
+	   broken anywhere where it does not. `anywhere` rather than `break-word`
+	   because it also lowers the minimum width, which is what lets a heading
+	   inside a flex row shrink at all. */
+	.p-title,
+	.p-section,
+	.p-group {
+		overflow-wrap: anywhere;
+		hyphens: auto;
+	}
+
 	.p-lead {
 		font-size: 16.5px;
 	}
