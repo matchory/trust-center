@@ -34,7 +34,7 @@
 		{#each groups as group (group.id)}
 			<li class="flex items-start gap-4 border-b border-line py-4">
 				<div class="min-w-0 flex-1">
-					<span class="block font-medium">{group.name}</span>
+					<span class="block font-medium wrap-anywhere">{group.name}</span>
 					{#if group.description}
 						<span class="block p-small text-ink-muted">{group.description}</span>
 					{/if}

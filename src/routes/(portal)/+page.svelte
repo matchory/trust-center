@@ -162,8 +162,13 @@
 {/if}
 
 {#if showControls || showUpdates}
+	<!-- One column that may shrink below its content, not the implicit `auto`
+	     one: that column is as wide as its widest unbreakable line, and a German
+	     group name beside its count was 1px wider than a 320px window on CI's
+	     fonts, which scrolled the whole page sideways. -->
 	<div
-		class="grid gap-14{showDocuments ? ' pt-14' : ''}{showControls && showUpdates
+		class="grid grid-cols-[minmax(0,1fr)] gap-14{showDocuments ? ' pt-14' : ''}{showControls &&
+		showUpdates
 			? ' min-[900px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]'
 			: ''}"
 	>
