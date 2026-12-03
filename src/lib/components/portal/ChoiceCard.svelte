@@ -43,8 +43,10 @@
 		class="mt-[3px] size-[18px] accent-accent"
 	/>
 	<span class="grid min-w-0 flex-1">
-		<span class="font-medium">{title}</span>
-		{#if description}<span class="p-small text-ink-muted">{description}</span>{/if}
+		<!-- A document's name is operator text, and a German compound is one word
+		     wider than a phone: it wraps rather than widening the page. -->
+		<span class="font-medium wrap-anywhere">{title}</span>
+		{#if description}<span class="p-small text-ink-muted wrap-anywhere">{description}</span>{/if}
 	</span>
 	{#if children}<span
 			class="col-start-2 justify-self-start min-[640px]:col-start-3 min-[640px]:row-start-1 min-[640px]:self-center"

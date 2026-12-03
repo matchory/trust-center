@@ -249,7 +249,11 @@ test('no public route sets a cookie', async ({ page, context }) => {
 		'/de/request',
 		'/de/subscribe',
 		'/de/subscribe/confirm',
-		'/de/access/verify'
+		'/de/access/verify',
+		// The operator's stylesheet is fetched by every portal page. The font,
+		// logo and security.txt routes 404 until a theme or contact is set, so
+		// they are asserted with the fixture theme in portal-shell.serial.spec.ts.
+		'/branding.css'
 	]) {
 		const response = await page.goto(path);
 		// Asserted so a route that 500s cannot pass this test by setting no

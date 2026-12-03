@@ -58,7 +58,8 @@
 		: ''}"
 >
 	<div>
-		<h1 class="max-w-[15ch] p-title text-balance">{title}</h1>
+		<!-- The title carries the organisation's name, which can be one long word. -->
+		<h1 class="max-w-[15ch] p-title text-balance wrap-anywhere">{title}</h1>
 		<p class="mt-5 max-w-[46ch] p-lead text-ink-muted">{m.portal_home_lead()}</p>
 		<!-- Nothing to search on an empty portal, and a field that can only answer
 		     "nothing matches" would be a dead end. -->

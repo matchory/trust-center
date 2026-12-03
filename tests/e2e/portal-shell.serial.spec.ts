@@ -157,6 +157,86 @@ test.describe('fixture theme', () => {
 			.toMatch(/\/api\/branding\/logo$/);
 	});
 
+	test('the footer opens no external link with a referrer or an opener', async ({ page }) => {
+		await withBranding(
+			db,
+			{
+				imprintUrl: 'https://nordwind.example/imprint',
+				privacyUrl: 'https://nordwind.example/privacy',
+				vulnerabilityPolicyUrl: 'https://nordwind.example/security-policy'
+			},
+			async () => {
+				await page.goto('/en');
+				const footer = page.getByTestId('portal-footer');
+				const external = [
+					footer.getByRole('link', { name: 'Imprint' }),
+					footer.getByRole('link', { name: 'Privacy' }),
+					page.getByTestId('footer-security'),
+					page.getByTestId('footer-status')
+				];
+				for (const link of external) {
+					await expect(link).toHaveAttribute('href', /^https:\/\//);
+					await expect(link).toHaveAttribute('rel', /(^|\s)noreferrer(\s|$)/);
+					await expect(link).toHaveAttribute('rel', /(^|\s)noopener(\s|$)/);
+				}
+			}
+		);
+	});
+
+	test('the theme files and security.txt set no cookie', async ({ request }) => {
+		// Here rather than in security.spec.ts's list, which asserts a 200: these
+		// routes only answer once a theme and a security contact exist.
+		for (const path of [
+			'/api/branding/font/400',
+			'/api/branding/logo',
+			'/api/branding/logo-dark',
+			'/.well-known/security.txt',
+			'/branding.css'
+		]) {
+			const response = await request.get(path, { maxRedirects: 0 });
+			expect(response.status(), `${path} must answer`).toBe(200);
+			expect(response.headers()['set-cookie'], `${path} must set no cookie`).toBeUndefined();
+		}
+		expect((await request.storageState()).cookies).toHaveLength(0);
+	});
+
+	test('every portal page loads only same-origin resources, the theme files included', async ({
+		page,
+		baseURL
+	}) => {
+		const origin = new URL(baseURL!).origin;
+		const seen: string[] = [];
+		page.on('request', (request) => seen.push(request.url()));
+
+		for (const path of [
+			'/en',
+			'/en/documents',
+			'/en/controls',
+			'/en/subprocessors',
+			'/en/faq',
+			'/en/updates',
+			'/en/subscribe',
+			'/en/search?q=iso',
+			'/en/request',
+			'/en/access/verify?token=x',
+			'/de'
+		]) {
+			const response = await page.goto(path);
+			expect(response?.status(), `${path} must render`).toBe(200);
+			await page.waitForLoadState('networkidle');
+		}
+
+		// The theme really was loaded, or "nothing foreign" would prove little.
+		expect(seen.some((url) => url.startsWith(`${origin}/api/branding/font/`))).toBe(true);
+		expect(seen.some((url) => url.startsWith(`${origin}/api/branding/logo`))).toBe(true);
+		// data: and blob: are the page's own bytes, not a third party.
+		const foreign = seen.filter((url) => {
+			const parsed = new URL(url);
+			return !['data:', 'blob:'].includes(parsed.protocol) && parsed.origin !== origin;
+		});
+		expect(foreign).toEqual([]);
+	});
+
 	test('the footer shows the dark-ground logo', async ({ page }) => {
 		await page.goto('/en');
 		await expect(page.getByTestId('footer-logo')).toHaveAttribute('src', '/api/branding/logo-dark');
