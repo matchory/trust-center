@@ -13,6 +13,7 @@ import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
 import type { DocumentTier } from '../../content-types';
+import type { Db } from '../db';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -65,93 +66,57 @@ export async function serveDocumentFile(
 	});
 	if (!limited.allowed) error(429, 'Too many requests');
 
-	const [row] = await db
-		.select({
-			fileId: documentFile.id,
-			documentId: documentFile.documentId,
-			storageKey: documentFile.storageKey,
-			filename: documentFile.filename,
-			contentType: documentFile.contentType,
-			sizeBytes: documentFile.sizeBytes,
-			sha256: documentFile.sha256,
-			locale: documentFile.locale,
-			version: documentFile.version,
-			tier: document.tier
-		})
-		.from(documentFile)
-		.innerJoin(document, eq(documentFile.documentId, document.id))
-		.where(
-			and(
-				eq(documentFile.id, params.fileId),
-				eq(document.status, 'published'),
-				inArray(document.tier, [...tiers])
-			)
-		)
-		.limit(1);
-
-	if (!row) error(404, 'Not found');
-
 	const requester = locals.requester;
 
 	if (gated) {
 		// A 404 rather than a 403: an unauthorized caller learns nothing about
 		// whether this file id exists.
 		if (!requester) error(404, 'Not found');
-		if (!(await mayDownload(db, requester.id, row.documentId, { locales: getConfig().locales })))
-			error(404, 'Not found');
+
+		const file = await deliverGatedFile(db, {
+			fileId: params.fileId,
+			requester,
+			locale: locals.locale,
+			tiers
+		});
+		if (!file) error(404, 'Not found');
+
+		await recordDownload(db, file, {
+			requesterId: requester.id,
+			ip,
+			ua: request.headers.get('user-agent')
+		});
+
+		return fileResponse(file, {
+			// pdf-lib types its output as `Uint8Array<ArrayBufferLike>`, while
+			// `BodyInit` admits only ArrayBuffer-backed views. pdf-lib never
+			// allocates in a SharedArrayBuffer, so this narrows rather than
+			// suppresses — and it avoids copying the whole file again.
+			body: file.bytes as Uint8Array<ArrayBuffer>,
+			// The *stamped* length. Sending the stored size would truncate
+			// every watermarked download at the byte the original ended.
+			contentLength: file.bytes.byteLength
+		});
 	}
 
+	const row = await findFile(db, params.fileId, tiers);
+	if (!row) error(404, 'Not found');
+
 	let body: BodyInit;
-	let contentLength: number;
 
 	try {
-		// Spec §7.2's delivery span. It wraps the storage read as well as the
-		// stamping, because on the gated path the read buffers the whole object
-		// before `stampPdf` sees a byte — so a span around the stamp alone
-		// reports a fast watermark inside a slow request and leaves the gap
-		// unexplained. `stampPdf` opens its own span inside this one, and the
-		// difference between the two is exactly the buffering.
-		//
-		// `document.size_bytes` is the stored size, which is what makes a slow
-		// read legible; `recipient` is not represented here at all, per §8.
-		({ body, contentLength } = await withSpan(
+		// Spec §7.2's delivery span; see `deliverGatedFile` for why it wraps
+		// the storage read. The public tier streams, so here the read is all
+		// there is.
+		body = await withSpan(
 			'document deliver',
 			{
 				'document.tier': row.tier,
-				'document.watermarked': gated,
+				'document.watermarked': false,
 				'document.size_bytes': row.sizeBytes
 			},
-			async (): Promise<{ body: BodyInit; contentLength: number }> => {
-				if (gated && requester) {
-					// Buffered, because watermarking is not streamable. The bound is
-					// MAX_UPLOAD_MB, the same ceiling that admitted the file. Document
-					// uploads are PDF-only, so the stamper always applies.
-					const stream = await getStorage().stream(row.storageKey);
-					const source = new Uint8Array(await new Response(stream).arrayBuffer());
-
-					const stamped = await stampPdf(source, getConfig().ndaFontDir, {
-						name: requester.name,
-						company: requester.company,
-						email: requester.email,
-						at: new Date(),
-						notice: m.download_confidentiality_notice({}, { locale: assertIsLocale(locals.locale) })
-					});
-
-					return {
-						// pdf-lib types its output as `Uint8Array<ArrayBufferLike>`, while
-						// `BodyInit` admits only ArrayBuffer-backed views. pdf-lib never
-						// allocates in a SharedArrayBuffer, so this narrows rather than
-						// suppresses — and it avoids copying the whole file again.
-						body: stamped as Uint8Array<ArrayBuffer>,
-						// The *stamped* length. Sending the stored size would truncate
-						// every watermarked download at the byte the original ended.
-						contentLength: stamped.byteLength
-					};
-				}
-
-				return { body: await getStorage().stream(row.storageKey), contentLength: row.sizeBytes };
-			}
-		));
+			async (): Promise<BodyInit> => getStorage().stream(row.storageKey)
+		);
 	} catch (cause) {
 		// A row without its object is an operator problem, not a visitor one.
 		if (cause instanceof StorageObjectNotFound) error(404, 'Not found');
@@ -174,21 +139,189 @@ export async function serveDocumentFile(
 			version: row.version,
 			sha256: row.sha256,
 			tier: row.tier,
-			watermarked: gated
+			watermarked: false
 		}
 	});
 
-	return new Response(body, {
+	return fileResponse(row, { body, contentLength: row.sizeBytes });
+}
+
+function fileResponse(
+	file: { contentType: string; filename: string },
+	payload: { body: BodyInit; contentLength: number }
+): Response {
+	return new Response(payload.body, {
 		headers: {
-			'content-type': row.contentType,
-			'content-length': String(contentLength),
+			'content-type': file.contentType,
+			'content-length': String(payload.contentLength),
 			// `filename*` in RFC 5987 form so non-ASCII titles survive.
-			'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
+			'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
 			// Every download is an audited occurrence, so no cache may satisfy
 			// one on our behalf. This costs bandwidth and buys the audit trail
 			// the product exists to provide.
 			'cache-control': 'no-store',
 			'x-content-type-options': 'nosniff'
+		}
+	});
+}
+
+/** The published file at one of the declared tiers, or nothing. */
+async function findFile(db: Db, fileId: string, tiers: readonly DocumentTier[]) {
+	const [row] = await db
+		.select({
+			fileId: documentFile.id,
+			documentId: documentFile.documentId,
+			storageKey: documentFile.storageKey,
+			filename: documentFile.filename,
+			contentType: documentFile.contentType,
+			sizeBytes: documentFile.sizeBytes,
+			sha256: documentFile.sha256,
+			locale: documentFile.locale,
+			version: documentFile.version,
+			tier: document.tier
+		})
+		.from(documentFile)
+		.innerJoin(document, eq(documentFile.documentId, document.id))
+		.where(
+			and(
+				eq(documentFile.id, fileId),
+				eq(document.status, 'published'),
+				inArray(document.tier, [...tiers])
+			)
+		)
+		.limit(1);
+
+	return row ?? null;
+}
+
+/** One gated file, read and stamped for its recipient, not yet recorded. */
+export interface DeliveredFile {
+	fileId: string;
+	documentId: string;
+	filename: string;
+	contentType: string;
+	bytes: Uint8Array;
+	/** What `recordDownload` writes to `meta`: the file's own locale, not the reader's. */
+	audit: { locale: string; version: number; sha256: string; tier: DocumentTier };
+}
+
+/**
+ * Every check a gated download makes, and the watermark, without the audit
+ * event. Split from `recordDownload` so "Download all" (spec §6.9) can deliver
+ * every file before recording any: a bundle that fails part-way must leave no
+ * event for a file nobody received.
+ *
+ * `null` wherever the gated route answers 404 — a malformed or unknown id, a
+ * file that is not published at one of `tiers`, a document this requester's
+ * grants do not confer right now, a row whose object is gone. The four are
+ * deliberately one answer, as they are on the route.
+ *
+ * `tiers` is the caller's declaration, as it is for `serveDocumentFile`:
+ * applied as a membership test, so a new tier is not served by omission.
+ * `locale` is the reader's, and decides the language of the printed notice.
+ * `at` is the time stamped on every page; a bundle passes one for all of them.
+ */
+export async function deliverGatedFile(
+	db: Db,
+	input: {
+		fileId: string;
+		requester: NonNullable<App.Locals['requester']>;
+		locale: string;
+		tiers: readonly DocumentTier[];
+		at?: Date;
+	}
+): Promise<DeliveredFile | null> {
+	const { requester } = input;
+	if (!UUID.test(input.fileId)) return null;
+
+	const row = await findFile(db, input.fileId, input.tiers);
+	if (!row) return null;
+
+	const config = getConfig();
+	if (!(await mayDownload(db, requester.id, row.documentId, { locales: config.locales })))
+		return null;
+
+	let bytes: Uint8Array;
+
+	try {
+		// Spec §7.2's delivery span. It wraps the storage read as well as the
+		// stamping, because on the gated path the read buffers the whole object
+		// before `stampPdf` sees a byte — so a span around the stamp alone
+		// reports a fast watermark inside a slow request and leaves the gap
+		// unexplained. `stampPdf` opens its own span inside this one, and the
+		// difference between the two is exactly the buffering.
+		//
+		// `document.size_bytes` is the stored size, which is what makes a slow
+		// read legible; `recipient` is not represented here at all, per §8.
+		bytes = await withSpan(
+			'document deliver',
+			{
+				'document.tier': row.tier,
+				'document.watermarked': true,
+				'document.size_bytes': row.sizeBytes
+			},
+			async (): Promise<Uint8Array> => {
+				// Buffered, because watermarking is not streamable. The bound is
+				// MAX_UPLOAD_MB, the same ceiling that admitted the file. Document
+				// uploads are PDF-only, so the stamper always applies.
+				const stream = await getStorage().stream(row.storageKey);
+				const source = new Uint8Array(await new Response(stream).arrayBuffer());
+
+				return stampPdf(source, config.ndaFontDir, {
+					name: requester.name,
+					company: requester.company,
+					email: requester.email,
+					at: input.at ?? new Date(),
+					notice: m.download_confidentiality_notice({}, { locale: assertIsLocale(input.locale) })
+				});
+			}
+		);
+	} catch (cause) {
+		// A row without its object is an operator problem, not a visitor one.
+		if (cause instanceof StorageObjectNotFound) return null;
+		throw cause;
+	}
+
+	return {
+		fileId: row.fileId,
+		documentId: row.documentId,
+		filename: row.filename,
+		contentType: row.contentType,
+		bytes,
+		audit: {
+			locale: row.locale,
+			version: row.version,
+			sha256: row.sha256,
+			// The column is text; the query admitted only a member of `tiers`.
+			tier: row.tier as DocumentTier
+		}
+	};
+}
+
+/**
+ * The `document.downloaded` event for one delivered file. Written before the
+ * body is returned so a download cannot complete unrecorded. `meta` carries no
+ * personal data: spec §10 confines that to ip, ua, and actor_id.
+ */
+export async function recordDownload(
+	db: Db,
+	file: DeliveredFile,
+	ctx: { requesterId: string; ip: string | null; ua: string | null }
+): Promise<void> {
+	await recordEvent(db, {
+		action: 'document.downloaded',
+		actor: { type: 'requester', id: ctx.requesterId },
+		subjectType: 'document_file',
+		subjectId: file.fileId,
+		ip: ctx.ip ?? undefined,
+		ua: ctx.ua ?? undefined,
+		meta: {
+			documentId: file.documentId,
+			locale: file.audit.locale,
+			version: file.audit.version,
+			sha256: file.audit.sha256,
+			tier: file.audit.tier,
+			watermarked: true
 		}
 	});
 }
