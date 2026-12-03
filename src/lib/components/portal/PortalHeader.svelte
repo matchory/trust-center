@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import ActionLink from '$lib/components/portal/ActionLink.svelte';
 	import LocaleSwitcher from '$lib/components/portal/LocaleSwitcher.svelte';
+	import PortalLogo from '$lib/components/portal/PortalLogo.svelte';
 	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
 	import { localizePath, stripLocale } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -50,22 +51,14 @@
 		     page at 390px. -->
 		<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
 			{#if hasLogo}
-				<!-- The swap is the browser's, by media query: the portal follows
-				     `prefers-color-scheme` and nothing else, so it needs no script and
-				     no cookie (spec §4.4). Without a dark-ground logo the light one
-				     goes on a light chip in dark mode, so a dark wordmark never sits
-				     on a dark ground. -->
-				<picture>
-					{#if hasDarkLogo}
-						<source media="(prefers-color-scheme: dark)" srcset="/api/branding/logo-dark" />
-					{/if}
-					<img
-						data-testid="header-logo"
-						src="/api/branding/logo"
-						alt={organizationName}
-						class="block h-5 w-auto{hasDarkLogo ? '' : ' p-logo-chip-dark'}"
-					/>
-				</picture>
+				<PortalLogo
+					name={organizationName}
+					{hasLogo}
+					{hasDarkLogo}
+					ground="page"
+					class="h-5 w-auto"
+					testid="header-logo"
+				/>
 				<span class="border-l border-line-strong pl-3 text-ink-muted">{m.site_title()}</span>
 			{:else}
 				<span class="min-w-0 p-group wrap-anywhere">{organizationName}</span>

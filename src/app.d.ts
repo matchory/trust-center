@@ -5,6 +5,11 @@ declare global {
 		interface Error {
 			message: string;
 			id?: string;
+			/**
+			 * Names a refusal an error page words specially, so the page asks what
+			 * happened instead of guessing from the status and the address.
+			 */
+			code?: 'search-throttled';
 		}
 		interface Locals {
 			locale: string;

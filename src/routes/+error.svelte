@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import ActionLink from '$lib/components/portal/ActionLink.svelte';
+	import PortalLogo from '$lib/components/portal/PortalLogo.svelte';
 	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
 	import { localizePath, stripLocale } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -55,17 +56,14 @@
 		<div class="mx-auto flex max-w-[1120px] items-center px-8 py-[18px] p-small">
 			<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
 				{#if hasLogo}
-					<picture>
-						{#if hasDarkLogo}
-							<source media="(prefers-color-scheme: dark)" srcset="/api/branding/logo-dark" />
-						{/if}
-						<img
-							data-testid="header-logo"
-							src="/api/branding/logo"
-							alt={organizationName}
-							class="block h-5 w-auto{hasDarkLogo ? '' : ' p-logo-chip-dark'}"
-						/>
-					</picture>
+					<PortalLogo
+						name={organizationName}
+						{hasLogo}
+						{hasDarkLogo}
+						ground="page"
+						class="h-5 w-auto"
+						testid="header-logo"
+					/>
 				{:else}
 					<span class="min-w-0 p-group wrap-anywhere">{organizationName}</span>
 				{/if}

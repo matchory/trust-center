@@ -33,7 +33,7 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
 		listPublicPostureStatements(db, opts),
 		listPortalDocuments(db, opts),
 		listPublicControlGroups(db, opts),
-		listPublicUpdates(db, opts),
+		listPublicUpdates(db, { ...opts, limit: HOME_UPDATES }),
 		portalLastUpdated(db),
 		parent()
 	]);
@@ -66,7 +66,7 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
 		controlGroups,
 		// The first sentence only: the whole body would ride along in the page
 		// data for nothing.
-		updates: updates.slice(0, HOME_UPDATES).map(({ body, ...update }) => ({
+		updates: updates.map(({ body, ...update }) => ({
 			...update,
 			excerpt: firstSentence(body, update.translationLocale)
 		})),

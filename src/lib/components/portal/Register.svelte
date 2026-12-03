@@ -36,7 +36,7 @@
 	role="region"
 	aria-label={caption}
 	tabindex="0"
-	class="p-card relative overflow-x-auto bg-panel{className ? ` ${className}` : ''}"
+	class="p-card p-register relative overflow-x-auto bg-panel{className ? ` ${className}` : ''}"
 >
 	<table class="w-full border-collapse">
 		<caption class="sr-only">{caption}</caption>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PortalLogo from '$lib/components/portal/PortalLogo.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 
@@ -32,19 +33,14 @@
      light chip, never a dark wordmark straight on the ground. -->
 <footer data-testid="portal-footer" class="p-footer p-small mt-[72px]">
 	<div class="mx-auto flex max-w-[1120px] flex-wrap items-center gap-x-6 gap-y-4 px-8 py-7">
-		{#if hasDarkLogo}
-			<img
-				data-testid="footer-logo"
-				src="/api/branding/logo-dark"
-				alt={organizationName}
-				class="block h-[17px] w-auto"
-			/>
-		{:else if hasLogo}
-			<img
-				data-testid="footer-logo"
-				src="/api/branding/logo"
-				alt={organizationName}
-				class="p-logo-chip block h-[17px] w-auto"
+		{#if hasDarkLogo || hasLogo}
+			<PortalLogo
+				name={organizationName}
+				{hasLogo}
+				{hasDarkLogo}
+				ground="dark"
+				class="h-[17px] w-auto"
+				testid="footer-logo"
 			/>
 		{:else}
 			<!-- Free text: a long word wraps rather than widening the page. -->

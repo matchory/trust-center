@@ -45,7 +45,7 @@
 
 <svelte:window onkeydown={focusOnSlash} />
 
-<form role="search" method="GET" {action} class="grid gap-1.5">
+<form role="search" method="GET" {action} class="p-noprint grid gap-1.5">
 	<label for={id} class="p-body font-medium text-ink">{label}</label>
 	<div class="flex items-stretch gap-2">
 		<div class="relative min-w-0 flex-1">

@@ -1,19 +1,14 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import ActionLink from '$lib/components/portal/ActionLink.svelte';
-	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
-	import { localizePath, stripLocale } from '$lib/i18n/locale';
+	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 
 	// Rendered inside the portal layout, so the visitor keeps the navigation and
 	// the way to ask for access; an absent section answers 404 here (spec §6.1).
 	let notFound = $derived(page.status === 404);
-	// 429 on the search route is its limiter. Keyed on the route as well as the
-	// status, so a 429 from some other page load later shows the generic message.
-	let throttled = $derived(
-		page.status === 429 &&
-			stripLocale(page.url.pathname, COMPILED_LOCALES).path.replace(/\/$/, '') === '/search'
-	);
+	// The search's limiter says so itself; any other 429 shows the generic message.
+	let throttled = $derived(page.error?.code === 'search-throttled');
 	let title = $derived(
 		throttled
 			? m.portal_search_throttled_title()
