@@ -510,6 +510,13 @@ why.
   luminance 0.87 plus half the brand colour's offset from grey (`#1c6b80` gives `#e9f1f5`). Why:
   blending toward white collapses onto the brand-to-white line and came out grey, so the tinted bands
   lost the brand's hue; contrast is measured by luminance, so every guarantee still holds.
+- **§4.5, what the console takes from the theme.** Said the console takes the accent ramp, the
+  action ramp and the logo, and that the product default accent replaces its green. Built: the
+  console takes the logo and the organisation name only, and its colours are the product's own.
+  Why: the existing boundary that branding does not restyle the console was kept: `/branding.css` is
+  linked only from the portal layout, the settings page tells operators "Not this console", and
+  `admin-branding.spec.ts` pins that sentence. Whether the console adopts theme colours is left to
+  the console project (`CONSOLE-GUIDED-FLOWS`).
 - **§6.1, header.** Said the header carries the main button "Request access". Built: the button is
   omitted on the request page itself. Why: there it links to the page the visitor is already on.
 - **§6.2, title.** Said "How {organisation} protects your data". Built: "How we protect your data"

@@ -503,9 +503,12 @@ see an escape.
 ## 7d. The portal's look, and what visitors see
 
 Everything in this section is set in the console under **Settings → Branding** and
-**Settings → Access**, and takes effect on the next page load. None of it needs a
-restart or an environment variable. Changes are recorded in the audit log like
-every other setting.
+**Settings → Access**, and takes effect on the next page load. The theme reaches
+pages through `/branding.css`, which a shared cache in front of the deployment
+may hold for up to five minutes (`s-maxage=300`), so behind such a cache a theme
+change can take that long to appear. None of it needs a restart or an
+environment variable. Changes are recorded in the audit log like every other
+setting.
 
 ### Theme fields
 
@@ -532,8 +535,10 @@ nothing about how a brand should look on a dark ground, so the dark scheme comes
 from the product's own palette with your primary and button colours carried
 over.
 
-The console takes the primary colour, the main button colour and the logo from
-the theme, and nothing else: it keeps its own typeface and corners.
+The console takes only the logo and the organisation name. Its colours,
+typeface and corners stay the product's own, whatever the theme says; the
+branding settings page says so ("Not this console"), and each staff member
+chooses the console's light or dark look from its top bar.
 
 ### Colour checks
 
@@ -561,8 +566,8 @@ the file's own bytes, not its name. **Weight 400 is required** once you upload
 any weight; a weight you leave out is drawn with the nearest one you uploaded.
 
 The files are served from your own deployment (`/api/branding/font/{weight}`),
-cached long under an address that changes with each new upload, so no visitor's browser contacts a
-font service. **You need a licence for web use of every file you upload.** A
+cached long under an address that changes with each new upload, so no
+visitor's browser contacts a font service. **You need a licence for web use of every file you upload.** A
 desktop licence usually does not cover serving the file to browsers.
 
 ### Security contact and `security.txt`

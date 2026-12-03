@@ -187,15 +187,9 @@ here). The task reviews of the portal project deferred these console-facing item
 - An invalid response time on the access settings page marks the field invalid but shows no message.
 - Posture statements have a plain list and editor (§7.1); their guided treatment was left to this
   project.
-
-**`PORTAL-UNKNOWN-URL-404` — a URL no route matches drops the visitor out of the portal.** Findings
-S-1, 2026-12-03 (`plans/2026-12-02-portal-design-findings.md`). `/en/no-such-page` renders
-SvelteKit's bare default error ("404", "Not Found") outside the portal layout: no header, navigation,
-styling or way back. The portal's own `+error.svelte` answers only for errors thrown inside a portal
-route (an empty section, say). The repair is a route decision: a catch-all `(portal)/[...rest]` that
-throws 404 would render the portal page, but it would also answer for `/{locale}/admin/<typo>` and
-run the portal layout's load for every probe; a root `+error.svelte` that reuses the portal shell is
-the alternative. Either needs the no-cookie and same-origin assertions extended to the 404.
+- **A decision this project must make:** whether the console takes the theme's colours. Spec §4.5
+  said it would (accent and action ramps); as built it shows the logo and name only, and the
+  settings page tells operators the console is not affected.
 
 **`PORTAL-DARK-ACCENT-HUE` — in dark mode the accent reads grey-blue rather than the brand's
 colour.** Findings S-2, 2026-12-03. The dark ramp lightens the accent for contrast against the dark
@@ -284,6 +278,8 @@ the ones a later task fixed are left out. One line each.
 **`PORTAL-DECISIONS-TO-CONFIRM` — behaviour the portal project chose that the owner has not
 confirmed.** 2026-12-03. Not defects; each is true of the code today and each is a decision.
 
+- The console does not take the theme's colours (spec §4.5 said it would); it shows the logo and
+  name only.
 - After signing out, visiting `/admin` goes to the identity provider, which signs the browser
   straight back in while its own session lives (the anonymous `/admin` redirect, spec §6.1). Staff on
   a shared machine must sign out of the identity provider too.
@@ -554,6 +550,10 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-03
+
+**`PORTAL-UNKNOWN-URL-404` — closed the day it was filed.** An address no route matches now gets
+a root `+error.svelte` in the portal's look (the operator's theme, the logo or name, a way back to the
+overview), tested in `portal-shell.serial.spec.ts` and both sweeps; findings S-1.
 
 **`PORTAL-DESIGN-PASS` — closed by the portal design and theme project.** Spec
 `specs/2026-12-02-portal-design-and-theme.md`, built 2026-12-03 in sixteen tasks on
