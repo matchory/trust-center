@@ -160,15 +160,21 @@ export async function updateUpdate(
 	db: Db,
 	id: string,
 	input: Partial<{ slug: string; kind: UpdateKind; publishedAt: Date | null }>
-): Promise<void> {
-	await db
+): Promise<boolean> {
+	const changed = await db
 		.update(updatePost)
 		.set({ ...input, updatedAt: new Date() })
-		.where(eq(updatePost.id, id));
+		.where(eq(updatePost.id, id))
+		.returning({ id: updatePost.id });
+	return changed.length > 0;
 }
 
-export async function deleteUpdate(db: Db, id: string): Promise<void> {
-	await db.delete(updatePost).where(eq(updatePost.id, id));
+export async function deleteUpdate(db: Db, id: string): Promise<boolean> {
+	const gone = await db
+		.delete(updatePost)
+		.where(eq(updatePost.id, id))
+		.returning({ id: updatePost.id });
+	return gone.length > 0;
 }
 
 export async function setUpdateTranslation(

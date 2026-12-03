@@ -655,14 +655,45 @@ Per sink: configured or not; **object-lock status for S3 (`compliance` / `govern
 error reason and status code; digest-mismatch count.
 
 Above them, three facts about the reader: total batches, the most recent attestation, and **coverage**
-— `max(seq)` and `count(*)` of `audit_event` against what the last batch and last attestation
-recorded.
+— `max(seq)` of `audit_event` against what the last batch and last attestation recorded, plus the
+**uncovered tail**: how many recorded events sit above the highest `max_seq` any batch covers.
 
 Coverage is deliberately **not** "rows not yet batched" evaluated from the keyset. That figure would
 be an unindexable sequential scan on every page render (`xmin` is a system column and not indexable —
 A §16 already names ~1M rows as where such scans need bounding), and it would read **zero** in exactly
 the two cases that matter: a forged cursor (§2.1) and a period when the sink was off (§3.4). A
 coverage comparison detects both.
+
+**Amended 2026-09-07, closing `AUDIT-COUNT`.** The panel originally rendered `count(*)` of
+`audit_event` beside the head. That is this surface's one unbounded scan — the table is append-only,
+never pruned and grows with the deployment's age — and no cache fixes it, only defers it. It is now
+the tail above the batched boundary, and the ledger total is **not shown at all**. The tail is not the
+keyset figure rejected above: its boundary is the `max_seq` the batches themselves recorded, so it is
+an index range on `audit_event_seq_unique` rather than an `xmin` scan, and it reads **large** — never
+zero — for a period when the sink was off, which is the case that objection was about. Measured on a
+2M-row ledger: the whole-ledger count was 1,573 buffers and 57 ms (4,151 once 200k rows sat outside
+the visibility map); a 900-row tail is 9–20 buffers and 0.13 ms and stays there however old the ledger
+gets; a 1M-row tail costs 2,744 buffers and 35 ms, in proportion to the gap the operator is being
+asked to close. Nothing is cached, because there is nothing left to amortise.
+
+Three consequences worth stating, since the panel is a compliance surface:
+
+- The tail is **exact** for what it names. Every batched row has `seq <= max_seq` of its own batch, so
+  every row above the greatest recorded `max_seq` is in no batch and unshipped. It is a lower bound on
+  "unbatched" and not the whole of it, because `seq` is issued in request order and not commit order
+  (§2.1) — counting those means the `xmin` scan this section rejects.
+- It counts from the **batch boundary, not the shipment**, so a batch cut but still waiting drops out
+  of the tail; the per-sink pending count and the nav badge are what show it. One number for both
+  would report a stalled reader and a stalled sink as the same fault, and they have different
+  remedies.
+- With **no batch covering any event** — the default deployment, where the sink is off — there is no
+  boundary, so the panel reports no tail and says why in words. "Everything is outstanding" is true
+  but it would both restore the unbounded count and read as an alarm on a deployment that never asked
+  for a sink, against §9's honesty note. The comparison the compliance claim actually rests on —
+  ledger head, batch count, batched `max_seq`, last batch, last attestation — is unchanged, exact and
+  read fresh on every render. `attest.ts` still records `count(*)` in the attestation object, which is
+  what an auditor's coverage check reads (§3.4); it is part of an attestation record — changing it
+  would change what the attestation asserts — and it did not change.
 
 An oldest-pending age beyond a threshold is surfaced as a badge in the admin navigation (§9).
 
@@ -978,7 +1009,7 @@ carries a batch id:
   through unchanged.
 
 Two further rulings, both taken during implementation and both recorded in
-`subsystem-b2-carryover.md`: `ship()` resolves on the receiver's close rather than on our own
+Recorded when B2 shipped: `ship()` resolves on the receiver's close rather than on our own
 `end()`, and a pre-handshake reset carrying no TLS error code is classified `tls` on rule 2 read
 literally.
 

@@ -40,6 +40,17 @@ export function formatDate(date: Date, locale: string): string {
 }
 
 /**
+ * A day for a visitor to read, with the month in words where the locale writes
+ * it so. `formatDate`'s numeric form is ambiguous in English: a reviewer used
+ * to day-first dates reads "12/01/2028" as January when the certificate runs
+ * to December. Medium style is "Jan 12, 2028" in English and stays
+ * "12.01.2028" in German, where the numeric order is unambiguous.
+ */
+export function formatDay(date: Date, locale: string): string {
+	return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
+}
+
+/**
  * Audit timestamps, always in UTC and always saying so. A log read by someone
  * correlating it with server logs must not silently shift by the reader's
  * offset, so the zone is part of the rendered string rather than implied.
@@ -55,4 +66,25 @@ export function formatDateTime(date: Date, locale: string): string {
 		timeZone: 'UTC',
 		timeZoneName: 'short'
 	}).format(date);
+}
+
+/**
+ * How long something has been waiting, split the way A1 and A3 both draw it —
+ * `2 d 4 h`. The caller picks the sentence, because the Overview says "Oldest
+ * has waited …" and the request header says "waiting …"; what is shared is the
+ * arithmetic, which was written twice before phase 6 and is the kind of
+ * duplicate that drifts by a rounding rule nobody compares.
+ *
+ * Clamped at zero: a clock skew between the database and the renderer must read
+ * as "just now", never as a negative age.
+ *
+ * Callers branch on `days > 0` and render a different sentence under a day,
+ * because "0 d 4 h" reads as a rounding artefact rather than as four hours.
+ */
+export function elapsedParts(since: Date, now = new Date()): { days: number; hours: number } {
+	const elapsed = Math.max(0, now.getTime() - since.getTime());
+	return {
+		days: Math.floor(elapsed / 86_400_000),
+		hours: Math.floor((elapsed % 86_400_000) / 3_600_000)
+	};
 }

@@ -1,0 +1,32 @@
+import { parseRequestSegment } from '$lib/admin-types';
+import { listRequestsForAdmin, statusesForSegment } from '$lib/server/access/requests';
+import { overviewSnapshot } from '$lib/server/admin/overview';
+import { getConfig } from '$lib/server/config';
+import { getDb } from '$lib/server/db/instance';
+import type { PageServerLoad } from './$types';
+
+// Spec §8. This replaces the 303 to /admin/insights phase 2 parked here
+// (spec §9.8) — the analytics panels keep their own route, and this is the
+// screen the console opens on again.
+export const load: PageServerLoad = async ({ url }) => {
+	const db = getDb();
+	const { locales } = getConfig();
+	const segment = parseRequestSegment(url.searchParams.get('requests'));
+
+	// Two reads, not five: `overviewSnapshot` gathers everything the tiles, the
+	// attention panel and the portal panel share, so §4's blocked derivation and
+	// the expiring set are each asked for once.
+	//
+	// The embedded table asks the queue's own read for the newest few of one
+	// segment (§8.4), rather than going through a wrapper of its own: the filter
+	// and the cap are SQL now, so there was nothing left for one to do, and the
+	// two screens reading this list should be seen to read it the same way. *Open*
+	// is `pending` plus `info_requested`, and an auto-approved row is decided,
+	// which is where A2's own subtitle puts it (§8.5.1).
+	const [snapshot, requests] = await Promise.all([
+		overviewSnapshot(db, { locales }),
+		listRequestsForAdmin(db, { statuses: statusesForSegment(segment), limit: 5 })
+	]);
+
+	return { ...snapshot, requests, segment };
+};

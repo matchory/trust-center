@@ -1,21 +1,52 @@
 import { fail } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { invalidFail, type AdminActionFailure } from '$lib/server/admin/actions';
 import { recordEvent } from '$lib/server/audit';
-import { getConfig } from '$lib/server/config';
 import {
+	BRANDING_SETTING_KEY,
 	getBranding,
 	parseBranding,
 	setBranding,
 	type Branding
 } from '$lib/server/content/branding';
+import { securityTxtExpiry } from '$lib/server/content/security-txt';
+import { themeIssues, type ThemeIssue } from '$lib/server/content/theme';
+import { applyThemeAssets, discard } from '$lib/server/content/theme-assets';
 import { getDb } from '$lib/server/db/instance';
+import { setting } from '$lib/server/db/schema';
 import { clientIp } from '$lib/server/http/client-ip';
-import { getStorage, newStorageKey } from '$lib/server/storage';
-import { readUpload, UploadRejected } from '$lib/server/upload';
+import { themeIssueMessage } from '$lib/theme-issue-message';
 import type { Actions, PageServerLoad } from './$types';
 
-const LOGO_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
+const issueView = (issue: ThemeIssue) => ({
+	field: issue.field,
+	message: themeIssueMessage(issue.reason)
+});
 
-export const load: PageServerLoad = async () => ({ branding: await getBranding(getDb()) });
+export const load: PageServerLoad = async () => {
+	const db = getDb();
+
+	const [branding, row] = await Promise.all([
+		getBranding(db),
+		db
+			.select({ updatedAt: setting.updatedAt })
+			.from(setting)
+			.where(eq(setting.key, BRANDING_SETTING_KEY))
+			.limit(1)
+	]);
+
+	// A7's last-saved line. Null before anything was ever saved, which is a real
+	// state on a fresh deployment and reads as "never" rather than as an epoch.
+	// Issues of the *stored* value: a theme saved before these rules existed
+	// keeps rendering, and the page warns until it is corrected.
+	return {
+		branding,
+		updatedAt: row[0]?.updatedAt ?? null,
+		issues: themeIssues(branding).map(issueView),
+		securityExpires: securityTxtExpiry(branding.savedAt)
+	};
+};
 
 const optionalText = (value: FormDataEntryValue | null): string | null =>
 	String(value ?? '').trim() || null;
@@ -27,34 +58,24 @@ export const actions: Actions = {
 		const db = getDb();
 		const current = await getBranding(db);
 
-		let logoStorageKey = current.logoStorageKey;
-		let logoContentType = current.logoContentType;
-		let uploaded = false;
+		// Every field is read from the form or carried from the stored value, never
+		// left to its default: a submission that omits a field (an older form, a
+		// script) must not reset what an operator set elsewhere.
+		const read = (name: string, carried: unknown) => (form.has(name) ? form.get(name) : carried);
+		const readText = (name: string, carried: string | null) =>
+			form.has(name) ? optionalText(form.get(name)) : carried;
 
-		// The file field is optional: an empty one means "keep the current logo",
-		// which is why readUpload's "no file" rejection is not an error here.
-		if (form.get('logo') instanceof File && (form.get('logo') as File).size > 0) {
-			try {
-				const upload = await readUpload(form, 'logo', {
-					maxBytes: getConfig().maxUploadBytes,
-					allowedTypes: LOGO_TYPES
-				});
+		// The asset work comes before the logo's so a refusal here has not yet
+		// replaced a logo that the saved setting still points at.
+		const outcome = await applyThemeAssets(form, current);
+		if (!outcome.ok) return outcome.failure;
+		const { assets, written, replaced, logoReplaced } = outcome;
 
-				const key = newStorageKey();
-				await getStorage().put(key, upload.bytes);
-
-				const previous = logoStorageKey;
-				logoStorageKey = key;
-				logoContentType = upload.contentType as Branding['logoContentType'];
-				uploaded = true;
-
-				// Only after the replacement is safely stored.
-				if (previous) await getStorage().delete(previous);
-			} catch (cause) {
-				if (cause instanceof UploadRejected) return fail(400, { message: cause.message });
-				throw cause;
-			}
-		}
+		// "Same as accent" is a value of its own: the colour input always posts a
+		// colour, so only the checkbox can say "none".
+		const actionColor = form.has('actionSameAsAccent')
+			? null
+			: read('actionColor', current.actionColor);
 
 		let branding: Branding;
 		try {
@@ -63,22 +84,51 @@ export const actions: Actions = {
 				primaryColor: form.get('primaryColor'),
 				surfaceColor: form.get('surfaceColor'),
 				inkColor: form.get('inkColor'),
-				logoStorageKey,
-				logoContentType,
-				imprintUrl: optionalText(form.get('imprintUrl')),
-				privacyUrl: optionalText(form.get('privacyUrl')),
-				contactEmail: optionalText(form.get('contactEmail'))
+				actionColor,
+				cornerStyle: read('cornerStyle', current.cornerStyle),
+				bodyWeight: read('bodyWeight', current.bodyWeight),
+				...assets,
+				imprintUrl: readText('imprintUrl', current.imprintUrl),
+				privacyUrl: readText('privacyUrl', current.privacyUrl),
+				contactEmail: readText('contactEmail', current.contactEmail),
+				securityContactEmail: readText('securityContactEmail', current.securityContactEmail),
+				vulnerabilityPolicyUrl: readText('vulnerabilityPolicyUrl', current.vulnerabilityPolicyUrl),
+				statusPageUrl: readText('statusPageUrl', current.statusPageUrl)
 			});
-		} catch {
-			return fail(400, { message: 'invalid' });
+		} catch (cause) {
+			await discard(written);
+			// Not one of the theme's own rules (those are the issues below) but a
+			// value the stored shape refuses outright. The page words it; a code
+			// here used to be shown to the operator as the word "invalid".
+			if (cause instanceof z.ZodError) return invalidFail(cause, 'organizationName');
+			throw cause;
 		}
 
-		await setBranding(db, branding);
+		// A save always validates what was submitted, even when the stored value
+		// already has issues: the warning does not block other edits, but it does
+		// not let the same fault be saved again either. Every issue is returned so
+		// the page can mark each field; `field` and `message` name the first.
+		const issues = themeIssues(branding).map(issueView);
+		if (issues.length > 0) {
+			await discard(written);
+			return fail<AdminActionFailure & { issues: typeof issues }>(400, { ...issues[0]!, issues });
+		}
+
+		try {
+			await setBranding(db, branding);
+		} catch (cause) {
+			await discard(written);
+			throw cause;
+		}
+
+		// Only now that the setting points at the replacements.
+		await discard(replaced);
 
 		// Field names only, never values: contactEmail is personal data, and an
-		// audit row can never be corrected once written.
+		// audit row can never be corrected once written. `savedAt` moves on every
+		// save and is not a change an operator made.
 		const changed = (Object.keys(branding) as (keyof Branding)[]).filter(
-			(key) => branding[key] !== current[key]
+			(key) => key !== 'savedAt' && JSON.stringify(branding[key]) !== JSON.stringify(current[key])
 		);
 
 		await recordEvent(db, {
@@ -87,7 +137,7 @@ export const actions: Actions = {
 			subjectType: 'setting',
 			subjectId: 'branding',
 			ip: clientIp(event) ?? undefined,
-			meta: { changed, logoReplaced: uploaded }
+			meta: { changed, logoReplaced }
 		});
 
 		return { saved: true };

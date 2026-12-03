@@ -1,4 +1,7 @@
 <script lang="ts">
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -14,14 +17,17 @@
 	]);
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<h1 class="text-2xl font-semibold">{m.nav_subprocessors()}</h1>
-	<a
-		href={localizePath('/admin/subprocessors/new', data.locale)}
-		data-testid="subprocessors-new"
-		class="ml-auto rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">{m.admin_new()}</a
-	>
-</div>
+<PageHeader title={m.nav_subprocessors()}>
+	{#snippet actions()}
+		<Button
+			variant="primary"
+			href={localizePath('/admin/subprocessors/new', data.locale)}
+			data-testid="subprocessors-new"
+		>
+			{m.admin_new()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <DataTable
 	rows={data.subprocessors}
@@ -37,7 +43,7 @@
 			>
 				{item.name}
 			</a>
-			<span class="ml-2 font-mono text-xs text-neutral-400">{item.slug}</span>
+			<span class="ml-2 font-mono text-sm text-ink-muted">{item.slug}</span>
 		{:else if key === 'country'}{item.country}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}
 		{:else if key === 'coverage'}
@@ -45,14 +51,11 @@
 				<!-- Advisory only: it does not block publishing a subprocessor,
 				     because the system does not know the contract and must not
 				     pretend to (spec §7, P4.9). -->
-				<span
-					data-testid="subprocessor-notice-{item.slug}"
-					class="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900"
-				>
+				<Badge tone="warn" data-testid="subprocessor-notice-{item.slug}">
 					{item.coverage === 'removal-unannounced'
 						? m.subprocessors_notice_removal()
 						: m.subprocessors_notice_addition()}
-				</span>
+				</Badge>
 			{:else}—{/if}
 		{/if}
 	{/snippet}

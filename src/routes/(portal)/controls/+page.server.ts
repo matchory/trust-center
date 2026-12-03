@@ -1,13 +1,24 @@
+import { error } from '@sveltejs/kit';
 import { getConfig } from '$lib/server/config';
 import { listPublicControlGroups } from '$lib/server/content/controls';
 import { getDb } from '$lib/server/db/instance';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals, setHeaders }) => {
-	const groups = await listPublicControlGroups(getDb(), {
-		locale: locals.locale,
-		defaultLocale: getConfig().defaultLocale
-	});
+export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
+	const [{ sections }, all] = await Promise.all([
+		parent(),
+		listPublicControlGroups(getDb(), {
+			locale: locals.locale,
+			defaultLocale: getConfig().defaultLocale
+		})
+	]);
+	// An empty section is not a page (spec §6.1).
+	if (!sections.includes('controls')) error(404, 'Not found');
+
+	const groups = all.map((group) => ({
+		...group,
+		hasEvidence: group.controls.some((item) => item.evidence.length > 0)
+	}));
 
 	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
 	return { groups };

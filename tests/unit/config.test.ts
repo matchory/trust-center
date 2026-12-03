@@ -203,6 +203,60 @@ describe('telemetry configuration', () => {
 	});
 });
 
+describe('inbound API rate limit', () => {
+	// 120/minute/token is the budget docs/self-hosting.md §14 publishes and the
+	// inbound API spec §3.6 measures. It stays the default so an operator who
+	// sets nothing gets the documented number.
+	it('defaults to the published 120 per minute', () => {
+		expect(parseConfig(valid, COMPILED).apiRateLimitPerMinute).toBe(120);
+	});
+
+	it('reads a raised budget', () => {
+		expect(
+			parseConfig({ ...valid, API_RATE_LIMIT_PER_MINUTE: '600' }, COMPILED).apiRateLimitPerMinute
+		).toBe(600);
+	});
+
+	// A blank value is how a .env spells "unset" — the same reason
+	// OTEL_TRACES_SAMPLER_ARG reads a blank as its documented default rather
+	// than as 0, which here would be a deployment whose API refuses every call.
+	it('treats a blank value as the default rather than as zero', () => {
+		expect(
+			parseConfig({ ...valid, API_RATE_LIMIT_PER_MINUTE: '' }, COMPILED).apiRateLimitPerMinute
+		).toBe(120);
+	});
+
+	// Zero is not "unlimited" and not "off": it is an API that answers 429 to
+	// every authenticated call, which no operator means. There is deliberately
+	// no way to disable the limiter.
+	it('refuses zero and negatives', () => {
+		for (const value of ['0', '-1']) {
+			expect(() =>
+				parseConfig({ ...valid, API_RATE_LIMIT_PER_MINUTE: value }, COMPILED)
+			).toThrowError(/API_RATE_LIMIT_PER_MINUTE/);
+		}
+	});
+
+	it('refuses a fractional and a non-numeric budget', () => {
+		for (const value of ['12.5', 'lots']) {
+			expect(() =>
+				parseConfig({ ...valid, API_RATE_LIMIT_PER_MINUTE: value }, COMPILED)
+			).toThrowError(/API_RATE_LIMIT_PER_MINUTE/);
+		}
+	});
+
+	// The ceiling is 1,000/s per token, at the top of the 350–1,550/s one
+	// contended `rate_limit` row sustained under measurement (spec §3.6) — past
+	// that the row is the queue rather than the setting, so a larger value is a
+	// typo rather than a policy.
+	it('refuses a budget above the ceiling the limiter can serve', () => {
+		expect(parseConfig({ ...valid, API_RATE_LIMIT_PER_MINUTE: '60000' }, COMPILED)).toBeTruthy();
+		expect(() =>
+			parseConfig({ ...valid, API_RATE_LIMIT_PER_MINUTE: '60001' }, COMPILED)
+		).toThrowError(/API_RATE_LIMIT_PER_MINUTE/);
+	});
+});
+
 describe('egress configuration', () => {
 	it('is off by default', () => {
 		const config = parseConfig(valid, COMPILED);

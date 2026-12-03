@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { inArray } from 'drizzle-orm';
 import {
 	accessGrant,
 	accessGrantNda,
@@ -6,6 +7,9 @@ import {
 	accessRule,
 	document,
 	documentCategory,
+	documentTranslation,
+	ndaTemplate,
+	ndaTemplateVersion,
 	staffUser,
 	requester
 } from '../../src/lib/server/db/schema';
@@ -158,14 +162,21 @@ export async function seedRequest(
  */
 export async function seedRule(
 	db: Db,
-	input: { pattern: string; action?: string; priority?: number; tiers?: readonly string[] }
+	input: {
+		pattern: string;
+		action?: string;
+		priority?: number;
+		tiers?: readonly string[];
+		requiredLabelId?: string;
+	}
 ): Promise<string> {
 	const [row] = await db
 		.insert(accessRule)
 		.values({
 			pattern: input.pattern,
 			action: input.action ?? 'auto_approve',
-			priority: input.priority ?? 100
+			priority: input.priority ?? 100,
+			requiredLabelId: input.requiredLabelId ?? null
 		})
 		.returning({ id: accessRule.id });
 
@@ -193,4 +204,79 @@ export async function seedAgreement(
 
 	await publishVersion(db, versionId, input.locales);
 	return { templateId, versionId, sha256 };
+}
+
+/** `n` days from now, the offset every expiry fixture is written in terms of. */
+export function inDays(n: number): Date {
+	return new Date(Date.now() + n * 24 * 60 * 60 * 1000);
+}
+
+/**
+ * Rows a test created, so its cleanup can name them.
+ *
+ * The ordering knowledge lives here rather than in each file: `access_grant_nda`
+ * references both a grant and a template, and `nda_template_version.template_id`
+ * is ON DELETE RESTRICT — a version left behind fails a *later* file's template
+ * cleanup, not the one that leaked it, which is the shape CLAUDE.md records
+ * costing three sessions.
+ */
+export class SeededRows {
+	readonly grants: string[] = [];
+	readonly requesters: string[] = [];
+	readonly templates: string[] = [];
+	readonly documents: string[] = [];
+	readonly categories: string[] = [];
+
+	async cleanUp(db: Db): Promise<void> {
+		if (this.grants.length > 0) {
+			await db.delete(accessGrantNda).where(inArray(accessGrantNda.grantId, this.grants));
+			await db.delete(accessGrant).where(inArray(accessGrant.id, this.grants));
+		}
+		if (this.templates.length > 0) {
+			await db
+				.delete(ndaTemplateVersion)
+				.where(inArray(ndaTemplateVersion.templateId, this.templates));
+			await db.delete(ndaTemplate).where(inArray(ndaTemplate.id, this.templates));
+		}
+		if (this.documents.length > 0) {
+			await db
+				.delete(documentTranslation)
+				.where(inArray(documentTranslation.documentId, this.documents));
+			await db.delete(document).where(inArray(document.id, this.documents));
+		}
+		if (this.categories.length > 0) {
+			await db.delete(documentCategory).where(inArray(documentCategory.id, this.categories));
+		}
+		if (this.requesters.length > 0) {
+			await db.delete(requester).where(inArray(requester.id, this.requesters));
+		}
+	}
+}
+
+/**
+ * A live grant requiring one agreement that is renderable in `locales` today.
+ *
+ * The starting point for both of §4's drifts: retire its versions, or ask
+ * `blockedGrants` for a locale set the version has no body for. A grant cannot
+ * be *created* blocked — `recordRequirements` refuses that — so a test for the
+ * blocked reading has to build a healthy one and then break the world around it.
+ */
+export async function seedGrantRequiringAgreement(
+	db: Db,
+	seeded: SeededRows,
+	input: { locales: readonly string[]; slug?: string }
+): Promise<{ grantId: string; templateId: string }> {
+	const { templateId } = await seedAgreement(db, {
+		slug: input.slug ?? `blocked-${randomUUID().slice(0, 8)}`,
+		locales: input.locales
+	});
+	seeded.templates.push(templateId);
+
+	const requesterId = await seedRequester(db, { email: `blocked-${randomUUID()}@blocked.example` });
+	seeded.requesters.push(requesterId);
+
+	const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
+	seeded.grants.push(grantId);
+
+	return { grantId, templateId };
 }

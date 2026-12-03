@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { recordEvent } from '../../src/lib/server/audit';
 import { createDb } from '../../src/lib/server/db';
 import { auditBatch, auditBatchShipment } from '../../src/lib/server/db/schema';
-import { insertBatch, seedCursorAtHorizon } from '../helpers/auditsink';
+import { batchRow, insertBatch, seedCursorAtHorizon } from '../helpers/auditsink';
 import type { Db } from '../../src/lib/server/db';
 
 /**
@@ -43,7 +43,9 @@ vi.mock('../../src/lib/server/config', () => ({
 	})
 }));
 
-const { auditSinkStatus } = await import('../../src/lib/server/auditsink/status');
+const { auditSinkBacklog, auditSinkStatus, resetAuditSinkStatusCache, BACKLOG_THRESHOLD_MS } =
+	await import('../../src/lib/server/auditsink/status');
+const { readCursor } = await import('../../src/lib/server/auditsink/reader');
 const { resetObjectLockProbes } = await import('../../src/lib/server/auditsink/s3');
 
 let db: Db;
@@ -71,10 +73,47 @@ beforeEach(async () => {
 	s3Configured.mockReturnValue(true);
 	syslogConfigured.mockReturnValue(false);
 	resetObjectLockProbes();
+	// The nav badge's answer is memoised per process, so a file that moves the
+	// fixtures between cases has to forget it — the same reason the object-lock
+	// probes are cleared above. Nothing else here is cached: the coverage
+	// figures are read fresh on every call.
+	resetAuditSinkStatusCache();
 	vi.clearAllMocks();
 });
 
 describe('auditSinkStatus', () => {
+	/** The ledger's own head, read the way the panel reads it. */
+	async function ledgerHead(): Promise<bigint> {
+		// `::text` in the projection: `db.execute` applies no type parsers, so an
+		// `int8` arrives as a string either way — reading it as text is what says
+		// so at the call site.
+		const rows = (await db.execute(
+			sql`SELECT coalesce(max(seq), 0)::text AS seq FROM audit_event`
+		)) as unknown as { seq: string }[];
+
+		return BigInt(rows[0]!.seq);
+	}
+
+	/**
+	 * A batch chained onto the cursor head that records the ledger's current
+	 * head as the highest sequence it covers — the boundary the tail counts
+	 * from. `batchRow`'s fixture `max_seq` is 1, which on a ledger this suite
+	 * can never empty is far below the head.
+	 */
+	async function batchCoveringHead(): Promise<{ id: string }> {
+		const [head, cursor] = await Promise.all([ledgerHead(), readCursor(db)]);
+		const [row] = await db
+			.insert(auditBatch)
+			.values({
+				...batchRow({ prev: [cursor.xmin, cursor.seq], cursor: [cursor.xmin, cursor.seq + 1n] }),
+				minSeq: head,
+				maxSeq: head
+			})
+			.returning({ id: auditBatch.id });
+
+		return { id: row!.id };
+	}
+
 	it('reports coverage as a comparison, not a keyset re-scan', async () => {
 		// Spec §10: "rows not yet batched" from the keyset would be an
 		// unindexable sequential scan per render, and would read zero in exactly
@@ -88,7 +127,70 @@ describe('auditSinkStatus', () => {
 		expect(Number(status.coverage.eventMaxSeq)).toBeGreaterThan(
 			Number(status.coverage.batchedMaxSeq)
 		);
-		expect(status.coverage.eventCount).toBeGreaterThan(0);
+	});
+
+	it('counts the tail above the last batched sequence exactly', async () => {
+		// The figure the panel renders instead of the ledger's height (§10, and
+		// backlog AUDIT-COUNT): events recorded above the highest sequence any
+		// batch covers. Exact rather than a delta, and it can be: the boundary is
+		// placed at the head, so what is above it is only what this case wrote —
+		// which is the one way to pin an exact figure against a table that
+		// forbids DELETE.
+		await batchCoveringHead();
+
+		for (let index = 0; index < 3; index++) {
+			await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.tail' });
+		}
+
+		expect((await auditSinkStatus(db)).coverage.unshippedTail).toBe(3);
+	});
+
+	it('equals what is unshipped once a batch has gone out', async () => {
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.tail.shipped' });
+		const batch = await batchCoveringHead();
+		await db
+			.insert(auditBatchShipment)
+			.values({ batchId: batch.id, sink: 's3', shippedAt: new Date(), digest: 'x'.repeat(64) });
+
+		for (let index = 0; index < 4; index++) {
+			await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.tail.after' });
+		}
+
+		const status = await auditSinkStatus(db);
+
+		expect(status.coverage.unshippedTail).toBe(4);
+		expect(status.sinks.find((sink) => sink.name === 's3')!.pending).toBe(0);
+	});
+
+	it('counts from the batch boundary and not from the shipment', async () => {
+		// A batch cut but not yet shipped takes its rows out of the tail, and the
+		// per-sink pending count is what shows them still waiting. One number
+		// cannot carry both: it would report a reader that has stopped and a sink
+		// that has stopped as the same fault, and they have different remedies.
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.tail.pending' });
+		await batchCoveringHead();
+
+		const status = await auditSinkStatus(db);
+
+		expect(status.coverage.unshippedTail).toBe(0);
+		expect(status.sinks.find((sink) => sink.name === 's3')!.pending).toBe(1);
+	});
+
+	it('reports no tail at all while no batch covers any event', async () => {
+		// The default deployment: `AUDIT_SINK_ENABLED` is false, so no batch is
+		// ever cut and there is no boundary to count from. Null rather than the
+		// whole ledger — "everything is outstanding" is true, but it costs the
+		// unbounded count this figure exists to retire and reads as an alarm on a
+		// deployment that never asked for a sink (§10).
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.tail.nosink' });
+
+		const status = await auditSinkStatus(db);
+
+		expect(status.coverage.unshippedTail).toBeNull();
+		expect(status.coverage.batchedMaxSeq).toBe('0');
+		// The comparison the compliance claim rests on is still exact and still
+		// fresh: the head moved with the event just recorded.
+		expect(Number(status.coverage.eventMaxSeq)).toBeGreaterThan(0);
 	});
 
 	it('counts a batch nobody has claimed yet as pending', async () => {
@@ -194,7 +296,74 @@ describe('auditSinkStatus', () => {
 
 		expect(status.coverage.batchCount).toBe(0);
 		expect(status.coverage.batchedMaxSeq).toBe('0');
+		expect(status.coverage.unshippedTail).toBeNull();
 		expect(status.coverage.lastBatchAt).toBeNull();
 		expect(status.sinks.every((sink) => sink.pending === 0)).toBe(true);
+	});
+});
+
+/**
+ * The badge in the admin navigation, against the real query. Its memoisation
+ * is pinned in `tests/unit/auditsink-status-cache.test.ts`, where the number
+ * of queries can be counted; what this covers is the answer itself.
+ */
+describe('auditSinkBacklog', () => {
+	/** A pending batch whose `created_at` is `ageMs` old, chained onto the head. */
+	async function pendingBatchAged(ageMs: number): Promise<Date> {
+		const head = await readCursor(db);
+		const createdAt = new Date(Date.now() - ageMs);
+
+		await db.insert(auditBatch).values({
+			...batchRow({ prev: [head.xmin, head.seq], cursor: [head.xmin, head.seq + 1n] }),
+			createdAt
+		});
+
+		return createdAt;
+	}
+
+	it('reports nothing while no batch is waiting', async () => {
+		await seedCursorAtHorizon(db);
+
+		expect(await auditSinkBacklog(db)).toBeNull();
+	});
+
+	it('reports the oldest waiting batch once it is past the threshold', async () => {
+		await seedCursorAtHorizon(db);
+		const stuckSince = await pendingBatchAged(BACKLOG_THRESHOLD_MS + 60_000);
+
+		const backlog = await auditSinkBacklog(db);
+
+		expect(backlog).not.toBeNull();
+		// Within a second rather than to the millisecond: `min(created_at)` comes
+		// back from `db.execute` as Postgres text, which the caller parses.
+		expect(Math.abs(backlog!.oldestAt.getTime() - stuckSince.getTime())).toBeLessThan(1_000);
+	});
+
+	it('stays silent for a batch still inside the threshold', async () => {
+		// §3.1 puts the latency budget at minutes to hours: the ordinary rhythm
+		// of a working sink must never raise the badge.
+		await seedCursorAtHorizon(db);
+		await pendingBatchAged(BACKLOG_THRESHOLD_MS - 60_000);
+
+		expect(await auditSinkBacklog(db)).toBeNull();
+	});
+
+	it('ignores a batch that has already shipped to every configured sink', async () => {
+		await seedCursorAtHorizon(db);
+		const head = await readCursor(db);
+		const createdAt = new Date(Date.now() - BACKLOG_THRESHOLD_MS - 60_000);
+		const [batch] = await db
+			.insert(auditBatch)
+			.values({
+				...batchRow({ prev: [head.xmin, head.seq], cursor: [head.xmin, head.seq + 1n] }),
+				createdAt
+			})
+			.returning({ id: auditBatch.id });
+
+		await db
+			.insert(auditBatchShipment)
+			.values({ batchId: batch!.id, sink: 's3', shippedAt: new Date(), digest: 'x'.repeat(64) });
+
+		expect(await auditSinkBacklog(db)).toBeNull();
 	});
 });

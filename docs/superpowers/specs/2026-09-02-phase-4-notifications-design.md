@@ -390,7 +390,7 @@ which is when they know what it covers. This needs no new mechanism and no new a
 than one statement. The set is submitted complete every time so an empty selection clears it, and the
 audit `meta` records `subprocessorCount` rather than the ids — both following the control editor,
 which settled these questions already. Reusing that groove is *not* the generalisation
-`docs/superpowers/phase-3-carryover.md` warns against: the helper is unchanged, and an update post is
+Phase 3 warned against: the helper is unchanged, and an update post is
 a translatable content type, which is exactly what it is scoped to.
 
 ---

@@ -12,7 +12,7 @@
 {#if !enabled}
 	<p
 		data-testid="integrations-egress-off"
-		class="mb-6 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+		class="mb-6 rounded-md border border-warn bg-warn-surface p-3 text-sm text-warn"
 	>
 		{m.admin_integrations_egress_off()}
 	</p>

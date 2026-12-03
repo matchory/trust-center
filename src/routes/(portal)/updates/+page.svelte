@@ -1,11 +1,17 @@
 <script lang="ts">
-	import Badge from '$lib/components/portal/Badge.svelte';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
-	import SectionHeading from '$lib/components/portal/SectionHeading.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
-	import { formatDate } from '$lib/format';
+	import StatusPill from '$lib/components/portal/StatusPill.svelte';
+	import {
+		PAGE_HEADER,
+		PAGE_LEAD,
+		TIMELINE_ITEM,
+		TIMELINE_LIST
+	} from '$lib/components/portal/styles';
+	import { formatDay } from '$lib/format';
+	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import { updateKindLabel } from '$lib/portal/update-kinds';
+	import { updateKindLabel } from '$lib/portal/words';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -13,40 +19,49 @@
 
 <Seo
 	baseUrl={data.baseUrl}
-	title={m.nav_updates()}
-	description={m.updates_intro()}
+	title={m.portal_nav_updates()}
+	description={m.portal_updates_lead()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
 	defaultLocale={data.defaultLocale}
 />
 
-<SectionHeading title={m.nav_updates()} description={m.updates_intro()} />
+<header class={PAGE_HEADER}>
+	<h1 class="p-title">{m.portal_nav_updates()}</h1>
+	<p class={PAGE_LEAD} data-testid="updates-lead">
+		{m.portal_updates_lead()}
+	</p>
+	<p class="p-noprint mt-3">
+		<a href={localizePath('/subscribe', data.locale)} class="p-link"
+			>{m.portal_updates_subscribe_link()}</a
+		>
+	</p>
+</header>
 
 {#if data.posts.length === 0}
-	<p data-testid="updates-empty" class="text-neutral-600">{m.updates_empty()}</p>
+	<p data-testid="updates-empty" class="text-ink-muted">{m.portal_updates_empty()}</p>
 {:else}
-	<ol class="grid gap-4">
+	<!-- The home page's timeline, from the same two class strings. role="list"
+	     because preflight removes the list style and Safari then drops the
+	     semantics that carry the order. -->
+	<ol role="list" class="mb-12 {TIMELINE_LIST}">
 		{#each data.posts as post (post.id)}
-			<li>
-				<article
-					data-testid="update-{post.slug}"
-					id={post.slug}
-					class="rounded-lg border border-neutral-200 bg-white p-5"
-				>
-					<div class="flex flex-wrap items-baseline gap-2">
-						<Badge tone="neutral">{updateKindLabel(post.kind)}</Badge>
-						<time datetime={post.publishedAt.toISOString()} class="text-sm text-neutral-500">
-							{formatDate(post.publishedAt, data.locale)}
-						</time>
+			<li class="{TIMELINE_ITEM} pb-10 last:pb-0">
+				<article data-testid="update-{post.slug}" id="update-{post.slug}">
+					<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+						<time datetime={post.publishedAt.toISOString()} class="p-small text-ink-muted"
+							>{formatDay(post.publishedAt, data.locale)}</time
+						>
+						<StatusPill tone="neutral">{updateKindLabel(post.kind)}</StatusPill>
 						{#if post.isTranslationFallback}
 							<FallbackNotice locale={post.translationLocale} />
 						{/if}
 					</div>
 
-					<h2 class="mt-2 font-medium">{post.title}</h2>
-					<!-- Plain text, for the same reason as the FAQ. -->
-					<p class="mt-1 whitespace-pre-line text-neutral-600">{post.body}</p>
+					<h2 class="mt-2 p-group">{post.title}</h2>
+					<!-- Plain text, for the same reason as the Questions page. -->
+					<p class="mt-1 max-w-[62ch] whitespace-pre-line">{post.body}</p>
 				</article>
 			</li>
 		{/each}

@@ -52,7 +52,30 @@ describe('startTelemetry', () => {
 		await shutdownTelemetry();
 	});
 
-	it('is idempotent, so a second call does not stack providers', async () => {
+	// 30 seconds rather than vitest's 5-second default, and the number is a
+	// measurement rather than a guess (backlog TELEMETRY-PROVIDER-TIMEOUT).
+	//
+	// This case was failing intermittently — 3 of 6 full unit runs on an idle
+	// machine — and the cost is `shutdownTelemetry()`, not the SDK import the
+	// entry blamed. Timed separately under a full-suite run: the seven awaited
+	// SDK imports take 79–131 ms, `startTelemetry` 100–232 ms, the second
+	// (guarded) call 1 ms, and **shutdown 4.3–11.0 s**.
+	//
+	// The reason is `startTelemetry`'s four observable queue-depth gauges. A
+	// reader's shutdown does a final collect, which invokes every one of them,
+	// and each callback dynamically imports `db/instance` plus its domain module
+	// — deliberately, so that importing telemetry never reaches for a connection
+	// (see provider.ts). Here those imports are cold and go through Vite's module
+	// runner while every other test file competes for the machine, so the
+	// operation being timed is really four cold imports of the data layer.
+	// Building the same two providers with **no instruments registered** shuts
+	// down in ~1 ms, which is what rules out the exporters and the dead port.
+	//
+	// So this is a test-environment cost, not a product defect: in a running
+	// deployment those modules are long since warm and the gauges query a live
+	// database. Raising the budget is the honest fix — the alternative, not
+	// registering the gauges, would test something other than what ships.
+	it('is idempotent, so a second call does not stack providers', { timeout: 30_000 }, async () => {
 		await expect(startTelemetry(on)).resolves.toBe(true);
 
 		// The inverse of the disabled-path assertion: a provider is genuinely

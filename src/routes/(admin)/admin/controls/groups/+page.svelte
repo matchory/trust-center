@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import FormField from '$lib/components/admin/FormField.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Textarea from '$lib/components/ui/Textarea.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -10,80 +15,67 @@
 		group.translations.find((translation) => translation.locale === locale)?.description ?? '';
 </script>
 
-<h1 class="mb-6 text-2xl font-semibold">{m.admin_groups()}</h1>
+<PageHeader title={m.admin_groups()} />
 
-<form
-	method="POST"
-	action="?/create"
-	use:enhance
-	class="mb-8 grid gap-3 rounded border bg-white p-4"
->
-	<FormField label={m.admin_slug()}>
-		<input data-testid="group-slug" name="slug" required class="rounded border px-2 py-1" />
-	</FormField>
+<form method="POST" action="?/create" use:enhance class="mb-8 grid gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<Field label={m.admin_slug()}>
+				<Input data-testid="group-slug" name="slug" required />
+			</Field>
 
-	{#each data.locales as locale (locale)}
-		<FormField label={`${m.admin_name()} (${locale})`}>
-			<input
-				data-testid="group-name-{locale}"
-				name="name.{locale}"
-				class="rounded border px-2 py-1"
-			/>
-		</FormField>
+			{#each data.locales as locale (locale)}
+				<Field label={`${m.admin_name()} (${locale})`}>
+					<Input data-testid="group-name-{locale}" name="name.{locale}" />
+				</Field>
 
-		<FormField label={`${m.admin_description()} (${locale})`}>
-			<textarea
-				data-testid="group-description-{locale}"
-				name="description.{locale}"
-				rows="2"
-				class="rounded border px-2 py-1"></textarea>
-		</FormField>
-	{/each}
+				<Field label={`${m.admin_description()} (${locale})`}>
+					<Textarea data-testid="group-description-{locale}" name="description.{locale}" rows={2} />
+				</Field>
+			{/each}
 
-	{#if form?.field === 'slug'}
-		<p data-testid="error-slug" class="text-sm text-red-700">{m.admin_error_slug()}</p>
-	{/if}
+			{#if form?.field === 'slug'}
+				<p data-testid="error-slug" class="text-sm text-danger">{m.admin_error_slug()}</p>
+			{/if}
 
-	<button
-		data-testid="group-create"
-		class="justify-self-start rounded bg-neutral-900 px-3 py-1.5 text-white"
-	>
-		{m.admin_new()}
-	</button>
+			<Button variant="primary" data-testid="group-create" class="justify-self-start">
+				{m.admin_new()}
+			</Button>
+		</div>
+	</Panel>
 </form>
 
-<ul class="divide-y rounded border bg-white">
+<ul class="divide-y rounded border border-line bg-panel">
 	{#each data.groups as group (group.id)}
 		<li class="p-4" data-testid="group-row-{group.slug}">
 			<form method="POST" action="?/update" use:enhance class="flex flex-wrap items-end gap-3">
 				<input type="hidden" name="id" value={group.id} />
 				<span class="font-medium">{group.names[data.locale] ?? group.slug}</span>
-				<span class="font-mono text-sm text-neutral-500">{group.slug}</span>
+				<span class="font-mono text-sm text-ink-muted">{group.slug}</span>
 
 				{#each data.locales as locale (locale)}
-					<FormField label={locale}>
-						<input
+					<Field label={locale}>
+						<Input
 							name="name.{locale}"
 							value={group.names[locale] ?? ''}
 							placeholder={m.admin_not_translated()}
-							class="rounded border px-2 py-1"
 						/>
-					</FormField>
+					</Field>
 
-					<FormField label={`${m.admin_description()} (${locale})`}>
-						<textarea
+					<Field label={`${m.admin_description()} (${locale})`}>
+						<Textarea
 							name="description.{locale}"
-							rows="2"
+							rows={2}
 							placeholder={m.admin_not_translated()}
-							class="rounded border px-2 py-1">{descriptionFor(group, locale)}</textarea
-						>
-					</FormField>
+							value={descriptionFor(group, locale)}
+						/>
+					</Field>
 				{/each}
 
-				<button class="rounded border px-3 py-1.5 text-sm">{m.admin_save()}</button>
+				<Button>{m.admin_save()}</Button>
 			</form>
 		</li>
 	{:else}
-		<li class="p-4 text-neutral-500">{m.admin_no_entries()}</li>
+		<li class="p-4 text-ink-muted">{m.admin_no_entries()}</li>
 	{/each}
 </ul>

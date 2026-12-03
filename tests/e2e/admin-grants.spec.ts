@@ -1,0 +1,140 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from './fixtures';
+import { eq } from 'drizzle-orm';
+import { createDb, type Db } from '../../src/lib/server/db';
+import { accessGrant, ndaTemplateVersion } from '../../src/lib/server/db/schema';
+import { seedAgreement, seedInertGrant, seedRequester } from '../setup/fixtures';
+import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
+}
+
+let db: Db;
+let closeDb: () => Promise<void>;
+
+test.beforeAll(async () => {
+	({ db, close: closeDb } = createDb(databaseUrl));
+});
+
+test.afterAll(async () => {
+	await closeDb();
+});
+
+/**
+ * A live grant waiting on one agreement, built through the server modules
+ * rather than the admin forms: what these cases are about is the grants screen,
+ * and driving nine editors to reach it would make them a test of the editors.
+ *
+ * Both enabled locales get a body — this deployment runs `LOCALES=de,en`, and a
+ * version missing one is not renderable, which is the state the *blocked* case
+ * has to create on purpose rather than by accident.
+ */
+async function inertGrant(): Promise<{ grantId: string; templateId: string; email: string }> {
+	const stamp = randomUUID().slice(0, 8);
+	const { templateId } = await seedAgreement(db, {
+		slug: `grants-e2e-${stamp}`,
+		locales: ['de', 'en']
+	});
+	const email = `grants-e2e-${stamp}@grants-e2e.example`;
+	const requesterId = await seedRequester(db, { email });
+	const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
+
+	return { grantId, templateId, email };
+}
+
+test('a grant has a detail view, and it holds what the narrow table sheds', async ({ page }) => {
+	// `GRANT-DETAIL-MISSING`: A9 sheds Firma and Erteilt "into the detail view",
+	// and until this route existed they were shed into nowhere.
+	const { grantId, email } = await inertGrant();
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/de/admin/grants/${grantId}`);
+
+	await expect(page.getByTestId('grant-detail-granted')).not.toBeEmpty();
+	await expect(page.getByTestId('grant-detail-company')).not.toBeEmpty();
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Zustimmung ausstehend');
+	// The record segment is the route's to supply, and its text is the same
+	// string the <h1> shows, so the bar and the heading cannot disagree (§7.3).
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText(email);
+
+	// The frozen set, with each agreement's disposition — the half of a decision
+	// an auditor asks about.
+	await expect(page.getByTestId('grant-detail-requirements')).toContainText('Erforderlich');
+});
+
+test('a grant id that is not a uuid is a 404, not a 500', async ({ page }) => {
+	// An unvalidated parameter reaches Postgres as a cast error, and the page
+	// that should have said no 500s instead (precedent: ?/revoke).
+	await signInAsAdmin(page);
+
+	const response = await page.goto('/de/admin/grants/not-a-uuid');
+
+	expect(response?.status()).toBe(404);
+});
+
+test('a blocked grant says so in its badge and in a row of its own', async ({ page }) => {
+	// §4's first drift, on A4: the agreement was renderable when the grant was
+	// minted and stopped being so afterwards. §5.3: the problem gets its own
+	// full-width row directly under the grant it belongs to — never a red
+	// sentence squeezed into a cell.
+	const { grantId, templateId } = await inertGrant();
+	await db
+		.update(ndaTemplateVersion)
+		.set({ retiredAt: new Date() })
+		.where(eq(ndaTemplateVersion.templateId, templateId));
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants');
+
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Blockiert');
+	// The sub-row's id is the row's plus `-problem`: `DataTable` composes row ids
+	// with no `-row-` segment, so reusing the row's own would make every
+	// existing row assertion a strict-mode violation.
+	await expect(page.getByTestId(`grant-${grantId}-problem`)).toBeVisible();
+	// The blocked sentence kept its id when it moved out of the cell (spec §10).
+	await expect(page.getByTestId(`grant-blocked-${grantId}`)).toBeVisible();
+
+	// A blocked grant is live, so it rests under *Active* — which is where an
+	// operator meets it, and where its badge and sub-row say what is wrong.
+	//
+	// There is no Blocked pill any more. A4 draws none (phase 6), and the filter
+	// was a fourth way of saying what the badge, the sub-row and the Overview's
+	// own tile already say.
+	await expect(page.getByTestId(`grant-${grantId}`)).toBeVisible();
+
+	// The segments still carry their state in the query string, and it still
+	// survives a reload — §11 asks for that assertion, on whichever pills exist.
+	await page.getByTestId('grant-segment-ended').click();
+	await expect(page).toHaveURL(/\?segment=ended$/);
+	await page.reload();
+	await expect(page.getByTestId('grant-segment-ended')).toHaveAttribute('aria-current', 'true');
+});
+
+test('a revoked grant stays visible, struck through, with the date it ended', async ({ page }) => {
+	// §9.3, and the reason: these screens get printed into audit packs.
+	const { grantId } = await inertGrant();
+	await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants');
+
+	const row = page.getByTestId(`grant-${grantId}`);
+	await expect(row).toBeVisible();
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Entzogen');
+	await expect(page.getByTestId(`grant-revoked-${grantId}`)).toContainText('Entzogen am');
+	// Struck through, which is how the row reads as ended rather than as one of
+	// the live ones it sits between.
+	await expect(row).toHaveClass(/line-through/);
+});
+
+test('the grants list links each row to its detail view', async ({ page }) => {
+	const { grantId, email } = await inertGrant();
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants');
+
+	await page.getByTestId(`grant-${grantId}`).getByRole('link', { name: email }).click();
+	await expect(page).toHaveURL(new RegExp(`/de/admin/grants/${grantId}$`));
+});

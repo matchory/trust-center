@@ -18,6 +18,11 @@ export interface PublicAnswerGroup {
 	answers: PublicAnswer[];
 }
 
+/** The only visibility the portal shows; exported for the search, which must agree with the list. */
+export function publicAnswer() {
+	return eq(answer.visibility, 'public');
+}
+
 export async function listPublicAnswers(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
@@ -25,7 +30,7 @@ export async function listPublicAnswers(
 	const rows = await db
 		.select()
 		.from(answer)
-		.where(eq(answer.visibility, 'public'))
+		.where(publicAnswer())
 		.orderBy(asc(answer.category), asc(answer.position), asc(answer.slug));
 
 	if (rows.length === 0) return [];
@@ -154,15 +159,18 @@ export async function updateAnswer(
 		visibility: AnswerVisibility;
 		position: number;
 	}>
-): Promise<void> {
-	await db
+): Promise<boolean> {
+	const changed = await db
 		.update(answer)
 		.set({ ...input, updatedAt: new Date() })
-		.where(eq(answer.id, id));
+		.where(eq(answer.id, id))
+		.returning({ id: answer.id });
+	return changed.length > 0;
 }
 
-export async function deleteAnswer(db: Db, id: string): Promise<void> {
-	await db.delete(answer).where(eq(answer.id, id));
+export async function deleteAnswer(db: Db, id: string): Promise<boolean> {
+	const gone = await db.delete(answer).where(eq(answer.id, id)).returning({ id: answer.id });
+	return gone.length > 0;
 }
 
 export async function setAnswerTranslation(

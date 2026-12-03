@@ -1,0 +1,2 @@
+DROP INDEX "event_delivery_outcome_idx";--> statement-breakpoint
+CREATE INDEX "event_delivery_outcome_idx" ON "event_delivery" USING btree ("endpoint_id","created_at" DESC NULLS FIRST,"id" DESC NULLS FIRST);

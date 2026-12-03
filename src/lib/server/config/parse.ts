@@ -4,6 +4,12 @@ import type { AllowEntry } from '../egress/destination';
 import { SYSLOG_FACILITIES } from '../auditsink/syslog-message';
 
 /**
+ * The sender a deployment gets when it sets none. A placeholder, not an
+ * address anybody reads mail from, so the portal never names it to a visitor.
+ */
+export const DEFAULT_MAIL_FROM = 'trust-center@localhost';
+
+/**
  * A `.env` conventionally spells "unset" as `KEY=`, which reaches us as an empty
  * string rather than as undefined — and `.optional()` accepts only the latter.
  * Without this, copying .env.example verbatim produces a deployment that
@@ -125,6 +131,12 @@ export interface AppConfig {
 	ndaAcceptanceDueDays: number;
 	/** Directory holding the four faces the record PDF and the watermark embed. */
 	ndaFontDir: string;
+	/**
+	 * Authenticated `/api/v1` calls one token may make per minute. Per token,
+	 * not per deployment — the bucket is one `rate_limit` row per token
+	 * (inbound API spec §3.6).
+	 */
+	apiRateLimitPerMinute: number;
 	mail: {
 		smtpUrl: string | undefined;
 		from: string;
@@ -220,7 +232,7 @@ function buildSchema(compiledLocales: readonly string[]) {
 			// server. getMailer() throws a named error when a send is attempted
 			// without it, rather than the application refusing to start.
 			SMTP_URL: blankAsUndefined(z.string().url()),
-			MAIL_FROM: z.string().min(1).default('trust-center@localhost'),
+			MAIL_FROM: z.string().min(1).default(DEFAULT_MAIL_FROM),
 			MAIL_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
 			STAFF_NOTIFICATION_EMAIL: blankAsUndefined(z.string().email()),
 			// Standard OTel variable names, read and validated here rather than by
@@ -325,7 +337,26 @@ function buildSchema(compiledLocales: readonly string[]) {
 			// its digest (spec §5.3).
 			AUDIT_SINK_SYSLOG_MAX_MESSAGE_BYTES: blankAsUndefined(
 				z.coerce.number().int().positive()
-			).default(8192)
+			).default(8192),
+			// Subsystem D's published budget, now a setting rather than a
+			// release (backlog `RATE-GUESS`). The whole integration story is
+			// "the operator runs their own automation beside it", so a number
+			// only we can change is a support ticket.
+			//
+			// Bounded at both ends on purpose. 0 is not "off" — it is an API
+			// that 429s every authenticated call — and there is deliberately no
+			// value that disables the limiter. The 60,000 ceiling is 1,000/s per
+			// token, at the top of the 350–1,550/s one contended `rate_limit`
+			// row sustained under measurement (inbound API spec §3.6): past
+			// that the row is the queue rather than the setting, so a larger
+			// number is a typo rather than a policy.
+			//
+			// blankAsUndefined + .default, like OTEL_TRACES_SAMPLER_ARG: a `.env`
+			// spells "unset" as `KEY=`, and reading that as 0 would be the one
+			// misconfiguration that takes the API down silently.
+			API_RATE_LIMIT_PER_MINUTE: blankAsUndefined(
+				z.coerce.number().int().min(1).max(60_000)
+			).default(120)
 		})
 		.superRefine((value, ctx) => {
 			const unsupported = value.LOCALES.filter((locale) => !compiledLocales.includes(locale));
@@ -478,6 +509,7 @@ export function parseConfig(
 		accessGrantReminderDays: parsed.ACCESS_GRANT_REMINDER_DAYS,
 		ndaAcceptanceDueDays: parsed.NDA_ACCEPTANCE_DUE_DAYS,
 		ndaFontDir: parsed.NDA_FONT_DIR,
+		apiRateLimitPerMinute: parsed.API_RATE_LIMIT_PER_MINUTE,
 		mail: {
 			smtpUrl: parsed.SMTP_URL,
 			from: parsed.MAIL_FROM,

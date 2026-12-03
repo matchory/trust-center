@@ -26,12 +26,18 @@ export interface SinkStatus {
  * system column — and it would read zero in exactly the two cases that matter:
  * a forged cursor (§2.1) and a period when the sink was off (§3.4). Comparing
  * the log's own height against what the batches recorded detects both.
+ *
+ * `unshippedTail` is that comparison counted rather than left to the reader's
+ * subtraction, and it is not the rejected figure: its boundary is the `max_seq`
+ * the batches themselves recorded, not the keyset, so it is an index range on
+ * `seq` and reads *large* — never zero — for a period when the sink was off.
  */
 export interface SinkCoverage {
-	eventCount: number;
 	eventMaxSeq: string;
 	batchCount: number;
 	batchedMaxSeq: string;
+	/** Null when no batch covers any event; see `unshippedTail`. */
+	unshippedTail: number | null;
 	lastBatchAt: Date | null;
 	lastAttestedAt: Date | null;
 }
@@ -48,6 +54,32 @@ export interface AuditSinkStatus {
 	enabled: boolean;
 	sinks: SinkStatus[];
 	coverage: SinkCoverage;
+}
+
+/**
+ * How long a backlog answer is reused, per replica.
+ *
+ * The badge answers one question — is the oldest pending batch older than
+ * `BACKLOG_THRESHOLD_MS` — and that is a quantity measured in hours, so an
+ * answer up to a minute old cannot mislead anyone: a sink that is stuck stays
+ * stuck, and a sink that recovers drops the badge one window later. It is also
+ * advisory: nothing writes on it and no decision hangs off it, which is what
+ * makes per-replica memory safe — two replicas may disagree for a minute about
+ * a state that persists for hours, and neither is wrong in a way that matters.
+ *
+ * The alternatives were worse. Storing the answer for the whole fleet means a
+ * write from a page render, and a stored answer goes stale exactly when the
+ * job that would refresh it has stopped — which is the failure the badge
+ * exists to show. Streaming the promise from the layout load hides the latency
+ * without removing the query.
+ */
+const BACKLOG_CACHE_MS = 60_000;
+
+let backlogCache: { at: number; value: { oldestAt: Date } | null } | null = null;
+
+/** Exposed for tests; production never needs to forget the badge's answer. */
+export function resetAuditSinkStatusCache(): void {
+	backlogCache = null;
 }
 
 /**
@@ -104,12 +136,71 @@ async function shipmentFacts(
 	);
 }
 
+/**
+ * The exact number of audit events above the highest sequence any batch
+ * covers — the log's uncovered tail.
+ *
+ * This replaced `count(*)` over the whole of `audit_event`, which was this
+ * panel's one unbounded scan: the table is append-only, never pruned, and
+ * grows with the deployment's age, so the panel got slower forever and no
+ * cache could fix that, only defer it (B1 §4.1). Retiring it needed the panel
+ * to stop promising a ledger total, which is a decision about what is
+ * asserted, not a refactor — taken because the total is not a figure an
+ * operator acts on. Nobody remediates 4.2 million events; they remediate the
+ * 900 that have not left the box.
+ *
+ * Three properties, in the order they were argued:
+ *
+ * - **Exact.** Every batched row has `seq <= max_seq` of its own batch, so
+ *   every row above the greatest recorded `max_seq` is certainly in no batch
+ *   and certainly unshipped. It is a lower bound on "unbatched" rather than
+ *   the whole of it, because `seq` is issued in request order and not in
+ *   commit order — a late-committing row below the boundary can still be
+ *   unbatched, which is exactly why the batch cursor is `(xmin, seq)` and not
+ *   `seq` alone (spec §2.1). Counting *those* means the `xmin` scan §10
+ *   rejects; this counts the tail it names, exactly.
+ * - **Bounded by the gap, not by the ledger.** `seq > boundary` is an index
+ *   range on `audit_event_seq_unique` (drizzle/0003). Measured on a 2M-row
+ *   ledger: the whole-ledger count was 1,573 buffers and 57ms, and 4,151
+ *   buffers once 200k rows sat outside the visibility map; a 900-row tail is
+ *   9 to 20 buffers and 0.13ms, and stays there however old the ledger gets.
+ *   A large gap costs in proportion — a 1M-row tail is 2,744 buffers and 35ms
+ *   — and that is the honest shape: the cost tracks the thing the operator is
+ *   being asked to fix, and falls back to nothing when they fix it.
+ * - **Uncached.** Nothing to amortise, and a memo would hold the figure stale
+ *   for its window precisely while a sink falls behind, which is the one
+ *   moment this number is read.
+ *
+ * Null when no batch covers any event, which is the default deployment: the
+ * sink is off, nothing was ever cut, and there is no boundary. "Everything is
+ * outstanding" is true there, but stating it as a count would both restore the
+ * unbounded scan and read as an alarm against a deployment that never asked
+ * for a sink (§9's honesty note). The panel says so in words instead.
+ */
+async function unshippedTail(db: Db, batchedMaxSeq: string): Promise<number | null> {
+	if (batchedMaxSeq === '0') return null;
+
+	const rows = (await db.execute(sql`
+		SELECT count(*)::int AS count
+		FROM audit_event
+		WHERE seq > ${BigInt(batchedMaxSeq)}
+	`)) as unknown as { count: number }[];
+
+	return rows[0]?.count ?? 0;
+}
+
 async function coverage(db: Db): Promise<SinkCoverage> {
-	const [events, batches, attested] = await Promise.all([
+	const [head, batches, attested] = await Promise.all([
+		// `max(seq)` on its own, which the unique index on `seq` answers with a
+		// backward index scan — 4 buffers and 0.12ms on a 2M-row ledger. It used
+		// to share a statement with `count(*)`, which meant the figure the
+		// coverage comparison is actually made of cost a scan of the whole ledger
+		// to produce (B1 §4.1). Read on every render, and uncached: it is what
+		// the compliance claim rests on.
 		db.execute(sql`
-			SELECT count(*)::int AS count, coalesce(max(seq), 0)::text AS max_seq
+			SELECT coalesce(max(seq), 0)::text AS max_seq
 			FROM audit_event
-		`) as unknown as Promise<{ count: number; max_seq: string }[]>,
+		`) as unknown as Promise<{ max_seq: string }[]>,
 		db.execute(sql`
 			SELECT count(*)::int AS count,
 			       coalesce(max(max_seq), 0)::text AS max_seq,
@@ -119,11 +210,16 @@ async function coverage(db: Db): Promise<SinkCoverage> {
 		lastAttestedAt(db)
 	]);
 
+	const batchedMaxSeq = batches[0]?.max_seq ?? '0';
+
 	return {
-		eventCount: events[0]?.count ?? 0,
-		eventMaxSeq: events[0]?.max_seq ?? '0',
+		eventMaxSeq: head[0]?.max_seq ?? '0',
 		batchCount: batches[0]?.count ?? 0,
-		batchedMaxSeq: batches[0]?.max_seq ?? '0',
+		batchedMaxSeq,
+		// Sequential to the three above, and necessarily so: its boundary is what
+		// the batch query answers. One extra round trip on a deployment that has
+		// cut a batch, none on one that has not.
+		unshippedTail: await unshippedTail(db, batchedMaxSeq),
 		lastBatchAt: batches[0]?.last_at ? new Date(batches[0].last_at) : null,
 		lastAttestedAt: attested
 	};
@@ -139,6 +235,10 @@ async function coverage(db: Db): Promise<SinkCoverage> {
  * deployment there is no metrics collector at all (§9), which would otherwise
  * leave "the compliance record silently stopped leaving the box" visible only
  * to an operator who opens one particular page.
+ *
+ * Every-render is now every-`BACKLOG_CACHE_MS`-per-replica (B1 §4.2), and the
+ * healthy answer is cached too — that is the answer nearly every render gets,
+ * so caching only a raised badge would have saved nothing.
  */
 export async function auditSinkBacklog(db: Db): Promise<{ oldestAt: Date } | null> {
 	const { auditSink } = getConfig();
@@ -147,21 +247,30 @@ export async function auditSinkBacklog(db: Db): Promise<{ oldestAt: Date } | nul
 	const configured = SINK_NAMES.filter((sink) => adapterFor(sink) !== null);
 	if (configured.length === 0) return null;
 
+	// Both guards stay ahead of the memo, so an off deployment — the default —
+	// still runs no query and stores nothing, and the first render after an
+	// operator switches the sink on asks for real.
+	const cached = backlogCache;
+	if (cached && Date.now() - cached.at < BACKLOG_CACHE_MS) return cached.value;
+
 	const pending = await Promise.all(configured.map((sink) => pendingShipments(db, sink)));
 	const oldest = pending
 		.map((row) => row.oldestAt)
 		.filter((at): at is Date => at !== null)
 		.sort((a, b) => a.getTime() - b.getTime())[0];
 
-	if (!oldest || Date.now() - oldest.getTime() < BACKLOG_THRESHOLD_MS) return null;
+	const value =
+		!oldest || Date.now() - oldest.getTime() < BACKLOG_THRESHOLD_MS ? null : { oldestAt: oldest };
+	backlogCache = { at: Date.now(), value };
 
-	return { oldestAt: oldest };
+	return value;
 }
 
 /**
  * Everything §10's read-only panel shows, in one call. Read concurrently, the
  * shape `listEndpoints` uses for the same reason: these are independent
- * queries and a page render should cost one round trip, not six.
+ * queries and a page render should cost one round trip, not six — two once a
+ * batch exists, because the tail's boundary comes from the batch query.
  *
  * The object-lock probe is the one part that can reach the network, and it is
  * memoised per process inside the adapter — a render is not an S3 round trip

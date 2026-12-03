@@ -5,8 +5,43 @@ describe('parseBranding', () => {
 	it('fills every field on a fresh install', () => {
 		const branding = parseBranding(undefined);
 		expect(branding.organizationName).toBe('Trust Center');
-		expect(branding.primaryColor).toMatch(/^#[0-9a-f]{6}$/i);
+		expect(branding.primaryColor).toBe('#1c6b80');
+		expect(branding.surfaceColor).toBe('#ffffff');
+		expect(branding.inkColor).toBe('#14181f');
 		expect(branding.logoStorageKey).toBeNull();
+	});
+
+	it('parses a value stored before the theme fields existed', () => {
+		const branding = parseBranding({
+			organizationName: 'Matchory',
+			primaryColor: '#0F62FE',
+			surfaceColor: '#FAFAFA',
+			inkColor: '#171717',
+			logoStorageKey: null,
+			logoContentType: null,
+			imprintUrl: null,
+			privacyUrl: null,
+			contactEmail: null
+		});
+
+		expect(branding).toMatchObject({
+			primaryColor: '#0F62FE',
+			actionColor: null,
+			cornerStyle: 'soft',
+			bodyWeight: 'regular',
+			fonts: {},
+			darkLogoStorageKey: null,
+			darkLogoContentType: null,
+			securityContactEmail: null,
+			vulnerabilityPolicyUrl: null,
+			statusPageUrl: null,
+			savedAt: null
+		});
+	});
+
+	it('rejects a non-https vulnerability policy or status page URL', () => {
+		expect(() => parseBranding({ vulnerabilityPolicyUrl: 'http://example.com/vdp' })).toThrow();
+		expect(() => parseBranding({ statusPageUrl: 'http://status.example.com' })).toThrow();
 	});
 
 	it('keeps valid stored values', () => {

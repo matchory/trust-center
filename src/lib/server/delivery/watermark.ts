@@ -1,5 +1,6 @@
 import { degrees, PDFDocument, rgb } from 'pdf-lib';
 import { embedFace } from '../pdf/fonts';
+import { coverageOf, degradeToCoverage, fitSize } from '../pdf/text';
 import { withSpan } from '../telemetry';
 import type { Span } from '@opentelemetry/api';
 
@@ -50,20 +51,40 @@ async function stamp(
 	// WinAnsi-only, and the name it could not encode is exactly the one this
 	// stamp exists to carry. One face, not four: the stamp draws in one, and
 	// embedding the rest would cost every gated download for nothing.
+	//
+	// An embedded face is not full Unicode either — the bundled one stops at
+	// Cyrillic, and `NDA_FONT_DIR` is the operator's answer for a script beyond
+	// it. What follows is what happens when they have not set it: the stamp
+	// degrades in the rendering rather than dropping characters (spec §6.4).
 	const font = await embedFace(pdf, fontDir, 'regular');
+	const coverage = coverageOf(font);
 
 	const timestamp = `${recipient.at.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
-	const footer = `${recipient.name} · ${recipient.company} · ${recipient.email} · ${timestamp}`;
+	const identity = attribution(recipient, coverage);
+	const line = `${identity} · ${recipient.company} · ${recipient.email} · ${timestamp}`;
+
+	// Every line is degraded as a whole, separators included: `·` is Latin-1 and
+	// the bundled face has it, but an operator who swapped the four files for a
+	// CJK set may not, and a stamp that boxes its own punctuation is no better
+	// than one that boxes a name. `degradeToCoverage` is idempotent, so `identity`
+	// having been through it already costs nothing.
+	const footer = degradeToCoverage(line, coverage);
+	const band = degradeToCoverage(recipient.company, coverage);
+	const notice = degradeToCoverage(recipient.notice, coverage);
 
 	for (const page of pdf.getPages()) {
 		const { width, height } = page.getSize();
 
 		// A diagonal, low-opacity band across the middle: survives cropping the
 		// margins, which is the obvious way to remove a footer.
-		page.drawText(recipient.company, {
+		//
+		// The width bound is measured unrotated, which is conservative rather
+		// than exact: a band at 30° takes cos 30° of its length horizontally, so
+		// a line that fits flat certainly fits rotated.
+		page.drawText(band, {
 			x: width * 0.12,
 			y: height * 0.42,
-			size: 42,
+			size: fitSize(font, band, 42, width * 0.88),
 			font,
 			color: rgb(0.6, 0.6, 0.6),
 			opacity: 0.18,
@@ -74,16 +95,16 @@ async function stamp(
 		page.drawText(footer, {
 			x: 28,
 			y: 22,
-			size: 7,
+			size: fitSize(font, footer, 7, width - 56),
 			font,
 			color: rgb(0.25, 0.25, 0.25),
 			opacity: 0.85
 		});
 
-		page.drawText(recipient.notice, {
+		page.drawText(notice, {
 			x: 28,
 			y: 12,
-			size: 7,
+			size: fitSize(font, notice, 7, width - 56),
 			font,
 			color: rgb(0.25, 0.25, 0.25),
 			opacity: 0.85
@@ -91,4 +112,22 @@ async function stamp(
 	}
 
 	return pdf.save();
+}
+
+/**
+ * The name the footer draws — degraded, or the email local part when nothing of
+ * the name survives.
+ *
+ * The degraded form attributes at least as well as the fallback would, because
+ * naming the code points loses nothing: `[U+7530 U+4E2D U+592A U+90CE]` is the
+ * recipient's name exactly, in a notation the face can draw. So the fallback is
+ * not for an unrepresentable name — it is for a name that was never there, or
+ * was only whitespace. A stamp naming a company and an address but nobody is
+ * worse than a failed download.
+ */
+function attribution(recipient: WatermarkRecipient, coverage: ReadonlySet<number>): string {
+	const name = degradeToCoverage(recipient.name, coverage).trim();
+	if (name.length > 0) return name;
+
+	return recipient.email.split('@')[0]!;
 }

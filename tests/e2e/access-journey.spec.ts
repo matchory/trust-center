@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
-import { and, eq, like, not } from 'drizzle-orm';
+import { expect, test } from './fixtures';
+import { and, eq } from 'drizzle-orm';
 import {
 	addDocumentFile,
 	createCategory,
@@ -21,8 +21,7 @@ import {
 	documentFile,
 	magicLink,
 	requester,
-	outboundEmail,
-	rateLimit
+	outboundEmail
 } from '../../src/lib/server/db/schema';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
 import { awaitHydration } from '../helpers/hydration';
@@ -93,17 +92,6 @@ test.afterAll(async () => {
 	await closeDb();
 });
 
-// The submission limiter allows five per hour per address. This spec submits
-// through the real form, so it needs the same reset request.spec.ts uses.
-//
-// Every address bucket, and nothing else. A full run submits far more than the
-// five-per-hour the address limiter allows, so specs must clear it. The email
-// buckets are spared because the flood case below asserts one of them, and a
-// delete landing mid-flood is what made that case fail only in full runs.
-test.beforeEach(async () => {
-	await db.delete(rateLimit).where(not(like(rateLimit.key, 'request:email:%')));
-});
-
 test('a prospect requests, verifies, downloads, and is cut off on revocation', async ({
 	page,
 	context
@@ -119,14 +107,18 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 
 	const publicHtml = await page.content();
 
-	// 3. Submit the form for that one document, not the whole tier.
-	await page.goto('/de/request');
+	// 3. Follow the listing's request link: the form arrives with that one
+	// document chosen, by name, and nothing else — not "everything".
+	await page.getByTestId(`request-access-${SLUG}`).click();
+	await expect(page).toHaveURL(new RegExp(`/de/request\\?document=${documentId}$`));
 	await awaitHydration(page);
-	await page.fill('input[name="email"]', email);
+	await expect(page.getByTestId(`request-document-${SLUG}`)).toBeChecked();
+	await expect(page.locator('input[name="documents"]:checked')).toHaveCount(1);
+	await expect(page.getByTestId('request-everything')).not.toBeChecked();
+	await page.getByTestId('request-email').fill(email);
 	await page.fill('input[name="name"]', 'Journey Person');
 	await page.fill('input[name="company"]', 'Acme');
-	await page.check(`input[name="documentIds"][value="${documentId}"]`);
-	await page.click('button[type="submit"]');
+	await page.getByTestId('request-submit').click();
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 
 	// 4. The verification mail is queued, not sent inline — read the token out

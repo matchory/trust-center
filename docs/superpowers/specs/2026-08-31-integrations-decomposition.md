@@ -308,7 +308,7 @@ on its merits rather than one inherited from A's sequencing.
 Must settle: token scoping model and storage; **a new `AuditActor` variant** — an API token that
 causes a grant is neither `staff`, `requester` nor `system`, and attributing it to `system` would make
 "who approved this" unanswerable in precisely the case an auditor cares about. Audit action names are
-permanent once written (see the Phase 2 carry-over on `translationAction`), so this must be decided
+permanent once written (as `translationAction` showed in Phase 2), so this must be decided
 before the first row is written, not after.
 
 ### E — SCIM
