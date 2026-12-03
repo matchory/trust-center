@@ -11,9 +11,8 @@ import { ScopeGroupInUse } from '$lib/server/access/scope';
 import {
 	type AdminActionFailure,
 	saveMetaAction,
-	translationAction
+	saveTranslationsAction
 } from '$lib/server/admin/actions';
-import { saveTranslationsFromForm } from '$lib/server/content/translations';
 import { recordEvent } from '$lib/server/audit';
 import { getConfig } from '$lib/server/config';
 import { getDb } from '$lib/server/db/instance';
@@ -44,45 +43,16 @@ export const actions: Actions = {
 		fallbackField: 'slug'
 	}),
 
-	// Not `saveTranslationsAction`: this predates it and reads through
-	// `saveTranslationsFromForm`, which two other admin surfaces still use. With
-	// a single required field the two are equivalent — the helper only refuses a
-	// locale that is *partly* filled, which one field cannot be — so the split is
-	// historical rather than semantic, and moving these two would leave both
-	// mechanisms standing anyway.
-	saveTranslations: async (event) => {
-		const form = await event.request.formData();
-		const db = getDb();
-		const id = event.params.id;
-		const written: string[] = [];
-
-		await saveTranslationsFromForm(
-			form,
-			(values, locale) => {
-				const name = String(values.get(`name.${locale}`) ?? '').trim();
-				if (!name) return null;
-				return {
-					name,
-					description: String(values.get(`description.${locale}`) ?? '').trim() || null
-				};
-			},
-			async (locale, values) => {
-				await setGroupTranslation(db, id, locale, values);
-				written.push(locale);
-			}
-		);
-
-		await recordEvent(db, {
-			action: translationAction('access_group'),
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'access_group',
-			subjectId: id,
-			ip: clientIp(event) ?? undefined,
-			meta: { locales: written }
-		});
-
-		return { saved: true };
-	},
+	saveTranslations: saveTranslationsAction({
+		type: 'access_group',
+		required: ['name'],
+		optional: ['description'],
+		set: (db, id, locale, values) =>
+			setGroupTranslation(db, id, locale, {
+				name: values.name!,
+				description: values.description ?? null
+			})
+	}),
 
 	remove: async (event) => {
 		const db = getDb();

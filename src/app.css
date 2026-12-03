@@ -458,13 +458,28 @@
 	background-color: var(--ui-light-panel);
 }
 
+/* Under both dark selectors, as the card above is: the media query is the
+   portal's, and `[data-theme]` is the console's states sheet showing the same
+   primitives. With only the first, the sheet drew a pale footer in dark. */
+[data-theme='dark'] .portal-shell .p-footer {
+	background-color: var(--ui-panel-muted);
+	color: var(--ui-ink);
+}
+
+/* The header's light-ground logo, when no dark-ground one exists. */
+[data-theme='dark'] .portal-shell .p-logo-chip-dark {
+	box-sizing: content-box;
+	padding: 6px 10px;
+	border-radius: var(--ui-radius);
+	background-color: var(--ui-light-panel);
+}
+
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='light']) .portal-shell .p-footer {
 		background-color: var(--ui-panel-muted);
 		color: var(--ui-ink);
 	}
 
-	/* The header's light-ground logo, when no dark-ground one exists. */
 	:root:not([data-theme='light']) .portal-shell .p-logo-chip-dark {
 		box-sizing: content-box;
 		padding: 6px 10px;
@@ -483,10 +498,8 @@
 	}
 
 	.portal-shell .p-noprint,
-	.portal-shell [role='search'],
 	.portal-shell a[data-variant],
-	.portal-shell button,
-	.portal-shell [data-testid='skip-to-content'] {
+	.portal-shell button {
 		display: none !important;
 	}
 
@@ -529,7 +542,7 @@
 	/* A register scrolls sideways on a narrow screen; on paper a scroll container
 	   is one unbreakable box, so the table would be clipped at the page foot
 	   instead of continuing on the next page. */
-	.portal-shell [role='region'] {
+	.portal-shell .p-register {
 		overflow: visible;
 	}
 

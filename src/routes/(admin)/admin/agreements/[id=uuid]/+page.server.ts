@@ -1,8 +1,7 @@
 import { error } from '@sveltejs/kit';
-import { saveMetaAction, translationAction } from '$lib/server/admin/actions';
+import { saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
 import { recordEvent } from '$lib/server/audit';
 import { getConfig } from '$lib/server/config';
-import { saveTranslationsFromForm } from '$lib/server/content/translations';
 import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
 import {
@@ -34,45 +33,16 @@ export const actions: Actions = {
 		fallbackField: 'slug'
 	}),
 
-	// Not `saveTranslationsAction`: this predates it and reads through
-	// `saveTranslationsFromForm`, which two other admin surfaces still use. With
-	// a single required field the two are equivalent — the helper only refuses a
-	// locale that is *partly* filled, which one field cannot be — so the split is
-	// historical rather than semantic, and moving these two would leave both
-	// mechanisms standing anyway.
-	saveTranslations: async (event) => {
-		const db = getDb();
-		const form = await event.request.formData();
-		const id = event.params.id;
-		const written: string[] = [];
-
-		await saveTranslationsFromForm(
-			form,
-			(values, locale) => {
-				const name = String(values.get(`name.${locale}`) ?? '').trim();
-				if (!name) return null;
-				return {
-					name,
-					description: String(values.get(`description.${locale}`) ?? '').trim() || null
-				};
-			},
-			async (locale, values) => {
-				await setTemplateTranslation(db, id, locale, values);
-				written.push(locale);
-			}
-		);
-
-		await recordEvent(db, {
-			action: translationAction('nda_template'),
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'nda_template',
-			subjectId: id,
-			ip: clientIp(event) ?? undefined,
-			meta: { locales: written }
-		});
-
-		return { saved: true };
-	},
+	saveTranslations: saveTranslationsAction({
+		type: 'nda_template',
+		required: ['name'],
+		optional: ['description'],
+		set: (db, id, locale, values) =>
+			setTemplateTranslation(db, id, locale, {
+				name: values.name!,
+				description: values.description ?? null
+			})
+	}),
 
 	createVersion: async (event) => {
 		const db = getDb();
