@@ -519,8 +519,33 @@
 		break-inside: avoid;
 	}
 
-	.portal-shell h2,
-	.portal-shell h3 {
+	/* A heading and a table header with no row under them are a stranded
+	   heading too: the first row stays with them. */
+	.portal-shell thead {
+		break-after: avoid;
+	}
+
+	.portal-shell tbody > tr:first-child {
+		break-before: avoid;
+	}
+
+	/* A register scrolls sideways on a narrow screen; on paper a scroll container
+	   is one unbreakable box, so the table would be clipped at the page foot
+	   instead of continuing on the next page. */
+	.portal-shell [role='region'] {
+		overflow: visible;
+	}
+
+	/* A heading is never the last line on a page. A section's first child is its
+	   heading or the header block that holds it (with an "All …" link beside
+	   it), and the rule on that block is what keeps the heading with what
+	   follows when the heading itself is not the section's direct child. */
+	.portal-shell :is(h1, h2, h3) {
+		break-after: avoid;
+		break-inside: avoid;
+	}
+
+	.portal-shell section > :first-child {
 		break-after: avoid;
 	}
 
@@ -528,6 +553,10 @@
 	   on paper the link is only useful if its target is written out. */
 	.portal-shell .p-print-href::after {
 		content: ' (' attr(href) ')';
+		/* An unbroken path otherwise sets the action column's width and squeezes
+		   the document's name into a word per line. */
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 }
 

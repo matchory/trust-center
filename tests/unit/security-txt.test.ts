@@ -59,7 +59,15 @@ describe('securityTxt', () => {
 		expect(securityTxt({ ...input(), now: new Date(late.getTime() - 1000) })).not.toBeNull();
 	});
 
-	it.each(['\n', '\r', '\u0000', '\u0007'])(
+	it('is null at the very instant it expires, and published a millisecond before', () => {
+		const expiry = securityTxtExpiry(SAVED)!;
+		expect(securityTxt({ ...input(), now: expiry })).toBeNull();
+		expect(securityTxt({ ...input(), now: new Date(expiry.getTime() - 1) })).not.toBeNull();
+	});
+
+	// U+0085 (NEL) is a C1 control some readers break a line on; U+2028 is the
+	// Unicode line separator. Written as escapes: a literal one is invisible.
+	it.each(['\n', '\r', '\u0000', '\u0007', '\u0085', '\u2028'])(
 		'refuses a contact or policy holding a control character (%j)',
 		(control) => {
 			// Built directly: the schema would reject these, and the function must

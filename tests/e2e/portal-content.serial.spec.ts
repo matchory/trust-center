@@ -491,7 +491,9 @@ test.describe('subprocessors page', () => {
 		await expect(row).toContainText('Frankfurt am Main');
 		await expect(row).toContainText(/Since [A-Z][a-z]{2} \d{1,2}, \d{4}/);
 		// Nothing internal reaches the page.
-		await expect(page.locator('main')).not.toContainText(/subprocessor-|tier|slug/i);
+		await expect(page.locator('main')).not.toContainText(
+			/subprocessor-|\b(tier|slug|grant|scope)\b/i
+		);
 	});
 
 	test('a former subprocessor moves under its own heading with the day it ended', async ({
@@ -721,7 +723,7 @@ test.describe('updates page', () => {
 			/^\d{2}\.\d{2}\.\d{4}$/
 		);
 		await expect(
-			page.getByRole('link', { name: 'Diese Meldungen per E-Mail erhalten' })
+			page.getByRole('link', { name: 'Diese Neuigkeiten per E-Mail erhalten' })
 		).toBeVisible();
 	});
 });

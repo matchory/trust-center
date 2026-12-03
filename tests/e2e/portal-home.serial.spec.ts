@@ -162,8 +162,9 @@ test.describe('default theme', () => {
 		await page.goto('/en');
 		await expect(page.getByTestId('home-updates')).toBeVisible();
 		const text = await page.locator('body').innerText();
-		expect(text).not.toMatch(/tier/i);
-		expect(text).not.toMatch(/request tier/i);
+		// Whole words: a bare /tier/ also matches inside ordinary ones. Not
+		// "scope", which the seeded penetration test's own summary begins with.
+		expect(text).not.toMatch(/\b(tier|slug|grant)\b/i);
 		// "After NDA" is the plain-word label; the internal key is lower case.
 		expect(text).not.toMatch(/\bnda\b/);
 		expect(text).not.toContain(seed!.documents.request.slug);

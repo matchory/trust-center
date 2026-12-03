@@ -47,7 +47,8 @@
 				class="p-logo-chip block h-[17px] w-auto"
 			/>
 		{:else}
-			<span class="font-semibold">{organizationName}</span>
+			<!-- Free text: a long word wraps rather than widening the page. -->
+			<span class="min-w-0 font-semibold wrap-anywhere">{organizationName}</span>
 		{/if}
 		{#if hasDarkLogo || hasLogo || organizationName !== m.site_title()}
 			<span>{m.site_title()}</span>

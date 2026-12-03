@@ -24,7 +24,7 @@ import {
  * - **B** — every `meta` expression the walk cannot resolve is resolved some
  *   other way (a named schema, or a hand-listed key set) rather than approved
  *   as a black box.
- * - **C** — the nine content editors that spread a Zod parse result into `meta`
+ * - **C** — the ten content editors that spread a Zod parse result into `meta`
  *   have both their schemas and their `meta` overrides resolved, and must
  *   declare exactly what that produces, so **adding a field to any of those
  *   schemas fails this test**. That hole is what `META-EDITORS` existed to
@@ -134,11 +134,11 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	{
 		file: 'src/lib/server/admin/actions.ts',
 		expr: 'opts.meta?.(data) ?? (data as Record<string, unknown>)',
-		resolvedBy: 'check C — the nine saveMetaAction call sites, schema by schema',
+		resolvedBy: 'check C — the ten saveMetaAction call sites, schema by schema',
 		note:
 			'saveMetaAction’s default `meta`. This was the blanket approval covering nine content ' +
 			'editors: whatever their Zod schemas parsed was published, and adding a field to one ' +
-			'kept this test green. Check C resolves each of the nine schemas instead, and the write ' +
+			'kept this test green. Check C resolves each of the ten schemas instead, and the write ' +
 			'drops any key the action does not declare.'
 	}
 ];
@@ -766,16 +766,16 @@ describe('audit meta keys are frozen per action name', () => {
 
 	/**
 	 * The `META-EDITORS` closure, and the reason this file has no hand-written
-	 * table of the nine editors' fields.
+	 * table of the ten editors' fields.
 	 *
-	 * Each of the nine hands `saveMetaAction` a Zod schema whose parse result
+	 * Each of the ten hands `saveMetaAction` a Zod schema whose parse result
 	 * reaches `meta`. Both the schema and the two `meta` overrides are resolved
 	 * above, so what the editor publishes is known exactly — and the declaration
 	 * must match it exactly, in both directions. A field added to any of those
 	 * schemas therefore fails here, which is what the old single blanket
 	 * approval could not do. So does a declared key the editor stopped emitting.
 	 */
-	it('C — declares exactly what each of the nine content editors publishes', () => {
+	it('C — declares exactly what each of the ten content editors publishes', () => {
 		const problems: string[] = [];
 
 		for (const editor of editors) {

@@ -45,7 +45,10 @@
 	<div
 		class="mx-auto flex max-w-[1120px] flex-wrap items-center gap-x-7 gap-y-3 px-8 py-[18px] p-small"
 	>
-		<a href={localizePath('/', locale)} class="flex items-center gap-3 text-ink">
+		<!-- `min-w-0` and `wrap-anywhere` below: an organisation name is the
+		     operator's free text, and one long word must wrap rather than widen the
+		     page at 390px. -->
+		<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
 			{#if hasLogo}
 				<!-- The swap is the browser's, by media query: the portal follows
 				     `prefers-color-scheme` and nothing else, so it needs no script and
@@ -65,7 +68,7 @@
 				</picture>
 				<span class="border-l border-line-strong pl-3 text-ink-muted">{m.site_title()}</span>
 			{:else}
-				<span class="p-group">{organizationName}</span>
+				<span class="min-w-0 p-group wrap-anywhere">{organizationName}</span>
 				<!-- The stored default name is these same words; once is enough. -->
 				{#if organizationName !== m.site_title()}
 					<span class="border-l border-line-strong pl-3 text-ink-muted">{m.site_title()}</span>

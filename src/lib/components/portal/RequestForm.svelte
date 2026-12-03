@@ -59,16 +59,20 @@
 	// Without script the refused page loads afresh and a screen reader starts
 	// at the top with the error in view; enhanced, nothing moves and nothing is
 	// said. So focus goes to what was refused, whose description carries the
-	// error: the first choice for an empty scope, otherwise the invalid field.
+	// error: the first choice for an empty scope, the message itself for a
+	// throttled one (no field is wrong), otherwise the invalid field.
 	const focusRefusal: SubmitFunction = () => {
 		return async ({ result, update, formElement }) => {
 			await update();
 			if (result.type !== 'failure') return;
 			await tick();
+			const field = result.data?.field;
 			const target =
-				result.data?.field === 'scope'
+				field === 'scope'
 					? formElement.querySelector<HTMLElement>('input[type="checkbox"]')
-					: formElement.querySelector<HTMLElement>('[aria-invalid="true"]');
+					: field === 'throttled'
+						? formElement.querySelector<HTMLElement>(`#${id}-throttled`)
+						: formElement.querySelector<HTMLElement>('[aria-invalid="true"]');
 			target?.focus();
 		};
 	};
@@ -224,7 +228,12 @@
 
 	<div class="grid gap-4">
 		{#if refused?.field === 'throttled'}
-			<p data-testid="request-throttled" class="flex items-center gap-1.5 p-small text-danger">
+			<p
+				id="{id}-throttled"
+				tabindex="-1"
+				data-testid="request-throttled"
+				class="flex items-center gap-1.5 p-small text-danger"
+			>
 				<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
 				{m.request_error_throttled()}
 			</p>

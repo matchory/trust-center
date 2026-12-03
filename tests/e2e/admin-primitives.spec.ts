@@ -256,7 +256,7 @@ test('no admin screen shows two filled buttons', async ({ page }) => {
 			nodes.map((node) => node.getAttribute('href')).filter((href): href is string => href !== null)
 		);
 
-	// The nav is the twenty-one entries of §7.1; a walk over an empty list
+	// The nav is the twenty-two entries of §7.1; a walk over an empty list
 	// would pass without visiting anything.
 	expect(paths.length).toBeGreaterThan(15);
 

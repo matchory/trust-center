@@ -189,6 +189,17 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	await page.getByTestId('posture-published').check();
 	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
 
+	// An address `URL` parses but the database's `LIKE 'https://%'` refuses is a
+	// message beside the field, not a 500; the saved section link is untouched.
+	await page.getByTestId('posture-link-kind').selectOption('url');
+	await page.getByTestId('posture-link-url').fill('HTTPS://example.com');
+	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
+	await expect(
+		page.getByText('Geben Sie eine Webadresse ein, die mit https:// beginnt.')
+	).toBeVisible();
+	await gotoAdmin(page, page.url());
+	await expect(page.getByTestId('posture-link-section')).toHaveValue('faq');
+
 	// The list shows the label, the status and where the link points.
 	await gotoAdmin(page, '/de/admin/posture');
 	const row = page.getByRole('row').filter({ hasText: slug });

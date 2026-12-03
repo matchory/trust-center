@@ -33,7 +33,11 @@ const optional = z
 	.trim()
 	.transform((raw) => raw || null);
 
+// The prefix test is the database's own (`link_url LIKE 'https://%'`): `URL`
+// alone accepts `HTTPS://…` and `https:example.com`, which the constraint then
+// refuses as a 500 instead of a message beside the field.
 const isHttpsUrl = (raw: string) => {
+	if (!raw.startsWith('https://')) return false;
 	try {
 		return new URL(raw).protocol === 'https:';
 	} catch {

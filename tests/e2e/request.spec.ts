@@ -11,6 +11,7 @@ import {
 import { upsertRequester } from '../../src/lib/server/identity/requester';
 import { rateLimitKey } from '../../src/lib/server/ratelimit';
 import { expect, test, type Page } from './fixtures';
+import { awaitHydration } from '../helpers/hydration';
 
 // The queue and the audit trail are the parts a browser cannot see, and they
 // are the parts that matter: a request that renders a confirmation but queues
@@ -271,10 +272,20 @@ test('the submission limiter refuses a flood to one address', async ({ page, cli
 		await expect(page.getByTestId('request-submitted')).toBeVisible();
 	}
 
-	await fillAndSubmit(page, email);
+	// Enhanced, on purpose: without script the refused page loads afresh and a
+	// screen reader starts at the top; with it nothing moves unless the form
+	// moves focus, and no field is wrong to move it to.
+	await page.goto('/de/request');
+	await awaitHydration(page);
+	await page.getByTestId('request-email').fill(email);
+	await page.fill('input[name="name"]', 'E2E Person');
+	await page.fill('input[name="company"]', 'Acme');
+	await page.getByTestId('request-everything').check();
+	await page.getByTestId('request-submit').click();
 
 	await expect(page.getByTestId('request-submitted')).toHaveCount(0);
 	await expect(page.getByText(/Zu viele Anfragen|Too many requests/)).toBeVisible();
+	await expect(page.getByTestId('request-throttled')).toBeFocused();
 
 	// The buckets this case actually spent, and the guard on the isolation it
 	// now relies on: the address one is found under *this case's* synthetic
