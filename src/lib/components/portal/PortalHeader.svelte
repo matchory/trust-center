@@ -13,7 +13,8 @@
 		sections,
 		organizationName,
 		hasLogo,
-		hasDarkLogo
+		hasDarkLogo,
+		requesterEmail
 	}: {
 		locale: string;
 		locales: readonly string[];
@@ -21,6 +22,12 @@
 		organizationName: string;
 		hasLogo: boolean;
 		hasDarkLogo: boolean;
+		/**
+		 * Inside `/access` only, from that subtree's own layout data: the portal's
+		 * layout load reads nothing about a visitor, and a public page never has a
+		 * requester, because the cookie is scoped to `/{locale}/access`.
+		 */
+		requesterEmail: string | null;
 	} = $props();
 
 	// Locale-free, because reroute strips the prefix and `/de/documents` is not
@@ -89,11 +96,27 @@
 			</ul>
 		</nav>
 
-		<div class="p-noprint flex items-center gap-4 min-[900px]:ml-auto">
+		<div class="p-noprint flex flex-wrap items-center gap-x-4 gap-y-2 min-[900px]:ml-auto">
 			<LocaleSwitcher {locales} current={locale} />
-			<!-- Not on the request page itself, where it would link to where the
-			     visitor already is. -->
-			{#if path !== '/request'}
+			{#if requesterEmail}
+				<!-- Who is signed in, and the way out, where the main button would be:
+				     somebody holding documents is past asking for access (P4). A plain
+				     POST to an endpoint, so signing out works without script and after
+				     the session it ends has already lapsed. -->
+				<span data-testid="access-identity" class="min-w-0 break-all text-ink-muted"
+					><span class="sr-only">{m.portal_access_signed_in_as()}</span>
+					{requesterEmail}</span
+				>
+				<form method="POST" action={localizePath('/access/logout', locale)}>
+					<button
+						type="submit"
+						data-testid="access-sign-out"
+						class="p-link cursor-pointer py-1 whitespace-nowrap">{m.access_sign_out()}</button
+					>
+				</form>
+			{:else if path !== '/request'}
+				<!-- Not on the request page itself, where it would link to where the
+				     visitor already is. -->
 				<ActionLink
 					href={localizePath('/request', locale)}
 					variant="action"

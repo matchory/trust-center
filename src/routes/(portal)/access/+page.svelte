@@ -1,21 +1,48 @@
 <script lang="ts">
+	import { Download } from '@lucide/svelte';
+	import ActionLink from '$lib/components/portal/ActionLink.svelte';
+	import Register from '$lib/components/portal/Register.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import EmptyState from '$lib/components/ui/EmptyState.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import { formatDate } from '$lib/format';
+	import StatusPill from '$lib/components/portal/StatusPill.svelte';
+	import { formatDay } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	let agreementsHref = $derived(localizePath('/access/agreements', data.locale));
+	let requestHref = $derived(localizePath('/request', data.locale));
+	let hasRows = $derived(data.documents.length > 0 || data.waiting.length > 0);
+
+	// A marker no translation contains, so the date can be drawn in its own
+	// weight wherever the language puts it.
+	const MARK = '\u0001';
+
+	// The soonest end across the requester's documents. "Your access ends" only
+	// when every one of them ends that day; otherwise the date is when some of
+	// them do, and the sentence says exactly that.
+	let ends = $derived(
+		(data.endsTogether ? m.portal_access_ends : m.portal_access_ends_some)({ date: MARK }).split(
+			MARK
+		)
+	);
+	let contact = $derived(
+		m.portal_access_nothing_contact({ email: MARK }).split(MARK) as [string, string]
+	);
+
+	// Below 900px four columns leave the title a word per line, so the status,
+	// date and action move under the title, as on the documents page.
+	const WIDE = 'max-[899px]:hidden';
+	const STATUS = `${WIDE} min-[900px]:w-48`;
+	const UPDATED = `${WIDE} min-[900px]:w-36`;
+	const ACTION = `${WIDE} min-[900px]:w-48`;
 </script>
 
 <Seo
 	baseUrl={data.baseUrl}
-	title={m.access_title()}
-	description={m.access_intro({ expiresAt: '' })}
+	title={m.portal_access_title()}
+	description={m.portal_access_title()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -23,106 +50,223 @@
 	noindex
 />
 
-<PageHeader
-	size="lg"
-	title={m.access_title()}
-	description={data.expiresAt
-		? m.access_intro({ expiresAt: formatDate(data.expiresAt, data.locale) })
-		: undefined}
-/>
+<header class="pt-4 pb-8">
+	<h1 class="p-title">{m.portal_access_title()}</h1>
+	{#if hasRows && data.requester}
+		<p data-testid="access-lead" class="mt-3 max-w-[62ch] p-lead text-ink-muted">
+			{m.portal_access_shared_with({
+				name: data.requester.name,
+				company: data.requester.company
+			})}
+			{#if data.expiresAt}
+				{ends[0]}<strong class="font-medium text-ink"
+					><time data-testid="access-ends" datetime={data.expiresAt.toISOString()}
+						>{formatDay(data.expiresAt, data.locale)}</time
+					></strong
+				>{ends[1]}
+			{/if}
+		</p>
+	{/if}
+</header>
 
 {#if data.outstanding.length > 0}
-	<!-- §9.1: one step is left, said where the requester actually looks. The
-	     approval mail says it too, but a mailbox is not where somebody goes when
-	     they wonder why their documents are not here.
-
-	     A status callout is the one thing `Panel` cannot be: it is a neutral
-	     surface by design, and this has to read as unfinished business. -->
-	<p
+	<!-- §9.1: one step is left, said first and where the requester looks. The
+	     rule on the left is the action colour, the button's own, so the notice
+	     and what it asks for read as one thing (P4). Not a `.p-card`: in dark mode
+	     that class draws a full border, which would replace the rule. -->
+	<section
 		data-testid="grant-pending-acceptance"
-		class="mb-6 max-w-prose rounded-md border border-warn bg-warn-surface p-4 text-base text-warn"
+		aria-labelledby="access-todo-title"
+		class="mb-8 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[var(--ui-radius)] border-l-[3px] border-action bg-warn-surface px-[22px] py-[18px]"
 	>
-		{m.access_pending_acceptance({ count: data.outstanding.length })}
-		<a
-			data-testid="access-open-agreements"
-			href={localizePath('/access/agreements', data.locale)}
-			class="font-medium underline">{m.agreements_title()}</a
+		<div class="min-w-[min(260px,100%)] flex-1">
+			<h2 id="access-todo-title" class="font-semibold text-ink">
+				{data.waiting.length > 0
+					? m.portal_access_todo_title({ count: data.waiting.length })
+					: m.portal_access_todo_title_none()}
+			</h2>
+			<p class="mt-0.5 p-small text-ink-muted">
+				{m.portal_access_todo_body({ count: data.outstanding.length })}
+			</p>
+		</div>
+		<ActionLink href={agreementsHref} variant="action" data-testid="access-open-agreements"
+			>{m.portal_access_read_and_sign()}</ActionLink
 		>
-	</p>
+	</section>
 {/if}
 
-{#if data.documents.length === 0}
-	<!-- Also what a requester whose request is still pending sees: there is
-	     nothing to show them yet, and the mail tells them when there is. -->
-	<EmptyState data-testid="access-empty" message={m.access_empty()} />
-{:else}
-	<Panel flush>
-		<ul class="divide-y divide-line">
-			{#each data.documents as doc (doc.documentId)}
-				<li
-					class="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
-					data-testid="access-document-{doc.slug}"
-				>
-					<div class="min-w-0 flex-1">
-						<p class="font-medium">{doc.title}</p>
-						{#if doc.summary}<p class="mt-1 text-base text-ink-muted">{doc.summary}</p>{/if}
-					</div>
+{#if hasRows}
+	{#if data.downloadAll}
+		<div class="p-noprint mb-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+			<span class="p-small text-ink-muted"
+				>{m.portal_access_download_all_note({ count: data.readyCount })}</span
+			>
+			<ActionLink
+				href={localizePath('/access/documents/all', data.locale)}
+				variant="outline"
+				data-testid="access-download-all"
+				><Download size={16} aria-hidden="true" />{m.portal_access_download_all()}</ActionLink
+			>
+		</div>
+	{/if}
 
-					{#if doc.fileId}
-						<span class="text-base text-ink-muted">
-							{m.documents_version({ version: doc.version ?? 0 })}
-						</span>
-						<Button
-							variant="primary"
-							data-testid="access-download-{doc.slug}"
-							href={localizePath(`/access/documents/${doc.fileId}`, data.locale)}
+	<Register
+		caption={m.portal_access_title()}
+		columns={[
+			{ key: 'document', label: m.portal_home_col_document() },
+			{ key: 'status', label: m.portal_access_col_status(), class: STATUS },
+			{ key: 'updated', label: m.portal_home_col_updated(), class: UPDATED },
+			{ key: 'action', label: m.portal_home_col_action(), hidden: true, class: ACTION }
+		]}
+	>
+		{#each data.documents as doc (doc.documentId)}
+			{#snippet download(primary: boolean)}
+				<!-- Drawn twice, one copy per layout; the test id goes on the wide copy
+				     only, so a test id is never two elements. -->
+				{#if doc.fileId}
+					<ActionLink
+						href={localizePath(`/access/documents/${doc.fileId}`, data.locale)}
+						variant="outline"
+						aria-label="{m.portal_home_download_pdf()}, {doc.title}"
+						data-testid={primary ? `access-download-${doc.slug}` : undefined}
+						><Download size={16} aria-hidden="true" />{m.portal_home_download_pdf()}</ActionLink
+					>
+				{:else}
+					<span class="p-small text-ink-muted">{m.documents_no_file()}</span>
+				{/if}
+			{/snippet}
+			<tr data-testid="access-document-{doc.slug}">
+				<td>
+					<span class="block font-medium">{doc.title}</span>
+					{#if doc.summary}<span class="block p-small text-ink-muted">{doc.summary}</span>{/if}
+					<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
+						{#if doc.fileId}<StatusPill tone="ok">{m.portal_access_status_ready()}</StatusPill>{/if}
+						<span class="p-small text-ink-muted"
+							>{m.portal_home_col_updated()}
+							<time datetime={doc.updatedAt.toISOString()}
+								>{formatDay(doc.updatedAt, data.locale)}</time
+							></span
 						>
-							{m.documents_download()}
-						</Button>
-					{:else}
-						<span class="text-base text-ink-muted">{m.documents_no_file()}</span>
-					{/if}
-				</li>
-			{/each}
-		</ul>
-	</Panel>
+					</span>
+					<span class="mt-2 block min-[900px]:hidden">{@render download(false)}</span>
+				</td>
+				<td class={WIDE}>
+					{#if doc.fileId}<StatusPill tone="ok">{m.portal_access_status_ready()}</StatusPill>{/if}
+				</td>
+				<td class="whitespace-nowrap text-ink-muted {WIDE}">
+					<time datetime={doc.updatedAt.toISOString()}>{formatDay(doc.updatedAt, data.locale)}</time
+					>
+				</td>
+				<td class="text-right whitespace-nowrap {ACTION}">{@render download(true)}</td>
+			</tr>
+		{/each}
+		{#each data.waiting as doc (doc.documentId)}
+			{#snippet sign(primary: boolean)}
+				<a
+					href={agreementsHref}
+					aria-label="{m.portal_access_read_and_sign()}, {doc.title}"
+					data-testid={primary ? `access-waiting-sign-${doc.slug}` : undefined}
+					class="p-link">{m.portal_access_read_and_sign()}</a
+				>
+			{/snippet}
+			<tr data-testid="access-waiting-{doc.slug}">
+				<td>
+					<span class="block font-medium text-ink-muted">{doc.title}</span>
+					{#if doc.summary}<span class="block p-small text-ink-muted">{doc.summary}</span>{/if}
+					<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
+						<StatusPill tone="neutral">{m.portal_access_status_waiting()}</StatusPill>
+						<span class="p-small text-ink-muted"
+							>{m.portal_home_col_updated()}
+							<time datetime={doc.updatedAt.toISOString()}
+								>{formatDay(doc.updatedAt, data.locale)}</time
+							></span
+						>
+					</span>
+					<span class="mt-2 block min-[900px]:hidden">{@render sign(false)}</span>
+				</td>
+				<td class={WIDE}>
+					<StatusPill tone="neutral">{m.portal_access_status_waiting()}</StatusPill>
+				</td>
+				<td class="whitespace-nowrap text-ink-muted {WIDE}">
+					<time datetime={doc.updatedAt.toISOString()}>{formatDay(doc.updatedAt, data.locale)}</time
+					>
+				</td>
+				<td class="text-right whitespace-nowrap {ACTION}">{@render sign(true)}</td>
+			</tr>
+		{/each}
+	</Register>
+
+	<p data-testid="access-closing" class="mt-5 max-w-[70ch] p-small text-ink-muted">
+		{m.portal_access_watermark()}
+		<a href={requestHref} class="p-link">{m.portal_access_request_more()}</a>
+	</p>
+{:else}
+	<!-- One state for every reason there is nothing here — still under review,
+	     declined, or ended — and it says none of them: telling somebody on screen
+	     that a rule declined them would change the access flow (spec §6.9). -->
+	<section
+		data-testid="access-nothing"
+		aria-labelledby="access-nothing-title"
+		class="p-card max-w-[640px] bg-panel p-8"
+	>
+		<h2 id="access-nothing-title" class="p-group">{m.portal_access_nothing_title()}</h2>
+		<p data-testid="access-empty" class="mt-2 max-w-[56ch] text-ink-muted">
+			{m.portal_access_nothing_body()}
+		</p>
+		<p class="mt-5">
+			<a href={requestHref} class="p-link">{m.portal_access_nothing_request()}</a>
+		</p>
+		{#if data.branding.contactEmail}
+			<p data-testid="access-nothing-contact" class="mt-3 p-small text-ink-muted">
+				{contact[0]}<a href="mailto:{data.branding.contactEmail}" class="p-link"
+					>{data.branding.contactEmail}</a
+				>{contact[1]}
+			</p>
+		{/if}
+	</section>
 {/if}
 
 {#if data.records.length > 0}
-	<!-- §10.3: the record reaches them by mail, and it is also here — a mailbox
-	     they no longer have is not where evidence of a contract should live.
-
-	     `Panel`'s heading rather than a second `PageHeader`: this section used
-	     `SectionHeading` too, which put a second <h1> on the page. -->
-	<div class="mt-10">
-		<Panel flush title={m.access_records_title()}>
-			<ul class="divide-y divide-line">
-				{#each data.records as record (record.acceptanceId)}
-					<li
-						class="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
-						data-testid="access-record-{record.slug}"
-					>
-						<div class="min-w-0 flex-1">
-							<p class="font-medium">{record.name}</p>
-							<p class="mt-1 text-base text-ink-muted">
-								{m.access_record_accepted_at({
-									acceptedAt: formatDate(record.acceptedAt, data.locale)
-								})}
-							</p>
-						</div>
-
-						<span class="text-base text-ink-muted">
-							{m.documents_version({ version: record.version })}
-						</span>
-						<Button
-							data-testid="access-record-download-{record.slug}"
-							href={localizePath(`/access/records/${record.acceptanceId}`, data.locale)}
+	<!-- §10.3: the record reaches them by mail when mail is configured, and it is
+	     always here — a mailbox is not where evidence of a contract should live. -->
+	<section class="mt-14" aria-labelledby="access-records-title">
+		<h2 id="access-records-title" class="mb-4 p-group">{m.access_records_title()}</h2>
+		<Register
+			caption={m.access_records_title()}
+			columns={[
+				{ key: 'agreement', label: m.portal_access_records_col_agreement() },
+				{ key: 'accepted', label: m.portal_access_records_col_accepted(), class: UPDATED },
+				{ key: 'action', label: m.portal_home_col_action(), hidden: true }
+			]}
+		>
+			{#each data.records as record (record.acceptanceId)}
+				<tr data-testid="access-record-{record.slug}">
+					<td>
+						<span class="block font-medium">{record.name}</span>
+						<span class="block p-small text-ink-muted"
+							>{m.documents_version({ version: record.version })}</span
 						>
-							{m.access_record_link()}
-						</Button>
-					</li>
-				{/each}
-			</ul>
-		</Panel>
-	</div>
+						<span class="block p-small text-ink-muted min-[900px]:hidden"
+							>{m.access_record_accepted_at({
+								acceptedAt: formatDay(record.acceptedAt, data.locale)
+							})}</span
+						>
+					</td>
+					<td class="whitespace-nowrap text-ink-muted {UPDATED}">
+						<time datetime={record.acceptedAt.toISOString()}
+							>{formatDay(record.acceptedAt, data.locale)}</time
+						>
+					</td>
+					<td class="text-right whitespace-nowrap">
+						<a
+							href={localizePath(`/access/records/${record.acceptanceId}`, data.locale)}
+							data-testid="access-record-download-{record.slug}"
+							aria-label="{m.access_record_link()}, {record.name}"
+							class="p-link">{m.access_record_link()}</a
+						>
+					</td>
+				</tr>
+			{/each}
+		</Register>
+	</section>
 {/if}

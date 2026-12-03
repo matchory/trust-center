@@ -418,6 +418,37 @@ describe('the ready set', () => {
 	});
 });
 
+describe('the end date the page states', () => {
+	it('ends together only when every document ends on the same day', async () => {
+		const { grantedDocumentList } = await import('../../src/lib/server/access/your-documents');
+		const handle = await db();
+		const options = { locale: 'de', locales: ['de', 'en'] };
+
+		// Minutes apart, one day: "your access ends on".
+		const together = await seedHolder();
+		const a = await seedFile();
+		const b = await seedFile();
+		const noon = new Date(Date.UTC(2031, 0, 15, 12, 0));
+		await grant(together, [a.documentId], noon);
+		await grant(together, [b.documentId], new Date(noon.getTime() + 5 * 60_000));
+		expect(await grantedDocumentList(handle, together.id, options)).toMatchObject({
+			expiresAt: noon,
+			endsTogether: true
+		});
+
+		// Different days: only "some of these documents" end on the soonest.
+		const apart = await seedHolder();
+		const c = await seedFile();
+		const d = await seedFile();
+		await grant(apart, [c.documentId], noon);
+		await grant(apart, [d.documentId], new Date(noon.getTime() + 2 * 86_400_000));
+		expect(await grantedDocumentList(handle, apart.id, options)).toMatchObject({
+			expiresAt: noon,
+			endsTogether: false
+		});
+	});
+});
+
 describe('GET /access/documents/all', () => {
 	async function get(holder: Holder | null) {
 		const { GET } = await import('../../src/routes/(portal)/access/documents/all/+server');

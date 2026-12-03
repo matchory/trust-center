@@ -19,7 +19,7 @@
 		// A narrow pass-through rather than every anchor attribute: `Button` types
 		// its rest props for a <button> as well, and the event handler types of
 		// the two elements do not unify.
-	} & Pick<HTMLAnchorAttributes, 'download' | 'rel' | 'target'> & {
+	} & Pick<HTMLAnchorAttributes, 'aria-label' | 'download' | 'rel' | 'target'> & {
 			[key: `data-${string}`]: string | undefined;
 		} = $props();
 </script>

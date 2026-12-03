@@ -12,6 +12,7 @@ import {
 	subscriptionTopic
 } from '../../src/lib/server/db/schema';
 import { expectAccessible } from '../helpers/a11y';
+import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
 import {
 	cleanupPortal,
 	cleanupPostureStatements,
@@ -267,6 +268,72 @@ test.describe('the request page in its other states, default theme', () => {
 			await page.getByTestId('resume-email').fill(REQUEST_EMAIL);
 			await page.getByTestId('resume-send').click();
 			await expect(page.getByTestId('resume-submitted')).toBeVisible();
+			await expectScheme(page, scheme);
+			await expectAccessible(page);
+		});
+	}
+});
+
+test.describe('the gated pages, default theme', () => {
+	let holder: AccessSeed | undefined;
+	let nobody: AccessSeed | undefined;
+
+	test.beforeAll(async () => {
+		// Ready and waiting rows, the notice, "Download all"; and a requester with nothing.
+		holder = await seedAccess(db, { ready: 2, waiting: 1 });
+		nobody = await seedAccess(db, { ready: 0, waiting: 0 });
+	});
+
+	test.afterAll(async () => {
+		if (holder) await cleanupAccess(db, holder);
+		if (nobody) await cleanupAccess(db, nobody);
+	});
+
+	for (const scheme of SCHEMES) {
+		test(`the documents page has no accessibility violations in ${scheme} mode`, async ({
+			page,
+			context
+		}) => {
+			await signInAs(db, context, holder!.requesterId, 'en');
+			await page.emulateMedia({ colorScheme: scheme });
+			await page.goto('/en/access');
+			await expect(page.getByTestId(`access-waiting-${holder!.waiting[0]!.slug}`)).toBeVisible();
+			await expect(page.getByTestId('access-download-all')).toBeVisible();
+			await expectScheme(page, scheme);
+			await expectAccessible(page);
+		});
+
+		test(`the nothing state has no accessibility violations in ${scheme} mode`, async ({
+			page,
+			context
+		}) => {
+			await signInAs(db, context, nobody!.requesterId, 'en');
+			await page.emulateMedia({ colorScheme: scheme });
+			await page.goto('/en/access');
+			await expect(page.getByTestId('access-nothing')).toBeVisible();
+			await expectScheme(page, scheme);
+			await expectAccessible(page);
+		});
+
+		test(`the verify failure has no accessibility violations in ${scheme} mode`, async ({
+			page
+		}) => {
+			await page.emulateMedia({ colorScheme: scheme });
+			await page.goto('/en/access/verify?token=none');
+			await page.getByTestId('verify-confirm').click();
+			await expect(page.getByTestId('verify-failed')).toBeVisible();
+			await expectScheme(page, scheme);
+			await expectAccessible(page);
+		});
+
+		test(`an agreement page has no accessibility violations in ${scheme} mode`, async ({
+			page,
+			context
+		}) => {
+			await signInAs(db, context, holder!.requesterId, 'en');
+			await page.emulateMedia({ colorScheme: scheme });
+			await page.goto(`/en/access/agreements/${holder!.templateId}`);
+			await expect(page.getByTestId('agreement-body')).toBeVisible();
 			await expectScheme(page, scheme);
 			await expectAccessible(page);
 		});

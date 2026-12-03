@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { unzipSync } from 'fflate';
 import { expect, test, type Page } from './fixtures';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { submitRequest } from '../../src/lib/server/access/requests';
 import { seedRule } from '../setup/fixtures';
 import {
@@ -12,8 +14,16 @@ import {
 	updateDocument
 } from '../../src/lib/server/content/documents';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { accessRule, documentCategory, document } from '../../src/lib/server/db/schema';
+import {
+	accessRequest,
+	accessRule,
+	documentCategory,
+	document,
+	outboundEmail,
+	requester
+} from '../../src/lib/server/db/schema';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
+import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
 import { blankPdf, drawnText } from '../helpers/pdf';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -24,11 +34,17 @@ if (!databaseUrl) {
 // Auto-approved so verification produces a grant without a human. Unique per
 // run so this file's rule cannot decide another spec's submission.
 const AUTO_DOMAIN = `portal-auto-${Date.now()}.example`;
+// A rule that declines at verification, which mails nobody (task 12's finding).
+const DENY_DOMAIN = `portal-deny-${Date.now()}.example`;
 
 let db: Db;
 let closeDb: () => Promise<void>;
 let documentId: string;
 let ruleId: string;
+let denyRuleId: string;
+// What the P4 cases seed, removed in afterAll whatever happened.
+const seeds: AccessSeed[] = [];
+const submittedEmails: string[] = [];
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
@@ -68,10 +84,19 @@ test.beforeAll(async () => {
 	});
 
 	ruleId = await seedRule(db, { pattern: AUTO_DOMAIN, priority: 5, tiers: ['request'] });
+	denyRuleId = await seedRule(db, { pattern: DENY_DOMAIN, priority: 5, action: 'deny' });
 });
 
 test.afterAll(async () => {
-	await db.delete(accessRule).where(eq(accessRule.id, ruleId));
+	for (const seed of seeds) await cleanupAccess(db, seed);
+	if (submittedEmails.length > 0) {
+		// A verified request goes with its requester, an unverified one by its
+		// address; the confirmation mail by address.
+		await db.delete(accessRequest).where(inArray(accessRequest.submittedEmail, submittedEmails));
+		await db.delete(requester).where(inArray(requester.email, submittedEmails));
+		await db.delete(outboundEmail).where(inArray(outboundEmail.to, submittedEmails));
+	}
+	await db.delete(accessRule).where(inArray(accessRule.id, [ruleId, denyRuleId]));
 	await db.delete(document).where(eq(document.slug, 'portal-gated-fixture'));
 	await db.delete(documentCategory).where(eq(documentCategory.slug, 'access-portal-fixture'));
 	await closeDb();
@@ -84,6 +109,7 @@ test.afterAll(async () => {
  */
 async function signIn(page: Page, domain: string): Promise<string> {
 	const email = `portal-${randomUUID()}@${domain}`;
+	if (domain === DENY_DOMAIN) submittedEmails.push(email);
 
 	const { magicLinkToken } = await submitRequest(db, {
 		email,
@@ -236,4 +262,232 @@ test('a grant holder downloads a watermarked copy that names them', async ({ pag
 	const drawn = await drawnText(body);
 	expect(drawn).toContain(email);
 	expect(drawn).toContain('Acme');
+});
+
+test.describe('your documents (P4)', () => {
+	test('lists ready and waiting documents, says who they are shared with, and offers all at once', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 2, waiting: 1 });
+		seeds.push(seed);
+		await signInAs(db, context, seed.requesterId, 'en');
+		await page.goto('/en/access');
+
+		const [first, second] = seed.ready;
+		const [waiting] = seed.waiting;
+
+		// The header says who is signed in, in place of the request button.
+		await expect(page.getByTestId('access-identity')).toContainText(seed.email);
+		await expect(page.getByTestId('access-sign-out')).toBeVisible();
+		await expect(page.getByTestId('header-request-access')).toHaveCount(0);
+
+		await expect(page.getByTestId('access-lead')).toContainText(
+			'Shared with Julie Moreau at Acme Industrie SA.'
+		);
+		await expect(page.getByTestId('access-lead')).toContainText('Your access ends on');
+
+		await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
+			'One document needs a signed NDA'
+		);
+		await expect(page.getByTestId('access-open-agreements')).toHaveText('Read and sign');
+
+		await expect(page.getByTestId(`access-document-${first!.slug}`)).toContainText('Ready');
+		await expect(page.getByTestId(`access-download-${first!.slug}`)).toHaveAccessibleName(
+			`Download PDF, ${first!.title}`
+		);
+		await expect(page.getByTestId(`access-waiting-${waiting!.slug}`)).toContainText(
+			'Waiting for your NDA'
+		);
+		await expect(page.getByTestId(`access-waiting-sign-${waiting!.slug}`)).toHaveAttribute(
+			'href',
+			'/en/access/agreements'
+		);
+		await expect(page.getByTestId('access-closing')).toContainText(
+			'Each copy is marked with your name, company and email address'
+		);
+
+		const all = page.getByTestId('access-download-all');
+		await expect(all).toBeVisible();
+		await expect(page.getByText('2 documents, one ZIP file')).toBeVisible();
+
+		const href = await all.getAttribute('href');
+		const response = await page.request.get(href!);
+		expect(response.status()).toBe(200);
+		expect(response.headers()['content-type']).toBe('application/zip');
+		expect(response.headers()['cache-control']).toBe('no-store');
+		expect(response.headers()['content-disposition']).toMatch(/^attachment; filename\*=UTF-8''/);
+
+		const entries = unzipSync(new Uint8Array(await response.body()));
+		expect(Object.keys(entries).sort()).toEqual([`${first!.slug}.pdf`, `${second!.slug}.pdf`]);
+		for (const bytes of Object.values(entries)) {
+			expect(await drawnText(bytes)).toContain(seed.email);
+		}
+
+		// "Read and sign" leads to the agreement, named in the reader's language.
+		await page.getByTestId('access-open-agreements').click();
+		await page.getByTestId(`agreement-open-${seed.agreementSlug}`).click();
+		await expect(page.getByTestId('agreement-body')).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+			'Mutual non-disclosure agreement'
+		);
+		await expect(page.getByTestId('agreement-accept')).toHaveText('Accept and sign');
+	});
+
+	test('offers no "Download all" for a single ready document', async ({ page, context }) => {
+		const seed = await seedAccess(db, { ready: 1, waiting: 0 });
+		seeds.push(seed);
+		await signInAs(db, context, seed.requesterId, 'en');
+		await page.goto('/en/access');
+
+		// The page has rendered its one download before its absence is asserted.
+		await expect(page.getByTestId(`access-download-${seed.ready[0]!.slug}`)).toBeVisible();
+		await expect(page.getByTestId('access-download-all')).toHaveCount(0);
+		// And the route agrees: one file is the single download.
+		expect((await page.request.get('/en/access/documents/all')).status()).toBe(404);
+	});
+
+	test('the archive route refuses a visitor without a session', async ({ request }) => {
+		expect((await request.get('/en/access/documents/all')).status()).toBe(404);
+	});
+
+	test('a declined requester sees the neutral state, which names no reason', async ({ page }) => {
+		await signIn(page, DENY_DOMAIN);
+
+		const nothing = page.getByTestId('access-nothing');
+		await expect(nothing).toBeVisible();
+		await expect(nothing).toContainText('Derzeit ist nichts für Sie freigegeben');
+
+		const text = (await page.locator('main').innerText()).toLowerCase();
+		for (const word of [
+			'declined',
+			'denied',
+			'rejected',
+			'expired',
+			'revoked',
+			'abgelehnt',
+			'abgelaufen',
+			'widerrufen'
+		]) {
+			expect(text).not.toContain(word);
+		}
+	});
+
+	test('switching language on the documents page keeps the session', async ({ page, context }) => {
+		const seed = await seedAccess(db, { ready: 2, waiting: 0 });
+		seeds.push(seed);
+		await signInAs(db, context, seed.requesterId, 'en');
+		await page.goto('/en/access');
+		await expect(page.getByTestId('access-download-all')).toBeVisible();
+
+		await page.getByTestId('locale-switch-de').click();
+		await expect(page).toHaveURL(/\/de\/access$/);
+		await expect(page.getByTestId('access-identity')).toContainText(seed.email);
+		await expect(page.getByTestId('access-download-all')).toHaveText('Alle herunterladen');
+	});
+});
+
+test('a used link shows the one failure page, with the ways on', async ({ page }) => {
+	const email = `portal-used-${randomUUID()}@${AUTO_DOMAIN}`;
+	submittedEmails.push(email);
+	const { magicLinkToken } = await submitRequest(db, {
+		email,
+		name: 'E2E Person',
+		company: 'Acme',
+		justification: null,
+		documentIds: [documentId],
+		tiers: [],
+		locale: 'en',
+		linkTtlMinutes: 60
+	});
+	const url = `/en/access/verify?token=${encodeURIComponent(magicLinkToken)}`;
+
+	await page.goto(url);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm your email address');
+	await page.getByTestId('verify-confirm').click();
+	await expect(page).toHaveURL(/\/en\/access$/);
+
+	await page.goto(url);
+	await page.getByTestId('verify-confirm').click();
+	const failed = page.getByTestId('verify-failed');
+	await expect(failed).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link no longer works');
+	await expect(failed).toContainText('Links work once and for a limited time.');
+	await expect(page.getByTestId('verify-failed-resume')).toHaveAttribute(
+		'href',
+		'/en/request#resume'
+	);
+	await expect(page.getByTestId('verify-failed-new')).toHaveAttribute('href', '/en/request');
+});
+
+// Not a test: a look at the gated pages, run on demand with SHOTS=1 and
+// compared with P4 and the request page by eye; `screenshots/` is git-ignored.
+test.describe('screenshots', () => {
+	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
+
+	const WIDTHS = [
+		{ width: 1440, height: 900 },
+		{ width: 390, height: 844 }
+	];
+
+	test('the gated pages', async ({ page, context }) => {
+		await mkdir('screenshots/portal', { recursive: true });
+		const shot = (state: string, scheme: string, width: number) =>
+			page.screenshot({
+				path: `screenshots/portal/access-${state}-${scheme}-${width}.png`,
+				fullPage: true
+			});
+
+		// A verify link of its own for the confirm and failure states.
+		const email = `portal-shots-${randomUUID()}@${AUTO_DOMAIN}`;
+		submittedEmails.push(email);
+		const { magicLinkToken } = await submitRequest(db, {
+			email,
+			name: 'E2E Person',
+			company: 'Acme',
+			justification: null,
+			documentIds: [documentId],
+			tiers: [],
+			locale: 'en',
+			linkTtlMinutes: 60
+		});
+		for (const size of WIDTHS) {
+			await page.setViewportSize(size);
+			await page.goto(`/en/access/verify?token=${encodeURIComponent(magicLinkToken)}`);
+			await shot('verify', 'light', size.width);
+			await page.goto('/en/access/verify?token=none');
+			await page.getByTestId('verify-confirm').click();
+			await expect(page.getByTestId('verify-failed')).toBeVisible();
+			await shot('verify-failed', 'light', size.width);
+		}
+
+		const empty = await seedAccess(db, { ready: 0, waiting: 0 });
+		seeds.push(empty);
+		await signInAs(db, context, empty.requesterId, 'en');
+		for (const size of WIDTHS) {
+			await page.setViewportSize(size);
+			await page.goto('/en/access');
+			await expect(page.getByTestId('access-nothing')).toBeVisible();
+			await shot('nothing', 'light', size.width);
+		}
+
+		await context.clearCookies();
+		const seed = await seedAccess(db, { ready: 2, waiting: 1 });
+		seeds.push(seed);
+		await signInAs(db, context, seed.requesterId, 'en');
+		for (const size of WIDTHS) {
+			await page.setViewportSize(size);
+			await page.goto('/en/access');
+			await expect(page.getByTestId('access-download-all')).toBeVisible();
+			await shot('documents', 'light', size.width);
+			await page.goto(`/en/access/agreements/${seed.templateId}`);
+			await expect(page.getByTestId('agreement-body')).toBeVisible();
+			await shot('agreement', 'light', size.width);
+		}
+		await page.setViewportSize(WIDTHS[0]!);
+		await page.emulateMedia({ colorScheme: 'dark' });
+		await page.goto('/en/access');
+		await expect(page.getByTestId('access-download-all')).toBeVisible();
+		await shot('documents', 'dark', 1440);
+	});
 });

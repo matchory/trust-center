@@ -1,9 +1,6 @@
 <script lang="ts">
+	import ActionLink from '$lib/components/portal/ActionLink.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import EmptyState from '$lib/components/ui/EmptyState.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -13,8 +10,8 @@
 
 <Seo
 	baseUrl={data.baseUrl}
-	title={m.agreements_title()}
-	description={m.agreements_intro()}
+	title={m.portal_agreement_list_title()}
+	description={m.portal_agreement_list_lead()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -22,34 +19,43 @@
 	noindex
 />
 
-<PageHeader size="lg" title={m.agreements_title()} description={m.agreements_intro()} />
+<header class="pt-4 pb-8">
+	<h1 class="p-title">{m.portal_agreement_list_title()}</h1>
+	{#if data.agreements.length > 0}
+		<p class="mt-3 max-w-[62ch] p-lead text-ink-muted">{m.portal_agreement_list_lead()}</p>
+	{/if}
+</header>
 
 {#if data.agreements.length === 0}
-	<EmptyState data-testid="agreements-none" message={m.agreements_none()} />
+	<!-- Also where accepting the last one lands, so the way on is right here. -->
+	<div data-testid="agreements-none" class="max-w-[62ch]">
+		<p class="p-lead text-ink-muted">{m.portal_agreement_none()}</p>
+		<p class="mt-5">
+			<a href={localizePath('/access', data.locale)} class="p-link">{m.portal_agreement_back()}</a>
+		</p>
+	</div>
 {:else}
-	<Panel flush>
-		<ul class="divide-y divide-line">
-			{#each data.agreements as agreement (agreement.templateId)}
-				<li
-					class="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
-					data-testid="agreement-{agreement.slug}"
+	<ul role="list" class="grid max-w-[760px] gap-4">
+		{#each data.agreements as agreement (agreement.templateId)}
+			<li
+				data-testid="agreement-{agreement.slug}"
+				class="p-card flex flex-wrap items-center gap-x-5 gap-y-3 bg-panel px-6 py-5"
+			>
+				<div class="min-w-[min(260px,100%)] flex-1">
+					<h2 class="p-group">{agreement.name ?? agreement.slug}</h2>
+					{#if agreement.description}
+						<p class="mt-1 p-small text-ink-muted">{agreement.description}</p>
+					{/if}
+				</div>
+				<!-- The page's one main action when there is one agreement; beside
+				     others each is an equal choice, so none is the main button. -->
+				<ActionLink
+					href={localizePath(`/access/agreements/${agreement.templateId}`, data.locale)}
+					variant={data.agreements.length === 1 ? 'action' : 'outline'}
+					data-testid="agreement-open-{agreement.slug}"
+					>{m.portal_access_read_and_sign()}</ActionLink
 				>
-					<div class="min-w-0 flex-1">
-						<p class="font-medium">{agreement.name ?? agreement.slug}</p>
-						{#if agreement.description}
-							<p class="mt-1 text-base text-ink-muted">{agreement.description}</p>
-						{/if}
-					</div>
-
-					<Button
-						variant="primary"
-						href={localizePath(`/access/agreements/${agreement.templateId}`, data.locale)}
-						data-testid="agreement-open-{agreement.slug}"
-					>
-						{m.agreement_accept()}
-					</Button>
-				</li>
-			{/each}
-		</ul>
-	</Panel>
+			</li>
+		{/each}
+	</ul>
 {/if}

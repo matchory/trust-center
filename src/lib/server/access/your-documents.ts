@@ -28,6 +28,8 @@ export interface GrantedDocument {
 	/** Null when the document has no current file in the reader's locale. */
 	fileId: string | null;
 	filename: string | null;
+	/** Stored, before the watermark; what the page weighs against the bundle ceiling. */
+	sizeBytes: number | null;
 	version: number | null;
 	validUntil: Date | null;
 	updatedAt: Date;
@@ -37,7 +39,7 @@ export interface GrantedDocument {
  * Every document the requester may download now, with the current file in the
  * reader's locale. `expiresAt` is the soonest end across them — the date some
  * of this list starts disappearing — and `endsTogether` says whether every
- * document ends then, which decides whether the page may say "your access ends"
+ * document ends that same day, which decides whether the page may say "your access ends"
  * or only that some of it does.
  */
 export async function grantedDocumentList(
@@ -56,6 +58,7 @@ export async function grantedDocumentList(
 			summary: documentTranslation.summary,
 			fileId: documentFile.id,
 			filename: documentFile.filename,
+			sizeBytes: documentFile.sizeBytes,
 			version: documentFile.version,
 			validUntil: documentFile.validUntil,
 			updatedAt
@@ -87,12 +90,15 @@ export async function grantedDocumentList(
 		)
 		.orderBy(document.position);
 
-	const ends = granted.map((row) => row.expiresAt.getTime());
-	const soonest = Math.min(...ends);
+	const soonest = new Date(Math.min(...granted.map((row) => row.expiresAt.getTime())));
+	// By the day the page prints (`formatDay` is UTC), not the instant: two
+	// grants approved minutes apart end on the same day, and saying "some of
+	// these documents" about them would be needlessly alarming.
+	const day = (date: Date) => date.toISOString().slice(0, 10);
 
 	return {
-		expiresAt: new Date(soonest),
-		endsTogether: ends.every((end) => end === soonest),
+		expiresAt: soonest,
+		endsTogether: granted.every((row) => day(row.expiresAt) === day(soonest)),
 		documents: rows.map((row) => ({ ...row, title: row.title ?? row.slug }))
 	};
 }

@@ -8,6 +8,7 @@
 		hint,
 		error = null,
 		optional = false,
+		errorTestid,
 		children
 	}: {
 		label: string;
@@ -15,6 +16,8 @@
 		hint?: string | Snippet;
 		error?: string | null;
 		optional?: boolean;
+		/** For a page whose error carried a test id before it moved into the field. */
+		errorTestid?: string;
 		/**
 		 * The control, given the ids it must carry. A snippet rather than a fixed
 		 * <input> because a field may be a <textarea>; `PORTAL_INPUT_CLASS` from
@@ -50,7 +53,11 @@
 	{#if error}
 		<!-- A circle, not the warning triangle: a field error is not a notice
 		     (spec §8, NOTICE-GLYPH-COLLISION). -->
-		<p id="{id}-error" class="p-small flex items-center gap-1.5 text-danger">
+		<p
+			id="{id}-error"
+			data-testid={errorTestid}
+			class="p-small flex items-center gap-1.5 text-danger"
+		>
 			<CircleAlert size={15} class="shrink-0" aria-hidden="true" />
 			{error}
 		</p>

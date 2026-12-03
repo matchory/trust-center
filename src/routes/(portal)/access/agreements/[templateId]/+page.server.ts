@@ -38,11 +38,13 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	// never asked for.
 	if (!template) redirect(303, localizePath('/access/agreements', locals.locale));
 
-	const [name] = await db
-		.select({ name: ndaTemplateTranslation.name })
+	// The reader's language first. Any one row stood here, so an English
+	// reader could be shown the German title above an English text.
+	const names = await db
+		.select({ locale: ndaTemplateTranslation.locale, name: ndaTemplateTranslation.name })
 		.from(ndaTemplateTranslation)
-		.where(eq(ndaTemplateTranslation.templateId, template.id))
-		.limit(1);
+		.where(eq(ndaTemplateTranslation.templateId, template.id));
+	const name = names.find((row) => row.locale === locals.locale) ?? names[0];
 
 	const effective = await effectiveVersion(db, template.id, config.locales);
 	const body = effective?.bodies[locals.locale];

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import PortalFooter from '$lib/components/portal/PortalFooter.svelte';
 	import PortalHeader from '$lib/components/portal/PortalHeader.svelte';
 	import { m } from '$lib/paraglide/messages.js';
@@ -42,6 +43,7 @@
 		organizationName={data.branding.organizationName}
 		hasLogo={data.branding.logoStorageKey !== null}
 		hasDarkLogo={data.branding.darkLogoStorageKey !== null}
+		requesterEmail={page.data.requester?.email ?? null}
 	/>
 
 	<main id="content" class="mx-auto w-full max-w-[1120px] flex-1 px-8 py-12">

@@ -1,7 +1,8 @@
 import { redirect } from '@sveltejs/kit';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { localizePath } from '$lib/i18n/locale';
-import { grantedDocumentList } from '$lib/server/access/your-documents';
+import { grantedDocumentList, waitingDocumentList } from '$lib/server/access/your-documents';
+import { BUNDLE_MAX_BYTES } from '$lib/server/delivery/bundle';
 import { getConfig } from '$lib/server/config';
 import { outstandingAgreements } from '$lib/server/nda/acceptance';
 import { acceptanceScope } from '$lib/server/nda/settings';
@@ -61,10 +62,33 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 	const acceptanceRecords = records.map((row) => ({ ...row, name: row.name ?? row.slug }));
 
+	// Listed only while something is left to sign: these rows link to the
+	// agreements page, and with nothing outstanding that page has nothing on it.
+	const waiting =
+		outstanding.length > 0
+			? await waitingDocumentList(db, requester.id, {
+					locale: locals.locale,
+					granted: granted.documents
+				})
+			: [];
+
+	// What `readyFileIds` zips: the rows with a file in this locale.
+	const ready = granted.documents.filter((row) => row.fileId !== null);
+	const storedBytes = ready.reduce((sum, row) => sum + (row.sizeBytes ?? 0), 0);
+
 	return {
 		expiresAt: granted.expiresAt,
+		endsTogether: granted.endsTogether,
 		outstanding,
 		records: acceptanceRecords,
-		documents: granted.documents
+		documents: granted.documents,
+		waiting,
+		readyCount: ready.length,
+		// The route refuses past the ceiling on the stamped sizes; the stored ones
+		// are known here without stamping anything, and a link that answers 404
+		// is worse than no link. A bundle within a few kilobytes of the ceiling
+		// can still pass here and be refused there, and then the single
+		// downloads are still on the page.
+		downloadAll: ready.length >= 2 && storedBytes <= BUNDLE_MAX_BYTES
 	};
 };
