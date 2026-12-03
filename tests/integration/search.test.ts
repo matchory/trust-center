@@ -39,6 +39,7 @@ const made = {
 let sql: postgres.Sql;
 let db: Db;
 let logged: string[] = [];
+let loggedParams: unknown[][] = [];
 
 const run = randomUUID().replace(/-/g, '').slice(0, 10);
 /** A word no other row in the database contains, so a hit is this file's own. */
@@ -182,7 +183,15 @@ beforeAll(async () => {
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	sql = postgres(url, { max: 2 });
-	db = drizzle(sql, { schema, logger: { logQuery: (query) => logged.push(query) } });
+	db = drizzle(sql, {
+		schema,
+		logger: {
+			logQuery: (query, params) => {
+				logged.push(query);
+				loggedParams.push(params);
+			}
+		}
+	});
 
 	const [category] = await db
 		.insert(documentCategory)
@@ -235,7 +244,9 @@ describe('hostile input', () => {
 		'!!',
 		"it's",
 		'x'.repeat(10_000),
-		'ä'
+		'ä',
+		'\ud83d',
+		'a\u0000b'
 	];
 	for (const q of hostile) {
 		it(`does not throw for ${JSON.stringify(q.slice(0, 20))}`, async () => {
@@ -494,6 +505,19 @@ describe('the statement', () => {
 		logged = [];
 		await search(token('one'));
 		expect(logged).toHaveLength(1);
+	});
+
+	// The CHECK constraint forbids inserting a tier the portal does not list, so
+	// the widening this guards against (a new tier searchable before the page
+	// lists it) cannot be staged with a row. It is pinned structurally instead:
+	// the statement the search emitted must carry the page's tier condition, with
+	// all three tiers bound.
+	it('filters documents by the same tier condition as the documents page', async () => {
+		logged = [];
+		loggedParams = [];
+		await search('anything');
+		expect(logged[0]).toMatch(/"document"\."tier" in \(\$\d+, \$\d+, \$\d+\)/);
+		for (const tier of ['public', 'request', 'nda']) expect(loggedParams[0]).toContain(tier);
 	});
 
 	it('passes the visitor text only as a bound parameter', async () => {

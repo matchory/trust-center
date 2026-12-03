@@ -77,22 +77,27 @@
 
 	{#if data.hits.length === 0}
 		<div data-testid="search-empty">
-			<ul role="list" class="grid gap-2">
-				{#if showDocumentsLink}
-					<li>
-						<a href={localizePath('/documents', data.locale)} class="p-link inline-block leading-6"
-							>{m.portal_search_browse_documents()}</a
-						>
-					</li>
-				{/if}
-				{#if contactEmail}
-					<li>
-						<a href="mailto:{contactEmail}" class="p-link inline-block leading-6"
-							>{m.portal_search_ask()}</a
-						>
-					</li>
-				{/if}
-			</ul>
+			<!-- A list only when it has an item: with no documents section and no
+			     contact address there is nothing to suggest. -->
+			{#if showDocumentsLink || contactEmail}
+				<ul role="list" class="grid gap-2">
+					{#if showDocumentsLink}
+						<li>
+							<a
+								href={localizePath('/documents', data.locale)}
+								class="p-link inline-block leading-6">{m.portal_search_browse_documents()}</a
+							>
+						</li>
+					{/if}
+					{#if contactEmail}
+						<li>
+							<a href="mailto:{contactEmail}" class="p-link inline-block leading-6"
+								>{m.portal_search_ask()}</a
+							>
+						</li>
+					{/if}
+				</ul>
+			{/if}
 		</div>
 	{:else}
 		<div data-testid="search-results">

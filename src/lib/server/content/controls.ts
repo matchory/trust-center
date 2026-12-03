@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import type { ControlStatus } from '../../content-types';
+import { SHOWN_CONTROL_STATUSES, type ControlStatus } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import {
@@ -42,6 +42,15 @@ export interface PublicControlGroup {
 /** On the portal at all; exported for the search, which must agree with the list. */
 export function publishedControl() {
 	return eq(control.published, true);
+}
+
+/**
+ * A control the controls page draws a row for: published and not "not
+ * applicable" (`isShownControl` is the same rule in code). The search and the
+ * section's presence read this one.
+ */
+export function shownControl() {
+	return and(publishedControl(), inArray(control.status, [...SHOWN_CONTROL_STATUSES]));
 }
 
 export async function listPublicControlGroups(

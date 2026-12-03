@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { DocumentStatus, DocumentTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
@@ -64,6 +64,19 @@ export function publishedDocument() {
 	return eq(document.status, 'published');
 }
 
+/** The tiers the documents page lists: every one, gated included. */
+export const PORTAL_TIERS = ['public', 'request', 'nda'] as const satisfies readonly DocumentTier[];
+
+/**
+ * A document the documents page lists: published and in a listed tier. The tier
+ * is a listed condition, not an omission, and `PORTAL_TIERS` is written out rather
+ * than derived: a tier added later is neither listed nor searched until it is added here (CLAUDE.md: a
+ * new tier never widens access by omission). The search reads this predicate.
+ */
+export function portalDocument() {
+	return and(publishedDocument(), inArray(document.tier, [...PORTAL_TIERS]));
+}
+
 /**
  * The portal read model, filtered to published documents in the given tiers in
  * the query rather than in the caller — the guarantee a gated document's file
@@ -80,7 +93,7 @@ export function publishedDocument() {
  */
 async function listDocumentsByTier(
 	db: Db,
-	tiers: readonly DocumentTier[],
+	visible: SQL | undefined,
 	opts: { locale: string; defaultLocale: string }
 ): Promise<PublicDocumentCategory[]> {
 	const rows = await db
@@ -97,7 +110,7 @@ async function listDocumentsByTier(
 		})
 		.from(document)
 		.innerJoin(documentCategory, eq(document.categoryId, documentCategory.id))
-		.where(and(publishedDocument(), inArray(document.tier, [...tiers])))
+		.where(visible)
 		.orderBy(
 			asc(documentCategory.position),
 			asc(documentCategory.slug),
@@ -217,7 +230,7 @@ export function listPublicDocuments(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
 ): Promise<PublicDocumentCategory[]> {
-	return listDocumentsByTier(db, ['public'], opts);
+	return listDocumentsByTier(db, and(publishedDocument(), eq(document.tier, 'public')), opts);
 }
 
 /**
@@ -229,7 +242,7 @@ export function listPortalDocuments(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
 ): Promise<PublicDocumentCategory[]> {
-	return listDocumentsByTier(db, ['public', 'request', 'nda'], opts);
+	return listDocumentsByTier(db, portalDocument(), opts);
 }
 
 /** One published, public-tier document by slug, or null. */

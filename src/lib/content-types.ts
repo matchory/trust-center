@@ -9,6 +9,12 @@ export const CONTROL_STATUSES = [
 	'not_applicable'
 ] as const;
 export type ControlStatus = (typeof CONTROL_STATUSES)[number];
+/**
+ * The statuses the portal shows. Listed rather than derived by exclusion, so a
+ * status added later is hidden until someone decides to show it; the page's
+ * filter (`isShownControl`) and the SQL predicates (`shownControl`) both read it.
+ */
+export const SHOWN_CONTROL_STATUSES = ['implemented', 'in_progress', 'planned'] as const;
 export const ANSWER_VISIBILITIES = ['public', 'internal'] as const;
 export type AnswerVisibility = (typeof ANSWER_VISIBILITIES)[number];
 export const UPDATE_KINDS = ['document', 'subprocessor', 'certification', 'advisory'] as const;

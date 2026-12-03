@@ -3,6 +3,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	answer,
 	control,
+	controlGroup,
 	document,
 	documentCategory,
 	subprocessor,
@@ -76,6 +77,29 @@ describe('presentSections', () => {
 
 			await insertDocument(tx, 'published');
 			expect(await presentSections(tx)).toEqual(new Set(['documents']));
+		});
+	});
+
+	it('has no controls section when every published control does not apply', async () => {
+		await inEmptyPortal(async (tx) => {
+			const [group] = await tx
+				.insert(controlGroup)
+				.values({ slug: `presence-${crypto.randomUUID()}` })
+				.returning({ id: controlGroup.id });
+			const add = (status: string) =>
+				tx.insert(control).values({
+					slug: `presence-${crypto.randomUUID()}`,
+					groupId: group!.id,
+					status,
+					published: true
+				});
+
+			// The controls page draws no row for this one, so it must not be a section.
+			await add('not_applicable');
+			expect(await presentSections(tx)).toEqual(new Set());
+
+			await add('implemented');
+			expect(await presentSections(tx)).toEqual(new Set(['controls']));
 		});
 	});
 

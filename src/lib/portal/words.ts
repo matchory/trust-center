@@ -1,4 +1,4 @@
-import type { ControlStatus, DocumentTier } from '$lib/content-types';
+import { SHOWN_CONTROL_STATUSES, type ControlStatus, type DocumentTier } from '$lib/content-types';
 import { m } from '$lib/paraglide/messages.js';
 
 /*
@@ -42,7 +42,7 @@ export function controlStatusLabel(status: Exclude<ControlStatus, 'not_applicabl
 export function isShownControl(
 	status: ControlStatus
 ): status is Exclude<ControlStatus, 'not_applicable'> {
-	return status !== 'not_applicable';
+	return (SHOWN_CONTROL_STATUSES as readonly string[]).includes(status);
 }
 
 // One source for update-kind labels: the portal pages already read them from there.

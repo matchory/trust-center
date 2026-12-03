@@ -1,6 +1,13 @@
 import { sql, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
-import type { ControlStatus, DocumentTier, UpdateKind } from '../../content-types';
+import {
+	DOCUMENT_TIERS,
+	SHOWN_CONTROL_STATUSES,
+	UPDATE_KINDS,
+	type ControlStatus,
+	type DocumentTier,
+	type UpdateKind
+} from '../../content-types';
 import { plainText } from '../../markdown/plain';
 import type { Db } from '../db';
 import {
@@ -20,8 +27,8 @@ import {
 	updatePostTranslation
 } from '../db/schema';
 import { publicAnswer } from './answers';
-import { publishedControl } from './controls';
-import { publishedDocument } from './documents';
+import { shownControl } from './controls';
+import { portalDocument } from './documents';
 import { publishedSubprocessor } from './subprocessors';
 import { livePost } from './updates';
 
@@ -255,12 +262,12 @@ export async function searchPortal(
 		INNER JOIN ${documentCategory} ON ${document.categoryId} = ${documentCategory.id}
 		${translationOf('t', documentTranslation, documentTranslation.documentId, documentTranslation.locale, document.id, locales)}
 		${vectors(sql`t.title`, sql`t.summary`)}
-		WHERE ${publishedDocument()}
+		WHERE ${portalDocument()}
 			AND ${hasTranslation(documentCategoryTranslation, documentCategoryTranslation.categoryId, documentCategoryTranslation.locale, documentCategory.id, locales)}
 			AND ${MATCH}`;
 
-	// A control that does not apply is not shown on the portal (isShownControl), and
-	// its group must be one the page would draw, which needs a name to draw.
+	// Only a control the page draws a row for (`shownControl`), in a group that has a
+	// name to draw.
 	const controls = sql`
 		SELECT 'control' AS kind, 2 AS kind_order, ${control.id}::text AS id, t.title AS title,
 			t.description AS source, ${control.slug} AS slug, ${NONE} AS tier,
@@ -271,8 +278,7 @@ export async function searchPortal(
 		INNER JOIN ${controlGroup} ON ${control.groupId} = ${controlGroup.id}
 		${translationOf('t', controlTranslation, controlTranslation.controlId, controlTranslation.locale, control.id, locales)}
 		${vectors(sql`t.title`, sql`t.description`)}
-		WHERE ${publishedControl()}
-			AND ${control.status} <> 'not_applicable'
+		WHERE ${shownControl()}
 			AND ${hasTranslation(controlGroupTranslation, controlGroupTranslation.groupId, controlGroupTranslation.locale, controlGroup.id, locales)}
 			AND ${MATCH}`;
 
@@ -332,7 +338,17 @@ export async function searchPortal(
 		LIMIT ${SEARCH_LIMIT + 1}
 	`)) as unknown as Row[];
 
-	const hits = rows.slice(0, SEARCH_LIMIT).map((row): SearchHit => {
+	// Values read back from `db.execute` are text, not typed: a row carrying a tier,
+	// status or kind this code does not know is dropped rather than cast, so what
+	// the database says can never put an unlisted value on the page.
+	const known = rows.filter(
+		(row) =>
+			(row.tier === null || (DOCUMENT_TIERS as readonly string[]).includes(row.tier)) &&
+			(row.status === null || (SHOWN_CONTROL_STATUSES as readonly string[]).includes(row.status)) &&
+			(row.update_kind === null || (UPDATE_KINDS as readonly string[]).includes(row.update_kind))
+	);
+
+	const hits = known.slice(0, SEARCH_LIMIT).map((row): SearchHit => {
 		const text =
 			row.source === null ? null : row.kind === 'update' ? plainText(row.source) : row.source;
 
@@ -351,5 +367,5 @@ export async function searchPortal(
 		};
 	});
 
-	return { query, hits, truncated: rows.length > SEARCH_LIMIT };
+	return { query, hits, truncated: known.length > SEARCH_LIMIT };
 }
