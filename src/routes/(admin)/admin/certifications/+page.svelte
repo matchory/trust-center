@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Button from '$lib/components/ui/Button.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -13,14 +15,17 @@
 	]);
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<h1 class="text-2xl font-semibold">{m.nav_certifications()}</h1>
-	<a
-		href={localizePath('/admin/certifications/new', data.locale)}
-		data-testid="certifications-new"
-		class="ml-auto rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">{m.admin_new()}</a
-	>
-</div>
+<PageHeader title={m.nav_certifications()}>
+	{#snippet actions()}
+		<Button
+			variant="primary"
+			href={localizePath('/admin/certifications/new', data.locale)}
+			data-testid="certifications-new"
+		>
+			{m.admin_new()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <DataTable
 	rows={data.certifications}
@@ -36,7 +41,7 @@
 			>
 				{item.framework}
 			</a>
-			<span class="ml-2 font-mono text-xs text-neutral-400">{item.slug}</span>
+			<span class="ml-2 font-mono text-sm text-ink-muted">{item.slug}</span>
 		{:else if key === 'issuer'}{item.issuer}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}{/if}
 	{/snippet}

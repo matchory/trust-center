@@ -5,11 +5,18 @@ declare global {
 		interface Error {
 			message: string;
 			id?: string;
+			/**
+			 * Names a refusal an error page words specially, so the page asks what
+			 * happened instead of guessing from the status and the address.
+			 */
+			code?: 'search-throttled';
 		}
 		interface Locals {
 			locale: string;
 			/** The locale taken from the URL prefix, or null on an unprefixed path. */
 			pathLocale: string | null;
+			/** The operator's explicit choice, or null for "follow the OS". */
+			theme: import('$lib/theme').Theme | null;
 			staff: { id: string; email: string; name: string; role: 'admin' | 'approver' } | null;
 			/**
 			 * The verified prospect behind the gated subtree. Never populated on a
@@ -17,7 +24,20 @@ declare global {
 			 */
 			requester: { id: string; email: string; name: string; company: string } | null;
 		}
-		// interface PageData {}
+		interface PageData {
+			/**
+			 * The breadcrumb's third segment — the record a detail route's `load`
+			 * is looking at, in the route's own words. Absent on list screens; the
+			 * admin top bar renders it only when a route supplies it, and says the
+			 * organisation segment itself either way — the section segment only
+			 * for a route with an `ADMIN_SECTIONS` entry, so a route without one
+			 * (`/admin/companies/[domain]`, `/admin/_states`) shows organisation
+			 * plus this record and nothing between them (spec §7.3). A plain
+			 * string because only the route knows what its record is called — an
+			 * id in the URL is not a name.
+			 */
+			breadcrumb?: string;
+		}
 		// interface PageState {}
 		// interface Platform {}
 	}

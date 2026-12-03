@@ -1,10 +1,17 @@
-import { fail, redirect } from '@sveltejs/kit';
+import { invalidFail } from '$lib/server/admin/actions';
+import { redirect } from '@sveltejs/kit';
 import { localizePath } from '$lib/i18n/locale';
 import { createRule, ruleSchema } from '$lib/server/access/rules';
+import { listLabels } from '$lib/server/access/labels';
 import { recordEvent } from '$lib/server/audit';
 import { getDb } from '$lib/server/db/instance';
 import { clientIp } from '$lib/server/http/client-ip';
-import type { Actions } from './$types';
+import { ruleAuditMeta } from '../audit-meta';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async () => {
+	return { labels: await listLabels(getDb()) };
+};
 
 export const actions: Actions = {
 	default: async (event) => {
@@ -14,12 +21,11 @@ export const actions: Actions = {
 			action: form.get('action'),
 			tiers: form.getAll('tiers').map(String),
 			priority: form.get('priority') ?? 100,
+			requiredLabelId: form.get('requiredLabelId') ?? '',
 			note: form.get('note') ?? ''
 		});
 
-		if (!parsed.success) {
-			return fail(400, { field: String(parsed.error.issues[0]?.path[0] ?? 'pattern') });
-		}
+		if (!parsed.success) return invalidFail(parsed.error, 'pattern');
 
 		const db = getDb();
 		// No duplicate guard here, deliberately: `access_rule.pattern` carries no
@@ -28,16 +34,17 @@ export const actions: Actions = {
 		// 23505 would be dead code claiming a rule this table does not have.
 		const id = await createRule(db, parsed.data);
 
-		// The whole rule, because a rule decides who gets documents without a
-		// human. It is operator configuration rather than requester data, so
-		// `meta` is where it belongs.
+		// The rule is operator configuration rather than requester data, so `meta`
+		// is where it belongs — everything but the note body, for the reason
+		// `ruleAuditMeta` records. Not a spread of `parsed.data`: a field added to
+		// `ruleSchema` must not reach a published column by default.
 		await recordEvent(db, {
 			action: 'access_rule.created',
 			actor: { type: 'staff', id: event.locals.staff!.id },
 			subjectType: 'access_rule',
 			subjectId: id,
 			ip: clientIp(event) ?? undefined,
-			meta: { ...parsed.data }
+			meta: ruleAuditMeta(parsed.data)
 		});
 
 		redirect(303, localizePath('/admin/rules', event.locals.locale));

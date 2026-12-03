@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { and, eq, gte } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { auditEvent, staffUser } from '../../src/lib/server/db/schema';
@@ -42,8 +42,10 @@ test('a staff member disabled mid-session is refused at the route', async ({ pag
 
 		// No sign-out, no expiry: the session is still live and the cookie still
 		// in the jar. Only the route may refuse it.
-		await page.goto('/admin');
-		expect(page.url()).not.toContain('/admin');
+		// The server's own answer: following it would reach the IdP, which still
+		// holds a session and would start a fresh sign-in.
+		const refused = await page.request.get('/de/admin', { maxRedirects: 0 });
+		expect(refused.headers()['location']).toBe('/auth/login');
 
 		// And the cookie is gone — a `__Host-` cookie is only cleared by a
 		// deletion whose attributes match the set exactly, so this fails if
@@ -66,8 +68,10 @@ test('signing in again revokes the session held elsewhere', async ({ browser }) 
 		// A second sign-in as the same staff member, from another machine.
 		await signInAs(await second.newPage(), DISABLED_ACCOUNT);
 
-		await firstPage.goto('/admin');
-		expect(firstPage.url()).not.toContain('/admin');
+		// Asked without following: the IdP still holds the first browser's own
+		// session and would sign it straight back in.
+		const refused = await firstPage.request.get('/de/admin', { maxRedirects: 0 });
+		expect(refused.headers()['location']).toBe('/auth/login');
 	} finally {
 		await first.close();
 		await second.close();

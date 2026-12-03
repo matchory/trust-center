@@ -1,4 +1,7 @@
 <script lang="ts">
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -15,20 +18,28 @@
 		{ key: 'tier', header: m.admin_tier() },
 		{ key: 'status', header: m.admin_status() }
 	]);
+
+	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
+		draft: 'warn',
+		published: 'ok',
+		archived: 'neutral'
+	};
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<h1 class="text-2xl font-semibold">{m.nav_documents()}</h1>
-	<a
-		href={localizePath('/admin/documents/categories', data.locale)}
-		class="ml-auto rounded border px-3 py-1.5 text-sm">{m.admin_categories()}</a
-	>
-	<a
-		href={localizePath('/admin/documents/new', data.locale)}
-		data-testid="documents-new"
-		class="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">{m.admin_new()}</a
-	>
-</div>
+<PageHeader title={m.nav_documents()}>
+	{#snippet actions()}
+		<Button href={localizePath('/admin/documents/categories', data.locale)}>
+			{m.admin_categories()}
+		</Button>
+		<Button
+			variant="primary"
+			href={localizePath('/admin/documents/new', data.locale)}
+			data-testid="documents-new"
+		>
+			{m.admin_new()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <DataTable
 	rows={data.documents}
@@ -44,9 +55,11 @@
 			>
 				{doc.titles[data.locale] ?? doc.titles[data.defaultLocale] ?? doc.slug}
 			</a>
-			<span class="ml-2 font-mono text-xs text-neutral-400">{doc.slug}</span>
+			<span class="ml-2 font-mono text-sm text-ink-muted">{doc.slug}</span>
 		{:else if key === 'category'}{categoryName(doc.categoryId)}
 		{:else if key === 'tier'}{doc.tier}
-		{:else if key === 'status'}{doc.status}{/if}
+		{:else if key === 'status'}
+			<Badge tone={STATUS_TONE[doc.status] ?? 'neutral'}>{doc.status}</Badge>
+		{/if}
 	{/snippet}
 </DataTable>

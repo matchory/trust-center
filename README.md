@@ -46,6 +46,12 @@ Keycloak and Authentik setups, reverse-proxy configuration, and backups.
 
 Requires Node 22+, [pnpm](https://pnpm.io), and Docker.
 
+`pnpm test:integration` additionally needs **`openssl`** on `PATH`, from OpenSSL 1.1.1 or newer so
+that `openssl req` accepts `-addext`. It is the only external binary any suite shells out to: the
+audit sink's syslog tests generate a certificate valid for one day, because a fixture checked into
+the repository would expire and fail the suite on a date nobody touched the code. The suite checks
+for it up front and says so by name; nothing in the application itself needs it.
+
 ```sh
 cp .env.example .env
 

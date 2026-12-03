@@ -1,6 +1,7 @@
-import { fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import type { ActionFailure, RequestEvent } from '@sveltejs/kit';
 import type { z } from 'zod';
+import { localizePath } from '../../i18n/locale';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import { getDb } from '../db/instance';
@@ -49,6 +50,20 @@ export function duplicateFail(cause: unknown, field: string): ActionFailure<Admi
 }
 
 /**
+ * A form that did not validate, naming the first field Zod objected to. Every
+ * editor answers a bad submission this way, so the page can mark one field;
+ * `fallbackField` is for a failure Zod reports with no path.
+ */
+export function invalidFail(
+	error: z.ZodError,
+	fallbackField: string
+): ActionFailure<AdminActionFailure> {
+	return fail<AdminActionFailure>(400, {
+		field: String(error.issues[0]?.path[0] ?? fallbackField)
+	});
+}
+
+/**
  * Meta edits and translation edits are distinct occurrences and get distinct
  * action names. Phase 1 wrote `<type>.updated` for both and distinguished them
  * only by the shape of `meta`, which no audit filter can express. The log is
@@ -93,8 +108,13 @@ interface SaveMetaOptions<S extends z.ZodType> {
 	 * Performs the write. Deliberately receives `db` rather than closing over it,
 	 * so a call site needing more than one statement — controls also replace
 	 * their evidence set — does both here instead of forking the helper.
+	 *
+	 * Answers whether the record exists, as every `update…` function does. A
+	 * form posted from a tab left open after the record was deleted changes
+	 * nothing, and must not add an `.updated` event to a log that is
+	 * append-only.
 	 */
-	update: (db: Db, id: string, data: z.output<S>) => Promise<unknown>;
+	update: (db: Db, id: string, data: z.output<S>) => Promise<boolean>;
 	isPublished?: (data: z.output<S>) => boolean;
 	/** Overrides what lands in the audit event's `meta`; defaults to the parsed data. */
 	meta?: (data: z.output<S>) => Record<string, unknown>;
@@ -111,23 +131,21 @@ export function saveMetaAction<S extends z.ZodType>(opts: SaveMetaOptions<S>) {
 		const form = await event.request.formData();
 		const parsed = opts.schema.safeParse(opts.read(form));
 
-		if (!parsed.success) {
-			return fail<AdminActionFailure>(400, {
-				field: String(parsed.error.issues[0]?.path[0] ?? opts.fallbackField)
-			});
-		}
+		if (!parsed.success) return invalidFail(parsed.error, opts.fallbackField);
 
 		const data = parsed.data as z.output<S>;
 		const db = getDb();
 
+		let found: boolean;
 		try {
-			await opts.update(db, event.params.id, data);
+			found = await opts.update(db, event.params.id, data);
 		} catch (cause) {
 			// Renaming one row's slug onto another's is the same operator mistake
 			// as typing a taken one on a create form, and `fallbackField` already
 			// names the field that carries it on every content type.
 			return duplicateFail(cause, opts.fallbackField);
 		}
+		if (!found) error(404, 'Not found');
 
 		await recordEvent(db, {
 			action: resolveMetaAction(opts.type, data, opts.isPublished),
@@ -217,9 +235,17 @@ export function saveTranslationsAction(opts: SaveTranslationsOptions) {
 
 		// One upsert per locale, on a different row each — independent, so they go
 		// together rather than one round trip at a time.
-		await Promise.all(
-			[...read.values].map(([locale, values]) => opts.set(db, event.params.id, locale, values))
-		);
+		try {
+			await Promise.all(
+				[...read.values].map(([locale, values]) => opts.set(db, event.params.id, locale, values))
+			);
+		} catch (cause) {
+			// A translation references its record, so one for a record that is
+			// gone is refused by the foreign key (23503): the same stale tab
+			// `saveMetaAction` answers 404 for, and nothing was written.
+			if (pgErrorCode(cause) === '23503') error(404, 'Not found');
+			throw cause;
+		}
 
 		// Insertion order, which is `getConfig().locales` order — the same list the
 		// sequential write recorded.
@@ -235,5 +261,44 @@ export function saveTranslationsAction(opts: SaveTranslationsOptions) {
 		});
 
 		return { saved: true };
+	};
+}
+
+interface RemoveOptions {
+	/** Action prefix, e.g. `'answer'` → `answer.deleted`. */
+	type: string;
+	/** Audit subject type, when it differs from the action prefix (see `SaveMetaOptions`). */
+	subjectType?: string;
+	/** Deletes the row and says whether one went. */
+	remove: (db: Db, id: string) => Promise<boolean>;
+	/** Locale-free path of the list the editor returns to. */
+	redirectTo: string;
+}
+
+/**
+ * delete → recordEvent → back to the list, for a content type whose deletion
+ * needs nothing read first. The event is written only when a row went: the log
+ * is append-only, so a second submit of the same form, or a POST from a stale
+ * tab, must not add a deletion that did not happen. Either way the operator
+ * lands on the list, where the record is not.
+ *
+ * Rules and groups do not use this: they read the row before deleting it,
+ * because the audit event is where its content survives.
+ */
+export function removeAction(opts: RemoveOptions) {
+	return async (event: AdminEvent) => {
+		const db = getDb();
+
+		if (await opts.remove(db, event.params.id)) {
+			await recordEvent(db, {
+				action: `${opts.type}.deleted`,
+				actor: { type: 'staff', id: event.locals.staff!.id },
+				subjectType: opts.subjectType ?? opts.type,
+				subjectId: event.params.id,
+				ip: clientIp(event) ?? undefined
+			});
+		}
+
+		redirect(303, localizePath(opts.redirectTo, event.locals.locale));
 	};
 }

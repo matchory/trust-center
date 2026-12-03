@@ -1,0 +1,136 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Textarea from '$lib/components/ui/Textarea.svelte';
+	import LocaleTabs from '$lib/components/admin/LocaleTabs.svelte';
+	import { UPDATE_KINDS } from '$lib/content-types';
+	import { m } from '$lib/paraglide/messages.js';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+
+	const translationFor = (locale: string) =>
+		data.post.translations.find((translation) => translation.locale === locale) ?? null;
+
+	const completenessFor = (locale: string) => {
+		const translation = translationFor(locale);
+		const fields = [translation?.title, translation?.body];
+		return { missing: fields.filter((field) => !field).length, total: fields.length };
+	};
+
+	/** `<input type="datetime-local">` wants YYYY-MM-DDTHH:mm, no zone suffix. */
+	const dateTimeValue = (date: Date | null) => (date ? date.toISOString().slice(0, 16) : '');
+</script>
+
+<PageHeader title={data.post.slug} />
+
+<div class="mb-8">
+	<DescriptionList>
+		<dt>{m.admin_kind()}</dt>
+		<dd>
+			<Badge data-testid="update-kind-badge">{data.post.kind}</Badge>
+		</dd>
+	</DescriptionList>
+</div>
+
+<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<Field label={m.admin_slug()}>
+				<Input name="slug" value={data.post.slug} />
+			</Field>
+
+			<Field label={m.admin_kind()}>
+				<Select data-testid="update-kind" name="kind">
+					{#each UPDATE_KINDS as kind (kind)}
+						<option value={kind} selected={kind === data.post.kind}>{kind}</option>
+					{/each}
+				</Select>
+			</Field>
+
+			<Field label={m.admin_published_at()}>
+				<Input
+					type="datetime-local"
+					name="publishedAt"
+					data-testid="update-published-at"
+					value={dateTimeValue(data.post.publishedAt)}
+				/>
+			</Field>
+
+			<Field label={m.admin_announced_subprocessors()}>
+				<div class="grid gap-1">
+					{#each data.subprocessors as item (item.id)}
+						<label class="flex items-center gap-2">
+							<input
+								type="checkbox"
+								name="subprocessorIds"
+								value={item.id}
+								data-testid="update-subprocessor-{item.slug}"
+								checked={data.post.subprocessorIds.includes(item.id)}
+							/>
+							<span>{item.name}</span>
+						</label>
+					{/each}
+				</div>
+			</Field>
+
+			<Button variant="primary" data-testid="update-save-meta" class="justify-self-start">
+				{m.admin_save()}
+			</Button>
+		</div>
+	</Panel>
+</form>
+
+<form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
+	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
+		{#snippet children(locale)}
+			<Panel>
+				<div class="grid gap-3">
+					<Field label={m.admin_title()}>
+						<Input
+							data-testid="translation-title-{locale}"
+							name="title.{locale}"
+							value={translationFor(locale)?.title ?? ''}
+						/>
+					</Field>
+
+					<Field label={m.admin_body()}>
+						<Textarea
+							data-testid="translation-body-{locale}"
+							name="body.{locale}"
+							rows={5}
+							value={translationFor(locale)?.body ?? ''}
+						/>
+					</Field>
+
+					{#if (form?.field === 'title' || form?.field === 'body') && form?.locale === locale}
+						<p class="text-sm text-danger">{m.admin_error_required()}</p>
+					{/if}
+				</div>
+			</Panel>
+		{/snippet}
+	</LocaleTabs>
+
+	<Button variant="primary" data-testid="translation-save" class="mt-3">
+		{m.admin_save()}
+	</Button>
+</form>
+
+<form method="POST" action="?/remove" use:enhance class="mt-10">
+	<Button
+		variant="danger"
+		data-testid="update-delete"
+		onclick={(event) => {
+			if (!confirm(m.admin_confirm_delete())) event.preventDefault();
+		}}
+	>
+		{m.admin_delete()}
+	</Button>
+</form>

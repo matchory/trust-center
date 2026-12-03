@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { gotoAdmin, signInAsAdmin, signInAsApprover, submitAndWait } from '../helpers/admin';
 
 test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
@@ -81,10 +81,19 @@ test('the audit sink panel reports a deployment with no sink honestly', async ({
 	await expect(panel.getByTestId('auditsink-row-syslog')).toBeVisible();
 	await expect(panel.getByTestId('auditsink-unconfigured').first()).toBeVisible();
 
-	// Coverage is a comparison of the log's own height against what the batches
+	// Coverage is a comparison of the log's own head against what the batches
 	// recorded, and this deployment has cut none (spec §10).
 	await expect(panel.getByTestId('auditsink-coverage')).toContainText('Es wurde noch kein Stapel');
 	await expect(panel.getByTestId('auditsink-attested')).toContainText('Nie attestiert');
+
+	// The uncovered tail, with no batch to count from: it says the whole log is
+	// outstanding rather than reporting every recorded event as an outstanding
+	// number, which on a deployment that never enabled a sink would read as an
+	// alarm — and would be the unbounded count the panel dropped.
+	await expect(panel.getByTestId('auditsink-tail')).toContainText('Das gesamte Log ist offen');
+	// And the ledger total is gone, not merely unread: this string is what the
+	// retired `count(*)` over `audit_event` rendered.
+	await expect(panel.getByTestId('auditsink-coverage')).not.toContainText('Audit-Ereignisse');
 
 	// No backlog badge: nothing is pending because nothing is configured.
 	await expect(page.getByTestId('admin-nav-auditsink-backlog')).toHaveCount(0);

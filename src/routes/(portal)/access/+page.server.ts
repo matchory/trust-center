@@ -1,15 +1,13 @@
 import { redirect } from '@sveltejs/kit';
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { localizePath } from '$lib/i18n/locale';
-import { grantedDocuments } from '$lib/server/access/grants';
+import { grantedDocumentList, waitingDocumentList } from '$lib/server/access/your-documents';
+import { BUNDLE_MAX_BYTES } from '$lib/server/delivery/bundle';
 import { getConfig } from '$lib/server/config';
 import { outstandingAgreements } from '$lib/server/nda/acceptance';
 import { acceptanceScope } from '$lib/server/nda/settings';
 import { getDb } from '$lib/server/db/instance';
 import {
-	document,
-	documentFile,
-	documentTranslation,
 	ndaAcceptance,
 	ndaTemplate,
 	ndaTemplateTranslation,
@@ -25,7 +23,10 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 	const db = getDb();
 	const config = getConfig();
-	const granted = await grantedDocuments(db, requester.id, { locales: config.locales });
+	const granted = await grantedDocumentList(db, requester.id, {
+		locale: locals.locale,
+		locales: config.locales
+	});
 
 	// What they still owe. Without this a requester whose grant is waiting on an
 	// acceptance lands here, sees an empty page, and has no way to learn that one
@@ -61,59 +62,33 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 	const acceptanceRecords = records.map((row) => ({ ...row, name: row.name ?? row.slug }));
 
-	if (granted.length === 0) {
-		return { documents: [], expiresAt: null, records: acceptanceRecords, outstanding };
-	}
+	// Listed only while something is left to sign: these rows link to the
+	// agreements page, and with nothing outstanding that page has nothing on it.
+	const waiting =
+		outstanding.length > 0
+			? await waitingDocumentList(db, requester.id, {
+					locale: locals.locale,
+					granted: granted.documents
+				})
+			: [];
 
-	const rows = await db
-		.select({
-			documentId: document.id,
-			slug: document.slug,
-			title: documentTranslation.title,
-			summary: documentTranslation.summary,
-			fileId: documentFile.id,
-			filename: documentFile.filename,
-			version: documentFile.version,
-			validUntil: documentFile.validUntil
-		})
-		.from(document)
-		.leftJoin(
-			documentTranslation,
-			and(
-				eq(documentTranslation.documentId, document.id),
-				eq(documentTranslation.locale, locals.locale)
-			)
-		)
-		// The current file for the viewer's locale. Grants reference the
-		// *document*, so a holder always receives the current version — spec §9's
-		// document-supersession case.
-		.leftJoin(
-			documentFile,
-			and(
-				eq(documentFile.documentId, document.id),
-				eq(documentFile.locale, locals.locale),
-				eq(documentFile.isCurrent, true)
-			)
-		)
-		.where(
-			inArray(
-				document.id,
-				granted.map((row) => row.documentId)
-			)
-		)
-		.orderBy(document.position);
-
-	// The soonest expiry across live grants is what the viewer needs to see:
-	// it is the date some of this list starts disappearing.
-	const expiresAt = granted.reduce<Date | null>(
-		(soonest, row) => (soonest === null || row.expiresAt < soonest ? row.expiresAt : soonest),
-		null
-	);
+	// What `readyFileIds` zips: the rows with a file in this locale.
+	const ready = granted.documents.filter((row) => row.fileId !== null);
+	const storedBytes = ready.reduce((sum, row) => sum + (row.sizeBytes ?? 0), 0);
 
 	return {
-		expiresAt,
+		expiresAt: granted.expiresAt,
+		endsTogether: granted.endsTogether,
 		outstanding,
 		records: acceptanceRecords,
-		documents: rows.map((row) => ({ ...row, title: row.title ?? row.slug }))
+		documents: granted.documents,
+		waiting,
+		readyCount: ready.length,
+		// The route refuses past the ceiling on the stamped sizes; the stored ones
+		// are known here without stamping anything, and a link that answers 404
+		// is worse than no link. A bundle within a few kilobytes of the ceiling
+		// can still pass here and be refused there, and then the single
+		// downloads are still on the page.
+		downloadAll: ready.length >= 2 && storedBytes <= BUNDLE_MAX_BYTES
 	};
 };

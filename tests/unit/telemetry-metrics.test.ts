@@ -27,7 +27,6 @@ describe('recordRequestDuration', () => {
 	// Same rule as the span: an unmatched path must not mint one time series
 	// per probe.
 	it('omits http.route for an unmatched request', async () => {
-		await metrics.reset();
 		recordRequestDuration(requestAttributes({ method: 'GET', routeId: null, status: 404 }), 0.01);
 
 		const points = await metrics.points('http.server.request.duration');
@@ -51,7 +50,6 @@ async function histogramBoundaries(name: string): Promise<number[] | undefined> 
 
 describe('histogram bucket boundaries', () => {
 	it('gives http.server.request.duration the second-shaped semconv boundaries', async () => {
-		await metrics.reset();
 		recordRequestDuration(
 			requestAttributes({ method: 'GET', routeId: '/(portal)/[locale]', status: 200 }),
 			0.4
@@ -66,7 +64,6 @@ describe('histogram bucket boundaries', () => {
 	// runs for tens of seconds, and the request boundaries would put every real
 	// mail drain in the overflow bucket.
 	it('gives trustcenter.job.tick.duration a tail that reaches minutes', async () => {
-		await metrics.reset();
 		recordJobTick({ name: 'mail:drain', outcome: 'ok', seconds: 12 });
 
 		expect(await histogramBoundaries('trustcenter.job.tick.duration')).toEqual([
@@ -84,7 +81,6 @@ describe('recordEgressDelivery', () => {
 	 * here rather than reaching a monitoring platform.
 	 */
 	it('labels the counter and the histogram with the endpoint UUID and outcome, and nothing else', async () => {
-		await metrics.reset();
 		const endpointId = '5c2a1e1e-0000-4000-8000-000000000001';
 		recordEgressDelivery({ endpointId, outcome: 'failed', seconds: 0.4 });
 
@@ -104,7 +100,6 @@ describe('recordEgressDelivery', () => {
 	// question — and the job set's 300 s tail would put every real delivery in
 	// the first three buckets.
 	it('gives the duration histogram the request-shaped boundaries', async () => {
-		await metrics.reset();
 		recordEgressDelivery({
 			endpointId: '5c2a1e1e-0000-4000-8000-000000000002',
 			outcome: 'delivered',
@@ -119,7 +114,6 @@ describe('recordEgressDelivery', () => {
 
 describe('recordEgressFanout', () => {
 	it('adds the enqueued count and exports nothing for an empty tick', async () => {
-		await metrics.reset();
 		recordEgressFanout(0);
 		expect(await metrics.points('trustcenter.egress.fanout')).toHaveLength(0);
 

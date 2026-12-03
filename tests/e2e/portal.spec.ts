@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 test('renders the portal shell with a skip link and a footer', async ({ page }) => {
 	await page.goto('/de');

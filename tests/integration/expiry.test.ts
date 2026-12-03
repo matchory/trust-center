@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createGrant, grantState } from '../../src/lib/server/access/grants';
 import {
 	closeUnacceptedGrants,
+	expiringSoon,
 	sendAcceptanceReminders,
 	sendExpiryReminders
 } from '../../src/lib/server/access/expiry';
@@ -212,5 +213,54 @@ describe('the acceptance nudge and the closing sweep', () => {
 		// Correctness never depended on the sweep — the activation predicate already
 		// excluded this grant. The row is what Phase 5 will count.
 		expect(grantState(row!, new Date())).toBe('unaccepted');
+	});
+});
+
+describe('expiringSoon', () => {
+	it('lists a grant the reminder job has already written to', async () => {
+		// The tile counts what is expiring; the job counts what is expiring and
+		// unreminded. Sharing one predicate is the point — a tile that called the
+		// job's own set would under-report by exactly the grants it had warned
+		// about, which is the reading spec §8.1 warns against.
+		const { grantId } = await seed({ expiresAt: days(3) });
+		await db
+			.update(accessGrant)
+			.set({ expiryReminderSentAt: new Date() })
+			.where(eq(accessGrant.id, grantId));
+
+		const all = await expiringSoon(db, { days: REMINDER_DAYS });
+		const unreminded = await expiringSoon(db, { days: REMINDER_DAYS, unremindedOnly: true });
+
+		expect(all.map((row) => row.grantId)).toContain(grantId);
+		expect(unreminded.map((row) => row.grantId)).not.toContain(grantId);
+	});
+
+	it('excludes a grant that has already lapsed, and one outside the window', async () => {
+		// "Expiring" is a live grant inside the window. A lapsed one is not a
+		// warning, it is history; one 30 days out is not yet news.
+		const lapsed = await seed({ expiresAt: days(-1) });
+		const distant = await seed({ expiresAt: days(30) });
+
+		const ids = (await expiringSoon(db, { days: REMINDER_DAYS })).map((row) => row.grantId);
+
+		expect(ids).not.toContain(lapsed.grantId);
+		expect(ids).not.toContain(distant.grantId);
+	});
+
+	it('excludes a revoked grant, and a purged requester', async () => {
+		// Both are rows the reminder job already refuses, and the tile must
+		// refuse them too: a revoked grant is over, and a purged requester's
+		// email column no longer names them.
+		const revoked = await seed({ expiresAt: days(2), revoked: true });
+		const purged = await seed({ expiresAt: days(2) });
+		await db
+			.update(requester)
+			.set({ purgedAt: new Date() })
+			.where(eq(requester.id, purged.requesterId));
+
+		const ids = (await expiringSoon(db, { days: REMINDER_DAYS })).map((row) => row.grantId);
+
+		expect(ids).not.toContain(revoked.grantId);
+		expect(ids).not.toContain(purged.grantId);
 	});
 });

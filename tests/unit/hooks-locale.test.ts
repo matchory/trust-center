@@ -1,6 +1,7 @@
 import { isHttpError } from '@sveltejs/kit';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { handle } from '../../src/hooks.server';
+import { reroute } from '../../src/hooks';
 import { applyHandleEnv, fakeEvent, fakeResolve } from '../helpers/hooks';
 
 beforeAll(applyHandleEnv);
@@ -39,5 +40,40 @@ describe('handle: locale routing', () => {
 
 		expect(resolve).toHaveBeenCalledOnce();
 		expect(event.locals.pathLocale).toBeNull();
+	});
+
+	it('marks the negotiated redirect as varying by Accept-Language', async () => {
+		const response = await handle({ event: fakeEvent('/'), resolve: fakeResolve(302) });
+
+		expect(response.headers.get('vary')).toMatch(/accept-language/i);
+	});
+
+	// The header belongs on the negotiation, not on every path that happens to
+	// carry no locale prefix: a `Vary` on a publicly cacheable document
+	// fragments a shared cache along a dimension that cannot change the body.
+	it.each([
+		'/sitemap.xml',
+		'/robots.txt',
+		'/branding.css',
+		'/.well-known/security.txt',
+		'/api/v1/activity'
+	])('leaves %s free of an Accept-Language Vary', async (pathname) => {
+		const response = await handle({ event: fakeEvent(pathname), resolve: fakeResolve() });
+
+		expect(response.headers.get('vary')).toBeNull();
+	});
+
+	// RFC 9116 fixes the location, so the path can never gain a locale prefix:
+	// it is classified as unprefixed and rerouted to itself. That it is not
+	// redirected is the root layout load's doing, and a `+server.ts` has none.
+	it('passes /.well-known/security.txt through with no locale', async () => {
+		const resolve = fakeResolve();
+		const event = fakeEvent('/.well-known/security.txt');
+
+		await handle({ event, resolve });
+
+		expect(resolve).toHaveBeenCalledOnce();
+		expect(event.locals.pathLocale).toBeNull();
+		expect(reroute({ url: event.url, fetch })).toBe('/.well-known/security.txt');
 	});
 });
