@@ -35,7 +35,7 @@ CI (`.github/workflows/ci.yml`) runs lint → check → build → unit → integ
 
 ## Architecture
 
-SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. Ships as one container; `docs/self-hosting.md` is the operator-facing reference and `docs/superpowers/specs/2026-08-28-trust-center-design.md` is the governing design (section numbers are cited in code comments — `spec §6.5` and the like). `docs/superpowers/backlog.md` is the single list of known open work.
+SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. Ships as one container; `docs/self-hosting.md` is the operator-facing reference and `docs/superpowers/backlog.md` is the single list of known open work. Code comments cite sections of the design documents the build was written from (`spec §6.5` and the like); those specs and plans are not in the repository, so the comment is the record: read what it says rather than looking for the section.
 
 ### Layout
 

@@ -32,8 +32,8 @@
 		"@inlang/plugin-message-format": "4.4.3",
 		"@opentelemetry/context-async-hooks": "^2.11.0",
 		"@playwright/test": "^1.62.1",
-		"@sveltejs/adapter-node": "^5.5.7",
-		"@sveltejs/kit": "^2.63.0",
+		"@sveltejs/adapter-node": "^5.5.8",
+		"@sveltejs/kit": "^2.70.4",
 		"@sveltejs/vite-plugin-svelte": "^7.1.2",
 		"@tailwindcss/vite": "^4.3.3",
 		"@testcontainers/postgresql": "^12.1.0",
@@ -51,7 +51,7 @@
 		"testcontainers": "^12.1.0",
 		"typescript": "^6.0.3",
 		"typescript-eslint": "^8.68.0",
-		"vite": "^8.0.16",
+		"vite": "^8.4.1",
 		"vitest": "^4.1.11"
 	},
 	"dependencies": {
@@ -75,7 +75,7 @@
 		"drizzle-orm": "^0.45.2",
 		"fflate": "^0.8.3",
 		"mammoth": "^1.12.2",
-		"nodemailer": "^9.0.6",
+		"nodemailer": "^10.6.2",
 		"openid-client": "^6.8.7",
 		"pdf-lib": "^1.17.1",
 		"pdfjs-dist": "^6.3.289",
@@ -85,6 +85,6 @@
 		"remark-parse": "^11.0.0",
 		"remark-stringify": "^11.0.0",
 		"unified": "^11.0.5",
-		"zod": "^4.4.3"
+		"zod": "^4.6.7"
 	}
 }

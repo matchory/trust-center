@@ -150,7 +150,7 @@ export interface AppConfig {
 		adminGroup: string;
 		approverGroup: string | undefined;
 	};
-	/** Off unless `endpoint` is set; see docs/superpowers/specs/2026-09-02-otel-egress-design.md. */
+	/** Off unless `endpoint` is set. */
 	telemetry: {
 		endpoint: string | undefined;
 		serviceName: string;

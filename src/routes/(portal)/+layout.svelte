@@ -31,7 +31,7 @@
 	<a
 		data-testid="skip-to-content"
 		href="#content"
-		class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:text-ink focus:shadow"
+		class="p-noprint sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:text-ink focus:shadow"
 	>
 		{m.portal_skip_to_content()}
 	</a>
