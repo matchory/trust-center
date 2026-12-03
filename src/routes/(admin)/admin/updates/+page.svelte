@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Button from '$lib/components/ui/Button.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import { formatDate } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
@@ -14,14 +16,17 @@
 	]);
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<h1 class="text-2xl font-semibold">{m.nav_updates()}</h1>
-	<a
-		href={localizePath('/admin/updates/new', data.locale)}
-		data-testid="updates-new"
-		class="ml-auto rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">{m.admin_new()}</a
-	>
-</div>
+<PageHeader title={m.nav_updates()}>
+	{#snippet actions()}
+		<Button
+			variant="primary"
+			href={localizePath('/admin/updates/new', data.locale)}
+			data-testid="updates-new"
+		>
+			{m.admin_new()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <DataTable
 	rows={data.posts}
@@ -37,7 +42,7 @@
 			>
 				{post.titles[data.locale] ?? post.titles[data.defaultLocale] ?? post.slug}
 			</a>
-			<span class="ml-2 font-mono text-xs text-neutral-400">{post.slug}</span>
+			<span class="ml-2 font-mono text-sm text-ink-muted">{post.slug}</span>
 		{:else if key === 'kind'}{post.kind}
 		{:else if key === 'publishedAt'}
 			{post.publishedAt ? formatDate(post.publishedAt, data.locale) : '—'}

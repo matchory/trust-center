@@ -14,7 +14,19 @@ const LABELS: Record<UpdateKind, () => string> = {
 	advisory: () => m.update_kind_advisory()
 };
 
+/** What subscribing to a kind gets you, on the two pages that offer the choice. */
+const DESCRIPTIONS: Record<UpdateKind, () => string> = {
+	document: () => m.portal_subscribe_kind_document(),
+	subprocessor: () => m.portal_subscribe_kind_subprocessor(),
+	certification: () => m.portal_subscribe_kind_certification(),
+	advisory: () => m.portal_subscribe_kind_advisory()
+};
+
 /** Called at render time, so it resolves per request like `PORTAL_SECTIONS`. */
 export function updateKindLabel(kind: UpdateKind): string {
 	return LABELS[kind]();
+}
+
+export function updateKindDescription(kind: UpdateKind): string {
+	return DESCRIPTIONS[kind]();
 }

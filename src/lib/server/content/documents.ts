@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { DocumentStatus, DocumentTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
@@ -36,6 +36,13 @@ export interface PublicDocument {
 	/** Always `null` for a gated tier — see `listDocumentsByTier`. */
 	file: PublicDocumentFile | null;
 	isFileFallback: boolean;
+	/**
+	 * The later of the document's last edit and its newest current file. An
+	 * upload never touches the document row, yet a new version is the change a
+	 * reviewer most wants dated. Carried for gated rows too: a date is not a
+	 * download URL.
+	 */
+	updatedAt: Date;
 }
 
 export interface PublicDocumentCategory {
@@ -46,6 +53,37 @@ export interface PublicDocumentCategory {
 	nameLocale: string;
 	isNameFallback: boolean;
 	documents: PublicDocument[];
+}
+
+/**
+ * What makes a document public at all: a draft or archived one is neither listed
+ * nor searchable. Exported so the search reads the same predicate the list does
+ * rather than a copy that could drift.
+ */
+export function publishedDocument() {
+	return eq(document.status, 'published');
+}
+
+/**
+ * The latest of the document's own edit and its current file. One expression,
+ * so a document reads the same date on the public list and on `/access`.
+ */
+export const documentUpdatedAt = sql`greatest(${document.updatedAt}, (
+	select max(${documentFile.createdAt}) from ${documentFile}
+	where ${documentFile.documentId} = ${document.id} and ${documentFile.isCurrent}
+))`.mapWith(document.updatedAt);
+
+/** The tiers the documents page lists: every one, gated included. */
+export const PORTAL_TIERS = ['public', 'request', 'nda'] as const satisfies readonly DocumentTier[];
+
+/**
+ * A document the documents page lists: published and in a listed tier. The tier
+ * is a listed condition, not an omission, and `PORTAL_TIERS` is written out rather
+ * than derived: a tier added later is neither listed nor searched until it is added here (CLAUDE.md: a
+ * new tier never widens access by omission). The search reads this predicate.
+ */
+export function portalDocument() {
+	return and(publishedDocument(), inArray(document.tier, [...PORTAL_TIERS]));
 }
 
 /**
@@ -64,7 +102,7 @@ export interface PublicDocumentCategory {
  */
 async function listDocumentsByTier(
 	db: Db,
-	tiers: readonly DocumentTier[],
+	visible: SQL | undefined,
 	opts: { locale: string; defaultLocale: string }
 ): Promise<PublicDocumentCategory[]> {
 	const rows = await db
@@ -73,11 +111,12 @@ async function listDocumentsByTier(
 			categorySlug: documentCategory.slug,
 			documentId: document.id,
 			documentSlug: document.slug,
-			documentTier: document.tier
+			documentTier: document.tier,
+			updatedAt: documentUpdatedAt
 		})
 		.from(document)
 		.innerJoin(documentCategory, eq(document.categoryId, documentCategory.id))
-		.where(and(eq(document.status, 'published'), inArray(document.tier, [...tiers])))
+		.where(visible)
 		.orderBy(
 			asc(documentCategory.position),
 			asc(documentCategory.slug),
@@ -171,7 +210,8 @@ async function listDocumentsByTier(
 							validUntil: pickedFile.value.validUntil
 						}
 					: null,
-				isFileFallback: pickedFile?.isFallback ?? false
+				isFileFallback: pickedFile?.isFallback ?? false,
+				updatedAt: row.updatedAt
 			});
 		}
 
@@ -196,7 +236,7 @@ export function listPublicDocuments(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
 ): Promise<PublicDocumentCategory[]> {
-	return listDocumentsByTier(db, ['public'], opts);
+	return listDocumentsByTier(db, and(publishedDocument(), eq(document.tier, 'public')), opts);
 }
 
 /**
@@ -208,7 +248,7 @@ export function listPortalDocuments(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
 ): Promise<PublicDocumentCategory[]> {
-	return listDocumentsByTier(db, ['public', 'request', 'nda'], opts);
+	return listDocumentsByTier(db, portalDocument(), opts);
 }
 
 /** One published, public-tier document by slug, or null. */
@@ -241,6 +281,8 @@ export interface AdminDocumentFile {
 	filename: string;
 	contentType: string;
 	sizeBytes: number;
+	/** Null for a non-PDF file and for every row stored before page counts were. */
+	pageCount: number | null;
 	sha256: string;
 	storageKey: string;
 	validFrom: Date | null;
@@ -342,11 +384,13 @@ export async function updateDocument(
 		status: DocumentStatus;
 		position: number;
 	}>
-): Promise<void> {
-	await db
+): Promise<boolean> {
+	const changed = await db
 		.update(document)
 		.set({ ...input, updatedAt: new Date() })
-		.where(eq(document.id, id));
+		.where(eq(document.id, id))
+		.returning({ id: document.id });
+	return changed.length > 0;
 }
 
 export async function deleteDocument(db: Db, id: string): Promise<string[]> {
@@ -396,6 +440,8 @@ export interface NewDocumentFile {
 	sizeBytes: number;
 	filename: string;
 	contentType: string;
+	/** What the upload guard counted; omitted by a caller that has no count. */
+	pageCount?: number | null;
 	validFrom: Date | null;
 	validUntil: Date | null;
 	uploadedByStaffId: string | null;
@@ -492,8 +538,13 @@ export async function updateCategory(
 	db: Db,
 	id: string,
 	input: Partial<{ slug: string; position: number }>
-): Promise<void> {
-	await db.update(documentCategory).set(input).where(eq(documentCategory.id, id));
+): Promise<boolean> {
+	const changed = await db
+		.update(documentCategory)
+		.set(input)
+		.where(eq(documentCategory.id, id))
+		.returning({ id: documentCategory.id });
+	return changed.length > 0;
 }
 
 export async function setCategoryTranslation(
@@ -511,6 +562,10 @@ export async function setCategoryTranslation(
 		});
 }
 
-export async function deleteCategory(db: Db, id: string): Promise<void> {
-	await db.delete(documentCategory).where(eq(documentCategory.id, id));
+export async function deleteCategory(db: Db, id: string): Promise<boolean> {
+	const gone = await db
+		.delete(documentCategory)
+		.where(eq(documentCategory.id, id))
+		.returning({ id: documentCategory.id });
+	return gone.length > 0;
 }

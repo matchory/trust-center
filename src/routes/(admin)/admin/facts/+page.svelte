@@ -1,0 +1,75 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import DataTable from '$lib/components/admin/DataTable.svelte';
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import { formatDate } from '$lib/format';
+	import { m } from '$lib/paraglide/messages.js';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	let columns = $derived([
+		{ key: 'pattern', header: m.admin_rule_pattern() },
+		{ key: 'label', header: m.admin_label_key() },
+		{ key: 'assertedBy', header: m.admin_fact_asserted_by() },
+		{ key: 'assertedAt', header: m.admin_fact_asserted_at() },
+		{ key: 'delete', header: '' }
+	]);
+
+	// `id` is the `domain_label` row's own uuid, not a display key: a fact has
+	// no natural short identifier the way a label's key or a rule's pattern
+	// alone would be (the same pattern can carry several labels), so DataTable
+	// rows and test-ids on the uuid directly.
+	let rows = $derived(
+		data.facts.map((fact) => ({
+			id: fact.id,
+			pattern: fact.pattern,
+			label: fact.labelKey,
+			tokenName: fact.tokenName,
+			assertedAt: fact.assertedAt,
+			satisfiesNoRule: fact.satisfiesNoRule
+		}))
+	);
+</script>
+
+<PageHeader title={m.nav_facts()} description={m.admin_facts_intro()} />
+
+{#if data.facts.length === 0}
+	<div data-testid="facts-empty" class="rounded-md border border-line bg-panel">
+		<EmptyState message={m.admin_facts_empty()} />
+	</div>
+{:else}
+	<DataTable
+		{rows}
+		{columns}
+		testIdPrefix="fact-row"
+		searchText={(row) => [row.pattern, row.label, row.tokenName].join(' ')}
+	>
+		{#snippet cell(row, key)}
+			{#if key === 'pattern'}
+				<span class="font-mono text-sm">{row.pattern}</span>
+				{#if row.satisfiesNoRule}
+					<Badge tone="warn" class="mt-1" data-testid="fact-warning-{row.id}">
+						{m.admin_fact_no_rule()}
+					</Badge>
+				{/if}
+			{:else if key === 'label'}
+				<span class="font-mono text-sm">{row.label}</span>
+			{:else if key === 'assertedBy'}
+				{row.tokenName}
+			{:else if key === 'assertedAt'}
+				{formatDate(row.assertedAt, data.locale)}
+			{:else if key === 'delete'}
+				<form method="POST" action="?/delete" use:enhance>
+					<input type="hidden" name="id" value={row.id} />
+					<Button size="sm" data-testid="fact-delete-{row.id}">
+						{m.admin_delete()}
+					</Button>
+				</form>
+			{/if}
+		{/snippet}
+	</DataTable>
+{/if}

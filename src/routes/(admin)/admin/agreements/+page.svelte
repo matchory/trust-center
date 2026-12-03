@@ -1,4 +1,7 @@
 <script lang="ts">
+	import Badge from '$lib/components/ui/Badge.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import DataTable from '$lib/components/admin/DataTable.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
@@ -12,14 +15,17 @@
 	]);
 </script>
 
-<div class="mb-6 flex flex-wrap items-center gap-3">
-	<h1 class="text-2xl font-semibold">{m.nav_agreements()}</h1>
-	<a
-		href={localizePath('/admin/agreements/new', data.locale)}
-		data-testid="agreement-new"
-		class="ml-auto rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">{m.admin_new()}</a
-	>
-</div>
+<PageHeader title={m.nav_agreements()}>
+	{#snippet actions()}
+		<Button
+			variant="primary"
+			href={localizePath('/admin/agreements/new', data.locale)}
+			data-testid="agreement-new"
+		>
+			{m.admin_new()}
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <DataTable
 	rows={data.templates}
@@ -35,16 +41,18 @@
 			>
 				{row.names[data.locale] ?? row.slug}
 			</a>
-			<span class="ml-2 font-mono text-xs text-neutral-400">{row.slug}</span>
+			<span class="ml-2 font-mono text-sm text-ink-muted">{row.slug}</span>
 		{:else if key === 'status'}
 			{#if row.retiredAt}
-				{m.admin_agreement_retired()}
+				<Badge tone="neutral">{m.admin_agreement_retired()}</Badge>
 			{:else if row.effectiveVersionNumber !== null}
-				{m.admin_agreement_effective({ version: row.effectiveVersionNumber })}
+				<Badge tone="ok"
+					>{m.admin_agreement_effective({ version: row.effectiveVersionNumber })}</Badge
+				>
 			{:else}
-				{m.admin_agreement_no_effective_version()}
+				<Badge tone="warn">{m.admin_agreement_no_effective_version()}</Badge>
 				{#if row.blockedLocales.length > 0}
-					<span class="ml-1 text-neutral-500">
+					<span class="ml-1 text-ink-muted">
 						({m.admin_agreement_blocked_locales({ locales: row.blockedLocales.join(', ') })})
 					</span>
 				{/if}

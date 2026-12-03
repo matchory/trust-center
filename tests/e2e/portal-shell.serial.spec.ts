@@ -1,0 +1,485 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { createDb, type Db } from '../../src/lib/server/db';
+import { subscription, subscriptionTopic } from '../../src/lib/server/db/schema';
+import { expectAccessible } from '../helpers/a11y';
+import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
+import { signInAsAdmin } from '../helpers/admin';
+import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
+import { applyFixtureTheme, FIXTURE_THEME, resetTheme, withBranding } from '../helpers/theme';
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
+}
+
+const SECTIONS = ['documents', 'controls', 'subprocessors', 'faq', 'updates'] as const;
+
+let db: Db;
+let closeDb: (() => Promise<void>) | undefined;
+let seed: PortalSeed | undefined;
+
+test.describe.configure({ mode: 'serial' });
+
+const NOWHERE = '/en/this-page-does-not-exist';
+
+/**
+ * The designed answer for an address no route matches: a 404, the root error
+ * page rather than SvelteKit's bare default, no cookie, and a way back.
+ */
+async function expectDesignedNotFound(page: Page, path: string) {
+	const response = await page.goto(path);
+	expect(response?.status()).toBe(404);
+	await expect(page.getByTestId('root-error')).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('This page does not exist');
+	// A 404 is never stored as the page a shared cache hands the next visitor.
+	expect(response?.headers()['cache-control'] ?? '').not.toMatch(/s-maxage|public/);
+	expect(await page.context().cookies()).toHaveLength(0);
+}
+
+test.beforeAll(async () => {
+	({ db, close: closeDb } = createDb(databaseUrl));
+	seed = await seedPortal(db);
+});
+
+test.afterAll(async () => {
+	try {
+		await resetTheme(db);
+	} finally {
+		try {
+			if (seed) await cleanupPortal(db, seed);
+		} finally {
+			await closeDb?.();
+		}
+	}
+});
+
+test.describe('default theme', () => {
+	test('the navigation lists every section with content, in order, after the overview', async ({
+		page
+	}) => {
+		await page.goto('/en');
+		const nav = page.getByRole('navigation', { name: 'Sections' });
+		await expect(nav.getByRole('link')).toHaveText([
+			'Overview',
+			'Documents',
+			'Security controls',
+			'Subprocessors',
+			'Questions',
+			'Updates'
+		]);
+		for (const section of SECTIONS) {
+			await expect(nav.getByTestId(`nav-${section}`)).toHaveAttribute('href', `/en/${section}`);
+		}
+	});
+
+	test('marks the current page, and the overview only on the home page', async ({ page }) => {
+		await page.goto('/en');
+		await expect(page.getByTestId('nav-overview')).toHaveAttribute('aria-current', 'page');
+
+		await page.goto('/en/documents');
+		await expect(page.getByTestId('nav-documents')).toHaveAttribute('aria-current', 'page');
+		await expect(page.getByTestId('nav-overview')).not.toHaveAttribute('aria-current', /.*/);
+	});
+
+	test('names the sections in German under /de', async ({ page }) => {
+		await page.goto('/de');
+		await expect(page.getByRole('navigation', { name: 'Bereiche' }).getByRole('link')).toHaveText([
+			'Übersicht',
+			'Dokumente',
+			'Sicherheitsmaßnahmen',
+			'Unterauftragsverarbeiter',
+			'Fragen',
+			'Neuigkeiten'
+		]);
+		await expect(page.getByTestId('header-request-access')).toHaveText('Zugang anfragen');
+	});
+
+	test('names each language in its own language, marked as such', async ({ page }) => {
+		await page.goto('/en');
+		await expect(page.getByTestId('locale-switch-de')).toHaveText('Deutsch');
+		await expect(page.getByTestId('locale-switch-de')).toHaveAttribute('lang', 'de');
+		await expect(page.getByTestId('locale-switch-en')).toHaveAttribute('lang', 'en');
+	});
+
+	test('the header leads to the request form', async ({ page }) => {
+		await page.goto('/en/faq');
+		await expect(page.getByTestId('header-request-access')).toHaveAttribute('href', '/en/request');
+		await expect(page.getByTestId('header-request-access')).toHaveText('Request access');
+	});
+
+	test('the header does not link the request page to itself', async ({ page }) => {
+		await page.goto('/en/request');
+		// The header has arrived, so the absence below is the page's.
+		await expect(page.getByTestId('nav-overview')).toBeVisible();
+		await expect(page.getByTestId('header-request-access')).toHaveCount(0);
+
+		await page.goto('/en');
+		await expect(page.getByTestId('nav-overview')).toBeVisible();
+		await expect(page.getByTestId('header-request-access')).toBeVisible();
+	});
+
+	test('the footer offers subscribing and carries no staff links', async ({ page }) => {
+		await page.goto('/en');
+		await expect(page.getByTestId('footer-subscribe')).toBeVisible();
+		await expect(page.getByTestId('footer-subscribe')).toHaveAttribute('href', '/en/subscribe');
+		await expect(page.getByTestId('sign-in')).toHaveCount(0);
+		await expect(page.getByTestId('admin-link-label')).toHaveCount(0);
+		await expect(page.locator('a[href*="/admin"], a[href*="/auth/"]')).toHaveCount(0);
+		// No security contact is configured by default, so neither entry exists.
+		await expect(page.getByTestId('footer-security')).toHaveCount(0);
+		await expect(page.getByTestId('footer-status')).toHaveCount(0);
+	});
+
+	test('an address that matches nothing gets a designed page with the way back', async ({
+		page
+	}) => {
+		await expectDesignedNotFound(page, NOWHERE);
+		await expect(page.locator('header').getByRole('link').first()).toHaveText('Trust Center');
+		await page.getByTestId('root-error-back').click();
+		await expect(page).toHaveURL(/\/en$/);
+		await expect(page.getByTestId('nav-overview')).toBeVisible();
+	});
+
+	test('the designed 404 is accessible in both schemes', async ({ page }) => {
+		for (const scheme of ['light', 'dark'] as const) {
+			await page.emulateMedia({ colorScheme: scheme });
+			await expectDesignedNotFound(page, NOWHERE);
+			await expectAccessible(page);
+		}
+	});
+
+	test('an unprefixed unknown address is given a locale first, then the same 404', async ({
+		page
+	}) => {
+		// The browser asks for German (playwright.config.ts), so that is the prefix.
+		const response = await page.goto('/this-page-does-not-exist');
+		expect(response?.status()).toBe(404);
+		await expect(page).toHaveURL(/\/de\/this-page-does-not-exist$/);
+		await expect(page.getByTestId('root-error')).toBeVisible();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Diese Seite gibt es nicht');
+	});
+
+	test('an unknown address under the console shows the same neutral page, signed out or in', async ({
+		page
+	}) => {
+		await expectDesignedNotFound(page, '/en/admin/this-page-does-not-exist');
+		// Nothing of the console: no navigation, no link into it.
+		await expect(page.locator('[data-testid^="admin-nav-"]')).toHaveCount(0);
+		await expect(page.locator('a[href*="/admin"]')).toHaveCount(0);
+
+		await signInAsAdmin(page);
+		const response = await page.goto('/en/admin/this-page-does-not-exist');
+		expect(response?.status()).toBe(404);
+		await expect(page.getByTestId('root-error')).toBeVisible();
+		await expect(page.locator('[data-testid^="admin-nav-"]')).toHaveCount(0);
+	});
+
+	test('print hides the navigation, the buttons and the footer links', async ({ page }) => {
+		await page.goto('/en');
+		await expect(page.getByTestId('header-request-access')).toBeVisible();
+
+		await page.emulateMedia({ media: 'print' });
+		await expect(page.getByTestId('header-request-access')).toBeHidden();
+		await expect(page.getByRole('navigation', { name: 'Sections' })).toBeHidden();
+		await expect(page.getByTestId('footer-subscribe')).toBeHidden();
+		// The page itself still prints.
+		await expect(page.getByTestId('certifications')).toBeVisible();
+	});
+});
+
+test.describe('fixture theme', () => {
+	test.beforeAll(async () => {
+		await applyFixtureTheme(db);
+	});
+
+	test.afterAll(async () => {
+		await resetTheme(db);
+	});
+
+	test('the footer links the security contact and the status page', async ({ page }) => {
+		await page.goto('/en');
+		await expect(page.getByTestId('footer-security')).toHaveText('Report a vulnerability');
+		await expect(page.getByTestId('footer-security')).toHaveAttribute(
+			'href',
+			`mailto:${FIXTURE_THEME.securityContactEmail}`
+		);
+		await expect(page.getByTestId('footer-status')).toHaveText('Service status');
+		await expect(page.getByTestId('footer-status')).toHaveAttribute(
+			'href',
+			FIXTURE_THEME.statusPageUrl
+		);
+	});
+
+	test('the header swaps to the dark-ground logo in dark mode, without script', async ({
+		page
+	}) => {
+		await page.emulateMedia({ colorScheme: 'dark' });
+		await page.goto('/en');
+		const logo = page.getByTestId('header-logo');
+		await expect(logo).toHaveAccessibleName(FIXTURE_THEME.organizationName);
+		await expect
+			.poll(() => logo.evaluate((image: HTMLImageElement) => image.currentSrc))
+			.toMatch(/\/api\/branding\/logo-dark$/);
+
+		await page.emulateMedia({ colorScheme: 'light' });
+		await expect
+			.poll(() => logo.evaluate((image: HTMLImageElement) => image.currentSrc))
+			.toMatch(/\/api\/branding\/logo$/);
+	});
+
+	test('the footer opens no external link with a referrer or an opener', async ({ page }) => {
+		await withBranding(
+			db,
+			{
+				imprintUrl: 'https://nordwind.example/imprint',
+				privacyUrl: 'https://nordwind.example/privacy',
+				vulnerabilityPolicyUrl: 'https://nordwind.example/security-policy'
+			},
+			async () => {
+				await page.goto('/en');
+				const footer = page.getByTestId('portal-footer');
+				const external = [
+					footer.getByRole('link', { name: 'Imprint' }),
+					footer.getByRole('link', { name: 'Privacy' }),
+					page.getByTestId('footer-security'),
+					page.getByTestId('footer-status')
+				];
+				for (const link of external) {
+					await expect(link).toHaveAttribute('href', /^https:\/\//);
+					await expect(link).toHaveAttribute('rel', /(^|\s)noreferrer(\s|$)/);
+					await expect(link).toHaveAttribute('rel', /(^|\s)noopener(\s|$)/);
+				}
+			}
+		);
+	});
+
+	test('the theme files and security.txt set no cookie', async ({ request }) => {
+		// Here rather than in security.spec.ts's list, which asserts a 200: these
+		// routes only answer once a theme and a security contact exist.
+		for (const path of [
+			'/api/branding/font/400',
+			'/api/branding/logo',
+			'/api/branding/logo-dark',
+			'/.well-known/security.txt',
+			'/branding.css'
+		]) {
+			const response = await request.get(path, { maxRedirects: 0 });
+			expect(response.status(), `${path} must answer`).toBe(200);
+			expect(response.headers()['set-cookie'], `${path} must set no cookie`).toBeUndefined();
+		}
+		expect((await request.storageState()).cookies).toHaveLength(0);
+	});
+
+	test('every portal page loads only same-origin resources, the theme files included', async ({
+		page,
+		context,
+		baseURL
+	}) => {
+		const origin = new URL(baseURL!).origin;
+		const seen: string[] = [];
+		page.on('request', (request) => seen.push(request.url()));
+
+		// A gated page and a token page too: both render the theme, and the gated
+		// one is the only page that holds a visitor's documents.
+		const holder: AccessSeed = await seedAccess(db, { ready: 2, waiting: 0 });
+		const manageToken = `shell-manage-${randomUUID()}`;
+		const [row] = await db
+			.insert(subscription)
+			.values({
+				email: `shell-${randomUUID()}@example.test`,
+				locale: 'en',
+				confirmedAt: new Date(),
+				manageToken,
+				lastNotifiedAt: new Date()
+			})
+			.returning({ id: subscription.id });
+		await db.insert(subscriptionTopic).values({ subscriptionId: row!.id, topic: 'document' });
+
+		try {
+			for (const [path, status] of [
+				['/en', 200],
+				['/en/documents', 200],
+				['/en/controls', 200],
+				['/en/subprocessors', 200],
+				['/en/faq', 200],
+				['/en/updates', 200],
+				['/en/subscribe', 200],
+				[`/en/subscribe/manage?token=${manageToken}`, 200],
+				['/en/search?q=iso', 200],
+				['/en/request', 200],
+				['/en/access/verify?token=x', 200],
+				['/de', 200],
+				[NOWHERE, 404]
+			] as const) {
+				const response = await page.goto(path);
+				expect(response?.status(), `${path} must answer ${status}`).toBe(status);
+				await page.waitForLoadState('networkidle');
+			}
+
+			await signInAs(db, context, holder.requesterId, 'en');
+			const gated = await page.goto('/en/access');
+			expect(gated?.status()).toBe(200);
+			await expect(page.getByTestId('access-download-all')).toBeVisible();
+			await page.waitForLoadState('networkidle');
+		} finally {
+			await db.delete(subscription).where(eq(subscription.id, row!.id));
+			await cleanupAccess(db, holder);
+		}
+
+		// The theme really was loaded, or "nothing foreign" would prove little.
+		expect(seen.some((url) => url.startsWith(`${origin}/api/branding/font/`))).toBe(true);
+		expect(seen.some((url) => url.startsWith(`${origin}/api/branding/logo`))).toBe(true);
+		// data: and blob: are the page's own bytes, not a third party.
+		const foreign = seen.filter((url) => {
+			const parsed = new URL(url);
+			return !['data:', 'blob:'].includes(parsed.protocol) && parsed.origin !== origin;
+		});
+		expect(foreign).toEqual([]);
+	});
+
+	test('the designed 404 carries the theme and stays accessible', async ({ page }) => {
+		for (const scheme of ['light', 'dark'] as const) {
+			await page.emulateMedia({ colorScheme: scheme });
+			await expectDesignedNotFound(page, NOWHERE);
+			await expect(page.getByTestId('header-logo')).toHaveAccessibleName(
+				FIXTURE_THEME.organizationName
+			);
+			expect(
+				await page.getByTestId('root-error').evaluate((el) => getComputedStyle(el).fontFamily)
+			).toMatch(/^"?Operator"?,/);
+			await expectAccessible(page);
+		}
+	});
+
+	test('the footer shows the dark-ground logo', async ({ page }) => {
+		await page.goto('/en');
+		await expect(page.getByTestId('footer-logo')).toHaveAttribute('src', '/api/branding/logo-dark');
+	});
+});
+
+test.describe('an operator with only a light-ground logo', () => {
+	test('in dark mode the logo sits on a light chip, and the page stays accessible', async ({
+		page
+	}) => {
+		await applyFixtureTheme(db, { darkLogo: false });
+		try {
+			await page.emulateMedia({ colorScheme: 'dark' });
+			await page.goto('/en');
+			const header = page.getByTestId('header-logo');
+			await expect(header).toHaveAccessibleName(FIXTURE_THEME.organizationName);
+			// No dark-ground source to swap to: the light logo is what is drawn.
+			await expect
+				.poll(() => header.evaluate((image: HTMLImageElement) => image.currentSrc))
+				.toMatch(/\/api\/branding\/logo$/);
+			await expect(page.getByTestId('footer-logo')).toHaveAttribute('src', '/api/branding/logo');
+
+			const [lightPanel, darkCanvas] = await page.evaluate(() => {
+				const shell = document.querySelector('.portal-shell')!;
+				const probe = document.createElement('div');
+				shell.append(probe);
+				probe.style.backgroundColor = 'var(--ui-light-panel)';
+				const light = getComputedStyle(probe).backgroundColor;
+				probe.style.backgroundColor = 'var(--ui-dark-canvas)';
+				const dark = getComputedStyle(probe).backgroundColor;
+				probe.remove();
+				return [light, dark];
+			});
+			// The page really is dark, or a light chip would prove nothing.
+			expect(
+				await page.locator('.portal-shell').evaluate((el) => getComputedStyle(el).backgroundColor)
+			).toBe(darkCanvas);
+			for (const logo of [header, page.getByTestId('footer-logo')]) {
+				expect(await logo.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(lightPanel);
+			}
+
+			await expectAccessible(page);
+		} finally {
+			await resetTheme(db);
+		}
+	});
+});
+
+test.describe('security.txt', () => {
+	test('is a 404 while no security contact is set', async ({ page, request }) => {
+		await page.goto('/en');
+		// The portal has rendered, so the 404 below is the file's, not an outage.
+		await expect(page.getByTestId('footer-subscribe')).toBeVisible();
+
+		const response = await request.get('/.well-known/security.txt', { maxRedirects: 0 });
+		expect(response.status()).toBe(404);
+		expect(response.headers()['set-cookie']).toBeUndefined();
+	});
+
+	test('is served unprefixed, as plain text, with no cookie, once a contact is set', async ({
+		page,
+		request,
+		baseURL
+	}) => {
+		const policy = 'https://nordwind.example/security-policy';
+		await withBranding(
+			db,
+			{ securityContactEmail: 'security@nordwind.example', vulnerabilityPolicyUrl: policy },
+			async () => {
+				const response = await request.get('/.well-known/security.txt', { maxRedirects: 0 });
+				expect(response.status()).toBe(200);
+				expect(response.headers()['content-type']).toBe('text/plain; charset=utf-8');
+				expect(response.headers()['x-content-type-options']).toBe('nosniff');
+				expect(response.headers()['cache-control']).toBe(
+					'public, max-age=0, s-maxage=300, must-revalidate'
+				);
+				expect(response.headers()['set-cookie']).toBeUndefined();
+
+				const lines = (await response.text()).split('\n');
+				expect(lines.slice(0, 4)).toEqual([
+					'Contact: mailto:security@nordwind.example',
+					`Policy: ${policy}`,
+					expect.stringMatching(/^Preferred-Languages: \w{2}(, \w{2})*$/),
+					`Canonical: ${baseURL}/.well-known/security.txt`
+				]);
+				expect(lines[4]).toMatch(/^Expires: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+				expect(lines[5]).toBe('');
+				expect(lines).toHaveLength(6);
+
+				await page.goto('/en');
+				await expect(page.getByTestId('footer-security')).toHaveAttribute('href', policy);
+			}
+		);
+	});
+});
+
+// Not a test: a look at the shell, run on demand with SHOTS=1 and compared by eye
+// against docs/design/portal/P1-home.png. `screenshots/` is git-ignored.
+test.describe('screenshots', () => {
+	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
+
+	for (const theme of ['default', 'fixture'] as const) {
+		test(`the shell under the ${theme} theme`, async ({ page }) => {
+			if (theme === 'fixture') await applyFixtureTheme(db);
+			try {
+				for (const scheme of ['light', 'dark'] as const) {
+					for (const [width, height] of [
+						[1440, 900],
+						[390, 844]
+					] as const) {
+						await page.setViewportSize({ width, height });
+						await page.emulateMedia({ colorScheme: scheme });
+						await page.goto('/en');
+						await expect(page.getByTestId('certifications')).toBeVisible();
+						await page.evaluate(async () => {
+							await document.fonts.ready;
+						});
+						await page.screenshot({
+							path: `screenshots/portal/shell-${theme}-${scheme}-${width}.png`,
+							fullPage: true
+						});
+					}
+				}
+			} finally {
+				if (theme === 'fixture') await resetTheme(db);
+			}
+		});
+	}
+});

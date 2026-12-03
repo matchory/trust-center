@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { eq, like } from 'drizzle-orm';
 import { createGrant, GRANT_DEFAULT_DAYS_SETTING_KEY } from '../../src/lib/server/access/grants';
 import { ruleTiers } from '../../src/lib/server/access/scope';
@@ -15,8 +15,14 @@ if (!databaseUrl) {
 let db: Db;
 let closeDb: () => Promise<void>;
 
+const PORTAL_SETTING_KEYS = ['access.response_time_days', 'access.refuses_personal_email'];
+let previousPortalSettings: { key: string; value: unknown }[] = [];
+
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
+	previousPortalSettings = (await db.select().from(setting)).filter((row) =>
+		PORTAL_SETTING_KEYS.includes(row.key)
+	);
 });
 
 test.afterAll(async () => {
@@ -24,6 +30,11 @@ test.afterAll(async () => {
 	// The grant-duration setting is global: leaving it behind would silently
 	// shorten the default term for every other spec sharing this database.
 	await db.delete(setting).where(eq(setting.key, GRANT_DEFAULT_DAYS_SETTING_KEY));
+	// The two portal settings are global as well; put them back as they were.
+	for (const key of PORTAL_SETTING_KEYS) await db.delete(setting).where(eq(setting.key, key));
+	if (previousPortalSettings.length > 0) {
+		await db.insert(setting).values(previousPortalSettings);
+	}
 	await closeDb();
 });
 
@@ -121,4 +132,30 @@ test('the grant duration setting overrides the environment default', async ({ pa
 	// Reloaded from the setting, not from ACCESS_GRANT_DEFAULT_DAYS.
 	await page.reload();
 	await expect(page.getByTestId('access-grant-default-days')).toHaveValue('14');
+});
+
+test('the response time and the personal-email notice persist across a reload', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/access');
+
+	await page.getByTestId('access-response-time').selectOption('2');
+	await page.getByTestId('access-refuses-personal-email').check();
+	await page.getByTestId('access-save').click();
+	await expect(page.getByTestId('access-saved')).toBeVisible();
+
+	await gotoAdmin(page, '/de/admin/settings/access');
+	await expect(page.getByTestId('access-response-time')).toHaveValue('2');
+	await expect(page.getByTestId('access-refuses-personal-email')).toBeChecked();
+
+	// And back to none, which is a value of its own and not an absent field.
+	await page.getByTestId('access-response-time').selectOption('');
+	await page.getByTestId('access-refuses-personal-email').uncheck();
+	await page.getByTestId('access-save').click();
+	await expect(page.getByTestId('access-saved')).toBeVisible();
+
+	await gotoAdmin(page, '/de/admin/settings/access');
+	await expect(page.getByTestId('access-response-time')).toHaveValue('');
+	await expect(page.getByTestId('access-refuses-personal-email')).not.toBeChecked();
 });

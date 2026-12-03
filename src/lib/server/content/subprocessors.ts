@@ -26,6 +26,11 @@ export interface PublicSubprocessor {
 	isPurposeFallback: boolean;
 }
 
+/** On the portal at all, ended entries included; exported for the search, which must agree with the list. */
+export function publishedSubprocessor() {
+	return eq(subprocessor.published, true);
+}
+
 /** Split rather than filtered: an ended entry stays visible under its own heading. */
 export async function listPublicSubprocessors(
 	db: Db,
@@ -34,7 +39,7 @@ export async function listPublicSubprocessors(
 	const rows = await db
 		.select()
 		.from(subprocessor)
-		.where(eq(subprocessor.published, true))
+		.where(publishedSubprocessor())
 		.orderBy(asc(subprocessor.position), asc(subprocessor.name));
 
 	if (rows.length === 0) return { current: [], former: [] };
@@ -264,15 +269,21 @@ export async function updateSubprocessor(
 	db: Db,
 	id: string,
 	input: Partial<NewSubprocessor & { published: boolean; position: number }>
-): Promise<void> {
-	await db
+): Promise<boolean> {
+	const changed = await db
 		.update(subprocessor)
 		.set({ ...input, updatedAt: new Date() })
-		.where(eq(subprocessor.id, id));
+		.where(eq(subprocessor.id, id))
+		.returning({ id: subprocessor.id });
+	return changed.length > 0;
 }
 
-export async function deleteSubprocessor(db: Db, id: string): Promise<void> {
-	await db.delete(subprocessor).where(eq(subprocessor.id, id));
+export async function deleteSubprocessor(db: Db, id: string): Promise<boolean> {
+	const gone = await db
+		.delete(subprocessor)
+		.where(eq(subprocessor.id, id))
+		.returning({ id: subprocessor.id });
+	return gone.length > 0;
 }
 
 export async function setSubprocessorTranslation(

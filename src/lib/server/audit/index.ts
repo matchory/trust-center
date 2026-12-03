@@ -1,7 +1,8 @@
-import { and, desc, eq, gte, lt, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, lte, sql, type SQL } from 'drizzle-orm';
 import { auditEvent } from '../db/schema';
 import type { Db } from '../db';
 import { activeTraceId } from '../telemetry';
+import { applyMetaFreeze, reportUndeclaredMetaKeys } from './meta-keys';
 
 /**
  * `id` is typed per actor type so the two identifier spaces this system has
@@ -21,7 +22,39 @@ export type AuditActor =
 	// where consent is the fact being evidenced (spec §10.1, P4.11). The id is
 	// always a `subscription.id`; the address never appears in any audit column.
 	| { type: 'subscriber'; id: string }
-	| { type: 'system'; id: null };
+	| { type: 'system'; id: null }
+	// An inbound API token is neither `staff`, `requester` nor `system`, and
+	// attributing a token-caused decision to `system` would make "who approved
+	// this" unanswerable in precisely the case an auditor cares about (spec
+	// §8.1). The id is always an `api_token.id`.
+	//
+	// D1 defines it and writes none: the read API publishes `actor.type` as a
+	// closed set (spec §7.2), so the set is complete before the interface goes
+	// public rather than gaining a value in D2 that consumers have not seen.
+	// `audit_event_actor_type_check` was widened in drizzle/0029 to match —
+	// `recordEvent` writes this verbatim, so a variant the constraint does not
+	// permit is a runtime rejection inside the audit write, not a type error.
+	| { type: 'api-token'; id: string };
+
+/**
+ * Every actor type, in the order the union declares them — for the admin
+ * filter, which must be able to name each one or it silently hides those rows.
+ *
+ * Keyed by `AuditActor['type']` rather than written as a bare `as const` array:
+ * a variant added to the union without a key here does not compile. The list
+ * had already drifted once, during D1, precisely because a second copy of
+ * it was bound to nothing.
+ */
+const ACTOR_TYPE_KEYS: Record<AuditActor['type'], null> = {
+	staff: null,
+	'staff-unresolved': null,
+	requester: null,
+	subscriber: null,
+	system: null,
+	'api-token': null
+};
+
+export const ACTOR_TYPES = Object.keys(ACTOR_TYPE_KEYS) as readonly AuditActor['type'][];
 
 export interface AuditEventInput {
 	action: string;
@@ -66,8 +99,15 @@ export async function currentHorizon(db: Db): Promise<bigint> {
 /**
  * Appends an event to the audit log. There is deliberately no update or
  * delete counterpart: the log is append-only.
+ *
+ * `meta` passes through the freeze in `./meta-keys.ts` on the way in, which is
+ * why the freeze cannot be bypassed by a call site: `meta` is a published,
+ * unerasable shape (inbound API spec §12.4) and this is the one function that
+ * writes it.
  */
 export async function recordEvent(db: Db, input: AuditEventInput): Promise<void> {
+	const frozen = applyMetaFreeze(input.action, input.meta);
+
 	await db.insert(auditEvent).values({
 		action: input.action,
 		actorType: input.actor.type,
@@ -81,8 +121,14 @@ export async function recordEvent(db: Db, input: AuditEventInput): Promise<void>
 		// request slow" become the same query. An explicit value still wins, and
 		// with tracing off this stays null rather than becoming a constant.
 		requestId: input.requestId ?? activeTraceId() ?? null,
-		meta: input.meta ?? null
+		meta: frozen.meta
 	});
+
+	// After the insert, not before: in development this throws, and the row a
+	// production container would have written — minus the undeclared key, plus
+	// `metaKeysDropped` naming it — is the row worth having while you fix the
+	// declaration.
+	if (frozen.dropped.length > 0) reportUndeclaredMetaKeys(input.action, frozen.dropped);
 }
 
 export interface AuditFilter {
@@ -98,11 +144,23 @@ export interface AuditFilter {
 	limit?: number;
 }
 
-/** Above this a page stops being a table and starts being an export. */
-const MAX_LIMIT = 500;
+/**
+ * Above this a page stops being a table and starts being an export. Exported
+ * because the inbound API reads the same table and must not have a second cap:
+ * one table, one answer to "how much can a caller ask for at once".
+ */
+export const MAX_LIMIT = 500;
 
-export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEventRow[]> {
-	const conditions = [];
+/**
+ * What an `AuditFilter` means, in one place. The page and the CSV export read
+ * the same table through the same filter object, and the export used to spell
+ * the predicate out a second time in raw SQL — where it honoured five of these
+ * nine fields and silently dropped the rest. A filter the page narrows by and
+ * the export ignores hands an operator a wider slice of a table carrying every
+ * actor's IP than the screen they exported from.
+ */
+function auditConditions(filter: AuditFilter): SQL[] {
+	const conditions: SQL[] = [];
 	if (filter.action) conditions.push(eq(auditEvent.action, filter.action));
 	if (filter.actorType) conditions.push(eq(auditEvent.actorType, filter.actorType));
 	if (filter.actorId) conditions.push(eq(auditEvent.actorId, filter.actorId));
@@ -113,6 +171,11 @@ export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEve
 	// Keyset rather than OFFSET: the log only grows, and OFFSET over a growing
 	// table both slows down and skips rows as new events arrive mid-paging.
 	if (filter.beforeSeq !== undefined) conditions.push(lt(auditEvent.seq, filter.beforeSeq));
+	return conditions;
+}
+
+export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEventRow[]> {
+	const conditions = auditConditions(filter);
 
 	return db
 		.select()
@@ -120,4 +183,59 @@ export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEve
 		.where(conditions.length > 0 ? and(...conditions) : undefined)
 		.orderBy(desc(auditEvent.seq))
 		.limit(Math.min(filter.limit ?? 100, MAX_LIMIT));
+}
+
+/** The CSV export's row shape — every column the export publishes, and
+ * nothing else (no `id`, no `request_id`: not part of the export's contract). */
+export interface AuditExportRow {
+	seq: string;
+	at: string;
+	actorType: string;
+	actorId: string | null;
+	action: string;
+	subjectType: string | null;
+	subjectId: string | null;
+	ip: string | null;
+	ua: string | null;
+	meta: string | null;
+}
+
+/**
+ * The CSV export's projection: the same rows `queryEvents` would return, with
+ * every value read as text.
+ *
+ * The casts are the trap `auditsink/serialize.ts`'s AUDIT_SELECT and
+ * `api/activity.ts`'s readActivity both exist for — `seq` is a bigserial and
+ * `at` a timestamptz, and `meta` is jsonb whose arbitrary-precision numerics a
+ * JSON.parse/stringify round trip would silently narrow to a double. Casting in
+ * SQL means the driver hands back exactly the characters that reach the file.
+ *
+ * The predicate is `auditConditions`, shared with the page, so no field of
+ * `AuditFilter` can be honoured by one surface and ignored by the other. The
+ * one deliberate difference is the cap: MAX_LIMIT rather than `filter.limit`,
+ * because `audit_event` only grows and this table already has one answer to
+ * "how much can be asked for at once" — an export is not a second answer. An
+ * unfiltered export is therefore the newest MAX_LIMIT rows, in the page's own
+ * order, rather than a scan of the whole ledger.
+ */
+export async function queryEventsForExport(db: Db, filter: AuditFilter): Promise<AuditExportRow[]> {
+	const conditions = auditConditions(filter);
+
+	return db
+		.select({
+			seq: sql<string>`${auditEvent.seq}::text`,
+			at: sql<string>`to_char(${auditEvent.at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+			actorType: auditEvent.actorType,
+			actorId: auditEvent.actorId,
+			action: auditEvent.action,
+			subjectType: auditEvent.subjectType,
+			subjectId: auditEvent.subjectId,
+			ip: auditEvent.ip,
+			ua: auditEvent.ua,
+			meta: sql<string | null>`${auditEvent.meta}::text`
+		})
+		.from(auditEvent)
+		.where(conditions.length > 0 ? and(...conditions) : undefined)
+		.orderBy(desc(auditEvent.seq))
+		.limit(MAX_LIMIT);
 }

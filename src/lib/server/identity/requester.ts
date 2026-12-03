@@ -15,6 +15,8 @@ import {
 } from '../db/schema';
 import type { ScopeTier } from '../../access-types';
 import type { GrantState } from '../../nda-types';
+import { recordEvent } from '../audit';
+import { issueMagicLink } from './magic-link';
 import type { Db } from '../db';
 
 export const REQUESTER_SESSION_COOKIE = '__Secure-tc_requester_session';
@@ -92,6 +94,109 @@ export async function upsertRequester(
 
 	if (!row) throw new Error('failed to upsert requester');
 	return row;
+}
+
+/**
+ * The identity an *invitation* names (spec §9.4's reverse direction). Verified
+ * identities are `upsertRequester`'s business; this one is not verified yet, and
+ * the difference is the whole reason it is a second function.
+ *
+ * Verification is what creates a requester (§9.2), so that nobody can request
+ * access as somebody else. An invite inverts that: a staff member asserts the
+ * address, and the row therefore exists before anybody has proven control of the
+ * mailbox. What still holds the line is that **a requester session only ever
+ * comes from consuming a magic link** — `createRequesterSession` is called from
+ * the verify route and nowhere else — so an invited requester who never follows
+ * their link has an identity and no way to exercise anything. `firstSeenAt` on
+ * such a row records the invitation rather than a verification, which is why
+ * this is not simply `upsertRequester` with a different caller.
+ *
+ * An existing row is returned **untouched**. `upsertRequester` refreshes name,
+ * company and locale because the person themselves just typed them; here they
+ * were typed by an operator, and overwriting a self-declared identity with a
+ * third party's guess is a silent correction of the wrong record.
+ */
+export async function findOrCreateInvitedRequester(
+	db: Db,
+	input: { email: string; name: string; company: string; locale: string }
+): Promise<Requester> {
+	const email = input.email.trim().toLowerCase();
+
+	// Insert first rather than select-then-insert: two operators inviting the
+	// same address concurrently would both find nothing and one would get a
+	// unique violation.
+	const [inserted] = await db
+		.insert(requester)
+		.values({
+			email,
+			name: input.name.trim(),
+			company: input.company.trim(),
+			companyDomain: domainOf(email),
+			locale: input.locale
+		})
+		.onConflictDoNothing({ target: requester.email })
+		.returning();
+
+	if (inserted) return inserted;
+
+	const [existing] = await db.select().from(requester).where(eq(requester.email, email)).limit(1);
+	if (!existing) throw new Error('failed to resolve invited requester');
+
+	return existing;
+}
+
+/**
+ * The self-service way back in for a requester whose session has lapsed
+ * (spec §9.9). Issues nothing but an identity link: a `sign_in` token mints no
+ * grant and evaluates no rule, so this cannot widen anyone's access — it only
+ * restores the ability to see what they already hold.
+ *
+ * Returns `null` for an address it does not know, and the caller must answer
+ * the same either way. §9.1's enumeration resistance is a property of the
+ * *response*, not of this function, but it rests on this one: an unknown
+ * address writes no row and records no event, so there is nothing to observe
+ * afterwards either.
+ *
+ * The mail goes in the requester's stored locale rather than the one browsing:
+ * it is a preference they set when they last identified themselves, and it
+ * keeps this mail consistent with the approval and expiry mails, which read the
+ * same column.
+ */
+export async function requestSignInLink(
+	db: Db,
+	input: { email: string; ttlMinutes: number; ip: string | null; ua: string | null }
+): Promise<{ token: string; expiresAt: Date; requesterId: string; locale: string } | null> {
+	// Lower-cased to match, because `requester.email` is stored lower-cased by
+	// `upsertRequester` and carries a UNIQUE constraint on exactly that form.
+	const email = input.email.trim().toLowerCase();
+
+	const [row] = await db
+		.select({ id: requester.id, locale: requester.locale })
+		.from(requester)
+		.where(eq(requester.email, email))
+		.limit(1);
+
+	if (!row) return null;
+
+	const { token, expiresAt } = await issueMagicLink(db, {
+		purpose: 'sign_in',
+		ttlMinutes: input.ttlMinutes,
+		requesterId: row.id
+	});
+
+	await recordEvent(db, {
+		// `system`, not `requester`: a lapsed session is not proof of anything,
+		// and nobody has proven control of that mailbox yet. Following the link
+		// is what does, and that records `requester.signed_in`.
+		actor: { type: 'system', id: null },
+		action: 'requester.sign_in_requested',
+		subjectType: 'requester',
+		subjectId: row.id,
+		ip: input.ip ?? undefined,
+		ua: input.ua ?? undefined
+	});
+
+	return { token, expiresAt, requesterId: row.id, locale: row.locale };
 }
 
 export async function createRequesterSession(

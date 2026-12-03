@@ -177,4 +177,38 @@ describe('nda templates', () => {
 		// requester on an "unavailable" page while their deadline ticks down.
 		expect(await effectiveVersion(db, templateId, ['de', 'en', 'fr'])).toBeNull();
 	});
+
+	it('reads the bodies of the version completeness chose, not of the newest candidate', async () => {
+		// `effectiveVersion` asks the completeness question on `(version_id,
+		// locale)` and reads `body_md` afterwards for the winner alone — which is
+		// what keeps a table scan's worth of contract text off the gated download
+		// path. The split is equivalent only while that second read is keyed on
+		// the *winner*: keyed on the newest candidate it returns version 2's text
+		// under version 1's id, and `recordAcceptance` then refuses the exact body
+		// the click-through rendered. Mutating the key proved nothing here caught
+		// that — `nda-delivery.test.ts` reaches it only through
+		// `recordAcceptance`, so the failure arrived as a rejected signature.
+		const withFrench = ['de', 'en', 'fr'];
+		const templateId = await createTemplate(db, { slug: 'mutual' });
+
+		const one = await createVersion(db, templateId);
+		await setVersionBody(db, one.versionId, 'de', '# Eins');
+		await setVersionBody(db, one.versionId, 'en', '# One');
+		await setVersionBody(db, one.versionId, 'fr', '# Un');
+		await publishVersion(db, one.versionId, withFrench);
+
+		// Newer, published, and complete in the two base locales — but never
+		// French, so with `fr` enabled version 1 stays in force.
+		const two = await createVersion(db, templateId);
+		await setVersionBody(db, two.versionId, 'de', '# Zwei');
+		await setVersionBody(db, two.versionId, 'en', '# Two');
+		await publishVersion(db, two.versionId, LOCALES);
+
+		const effective = await effectiveVersion(db, templateId, withFrench);
+
+		expect(effective?.versionId).toBe(one.versionId);
+		expect(effective?.version).toBe(1);
+		expect(effective?.bodies.fr?.bodyMd).toBe('# Un');
+		expect(effective?.bodies.de?.bodyMd).toBe('# Eins');
+	});
 });

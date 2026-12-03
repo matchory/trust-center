@@ -114,7 +114,7 @@ describe('the syslog sink configuration', () => {
 
 	it('accepts the sink enabled with syslog alone and no S3', () => {
 		// The B1 boot rule was S3-shaped: extended, not replaced, or enabling
-		// the sink with syslog alone would refuse to boot (B1 carry-over §5).
+		// the sink with syslog alone would refuse to boot.
 		const { auditSink } = parse({
 			AUDIT_SINK_ENABLED: 'true',
 			AUDIT_SINK_SYSLOG_URL: 'tls://siem.example.com'

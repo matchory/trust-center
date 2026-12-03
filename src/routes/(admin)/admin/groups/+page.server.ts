@@ -1,5 +1,4 @@
-import { duplicateFail } from '$lib/server/admin/actions';
-import { fail } from '@sveltejs/kit';
+import { duplicateFail, invalidFail } from '$lib/server/admin/actions';
 import { createGroup, groupSchema, listGroups } from '$lib/server/access/groups';
 import { recordEvent } from '$lib/server/audit';
 import { getDb } from '$lib/server/db/instance';
@@ -16,9 +15,7 @@ export const actions: Actions = {
 			position: form.get('position') ?? 0
 		});
 
-		if (!parsed.success) {
-			return fail(400, { field: String(parsed.error.issues[0]?.path[0] ?? 'slug') });
-		}
+		if (!parsed.success) return invalidFail(parsed.error, 'slug');
 
 		const db = getDb();
 		let id: string;
