@@ -49,10 +49,11 @@
 		{m.portal_request_inbox_title()}
 	</h1>
 	<p class="mt-4 p-lead text-ink-muted">
-		{#each parts as part, index (index)}{#if part === ADDRESS}<strong class="font-medium text-ink"
-					>{address}</strong
-				>{:else if part === LIFETIME}<strong class="font-medium text-ink">{lifetime}</strong
-				>{:else}{part}{/if}{/each}
+		{#each parts as part, index (index)}{#if part === ADDRESS}<strong class="font-medium text-ink">
+					{address}
+				</strong>{:else if part === LIFETIME}<strong class="font-medium text-ink">
+					{lifetime}
+				</strong>{:else}{part}{/if}{/each}
 	</p>
 	<p class="mt-3 p-lead text-ink-muted">{m.portal_request_inbox_close()}</p>
 

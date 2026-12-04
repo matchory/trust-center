@@ -27,9 +27,9 @@
 					value={data.grantDefaultDays}
 					required
 				/>
-				<span class="text-sm text-ink-muted"
-					>{m.admin_grant_default_days_hint({ days: data.envDefault })}</span
-				>
+				<span class="text-sm text-ink-muted">
+					{m.admin_grant_default_days_hint({ days: data.envDefault })}
+				</span>
 			</Field>
 
 			{#if form?.field === 'grantDefaultDays'}
@@ -91,9 +91,9 @@
 					value={data.acceptanceDueDays}
 					required
 				/>
-				<span class="text-sm text-ink-muted"
-					>{m.admin_acceptance_due_days_hint({ days: data.acceptanceDueDaysEnvDefault })}</span
-				>
+				<span class="text-sm text-ink-muted">
+					{m.admin_acceptance_due_days_hint({ days: data.acceptanceDueDaysEnvDefault })}
+				</span>
 			</Field>
 
 			{#if form?.field === 'acceptanceDueDays'}

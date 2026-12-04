@@ -89,8 +89,10 @@
 							data-testid="certificate-{item.slug}"
 							href="/api/documents/{item.certificateFileId}"
 							aria-label="{m.certifications_certificate()}, {item.framework}"
-							class="{LINK} p-print-href">{m.certifications_certificate()}</a
+							class="{LINK} p-print-href"
 						>
+							{m.certifications_certificate()}
+						</a>
 					{/if}
 				</dd>
 			</div>
@@ -116,8 +118,10 @@
 								href={link.href}
 								rel={link.external ? 'noreferrer noopener external' : undefined}
 								aria-label="{link.text}, {item.label}"
-								class="{LINK}{link.download ? ' p-print-href' : ''}">{link.text}</a
+								class="{LINK}{link.download ? ' p-print-href' : ''}"
 							>
+								{link.text}
+							</a>
 						{/if}
 					</dd>
 				{/if}
@@ -129,9 +133,9 @@
 				<dt class="font-medium">{m.portal_footer_status()}</dt>
 				<dd class={SENTENCE}>{m.portal_home_stand_status_sentence()}</dd>
 				<dd class={END}>
-					<a href={statusPageUrl} rel="noreferrer noopener external" class={LINK}
-						>{m.portal_home_stand_status_link()}</a
-					>
+					<a href={statusPageUrl} rel="noreferrer noopener external" class={LINK}>
+						{m.portal_home_stand_status_link()}
+					</a>
 				</dd>
 			</div>
 		{/if}

@@ -54,8 +54,9 @@
 					href={localizePath(`/access/agreements/${agreement.templateId}`, data.locale)}
 					variant={data.agreements.length === 1 ? 'action' : 'outline'}
 					data-testid="agreement-open-{agreement.slug}"
-					>{m.portal_access_read_and_sign()}</ActionLink
 				>
+					{m.portal_access_read_and_sign()}
+				</ActionLink>
 			</li>
 		{/each}
 	</ul>

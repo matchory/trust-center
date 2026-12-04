@@ -151,9 +151,9 @@
 
 							{#if sink.digestMismatches > 0}
 								<p data-testid="auditsink-mismatch-{sink.name}" class="text-sm text-ink-muted">
-									<span class="tabular"
-										>{m.admin_auditsink_mismatches({ count: sink.digestMismatches })}</span
-									>
+									<span class="tabular">
+										{m.admin_auditsink_mismatches({ count: sink.digestMismatches })}
+									</span>
 									—
 									{m.admin_auditsink_mismatch_hint()}
 								</p>

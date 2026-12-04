@@ -86,18 +86,18 @@
 					class="{PORTAL_INPUT_CLASS} justify-self-start"
 				>
 					{#each data.availableLocales as locale (locale)}
-						<option value={locale} selected={locale === data.selectedLocale}
-							>{endonym(locale)}</option
-						>
+						<option value={locale} selected={locale === data.selectedLocale}>
+							{endonym(locale)}
+						</option>
 					{/each}
 				</select>
 			{/snippet}
 		</PortalField>
 
 		<div>
-			<Button type="submit" variant="action" data-testid="manage-save"
-				>{m.portal_subscribe_manage_save()}</Button
-			>
+			<Button type="submit" variant="action" data-testid="manage-save">
+				{m.portal_subscribe_manage_save()}
+			</Button>
 		</div>
 	</form>
 
@@ -108,9 +108,9 @@
 		<input type="hidden" name="token" value={data.token} />
 		<p class="p-small text-ink-muted">{m.portal_subscribe_manage_stop_hint()}</p>
 		<div>
-			<Button type="submit" variant="secondary" data-testid="manage-unsubscribe"
-				>{m.portal_subscribe_manage_stop()}</Button
-			>
+			<Button type="submit" variant="secondary" data-testid="manage-unsubscribe">
+				{m.portal_subscribe_manage_stop()}
+			</Button>
 		</div>
 	</form>
 {/if}

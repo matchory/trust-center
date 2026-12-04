@@ -33,14 +33,14 @@
 			<ul class="mt-8 grid gap-3 border-t border-line pt-6">
 				<li>
 					{m.portal_verify_failed_resume_lead()}
-					<a href="{requestHref}#resume" data-testid="verify-failed-resume" class="p-link"
-						>{m.portal_verify_failed_resume()}</a
-					>
+					<a href="{requestHref}#resume" data-testid="verify-failed-resume" class="p-link">
+						{m.portal_verify_failed_resume()}
+					</a>
 				</li>
 				<li>
-					<a href={requestHref} data-testid="verify-failed-new" class="p-link"
-						>{m.portal_verify_failed_new()}</a
-					>
+					<a href={requestHref} data-testid="verify-failed-new" class="p-link">
+						{m.portal_verify_failed_new()}
+					</a>
 				</li>
 			</ul>
 		</section>

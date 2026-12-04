@@ -334,9 +334,9 @@
 					<tr>
 						<td>
 							<span class="block font-medium">Business continuity plan</span>
-							<span class="p-small text-ink-muted"
-								>Recovery objectives and the last restore test.</span
-							>
+							<span class="p-small text-ink-muted">
+								Recovery objectives and the last restore test.
+							</span>
 						</td>
 						<td><AccessPill tier="nda" /></td>
 						<td class="whitespace-nowrap text-ink-muted">9 Jul 2026</td>

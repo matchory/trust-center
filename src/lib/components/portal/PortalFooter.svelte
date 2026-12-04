@@ -53,16 +53,16 @@
 		<ul class="p-noprint flex flex-wrap gap-x-[22px] gap-y-2 min-[900px]:ml-auto">
 			{#if imprintUrl}
 				<li>
-					<a href={imprintUrl} rel="noreferrer noopener external" class={LINK}
-						>{m.portal_imprint()}</a
-					>
+					<a href={imprintUrl} rel="noreferrer noopener external" class={LINK}>
+						{m.portal_imprint()}
+					</a>
 				</li>
 			{/if}
 			{#if privacyUrl}
 				<li>
-					<a href={privacyUrl} rel="noreferrer noopener external" class={LINK}
-						>{m.portal_privacy()}</a
-					>
+					<a href={privacyUrl} rel="noreferrer noopener external" class={LINK}>
+						{m.portal_privacy()}
+					</a>
 				</li>
 			{/if}
 			{#if securityContactEmail}
@@ -71,8 +71,10 @@
 						data-testid="footer-security"
 						href={vulnerabilityPolicyUrl ?? `mailto:${securityContactEmail}`}
 						rel={vulnerabilityPolicyUrl ? 'noreferrer noopener external' : undefined}
-						class={LINK}>{m.portal_footer_security()}</a
+						class={LINK}
 					>
+						{m.portal_footer_security()}
+					</a>
 				</li>
 			{/if}
 			{#if statusPageUrl}
@@ -81,14 +83,16 @@
 						data-testid="footer-status"
 						href={statusPageUrl}
 						rel="noreferrer noopener external"
-						class={LINK}>{m.portal_footer_status()}</a
+						class={LINK}
 					>
+						{m.portal_footer_status()}
+					</a>
 				</li>
 			{/if}
 			<li>
-				<a data-testid="footer-subscribe" href={localizePath('/subscribe', locale)} class={LINK}
-					>{m.portal_footer_subscribe()}</a
-				>
+				<a data-testid="footer-subscribe" href={localizePath('/subscribe', locale)} class={LINK}>
+					{m.portal_footer_subscribe()}
+				</a>
 			</li>
 		</ul>
 	</div>

@@ -72,9 +72,9 @@
 		{/if}
 		{#if data.hasRestricted}
 			<p class="mt-6">
-				<a data-testid="home-restricted" href={requestHref} class="p-link inline-block leading-6"
-					>{m.portal_home_restricted_link()}</a
-				>
+				<a data-testid="home-restricted" href={requestHref} class="p-link inline-block leading-6">
+					{m.portal_home_restricted_link()}
+				</a>
 			</p>
 		{/if}
 	</div>
@@ -101,8 +101,9 @@
 			<a
 				href={localizePath('/documents', data.locale)}
 				class="p-link ml-auto inline-block leading-6"
-				>{m.portal_home_documents_all({ count: data.documentCount })}</a
 			>
+				{m.portal_home_documents_all({ count: data.documentCount })}
+			</a>
 		</div>
 		<p class="mb-6 max-w-[62ch] text-ink-muted">
 			{m.portal_home_documents_public()}
@@ -136,23 +137,27 @@
 					</td>
 					<td class={WIDE}><AccessPill tier={item.tier} where="list" /></td>
 					<td class="whitespace-nowrap text-ink-muted {WIDE}">
-						<time datetime={item.updatedAt.toISOString()}
-							>{formatDay(item.updatedAt, data.locale)}</time
-						>
+						<time datetime={item.updatedAt.toISOString()}>
+							{formatDay(item.updatedAt, data.locale)}
+						</time>
 					</td>
 					<td class="text-right whitespace-nowrap">
 						{#if action?.kind === 'download'}
 							<a
 								href={action.href}
 								aria-label="{m.portal_home_download_pdf()}, {item.title}"
-								class="p-link p-print-href">{m.portal_home_download_pdf()}</a
+								class="p-link p-print-href"
 							>
+								{m.portal_home_download_pdf()}
+							</a>
 						{:else if action}
 							<a
 								href={action.href}
 								aria-label="{m.documents_request_access()}, {item.title}"
-								class="p-link">{m.documents_request_access()}</a
+								class="p-link"
 							>
+								{m.documents_request_access()}
+							</a>
 						{/if}
 					</td>
 				</tr>

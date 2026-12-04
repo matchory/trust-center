@@ -34,8 +34,10 @@
 				data-testid="locale-switch-{locale}"
 				lang={locale}
 				aria-current="true"
-				class="font-medium text-ink">{endonym(locale)}</span
+				class="font-medium text-ink"
 			>
+				{endonym(locale)}
+			</span>
 		{:else}
 			<a
 				data-testid="locale-switch-{locale}"
@@ -43,8 +45,9 @@
 				hreflang={locale}
 				lang={locale}
 				class="py-1 text-ink-muted hover:text-ink hover:underline hover:underline-offset-4"
-				>{endonym(locale)}</a
 			>
+				{endonym(locale)}
+			</a>
 		{/if}
 	{/each}
 </nav>
