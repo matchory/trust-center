@@ -50,6 +50,7 @@ refusal is recorded in the audit log.
 | `OIDC_ADMIN_GROUP` | yes | — | Group whose members get the `admin` role. |
 | `OIDC_APPROVER_GROUP` | no | — | Group whose members get the `approver` role. Leave unset if you do not separate the two. |
 | `OIDC_GROUPS_CLAIM` | no | `groups` | Claim your IdP returns group memberships under. Entra ID uses `roles` for app roles. |
+| `OIDC_SCOPES` | no | `openid email profile` | Scopes requested at sign-in, space-separated. Must include `openid`. Add `groups` for issuers that release group memberships only under that scope, such as Authentik and Dex; Entra ID refuses it. |
 | `SESSION_TTL_HOURS` | no | `12` | Hours a staff session stays valid before requiring a fresh login. |
 | `RUN_MIGRATIONS` | no | `true` | Whether the server applies migrations at start. Set to `false` when running more than one replica — see §7. |
 | `RUN_JOBS` | no | `true` | Whether the server runs background jobs — see §7a. |
@@ -107,8 +108,9 @@ page. Terminate TLS at your proxy and set `BASE_URL` to the `https://` origin.
 ## 4. Setting up the OIDC issuer
 
 Whatever the issuer, you need: a **confidential** client, the redirect URI
-`${BASE_URL}/auth/callback`, the scopes `openid email profile groups`, and a
-mapper that puts group names into the token.
+`${BASE_URL}/auth/callback`, and a mapper that puts group names into the ID
+token. The application requests the scopes `openid email profile`, and more if
+you set `OIDC_SCOPES`.
 
 ### Keycloak
 
@@ -138,7 +140,9 @@ mapper that puts group names into the token.
    return {"groups": [group.name for group in request.user.ako_groups.all()]}
    ```
 
-3. Add that scope mapping to the provider's selected scopes.
+3. Add that scope mapping to the provider's selected scopes, and set
+   `OIDC_SCOPES=openid email profile groups`: Authentik applies the mapping
+   only when the `groups` scope is requested.
 4. **Applications → Create**, bind the provider, and restrict access with a
    policy if you want more than group-based authorisation.
 5. Copy the client ID and secret.
@@ -146,14 +150,34 @@ mapper that puts group names into the token.
 `OIDC_ISSUER` is the provider's issuer URL, typically
 `https://authentik.example.com/application/o/<slug>/`.
 
+### Microsoft Entra ID
+
+1. **App registrations → New registration.** Add a **Web** redirect URI
+   `https://trust.example.com/auth/callback`, then create a client secret
+   under **Certificates & secrets**.
+2. **App roles:** create two roles whose **Value** is, for example,
+   `trust-center-admins` and `trust-center-approvers`, and assign users or
+   groups to them under **Enterprise applications → Users and groups**. The ID
+   token lists each assigned role's value under `roles`.
+3. **Token configuration → Add optional claim → ID → `email`.** Sign-in is
+   refused without an `email` claim, and Entra only sends one for accounts
+   with a mail address.
+
+```
+OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0
+OIDC_GROUPS_CLAIM=roles
+OIDC_ADMIN_GROUP=trust-center-admins
+OIDC_APPROVER_GROUP=trust-center-approvers
+```
+
+Leave `OIDC_SCOPES` at its default: Entra refuses a sign-in that asks for a
+scope it does not define, such as `groups`.
+
 ### Other issuers
 
-If your issuer names the claim something else, set `OIDC_GROUPS_CLAIM`. Entra
-ID app roles arrive under `roles`:
-
-```
-OIDC_GROUPS_CLAIM=roles
-```
+If your issuer names the claim something else, set `OIDC_GROUPS_CLAIM`. If it
+releases group memberships only under a scope of their own, add that scope to
+`OIDC_SCOPES`.
 
 ## 5. Locales
 
