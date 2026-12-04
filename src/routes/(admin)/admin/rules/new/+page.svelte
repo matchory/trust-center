@@ -38,9 +38,9 @@
 			<Field label={m.admin_rule_action()}>
 				<Select data-testid="rule-action" name="action">
 					{#each ACCESS_RULE_ACTIONS as action (action)}
-						<option value={action} selected={action === 'review'}
-							>{ACTION_LABEL[action]?.() ?? action}</option
-						>
+						<option value={action} selected={action === 'review'}>
+							{ACTION_LABEL[action]?.() ?? action}
+						</option>
 					{/each}
 				</Select>
 			</Field>

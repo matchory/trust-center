@@ -33,9 +33,9 @@
 		{m.portal_updates_lead()}
 	</p>
 	<p class="p-noprint mt-3">
-		<a href={localizePath('/subscribe', data.locale)} class="p-link"
-			>{m.portal_updates_subscribe_link()}</a
-		>
+		<a href={localizePath('/subscribe', data.locale)} class="p-link">
+			{m.portal_updates_subscribe_link()}
+		</a>
 	</p>
 </header>
 
@@ -50,9 +50,9 @@
 			<li class="{TIMELINE_ITEM} pb-10 last:pb-0">
 				<article data-testid="update-{post.slug}" id="update-{post.slug}">
 					<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-						<time datetime={post.publishedAt.toISOString()} class="p-small text-ink-muted"
-							>{formatDay(post.publishedAt, data.locale)}</time
-						>
+						<time datetime={post.publishedAt.toISOString()} class="p-small text-ink-muted">
+							{formatDay(post.publishedAt, data.locale)}
+						</time>
 						<StatusPill tone="neutral">{updateKindLabel(post.kind)}</StatusPill>
 						{#if post.isTranslationFallback}
 							<FallbackNotice locale={post.translationLocale} />

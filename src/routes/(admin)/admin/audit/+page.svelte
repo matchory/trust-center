@@ -64,9 +64,9 @@
 				<Select name="actorType" data-testid="audit-filter-actor">
 					<option value="">{m.admin_audit_actor_any()}</option>
 					{#each data.actorTypes as actorType (actorType)}
-						<option value={actorType} selected={data.filter.actorType === actorType}
-							>{actorType}</option
-						>
+						<option value={actorType} selected={data.filter.actorType === actorType}>
+							{actorType}
+						</option>
 					{/each}
 				</Select>
 			</label>
@@ -84,9 +84,9 @@
 			<Button size="sm" data-testid="audit-filter-apply">
 				{m.admin_audit_apply()}
 			</Button>
-			<a href={localizePath('/admin/audit', data.locale)} class="px-1 py-1 underline"
-				>{m.admin_audit_clear()}</a
-			>
+			<a href={localizePath('/admin/audit', data.locale)} class="px-1 py-1 underline">
+				{m.admin_audit_clear()}
+			</a>
 			<!-- Stated unconditionally rather than only past the cap: a downloaded
 			     file carries no "there is more" affordance, so a truncated export
 			     must never look identical to a complete one. It stays beside the
@@ -129,9 +129,9 @@
      line about what this screen is for. -->
 {#snippet subjectCell(row: Row)}
 	{@const sentence = auditSubjectSentence(row, data.names)}
-	<span class="block max-w-[46ch] truncate" title={sentence} data-testid="audit-subject-{row.id}"
-		>{sentence}</span
-	>
+	<span class="block max-w-[46ch] truncate" title={sentence} data-testid="audit-subject-{row.id}">
+		{sentence}
+	</span>
 {/snippet}
 
 {#snippet ipCell(row: Row)}{row.ip ?? '—'}{/snippet}

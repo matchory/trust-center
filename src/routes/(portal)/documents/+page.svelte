@@ -81,8 +81,9 @@
 					class="{FILTER_LINK} {data.active.length === 0
 						? 'border-accent bg-accent-surface text-accent'
 						: 'border-line text-ink-muted hover:border-line-strong hover:text-ink'}"
-					>{m.portal_documents_filter_all()}</a
 				>
+					{m.portal_documents_filter_all()}
+				</a>
 			</li>
 			{#each data.tiers as item (item.tier)}
 				{@const current = data.active.includes(item.tier)}
@@ -94,11 +95,12 @@
 						class="{FILTER_LINK} {current
 							? 'border-accent bg-accent-surface text-accent'
 							: 'border-line text-ink-muted hover:border-line-strong hover:text-ink'}"
-						>{m.portal_documents_filter_option({
+					>
+						{m.portal_documents_filter_option({
 							label: tierLabel(item.tier, 'list'),
 							count: item.count
-						})}</a
-					>
+						})}
+					</a>
 				</li>
 			{/each}
 		</ul>
@@ -143,23 +145,27 @@
 					     copy only, so a test id is never two elements. -->
 					{#if offered?.kind === 'download'}
 						{#if primary && doc.file}
-							<span class="p-small text-ink-muted"
-								>{formatBytes(doc.file.sizeBytes, data.locale)}</span
-							>
+							<span class="p-small text-ink-muted">
+								{formatBytes(doc.file.sizeBytes, data.locale)}
+							</span>
 						{/if}
 						<a
 							href={offered.href}
 							data-testid={primary ? `download-${doc.slug}` : undefined}
 							aria-label="{m.portal_home_download_pdf()}, {doc.title}"
-							class="p-link p-print-href{primary ? ' ml-3' : ''}">{m.portal_home_download_pdf()}</a
+							class="p-link p-print-href{primary ? ' ml-3' : ''}"
 						>
+							{m.portal_home_download_pdf()}
+						</a>
 					{:else if offered}
 						<a
 							href={offered.href}
 							data-testid={primary ? `request-access-${doc.slug}` : undefined}
 							aria-label="{m.documents_request_access()}, {doc.title}"
-							class="p-link">{m.documents_request_access()}</a
+							class="p-link"
 						>
+							{m.documents_request_access()}
+						</a>
 					{/if}
 				{/snippet}
 				<tr id="document-{doc.slug}" data-testid="document-{doc.slug}">
@@ -176,53 +182,53 @@
 						{#if doc.file && doc.isFileFallback}<FallbackNotice locale={doc.file.locale} />{/if}
 						<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
 							<AccessPill tier={doc.tier} where="list" />
-							{#if validity}<StatusPill tone={VALIDITY_PILL[validity].tone}
-									>{VALIDITY_PILL[validity].label()}</StatusPill
-								>{/if}
+							{#if validity}<StatusPill tone={VALIDITY_PILL[validity].tone}>
+									{VALIDITY_PILL[validity].label()}
+								</StatusPill>{/if}
 							{#if validity && doc.file?.validUntil}
-								<span class="p-small text-ink-muted"
-									>{m.documents_valid_until({
+								<span class="p-small text-ink-muted">
+									{m.documents_valid_until({
 										date: formatDay(doc.file.validUntil, data.locale)
-									})}</span
-								>
+									})}
+								</span>
 							{/if}
-							<span class="p-small text-ink-muted"
-								>{m.portal_home_col_updated()}
-								<time datetime={doc.updatedAt.toISOString()}
-									>{formatDay(doc.updatedAt, data.locale)}</time
-								></span
-							>
+							<span class="p-small text-ink-muted">
+								{m.portal_home_col_updated()}
+								<time datetime={doc.updatedAt.toISOString()}>
+									{formatDay(doc.updatedAt, data.locale)}
+								</time>
+							</span>
 						</span>
 						<!-- Not drawn at all when the row has nothing to offer (a public document
 						     with no file in this language): an empty wrapper would still add its
 						     margin under the row. -->
 						{#if offered}
-							<span class="mt-2 block min-[900px]:hidden" data-testid="narrow-action-{doc.slug}"
-								>{@render action(false)}</span
-							>
+							<span class="mt-2 block min-[900px]:hidden" data-testid="narrow-action-{doc.slug}">
+								{@render action(false)}
+							</span>
 						{/if}
 					</td>
 					<td class={WIDE}><AccessPill tier={doc.tier} where="list" /></td>
 					{#if dated}
 						<td class={WIDE}>
 							{#if validity && doc.file}
-								<StatusPill tone={VALIDITY_PILL[validity].tone}
-									>{VALIDITY_PILL[validity].label()}</StatusPill
-								>
+								<StatusPill tone={VALIDITY_PILL[validity].tone}>
+									{VALIDITY_PILL[validity].label()}
+								</StatusPill>
 								{#if doc.file.validUntil}
-									<span class="mt-1 block p-small whitespace-nowrap text-ink-muted"
-										>{m.documents_valid_until({
+									<span class="mt-1 block p-small whitespace-nowrap text-ink-muted">
+										{m.documents_valid_until({
 											date: formatDay(doc.file.validUntil, data.locale)
-										})}</span
-									>
+										})}
+									</span>
 								{/if}
 							{/if}
 						</td>
 					{/if}
 					<td class="whitespace-nowrap text-ink-muted {WIDE}">
-						<time datetime={doc.updatedAt.toISOString()}
-							>{formatDay(doc.updatedAt, data.locale)}</time
-						>
+						<time datetime={doc.updatedAt.toISOString()}>
+							{formatDay(doc.updatedAt, data.locale)}
+						</time>
 					</td>
 					<td class="text-right whitespace-nowrap {ACTION}">{@render action(true)}</td>
 				</tr>

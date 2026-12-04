@@ -54,6 +54,24 @@ describe('parseConfig', () => {
 		expect(parseConfig(valid, COMPILED).oidc.groupsClaim).toBe('groups');
 	});
 
+	it('defaults the requested scopes to the standard ones, which Entra ID accepts', () => {
+		expect(parseConfig(valid, COMPILED).oidc.scopes).toBe('openid email profile');
+	});
+
+	it('accepts extra scopes, normalising the whitespace between them', () => {
+		const config = parseConfig(
+			{ ...valid, OIDC_SCOPES: '  openid   email profile groups ' },
+			COMPILED
+		);
+		expect(config.oidc.scopes).toBe('openid email profile groups');
+	});
+
+	it('refuses scopes that leave out "openid"', () => {
+		expect(() => parseConfig({ ...valid, OIDC_SCOPES: 'email profile' }, COMPILED)).toThrowError(
+			/OIDC_SCOPES/
+		);
+	});
+
 	it('defaults the session TTL to 12 hours', () => {
 		expect(parseConfig(valid, COMPILED).sessionTtlHours).toBe(12);
 	});

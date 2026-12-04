@@ -244,9 +244,9 @@
 				{#each FONT_WEIGHTS as weight (weight)}
 					{@const stored = data.branding.fonts[weight]}
 					<div class="grid items-center gap-2 sm:grid-cols-[6rem_minmax(0,1fr)_auto]">
-						<span class="text-sm font-medium text-ink"
-							>{m.admin_branding_font_weight({ weight })}</span
-						>
+						<span class="text-sm font-medium text-ink">
+							{m.admin_branding_font_weight({ weight })}
+						</span>
 						<input
 							type="file"
 							data-testid="branding-font-{weight}"
@@ -333,9 +333,9 @@
 									class="max-h-10 w-auto"
 								/>
 							{:else}
-								<span class="text-sm" style="color: var(--ui-dark-ink-muted)"
-									>{m.admin_branding_logo_none()}</span
-								>
+								<span class="text-sm" style="color: var(--ui-dark-ink-muted)">
+									{m.admin_branding_logo_none()}
+								</span>
 							{/if}
 						</div>
 

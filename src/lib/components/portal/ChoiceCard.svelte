@@ -50,6 +50,7 @@
 	</span>
 	{#if children}<span
 			class="col-start-2 justify-self-start min-[640px]:col-start-3 min-[640px]:row-start-1 min-[640px]:self-center"
-			>{@render children()}</span
-		>{/if}
+		>
+			{@render children()}
+		</span>{/if}
 </label>

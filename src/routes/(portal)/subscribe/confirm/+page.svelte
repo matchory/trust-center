@@ -47,17 +47,17 @@
 			<CircleAlert size={18} class="shrink-0" aria-hidden="true" />
 			<span>
 				{m.confirm_expired()}
-				<a href={localizePath('/subscribe', data.locale)} class="p-link"
-					>{m.portal_subscribe_expired_link()}</a
-				>
+				<a href={localizePath('/subscribe', data.locale)} class="p-link">
+					{m.portal_subscribe_expired_link()}
+				</a>
 			</span>
 		</p>
 	{/if}
 
 	<form method="POST" use:enhance class="mb-12">
 		<input type="hidden" name="token" value={data.token} />
-		<Button type="submit" variant="action" data-testid="confirm-submit"
-			>{m.portal_subscribe_confirm_button()}</Button
-		>
+		<Button type="submit" variant="action" data-testid="confirm-submit">
+			{m.portal_subscribe_confirm_button()}
+		</Button>
 	</form>
 {/if}

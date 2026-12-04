@@ -49,15 +49,15 @@
 		{description}
 		{#if data.sections.includes('updates')}
 			{m.portal_subprocessors_lead_updates_before()}
-			<a href={localizePath('/updates', data.locale)} class="p-link"
-				>{m.portal_subprocessors_lead_updates_link()}</a
-			>.
+			<a href={localizePath('/updates', data.locale)} class="p-link">
+				{m.portal_subprocessors_lead_updates_link()}
+			</a>.
 		{/if}
 	</p>
 	<p class="p-noprint mt-3">
-		<a href={localizePath('/subscribe', data.locale)} class="p-link"
-			>{m.portal_subprocessors_subscribe_link()}</a
-		>
+		<a href={localizePath('/subscribe', data.locale)} class="p-link">
+			{m.portal_subprocessors_subscribe_link()}
+		</a>
 	</p>
 </header>
 
@@ -77,8 +77,10 @@
 				label: m.portal_subprocessors_agreement_link(),
 				name: row.name
 			})}
-			class="p-link p-print-href">{m.portal_subprocessors_agreement_link()}</a
+			class="p-link p-print-href"
 		>
+			{m.portal_subprocessors_agreement_link()}
+		</a>
 	{/if}
 {/snippet}
 
@@ -112,14 +114,14 @@
 							<span class="block p-small text-ink-muted">{row.legalEntity}</span>
 						{/if}
 						{#if row.startedAt}
-							<span class="block p-small text-ink-muted"
-								>{m.subprocessors_since({ date: formatDay(row.startedAt, data.locale) })}</span
-							>
+							<span class="block p-small text-ink-muted">
+								{m.subprocessors_since({ date: formatDay(row.startedAt, data.locale) })}
+							</span>
 						{/if}
 						{#if row.endedAt}
-							<span class="block p-small text-ink-muted"
-								>{m.subprocessors_until({ date: formatDay(row.endedAt, data.locale) })}</span
-							>
+							<span class="block p-small text-ink-muted">
+								{m.subprocessors_until({ date: formatDay(row.endedAt, data.locale) })}
+							</span>
 						{/if}
 						<!-- What the hidden columns say, once more, for the layouts that hide
 						     them. The wide cells below are display:none there, so no text is

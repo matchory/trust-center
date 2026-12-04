@@ -104,8 +104,9 @@
 				<!-- Sending again, not the resume form: that form helps only an address
 				     confirmed before, and a first request has confirmed nothing. -->
 				<li>
-					{retry[0]}<a href={requestPath} class="p-link">{m.portal_request_help_retry_link()}</a
-					>{retry[1]}
+					{retry[0]}<a href={requestPath} class="p-link">
+						{m.portal_request_help_retry_link()}
+					</a>{retry[1]}
 				</li>
 			</RequestSubmitted>
 		</div>

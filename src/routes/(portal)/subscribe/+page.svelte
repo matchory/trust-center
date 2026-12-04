@@ -115,9 +115,9 @@
 			{/if}
 
 			<div>
-				<Button type="submit" variant="action" data-testid="subscribe-submit"
-					>{m.subscribe_submit()}</Button
-				>
+				<Button type="submit" variant="action" data-testid="subscribe-submit">
+					{m.subscribe_submit()}
+				</Button>
 			</div>
 		</div>
 	</form>

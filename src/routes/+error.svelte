@@ -78,9 +78,13 @@
 				{body}
 			</p>
 			<div class="mt-8">
-				<ActionLink href={localizePath('/', locale)} variant="outline" data-testid="root-error-back"
-					>{m.portal_error_back()}</ActionLink
+				<ActionLink
+					href={localizePath('/', locale)}
+					variant="outline"
+					data-testid="root-error-back"
 				>
+					{m.portal_error_back()}
+				</ActionLink>
 			</div>
 		</div>
 	</main>

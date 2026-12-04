@@ -33,11 +33,12 @@
 <div class="grid gap-4 md:grid-cols-2">
 	<Panel title={m.admin_dashboard_downloads()}>
 		<div class="mb-4 flex gap-2">
-			<Badge tone="info">{m.admin_dashboard_downloads_public()}: {data.downloads.publicCount}</Badge
-			>
-			<Badge tone="neutral"
-				>{m.admin_dashboard_downloads_gated()}: {data.downloads.gatedCount}</Badge
-			>
+			<Badge tone="info">
+				{m.admin_dashboard_downloads_public()}: {data.downloads.publicCount}
+			</Badge>
+			<Badge tone="neutral">
+				{m.admin_dashboard_downloads_gated()}: {data.downloads.gatedCount}
+			</Badge>
 		</div>
 		{#if data.downloads.top.length === 0}
 			<EmptyState message={m.admin_dashboard_empty()} />

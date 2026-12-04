@@ -46,9 +46,9 @@
 			{#if row.retiredAt}
 				<Badge tone="neutral">{m.admin_agreement_retired()}</Badge>
 			{:else if row.effectiveVersionNumber !== null}
-				<Badge tone="ok"
-					>{m.admin_agreement_effective({ version: row.effectiveVersionNumber })}</Badge
-				>
+				<Badge tone="ok">
+					{m.admin_agreement_effective({ version: row.effectiveVersionNumber })}
+				</Badge>
 			{:else}
 				<Badge tone="warn">{m.admin_agreement_no_effective_version()}</Badge>
 				{#if row.blockedLocales.length > 0}

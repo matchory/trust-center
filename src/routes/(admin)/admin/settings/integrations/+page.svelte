@@ -74,9 +74,9 @@
 				<span class="rounded bg-panel-muted px-2 py-0.5 text-sm">{endpoint.format}</span>
 				<!-- The host and nothing else: a Teams Workflows URL carries its
 				     shared secret in the query string (spec §11). -->
-				<span data-testid="endpoint-host" class="font-mono text-sm text-ink-muted"
-					>{endpoint.host}</span
-				>
+				<span data-testid="endpoint-host" class="font-mono text-sm text-ink-muted">
+					{endpoint.host}
+				</span>
 				<Badge tone={endpoint.enabled ? 'ok' : 'warn'} data-testid="endpoint-status">
 					{endpoint.enabled
 						? m.admin_integrations_status_enabled()
@@ -85,9 +85,9 @@
 			</div>
 
 			<div class="flex flex-wrap gap-4 text-sm text-ink-muted">
-				<span data-testid="endpoint-pending"
-					>{m.admin_integrations_pending({ count: endpoint.pendingDepth })}</span
-				>
+				<span data-testid="endpoint-pending">
+					{m.admin_integrations_pending({ count: endpoint.pendingDepth })}
+				</span>
 				<span>
 					{m.admin_integrations_last_outcome()}:
 					{#if endpoint.lastOutcome}

@@ -71,9 +71,12 @@
 		<Notice tone="warn" title={m.admin_token_value()} data-testid="token-created">
 			<div class="grid gap-2">
 				<p>{m.admin_token_shown_once()}</p>
-				<code data-testid="token-value" class="block rounded bg-panel-muted p-2 font-mono break-all"
-					>{form.token}</code
+				<code
+					data-testid="token-value"
+					class="block rounded bg-panel-muted p-2 font-mono break-all"
 				>
+					{form.token}
+				</code>
 				<div class="flex items-center gap-3">
 					<!-- A8 pairs the field with a Copy button, and this is the one place
 					     in the console where not copying loses something unrecoverable.

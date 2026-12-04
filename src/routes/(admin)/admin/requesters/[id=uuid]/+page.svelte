@@ -45,8 +45,10 @@
 		<li>
 			<a
 				href={localizePath(`/admin/requests/${request.id}`, data.locale)}
-				class="underline underline-offset-4">{formatDate(request.createdAt, data.locale)}</a
+				class="underline underline-offset-4"
 			>
+				{formatDate(request.createdAt, data.locale)}
+			</a>
 			· <Badge tone={STATUS_TONE[request.status] ?? 'neutral'}>{request.status}</Badge>
 			· <ScopeSummary tiers={request.tiers} documentCount={request.documentCount} />
 		</li>
