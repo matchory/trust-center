@@ -65,7 +65,9 @@ const provider = new Provider(ISSUER, {
 	claims: {
 		openid: ['sub'],
 		email: ['email'],
-		profile: ['name'],
+		// Groups ride on `profile` because the app requests only standard scopes
+		// by default, as Entra ID requires; `groups` stays for anyone asking for it.
+		profile: ['name', 'groups'],
 		groups: ['groups']
 	},
 	// With the default conformIdTokenClaims:true, the authorization-code flow

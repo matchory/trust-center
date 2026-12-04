@@ -147,6 +147,8 @@ export interface AppConfig {
 		clientId: string;
 		clientSecret: string;
 		groupsClaim: string;
+		/** Space-separated, as the authorization request sends it. */
+		scopes: string;
 		adminGroup: string;
 		approverGroup: string | undefined;
 	};
@@ -221,6 +223,16 @@ function buildSchema(compiledLocales: readonly string[]) {
 			OIDC_ADMIN_GROUP: z.string().min(1),
 			OIDC_APPROVER_GROUP: blankAsUndefined(z.string().min(1)),
 			OIDC_GROUPS_CLAIM: z.string().min(1).default('groups'),
+			// Only standard scopes by default: Entra ID refuses a sign-in that asks
+			// for one it does not define, such as `groups`. Issuers that release
+			// group memberships only under a `groups` scope (Authentik, Dex) add it.
+			OIDC_SCOPES: z
+				.string()
+				.default('openid email profile')
+				.transform((value) => value.trim().split(/\s+/).join(' '))
+				.refine((value) => value.split(' ').includes('openid'), {
+					message: 'must include "openid", or the IdP issues no ID token'
+				}),
 			SESSION_TTL_HOURS: z.coerce.number().int().positive().default(12),
 			REQUESTER_SESSION_TTL_HOURS: z.coerce.number().int().positive().default(72),
 			MAGIC_LINK_TTL_MINUTES: z.coerce.number().int().positive().default(30),
@@ -520,6 +532,7 @@ export function parseConfig(
 			clientId: parsed.OIDC_CLIENT_ID,
 			clientSecret: parsed.OIDC_CLIENT_SECRET,
 			groupsClaim: parsed.OIDC_GROUPS_CLAIM,
+			scopes: parsed.OIDC_SCOPES,
 			adminGroup: parsed.OIDC_ADMIN_GROUP,
 			approverGroup: parsed.OIDC_APPROVER_GROUP
 		},

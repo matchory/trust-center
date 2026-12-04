@@ -75,7 +75,7 @@ export async function beginLogin(): Promise<PendingLogin> {
 
 	const url = client.buildAuthorizationUrl(oidc, {
 		redirect_uri: redirectUri(),
-		scope: 'openid email profile groups',
+		scope: getConfig().oidc.scopes,
 		code_challenge: codeChallenge,
 		code_challenge_method: 'S256',
 		state
