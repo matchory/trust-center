@@ -1,3 +1,4 @@
+import { type AdminActionFailure } from '$lib/server/admin/actions';
 import { fail } from '@sveltejs/kit';
 import { auditSinkStatus } from '$lib/server/auditsink/status';
 import { getConfig } from '$lib/server/config';
@@ -56,7 +57,7 @@ export const actions: Actions = {
 			// operator typo — the same `fail(400, { field })` shape
 			// /admin/settings/access uses, not a 500.
 			if (cause instanceof EndpointInvalid) {
-				return fail(400, { field: cause.field });
+				return fail<AdminActionFailure>(400, { field: cause.field });
 			}
 			throw cause;
 		}

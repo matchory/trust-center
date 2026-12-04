@@ -1,3 +1,4 @@
+import { slugField } from '../slug';
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, lte, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -19,11 +20,7 @@ export class VersionIncomplete extends Error {}
 
 /** The same slug shape every other content type uses. */
 export const templateSchema = z.object({
-	slug: z
-		.string()
-		.trim()
-		.min(1)
-		.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+	slug: slugField
 });
 
 export type TemplateInput = z.output<typeof templateSchema>;
@@ -72,8 +69,13 @@ export async function createTemplate(db: Db, input: TemplateInput): Promise<stri
 	return row.id;
 }
 
-export async function updateTemplate(db: Db, id: string, input: TemplateInput): Promise<void> {
-	await db.update(ndaTemplate).set({ slug: input.slug }).where(eq(ndaTemplate.id, id));
+export async function updateTemplate(db: Db, id: string, input: TemplateInput): Promise<boolean> {
+	const changed = await db
+		.update(ndaTemplate)
+		.set({ slug: input.slug })
+		.where(eq(ndaTemplate.id, id))
+		.returning({ id: ndaTemplate.id });
+	return changed.length > 0;
 }
 
 export async function setTemplateTranslation(

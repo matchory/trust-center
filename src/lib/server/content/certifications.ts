@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import { certification, certificationTranslation, document, documentFile } from '../db/schema';
+import { publishedDocument } from './documents';
 
 export interface PublicCertification {
 	id: string;
@@ -17,6 +18,11 @@ export interface PublicCertification {
 	certificateFileId: string | null;
 }
 
+/** On the portal at all; exported so the "last updated" date counts by the list's own rule. */
+export function publishedCertification() {
+	return eq(certification.published, true);
+}
+
 export async function listPublicCertifications(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
@@ -24,7 +30,7 @@ export async function listPublicCertifications(
 	const rows = await db
 		.select()
 		.from(certification)
-		.where(eq(certification.published, true))
+		.where(publishedCertification())
 		.orderBy(asc(certification.position), asc(certification.slug));
 
 	if (rows.length === 0) return [];
@@ -57,7 +63,7 @@ export async function listPublicCertifications(
 							// document is itself publicly visible — otherwise the badge
 							// would hand out a download the portal refuses to serve.
 							eq(document.tier, 'public'),
-							eq(document.status, 'published')
+							publishedDocument()
 						)
 					)
 	]);
@@ -180,15 +186,21 @@ export async function updateCertification(
 		published: boolean;
 		position: number;
 	}>
-): Promise<void> {
-	await db
+): Promise<boolean> {
+	const changed = await db
 		.update(certification)
 		.set({ ...input, updatedAt: new Date() })
-		.where(eq(certification.id, id));
+		.where(eq(certification.id, id))
+		.returning({ id: certification.id });
+	return changed.length > 0;
 }
 
-export async function deleteCertification(db: Db, id: string): Promise<void> {
-	await db.delete(certification).where(eq(certification.id, id));
+export async function deleteCertification(db: Db, id: string): Promise<boolean> {
+	const gone = await db
+		.delete(certification)
+		.where(eq(certification.id, id))
+		.returning({ id: certification.id });
+	return gone.length > 0;
 }
 
 export async function setCertificationTranslation(

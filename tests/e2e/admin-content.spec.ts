@@ -1,7 +1,71 @@
-import { expect, test } from '@playwright/test';
+import { eq, like } from 'drizzle-orm';
+import { expect, test } from './fixtures';
+import { createDb, type Db } from '../../src/lib/server/db';
+import { auditEvent, postureStatement } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const suffix = Date.now().toString(36);
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
+}
+
+let db: Db;
+let closeDb: () => Promise<void>;
+
+test.beforeAll(() => {
+	({ db, close: closeDb } = createDb(databaseUrl));
+});
+
+test.afterAll(async () => {
+	// The posture test deletes its own row through the console; this is the
+	// backstop for a run that failed before it got there.
+	await db.delete(postureStatement).where(like(postureStatement.slug, `post-${suffix}%`));
+	await closeDb();
+});
+
+test('an id that is not an id is a page that does not exist, for every editor', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+
+	// Every record route is declared `[id=uuid]`. Before that, a malformed id
+	// reached a uuid column and the editor answered 500 with a cast error.
+	for (const section of ['faq', 'controls', 'documents', 'updates', 'rules', 'groups']) {
+		const response = await page.goto(`/en/admin/${section}/not-an-id`);
+		expect(response?.status(), section).toBe(404);
+	}
+
+	// And an id nothing has is the same answer.
+	const unknown = await page.goto('/en/admin/faq/00000000-0000-4000-8000-000000000000');
+	expect(unknown?.status()).toBe(404);
+});
+
+test('a form for a record that is gone changes nothing and records nothing', async ({ page }) => {
+	await signInAsAdmin(page);
+	const gone = '00000000-0000-4000-8000-000000000001';
+	const headers = { origin: 'http://localhost:4173' };
+
+	// A second submit of a delete, or a tab left open after one. The log is
+	// append-only, so neither may add an event for something that did not happen.
+	const removed = await page.request.post(`/en/admin/faq/${gone}?/remove`, {
+		// As a browser's native form post asks: without it an action answers
+		// with its JSON envelope and a 200.
+		headers: { ...headers, accept: 'text/html' },
+		form: {},
+		maxRedirects: 0
+	});
+	expect(removed.status()).toBe(303);
+
+	const saved = await page.request.post(`/en/admin/faq/${gone}?/saveMeta`, {
+		headers: { ...headers, accept: 'text/html' },
+		form: { slug: 'gone-answer', category: 'security', visibility: 'internal', position: '0' }
+	});
+	expect(saved.status()).toBe(404);
+
+	expect(await db.select().from(auditEvent).where(eq(auditEvent.subjectId, gone))).toHaveLength(0);
+});
 
 test('an admin can publish a control and see it on the portal', async ({ page }) => {
 	await signInAsAdmin(page);
@@ -52,8 +116,13 @@ test('an admin can publish a certification and see its badge on the landing page
 
 	await page.goto('/de');
 	await expect(page.getByTestId(`certification-cert-${suffix}`)).toBeVisible();
+	// The home page's panel names the auditor; the scope sentence stays with the
+	// documents and controls (spec §6.2).
 	await expect(page.getByTestId(`certification-cert-${suffix}`)).toContainText(
-		'Betrieb der Plattform'
+		'ISO/IEC 27001:2022'
+	);
+	await expect(page.getByTestId(`certification-cert-${suffix}`)).toContainText(
+		'Geprüft von TÜV Süd.'
 	);
 });
 
@@ -136,4 +205,60 @@ test('an update reaches the feed only once it carries a publication date', async
 	await expect(page.getByTestId(`update-upd-${suffix}`)).toContainText(
 		'Neuer Unterauftragsverarbeiter'
 	);
+});
+
+test('an admin writes a posture statement and the audit log names it in words', async ({
+	page
+}) => {
+	const slug = `post-${suffix}`;
+	await signInAsAdmin(page);
+
+	await gotoAdmin(page, '/de/admin/posture/new');
+	await page.getByTestId('posture-slug').fill(slug);
+	await page.getByTestId('posture-create').click();
+	await expect(page).toHaveURL(/\/admin\/posture\/[0-9a-f-]{36}$/);
+
+	await page.getByTestId('translation-label-de').fill('Hosting');
+	await page.getByTestId('translation-statement-de').fill('Nur Deutschland. Keine Übermittlung.');
+	await page.getByTestId('locale-tab-en').click();
+	await page.getByTestId('translation-label-en').fill('Hosting');
+	await page.getByTestId('translation-statement-en').fill('Germany only. No transfer.');
+	await submitAndWait(page, 'translation-save', '?/saveTranslations');
+
+	await page.getByTestId('posture-status').selectOption('current');
+	await page.getByTestId('posture-link-kind').selectOption('section');
+	await page.getByTestId('posture-link-section').selectOption('faq');
+	await page.getByTestId('posture-published').check();
+	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
+
+	// An address `URL` parses but the database's `LIKE 'https://%'` refuses is a
+	// message beside the field, not a 500; the saved section link is untouched.
+	await page.getByTestId('posture-link-kind').selectOption('url');
+	await page.getByTestId('posture-link-url').fill('HTTPS://example.com');
+	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
+	await expect(
+		page.getByText('Geben Sie eine Webadresse ein, die mit https:// beginnt.')
+	).toBeVisible();
+	await gotoAdmin(page, page.url());
+	await expect(page.getByTestId('posture-link-section')).toHaveValue('faq');
+
+	// The list shows the label, the status and where the link points.
+	await gotoAdmin(page, '/de/admin/posture');
+	const row = page.getByRole('row').filter({ hasText: slug });
+	await expect(row).toContainText('Hosting');
+	await expect(row).toContainText('Aktuell');
+	await expect(row).toContainText('Ein Bereich des Portals: Häufige Fragen');
+
+	// A sentence naming the statement, not a subject type over a raw id.
+	await gotoAdmin(page, '/de/admin/audit?action=posture.published');
+	await expect(
+		page.getByTestId(/^audit-subject-/).filter({ hasText: `die Aussage „${slug}“` })
+	).toBeVisible();
+
+	await gotoAdmin(page, '/de/admin/posture');
+	await row.getByRole('link', { name: 'Hosting' }).click();
+	page.once('dialog', (dialog) => dialog.accept());
+	await page.getByTestId('posture-delete').click();
+	await expect(page).toHaveURL(/\/admin\/posture$/);
+	await expect(page.getByRole('row').filter({ hasText: slug })).toHaveCount(0);
 });

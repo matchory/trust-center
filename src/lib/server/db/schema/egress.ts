@@ -177,10 +177,17 @@ export const eventDelivery = pgTable(
 		// what those exclude is exactly what this reads, so without it the last
 		// outcome is a scan and sort of every retained row for the endpoint, on
 		// every render of a page whose seven form actions each re-run `load`.
+		//
+		// `nullsFirst()` on both, because the reads say a bare `ORDER BY … DESC`,
+		// which means NULLS FIRST, while Drizzle's bare `.desc()` emits NULLS
+		// LAST. Postgres treats those as different orderings even on NOT NULL
+		// columns: declared the other way, this index was used for its
+		// `endpoint_id` and the rows were sorted anyway.
+		// `delivery-outcome-plan.test.ts` asserts the plan has no sort.
 		index('event_delivery_outcome_idx').on(
 			table.endpointId,
-			table.createdAt.desc(),
-			table.id.desc()
+			table.createdAt.desc().nullsFirst(),
+			table.id.desc().nullsFirst()
 		),
 		check(
 			'event_delivery_status_check',

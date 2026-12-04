@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { gotoAdmin, signInAsAdmin, signInAsApprover } from '../helpers/admin';
 
 test('an admin reads the audit log and narrows it by action', async ({ page }) => {
@@ -20,13 +20,97 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	const actions = page.getByTestId(/^audit-action-/);
 	await expect(actions.first()).toBeVisible();
 	for (const text of await actions.allTextContents()) {
-		expect(text).toBe('staff.login.succeeded');
+		// Trimmed: the tone badge's glyph is a sibling node ahead of the action
+		// text, and Svelte keeps the whitespace between them as a text node.
+		expect(text.trim()).toBe('staff.login.succeeded');
 	}
 
 	// A filter matching nothing empties the table rather than erroring.
 	await gotoAdmin(page, '/de/admin/audit?action=nothing.matches.this');
 	await expect(page.getByTestId(/^audit-action-/)).toHaveCount(0);
 	await expect(page.getByText('Keine Einträge vorhanden.')).toBeVisible();
+});
+
+test('the nav scrolls while the org and user blocks stay put', async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants');
+
+	// This replaces an assertion that the sidebar seated every entry without
+	// scrolling, which cost a day to establish and is now deliberately false:
+	// 20 entries with icons and German labels do not fit at 1440x900, and
+	// §7.2 makes the nav a scroll region rather than a rhythm to tune. Do not
+	// "fix" this back to a height comparison — it would fail by design.
+	//
+	// What replaces it is the property that made the old assertion worth
+	// having: the last entry must be reachable. Playwright's toBeVisible()
+	// passes for an element scrolled out of an overflow container, which is
+	// how two entries stayed clipped through thirteen task reviews and a green
+	// suite, so reaching it is asserted by scrolling to it and comparing
+	// positions rather than by visibility.
+	// `nav.admin-nav`, not `getByRole('navigation')`: the top bar's breadcrumb
+	// is a second <nav> (spec §7.3), so the bare role is a strict-mode
+	// violation. The class is the right anchor anyway — every assertion below
+	// is about the computed overflow of the element the scrollbar styling
+	// attaches to, and an aria-label is a translated string that may change.
+	const nav = page.locator('nav.admin-nav');
+	const last = page.getByTestId('admin-nav-audit');
+	const org = page.getByTestId('admin-org');
+	const footer = page.getByTestId('staff-email');
+
+	const orgBefore = await org.boundingBox();
+	const footerBefore = await footer.boundingBox();
+
+	await last.scrollIntoViewIfNeeded();
+	await expect(last).toBeInViewport();
+
+	// The org and footer blocks are grid siblings of <nav>, outside the scroll
+	// region it establishes — a future restructure that nests either of them
+	// inside the scrolling nav (rather than beside it) fails here.
+	expect((await org.boundingBox())?.y).toBeCloseTo(orgBefore!.y, 0);
+	expect((await footer.boundingBox())?.y).toBeCloseTo(footerBefore!.y, 0);
+
+	// And the nav really is the thing that scrolled, rather than the page.
+	expect(await nav.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+
+	// The check above is not enough on its own: per the CSS Overflow spec,
+	// `overflow-y: hidden` still establishes a scroll container that answers
+	// programmatic scrolling — scrollIntoViewIfNeeded() and a direct scrollTop
+	// assignment both use that machinery — while giving a human no scrollbar
+	// and no wheel affordance. A revert or a typo landing on `hidden` instead
+	// of `auto` would pass the scrollTop check above and still leave the audit
+	// log unreachable, which is exactly the bug that survived thirteen reviews
+	// and a green suite last time.
+	//
+	// Two more checks follow, answering two different questions. Computed
+	// style asks "is this configured to offer a scrollbar" — cheap, but
+	// circular, since it re-reads the same class this commit wrote, and would
+	// not catch a change that kept `overflow-y: auto` while the container
+	// stopped actually overflowing. The wheel gesture after it asks "does this
+	// scroll for a human" — the property that actually matters, independent of
+	// what the class string says.
+	//
+	// `auto` exactly, not merely "not hidden": `visible` would also fail a
+	// real scrollTop check for the same programmatic-scroll reason, so it is
+	// worth ruling out here too. (An `offsetWidth`/`clientWidth` gap from the
+	// painted scrollbar this task adds was tried as a behavioural check first
+	// — measured 207/207 even under this correct configuration, because this
+	// Chromium renders an overlay-style scrollbar that reserves no layout
+	// width regardless of `scrollbar-width`. That is why the wheel gesture
+	// below, not a layout measurement, is the behavioural check.)
+	expect(await nav.evaluate((node) => getComputedStyle(node).overflowY)).toBe('auto');
+
+	// Reset to the top first so there is somewhere for the wheel to travel,
+	// then poll rather than read once immediately after: the wheel's scroll is
+	// asynchronous, so a bare `evaluate` right after `mouse.wheel()` can
+	// observe the pre-scroll value.
+	await nav.evaluate((node) => {
+		node.scrollTop = 0;
+	});
+	const navBox = await nav.boundingBox();
+	await page.mouse.move(navBox!.x + navBox!.width / 2, navBox!.y + navBox!.height / 2);
+	await page.mouse.wheel(0, 200);
+	await expect.poll(() => nav.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
 });
 
 test('an approver is refused the audit log and is not offered it in the nav', async ({ page }) => {
@@ -40,4 +124,71 @@ test('an approver is refused the audit log and is not offered it in the nav', as
 	const response = await gotoAdmin(page, '/de/admin/audit');
 	expect(response?.status()).toBe(403);
 	await expect(page.getByText(/restricted to administrators/i)).toBeVisible();
+});
+
+test('the ledger tones an action by what happened, and copies a record', async ({ page }) => {
+	// §9.4. A staff sign-in is the one event every run of this spec produces, so
+	// it is the row to assert on — `signInAsAdmin` wrote it a moment ago.
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/audit?action=staff.login.succeeded');
+
+	const row = page.locator('[data-testid^="audit-action-"]').first();
+	// `staff.login.succeeded`, with a dot — the verb is `succeeded`, which is
+	// what `auditTone` reads and why this row is `ok`. Its sibling
+	// `staff.login_failed` uses an underscore and is a different verb entirely;
+	// both are in `META_KEYS` and neither spelling is a typo.
+	await expect(row).toHaveText('staff.login.succeeded');
+	// The tone, read off `Badge`'s own attribute rather than off a class name:
+	// a class is a styling detail and would make this a test of Tailwind.
+	await expect(row).toHaveAttribute('data-tone', 'ok');
+
+	// A5: *this record is immutable, copying it is the only action available.*
+	// The chevron is at the left of the row and what it opens is a full-width
+	// sub-row, so the toggle and the panel are two elements — the `<details>`
+	// holds no content of its own, and the CSS rule that reveals the sub-row is
+	// keyed on `[open]`.
+	const toggle = page.locator('[data-testid^="audit-details-"]').first();
+	const expanded = page.locator('[data-testid$="-expanded"]').first();
+	await expect(expanded).toBeHidden();
+	await toggle.locator('summary').click();
+	await expect(expanded).toBeVisible();
+	await expect(expanded.getByTestId(/^audit-immutable-/)).toBeVisible();
+
+	// The copy button is the page's only JavaScript and must degrade, so what is
+	// asserted is that the JSON is selectable text either way.
+	await expect(expanded.locator('pre')).toContainText('{');
+});
+
+test('the subject column reads as a sentence, in 32px rows', async ({ page }) => {
+	// A5-1 and A5-2, which are one defect: the build drew a subject *type* over a
+	// raw uuid, and the wrapped uuid is what kept these rows off §9.4's 32px.
+	// Phase 5's `density` prop was already right; nothing but this fixes the
+	// height.
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/audit?action=staff.login.succeeded');
+
+	const subject = page.getByTestId(/^audit-subject-/).first();
+	// A positive assertion, not an absence. `toHaveCount(0)` against a uuid
+	// pattern is satisfied the instant it is evaluated and would pass whatever
+	// the server did — CLAUDE.md records what that cost. So: the sentence has to
+	// *arrive*, and only then is it asserted not to be a uuid.
+	await expect(subject).toBeVisible();
+	await expect(subject).toHaveText(/\S/);
+	await expect(subject).not.toHaveText(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/);
+
+	// The German catalog, because this deployment runs `LOCALES=de,en` and the
+	// sentence is translated while the action name beside it deliberately is not
+	// (§9.4). German word order is why these are per-verb templates and not one
+	// frame — and why they are **preterite**: the cell truncates, so the perfect
+	// `hat sich angemeldet` would park the verb where it gets cut first. The
+	// first German capture of this screen read `… hat die Anfrage von p.kowalski@…`
+	// with `genehmigt` gone.
+	await expect(subject).toContainText('meldete sich an');
+
+	// 33, not 32: a 1px border and sub-pixel rounding. What this catches is a
+	// wrapped cell, which is ~48px and not a rounding question.
+	const row = page.locator('tbody tr').first();
+	const box = await row.boundingBox();
+	expect(box!.height).toBeLessThanOrEqual(33);
 });

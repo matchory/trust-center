@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { PAGE_HEADER, PAGE_LEAD } from '$lib/components/portal/styles';
+	import { CircleAlert } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
-	import SectionHeading from '$lib/components/portal/SectionHeading.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -11,7 +14,9 @@
 <!-- `noindex` comes only from this component — the portal layout emits no
      default robots directive — and without it this page would carry none at
      all. It is reachable only with a token, but mail scanners fetch these URLs
-     by design (P4.3), and some index what they fetch. -->
+     by design (P4.3), and some index what they fetch. The form at
+     /subscribe is indexable; this page and /subscribe/manage are the two that
+     are not. -->
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.confirm_title()}
@@ -24,19 +29,35 @@
 />
 
 {#if form?.confirmed}
-	<SectionHeading title={m.confirm_done_title()} />
-	<p data-testid="confirm-done" class="max-w-prose text-neutral-700">{m.confirm_done_body()}</p>
+	<header class={PAGE_HEADER}>
+		<h1 class="p-title">{m.confirm_done_title()}</h1>
+		<p data-testid="confirm-done" class={PAGE_LEAD}>
+			{m.confirm_done_body()}
+		</p>
+	</header>
 {:else}
-	<SectionHeading title={m.confirm_title()} description={m.confirm_intro()} />
+	<header class={PAGE_HEADER}>
+		<h1 class="p-title">{m.confirm_title()}</h1>
+		<p class={PAGE_LEAD}>{m.confirm_intro()}</p>
+	</header>
 
 	{#if form?.expired}
-		<p data-testid="confirm-expired" class="mb-4 text-sm text-red-700">{m.confirm_expired()}</p>
+		<!-- What went wrong and the one thing to do about it. -->
+		<p data-testid="confirm-expired" class="mb-6 flex items-center gap-1.5 text-danger">
+			<CircleAlert size={18} class="shrink-0" aria-hidden="true" />
+			<span>
+				{m.confirm_expired()}
+				<a href={localizePath('/subscribe', data.locale)} class="p-link">
+					{m.portal_subscribe_expired_link()}
+				</a>
+			</span>
+		</p>
 	{/if}
 
-	<form method="POST" use:enhance>
+	<form method="POST" use:enhance class="mb-12">
 		<input type="hidden" name="token" value={data.token} />
-		<button data-testid="confirm-submit" class="rounded bg-neutral-900 px-3 py-1.5 text-white"
-			>{m.confirm_button()}</button
-		>
+		<Button type="submit" variant="action" data-testid="confirm-submit">
+			{m.portal_subscribe_confirm_button()}
+		</Button>
 	</form>
 {/if}

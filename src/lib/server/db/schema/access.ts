@@ -16,6 +16,7 @@ import type {
 } from '../../../access-types';
 import { document } from './documents';
 import { accessGroup } from './groups';
+import { label } from './labels';
 import { requester } from './requesters';
 import { staffUser } from './staff';
 
@@ -36,6 +37,14 @@ export const accessRule = pgTable(
 		// Lower runs first. Ties broken by the more specific pattern — see
 		// matchRule(), which does not depend on row order.
 		priority: integer('priority').notNull().default(100),
+		// A rule that fires only while a third-party system vouches for the
+		// domain (spec §6). Nullable: an unconditional rule is the normal case
+		// and predates this column. `restrict`, so deleting a label a rule
+		// depends on is refused at the database — spec §9's refusal is a
+		// constraint, not a check somebody remembers.
+		requiredLabelId: uuid('required_label_id').references(() => label.id, {
+			onDelete: 'restrict'
+		}),
 		note: text('note'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
@@ -71,6 +80,23 @@ export const accessRequest = pgTable(
 	(table) => [
 		index('access_request_status_idx').on(table.status, table.createdAt),
 		index('access_request_requester_idx').on(table.requesterId),
+		// The triage queue's ordering, so the newest rows come off the index and
+		// the `requester` join becomes a handful of primary-key lookups rather
+		// than a hash whose build side is every requester there has ever been
+		// (`QUEUE-JOIN-BEFORE-LIMIT`). `access_request_status_idx` above cannot
+		// serve it: its leading column is `status`, so an ORDER BY `created_at`
+		// still sorts.
+		//
+		// Partial, and the predicate is written exactly as `listRequestsForAdmin`
+		// writes it — Postgres matches a partial index by comparing predicates,
+		// so the two must stay identical or the index is silently unused. That is
+		// also why the queue's `status <> 'unverified'` is unconditional rather
+		// than folded into the per-segment `IN` list: one predicate, so one index
+		// serves every segment. `tests/integration/queue-plan.test.ts` asserts the
+		// plan, because nothing else would notice.
+		index('access_request_created_idx')
+			.on(table.createdAt.desc().nullsFirst())
+			.where(sql`${table.status} <> 'unverified'`),
 		check(
 			'access_request_status_check',
 			sql`${table.status} IN ('unverified', 'pending', 'info_requested', 'approved', 'denied')`

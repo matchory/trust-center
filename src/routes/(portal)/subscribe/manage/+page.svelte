@@ -1,14 +1,20 @@
 <script lang="ts">
+	import FieldError from '$lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
-	import SectionHeading from '$lib/components/portal/SectionHeading.svelte';
+	import ChoiceCard from '$lib/components/portal/ChoiceCard.svelte';
+	import PortalField from '$lib/components/portal/PortalField.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
+	import { PAGE_HEADER, PAGE_LEAD, PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { UPDATE_KINDS } from '$lib/content-types';
 	import { endonym } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
-	import { updateKindLabel } from '$lib/portal/update-kinds';
+	import { updateKindDescription, updateKindLabel } from '$lib/portal/words';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	const id = $props.id();
 </script>
 
 <!-- Same reasoning as the confirm page: the layout emits no default robots
@@ -26,52 +32,85 @@
 />
 
 {#if data.gone}
-	<SectionHeading title={m.manage_gone_title()} />
-	<p data-testid="manage-gone" class="max-w-prose text-neutral-700">{m.manage_gone_body()}</p>
+	<header class={PAGE_HEADER}>
+		<h1 class="p-title">{m.manage_gone_title()}</h1>
+		<p data-testid="manage-gone" class={PAGE_LEAD}>
+			{m.manage_gone_body()}
+		</p>
+	</header>
 {:else}
-	<SectionHeading title={m.manage_title()} description={m.manage_intro()} />
+	<header class={PAGE_HEADER}>
+		<h1 class="p-title">{m.manage_title()}</h1>
+		<p class={PAGE_LEAD}>{m.manage_intro()}</p>
+	</header>
 
-	<form method="POST" action="?/save" use:enhance class="max-w-xl space-y-4">
+	<form method="POST" action="?/save" use:enhance class="mb-12 grid max-w-[624px] gap-10">
 		<input type="hidden" name="token" value={data.token} />
 
-		<fieldset>
-			<legend class="mb-1 block text-sm font-medium">{m.subscribe_topics()}</legend>
-			{#each UPDATE_KINDS as topic (topic)}
-				<label class="flex items-center gap-2 py-1">
-					<input
-						type="checkbox"
+		<section aria-labelledby="{id}-topics">
+			<h2 id="{id}-topics" class="p-group">{m.portal_subscribe_topics_title()}</h2>
+			<p id="{id}-topics-hint" class="mt-1 mb-3 p-small text-ink-muted">
+				{m.portal_subscribe_topics_hint()}
+			</p>
+			<div
+				role="group"
+				aria-labelledby="{id}-topics"
+				aria-describedby="{id}-topics-hint{form?.field === 'topics' ? ` ${id}-topics-error` : ''}"
+				class="grid gap-2"
+			>
+				{#each UPDATE_KINDS as topic (topic)}
+					<ChoiceCard
 						name="topics"
 						value={topic}
-						data-testid="manage-topic-{topic}"
 						checked={data.topics.includes(topic)}
+						title={updateKindLabel(topic)}
+						description={updateKindDescription(topic)}
+						data-testid="manage-topic-{topic}"
 					/>
-					<span>{updateKindLabel(topic)}</span>
-				</label>
-			{/each}
-			{#if form?.field === 'topics'}
-				<p class="mt-1 text-sm text-red-700">{m.subscribe_error_topics()}</p>
-			{/if}
-		</fieldset>
-
-		<label class="block">
-			<span class="mb-1 block text-sm font-medium">{m.manage_language()}</span>
-			<select name="locale" data-testid="manage-locale" class="rounded border px-2 py-1">
-				{#each data.availableLocales as locale (locale)}
-					<option value={locale} selected={locale === data.selectedLocale}>{endonym(locale)}</option
-					>
 				{/each}
-			</select>
-		</label>
+			</div>
+			{#if form?.field === 'topics'}
+				<FieldError id="{id}-topics-error" class="mt-2">
+					{m.subscribe_error_topics()}
+				</FieldError>
+			{/if}
+		</section>
 
-		<button data-testid="manage-save" class="rounded bg-neutral-900 px-3 py-1.5 text-white"
-			>{m.manage_save()}</button
-		>
+		<PortalField label={m.manage_language()}>
+			{#snippet children({ id: fieldId, describedBy })}
+				<select
+					id={fieldId}
+					name="locale"
+					aria-describedby={describedBy}
+					data-testid="manage-locale"
+					class="{PORTAL_INPUT_CLASS} justify-self-start"
+				>
+					{#each data.availableLocales as locale (locale)}
+						<option value={locale} selected={locale === data.selectedLocale}>
+							{endonym(locale)}
+						</option>
+					{/each}
+				</select>
+			{/snippet}
+		</PortalField>
+
+		<div>
+			<Button type="submit" variant="action" data-testid="manage-save">
+				{m.portal_subscribe_manage_save()}
+			</Button>
+		</div>
 	</form>
 
-	<form method="POST" action="?/unsubscribe" use:enhance class="mt-8">
+	<!-- Apart from the form above and not the page's main button: it ends the
+	     subscription, so it says so in words and sits where it cannot be hit
+	     while saving. -->
+	<form method="POST" action="?/unsubscribe" use:enhance class="mb-12 grid max-w-[624px] gap-3">
 		<input type="hidden" name="token" value={data.token} />
-		<button data-testid="manage-unsubscribe" class="rounded border px-3 py-1.5 text-red-700"
-			>{m.manage_unsubscribe()}</button
-		>
+		<p class="p-small text-ink-muted">{m.portal_subscribe_manage_stop_hint()}</p>
+		<div>
+			<Button type="submit" variant="secondary" data-testid="manage-unsubscribe">
+				{m.portal_subscribe_manage_stop()}
+			</Button>
+		</div>
 	</form>
 {/if}

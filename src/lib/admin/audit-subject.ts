@@ -1,0 +1,731 @@
+/**
+ * What an audit event was *about*, as a sentence — spec §9.4's SUBJECT column,
+ * which A5 draws as `l.reiter revoked s.oyelaran@zollern.example` where the
+ * build drew a subject type over a raw uuid.
+ *
+ * Here rather than in `$lib/server/**` for the same reason `audit-tone.ts` is:
+ * a component renders it, and a component may never import a server module.
+ * `tests/unit/audit-subject.test.ts` is what imports `META_KEYS` and holds the
+ * line the type system cannot see — action names are strings, so a *new* action
+ * type-checks fine and would render the unknown-action fallback forever.
+ *
+ * ## Where a name comes from
+ *
+ * Three sources, and which one an action uses is decided by what spec §10
+ * permits the event to hold rather than by preference:
+ *
+ * - **`meta`, frozen at write time** — 39 of the 91 actions. `access_rule.*`
+ *   carries `pattern`, `api_token.created` carries `name`, every content family
+ *   carries `slug`. This is the name **as it read on the day**, which is
+ *   strictly better than a join: `access/attribution.ts` makes exactly this
+ *   argument about which rule decided a request, and it holds here.
+ * - **`subject_id` itself** — `access_report.generated`'s subject is a company
+ *   domain and `settings.*.updated`'s is a settings key. Already readable.
+ * - **A lookup** — every requester-shaped subject, plus `staff`, plus the
+ *   document families. Requester personal data appears in `audit_event` only in
+ *   `ip`, `ua` and `actor_id` (the three columns erasure may clear), so a
+ *   sentence naming a requester **cannot** read the address out of the event.
+ *   It joins for it from an id, in `$lib/server/audit/subject-names.ts`.
+ *   Widening `meta` instead would put an address into a column that can never
+ *   be corrected, which is the thing the audit design is built not to do.
+ *
+ * And a fourth non-source: **nothing**. A `label.deleted` declares no keys and
+ * its row is gone, so `k.ito deleted a label` is the whole honest sentence.
+ */
+import { m } from '$lib/paraglide/messages.js';
+import type { AuditVerb } from './audit-tone';
+
+/**
+ * The 26 kinds of thing an audit event can be about, as a closed union.
+ *
+ * Not read from `audit_event.subject_type` at runtime, because nothing in this
+ * codebase declares that column's vocabulary — `META_KEYS` keys on actions, so
+ * actions are the only key space an exhaustiveness test can hold a line on.
+ * Each `AUDIT_SUBJECT` entry declares its kind instead, and that one
+ * declaration does two jobs: it picks the noun, and it tells the resolver which
+ * table to probe when the event is forbidden to carry the name itself.
+ */
+export const SUBJECT_KINDS = [
+	'access_grant',
+	'access_group',
+	'access_request',
+	'access_rule',
+	'answer',
+	'api_token',
+	'audit_export',
+	'certification',
+	'company',
+	'control',
+	'control_group',
+	'document',
+	'document_category',
+	'document_file',
+	'event_endpoint',
+	'fact',
+	'label',
+	'nda_acceptance',
+	'nda_template',
+	'nda_template_version',
+	'posture_statement',
+	'request_export',
+	'requester',
+	'setting',
+	'staff',
+	'subprocessor',
+	'subscription',
+	'update_post'
+] as const;
+
+export type SubjectKind = (typeof SUBJECT_KINDS)[number];
+
+/**
+ * One sentence template per verb, rather than one frame with a `{verb}` slot.
+ *
+ * German moves the participle to the end — `{actor} hat {subject} widerrufen` —
+ * so the word order is part of the translation and a shared frame cannot carry
+ * it. A template need not use both slots: `requester.signed_in`'s subject *is*
+ * its actor, and naming it twice would be noise.
+ *
+ * Typed against `AuditVerb`, so a verb removed from the tone map is a compile
+ * error here; a verb *added* is caught by this file's unit test, which is the
+ * direction the type system cannot see.
+ */
+export const AUDIT_VERB_SENTENCE = {
+	approved: m.audit_sentence_approved,
+	archived: m.audit_sentence_archived,
+	asserted: m.audit_sentence_asserted,
+	confirmed: m.audit_sentence_confirmed,
+	created: m.audit_sentence_created,
+	deleted: m.audit_sentence_deleted,
+	denied: m.audit_sentence_denied,
+	disabled: m.audit_sentence_disabled,
+	downloaded: m.audit_sentence_downloaded,
+	generated: m.audit_sentence_generated,
+	info_requested: m.audit_sentence_info_requested,
+	invited: m.audit_sentence_invited,
+	login_failed: m.audit_sentence_login_failed,
+	logout: m.audit_sentence_logout,
+	pending: m.audit_sentence_pending,
+	personal_email_notice_set: m.audit_sentence_personal_email_notice_set,
+	published: m.audit_sentence_published,
+	purged: m.audit_sentence_purged,
+	recorded: m.audit_sentence_recorded,
+	requested: m.audit_sentence_requested,
+	response_time_set: m.audit_sentence_response_time_set,
+	retired: m.audit_sentence_retired,
+	retracted: m.audit_sentence_retracted,
+	revoked: m.audit_sentence_revoked,
+	sign_in_requested: m.audit_sentence_sign_in_requested,
+	signed_in: m.audit_sentence_signed_in,
+	signed_out: m.audit_sentence_signed_out,
+	submitted: m.audit_sentence_submitted,
+	succeeded: m.audit_sentence_succeeded,
+	topics_changed: m.audit_sentence_topics_changed,
+	unsubscribed: m.audit_sentence_unsubscribed,
+	updated: m.audit_sentence_updated,
+	uploaded: m.audit_sentence_uploaded
+} as const satisfies Record<AuditVerb, VerbTemplate>;
+
+/**
+ * Every message function takes an optional `{ locale }`, and these maps thread
+ * it rather than dropping it. The page never passes one — `getLocale()` under
+ * `hooks.server.ts`'s AsyncLocalStorage is the right answer there — but the
+ * unit suite runs outside that storage, where the base locale is `de`, and a
+ * test that asserted German would be asserting the environment rather than the
+ * sentence.
+ */
+export type MessageLocale = { locale?: 'de' | 'en' };
+type VerbTemplate = (p: { actor: string; subject: string }, options?: MessageLocale) => string;
+
+interface SubjectNoun {
+	named: (p: { name: string }, options?: MessageLocale) => string;
+	bare: (inputs?: Record<string, never>, options?: MessageLocale) => string;
+}
+
+/**
+ * Both forms for every kind. A kind named today stops being named the moment
+ * its row is deleted, and the bare form is what the ledger falls back to.
+ *
+ * Every German object is accusative, because every verb template above takes
+ * one — `hat das Dokument X aktualisiert`, `hat einen Unterauftragsverarbeiter
+ * gelöscht`. Keeping one case across the whole map is what lets a single
+ * template per verb work at all.
+ */
+export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
+	access_grant: { named: m.audit_subject_access_grant_named, bare: m.audit_subject_access_grant },
+	access_group: { named: m.audit_subject_access_group_named, bare: m.audit_subject_access_group },
+	access_request: {
+		named: m.audit_subject_access_request_named,
+		bare: m.audit_subject_access_request
+	},
+	access_rule: { named: m.audit_subject_access_rule_named, bare: m.audit_subject_access_rule },
+	answer: { named: m.audit_subject_answer_named, bare: m.audit_subject_answer },
+	api_token: { named: m.audit_subject_api_token_named, bare: m.audit_subject_api_token },
+	audit_export: { named: m.audit_subject_audit_export_named, bare: m.audit_subject_audit_export },
+	certification: {
+		named: m.audit_subject_certification_named,
+		bare: m.audit_subject_certification
+	},
+	company: { named: m.audit_subject_company_named, bare: m.audit_subject_company },
+	control: { named: m.audit_subject_control_named, bare: m.audit_subject_control },
+	control_group: {
+		named: m.audit_subject_control_group_named,
+		bare: m.audit_subject_control_group
+	},
+	document: { named: m.audit_subject_document_named, bare: m.audit_subject_document },
+	document_category: {
+		named: m.audit_subject_document_category_named,
+		bare: m.audit_subject_document_category
+	},
+	document_file: {
+		named: m.audit_subject_document_file_named,
+		bare: m.audit_subject_document_file
+	},
+	event_endpoint: {
+		named: m.audit_subject_event_endpoint_named,
+		bare: m.audit_subject_event_endpoint
+	},
+	fact: { named: m.audit_subject_fact_named, bare: m.audit_subject_fact },
+	label: { named: m.audit_subject_label_named, bare: m.audit_subject_label },
+	nda_acceptance: {
+		named: m.audit_subject_nda_acceptance_named,
+		bare: m.audit_subject_nda_acceptance
+	},
+	nda_template: { named: m.audit_subject_nda_template_named, bare: m.audit_subject_nda_template },
+	nda_template_version: {
+		named: m.audit_subject_nda_template_version_named,
+		bare: m.audit_subject_nda_template_version
+	},
+	posture_statement: {
+		named: m.audit_subject_posture_statement_named,
+		bare: m.audit_subject_posture_statement
+	},
+	request_export: {
+		named: m.audit_subject_request_export_named,
+		bare: m.audit_subject_request_export
+	},
+	requester: { named: m.audit_subject_requester_named, bare: m.audit_subject_requester },
+	setting: { named: m.audit_subject_setting_named, bare: m.audit_subject_setting },
+	staff: { named: m.audit_subject_staff_named, bare: m.audit_subject_staff },
+	subprocessor: { named: m.audit_subject_subprocessor_named, bare: m.audit_subject_subprocessor },
+	subscription: { named: m.audit_subject_subscription_named, bare: m.audit_subject_subscription },
+	update_post: { named: m.audit_subject_update_post_named, bare: m.audit_subject_update_post }
+};
+
+/**
+ * A trailing clause and the one `meta` key it reads.
+ *
+ * The key is declared here rather than buried in the render function so the
+ * action map's test can check it against `META_KEYS[action]`. `applyMetaFreeze`
+ * drops an undeclared key at the write, so a clause naming one would render a
+ * blank with nothing anywhere to notice — a silent hole in a compliance record.
+ *
+ * A5 draws two clauses this map cannot have: `— contract ended` on a revoke and
+ * `— consumer mailbox` on a deny. Both are free-text reasons no call site
+ * records, and recording them means widening `meta`. §9.4 says so rather than
+ * leaving the gap to be rediscovered.
+ */
+export const DETAIL = {
+	changed: {
+		metaKey: 'changed',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_changed({ count: countOf(value) }, options)
+	},
+	documentCount: {
+		metaKey: 'documentCount',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_document_count({ count: countOf(value) }, options)
+	},
+	eventsPseudonymized: {
+		metaKey: 'eventsPseudonymized',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_events_pseudonymized({ count: countOf(value) }, options)
+	},
+	filename: {
+		metaKey: 'filename',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_filename({ filename: String(value) }, options)
+	},
+	locales: {
+		metaKey: 'locales',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_locales({ locales: listOf(value) }, options)
+	},
+	pattern: {
+		metaKey: 'pattern',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_pattern({ pattern: String(value) }, options)
+	},
+	reason: {
+		metaKey: 'reason',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_reason({ reason: String(value) }, options)
+	},
+	role: {
+		metaKey: 'role',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_role({ role: String(value) }, options)
+	},
+	rowCount: {
+		metaKey: 'rowCount',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_row_count({ count: countOf(value) }, options)
+	},
+	termDays: {
+		metaKey: 'termDays',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_term_days({ count: countOf(value) }, options)
+	},
+	tiers: {
+		metaKey: 'tiers',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_tiers({ tiers: listOf(value) }, options)
+	},
+	topicCount: {
+		metaKey: 'topicCount',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_topic_count({ count: countOf(value) }, options)
+	},
+	version: {
+		metaKey: 'version',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_version({ version: String(value) }, options)
+	}
+} as const satisfies Record<
+	string,
+	{ metaKey: string; render: (value: unknown, options?: MessageLocale) => string }
+>;
+
+export type DetailKey = keyof typeof DETAIL;
+
+/**
+ * `meta` is jsonb read back through `db.execute`'s missing type parsers in some
+ * callers and through the builder's in others, so a count can arrive as a
+ * number or as a string. Neither is wrong; rendering `NaN` into a ledger is.
+ */
+/** One narrowing for the whole module: anything that is not a plain object has
+ *  no keys to read, and an empty object reads the same as a null column. */
+function metaOf(meta: unknown): Record<string, unknown> {
+	return typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>) : {};
+}
+
+function countOf(value: unknown): number {
+	const count = Number(value);
+	return Number.isFinite(count) ? count : 0;
+}
+
+/** `locales` and `tiers` are arrays; anything else stringifies as itself. */
+function listOf(value: unknown): string {
+	return Array.isArray(value) ? value.join(', ') : String(value);
+}
+
+/**
+ * Where a subject's name comes from. The four sources are not alternatives a
+ * caller picks between — each action has exactly one, decided by what spec §10
+ * permits the event to hold.
+ */
+export type NameSource =
+	/** `meta[key]`, frozen at write time. 39 of the 91 actions. */
+	| { readonly from: 'meta'; readonly key: string }
+	/** `subject_id` is already the name: a company domain, a settings key. */
+	| { readonly from: 'id' }
+	/** Resolved server-side, because §10 forbids the event to carry it. */
+	| { readonly from: 'lookup' }
+	/** There is no name and there never was — the noun alone. */
+	| { readonly from: 'none' };
+
+export interface SubjectSpec {
+	/**
+	 * The noun this reads as, and — where `name` is a lookup — which table the
+	 * resolver probes. **Not always the row's `subject_type`**: `nda_record.
+	 * downloaded`'s subject is an acceptance, but its `meta` names the template,
+	 * so it reads as an agreement. The column says what was touched; this says
+	 * what an auditor is looking at.
+	 */
+	readonly kind: SubjectKind;
+	readonly name: NameSource;
+	readonly detail?: DetailKey;
+}
+
+/**
+ * The kinds `resolveAuditNames` can actually probe. A spec asking for a lookup
+ * of anything else resolves to nothing and degrades silently to the bare noun,
+ * which reads as a design choice rather than as a bug — so the unit test
+ * refuses it.
+ */
+export const LOOKUP_KINDS: ReadonlySet<SubjectKind> = new Set([
+	'access_grant',
+	'access_request',
+	'api_token',
+	'document',
+	'document_file'
+]);
+
+const meta = (key: string) => ({ from: 'meta', key }) as const;
+const id = { from: 'id' } as const;
+const lookup = { from: 'lookup' } as const;
+const none = { from: 'none' } as const;
+
+/**
+ * Every declared action and what its subject reads as. Grouped and commented to
+ * match `META_KEYS`, so the two files can be read side by side — the freeze says
+ * what a row may carry, this says what the ledger makes of it.
+ *
+ * `tests/unit/audit-subject.test.ts` holds four lines here that the type system
+ * cannot: that this map and `META_KEYS` name the same 91 actions in both
+ * directions, that no `meta` source or detail clause reads a key its action does
+ * not publish, and that no lookup asks for a kind the resolver cannot probe.
+ */
+export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
+	// --- Access requests -----------------------------------------------------
+	// Every one a lookup. The name is a requester's address, which §10 confines
+	// to ip/ua/actor_id — it is not in the event and cannot be put there. This
+	// group is the constraint the whole module was built around.
+	'access_request.submitted': { kind: 'access_request', name: lookup, detail: 'documentCount' },
+	'access_request.pending': { kind: 'access_request', name: lookup },
+	'access_request.approved': { kind: 'access_request', name: lookup, detail: 'tiers' },
+	'access_request.denied': { kind: 'access_request', name: lookup, detail: 'tiers' },
+	'access_request.info_requested': { kind: 'access_request', name: lookup },
+
+	// --- Grants, requesters, erasure ----------------------------------------
+	// The four `requester.*` verbs take no subject slot at all — their subject
+	// *is* their actor, and naming the same person twice in one sentence is
+	// noise. `none` rather than `lookup` so they cost no probe either.
+	//
+	// `requester.purged` is `none` for a sharper reason: its subject is the
+	// person who was just erased, so a lookup would resolve to `erased
+	// requester` and the row would read "l.reiter erased erased requester".
+	'access_grant.invited': { kind: 'access_grant', name: lookup, detail: 'termDays' },
+	'access_grant.revoked': { kind: 'access_grant', name: lookup },
+	'requester.sign_in_requested': { kind: 'requester', name: none },
+	'requester.signed_in': { kind: 'requester', name: none },
+	'requester.signed_out': { kind: 'requester', name: none },
+	'requester.purged': { kind: 'requester', name: none, detail: 'eventsPseudonymized' },
+
+	// --- Access rules --------------------------------------------------------
+	// `pattern` is in the event, frozen. A rule is editable and deletable, so the
+	// pattern as it read on the day is the honest one — the same argument
+	// `access/attribution.ts` makes about which rule decided a request.
+	'access_rule.created': { kind: 'access_rule', name: meta('pattern') },
+	'access_rule.updated': { kind: 'access_rule', name: meta('pattern') },
+	'access_rule.deleted': { kind: 'access_rule', name: meta('pattern') },
+
+	// --- Labels and CRM facts ------------------------------------------------
+	// A deleted label's row is gone and its event declares no keys, so `a label`
+	// is the whole honest sentence. The facts carry the domain they are about in
+	// `pattern`, which is the clause, not the name.
+	'label.created': { kind: 'label', name: meta('key') },
+	'label.deleted': { kind: 'label', name: none },
+	'api.fact.asserted': { kind: 'label', name: meta('label'), detail: 'pattern' },
+	'api.fact.retracted': { kind: 'label', name: meta('label'), detail: 'pattern' },
+	// Its own kind, because this action deletes every fact on a pattern and not
+	// the label: `subject_id` is the label's id (so a label's history stays under
+	// one subject shape, which is what `queryEvents` filters on), but rendering it
+	// as `deleted a label` would assert something that did not happen.
+	'api.fact.deleted': { kind: 'fact', name: meta('pattern') },
+
+	// --- Inbound API tokens --------------------------------------------------
+	// `revoked` declares nothing, but a revoked token keeps its row — unlike a
+	// deleted label — so this one is a lookup rather than a bare noun.
+	'api_token.created': { kind: 'api_token', name: meta('name') },
+	'api_token.revoked': { kind: 'api_token', name: lookup },
+
+	// --- Access groups -------------------------------------------------------
+	'access_group.created': { kind: 'access_group', name: meta('slug') },
+	'access_group.updated': { kind: 'access_group', name: meta('slug') },
+	'access_group.translation.updated': { kind: 'access_group', name: none, detail: 'locales' },
+	'access_group.deleted': { kind: 'access_group', name: meta('slug'), detail: 'documentCount' },
+
+	// --- Documents -----------------------------------------------------------
+	// The one content family worth a probe: `document.downloaded` and
+	// `document_file.*` are the rows §9.4's `info` tone exists for — "who
+	// exported what" — and their `meta` carries a uuid rather than a name.
+	// `document.deleted` is `none` because the row is gone; every other document
+	// action resolves, including a file's, through `meta.documentId`.
+	'document.created': { kind: 'document', name: meta('slug') },
+	'document.updated': { kind: 'document', name: meta('slug') },
+	'document.translation.updated': { kind: 'document', name: lookup, detail: 'locales' },
+	'document.published': { kind: 'document', name: lookup },
+	'document.archived': { kind: 'document', name: lookup },
+	'document.deleted': { kind: 'document', name: none },
+	'document.downloaded': { kind: 'document_file', name: lookup, detail: 'version' },
+	'document_file.uploaded': { kind: 'document_file', name: lookup, detail: 'filename' },
+	'document_file.deleted': { kind: 'document_file', name: lookup },
+	'document_category.created': { kind: 'document_category', name: meta('slug') },
+	'document_category.updated': { kind: 'document_category', name: none },
+	'document_category.deleted': { kind: 'document_category', name: none },
+
+	// --- FAQ answers ---------------------------------------------------------
+	'answer.created': { kind: 'answer', name: meta('slug') },
+	'answer.updated': { kind: 'answer', name: meta('slug') },
+	'answer.published': { kind: 'answer', name: meta('slug') },
+	'answer.translation.updated': { kind: 'answer', name: none, detail: 'locales' },
+	'answer.deleted': { kind: 'answer', name: none },
+
+	// --- Certifications ------------------------------------------------------
+	'certification.created': { kind: 'certification', name: meta('slug') },
+	'certification.updated': { kind: 'certification', name: meta('slug') },
+	'certification.published': { kind: 'certification', name: meta('slug') },
+	'certification.translation.updated': { kind: 'certification', name: none, detail: 'locales' },
+	'certification.deleted': { kind: 'certification', name: none },
+
+	// --- Controls ------------------------------------------------------------
+	'control.created': { kind: 'control', name: meta('slug') },
+	'control.updated': { kind: 'control', name: meta('slug') },
+	'control.published': { kind: 'control', name: meta('slug') },
+	'control.translation.updated': { kind: 'control', name: none, detail: 'locales' },
+	'control.deleted': { kind: 'control', name: none },
+	'control_group.created': { kind: 'control_group', name: meta('slug') },
+	'control_group.updated': { kind: 'control_group', name: none },
+	'control_group.deleted': { kind: 'control_group', name: none },
+
+	// --- Posture statements --------------------------------------------------
+	'posture.created': { kind: 'posture_statement', name: meta('slug') },
+	'posture.updated': { kind: 'posture_statement', name: meta('slug') },
+	'posture.published': { kind: 'posture_statement', name: meta('slug') },
+	'posture.translation.updated': { kind: 'posture_statement', name: none, detail: 'locales' },
+	'posture.deleted': { kind: 'posture_statement', name: none },
+
+	// --- Subprocessors -------------------------------------------------------
+	'subprocessor.created': { kind: 'subprocessor', name: meta('slug') },
+	'subprocessor.updated': { kind: 'subprocessor', name: meta('slug') },
+	'subprocessor.published': { kind: 'subprocessor', name: meta('slug') },
+	'subprocessor.translation.updated': { kind: 'subprocessor', name: none, detail: 'locales' },
+	'subprocessor.deleted': { kind: 'subprocessor', name: none },
+
+	// --- Update posts --------------------------------------------------------
+	// The action reads `update.*` while the subject type is `update_post`; the
+	// noun follows the subject, as it does everywhere else.
+	'update.created': { kind: 'update_post', name: meta('slug') },
+	'update.updated': { kind: 'update_post', name: meta('slug') },
+	'update.published': { kind: 'update_post', name: meta('slug') },
+	'update.translation.updated': { kind: 'update_post', name: none, detail: 'locales' },
+	'update.deleted': { kind: 'update_post', name: none },
+
+	// --- NDA templates -------------------------------------------------------
+	// `nda_record.downloaded` is the one row whose noun deliberately parts from
+	// its `subject_type`: the subject is an acceptance, but `meta` names the
+	// template and the version, and "downloaded agreement mutual-nda — version 4"
+	// is what an auditor is looking at.
+	//
+	// `nda_acceptance.recorded` is `none` because its actor is the person who
+	// signed: "l.kaya@trumpf.example recorded a signature" says it once.
+	'nda_template.created': { kind: 'nda_template', name: meta('slug') },
+	'nda_template.updated': { kind: 'nda_template', name: meta('slug') },
+	'nda_template.translation.updated': { kind: 'nda_template', name: none, detail: 'locales' },
+	'nda_template.retired': { kind: 'nda_template', name: none },
+	'nda_template_version.created': { kind: 'nda_template_version', name: meta('version') },
+	'nda_template_version.updated': {
+		kind: 'nda_template_version',
+		name: none,
+		detail: 'locales'
+	},
+	'nda_template_version.published': { kind: 'nda_template_version', name: none },
+	'nda_acceptance.recorded': { kind: 'nda_acceptance', name: none },
+	'nda_record.downloaded': { kind: 'nda_template', name: meta('slug'), detail: 'version' },
+
+	// --- Reports and exports -------------------------------------------------
+	// `access_report.generated`'s subject id *is* the company domain, so it reads
+	// without a probe and without a meta key. The two CSV exports have no subject
+	// at all — the noun is the export and the clause is how much left the box,
+	// which is the whole question those rows exist to answer.
+	'access_report.generated': { kind: 'company', name: id },
+	'audit_export.generated': { kind: 'audit_export', name: none, detail: 'rowCount' },
+	'request_export.generated': { kind: 'request_export', name: none, detail: 'rowCount' },
+
+	// --- Settings ------------------------------------------------------------
+	// `subject_id` is the settings key — `access`, `branding` — so `id` again.
+	'settings.access.updated': { kind: 'setting', name: id },
+	'settings.access.response_time_set': { kind: 'setting', name: id },
+	'settings.access.personal_email_notice_set': { kind: 'setting', name: id },
+	'settings.branding.updated': { kind: 'setting', name: id, detail: 'changed' },
+
+	// --- Event endpoints (egress) -------------------------------------------
+	// `name` is the operator's label for the endpoint. The URL is deliberately
+	// not in `meta` and is deliberately not here: it carries a shared secret in
+	// its query string.
+	'event_endpoint.created': { kind: 'event_endpoint', name: meta('name') },
+	'event_endpoint.updated': { kind: 'event_endpoint', name: meta('name') },
+	'event_endpoint.deleted': { kind: 'event_endpoint', name: meta('name') },
+	'event_endpoint.disabled': { kind: 'event_endpoint', name: meta('name'), detail: 'reason' },
+
+	// --- Subscriptions -------------------------------------------------------
+	// Never named, and that is a decision rather than an omission: a subscriber's
+	// address is personal data that `purgeRequester` does not reach, so it must
+	// not be rendered into a ledger that can never be corrected. The topic count
+	// is company data and is what these rows have to say.
+	'subscription.requested': { kind: 'subscription', name: none, detail: 'topicCount' },
+	'subscription.confirmed': { kind: 'subscription', name: none },
+	'subscription.topics_changed': { kind: 'subscription', name: none, detail: 'topicCount' },
+	'subscription.unsubscribed': { kind: 'subscription', name: none },
+
+	// --- Staff authentication ------------------------------------------------
+	// All four take their actor as their subject, so none renders a subject name.
+	// A refused login has no `staff_user` row to point at at all — the IdP claims
+	// are in `meta` and withheld from every consumer (`WITHHELD_META_KEYS`), so
+	// `reason` is the clause and the identity stays where it was put.
+	'staff.login_failed': { kind: 'staff', name: none, detail: 'reason' },
+	'staff.login.denied': { kind: 'staff', name: none, detail: 'reason' },
+	'staff.login.succeeded': { kind: 'staff', name: none, detail: 'role' },
+	'staff.logout': { kind: 'staff', name: none }
+};
+
+/**
+ * Templates keyed on the whole action rather than on its verb, consulted first.
+ *
+ * The escape hatch a 91-action vocabulary needs, and it currently holds one
+ * entry. `staff.login.denied` shares the verb `denied` with
+ * `access_request.denied`, but the two read in opposite directions: a staff
+ * decision denies a *request*, whereas a refused login denies the actor
+ * themselves, so `{actor} denied {subject}` comes out backwards. Both of that
+ * action's call sites mean the same sentence — an account that is disabled, and
+ * one whose IdP groups do not authorise it — and neither has a subject the verb
+ * could take.
+ */
+const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
+	'staff.login.denied': m.audit_sentence_action_staff_login_denied
+};
+
+/** One resolved name. `erased` is the branch A5 does not draw. */
+export interface AuditName {
+	readonly label: string | null;
+	readonly erased: boolean;
+}
+
+/**
+ * Every name a page of rows needs, keyed `<kind>:<id>`. A plain object rather
+ * than a `Map` because it crosses the load boundary as JSON.
+ */
+export type AuditNames = Record<string, AuditName>;
+
+/** The columns a sentence reads. Structurally satisfied by an `AuditEventRow`
+ *  and by the page's serialised row alike, so neither side needs a conversion. */
+export interface SentenceRow {
+	readonly action: string;
+	readonly actorType: string;
+	readonly actorId: string | null;
+	readonly subjectType: string | null;
+	readonly subjectId: string | null;
+	/**
+	 * `unknown`, not `Record<string, unknown>`. `meta` is jsonb: drizzle types it
+	 * as `{}` on the server and it crosses the load boundary as `unknown`, and
+	 * `META_KEYS` freezes the column's *keys* rather than giving it a type. So the
+	 * narrowing happens here, once, instead of at every call site with a cast.
+	 */
+	readonly meta: unknown;
+}
+
+/** `AuditActor['type']` spelled for a message key — the union has two hyphens
+ *  and message keys do not. Anything unrecognised reads as the system, which is
+ *  the actor a row with no better answer was written by. */
+const ACTOR_NOUN: Record<string, (inputs?: Record<string, never>, o?: MessageLocale) => string> = {
+	staff: m.audit_actor_staff,
+	'staff-unresolved': m.audit_actor_staff_unresolved,
+	requester: m.audit_actor_requester,
+	subscriber: m.audit_actor_subscriber,
+	system: m.audit_actor_system,
+	'api-token': m.audit_actor_api_token
+};
+
+/** Which name table an actor type resolves through. `staff-unresolved` has a
+ *  null id by construction, `system` never has one, and `subscriber` is
+ *  deliberately never named — a subscriber's address is personal data
+ *  `purgeRequester` does not reach, so it must not enter a ledger that cannot
+ *  be corrected. Exported so the probes gather ids by the same map the
+ *  sentence reads names by. */
+export const ACTOR_LOOKUP: Record<string, 'staff' | 'requester' | 'api_token'> = {
+	staff: 'staff',
+	requester: 'requester',
+	'api-token': 'api_token'
+};
+
+/**
+ * The actor's identity — the one thing the ACTOR column no longer carries.
+ *
+ * Phase 6 took the uuid out of that cell (A5-4) because it was half of what kept
+ * these rows off §9.4's 32px, and A5's design is that the *name* reappears here.
+ *
+ * Falls back to the type word, which is also what an erased actor reads as:
+ * `purgeRequester` nulls `actor_id`, so there is no id left to resolve — and an
+ * anonymous public download writes `{type: 'requester', id: null}` too. The two
+ * are indistinguishable by construction, and the sentence does not pretend
+ * otherwise (§9.4).
+ */
+function actorName(row: SentenceRow, names: AuditNames, options?: MessageLocale): string {
+	const table = ACTOR_LOOKUP[row.actorType];
+	const resolved = table && row.actorId ? names[`${table}:${row.actorId}`] : undefined;
+	if (resolved?.label) return resolved.label;
+
+	return (ACTOR_NOUN[row.actorType] ?? m.audit_actor_system)(undefined, options);
+}
+
+/** The subject phrase: the noun, named when the event or a lookup can name it,
+ *  bare when neither can. */
+function subjectPhrase(
+	spec: SubjectSpec,
+	row: SentenceRow,
+	names: AuditNames,
+	options?: MessageLocale
+): string {
+	const noun = SUBJECT_NOUN[spec.kind];
+
+	if (spec.name.from === 'lookup') {
+		const resolved = names[`${spec.kind}:${row.subjectId}`];
+		// Checked before the label, because a purged requester has both: a row that
+		// still resolves and an address that must never be rendered.
+		if (resolved?.erased) return m.audit_subject_erased(undefined, options);
+		if (resolved?.label) return noun.named({ name: resolved.label }, options);
+		return noun.bare(undefined, options);
+	}
+
+	if (spec.name.from === 'meta') {
+		const value = metaOf(row.meta)[spec.name.key];
+		return value === undefined || value === null
+			? noun.bare(undefined, options)
+			: noun.named({ name: String(value) }, options);
+	}
+
+	if (spec.name.from === 'id' && row.subjectId) {
+		return noun.named({ name: row.subjectId }, options);
+	}
+
+	return noun.bare(undefined, options);
+}
+
+/** The trailing clause, or null when the declared key is absent — a declared key
+ *  may still be missing or null, and a dangling em dash is worse than no
+ *  clause. */
+function detailClause(key: DetailKey, meta: unknown, options?: MessageLocale): string | null {
+	const value = metaOf(meta)[DETAIL[key].metaKey];
+	return value === undefined || value === null ? null : DETAIL[key].render(value, options);
+}
+
+/**
+ * A5's subject cell, as a sentence.
+ *
+ * Total by construction: an action this map has never seen renders its name
+ * beside the actor rather than throwing, for the reason `auditTone`'s neutral
+ * fallback exists — `audit_event` is append-only and never pruned, so it holds
+ * rows written by every version that ever ran, including actions a later
+ * release stopped declaring. The ledger renders them.
+ *
+ * `options` exists for the unit suite, which runs outside `hooks.server.ts`'s
+ * locale storage. The page passes nothing and gets `getLocale()`.
+ */
+export function auditSubjectSentence(
+	row: SentenceRow,
+	names: AuditNames,
+	options?: MessageLocale
+): string {
+	const actor = actorName(row, names, options);
+	const spec = AUDIT_SUBJECT[row.action];
+	const verb = row.action.slice(row.action.lastIndexOf('.') + 1);
+	const template = AUDIT_ACTION_SENTENCE[row.action] ?? AUDIT_VERB_SENTENCE[verb as AuditVerb];
+
+	if (!spec || !template) return m.audit_sentence_unknown({ actor, action: row.action }, options);
+
+	const sentence = template({ actor, subject: subjectPhrase(spec, row, names, options) }, options);
+	const detail = spec.detail ? detailClause(spec.detail, row.meta, options) : null;
+
+	return detail ? `${sentence} — ${detail}` : sentence;
+}

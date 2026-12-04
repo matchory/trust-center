@@ -3,6 +3,7 @@ import type { UpdateKind } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import { updatePost, updatePostSubprocessor, updatePostTranslation } from '../db/schema';
+import { hasTranslation } from './translated';
 
 export interface PublicUpdate {
 	id: string;
@@ -25,15 +26,34 @@ export function livePost() {
 	return and(isNotNull(updatePost.publishedAt), lte(updatePost.publishedAt, new Date()));
 }
 
+/**
+ * `limit` is for the home page, which shows the newest few: without it every
+ * post's whole body crossed the wire to be cut to a sentence. The limit is
+ * applied in SQL, so the translation a post needs to be listed at all is asked
+ * for there too; counted afterwards, a post nobody translated would take one
+ * of the places and the page would show fewer than it has.
+ */
 export async function listPublicUpdates(
 	db: Db,
-	opts: { locale: string; defaultLocale: string }
+	opts: { locale: string; defaultLocale: string; limit?: number }
 ): Promise<PublicUpdate[]> {
-	const rows = await db
+	const query = db
 		.select()
 		.from(updatePost)
-		.where(livePost())
-		.orderBy(desc(updatePost.publishedAt));
+		.where(
+			and(
+				livePost(),
+				hasTranslation(
+					updatePostTranslation,
+					updatePostTranslation.postId,
+					updatePostTranslation.locale,
+					updatePost.id,
+					opts
+				)
+			)
+		)
+		.orderBy(desc(updatePost.publishedAt), asc(updatePost.slug));
+	const rows = await (opts.limit === undefined ? query : query.limit(opts.limit));
 
 	if (rows.length === 0) return [];
 
@@ -160,15 +180,21 @@ export async function updateUpdate(
 	db: Db,
 	id: string,
 	input: Partial<{ slug: string; kind: UpdateKind; publishedAt: Date | null }>
-): Promise<void> {
-	await db
+): Promise<boolean> {
+	const changed = await db
 		.update(updatePost)
 		.set({ ...input, updatedAt: new Date() })
-		.where(eq(updatePost.id, id));
+		.where(eq(updatePost.id, id))
+		.returning({ id: updatePost.id });
+	return changed.length > 0;
 }
 
-export async function deleteUpdate(db: Db, id: string): Promise<void> {
-	await db.delete(updatePost).where(eq(updatePost.id, id));
+export async function deleteUpdate(db: Db, id: string): Promise<boolean> {
+	const gone = await db
+		.delete(updatePost)
+		.where(eq(updatePost.id, id))
+		.returning({ id: updatePost.id });
+	return gone.length > 0;
 }
 
 export async function setUpdateTranslation(

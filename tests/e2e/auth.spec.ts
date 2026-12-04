@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { and, desc, eq, gte } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { auditEvent } from '../../src/lib/server/db/schema';
@@ -60,15 +60,30 @@ async function signIn(page: import('@playwright/test').Page, account: string) {
 	return callbackResponse;
 }
 
-test('redirects an anonymous visitor away from the admin area', async ({ page }) => {
-	const response = await page.goto('/admin');
-	expect(page.url()).not.toContain('/admin');
-	expect(response?.status()).toBeLessThan(400);
+/** Where `/de/admin` sends this browser's cookies, without following it. */
+async function adminAnswer(page: import('@playwright/test').Page): Promise<string | undefined> {
+	const response = await page.request.get('/de/admin', { maxRedirects: 0 });
+	return response.status() === 303 ? response.headers()['location'] : `status ${response.status()}`;
+}
+
+// The public footer no longer links the console (spec §6.1), so `/admin` itself
+// is how staff get in: anonymous, it starts the login instead of dropping them
+// on the portal.
+test('sends an anonymous visitor to the admin area on to the login', async ({ page, request }) => {
+	const response = await request.get('/en/admin', { maxRedirects: 0 });
+	expect(response.status()).toBe(303);
+	expect(response.headers()['location']).toBe('/auth/login');
+
+	await page.goto('/en/admin/documents');
+	await expect(page.getByPlaceholder('Enter any login')).toBeVisible();
 });
 
 test('an admin can sign in and reach the admin area', async ({ page }) => {
 	await signIn(page, 'admin');
 
+	// `/admin` or the page it forwards to: phase 2 forwards it to
+	// `/admin/insights` until the Overview lands (spec §8), and this stays
+	// true when phase 3 restores `/admin` as a real screen.
 	await expect(page).toHaveURL(/\/admin$/);
 	await expect(page.getByTestId('staff-email')).toHaveText('admin@example.test');
 	await expect(page.getByTestId('staff-role')).toHaveText('admin');
@@ -99,9 +114,12 @@ test('signing out revokes the session immediately, at the server', async ({ page
 	if (!sessionCookie) throw new Error('expected a __Host-tc_staff_session cookie after signing in');
 
 	await page.getByTestId('sign-out').click();
+	await expect(page).toHaveURL(/\/de$/);
 
-	await page.goto('/admin');
-	expect(page.url()).not.toContain('/admin');
+	// The server's own answer, not where the browser ends up: an anonymous
+	// `/admin` now starts the login, and the IdP, still holding its own session,
+	// would sign the browser straight back in and land it on `/admin` again.
+	expect(await adminAnswer(page)).toBe('/auth/login');
 
 	// Re-add the cookie the browser just cleared and request /admin again.
 	// This proves the session was revoked SERVER-SIDE: if `revokeStaffSession`
@@ -109,8 +127,7 @@ test('signing out revokes the session immediately, at the server', async ({ page
 	// /admin, since the browser-cleared cookie no longer matters once we
 	// hand the old value back ourselves.
 	await context.addCookies([sessionCookie]);
-	await page.goto('/admin');
-	expect(page.url()).not.toContain('/admin');
+	expect(await adminAnswer(page)).toBe('/auth/login');
 });
 
 test('records a succeeded login, a logout, and a denied login in the audit trail', async ({

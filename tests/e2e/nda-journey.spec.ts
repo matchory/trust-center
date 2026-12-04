@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { addDocumentFile } from '../../src/lib/server/content/documents';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -97,8 +97,17 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	await page.goto('/de/access');
 	await awaitHydration(page);
 	await expect(page.getByTestId('grant-pending-acceptance')).toBeVisible();
-	// An inert grant confers nothing, so the document is not listed at all.
+	await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
+		'Ein Dokument benötigt eine unterzeichnete NDA'
+	);
+	// An inert grant confers nothing, so the document is not offered for
+	// download — but it stays listed as waiting, so the requester can see what
+	// the agreement opens (spec §6.9).
+	await expect(page.getByTestId(`access-waiting-${documentSlug}`)).toContainText(
+		'Wartet auf Ihre NDA'
+	);
 	await expect(page.getByTestId(`access-document-${documentSlug}`)).toHaveCount(0);
+	await expect(page.getByTestId('access-download-all')).toHaveCount(0);
 
 	// 6. And the direct download 404s while the acceptance is outstanding — the
 	//    absence of a link is not the control, the query is.
@@ -116,8 +125,11 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	await awaitHydration(page);
 
 	await expect(page.getByTestId('agreement-body')).toBeVisible();
+	await expect(page.getByTestId('agreement-accept')).toHaveText('Akzeptieren und unterzeichnen');
 	await page.getByTestId('agreement-typed-name').fill('Šimon Čech');
 	await submitAndWait(page, 'agreement-accept', `/access/agreements/`);
+	// Where accepting the last agreement lands, with the way back to the documents.
+	await expect(page.getByTestId('agreements-none')).toBeVisible();
 
 	// 8. The record exists, pinned to what was shown, with its rendering stored.
 	const [person] = await db.select().from(requester).where(eq(requester.email, email));
@@ -150,8 +162,9 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	//     (§10.3) — not only from a mailbox the requester may no longer have.
 	await page.goto('/de/access');
 	await awaitHydration(page);
-	await expect(page.getByTestId('grant-pending-acceptance')).toHaveCount(0);
 	await expect(page.getByTestId(`access-document-${documentSlug}`)).toBeVisible();
+	await expect(page.getByTestId('grant-pending-acceptance')).toHaveCount(0);
+	await expect(page.getByTestId(`access-waiting-${documentSlug}`)).toHaveCount(0);
 
 	const download = await page.request.get(downloadUrl);
 	expect(download.status()).toBe(200);

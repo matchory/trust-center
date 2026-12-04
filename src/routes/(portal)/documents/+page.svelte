@@ -1,119 +1,238 @@
 <script lang="ts">
-	import Badge from '$lib/components/portal/Badge.svelte';
+	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '$lib/components/portal/styles';
+	import AccessPill from '$lib/components/portal/AccessPill.svelte';
 	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
-	import SectionHeading from '$lib/components/portal/SectionHeading.svelte';
+	import Register from '$lib/components/portal/Register.svelte';
 	import Seo from '$lib/components/portal/Seo.svelte';
-	import { fileValidity, formatBytes, formatDate, type FileValidity } from '$lib/format';
+	import StatusPill from '$lib/components/portal/StatusPill.svelte';
+	import { DOCUMENT_TIERS, type DocumentTier } from '$lib/content-types';
+	import { fileValidity, formatBytes, formatDay } from '$lib/format';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
+	import { documentAction } from '$lib/portal/document-action';
+	import { tierLabel, VALIDITY_PILL } from '$lib/portal/words';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const TONE: Record<FileValidity, 'ok' | 'warn' | 'danger' | 'neutral'> = {
-		current: 'ok',
-		expiring: 'warn',
-		expired: 'danger',
-		'not-yet-valid': 'neutral'
-	};
+	let lead = $derived(
+		data.hasRestricted
+			? `${m.portal_documents_lead()} ${m.portal_documents_lead_restricted()}`
+			: m.portal_documents_lead()
+	);
+	let documentsPath = $derived(localizePath('/documents', data.locale));
 
-	const LABEL: Record<FileValidity, () => string> = {
-		current: () => m.documents_status_current(),
-		expiring: () => m.documents_status_expiring(),
-		expired: () => m.documents_status_expired(),
-		'not-yet-valid': () => m.documents_status_not_yet_valid()
-	};
+	/** A tier link toggles that tier; the order stays the canonical one, so the URL is stable. */
+	function toggleHref(tier: DocumentTier): string {
+		const next = data.active.includes(tier)
+			? data.active.filter((item) => item !== tier)
+			: DOCUMENT_TIERS.filter((item) => item === tier || data.active.includes(item));
+		return next.length === 0
+			? documentsPath
+			: `${documentsPath}?${next.map((item) => `access=${item}`).join('&')}`;
+	}
+
+	/** Only a file with dates has a validity to state; the rest would read "Current" for nothing. */
+	function hasDates(file: { validFrom: Date | null; validUntil: Date | null } | null): boolean {
+		return file !== null && (file.validFrom !== null || file.validUntil !== null);
+	}
+
+	const FILTER_LINK =
+		'inline-flex items-center rounded-full border px-3 py-1 p-small font-medium transition-colors';
+
+	// Below 900px five columns leave the title a word per line, so the register
+	// keeps the document and its action, and what the hidden columns said moves
+	// under the title (the same split the home page makes).
+	const WIDE = REGISTER_WIDE;
+	// Fixed widths for every column but the document, so the same column starts
+	// at the same place in each category's register instead of wherever that
+	// table's longest cell put it.
+	const ACCESS = `${WIDE} min-[900px]:w-36`;
+	const VALIDITY = `${WIDE} min-[900px]:w-48`;
+	const UPDATED = `${WIDE} min-[900px]:w-36`;
+	const ACTION = `${WIDE} min-[900px]:w-48`;
 </script>
 
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.nav_documents()}
-	description={m.documents_intro()}
+	description={lead}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
 	defaultLocale={data.defaultLocale}
 />
 
-<SectionHeading title={m.nav_documents()} description={m.documents_intro()} />
+<header class={PAGE_HEADER}>
+	<h1 class="p-title">{m.nav_documents()}</h1>
+	<p class={PAGE_LEAD} data-testid="documents-lead">{lead}</p>
+</header>
+
+{#if data.tiers.length > 1}
+	<!-- Links rather than form controls: the filter works without script and the
+	     response stays cacheable per URL. -->
+	<nav aria-label={m.portal_documents_filter_label()} class="p-noprint mb-8">
+		<ul role="list" class="flex flex-wrap gap-2">
+			<li>
+				<a
+					href={documentsPath}
+					data-testid="documents-filter-all"
+					aria-current={data.active.length === 0 ? 'true' : undefined}
+					class="{FILTER_LINK} {data.active.length === 0
+						? 'border-accent bg-accent-surface text-accent'
+						: 'border-line text-ink-muted hover:border-line-strong hover:text-ink'}"
+				>
+					{m.portal_documents_filter_all()}
+				</a>
+			</li>
+			{#each data.tiers as item (item.tier)}
+				{@const current = data.active.includes(item.tier)}
+				<li>
+					<a
+						href={toggleHref(item.tier)}
+						data-testid="documents-filter-{item.tier}"
+						aria-current={current ? 'true' : undefined}
+						class="{FILTER_LINK} {current
+							? 'border-accent bg-accent-surface text-accent'
+							: 'border-line text-ink-muted hover:border-line-strong hover:text-ink'}"
+					>
+						{m.portal_documents_filter_option({
+							label: tierLabel(item.tier, 'list'),
+							count: item.count
+						})}
+					</a>
+				</li>
+			{/each}
+		</ul>
+	</nav>
+{/if}
 
 {#if data.categories.length === 0}
-	<p data-testid="documents-empty" class="text-neutral-600">{m.documents_empty()}</p>
-{:else}
-	{#each data.categories as category (category.id)}
-		<section class="mb-10" data-testid="category-{category.slug}">
-			<h2 class="mb-3 flex items-baseline gap-2 text-xl font-medium">
-				{category.name}
-				{#if category.isNameFallback}<FallbackNotice locale={category.nameLocale} />{/if}
-			</h2>
-
-			<ul class="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white">
-				{#each category.documents as doc (doc.id)}
-					{@const validity = doc.file ? fileValidity(doc.file) : null}
-					<li
-						class="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
-						id={doc.slug}
-						data-testid="document-{doc.slug}"
-					>
-						<div class="min-w-0 flex-1">
-							<p class="font-medium">
-								{doc.title}
-								{#if doc.isTranslationFallback}
-									<FallbackNotice locale={doc.translationLocale} />
-								{/if}
-							</p>
-							{#if doc.summary}<p class="mt-1 text-sm text-neutral-600">{doc.summary}</p>{/if}
-						</div>
-
-						{#if doc.tier === 'request'}
-							<!-- The read model gives a gated row no file, so there is nothing here
-							     that could become a download URL. -->
-							<Badge>{m.documents_tier_request()}</Badge>
-							<a
-								data-testid="request-access-{doc.slug}"
-								href={localizePath('/request', data.locale)}
-								class="rounded bg-[var(--tc-primary,#171717)] px-3 py-1.5 text-sm font-medium text-white"
-							>
-								{m.documents_request_access()}
-							</a>
-						{:else if doc.tier === 'nda'}
-							<!-- The read model gives a gated row no file here either. The tier
-							     still states its condition, but it is a route now rather than a
-							     dead end: 3b can honour it. -->
-							<Badge>{m.documents_tier_nda()}</Badge>
-							<span class="text-sm text-neutral-500">{m.documents_nda_notice()}</span>
-							<a
-								data-testid="request-access-{doc.slug}"
-								href={localizePath('/request', data.locale)}
-								class="rounded bg-[var(--tc-primary,#171717)] px-3 py-1.5 text-sm font-medium text-white"
-							>
-								{m.documents_request_access()}
-							</a>
-						{:else if doc.file && validity}
-							<Badge tone={TONE[validity]}>{LABEL[validity]()}</Badge>
-							<span class="text-sm text-neutral-500">
-								{m.documents_version({ version: doc.file.version })} ·
-								{formatBytes(doc.file.sizeBytes, data.locale)}
-								{#if doc.file.validUntil}
-									· {m.documents_valid_until({
-										date: formatDate(doc.file.validUntil, data.locale)
-									})}
-								{/if}
-							</span>
-							{#if doc.isFileFallback}<FallbackNotice locale={doc.file.locale} />{/if}
-							<a
-								data-testid="download-{doc.slug}"
-								href="/api/documents/{doc.file.id}"
-								class="rounded bg-[var(--tc-primary,#171717)] px-3 py-1.5 text-sm font-medium text-white"
-							>
-								{m.documents_download()}
-							</a>
-						{:else}
-							<span class="text-sm text-neutral-400">{m.documents_no_file()}</span>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		</section>
-	{/each}
+	<p data-testid="documents-filter-empty" class="text-ink-muted">
+		{m.portal_documents_filter_empty()}
+		<a href={documentsPath} class="p-link">{m.portal_documents_filter_clear()}</a>
+	</p>
 {/if}
+
+{#each data.categories as category (category.id)}
+	{@const dated = category.documents.some((item) => hasDates(item.file))}
+	<section class="mb-12" data-testid="category-{category.slug}">
+		<h2 class="mb-4 flex flex-wrap items-baseline gap-x-3 p-group">
+			{category.name}
+			{#if category.isNameFallback}<FallbackNotice locale={category.nameLocale} />{/if}
+		</h2>
+
+		<Register
+			caption={category.name}
+			columns={[
+				{ key: 'document', label: m.portal_home_col_document() },
+				{ key: 'access', label: m.portal_home_col_access(), class: ACCESS },
+				...(dated
+					? [{ key: 'validity', label: m.portal_documents_col_validity(), class: VALIDITY }]
+					: []),
+				{ key: 'updated', label: m.portal_home_col_updated(), class: UPDATED },
+				{ key: 'action', label: m.portal_home_col_action(), hidden: true, class: ACTION }
+			]}
+		>
+			{#each category.documents as doc (doc.id)}
+				{@const validity = doc.file && hasDates(doc.file) ? fileValidity(doc.file) : null}
+				{@const offered = documentAction(
+					{ id: doc.id, tier: doc.tier, fileId: doc.file?.id ?? null },
+					data.locale
+				)}
+				{#snippet action(primary: boolean)}
+					<!-- Drawn twice, one copy per layout; test ids and the size go on the wide
+					     copy only, so a test id is never two elements. -->
+					{#if offered?.kind === 'download'}
+						{#if primary && doc.file}
+							<span class="p-small text-ink-muted">
+								{formatBytes(doc.file.sizeBytes, data.locale)}
+							</span>
+						{/if}
+						<a
+							href={offered.href}
+							data-testid={primary ? `download-${doc.slug}` : undefined}
+							aria-label="{m.portal_home_download_pdf()}, {doc.title}"
+							class="p-link p-print-href{primary ? ' ml-3' : ''}"
+						>
+							{m.portal_home_download_pdf()}
+						</a>
+					{:else if offered}
+						<a
+							href={offered.href}
+							data-testid={primary ? `request-access-${doc.slug}` : undefined}
+							aria-label="{m.documents_request_access()}, {doc.title}"
+							class="p-link"
+						>
+							{m.documents_request_access()}
+						</a>
+					{/if}
+				{/snippet}
+				<tr id="document-{doc.slug}" data-testid="document-{doc.slug}">
+					<td>
+						<span class="block font-medium">
+							{doc.title}
+							{#if doc.isTranslationFallback}
+								<FallbackNotice locale={doc.translationLocale} />
+							{/if}
+						</span>
+						{#if doc.summary}
+							<span class="block p-small text-ink-muted">{doc.summary}</span>
+						{/if}
+						{#if doc.file && doc.isFileFallback}<FallbackNotice locale={doc.file.locale} />{/if}
+						<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
+							<AccessPill tier={doc.tier} where="list" />
+							{#if validity}<StatusPill tone={VALIDITY_PILL[validity].tone}>
+									{VALIDITY_PILL[validity].label()}
+								</StatusPill>{/if}
+							{#if validity && doc.file?.validUntil}
+								<span class="p-small text-ink-muted">
+									{m.documents_valid_until({
+										date: formatDay(doc.file.validUntil, data.locale)
+									})}
+								</span>
+							{/if}
+							<span class="p-small text-ink-muted">
+								{m.portal_home_col_updated()}
+								<time datetime={doc.updatedAt.toISOString()}>
+									{formatDay(doc.updatedAt, data.locale)}
+								</time>
+							</span>
+						</span>
+						<!-- Not drawn at all when the row has nothing to offer (a public document
+						     with no file in this language): an empty wrapper would still add its
+						     margin under the row. -->
+						{#if offered}
+							<span class="mt-2 block min-[900px]:hidden" data-testid="narrow-action-{doc.slug}">
+								{@render action(false)}
+							</span>
+						{/if}
+					</td>
+					<td class={WIDE}><AccessPill tier={doc.tier} where="list" /></td>
+					{#if dated}
+						<td class={WIDE}>
+							{#if validity && doc.file}
+								<StatusPill tone={VALIDITY_PILL[validity].tone}>
+									{VALIDITY_PILL[validity].label()}
+								</StatusPill>
+								{#if doc.file.validUntil}
+									<span class="mt-1 block p-small whitespace-nowrap text-ink-muted">
+										{m.documents_valid_until({
+											date: formatDay(doc.file.validUntil, data.locale)
+										})}
+									</span>
+								{/if}
+							{/if}
+						</td>
+					{/if}
+					<td class="whitespace-nowrap text-ink-muted {WIDE}">
+						<time datetime={doc.updatedAt.toISOString()}>
+							{formatDay(doc.updatedAt, data.locale)}
+						</time>
+					</td>
+					<td class="text-right whitespace-nowrap {ACTION}">{@render action(true)}</td>
+				</tr>
+			{/each}
+		</Register>
+	</section>
+{/each}

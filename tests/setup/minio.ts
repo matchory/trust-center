@@ -48,17 +48,34 @@ async function createLockedBucket(endpoint: string): Promise<void> {
 	}
 }
 
+/**
+ * Pinned by digest, and to a registry that serves it without a login.
+ * `quay.io/minio/minio:latest` was what this used until the pull began to be
+ * refused (401) for everybody at once: MinIO stopped publishing its own
+ * images, and a floating tag on a registry that can withdraw it took the whole
+ * integration suite down with it, locally and in CI. Chainguard builds the
+ * same server from source and allows anonymous pulls.
+ */
+const IMAGE =
+	'cgr.dev/chainguard/minio@sha256:482c1279e6609a7e874c2e95f9de0968b33573c26cd12cf966fd343be0b83589';
+
 export async function setup() {
-	// MinIO stopped publishing free images (quay.io/minio/minio now answers 401).
-	// Chainguard builds the same binary from MinIO's source; pinned by digest.
-	container = await new GenericContainer(
-		'cgr.dev/chainguard/minio:latest@sha256:3c60a2a8c4d33409a9bc7a623a7fcbfb4605adc3d89422d2f53b3f673a6e5597'
-	)
-		.withCommand(['server', '/data'])
-		.withEnvironment({ MINIO_ROOT_USER: ACCESS_KEY, MINIO_ROOT_PASSWORD: SECRET_KEY })
-		.withExposedPorts(9000)
-		.withWaitStrategy(Wait.forHttp('/minio/health/live', 9000))
-		.start();
+	try {
+		container = await new GenericContainer(IMAGE)
+			.withCommand(['server', '/data'])
+			// The image runs as an unprivileged user that owns nothing at `/data`.
+			// A tmpfs is writable by it, and the data is thrown away either way.
+			.withTmpFs({ '/data': 'rw' })
+			.withEnvironment({ MINIO_ROOT_USER: ACCESS_KEY, MINIO_ROOT_PASSWORD: SECRET_KEY })
+			.withExposedPorts(9000)
+			.withWaitStrategy(Wait.forHttp('/minio/health/live', 9000))
+			.start();
+	} catch (cause) {
+		// Vitest reports a failed global setup as "No test files found" above a
+		// bare Docker error; say which image it was so the next reader need not
+		// work it out from a status code.
+		throw new Error(`The S3 test server could not be started from ${IMAGE}.`, { cause });
+	}
 
 	const endpoint = `http://${container.getHost()}:${container.getMappedPort(9000)}`;
 	await createLockedBucket(endpoint);

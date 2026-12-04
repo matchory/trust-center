@@ -74,10 +74,6 @@ describe('a request that throws before resolve', () => {
 	it('still emits a span and a duration data point, carrying the thrown status', async () => {
 		const resolve = fakeResolve();
 
-		// Drain whatever earlier cases recorded, so the read below sees only this
-		// request's point.
-		await metrics.reset();
-
 		await expect(
 			handle({ event: fakeEvent('/en/documents', '', null), resolve })
 		).rejects.toMatchObject({ status: 404 });

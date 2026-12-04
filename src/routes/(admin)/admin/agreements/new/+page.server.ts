@@ -1,5 +1,5 @@
-import { duplicateFail } from '$lib/server/admin/actions';
-import { fail, redirect } from '@sveltejs/kit';
+import { duplicateFail, invalidFail } from '$lib/server/admin/actions';
+import { redirect } from '@sveltejs/kit';
 import { localizePath } from '$lib/i18n/locale';
 import { recordEvent } from '$lib/server/audit';
 import { getDb } from '$lib/server/db/instance';
@@ -12,9 +12,7 @@ export const actions: Actions = {
 		const form = await event.request.formData();
 		const parsed = templateSchema.safeParse({ slug: form.get('slug') });
 
-		if (!parsed.success) {
-			return fail(400, { field: String(parsed.error.issues[0]?.path[0] ?? 'slug') });
-		}
+		if (!parsed.success) return invalidFail(parsed.error, 'slug');
 
 		const db = getDb();
 		let id: string;

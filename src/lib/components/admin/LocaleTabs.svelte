@@ -1,8 +1,12 @@
 <script lang="ts">
+	import { CircleCheck } from '@lucide/svelte';
+	import { m } from '$lib/paraglide/messages.js';
+
 	let {
 		locales,
 		initial,
-		translated,
+		completeness,
+		layout = 'tabs',
 		children
 	}: {
 		locales: readonly string[];
@@ -11,9 +15,24 @@
 		 * their loaded locale and never hold the selection themselves.
 		 */
 		initial: string;
-		/** Whether a locale has a translation — drives the visible
-		 * "not translated" marker the spec's fallback rule requires. */
-		translated: (locale: string) => boolean;
+		/**
+		 * How much of a locale is filled in. Replaces the old `translated`
+		 * boolean: A10 distinguishes "empty" from "2 fields missing", and a
+		 * boolean cannot say which — a locale one field short looked identical to
+		 * one nobody had opened.
+		 */
+		completeness: (locale: string) => { missing: number; total: number };
+		/**
+		 * `tabs` shows one pane at a time; `stacked` shows every pane and turns
+		 * the chips into status-and-anchor (spec §9.5, as adopted).
+		 *
+		 * Opt-in, and `tabs` stays the default, because A6 is the only one of this
+		 * component's six call sites with a mockup. Making `stacked` universal
+		 * would redesign faq, certifications, controls, subprocessors and updates
+		 * with no annotation behind it and no assertion to catch the difference.
+		 * One component with two behaviours is the deliberate cost.
+		 */
+		layout?: 'tabs' | 'stacked';
 		children: import('svelte').Snippet<[string]>;
 	} = $props();
 
@@ -26,26 +45,77 @@
 	let active = $state(initial);
 </script>
 
-<div class="mb-3 flex gap-2 border-b">
+{#snippet chip(locale: string, state: { missing: number; total: number })}
+	{locale}
+	{#if state.missing === 0}
+		<CircleCheck size={12} class="ml-1 text-ok" aria-hidden="true" />
+	{:else if state.missing === state.total}
+		<span class="ml-1 text-xs text-ink-muted">{m.admin_locale_empty()}</span>
+	{:else}
+		<span class="ml-1 text-xs text-warn">
+			{m.admin_locale_fields_missing({ count: state.missing })}
+		</span>
+	{/if}
+{/snippet}
+
+<div class="mb-3 flex gap-2 border-b border-line">
 	{#each locales as locale (locale)}
-		<button
-			type="button"
-			data-testid="locale-tab-{locale}"
-			onclick={() => (active = locale)}
-			class="border-b-2 px-3 py-2 text-sm {active === locale
-				? 'border-neutral-900 font-medium'
-				: 'border-transparent text-neutral-500'}"
-		>
-			{locale}
-			{#if !translated(locale)}<span class="ml-1 text-xs text-amber-700">•</span>{/if}
-		</button>
+		{@const state = completeness(locale)}
+		{#if layout === 'stacked'}
+			<!-- An anchor, not a tab: every pane is on screen, so the chip's job is
+			     to say how complete a locale is and to jump to it. `locale-tab-`
+			     stays as the id — the element moved, the contract did not (§10). -->
+			<a
+				href="#locale-pane-{locale}"
+				data-testid="locale-tab-{locale}"
+				class="border-b-2 border-transparent px-3 py-2 text-sm text-ink-muted"
+			>
+				{@render chip(locale, state)}
+			</a>
+		{:else}
+			<button
+				type="button"
+				data-testid="locale-tab-{locale}"
+				onclick={() => (active = locale)}
+				class="border-b-2 px-3 py-2 text-sm {active === locale
+					? 'border-ink font-medium'
+					: 'border-transparent text-ink-muted'}"
+			>
+				{@render chip(locale, state)}
+			</button>
+		{/if}
 	{/each}
 </div>
 
 {#each locales as locale (locale)}
-	<!-- Every pane stays mounted, and only visibility changes. Rendering just
-	     the active one was right while each locale had its own form; with one
-	     form spanning every locale, an unmounted pane posts no fields at all and
-	     saving would blank the locales nobody had opened. -->
-	<div hidden={locale !== active}>{@render children(locale)}</div>
+	<!-- Every pane stays mounted under both layouts, and only visibility
+	     changes. Rendering just the active one was right while each locale had
+	     its own form; with one form spanning every locale, an unmounted pane
+	     posts no fields at all and saving would blank the locales nobody had
+	     opened. -->
+	{@const state = completeness(locale)}
+	<!-- A6 tints an incomplete pane and heads it with the locale and its state.
+	     Stacked, every pane is on screen at once and they were indistinguishable
+	     — so the one an operator has to act on looked exactly like the one they
+	     had finished, which is the whole reason A6 stacks them.
+	     `warn` rather than `danger`: an untranslated document is not broken, it
+	     falls back (`pickTranslation` reports `isFallback` and the portal labels
+	     it). Tabs keep their plain pane: there is only ever one on screen, and
+	     its chip above already carries the state. -->
+	<div
+		id="locale-pane-{locale}"
+		hidden={layout === 'tabs' && locale !== active}
+		class={layout === 'stacked' && state.missing > 0
+			? 'rounded-md border border-warn/30 bg-warn-surface p-3'
+			: ''}
+	>
+		{#if layout === 'stacked'}
+			<p class="mb-2 text-xs {state.missing > 0 ? 'text-warn' : 'text-ink-muted'}">
+				{locale.toUpperCase()} · {state.missing === 0
+					? m.admin_locale_complete()
+					: m.admin_locale_fields_missing({ count: state.missing })}
+			</p>
+		{/if}
+		{@render children(locale)}
+	</div>
 {/each}

@@ -25,5 +25,30 @@ export const ACCESS_REQUEST_STATUSES = [
 ] as const;
 export type AccessRequestStatus = (typeof ACCESS_REQUEST_STATUSES)[number];
 
+/**
+ * Whether a rule decided this request rather than a person (spec §8.5.4).
+ *
+ * `verify.ts`'s rule path sets `decidedAt` and never `decidedByStaffId`; a staff
+ * decision sets both. So a decided request with no staff id is exactly one a
+ * rule decided — no new column, and it covers a rule-denied row as well as an
+ * auto-approved one.
+ *
+ * Here, and shared, because two surfaces ask it about the same row and must
+ * agree: `RequestStateBadge` decides whether the badge reads "Auto-approved",
+ * and the queue's load decides which rows to look a rule up for. They were two
+ * spellings of this — one over the status, one over `decidedAt` — which agreed
+ * only while nothing set `decidedAt` on an undecided row, and a disagreement
+ * would render a badge with no rule beneath it.
+ */
+export function decidedByRule(request: {
+	status: AccessRequestStatus;
+	decidedByStaffId: string | null;
+}): boolean {
+	return (
+		(request.status === 'approved' || request.status === 'denied') &&
+		request.decidedByStaffId === null
+	);
+}
+
 export const ACCESS_REQUEST_SOURCES = ['portal', 'invite'] as const;
 export type AccessRequestSource = (typeof ACCESS_REQUEST_SOURCES)[number];

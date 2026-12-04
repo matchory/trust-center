@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import FormField from '$lib/components/admin/FormField.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Textarea from '$lib/components/ui/Textarea.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Panel from '$lib/components/ui/Panel.svelte';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Badge from '$lib/components/ui/Badge.svelte';
 	import { localizePath } from '$lib/i18n/locale';
 	import { m } from '$lib/paraglide/messages.js';
 	import AuditSinkPanel from './AuditSinkPanel.svelte';
@@ -11,60 +18,50 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<h1 class="mb-2 text-2xl font-semibold">{m.admin_integrations()}</h1>
-<p class="mb-6 max-w-2xl text-sm text-neutral-600">{m.admin_integrations_intro()}</p>
+<PageHeader title={m.admin_integrations()} description={m.admin_integrations_intro()} />
 
 <EgressOffNotice enabled={data.egressEnabled} />
 
-<form
-	method="POST"
-	action="?/create"
-	use:enhance
-	class="mb-8 grid max-w-2xl gap-3 rounded border bg-white p-4"
->
-	<FormField label={m.admin_integrations_name()}>
-		<input data-testid="endpoint-name" name="name" required class="rounded border px-2 py-1" />
-	</FormField>
+<form method="POST" action="?/create" use:enhance class="mb-8 grid max-w-2xl gap-3">
+	<Panel>
+		<div class="grid gap-3">
+			<Field label={m.admin_integrations_name()}>
+				<Input data-testid="endpoint-name" name="name" required />
+			</Field>
 
-	<FormField label={m.admin_integrations_url()}>
-		<input
-			data-testid="endpoint-url"
-			name="url"
-			type="url"
-			required
-			class="rounded border px-2 py-1"
-		/>
-	</FormField>
+			<Field label={m.admin_integrations_url()}>
+				<Input data-testid="endpoint-url" name="url" type="url" required />
+			</Field>
 
-	<FormField label={m.admin_integrations_format()}>
-		<select data-testid="endpoint-format" name="format" class="rounded border px-2 py-1">
-			{#each data.formats as format (format)}
-				<option value={format}>{format}</option>
-			{/each}
-		</select>
-	</FormField>
+			<Field label={m.admin_integrations_format()}>
+				<Select data-testid="endpoint-format" name="format">
+					{#each data.formats as format (format)}
+						<option value={format}>{format}</option>
+					{/each}
+				</Select>
+			</Field>
 
-	<FormField label={m.admin_integrations_patterns()}>
-		<textarea
-			data-testid="endpoint-patterns"
-			name="patterns"
-			rows="3"
-			required
-			class="rounded border px-2 py-1 font-mono text-sm"></textarea>
-		<span class="text-xs text-neutral-500">{m.admin_integrations_patterns_hint()}</span>
-	</FormField>
+			<Field label={m.admin_integrations_patterns()}>
+				<Textarea
+					data-testid="endpoint-patterns"
+					name="patterns"
+					rows={3}
+					required
+					class="font-mono text-sm"
+				/>
+				<span class="text-sm text-ink-muted">{m.admin_integrations_patterns_hint()}</span>
+			</Field>
 
-	<EndpointFormError field={form?.field} />
+			<EndpointFormError field={form?.field} />
 
-	<button
-		data-testid="endpoint-create"
-		class="justify-self-start rounded bg-neutral-900 px-3 py-1.5 text-white"
-	>
-		{m.admin_integrations_new()}
-	</button>
+			<Button variant="primary" data-testid="endpoint-create" class="justify-self-start">
+				{m.admin_integrations_new()}
+			</Button>
+		</div>
+	</Panel>
 </form>
 
-<ul class="divide-y rounded border bg-white">
+<ul class="divide-y rounded border border-line bg-panel">
 	{#each data.endpoints as endpoint (endpoint.id)}
 		<li class="grid gap-1 p-4" data-testid="endpoint-row-{endpoint.id}">
 			<div class="flex flex-wrap items-center gap-3">
@@ -74,26 +71,23 @@
 				>
 					{endpoint.name}
 				</a>
-				<span class="rounded bg-neutral-100 px-2 py-0.5 text-xs">{endpoint.format}</span>
+				<span class="rounded bg-panel-muted px-2 py-0.5 text-sm">{endpoint.format}</span>
 				<!-- The host and nothing else: a Teams Workflows URL carries its
 				     shared secret in the query string (spec §11). -->
-				<span data-testid="endpoint-host" class="font-mono text-sm text-neutral-500"
-					>{endpoint.host}</span
-				>
-				<span
-					data-testid="endpoint-status"
-					class="text-sm {endpoint.enabled ? 'text-green-700' : 'text-red-700'}"
-				>
+				<span data-testid="endpoint-host" class="font-mono text-sm text-ink-muted">
+					{endpoint.host}
+				</span>
+				<Badge tone={endpoint.enabled ? 'ok' : 'warn'} data-testid="endpoint-status">
 					{endpoint.enabled
 						? m.admin_integrations_status_enabled()
 						: m.admin_integrations_status_disabled()}
-				</span>
+				</Badge>
 			</div>
 
-			<div class="flex flex-wrap gap-4 text-sm text-neutral-500">
-				<span data-testid="endpoint-pending"
-					>{m.admin_integrations_pending({ count: endpoint.pendingDepth })}</span
-				>
+			<div class="flex flex-wrap gap-4 text-sm text-ink-muted">
+				<span data-testid="endpoint-pending">
+					{m.admin_integrations_pending({ count: endpoint.pendingDepth })}
+				</span>
 				<span>
 					{m.admin_integrations_last_outcome()}:
 					{#if endpoint.lastOutcome}
@@ -108,13 +102,13 @@
 			</div>
 
 			{#if !endpoint.enabled && endpoint.disabledReason}
-				<p data-testid="endpoint-disabled-reason" class="text-sm text-red-700">
+				<p data-testid="endpoint-disabled-reason" class="text-sm text-danger">
 					{endpoint.disabledReason}
 				</p>
 			{/if}
 		</li>
 	{:else}
-		<li class="p-4 text-neutral-500">{m.admin_no_entries()}</li>
+		<li class="p-4 text-ink-muted">{m.admin_no_entries()}</li>
 	{/each}
 </ul>
 

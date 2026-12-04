@@ -1,6 +1,15 @@
+import { type AdminActionFailure } from '$lib/server/admin/actions';
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { defaultGrantDays, setDefaultGrantDays } from '$lib/server/access/grants';
+import {
+	refusesPersonalEmail,
+	RESPONSE_TIME_DAYS,
+	responseTimeDays,
+	responseTimeSchema,
+	setRefusesPersonalEmail,
+	setResponseTimeDays
+} from '$lib/server/access/portal-settings';
 import { recordEvent } from '$lib/server/audit';
 import { getConfig } from '$lib/server/config';
 import { getDb } from '$lib/server/db/instance';
@@ -21,13 +30,16 @@ export const load: PageServerLoad = async () => {
 	const config = getConfig();
 	const db = getDb();
 
-	const [grantDefaultDays, template, scope, dueDays, templates] = await Promise.all([
-		defaultGrantDays(db, config.accessGrantDefaultDays),
-		defaultTemplateId(db),
-		acceptanceScope(db),
-		acceptanceDueDays(db, config.ndaAcceptanceDueDays),
-		listTemplates(db, config.locales)
-	]);
+	const [grantDefaultDays, template, scope, dueDays, templates, responseTime, refusesPersonal] =
+		await Promise.all([
+			defaultGrantDays(db, config.accessGrantDefaultDays),
+			defaultTemplateId(db),
+			acceptanceScope(db),
+			acceptanceDueDays(db, config.ndaAcceptanceDueDays),
+			listTemplates(db, config.locales),
+			responseTimeDays(db),
+			refusesPersonalEmail(db)
+		]);
 
 	return {
 		grantDefaultDays,
@@ -36,7 +48,10 @@ export const load: PageServerLoad = async () => {
 		acceptanceScope: scope,
 		acceptanceDueDays: dueDays,
 		acceptanceDueDaysEnvDefault: config.ndaAcceptanceDueDays,
-		templates
+		templates,
+		responseTimeDays: responseTime,
+		refusesPersonalEmail: refusesPersonal,
+		responseTimeChoices: RESPONSE_TIME_DAYS
 	};
 };
 
@@ -46,24 +61,44 @@ const templateIdField = z.preprocess(
 	z.string().uuid().nullable()
 );
 const scopeField = z.enum(ACCEPTANCE_SCOPES);
+// An empty choice is "no stated time", which is a value and not a missing field.
+const responseTimeField = z.preprocess(
+	(value) => (value === '' ? null : value),
+	z.coerce.number().pipe(responseTimeSchema).nullable()
+);
 
 export const actions: Actions = {
 	default: async (event) => {
 		const form = await event.request.formData();
 
 		const grantDefaultDays = days.safeParse(form.get('grantDefaultDays'));
-		if (!grantDefaultDays.success) return fail(400, { field: 'grantDefaultDays' });
+		if (!grantDefaultDays.success)
+			return fail<AdminActionFailure>(400, { field: 'grantDefaultDays' });
 
 		const parsedTemplateId = templateIdField.safeParse(form.get('defaultTemplateId'));
-		if (!parsedTemplateId.success) return fail(400, { field: 'defaultTemplateId' });
+		if (!parsedTemplateId.success)
+			return fail<AdminActionFailure>(400, { field: 'defaultTemplateId' });
 
 		const parsedScope = scopeField.safeParse(form.get('acceptanceScope'));
-		if (!parsedScope.success) return fail(400, { field: 'acceptanceScope' });
+		if (!parsedScope.success) return fail<AdminActionFailure>(400, { field: 'acceptanceScope' });
 
 		const parsedDueDays = days.safeParse(form.get('acceptanceDueDays'));
-		if (!parsedDueDays.success) return fail(400, { field: 'acceptanceDueDays' });
+		if (!parsedDueDays.success)
+			return fail<AdminActionFailure>(400, { field: 'acceptanceDueDays' });
+
+		const parsedResponseTime = responseTimeField.safeParse(form.get('responseTimeDays'));
+		if (!parsedResponseTime.success)
+			return fail<AdminActionFailure>(400, { field: 'responseTimeDays' });
+
+		// A checkbox posts nothing when it is clear, so absence is the value.
+		const personalEmail = form.has('refusesPersonalEmail');
 
 		const db = getDb();
+		const [previousResponseTime, previousPersonalEmail] = await Promise.all([
+			responseTimeDays(db),
+			refusesPersonalEmail(db)
+		]);
+
 		await setDefaultGrantDays(db, grantDefaultDays.data);
 		await setDefaultTemplateId(db, parsedTemplateId.data);
 		await setAcceptanceScope(db, parsedScope.data);
@@ -85,6 +120,34 @@ export const actions: Actions = {
 				acceptanceDueDays: parsedDueDays.data
 			}
 		});
+
+		// One event per setting and only when it moved, so the log answers "when
+		// did the stated response time change" without a row per unrelated save.
+		const actor = { type: 'staff', id: event.locals.staff!.id } as const;
+
+		if (parsedResponseTime.data !== previousResponseTime) {
+			await setResponseTimeDays(db, parsedResponseTime.data);
+			await recordEvent(db, {
+				action: 'settings.access.response_time_set',
+				actor,
+				subjectType: 'setting',
+				subjectId: 'access',
+				ip: clientIp(event) ?? undefined,
+				meta: { responseTimeDays: parsedResponseTime.data }
+			});
+		}
+
+		if (personalEmail !== previousPersonalEmail) {
+			await setRefusesPersonalEmail(db, personalEmail);
+			await recordEvent(db, {
+				action: 'settings.access.personal_email_notice_set',
+				actor,
+				subjectType: 'setting',
+				subjectId: 'access',
+				ip: clientIp(event) ?? undefined,
+				meta: { refusesPersonalEmail: personalEmail }
+			});
+		}
 
 		return { saved: true };
 	}

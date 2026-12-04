@@ -50,6 +50,7 @@ refusal is recorded in the audit log.
 | `OIDC_ADMIN_GROUP` | yes | — | Group whose members get the `admin` role. |
 | `OIDC_APPROVER_GROUP` | no | — | Group whose members get the `approver` role. Leave unset if you do not separate the two. |
 | `OIDC_GROUPS_CLAIM` | no | `groups` | Claim your IdP returns group memberships under. Entra ID uses `roles` for app roles. |
+| `OIDC_SCOPES` | no | `openid email profile` | Scopes requested at sign-in, space-separated. Must include `openid`. Add `groups` for issuers that release group memberships only under that scope, such as Authentik and Dex; Entra ID refuses it. |
 | `SESSION_TTL_HOURS` | no | `12` | Hours a staff session stays valid before requiring a fresh login. |
 | `RUN_MIGRATIONS` | no | `true` | Whether the server applies migrations at start. Set to `false` when running more than one replica — see §7. |
 | `RUN_JOBS` | no | `true` | Whether the server runs background jobs — see §7a. |
@@ -87,10 +88,13 @@ refusal is recorded in the audit log.
 | `AUDIT_SINK_SYSLOG_CLIENT_KEY` | no | — | PEM private key for that client certificate. See §13. |
 | `AUDIT_SINK_SYSLOG_FACILITY` | no | `local0` | Syslog facility the messages claim. One of `user`, `daemon`, `auth`, `syslog`, `authpriv`, `ftp`, `local0`–`local7`. See §13. |
 | `AUDIT_SINK_SYSLOG_MAX_MESSAGE_BYTES` | no | `8192` | Largest single framed message, matching rsyslog's default. A row above it fails the batch rather than being truncated. See §13. |
+| `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v1` calls one token may make per minute — per token, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
 | `PORT` | no | `3000` | Port the server listens on. |
 | `BODY_SIZE_LIMIT` | no | `32M` | Largest request body `adapter-node` accepts, uploads included. |
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
 | `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. |
+| `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
+| `PROTOCOL_HEADER` | alternative to `ORIGIN` | — | Header carrying the original scheme. Set to `X-Forwarded-Proto`. See §8. |
 
 `POSTGRES_PASSWORD` is read by `compose.yaml` only, to build
 `DATABASE_URL` and to initialise the bundled Postgres.
@@ -104,8 +108,9 @@ page. Terminate TLS at your proxy and set `BASE_URL` to the `https://` origin.
 ## 4. Setting up the OIDC issuer
 
 Whatever the issuer, you need: a **confidential** client, the redirect URI
-`${BASE_URL}/auth/callback`, the scopes `openid email profile groups`, and a
-mapper that puts group names into the token.
+`${BASE_URL}/auth/callback`, and a mapper that puts group names into the ID
+token. The application requests the scopes `openid email profile`, and more if
+you set `OIDC_SCOPES`.
 
 ### Keycloak
 
@@ -135,7 +140,9 @@ mapper that puts group names into the token.
    return {"groups": [group.name for group in request.user.ako_groups.all()]}
    ```
 
-3. Add that scope mapping to the provider's selected scopes.
+3. Add that scope mapping to the provider's selected scopes, and set
+   `OIDC_SCOPES=openid email profile groups`: Authentik applies the mapping
+   only when the `groups` scope is requested.
 4. **Applications → Create**, bind the provider, and restrict access with a
    policy if you want more than group-based authorisation.
 5. Copy the client ID and secret.
@@ -143,14 +150,34 @@ mapper that puts group names into the token.
 `OIDC_ISSUER` is the provider's issuer URL, typically
 `https://authentik.example.com/application/o/<slug>/`.
 
+### Microsoft Entra ID
+
+1. **App registrations → New registration.** Add a **Web** redirect URI
+   `https://trust.example.com/auth/callback`, then create a client secret
+   under **Certificates & secrets**.
+2. **App roles:** create two roles whose **Value** is, for example,
+   `trust-center-admins` and `trust-center-approvers`, and assign users or
+   groups to them under **Enterprise applications → Users and groups**. The ID
+   token lists each assigned role's value under `roles`.
+3. **Token configuration → Add optional claim → ID → `email`.** Sign-in is
+   refused without an `email` claim, and Entra only sends one for accounts
+   with a mail address.
+
+```
+OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0
+OIDC_GROUPS_CLAIM=roles
+OIDC_ADMIN_GROUP=trust-center-admins
+OIDC_APPROVER_GROUP=trust-center-approvers
+```
+
+Leave `OIDC_SCOPES` at its default: Entra refuses a sign-in that asks for a
+scope it does not define, such as `groups`.
+
 ### Other issuers
 
-If your issuer names the claim something else, set `OIDC_GROUPS_CLAIM`. Entra
-ID app roles arrive under `roles`:
-
-```
-OIDC_GROUPS_CLAIM=roles
-```
+If your issuer names the claim something else, set `OIDC_GROUPS_CLAIM`. If it
+releases group memberships only under a scope of their own, add that scope to
+`OIDC_SCOPES`.
 
 ## 5. Locales
 
@@ -478,8 +505,138 @@ put four TTFs named `regular.ttf`, `bold.ttf`, `italic.ttf` and `bold-italic.ttf
 into a directory and point `NDA_FONT_DIR` at it. Four faces, not one: the
 Markdown subset admits bold and italic, and therefore both at once, and a
 bold-italic run with no face to draw it is a silent substitution inside a
-contract. A name outside the loaded font's coverage currently fails the download
-rather than degrading, so supply the faces before you need them.
+contract.
+
+Text outside the loaded font's coverage does not fail anything. Each run of
+characters the face cannot draw is replaced **in the rendering** by the code
+points themselves — `[U+7530 U+4E2D U+592A U+90CE]`, at most six named per run —
+so the output stays legible, stays attributable, and says plainly which
+characters it could not draw. This applies to both PDFs the product generates:
+the per-recipient **watermark** on a gated download, and the **acceptance
+record** emailed to both parties, where the signatory's name, the agreement title
+and the company are all affected.
+
+That degradation is deliberately visible. Before, such text was drawn as
+anonymous `.notdef` boxes — which looks like a watermark rather than like a
+problem, and would have vanished altogether under a face whose `.notdef` is
+empty. Nothing stored or hashed ever degrades: the recorded name is the name the
+signatory typed, and the template SHA-256 is taken over the template body, not
+over the rendering. Supply the four faces before you need them and you will never
+see an escape.
+
+## 7d. The portal's look, and what visitors see
+
+Everything in this section is set in the console under **Settings → Branding** and
+**Settings → Access**, and takes effect on the next page load. The theme reaches
+pages through `/branding.css`, which a shared cache in front of the deployment
+may hold for up to five minutes (`s-maxage=300`), so behind such a cache a theme
+change can take that long to appear. None of it needs a restart or an
+environment variable. Changes are recorded in the audit log like every other
+setting.
+
+### Theme fields
+
+| Field | What a visitor sees | When you set nothing |
+| ----- | ------------------- | -------------------- |
+| Organisation name | In the header and footer when there is no logo, and in the home page title, "How {name} protects your data". Up to 120 characters. | "Trust Center", and the title reads "How we protect your data". |
+| Primary colour (the accent) | Links, the focus ring, the current navigation entry, status pills and the tinted bands. It is darkened automatically where needed so text and the focus ring stay readable. | A deep teal-blue, `#1c6b80`. |
+| Main button colour | The background of the one main button on each screen, such as "Request access". It is never darkened; the text on it is your text colour or white, whichever reads better. | The primary colour. |
+| Background and text colour | The page ground and body text in the light colour scheme. The footer is drawn in your text colour. | White and near-black. |
+| Corners | Crisp (4 px) or soft (8 px) rounding on cards, buttons and fields. Status pills are always round. | Soft. |
+| Body text weight | Light (300) or regular (400) for paragraphs. Light suits a fine typeface and is harder to read. | Regular. |
+| Typeface | The whole portal set in your face. | Atkinson Hyperlegible Next, bundled. |
+| Logo | The header, on light grounds. PNG, SVG or WebP. | The organisation name as text. |
+| Logo for dark backgrounds | The footer, and the header in dark mode. | Your logo on a small light tile wherever the ground is dark, so a dark wordmark never sits on a dark ground. |
+| Imprint and privacy links | Footer links; the privacy link also appears in the request form's privacy line. | Not shown. |
+| Contact email | Offered where a visitor may be stuck: the search page when nothing matches, and a signed-in visitor's page when nothing is shared with them. | Not shown. |
+| Security contact email | "Report a vulnerability" in the footer, and `security.txt` (below). | Neither. |
+| Vulnerability policy link | Where "Report a vulnerability" leads. Without it the link opens a mail to the security contact. | — |
+| Status page link | "Service status" in the footer and as a row in the home page's "Where we stand today" panel. | Not shown. |
+
+The portal follows the visitor's light or dark setting and nothing else. Your
+background and text colours define the light scheme only: two colours say
+nothing about how a brand should look on a dark ground, so the dark scheme comes
+from the product's own palette with your primary and button colours carried
+over.
+
+The console takes only the logo and the organisation name. Its colours,
+typeface and corners stay the product's own, whatever the theme says; the
+branding settings page says so ("Not this console"), and each staff member
+chooses the console's light or dark look from its top bar.
+
+### Colour checks
+
+The settings screen refuses a theme that would make the portal hard to read, and
+says which field and why:
+
+- **The main button colour** must reach a contrast of 4.5:1 with either your
+  text colour or white. If neither does, choose a darker or lighter colour.
+- **The background** must be light (relative luminance of at least 0.85).
+  Panels are white and the footer uses your text colour, so a dark background
+  breaks the light scheme.
+- **The text colour** must reach 7:1 against both your background and white,
+  because the same colour is the footer's ground.
+
+A theme saved before these checks existed keeps working and keeps rendering as
+it did. The settings screen shows the same messages as a warning ("This theme
+needs attention") until the colours are corrected; it does not change anything
+on its own.
+
+### Typeface files
+
+Upload up to five files, one per weight: 300, 400, 500, 600 and 700. Each must be
+a `woff2`, `woff`, `ttf` or `otf` file of at most 1 MB; the type is read from
+the file's own bytes, not its name. **Weight 400 is required** once you upload
+any weight; a weight you leave out is drawn with the nearest one you uploaded.
+
+The files are served from your own deployment (`/api/branding/font/{weight}`),
+cached long under an address that changes with each new upload, so no
+visitor's browser contacts a font service. **You need a licence for web use of every file you upload.** A
+desktop licence usually does not cover serving the file to browsers.
+
+### Security contact and `security.txt`
+
+When a security contact email is set, the deployment serves
+`/.well-known/security.txt` ([RFC 9116](https://www.rfc-editor.org/rfc/rfc9116))
+with your contact, your vulnerability policy if set, the enabled languages, its
+own canonical address, and an `Expires` date **one year after the branding
+settings were last saved**. Without a contact the address answers 404.
+
+The settings page shows that expiry date. Re-save the branding form before it
+passes to renew it: an expired file is not served at all, because the RFC says an
+expired file must not be used. A contact stored before this feature existed has
+no save date to count from, so the file appears only after the first save.
+
+### Access settings visitors see
+
+- **Typical response time** (none, one, two, three or five working days). When
+  set, the request page's "We review your request" step says how long it usually
+  takes. When it is "Not stated", the page makes no promise about time.
+- **Tell visitors that personal email addresses are not accepted.** This only
+  adds a sentence to the request form's email hint. It declines nothing: to
+  actually refuse such addresses, add an access rule for them
+  ([§7b](#7b-access-governance)).
+
+### Search
+
+Every portal page offers a search field leading to `/{locale}/search`. It
+searches **published, public content only**: document names and summaries (of
+every access level, because a restricted document's name and summary are already
+on the documents page), security controls, public answers, subprocessors and
+updates, in the visitor's language with the usual fallback. Internal answers,
+drafts and file contents are never searched. Results are capped at 50, and each
+address may search 60 times a minute. The results page is marked `noindex` and
+`robots.txt` disallows it, so search engines do not index it, and it sets no
+cookie.
+
+### "Download all"
+
+A signed-in visitor with two or more ready documents can download them as one
+ZIP file. Each file in it is watermarked exactly as a single download would be,
+and each is recorded in the audit log as its own download. It is all or
+nothing: if any file cannot be delivered, or the archive would exceed 200 MB,
+nothing is sent and nothing is recorded, and the single downloads still work.
+Each address and each person may build ten archives an hour.
 
 ## 8. Reverse proxy
 
@@ -490,6 +647,28 @@ The container serves plain HTTP. Terminate TLS in front of it and forward both
 you trust.** Without them every audit event records the proxy's address instead
 of the visitor's, which makes the download trail worthless — and that trail is
 most of why this product exists.
+
+### If you serve plain HTTP, set `ORIGIN`
+
+`adapter-node` compares every form POST against the origin it believes it is
+serving, and with neither `ORIGIN` nor `PROTOCOL_HEADER` set it **assumes
+`https`** plus the `Host` header. Behind a TLS-terminating proxy — the setup
+above — that assumption is correct and there is nothing to configure.
+
+Serve the container over plain HTTP without either variable and every form
+submission is refused as a CSRF origin mismatch: the access request form, the
+magic-link verification POST, and every admin form. `GET`s are unaffected, so the
+portal looks perfectly healthy and nothing can be submitted, which is a hard
+failure to read from the outside. Either:
+
+- `ORIGIN=http://trust.example.com` — pin the origin outright; or
+- `PROTOCOL_HEADER=X-Forwarded-Proto` — derive the scheme from the proxy, which is
+  the better choice when one deployment answers on more than one hostname.
+
+**`BASE_URL` will not do this for you.** It is this application's own setting, for
+canonical URLs, the sitemap and the OIDC redirect; the adapter never reads it. The
+two can disagree, and when they do, `BASE_URL` is what appears in links while
+`ORIGIN` is what decides whether a POST is accepted.
 
 ### Caddy
 
@@ -1132,8 +1311,18 @@ trace anywhere. **A gap in the attestation series is the signal.** An auditor
 should ask what happened during it.
 
 To check coverage, compare the newest attestation's `event_count` and `max_seq`
-against the batches you hold. The admin panel shows the same comparison for the
-live database.
+against the batches you hold. The attestation is the only place an exact ledger
+total is recorded, and it is deliberately the place: it is part of a signed
+record, taken on the attestation interval rather than on every page render.
+
+The admin panel answers the live question instead — the log's head, what the
+batches cover, and **how many recorded events sit above the last batched
+sequence**. That last figure is the one to act on: it is exact for what it names,
+it costs an index range scan bounded by the gap rather than by the ledger's age,
+and it falls to zero when the sink catches up. With no batch cut at all the panel
+says the whole log is outstanding rather than counting it, so a deployment that
+never enabled a sink is not shown an alarming number for a configuration
+choice.
 
 ### At-least-once, and how to deduplicate
 
@@ -1355,7 +1544,9 @@ panel against a receiver whose own logs show nothing wrong. Deduplicating on
 **Settings → Integrations** carries a read-only panel: per sink, whether it is
 configured, the object-lock status, how many batches are waiting and since when,
 what shipped last, the error it is still carrying, and the digest-mismatch
-count. Above them, coverage.
+count. Above them, coverage: the log's head, what the batches cover, and how many
+recorded events are above the last batched sequence — with no batch cut, it says
+the whole log is outstanding rather than counting it.
 
 A digest mismatch is **expected** after an erasure request and is not an alarm:
 the batch was rebuilt without the erased rows, so its bytes no longer match the
@@ -1374,3 +1565,337 @@ With telemetry configured (§11) there are four instruments:
 `trustcenter.auditsink.digest_mismatch`. The two depth gauges are separate
 instruments rather than one carrying a `sink` attribute, and both report even
 while their sink is switched off, so batches left pending stay visible.
+
+## 14. The inbound API
+
+Always reachable, and useless without a credential. There is no environment
+variable that turns it on: `/api/v1/activity` exists in every deployment, and
+answers nothing until an administrator mints a token. Nothing is enabled by
+minting one either — a token only reads what the audit log already holds. The
+one variable this surface reads is `API_RATE_LIMIT_PER_MINUTE`, below, and it
+changes how hard a token may poll rather than what a token may see.
+
+### Minting a token
+
+**API tokens** in the admin navigation, admin-only. An `activity:read` token
+reads the whole audit log, which is more than the audit page shows, so the
+surface that mints one is gated exactly as tightly as the surface that reads
+it — an approver sees neither.
+
+Give the token a name that says what holds it — the system, not the person —
+tick at least one capability, and optionally set an expiry. The credential is
+displayed **once**, on the page that creates it. It is hashed before it is
+stored and there is no way to recover or re-display it: a token somebody has
+lost is revoked and replaced, never recovered. Revoking is immediate and
+permanent; the row stays so the audit log's references to it keep resolving.
+
+There are two capabilities, and a token can do nothing outside them:
+
+| Capability | What it allows |
+| --- | --- |
+| `activity:read` | `GET /api/v1/activity`. Read-only. |
+| `facts:write` | `PUT` and `GET /api/v1/facts` — assert labels about a domain, and read back what a domain currently carries. There is no separate read capability. |
+
+A `facts:write` token carries one more thing: **the labels it may assert**,
+ticked on the same form. A token with no labels ticked can call the facts
+endpoint and change nothing. See *Labels and facts* below before you mint one.
+
+### The rate limit
+
+One token may make `API_RATE_LIMIT_PER_MINUTE` authenticated calls a minute —
+120 unless you say otherwise, counted **per token** rather than per deployment.
+Past it every call answers `429` and names the seconds left in the window. The
+window is a fixed minute; only the budget is a setting.
+
+The counter is one row in Postgres, keyed by a hash of the token id, so it
+holds across replicas and across restarts rather than resetting per process on
+every deploy. It counts *authenticated* calls, not accepted ones: a token
+asking for something its capabilities do not cover is charged for the attempt.
+
+**Raise it freely if your automation polls harder than that.** 120 is not a
+ceiling the mechanism imposes — that was measured, and one counter row sustained
+between several hundred and about 1,500 increments a second on a developer
+laptop, so the default spends well under 1% of what a single token's own counter
+can serve. What the default bounds is the work an admitted call goes on to do,
+not the counting of it.
+
+The accepted range is 1 to 60,000. There is no value that switches the limiter
+off, and the top of the range is where the counter row itself becomes the queue
+— a larger number could not be served anyway.
+
+One thing worth knowing before raising it a long way: because the counter is
+one row *per token*, concurrent calls on the **same** token serialise on that
+row. Against a single row, 16 callers at once still got through at about 1,500
+calls a second but each paid a p99 of ~45ms inside the limiter alone; at 64
+callers throughput fell and p99 passed half a second. Several tokens polling in
+parallel do not have this problem — they are different rows. One token driving
+heavy concurrency does, so prefer a token per consumer over one shared
+credential.
+
+### `GET /api/v1/activity`
+
+Authenticate with a bearer header. The scheme is case-insensitive, the
+credential is not:
+
+```bash
+curl -sS https://trust.example.com/api/v1/activity \
+  -H "authorization: Bearer tc_XXXXXXXX_..."
+```
+
+```json
+{
+  "events": [
+    {
+      "seq": "8213",
+      "at": "2026-09-05T14:51:39.598978Z",
+      "action": "access_request.approved",
+      "actorType": "staff",
+      "subjectType": "access_request",
+      "subjectId": "5f1c9a7e-...",
+      "requestId": "9d4c...",
+      "meta": { "tiers": ["request"] }
+    }
+  ],
+  "cursor": "MTQ3Mjo4MjEz"
+}
+```
+
+Three query parameters, all optional:
+
+- `cursor` — where to resume. Pass back the `cursor` from the previous
+  response, verbatim. It is **opaque**: it encodes more than one value, it is
+  not a sequence number, and a cursor you construct yourself is rejected with
+  400 rather than silently treated as "start from the beginning". A response
+  whose `events` is empty carries `cursor: null` — keep using the last cursor
+  you were given.
+- `action` — a prefix filter. `action=access_grant` matches
+  `access_grant.created` and `access_grant.revoked`.
+- `limit` — 1 to 500, default 100. A value above the cap is clamped, not
+  refused.
+
+Rejections are `401` for a credential that is missing, malformed, unknown,
+revoked or expired — deliberately one answer, because distinguishing them tells
+a caller which credentials nearly worked — `403` for a valid token without the
+capability, `400` for an unusable `cursor` or `limit`, and `429` when a token
+exceeds its per-minute budget — `API_RATE_LIMIT_PER_MINUTE`, 120 by default; see
+*The rate limit* above. Responses are `no-store` and set no cookie.
+
+**The contract is additive.** New action names appear whenever this product
+grows a feature, without a `/v2` and without warning. A consumer must ignore
+action names it does not recognise, and must not treat the set it saw on the
+day it was written as closed. Action names already in the log never change
+meaning, so a consumer that matches on the ones it cares about keeps working.
+
+### What the API never returns, and what it does
+
+`ip`, `ua` and `actor_id` are absent from every response. They are not filtered
+out late — they are not in the query the API runs, so a personal column added
+to the audit log later is withheld by default rather than published until
+somebody notices. `actorType` tells you a staff member approved a request; no
+column tells you which one.
+
+**`meta` is filtered too, per action.** Two kinds of key never leave this
+deployment through the API.
+
+The first is a set of keys **withheld from the API but kept in the ledger**. The
+case that motivates it is `staff.login.denied`: when a sign-in is refused because
+the account belongs to no authorised IdP group, that event records the OIDC
+subject, the email address and the group memberships the IdP claimed —
+deliberately, because "who tried to get in, and what did your directory say about
+them" is exactly the question an access review asks long after there is any
+`staff_user` row to join to. `staff.login_failed` likewise records the IdP's own
+error description, which some directories fill with the account that was
+attempted.
+
+Those belong in your record and not in a third party's automation, so the audit
+row keeps them and the API projection drops them. **An `activity:read` token
+therefore cannot enumerate your staff.** It still sees that a login was refused
+and why (`reason`, and the IdP's error *code*), which is what burst-alerting
+needs. Your own surfaces are unaffected: the admin audit page reads the full row
+behind a staff session, and the audit sink ships the ledger **verbatim** to your
+S3, syslog or OTLP endpoint — a sink that omitted what the ledger holds would not
+be the record it claims to be. Event egress applies the same withholding as the
+API, because an endpoint may be a third-party chat or automation service.
+
+The second is anything **undeclared**. Each action name declares exactly which
+`meta` keys it may carry; a key that is not declared is not written at all, and
+the *name* of the dropped key is recorded on the event so an auditor can find
+every row that lost a field. Two tests enforce it: one resolves every write site
+in the application — the nine content editors included, by reading their
+validation schemas — and fails if a declaration and a call site disagree in
+either direction; the other fails if a withheld key is not also a declared one.
+Adding a field to a content editor's form no longer publishes it silently, which
+until recently it did.
+
+Requesters were never nameable through the API and still are not: requester
+personal data appears in the audit log only in the three columns above, which are
+the ones the API does not select, and that is an invariant the schema is built
+around rather than a habit.
+
+### What read evidence lets you claim, and what it does not
+
+Every call is recorded, at one row per token per day: how many requests the
+token made, and the lowest and highest `seq` it was served. So **"which rows
+has this token seen?" is answerable** — the span covers them — and it is
+answerable for a token that has since been revoked, because the row outlives
+it.
+
+**"At what time, from what address, in which request?" is not.** There is no
+per-call record and no address anywhere in it, by the same choice that keeps
+`ip` out of the API's output. `last_used_at` on the token is coarsened to five
+minutes, so it answers "is this token still in use" and not "when exactly was
+it used" — a deployment that needs per-call detail reads its reverse proxy's
+access log, which is where that evidence belongs and where it is already being
+written.
+
+The daily rows are ordinary operational data: they can be deleted, and nothing
+sweeps them today. They are bounded at one row per token per day, so a token
+polling every minute for a year leaves 365 rows.
+
+### Labels and facts
+
+A **label** is a word your CRM is allowed to say about a domain — `customer`,
+`partner`, `sanctioned` — and which an access rule is allowed to require. It is
+nothing on its own. It has meaning only where a rule names it.
+
+**Only an administrator creates a label**, at `/admin/labels`. The API never
+creates one: a `PUT` naming a key that does not exist is refused with `422` and
+the key it did not recognise, rather than quietly inventing it. That is the
+whole containment story in one sentence — the vocabulary is yours, and a
+compromised or misconfigured integration cannot extend it.
+
+A **fact** is one label asserted on one domain pattern: "`*.acme.example` is
+`customer`". Facts are written by tokens and never by staff. `/admin/facts`
+shows every fact currently held, which token asserted it and when, and offers
+one lever: **delete**. Staff may delete a fact because deleting narrows access,
+and without it a decommissioned integration's facts would stand forever with no
+way to issue a retracting call.
+
+A token asserts only the labels it was minted with. Ticking `customer` and not
+`sanctioned` means a `PUT` naming `sanctioned` is refused with `422` — and,
+just as importantly, that the *absence* of `sanctioned` from a body that token
+sends retracts nothing. A CRM token that syncs an empty set cannot clear a
+label somebody else's token set.
+
+### `PUT` and `GET /api/v1/facts`
+
+The `PUT` body is the **complete** label set for one pattern. It is a
+declaration of state, not a diff: whatever the token controls and does not name
+is retracted, whatever it names is asserted, and labels outside its authority
+are left exactly as they were.
+
+```bash
+curl -sS -X PUT https://trust.example.com/api/v1/facts \
+  -H "authorization: Bearer tc_XXXXXXXX_..." \
+  -H "content-type: application/json" \
+  -d '{"pattern": "*.acme.example", "labels": ["customer"]}'
+```
+
+```json
+{ "pattern": "*.acme.example", "labels": ["customer", "partner"] }
+```
+
+The response is the full resulting set, **including labels this token does not
+control** — `partner` above was set by something else and is reported so the
+caller can see what it did not change. `GET /api/v1/facts?pattern=*.acme.example`
+returns the same shape without writing.
+
+Rejections are `400` for a body that is not shaped right or a pattern that is
+not a legal rule pattern, and `422`, naming the key, for a label that does not
+exist or that this token may not assert. `422` rather than `400` because the
+request was understood perfectly — it asked for something it may not have, and
+a caller that cannot tell which of its labels was refused cannot fix its
+configuration.
+
+Each assertion and each retraction writes its own audit event
+(`api.fact.asserted`, `api.fact.retracted`) attributed to the token, so
+`activity:read` sees the fact traffic as it happens.
+
+### The label-gated rule
+
+At `/admin/rules` a rule may name a **required label**. It then reads: *auto
+approve `*.acme.example`, but only while the CRM says they are a customer.*
+Nothing else about rules changes — priority, pattern specificity and tiers work
+exactly as [§7b](#7b-access-governance) describes.
+
+What differs is what happens when the label is **not** currently asserted, and
+it differs by direction:
+
+- An unmet **`auto_approve`** rule is simply not a candidate. Whatever sits
+  underneath it decides — usually `review`, which is where an unrecognised
+  domain lands anyway.
+- An unmet **`deny`** or **`review`** rule does not step aside. The decision
+  degrades to `review` and a human sees the request.
+
+One sentence covers both: **retracting a label must never widen access.** If a
+rule that refuses is skipped because the system that knew the answer did not
+answer, silence has to mean "ask a person", not "let them in". A CRM that syncs
+an empty set by accident, or a token somebody stole, would otherwise be enough
+to open a door.
+
+When a label requirement changes a decision, the decision's audit event records
+which rules were filtered out, so "why didn't the customer rule fire?" is
+answerable from the log rather than by guesswork.
+
+There is one edge worth knowing if you write rules this way. The two directions
+above are about the *action*; they say nothing about tiers. A label-gated
+auto-approval that grants **narrow** tiers, sitting above an unconditional
+auto-approval that grants **broader** ones, hands out more on retraction than
+on assertion — because the broad rule underneath is what then decides. If you
+gate a rule on a label, the rule underneath it should be `review`, not a wider
+auto-approval. (Anything blanket that carries an agreement still goes to a
+human regardless, which bounds the damage but does not remove it.)
+
+### What a `facts:write` token can reach
+
+Less than "any domain", and the bound is structural rather than a setting.
+
+A fact decides nothing unless a rule refers to it, and a rule pattern is either
+an exact domain or one leading `*.` — there is no catch-all. `*` is not a legal
+pattern and neither is `*.com`-style hand-waving over a whole namespace you do
+not control. So a token can only affect domains **you have already written a
+rule for**, and it can only affect them with labels **an administrator ticked
+when minting it**. A stolen token cannot label a domain into existence.
+
+Two things that bound does not cover, and you should know both:
+
+- **There is no public-suffix awareness.** `*.co.uk` is a syntactically valid
+  pattern, and so is `*.com`. Nothing stops an administrator writing a rule
+  against one, and a rule like that turns a per-customer label into a
+  per-country one. Read your rule list, not just your token list.
+- **A fact outlives the token that asserted it.** Revoking a token stops it
+  writing; it does not retract what it already wrote. That is why
+  `/admin/facts` has a delete — after revoking a compromised token, go and look
+  at what it left behind.
+
+### The pattern trap
+
+`acme.example` and `*.acme.example` are two different patterns, and **a bare
+domain does not match its own wildcard.** A rule for `*.acme.example` is not
+satisfied by a fact on `acme.example`, and a rule for `acme.example` is not
+satisfied by a fact on `*.acme.example`. Nothing infers one from the other,
+here or in the rules engine, because inferring it would silently widen a
+pattern somebody wrote deliberately.
+
+This is the mistake to expect, because both halves look right in isolation and
+the failure is silent: the CRM reports success, the rule never fires, and the
+request lands in the queue as if no integration existed. `/admin/facts` marks a
+fact that no rule can currently use — that warning is the thing to read, and it
+is there for exactly this.
+
+### What the acceptance path ignores
+
+If you use the NDA tier with **domain-scoped** acceptance — one colleague signs
+and the company is covered — labels do not participate in it at all.
+
+That path asks a different question: not "should this request be approved now",
+but "has an operator stated that this is a company we deal with". It answers
+yes only for an unconditional `auto_approve` rule. A rule carrying a label
+requirement does not count, whether the label is currently asserted or not.
+
+This is deliberate and it is not an oversight to be reconciled. The two
+functions disagree because they must: a fact a third party can retract may
+decide today's request, but it may not be the evidence that widens a signed
+agreement to an entire domain — that would mean a CRM edit could activate a
+dormant grant, or retract documents out of a live one mid-term. If you want a
+domain's acceptance to cover colleagues, write an unconditional rule for it.

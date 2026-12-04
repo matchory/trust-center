@@ -16,10 +16,11 @@ import { groupByKey } from '../collections';
 import { validAcceptance } from '../nda/acceptance';
 import { DefaultTemplateMissing, proposeFrom } from '../nda/requirements';
 import { acceptanceScope, defaultTemplateId } from '../nda/settings';
-import { PHASE_TIERS, setGrantGroups, setGrantTiers } from './scope';
+import { grantGroups, grantTiers, PHASE_TIERS, setGrantGroups, setGrantTiers } from './scope';
 import type { ScopeTier } from '../../access-types';
 import type { GrantState } from '../../nda-types';
 import type { Db } from '../db';
+import { publishedDocument } from '../content/documents';
 
 /**
  * `locales` decides which version of an agreement is the effective one, and so
@@ -117,6 +118,68 @@ function grantCoversDocument() {
 }
 
 /**
+ * §4's **live**: a grant that still confers access, or still could.
+ *
+ * Not revoked, and either still running or still inside the window to accept —
+ * `grantState`'s two live readings (`active` and `pending_acceptance`),
+ * expressed as SQL.
+ *
+ * Named here because §4 says what happens otherwise: *if a fourth surface
+ * reads this and filters liveness itself, the two will disagree in the
+ * direction that is cheaper to compute.* Phase 4 wrote it inline in
+ * `blockedGrants`; phase 5's take-down count is the second caller, and two
+ * copies of a liveness rule is one copy that stops being maintained.
+ *
+ * Deliberately **not** `grantConfersDocument()` below, which is stricter: that
+ * one requires `expires_at > now()` and so excludes an inert grant waiting on
+ * an acceptance. Right for "can this be downloaded right now", wrong for "who
+ * would lose access", because an inert grant's holder is precisely somebody
+ * who would.
+ */
+export function grantIsLive(now: Date): SQL {
+	return and(
+		isNull(accessGrant.revokedAt),
+		or(
+			gt(accessGrant.expiresAt, now),
+			and(isNull(accessGrant.expiresAt), gt(accessGrant.acceptanceDueAt, now))
+		)
+	)!;
+}
+
+/**
+ * How many live grants would lose this document if it went away — the number
+ * A6 puts next to the take-down confirmation (spec §9.5).
+ *
+ * Coverage is `grantCoversDocument()`, so an explicit document, a granted tier
+ * and a granted group all count: an operator asking "who is relying on this"
+ * does not care which of the three routes conferred it, and a count that only
+ * saw explicit rows would read zero for a document every tier-scoped grant
+ * covers.
+ *
+ * Liveness is `grantIsLive()` and not `grantConfersDocument()`'s stricter
+ * reading: an inert grant confers nothing *yet*, but its holder was invited to
+ * this document and would lose it, which is exactly what the warning is about.
+ *
+ * Counted in Postgres. The alternative is shipping one row per grant to count
+ * them here, on a page load, for a number that goes in one sentence.
+ */
+export async function documentGrantCount(
+	db: Db,
+	documentId: string,
+	now = new Date()
+): Promise<number> {
+	const [row] = await db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(accessGrant)
+		.innerJoin(document, eq(document.id, documentId))
+		.where(and(grantIsLive(now), grantCoversDocument()));
+
+	// `::int` in the projection, not a bare `count(*)`: `int8` arrives as a
+	// string otherwise, and this is typed `number`.
+	return row?.count ?? 0;
+}
+
+/**
  * Whether a grant confers a document *right now*: it covers it, the grant is
  * live, and the document is one this phase will hand over. Every caller adds
  * only which grants it is asking about.
@@ -134,7 +197,7 @@ function grantConfersDocument() {
 	return and(
 		isNull(accessGrant.revokedAt),
 		gt(accessGrant.expiresAt, sql`now()`),
-		eq(document.status, 'published'),
+		publishedDocument(),
 		inArray(document.tier, [...PHASE_TIERS]),
 		grantCoversDocument()
 	)!;
@@ -381,6 +444,26 @@ export async function countGrantDocuments(
 }
 
 /**
+ * How many documents one grant's scope names, whether or not its clock has
+ * started. `countGrantDocuments` answers 0 for a grant still waiting on an
+ * agreement, which is right for "what can they download" and wrong for the
+ * invitation, which has to say what is on offer. Coverage and the document
+ * filters are the same ones the live count applies; only liveness is left out.
+ */
+export async function countGrantScope(db: Db, grantId: string): Promise<number> {
+	const [row] = await db
+		.select({ total: sql<number>`count(DISTINCT ${document.id})::int` })
+		.from(accessGrant)
+		.innerJoin(
+			document,
+			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())
+		)
+		.where(eq(accessGrant.id, grantId));
+
+	return row?.total ?? 0;
+}
+
+/**
  * Every document a requester may currently download. One query, because scope
  * is a join rather than an opaque column: three sources — explicit documents,
  * whole tiers, whole groups — unioned, and filtered to live grants and
@@ -421,6 +504,38 @@ export async function grantedDocuments(
 	}
 
 	return [...latest].map(([documentId, expiresAt]) => ({ documentId, expiresAt }));
+}
+
+/**
+ * Documents a requester's grants will confer once they accept an agreement:
+ * covered by a live grant that is still inert — approved, waiting on an
+ * acceptance, its clock not started. What the portal lists as "Waiting for
+ * your NDA" (spec §6.9), so they can see what the agreement unlocks.
+ *
+ * A display read and nothing more: it confers nothing, and `mayDownload` never
+ * asks it. Only inert grants count, because theirs are the agreements
+ * `outstandingAgreements` lists for signing; a document an active grant cannot
+ * deliver for some other reason has no agreement the requester could sign, and
+ * listing it as waiting on one would be untrue. The caller removes what is
+ * already downloadable through another grant.
+ */
+export async function documentsAwaitingAcceptance(
+	db: Db,
+	requesterId: string,
+	now = new Date()
+): Promise<string[]> {
+	const rows = await db
+		.selectDistinct({ documentId: document.id })
+		.from(accessGrant)
+		.innerJoin(
+			document,
+			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())
+		)
+		.where(
+			and(eq(accessGrant.requesterId, requesterId), isNull(accessGrant.expiresAt), grantIsLive(now))
+		);
+
+	return rows.map((row) => row.documentId);
 }
 
 /** True when this requester may download this specific document. */
@@ -537,6 +652,70 @@ export async function listGrantsForAdmin(db: Db, now = new Date()): Promise<Admi
 		documentCount: countByGrant.get(row.id) ?? 0,
 		state: grantState(row, now)
 	}));
+}
+
+export interface AdminGrantDetail extends AdminGrantRow {
+	/** For the link to the company page, which is where a domain's whole history is. */
+	companyDomain: string;
+	/** The term the approver chose, which is not derivable from the dates once
+	 *  an inert grant's clock has not started. */
+	termDays: number;
+	/** Null for a staff-initiated invite: there was no request. */
+	requestId: string | null;
+}
+
+/**
+ * One grant, for the detail route A9's column shedding needs (spec §7.4,
+ * `GRANT-DETAIL-MISSING`).
+ *
+ * The scope comes from `grantTiers` and `grantGroups` rather than from a fourth
+ * copy of the list's batched reads: this is one row, so a per-row query *is*
+ * the batched query, and the two readers cannot come to disagree about what a
+ * grant's scope is.
+ */
+export async function getGrantForAdmin(
+	db: Db,
+	id: string,
+	now = new Date()
+): Promise<AdminGrantDetail | null> {
+	const [row] = await db
+		.select({
+			id: accessGrant.id,
+			requesterId: accessGrant.requesterId,
+			requestId: accessGrant.requestId,
+			termDays: accessGrant.termDays,
+			grantedAt: accessGrant.grantedAt,
+			expiresAt: accessGrant.expiresAt,
+			acceptanceDueAt: accessGrant.acceptanceDueAt,
+			revokedAt: accessGrant.revokedAt,
+			email: requester.email,
+			name: requester.name,
+			company: requester.company,
+			companyDomain: requester.companyDomain
+		})
+		.from(accessGrant)
+		.innerJoin(requester, eq(accessGrant.requesterId, requester.id))
+		.where(eq(accessGrant.id, id))
+		.limit(1);
+
+	if (!row) return null;
+
+	const [documents, tiers, groupIds] = await Promise.all([
+		db
+			.select({ count: sql<number>`count(*)::int` })
+			.from(accessGrantDocument)
+			.where(eq(accessGrantDocument.grantId, id)),
+		grantTiers(db, id),
+		grantGroups(db, id)
+	]);
+
+	return {
+		...row,
+		tiers,
+		groupIds,
+		documentCount: documents[0]?.count ?? 0,
+		state: grantState(row, now)
+	};
 }
 
 export const GRANT_DEFAULT_DAYS_SETTING_KEY = 'access.grant_default_days';

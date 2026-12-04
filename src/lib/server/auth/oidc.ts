@@ -46,6 +46,27 @@ export interface PendingLogin {
 	codeVerifier: string;
 }
 
+export const OIDC_STATE_COOKIE = 'tc_oidc_state';
+export const OIDC_VERIFIER_COOKIE = 'tc_oidc_verifier';
+
+/**
+ * The two cookies that carry a login across the redirect to the identity
+ * provider, scoped to `/auth` where the callback reads them. One object for
+ * the set and the delete, as with the session cookies: a deletion whose
+ * attributes differ from the set's is one a browser may not apply. `secure`
+ * follows the deployment's scheme rather than being unconditional, because
+ * these have no `__Host-` prefix to require it and a plain-HTTP development
+ * origin other than localhost must still be able to start a login.
+ */
+export function oidcFlowCookieOptions() {
+	return {
+		path: '/auth',
+		httpOnly: true,
+		sameSite: 'lax',
+		secure: getConfig().baseUrl.startsWith('https://')
+	} as const;
+}
+
 export async function beginLogin(): Promise<PendingLogin> {
 	const oidc = await getOidcConfig();
 	const codeVerifier = client.randomPKCECodeVerifier();
@@ -54,7 +75,7 @@ export async function beginLogin(): Promise<PendingLogin> {
 
 	const url = client.buildAuthorizationUrl(oidc, {
 		redirect_uri: redirectUri(),
-		scope: 'openid email profile groups',
+		scope: getConfig().oidc.scopes,
 		code_challenge: codeChallenge,
 		code_challenge_method: 'S256',
 		state

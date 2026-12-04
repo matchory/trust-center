@@ -8,11 +8,11 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
@@ -24,6 +24,13 @@ jobs:
       - run: pnpm build
       - run: pnpm test:unit
       - run: cp .env.example .env
+      # Declared rather than assumed. tests/helpers/syslog-server.ts generates
+      # the syslog sink's TLS material with `openssl req -addext`, which
+      # ubuntu-latest happens to ship — so a runner image that drops it, or one
+      # with a build older than 1.1.1, would fail inside the adapter's own test
+      # file and read as a broken sink. Failing here names the tool instead.
+      - name: Confirm the integration suite's openssl prerequisite
+        run: openssl version && openssl req -help 2>&1 | grep -q -- -addext
       - run: pnpm test:integration
       # Still needed for the dev IdP the admin specs sign in against, and for the
       # Postgres the e2e suite creates its disposable database inside.

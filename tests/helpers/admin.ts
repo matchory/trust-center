@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { eq, like, not } from 'drizzle-orm';
-import { accessRequest, outboundEmail, rateLimit } from '../../src/lib/server/db/schema';
+import { eq } from 'drizzle-orm';
+import { accessRequest, outboundEmail } from '../../src/lib/server/db/schema';
 import { awaitHydration } from './hydration';
 import type { Db } from '../../src/lib/server/db';
 
@@ -39,6 +39,10 @@ export async function signInAs(page: Page, account: string) {
 	// plus a token exchange, and the first test of a run pays the preview
 	// server's cold start on top. Timing out here reads as a broken guard when
 	// it is only a slow one, which is how this flaked under load before.
+	//
+	// The OIDC callback lands on `/admin` (auth/callback/+server.ts), and phase 3
+	// put the Overview back there — phase 2 had relaxed this to admit the
+	// forward to `/admin/insights` while `/admin` was a redirect (spec §9.8).
 	await expect(page).toHaveURL(/\/admin$/, { timeout: 20_000 });
 }
 
@@ -80,6 +84,30 @@ export async function submitAndWait(page: Page, testId: string, action: string) 
 		),
 		page.getByTestId(testId).click()
 	]);
+}
+
+/**
+ * Puts a PDF on a document through the form an operator would use, and waits
+ * for the upload to land.
+ *
+ * The caller is already on the document's page and owns the buffer: the upload
+ * spec builds fixtures of a deliberate page count and size, and the screenshot
+ * harness wants a plausible one. What is shared is the three-part contract this
+ * form has — `file-input-{locale}`, `file-upload-{locale}`, `?/uploadFile` —
+ * which was asserted from two spec files that cannot import each other, so a
+ * renamed test id broke one of them silently.
+ */
+export async function uploadFile(
+	page: Page,
+	locale: string,
+	file: { name: string; buffer: Buffer }
+) {
+	await page.getByTestId(`file-input-${locale}`).setInputFiles({
+		name: file.name,
+		mimeType: 'application/pdf',
+		buffer: file.buffer
+	});
+	await submitAndWait(page, `file-upload-${locale}`, '?/uploadFile');
 }
 
 /**
@@ -170,24 +198,17 @@ export async function seedRequestForAgreement(
 	// matches, so the request lands in the queue rather than auto-approving.
 	const email = `nda-${stamp}@nomatch-${stamp}.example`;
 
-	// The submission limiter allows five per hour per *client address* as well
-	// as per email, and every spec in a run shares one. Reset it the way
-	// `request.spec.ts` and `access-journey.spec.ts` already do — without this
-	// the helper passes alone and fails in a full run.
-	//
-	// Every address bucket, and nothing else. A full run submits far more than
-	// the five-per-hour the address limiter allows, so specs must clear it. The
-	// email buckets are spared because the flood case below asserts one of
-	// them, and a delete landing mid-flood is what made that case fail only in
-	// full runs.
-	await db.delete(rateLimit).where(not(like(rateLimit.key, 'request:email:%')));
-
+	// No rate-limit reset here any more: `tests/e2e/fixtures.ts` gives every
+	// case its own client address, so this one submission spends nobody else's
+	// five-per-hour allowance and needs nobody else's cleared. The sweep that
+	// stood here spared only `request:email:%` and deleted every other spec's
+	// buckets, which is what FLOOD-FLAKE was.
 	await page.goto('/de/request');
 	await awaitHydration(page);
 	await page.fill('input[name="email"]', email);
 	await page.fill('input[name="name"]', 'E2E Person');
 	await page.fill('input[name="company"]', 'Acme');
-	await page.check(`input[name="documentIds"][value="${documentId}"]`);
+	await page.check(`input[name="documents"][value="${documentId}"]`);
 	await page.click('button[type="submit"]');
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 

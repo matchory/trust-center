@@ -34,12 +34,43 @@ export const auditEvent = pgTable(
 		index('audit_event_subject_idx').on(table.subjectType, table.subjectId),
 		index('audit_event_at_idx').on(table.at),
 		index('audit_event_actor_idx').on(table.actorType, table.actorId),
-		// Widened by hand in drizzle/0025 for the 'subscriber' actor (spec §10.1):
-		// Drizzle regenerates check constraints rather than altering them, so this
-		// text is kept in sync with that migration's hand-written ALTER by hand too.
+		// The Overview's "last published" (spec §8.3) asks for the newest event
+		// whose action ends in `.published`. A leading `%` is unindexable and
+		// nothing here indexes `action` at all, so without this the planner walks
+		// `audit_event_seq_unique` backwards until it meets a publish row — the
+		// cost being every event written *since* the last publish, and a scan of
+		// the whole ledger on a deployment that has never published one.
+		//
+		// `audit_event` is append-only and never pruned, so that degrades
+		// permanently: the same class of unbounded scan the audit-sink spec's
+		// B1 §4.1 rewrote `unshippedTail` to retire.
+		//
+		// Partial, and the predicate is written exactly as the query writes it —
+		// Postgres matches a partial index by comparing predicates, so the two
+		// must stay identical or the index is silently unused. `seq DESC` so the
+		// LIMIT 1 is the index's first row.
+		//
+		// **`.nullsFirst()` is load-bearing** (`INDEX-NULLS-ORDERING`, drizzle/0034).
+		// Drizzle's bare `.desc()` emits `DESC NULLS LAST`; `lastPublishedAt`'s
+		// `ORDER BY seq DESC` means `DESC NULLS FIRST`, and Postgres treats those
+		// as different orderings even on a NOT NULL column. Declared the first
+		// way, this index was used for its predicate and the plan sorted anyway —
+		// no error, no slower measurement, the benefit simply gone with the
+		// index's name still in the plan. `tests/integration/publish-plan.test.ts`
+		// asserts the absence of the `Sort` node, because asserting the name
+		// passes on an index that has stopped helping.
+		index('audit_event_published_idx')
+			.on(table.seq.desc().nullsFirst())
+			.where(sql`${table.action} LIKE '%.published'`),
+		// Widened by hand in drizzle/0025 for the 'subscriber' actor (spec §10.1)
+		// and in drizzle/0029 for 'api-token' (spec §8.1): Drizzle regenerates
+		// check constraints rather than altering them, so this text is kept in
+		// sync with those migrations' hand-written ALTERs by hand too. The
+		// `AuditActor` union is the other half — `tests/integration/audit.test.ts`
+		// asserts every one of its members inserts, so the two cannot drift.
 		check(
 			'audit_event_actor_type_check',
-			sql`${table.actorType} IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system')`
+			sql`${table.actorType} IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system', 'api-token')`
 		)
 	]
 );
