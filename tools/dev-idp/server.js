@@ -76,7 +76,12 @@ const provider = new Provider(ISSUER, {
 		devInteractions: { enabled: true }
 	},
 	async findAccount(_ctx, id) {
-		const user = BY_SUB[id] ?? slotAccount(id);
+		// The login screen invites "any login", so a fixture's email address is
+		// accepted too: every fixture's email is `{sub}@example.test`. An unknown
+		// name leaves the provider with no account, which it reports only as a
+		// bare server_error page.
+		const sub = id.endsWith('@example.test') ? id.slice(0, -'@example.test'.length) : id;
+		const user = BY_SUB[sub] ?? slotAccount(sub);
 		if (!user) return undefined;
 		return {
 			accountId: id,
