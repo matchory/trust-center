@@ -35,7 +35,7 @@ For a real deployment, everything runs from one compose file:
 
 ```sh
 cp .env.example .env
-# Set POSTGRES_PASSWORD, BASE_URL, and the OIDC_* values.
+# Set POSTGRES_PASSWORD, BASE_URL, the OIDC_* values, SMTP_URL and MAIL_FROM.
 docker compose up -d
 ```
 
