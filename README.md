@@ -39,6 +39,10 @@ cp .env.example .env
 docker compose up -d
 ```
 
+Compose pulls the published image, `ghcr.io/matchory/trust-center` (amd64 and arm64), and
+builds from the checkout only when it cannot. Pin a release with
+`TRUST_CENTER_IMAGE=ghcr.io/matchory/trust-center:<version>` in `.env`.
+
 See [`docs/self-hosting.md`](./docs/self-hosting.md) for every environment variable, worked
 Keycloak and Authentik setups, reverse-proxy configuration, and backups.
 

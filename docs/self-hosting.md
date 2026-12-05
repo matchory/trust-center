@@ -25,6 +25,18 @@ cp .env.example .env
 docker compose up -d
 ```
 
+Compose pulls the published image, `ghcr.io/matchory/trust-center`, built for
+`linux/amd64` and `linux/arm64`. `latest` follows the newest release; for a
+deployment you upgrade on purpose, pin a version in `.env`:
+
+```bash
+TRUST_CENTER_IMAGE=ghcr.io/matchory/trust-center:0.1.0
+```
+
+Each release's notes give the image digest and the command that verifies the
+image was built from this repository by its release workflow
+(`gh attestation verify`).
+
 The application applies its own database migrations at start, so there is no
 separate setup step. Open `${BASE_URL}/auth/login` and sign in.
 
@@ -200,10 +212,17 @@ cp messages/en.json messages/fr.json
 # 2. List the locale so Paraglide compiles it.
 #    project.inlang/settings.json → "locales": ["de", "en", "fr"]
 
-# 3. Rebuild and enable it.
+# 3. Build your own image under a local name, and enable the locale.
+#    In .env, so every later command uses them:
+#      TRUST_CENTER_IMAGE=trust-center:local
+#      LOCALES=de,en,fr
 docker compose build app
-LOCALES=de,en,fr docker compose up -d
+docker compose up -d
 ```
+
+The local name matters: under the default name, `docker compose pull` would
+replace your build with the published image, which does not have your catalog,
+and the next start would refuse the locale.
 
 Every page lives at a locale-prefixed URL (`/de/documents`), and the unprefixed
 root negotiates once from `Accept-Language` and redirects.
@@ -239,10 +258,13 @@ triggers. A restore that expects to prune it will fail.
 ## 7. Upgrading
 
 ```bash
-git pull
-docker compose build app
+# With TRUST_CENTER_IMAGE pinned, raise the version in .env first.
+docker compose pull app
 docker compose up -d
 ```
+
+A deployment that builds its own image (see adding a language, above) runs
+`git pull` and `docker compose build app` in place of the pull.
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
