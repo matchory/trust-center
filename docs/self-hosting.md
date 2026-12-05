@@ -1,7 +1,9 @@
 # Self-hosting the Trust Center
 
-The whole deployment is one application container and one Postgres. Nothing
-else is contacted at runtime except your OIDC issuer.
+The whole deployment is one application container and one Postgres. At
+runtime it contacts your OIDC issuer and your mail server. Everything else it
+can send — telemetry (§11), event egress (§12), the audit log sink (§13) — is
+off until you configure it, and goes only to destinations you name (§9).
 
 ## 1. What you need
 
@@ -13,15 +15,18 @@ else is contacted at runtime except your OIDC issuer.
   so there is no local account store and no password to manage.
 - **A reverse proxy that terminates TLS.** The container speaks plain HTTP on
   port 3000 and binds to localhost in the supplied compose file.
-
-Phase 1 needs no other external service. There is no mail server yet, because
-nothing sends mail yet.
+- **An SMTP server** for `SMTP_URL`. The links a requester confirms their
+  address and signs in with arrive by mail, as do decisions, invitations,
+  expiry reminders, signed agreements, and staff notice of new requests.
+  Without it mail is queued and never sent (§7a): a supported configuration
+  for a build or a trial, but on a public portal nobody can complete a request.
 
 ## 2. Quick start
 
 ```bash
 cp .env.example .env
-# Set at least: POSTGRES_PASSWORD, BASE_URL, and the OIDC_* values.
+# Set at least: POSTGRES_PASSWORD, BASE_URL, the OIDC_* values, SMTP_URL and
+# MAIL_FROM. The example's mail values point at the development Mailpit.
 docker compose up -d
 ```
 

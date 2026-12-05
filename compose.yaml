@@ -20,6 +20,62 @@ services:
       OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:?set OIDC_ADMIN_GROUP}
       OIDC_APPROVER_GROUP: ${OIDC_APPROVER_GROUP:-}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      # Defaulted here rather than passed through: a name passed with no value
+      # makes Docker remove it from the container, the image's own ENV included,
+      # and adapter-node's 512K default would then refuse uploads before the
+      # upload route's own limit could.
+      BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-32M}
+      # Every other setting docs/self-hosting.md documents, passed through by name
+      # from .env. One left out of .env is absent in the container and the app's
+      # own default applies; that removal is why nothing the image sets is listed
+      # here. Not env_file: .env.example is also the development file, and its
+      # STORAGE_DIR would move uploads off the volume. STORAGE_DIR and PORT are
+      # fixed by the image, the volume and the port below.
+      MAX_PDF_PAGES:
+      OIDC_GROUPS_CLAIM:
+      OIDC_SCOPES:
+      SESSION_TTL_HOURS:
+      RUN_MIGRATIONS:
+      RUN_JOBS:
+      SMTP_URL:
+      MAIL_FROM:
+      MAIL_RETENTION_DAYS:
+      STAFF_NOTIFICATION_EMAIL:
+      OTEL_EXPORTER_OTLP_ENDPOINT:
+      OTEL_SERVICE_NAME:
+      OTEL_EXPORTER_OTLP_HEADERS:
+      OTEL_TRACES_SAMPLER_ARG:
+      REQUESTER_SESSION_TTL_HOURS:
+      MAGIC_LINK_TTL_MINUTES:
+      ACCESS_GRANT_DEFAULT_DAYS:
+      ACCESS_GRANT_REMINDER_DAYS:
+      NDA_ACCEPTANCE_DUE_DAYS:
+      NDA_FONT_DIR:
+      EVENT_EGRESS_ENABLED:
+      EVENT_SIGNING_KEY:
+      EVENT_EGRESS_ALLOW:
+      AUDIT_SINK_ENABLED:
+      AUDIT_SINK_BATCH_ROWS:
+      AUDIT_SINK_BATCH_MAX_AGE:
+      AUDIT_SINK_BATCH_MAX_BYTES:
+      AUDIT_SINK_ATTEST_INTERVAL:
+      AUDIT_SINK_S3_BUCKET:
+      AUDIT_SINK_S3_REGION:
+      AUDIT_SINK_S3_ACCESS_KEY_ID:
+      AUDIT_SINK_S3_SECRET_ACCESS_KEY:
+      AUDIT_SINK_S3_ENDPOINT:
+      AUDIT_SINK_S3_PREFIX:
+      AUDIT_SINK_SYSLOG_URL:
+      AUDIT_SINK_SYSLOG_CA:
+      AUDIT_SINK_SYSLOG_CLIENT_CERT:
+      AUDIT_SINK_SYSLOG_CLIENT_KEY:
+      AUDIT_SINK_SYSLOG_FACILITY:
+      AUDIT_SINK_SYSLOG_MAX_MESSAGE_BYTES:
+      API_RATE_LIMIT_PER_MINUTE:
+      ADDRESS_HEADER:
+      XFF_DEPTH:
+      ORIGIN:
+      PROTOCOL_HEADER:
     ports:
       - host_ip: 127.0.0.1
         target: 3000
