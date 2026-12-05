@@ -1,0 +1,98 @@
+name: Release
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions: {}
+
+jobs:
+  # The whole CI pipeline again, on the tagged commit. A tag is not proof that
+  # its commit ever passed CI — it can be pushed on any commit — and the image is
+  # the one artefact a self-hoster runs, so it is published only behind the same
+  # gate as main.
+  verify:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub release
+      packages: write # the image on ghcr.io
+      id-token: write # signing the provenance attestation
+      attestations: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # arm64 is built under emulation rather than cross-built: the install runs
+      # inside each platform's build, so pnpm picks that platform's own native
+      # packages (@napi-rs/canvas ships one per platform). QEMU costs only build
+      # time, and operators on arm64 hosts would otherwise run amd64 emulated.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # v1.2.3 publishes 1.2.3, 1.2, 1 and latest. Below 1.0 the major tag is
+      # withheld, because `0` would promise a compatibility that 0.x does not
+      # keep. A pre-release (v1.0.0-rc.1) gets only its exact version.
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref_name, 'v0.') }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          provenance: mode=max
+          sbom: true
+      # A GitHub attestation on top of BuildKit's own provenance, because this one
+      # is what `gh attestation verify` checks: an operator can confirm the image
+      # was built by this workflow from this repository without trusting us.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          version="${TAG#v}"
+          prerelease=()
+          if [[ "$version" == *-* ]]; then prerelease=(--prerelease); fi
+          notes=$(cat <<EOF
+          ## Container image
+
+          \`\`\`sh
+          docker pull ${IMAGE}:${version}
+          \`\`\`
+
+          Digest: \`${DIGEST}\`
+
+          Verify that this image was built from this repository by its release workflow:
+
+          \`\`\`sh
+          gh attestation verify oci://${IMAGE}:${version} --repo ${GITHUB_REPOSITORY}
+          \`\`\`
+          EOF
+          )
+          gh release create "$TAG" --verify-tag --generate-notes "${prerelease[@]}" --notes "$notes"

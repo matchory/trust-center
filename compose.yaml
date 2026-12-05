@@ -2,8 +2,12 @@
 # See docs/self-hosting.md for every variable and for the OIDC setup.
 services:
   app:
+    # Compose pulls the published image and builds from this checkout only when
+    # the image cannot be pulled. A build with your own catalogs (a new
+    # language) sets TRUST_CENTER_IMAGE to a local name, so a later
+    # `docker compose pull` cannot replace it with the published one.
+    image: ${TRUST_CENTER_IMAGE:-ghcr.io/matchory/trust-center:latest}
     build: .
-    image: trust-center:local
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://trustcenter:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/trustcenter
