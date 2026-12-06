@@ -15,6 +15,8 @@ off until you configure it, and goes only to destinations you name (§9).
   so there is no local account store and no password to manage.
 - **A reverse proxy that terminates TLS.** The container speaks plain HTTP on
   port 3000 and binds to localhost in the supplied compose file.
+- **Somewhere to keep uploaded files:** an S3-compatible bucket (§6), or a
+  persistent volume on a single host.
 - **An SMTP server** for `SMTP_URL`. The links a requester confirms their
   address and signs in with arrive by mail, as do decisions, invitations,
   expiry reminders, signed agreements, and staff notice of new requests.
@@ -58,7 +60,13 @@ refusal is recorded in the audit log.
 | `BASE_URL` | yes | — | The public origin this deployment is reached at. Used for the OIDC redirect URI, canonical URLs, and the sitemap. Must match what visitors type, including the scheme. A trailing slash is ignored. |
 | `LOCALES` | no | `de,en` | Locales this deployment serves. Must be a subset of the locales compiled into the image — the app refuses to start otherwise. See §5. |
 | `DEFAULT_LOCALE` | no | `de` | The locale an unprefixed request negotiates to, and the fallback shown when content is untranslated. Must be one of `LOCALES`. |
-| `STORAGE_DIR` | no | `/data/storage` | Where uploaded documents and branding assets are written. Must be a persistent volume. Nothing here is ever served directly; every read goes through the audited download endpoint. |
+| `STORAGE_DIR` | no | `/data/storage` | Where uploaded documents and branding assets are written when no bucket is configured. Must be a persistent volume. Nothing here is ever served directly; every read goes through the audited download endpoint. Ignored once `STORAGE_S3_BUCKET` is set. |
+| `STORAGE_S3_BUCKET` | no | — | An S3-compatible bucket for uploads, in place of `STORAGE_DIR`. Required together with `_REGION`, `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY`; setting some and not others refuses to boot. See §6. |
+| `STORAGE_S3_REGION` | with a bucket | — | Region for request signing. |
+| `STORAGE_S3_ACCESS_KEY_ID` | with a bucket | — | Access key. It needs get, put and delete on objects in the bucket, and nothing else. |
+| `STORAGE_S3_SECRET_ACCESS_KEY` | with a bucket | — | Secret for the access key. |
+| `STORAGE_S3_ENDPOINT` | no | — | An `http://` or `https://` URL for a store other than AWS (MinIO, Cloudflare R2, Hetzner, Wasabi and the like), addressed path-style. Leave unset for AWS S3. |
+| `STORAGE_S3_PREFIX` | no | — | A path inside the bucket that every object is written under, for a bucket shared with something else. Leading and trailing slashes are ignored. |
 | `MAX_UPLOAD_MB` | no | `25` | Largest accepted upload. Keep `BODY_SIZE_LIMIT` at or above this. |
 | `MAX_PDF_PAGES` | no | `1000` | Largest accepted PDF, in pages. Bytes are not what a watermarked download costs — see §7b. Applies to new uploads only. |
 | `OIDC_ISSUER` | yes | — | Issuer URL. Discovery is fetched from `${OIDC_ISSUER}/.well-known/openid-configuration`. |
@@ -238,11 +246,46 @@ Two things hold state, and **a restore needs both**:
 
 - **Postgres** — all content, the audit log, staff users and sessions, and the
   branding record.
-- **The `storage` volume** — the uploaded files themselves. The database stores
-  only an opaque key, a digest, and a size.
+- **The uploaded files** — documents, branding assets, signed agreements and
+  mail attachments, in a bucket or on the `storage` volume. The database
+  stores only an opaque key, a digest, and a size.
 
 A database restored without its objects leaves documents that list on the
-portal but fail to download. Back them up together:
+portal but fail to download.
+
+### Object storage (recommended)
+
+Set `STORAGE_S3_BUCKET`, `STORAGE_S3_REGION`, `STORAGE_S3_ACCESS_KEY_ID` and
+`STORAGE_S3_SECRET_ACCESS_KEY` (§3), plus `STORAGE_S3_ENDPOINT` for any store
+that is not AWS. Uploads then go to the bucket and `STORAGE_DIR` is not used,
+so the container needs no volume and can be replaced or moved freely.
+
+- **Keep the bucket private.** The app never hands out a link to an object:
+  every read goes through its own download endpoints, which check access,
+  watermark where the tier requires it, and write the audit event. A public
+  bucket would let anyone who learns a key skip all three.
+- **Permissions:** the keys need get, put and delete on objects in the bucket
+  (on AWS, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject`). They do not
+  need to list it.
+- **Checked at startup.** The app writes a one-byte object and deletes it
+  again before it serves anything. If either fails, it logs
+  `Storage check failed for bucket "…"` with the HTTP status (or `network` or
+  `timeout`) and exits, so a wrong bucket, region, endpoint or key stops the
+  deploy rather than the first upload.
+
+Back up the bucket with your provider's own tools — versioning, replication,
+or a scheduled copy — and take the database dump at the same time:
+
+```bash
+docker compose exec -T postgres pg_dump -U trustcenter trustcenter \
+  | gzip > trustcenter-$(date +%F).sql.gz
+```
+
+### A volume on a single host
+
+Without a bucket, uploads are written to `STORAGE_DIR`, which `compose.yaml`
+mounts as the `storage` volume. That ties the deployment to the host holding
+the volume. Back the volume up together with the database:
 
 ```bash
 docker compose exec -T postgres pg_dump -U trustcenter trustcenter \
