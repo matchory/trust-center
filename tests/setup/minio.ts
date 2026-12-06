@@ -5,6 +5,11 @@ const ACCESS_KEY = 'auditsink';
 const SECRET_KEY = 'auditsinksecret';
 const BUCKET = 'audit';
 const REGION = 'us-east-1';
+/**
+ * A second, plain bucket for the storage adapter. Storage deletes must really
+ * remove objects, which the audit bucket's default retention exists to prevent.
+ */
+const STORAGE_BUCKET = 'storage';
 
 let container: StartedTestContainer | undefined;
 
@@ -48,6 +53,20 @@ async function createLockedBucket(endpoint: string): Promise<void> {
 	}
 }
 
+async function createPlainBucket(endpoint: string): Promise<void> {
+	const client = new AwsClient({
+		accessKeyId: ACCESS_KEY,
+		secretAccessKey: SECRET_KEY,
+		service: 's3',
+		region: REGION
+	});
+
+	const created = await client.fetch(`${endpoint}/${STORAGE_BUCKET}`, { method: 'PUT' });
+	if (!created.ok) {
+		throw new Error(`MinIO: creating the storage bucket failed with ${created.status}`);
+	}
+}
+
 /**
  * Pinned by digest, and to a registry that serves it without a login.
  * `quay.io/minio/minio:latest` was what this used until the pull began to be
@@ -79,9 +98,11 @@ export async function setup() {
 
 	const endpoint = `http://${container.getHost()}:${container.getMappedPort(9000)}`;
 	await createLockedBucket(endpoint);
+	await createPlainBucket(endpoint);
 
 	process.env.TEST_S3_ENDPOINT = endpoint;
 	process.env.TEST_S3_BUCKET = BUCKET;
+	process.env.TEST_S3_STORAGE_BUCKET = STORAGE_BUCKET;
 	process.env.TEST_S3_REGION = REGION;
 	process.env.TEST_S3_ACCESS_KEY = ACCESS_KEY;
 	process.env.TEST_S3_SECRET_KEY = SECRET_KEY;

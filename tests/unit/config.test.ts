@@ -373,3 +373,49 @@ describe('audit sink configuration', () => {
 		expect(config.auditSink.maxAgeMs).toBe(15 * 60_000);
 	});
 });
+
+describe('S3 storage', () => {
+	const s3 = {
+		STORAGE_S3_BUCKET: 'docs',
+		STORAGE_S3_REGION: 'eu-central-1',
+		STORAGE_S3_ACCESS_KEY_ID: 'k',
+		STORAGE_S3_SECRET_ACCESS_KEY: 's'
+	};
+
+	it('leaves storage local when no bucket is set', () => {
+		expect(parseConfig(valid, COMPILED).storageS3).toBeUndefined();
+	});
+
+	it('accepts a complete configuration', () => {
+		expect(parseConfig({ ...valid, ...s3 }, COMPILED).storageS3).toEqual({
+			bucket: 'docs',
+			region: 'eu-central-1',
+			endpoint: undefined,
+			accessKeyId: 'k',
+			secretAccessKey: 's',
+			prefix: undefined
+		});
+	});
+
+	it('refuses a partial configuration', () => {
+		expect(() => parseConfig({ ...valid, STORAGE_S3_BUCKET: 'docs' }, COMPILED)).toThrow(
+			/STORAGE_S3_/
+		);
+	});
+
+	it('refuses an endpoint that is not a URL', () => {
+		expect(() =>
+			parseConfig({ ...valid, ...s3, STORAGE_S3_ENDPOINT: 'minio:9000' }, COMPILED)
+		).toThrow(/STORAGE_S3_ENDPOINT/);
+	});
+
+	it('trims slashes from the prefix', () => {
+		const config = parseConfig({ ...valid, ...s3, STORAGE_S3_PREFIX: '/trust/center/' }, COMPILED);
+		expect(config.storageS3?.prefix).toBe('trust/center');
+	});
+
+	it('treats a prefix of only slashes as no prefix', () => {
+		const config = parseConfig({ ...valid, ...s3, STORAGE_S3_PREFIX: '//' }, COMPILED);
+		expect(config.storageS3?.prefix).toBeUndefined();
+	});
+});

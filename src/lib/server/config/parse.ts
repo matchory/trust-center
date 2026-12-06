@@ -113,6 +113,20 @@ const localeList = z
 			.filter((entry) => entry.length > 0)
 	);
 
+/**
+ * Object storage for uploads, in place of `STORAGE_DIR`. The same shape as the
+ * audit sink's S3 settings, so an operator configures both the same way.
+ */
+export interface S3StorageConfig {
+	bucket: string;
+	region: string;
+	endpoint: string | undefined;
+	accessKeyId: string;
+	secretAccessKey: string;
+	/** Without leading or trailing slashes, so a key never gains an empty segment. */
+	prefix: string | undefined;
+}
+
 export interface AppConfig {
 	databaseUrl: string;
 	baseUrl: string;
@@ -120,6 +134,8 @@ export interface AppConfig {
 	locales: readonly string[];
 	defaultLocale: string;
 	storageDir: string;
+	/** Set when STORAGE_S3_BUCKET is; uploads then go to the bucket, not to `storageDir`. */
+	storageS3: S3StorageConfig | undefined;
 	maxUploadBytes: number;
 	maxPdfPages: number;
 	mailRetentionDays: number;
@@ -215,6 +231,19 @@ function buildSchema(compiledLocales: readonly string[]) {
 			LOCALES: localeList,
 			DEFAULT_LOCALE: z.string().min(1),
 			STORAGE_DIR: z.string().min(1).default('./data/storage'),
+			STORAGE_S3_BUCKET: blankAsUndefined(z.string().min(1)),
+			STORAGE_S3_REGION: blankAsUndefined(z.string().min(1)),
+			// http(s) only: `z.string().url()` alone accepts `minio:9000`, reading
+			// `minio:` as a scheme, which is the likeliest way to forget one.
+			STORAGE_S3_ENDPOINT: blankAsUndefined(
+				z
+					.string()
+					.url()
+					.refine((value) => /^https?:\/\//i.test(value), 'must be an http:// or https:// URL')
+			),
+			STORAGE_S3_ACCESS_KEY_ID: blankAsUndefined(z.string().min(1)),
+			STORAGE_S3_SECRET_ACCESS_KEY: blankAsUndefined(z.string().min(1)),
+			STORAGE_S3_PREFIX: blankAsUndefined(z.string().min(1)),
 			MAX_UPLOAD_MB: z.coerce.number().int().positive().default(25),
 			MAX_PDF_PAGES: z.coerce.number().int().positive().default(1000),
 			OIDC_ISSUER: z.string().url(),
@@ -425,6 +454,26 @@ function buildSchema(compiledLocales: readonly string[]) {
 				});
 			}
 
+			// The same rule as the audit sink's S3 group: three of the four would
+			// boot clean and then fail every upload, so a partial set refuses to boot.
+			const storageS3Fields = [
+				value.STORAGE_S3_BUCKET,
+				value.STORAGE_S3_REGION,
+				value.STORAGE_S3_ACCESS_KEY_ID,
+				value.STORAGE_S3_SECRET_ACCESS_KEY
+			];
+			const storageS3FieldsSet = storageS3Fields.filter((field) => field !== undefined).length;
+
+			if (storageS3FieldsSet > 0 && storageS3FieldsSet < storageS3Fields.length) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['STORAGE_S3_BUCKET'],
+					message:
+						'STORAGE_S3_BUCKET, STORAGE_S3_REGION, STORAGE_S3_ACCESS_KEY_ID and ' +
+						'STORAGE_S3_SECRET_ACCESS_KEY must all be set together, or none at all'
+				});
+			}
+
 			// Half of a mutual-TLS pair is not a weaker configuration, it is a
 			// handshake that fails on every tick — the same reasoning the S3
 			// group rule above carries.
@@ -511,6 +560,16 @@ export function parseConfig(
 		locales: parsed.LOCALES,
 		defaultLocale: parsed.DEFAULT_LOCALE,
 		storageDir: parsed.STORAGE_DIR,
+		storageS3: parsed.STORAGE_S3_BUCKET
+			? {
+					bucket: parsed.STORAGE_S3_BUCKET,
+					region: parsed.STORAGE_S3_REGION!,
+					endpoint: parsed.STORAGE_S3_ENDPOINT,
+					accessKeyId: parsed.STORAGE_S3_ACCESS_KEY_ID!,
+					secretAccessKey: parsed.STORAGE_S3_SECRET_ACCESS_KEY!,
+					prefix: parsed.STORAGE_S3_PREFIX?.replace(/^\/+|\/+$/g, '') || undefined
+				}
+			: undefined,
 		maxUploadBytes: parsed.MAX_UPLOAD_MB * 1024 * 1024,
 		maxPdfPages: parsed.MAX_PDF_PAGES,
 		mailRetentionDays: parsed.MAIL_RETENTION_DAYS,
