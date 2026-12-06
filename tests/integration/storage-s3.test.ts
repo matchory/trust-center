@@ -145,6 +145,62 @@ describe('S3 storage specifics', () => {
 	});
 });
 
+describe('S3 storage retries', () => {
+	/** Answers each call with the next response in turn, counting the calls. */
+	function sequence(...answers: Array<Response | Error>): {
+		fetch: typeof fetch;
+		calls: () => number;
+	} {
+		let calls = 0;
+		return {
+			fetch: async () => {
+				const answer = answers[Math.min(calls++, answers.length - 1)]!;
+				if (answer instanceof Error) throw answer;
+				return answer.clone();
+			},
+			calls: () => calls
+		};
+	}
+
+	it('retries a transient server error', async () => {
+		const fake = sequence(
+			new Response(null, { status: 503 }),
+			new Response(null, { status: 200, headers: { 'content-length': '4' } })
+		);
+		const storage = createS3Storage(config(), { fetch: fake.fetch, retryDelayMs: 0 });
+
+		expect(await storage.stat(newStorageKey())).toEqual({ size: 4 });
+		expect(fake.calls()).toBe(2);
+	});
+
+	it('retries a connection failure', async () => {
+		const fake = sequence(new TypeError('fetch failed'), new Response(null, { status: 204 }));
+		const storage = createS3Storage(config(), { fetch: fake.fetch, retryDelayMs: 0 });
+
+		await expect(storage.delete(newStorageKey())).resolves.toBeUndefined();
+		expect(fake.calls()).toBe(2);
+	});
+
+	it('gives up after three attempts', async () => {
+		const fake = sequence(new Response(null, { status: 503 }));
+		const storage = createS3Storage(config(), { fetch: fake.fetch, retryDelayMs: 0 });
+
+		await expect(storage.delete(newStorageKey())).rejects.toMatchObject({
+			operation: 'delete',
+			status: 503
+		});
+		expect(fake.calls()).toBe(3);
+	});
+
+	it('does not retry a refusal', async () => {
+		const fake = sequence(new Response(null, { status: 403 }));
+		const storage = createS3Storage(config(), { fetch: fake.fetch, retryDelayMs: 0 });
+
+		await expect(storage.stat(newStorageKey())).rejects.toMatchObject({ status: 403 });
+		expect(fake.calls()).toBe(1);
+	});
+});
+
 describe('verifyStorage', () => {
 	it('passes against a reachable bucket and leaves nothing behind', async () => {
 		const storage = createS3Storage(config());

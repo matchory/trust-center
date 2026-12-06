@@ -63,7 +63,7 @@ refusal is recorded in the audit log.
 | `STORAGE_DIR` | no | `/data/storage` | Where uploaded documents and branding assets are written when no bucket is configured. Must be a persistent volume. Nothing here is ever served directly; every read goes through the audited download endpoint. Ignored once `STORAGE_S3_BUCKET` is set. |
 | `STORAGE_S3_BUCKET` | no | — | An S3-compatible bucket for uploads, in place of `STORAGE_DIR`. Required together with `_REGION`, `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY`; setting some and not others refuses to boot. See §6. |
 | `STORAGE_S3_REGION` | with a bucket | — | Region for request signing. |
-| `STORAGE_S3_ACCESS_KEY_ID` | with a bucket | — | Access key. It needs get, put and delete on objects in the bucket, and nothing else. |
+| `STORAGE_S3_ACCESS_KEY_ID` | with a bucket | — | Access key. It needs get, put and delete on objects in the bucket, and should be allowed to list it — see §6 for why. |
 | `STORAGE_S3_SECRET_ACCESS_KEY` | with a bucket | — | Secret for the access key. |
 | `STORAGE_S3_ENDPOINT` | no | — | An `http://` or `https://` URL for a store other than AWS (MinIO, Cloudflare R2, Hetzner, Wasabi and the like), addressed path-style. Leave unset for AWS S3. |
 | `STORAGE_S3_PREFIX` | no | — | A path inside the bucket that every object is written under, for a bucket shared with something else. Leading and trailing slashes are ignored. |
@@ -265,8 +265,12 @@ so the container needs no volume and can be replaced or moved freely.
   watermark where the tier requires it, and write the audit event. A public
   bucket would let anyone who learns a key skip all three.
 - **Permissions:** the keys need get, put and delete on objects in the bucket
-  (on AWS, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject`). They do not
-  need to list it.
+  (on AWS, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject`), and should
+  also be allowed to list it (`s3:ListBucket` on the bucket itself). The app
+  never lists anything, but without that permission AWS answers a request for
+  a missing object with *access denied* instead of *not found*. A document
+  whose file has gone missing then fails with a server error rather than a
+  plain "not found", and the error looks the same as wrong credentials.
 - **Checked at startup.** The app writes a one-byte object and deletes it
   again before it serves anything. If either fails, it logs
   `Storage check failed for bucket "…"` with the HTTP status (or `network` or
