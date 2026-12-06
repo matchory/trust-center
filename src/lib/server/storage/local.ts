@@ -19,7 +19,7 @@ export function newStorageKey(): string {
 	return `${id.slice(0, 2)}/${id.slice(2, 4)}/${id}`;
 }
 
-function assertKey(key: string): void {
+export function assertKey(key: string): void {
 	if (!KEY_PATTERN.test(key)) {
 		throw new Error(`Invalid storage key: ${JSON.stringify(key)}`);
 	}
