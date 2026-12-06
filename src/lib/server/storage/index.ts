@@ -1,5 +1,6 @@
 import { getConfig } from '../config';
-import { createLocalStorage } from './local';
+import { createLocalStorage, newStorageKey } from './local';
+import { createS3Storage } from './s3';
 
 export interface StoredObject {
 	key: string;
@@ -48,7 +49,26 @@ let cached: StorageAdapter | undefined;
 
 /** Lazy, like getConfig() and getDb(): importing this must not require config. */
 export function getStorage(): StorageAdapter {
-	return (cached ??= createLocalStorage(getConfig().storageDir));
+	const { storageS3, storageDir } = getConfig();
+	return (cached ??= storageS3 ? createS3Storage(storageS3) : createLocalStorage(storageDir));
+}
+
+/**
+ * Writes one byte under a fresh key and deletes it again, so a wrong bucket,
+ * region or key stops a deploy instead of waiting to be found at the first
+ * upload. A write rather than a `HEAD`: a bucket `HEAD` needs `s3:ListBucket`,
+ * and without that permission a `HEAD` on a missing object answers 403, the
+ * same as bad credentials. The adapter needs only get, put and delete on
+ * objects, and this check asks for no more.
+ */
+export async function verifyStorage(storage: StorageAdapter, bucket: string): Promise<void> {
+	try {
+		const { key } = await storage.put(newStorageKey(), new Uint8Array([0]));
+		await storage.delete(key);
+	} catch (cause) {
+		const reason = cause instanceof Error ? cause.message : String(cause);
+		throw new Error(`Storage check failed for bucket "${bucket}": ${reason}`, { cause });
+	}
 }
 
 export { createLocalStorage, newStorageKey } from './local';

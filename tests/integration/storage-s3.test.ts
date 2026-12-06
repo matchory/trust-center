@@ -1,6 +1,6 @@
 import { AwsClient } from 'aws4fetch';
 import { describe, expect, it, vi } from 'vitest';
-import { StorageError } from '../../src/lib/server/storage';
+import { StorageError, verifyStorage, type StorageAdapter } from '../../src/lib/server/storage';
 import { newStorageKey } from '../../src/lib/server/storage/local';
 import { createS3Storage } from '../../src/lib/server/storage/s3';
 import type { S3StorageConfig } from '../../src/lib/server/config/parse';
@@ -142,5 +142,73 @@ describe('S3 storage specifics', () => {
 		for await (const chunk of stream as unknown as AsyncIterable<Uint8Array>) chunks.push(...chunk);
 
 		expect(chunks).toEqual([9]);
+	});
+});
+
+describe('verifyStorage', () => {
+	it('passes against a reachable bucket and leaves nothing behind', async () => {
+		const storage = createS3Storage(config());
+		const written: string[] = [];
+		const recording: StorageAdapter = {
+			...storage,
+			put: (key, data) => (written.push(key), storage.put(key, data))
+		};
+
+		await verifyStorage(recording, config().bucket);
+
+		expect(written).toHaveLength(1);
+		expect(await storage.stat(written[0]!)).toBeNull();
+	});
+
+	it('fails for a bucket that does not exist, naming it', async () => {
+		await expect(
+			verifyStorage(createS3Storage(config({ bucket: 'no-such-bucket' })), 'no-such-bucket')
+		).rejects.toThrow(/"no-such-bucket".*404/);
+	});
+
+	it('fails for a wrong secret without echoing it', async () => {
+		const error = await verifyStorage(
+			createS3Storage(config({ secretAccessKey: 'wrong-secret-value' })),
+			config().bucket
+		).then(
+			() => {
+				throw new Error('verifyStorage accepted a wrong secret');
+			},
+			(cause: unknown) => cause as Error
+		);
+
+		expect(error.message).toMatch(/403/);
+		expect(error.message).not.toContain('wrong-secret-value');
+	});
+});
+
+describe('getStorage', () => {
+	it('uses the bucket when STORAGE_S3_BUCKET is set', async () => {
+		// Vitest isolates each file's modules, and this file has not called
+		// getConfig() or getStorage() before, so the memoised singletons are
+		// built from the environment set here.
+		Object.assign(process.env, {
+			DATABASE_URL: process.env.TEST_DATABASE_URL,
+			BASE_URL: 'https://trust.example.com',
+			LOCALES: 'de,en',
+			DEFAULT_LOCALE: 'de',
+			OIDC_ISSUER: 'https://idp.example.com',
+			OIDC_CLIENT_ID: 'trust-center',
+			OIDC_CLIENT_SECRET: 'secret',
+			OIDC_ADMIN_GROUP: 'trust-center-admins',
+			STORAGE_DIR: '/nonexistent/should-not-be-used',
+			STORAGE_S3_BUCKET: process.env.TEST_S3_STORAGE_BUCKET,
+			STORAGE_S3_REGION: process.env.TEST_S3_REGION,
+			STORAGE_S3_ENDPOINT: process.env.TEST_S3_ENDPOINT,
+			STORAGE_S3_ACCESS_KEY_ID: process.env.TEST_S3_ACCESS_KEY,
+			STORAGE_S3_SECRET_ACCESS_KEY: process.env.TEST_S3_SECRET_KEY,
+			STORAGE_S3_PREFIX: 'selected'
+		});
+		const { getStorage } = await import('../../src/lib/server/storage');
+		const key = newStorageKey();
+
+		await getStorage().put(key, new Uint8Array([5]));
+
+		expect((await rawGet(`selected/${key}`)).status).toBe(200);
 	});
 });

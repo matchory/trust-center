@@ -59,6 +59,19 @@ export const init: ServerInit = async () => {
 		process.exit(1);
 	}
 
+	// Before telemetry and migrations, for the same reason as the config check
+	// above: a bucket that cannot be written fails the deploy, not the first upload.
+	const { storageS3 } = getConfig();
+	if (storageS3) {
+		const { getStorage, verifyStorage } = await import('$lib/server/storage');
+		try {
+			await verifyStorage(getStorage(), storageS3.bucket);
+		} catch (cause) {
+			console.error(cause instanceof Error ? cause.message : cause);
+			process.exit(1);
+		}
+	}
+
 	// Before migrations, so a slow migration is itself a span — which is the
 	// observation an operator wants when a deploy is slow to come up.
 	//
