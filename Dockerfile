@@ -51,6 +51,15 @@ ENV NODE_ENV=production \
     BODY_SIZE_LIMIT=32M
 
 EXPOSE 3000
+
+# Exec form with the interpreter's full path: distroless has no shell for the
+# CMD-SHELL form (`docker run --health-cmd` is always that form), and `node` is
+# not on its PATH. adapter-node listens only once `init` has finished, so a 200
+# means migrations ran; the start period covers a slow migration, and a first
+# success ends it early. PORT is fixed above, and the address is loopback, which
+# a HOST=127.0.0.1 deployment still answers on.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=300s --retries=3 \
+  CMD ["/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:3000/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 USER 65532:65532
 
 CMD ["build/index.js"]
