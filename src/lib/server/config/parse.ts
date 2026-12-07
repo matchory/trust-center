@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { resolveFileVariables } from './files';
 import { EgressDestinationRejected, parseAllowList } from '../egress/destination';
 import type { AllowEntry } from '../egress/destination';
 import { SYSLOG_FACILITIES } from '../auditsink/syslog-message';
@@ -567,9 +568,12 @@ function syslogSettings(
 
 export function parseConfig(
 	env: Record<string, string | undefined>,
-	compiledLocales: readonly string[]
+	compiledLocales: readonly string[],
+	/** Injected in tests only, for `NAME_FILE` settings. */
+	read?: (path: string) => string
 ): AppConfig {
-	const result = buildSchema(compiledLocales).safeParse(env);
+	const schema = buildSchema(compiledLocales);
+	const result = schema.safeParse(resolveFileVariables(env, Object.keys(schema.shape), read));
 
 	if (!result.success) {
 		const problems = result.error.issues

@@ -443,3 +443,56 @@ describe('S3 storage', () => {
 		expect(() => parseConfig({ ...valid, [name]: value }, COMPILED)).toThrow(/STORAGE_S3_BUCKET/);
 	});
 });
+
+describe('settings read from files', () => {
+	/** A file system of one directory, `/run/secrets`; any other path is missing. */
+	const files: Record<string, string> = {
+		'/run/secrets/oidc': 'from-a-file\n',
+		'/run/secrets/db': 'postgres://tc:from-a-file@db:5432/tc'
+	};
+	const read = (path: string): string => {
+		const content = files[path];
+		if (content === undefined) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+		return content;
+	};
+	const withoutSecrets: Record<string, string | undefined> = {
+		...valid,
+		OIDC_CLIENT_SECRET: undefined,
+		DATABASE_URL: undefined
+	};
+
+	it('reads NAME_FILE into NAME, dropping the trailing newline', () => {
+		const config = parseConfig(
+			{
+				...withoutSecrets,
+				OIDC_CLIENT_SECRET_FILE: '/run/secrets/oidc',
+				DATABASE_URL_FILE: '/run/secrets/db'
+			},
+			COMPILED,
+			read
+		);
+		expect(config.oidc.clientSecret).toBe('from-a-file');
+		expect(config.databaseUrl).toBe('postgres://tc:from-a-file@db:5432/tc');
+	});
+
+	it('refuses a setting given both ways', () => {
+		expect(() =>
+			parseConfig({ ...valid, OIDC_CLIENT_SECRET_FILE: '/run/secrets/oidc' }, COMPILED, read)
+		).toThrow('Set OIDC_CLIENT_SECRET or OIDC_CLIENT_SECRET_FILE, not both');
+	});
+
+	it('names the path and the code of a file it cannot read', () => {
+		expect(() =>
+			parseConfig(
+				{ ...withoutSecrets, DATABASE_URL: valid.DATABASE_URL, OIDC_CLIENT_SECRET_FILE: '/nope' },
+				COMPILED,
+				read
+			)
+		).toThrow('OIDC_CLIENT_SECRET_FILE: cannot read /nope (ENOENT)');
+	});
+
+	it('ignores a _FILE variable for a name it does not read', () => {
+		// A base image's SSL_CERT_FILE must not be able to stop the app booting.
+		expect(() => parseConfig({ ...valid, SSL_CERT_FILE: '/nope' }, COMPILED, read)).not.toThrow();
+	});
+});
