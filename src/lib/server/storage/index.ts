@@ -31,16 +31,19 @@ export class StorageObjectNotFound extends Error {
 
 /**
  * A backend failure other than a missing object. It carries the operation and
- * the HTTP status (or how the request failed) and nothing else: a provider's
- * response body can name buckets, accounts and request ids, and an error
- * message travels into logs that outlive every erasure path.
+ * the HTTP status (or how the request failed), plus a connection failure's
+ * system code, and nothing else: a provider's response body can name buckets,
+ * accounts and request ids, and an error message travels into logs that
+ * outlive every erasure path.
  */
 export class StorageError extends Error {
 	constructor(
 		readonly operation: 'put' | 'stream' | 'stat' | 'delete',
-		readonly status: number | 'timeout' | 'network'
+		readonly status: number | 'timeout' | 'network',
+		/** For `network`: the system error code, such as `ENOTFOUND`, when there is one. */
+		readonly code?: string
 	) {
-		super(`Storage ${operation} failed: ${status}`);
+		super(`Storage ${operation} failed: ${status}${code ? ` (${code})` : ''}`);
 		this.name = 'StorageError';
 	}
 }

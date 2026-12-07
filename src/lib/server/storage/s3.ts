@@ -10,6 +10,12 @@ import {
 import { assertKey } from './local';
 
 const TIMEOUT_MS = 30_000;
+/**
+ * A PUT's timeout grows by one second per MiB of body, because the wait for
+ * its response headers includes sending the body. A flat 30 s failed every
+ * upload over 30 MiB on a link to the store slower than 1 MiB/s.
+ */
+const UPLOAD_BYTES_PER_MS = (1024 * 1024) / 1000;
 const ATTEMPTS = 3;
 const RETRY_DELAY_MS = 200;
 
@@ -65,16 +71,17 @@ export function createS3Storage(
 		// Signed per attempt, so a retry never reuses a signature or a consumed request.
 		const signed = await client.sign(url, init);
 		const controller = new AbortController();
-		const timer = setTimeout(() => controller.abort(), timeoutMs);
+		const uploadMs = (init.body?.byteLength ?? 0) / UPLOAD_BYTES_PER_MS;
+		const timer = setTimeout(() => controller.abort(), timeoutMs + uploadMs);
 
 		try {
 			return await doFetch(signed, { signal: controller.signal });
 		} catch (cause) {
 			const name = cause instanceof Error ? cause.name : '';
-			throw new StorageError(
-				operation,
-				name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'network'
-			);
+			if (name === 'TimeoutError' || name === 'AbortError') {
+				throw new StorageError(operation, 'timeout');
+			}
+			throw new StorageError(operation, 'network', systemCode(cause));
 		} finally {
 			clearTimeout(timer);
 		}
@@ -161,4 +168,20 @@ export function createS3Storage(
 				throw new StorageError('delete', response.status);
 		}
 	};
+}
+
+/**
+ * The system error code behind a failed fetch, such as `ENOTFOUND`,
+ * `ECONNREFUSED` or `CERT_HAS_EXPIRED`: undici throws a bare `fetch failed`
+ * and puts the reason in `cause`. Only the code is kept, never a message,
+ * which can carry a host or a path into the logs.
+ */
+function systemCode(error: unknown): string | undefined {
+	let current = error;
+	for (let depth = 0; current instanceof Error && depth < 4; depth++) {
+		const code = (current as { code?: unknown }).code;
+		if (typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code)) return code;
+		current = current.cause;
+	}
+	return undefined;
 }

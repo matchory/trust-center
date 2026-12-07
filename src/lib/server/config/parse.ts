@@ -243,7 +243,26 @@ function buildSchema(compiledLocales: readonly string[]) {
 			),
 			STORAGE_S3_ACCESS_KEY_ID: blankAsUndefined(z.string().min(1)),
 			STORAGE_S3_SECRET_ACCESS_KEY: blankAsUndefined(z.string().min(1)),
-			STORAGE_S3_PREFIX: blankAsUndefined(z.string().min(1)),
+			// Written into the request path as it is. `.` and `..` would be resolved
+			// by URL parsing and land objects outside the prefix, and `?` or `#`
+			// would end the path, so a segment is limited to plain key characters.
+			STORAGE_S3_PREFIX: blankAsUndefined(
+				z
+					.string()
+					.min(1)
+					.refine(
+						(value) =>
+							value
+								.replace(/^\/+|\/+$/g, '')
+								.split('/')
+								.every(
+									(segment, _, all) =>
+										(all.length === 1 && segment === '') ||
+										(/^[A-Za-z0-9._-]+$/.test(segment) && segment !== '.' && segment !== '..')
+								),
+						'must be path segments of letters, digits, `.`, `_` and `-`, separated by `/`'
+					)
+			),
 			MAX_UPLOAD_MB: z.coerce.number().int().positive().default(25),
 			MAX_PDF_PAGES: z.coerce.number().int().positive().default(1000),
 			OIDC_ISSUER: z.string().url(),
@@ -471,6 +490,19 @@ function buildSchema(compiledLocales: readonly string[]) {
 					message:
 						'STORAGE_S3_BUCKET, STORAGE_S3_REGION, STORAGE_S3_ACCESS_KEY_ID and ' +
 						'STORAGE_S3_SECRET_ACCESS_KEY must all be set together, or none at all'
+				});
+			}
+
+			// Without a bucket these configure nothing, and uploads would go to
+			// STORAGE_DIR on a deployment whose operator believes they go elsewhere.
+			if (
+				!value.STORAGE_S3_BUCKET &&
+				(value.STORAGE_S3_ENDPOINT !== undefined || value.STORAGE_S3_PREFIX !== undefined)
+			) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['STORAGE_S3_BUCKET'],
+					message: 'STORAGE_S3_ENDPOINT and STORAGE_S3_PREFIX need STORAGE_S3_BUCKET'
 				});
 			}
 

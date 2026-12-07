@@ -1,11 +1,22 @@
-import { eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { documentCategory, document as documentTable } from '../../src/lib/server/db/schema';
+import {
+	auditEvent,
+	documentCategory,
+	documentFile,
+	document as documentTable
+} from '../../src/lib/server/db/schema';
 import {
 	addDocumentFile,
 	createCategory,
 	createDocument,
+	deleteDocument,
+	deleteDocumentFile,
 	getDocumentForAdmin,
 	listPortalDocuments,
 	listPublicDocuments,
@@ -13,6 +24,8 @@ import {
 	setDocumentTranslation,
 	updateDocument
 } from '../../src/lib/server/content/documents';
+import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
+import type { StorageAdapter } from '../../src/lib/server/storage';
 import { readPdfPageCount } from '../../src/lib/server/upload';
 import { blankPdf } from '../helpers/pdf';
 
@@ -343,5 +356,88 @@ describe('document repository', () => {
 		await createDocument(db, { slug: 'avv', categoryId, position: 0 });
 
 		await expect(createDocument(db, { slug: 'avv', categoryId, position: 1 })).rejects.toThrow();
+	});
+});
+
+describe('deleting documents and their files', () => {
+	const staffUserId = randomUUID();
+	let storage: StorageAdapter;
+	/** Fails every delete, as a store that stays down through the retries does. */
+	let failing: StorageAdapter;
+
+	beforeEach(async () => {
+		storage = createLocalStorage(await mkdtemp(join(tmpdir(), 'document-delete-')));
+		failing = { ...storage, delete: () => Promise.reject(new Error('store unavailable')) };
+	});
+
+	async function seedFile(documentId: string): Promise<{ fileId: string; key: string }> {
+		const key = newStorageKey();
+		const stored = await storage.put(key, new TextEncoder().encode('%PDF-1.7'));
+		const fileId = await addDocumentFile(db, {
+			documentId,
+			locale: 'de',
+			storageKey: key,
+			sha256: stored.sha256,
+			sizeBytes: stored.size,
+			filename: 'avv.pdf',
+			contentType: 'application/pdf',
+			validFrom: null,
+			validUntil: null,
+			uploadedByStaffId: null
+		});
+		return { fileId, key };
+	}
+
+	async function events(action: string, subjectId: string) {
+		return db
+			.select()
+			.from(auditEvent)
+			.where(and(eq(auditEvent.action, action), eq(auditEvent.subjectId, subjectId)));
+	}
+
+	it('keeps a file, and records nothing, when its object cannot be deleted', async () => {
+		// Deleting the row before the object, outside a transaction, left an
+		// object nothing named, and the throw skipped the audit event.
+		const { documentId } = await seedPublishedDocument();
+		const { fileId, key } = await seedFile(documentId);
+		const input = { fileId, documentId, staffUserId, ip: undefined };
+
+		await expect(deleteDocumentFile(db, { ...input, storage: failing })).rejects.toThrow(
+			'store unavailable'
+		);
+		expect(await db.select().from(documentFile).where(eq(documentFile.id, fileId))).toHaveLength(1);
+		expect(await events('document_file.deleted', fileId)).toHaveLength(0);
+
+		expect(await deleteDocumentFile(db, { ...input, storage })).toBe(true);
+		expect(await db.select().from(documentFile).where(eq(documentFile.id, fileId))).toHaveLength(0);
+		expect(await storage.stat(key)).toBeNull();
+		expect(await events('document_file.deleted', fileId)).toHaveLength(1);
+	});
+
+	it('records a file deletion once, however often it is submitted', async () => {
+		const { documentId } = await seedPublishedDocument();
+		const { fileId } = await seedFile(documentId);
+		const input = { fileId, documentId, staffUserId, ip: undefined, storage };
+
+		expect(await deleteDocumentFile(db, input)).toBe(true);
+		expect(await deleteDocumentFile(db, input)).toBe(false);
+		expect(await events('document_file.deleted', fileId)).toHaveLength(1);
+	});
+
+	it('keeps a document, and records nothing, when one of its objects cannot be deleted', async () => {
+		const { documentId } = await seedPublishedDocument();
+		const { key } = await seedFile(documentId);
+		const input = { id: documentId, staffUserId, ip: undefined };
+
+		await expect(deleteDocument(db, { ...input, storage: failing })).rejects.toThrow(
+			'store unavailable'
+		);
+		expect(await getDocumentForAdmin(db, documentId)).not.toBeNull();
+		expect(await events('document.deleted', documentId)).toHaveLength(0);
+
+		await deleteDocument(db, { ...input, storage });
+		expect(await getDocumentForAdmin(db, documentId)).toBeNull();
+		expect(await storage.stat(key)).toBeNull();
+		expect(await events('document.deleted', documentId)).toHaveLength(1);
 	});
 });

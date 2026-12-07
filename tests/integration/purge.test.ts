@@ -347,6 +347,31 @@ describe('purging a signatory', () => {
 		expect(await storage.stat(recordKey)).toBeNull();
 	});
 
+	it('rolls back when the record cannot be deleted, so a retry still finds it', async () => {
+		// Deleting after the commit left the signed record in the store, named by
+		// nothing: the purge was recorded and a retry had no key to find.
+		const failing: StorageAdapter = {
+			...storage,
+			delete: () => Promise.reject(new Error('store unavailable'))
+		};
+		await expect(
+			purgeRequester(db, { requesterId, staffUserId, ip: null, storage: failing })
+		).rejects.toThrow('store unavailable');
+
+		const [kept] = await db.select().from(ndaAcceptance).where(eq(ndaAcceptance.id, acceptanceId));
+		expect(kept?.recordPdfKey).toBe(recordKey);
+		const [person] = await db.select().from(requester).where(eq(requester.id, requesterId));
+		expect(person?.purgedAt).toBeNull();
+		const purged = await db
+			.select()
+			.from(auditEvent)
+			.where(and(eq(auditEvent.action, 'requester.purged'), eq(auditEvent.subjectId, requesterId)));
+		expect(purged).toHaveLength(0);
+
+		await purgeRequester(db, { requesterId, staffUserId, ip: null, storage });
+		expect(await storage.stat(recordKey)).toBeNull();
+	});
+
 	it('leaves the acceptance identity fields intact', async () => {
 		// Art. 6(1)(b)/(f) with the 17(3)(e) exemption. Either the record identifies
 		// the counterparty or it should not be retained — pseudonymising these

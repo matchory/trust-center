@@ -202,17 +202,12 @@ export const actions: Actions = {
 		const form = await event.request.formData();
 		const fileId = String(form.get('fileId'));
 
-		const db = getDb();
-		const storageKey = await deleteDocumentFile(db, fileId);
-		if (storageKey) await getStorage().delete(storageKey);
-
-		await recordEvent(db, {
-			action: 'document_file.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'document_file',
-			subjectId: fileId,
+		await deleteDocumentFile(getDb(), {
+			fileId,
+			documentId: event.params.id,
+			staffUserId: event.locals.staff!.id,
 			ip: clientIp(event) ?? undefined,
-			meta: { documentId: event.params.id }
+			storage: getStorage()
 		});
 
 		return { saved: true };
@@ -233,17 +228,11 @@ export const actions: Actions = {
 			error(409, 'Unpublish this document before deleting it.');
 		}
 
-		const storageKeys = await deleteDocument(db, event.params.id);
-		const storage = getStorage();
-		for (const key of storageKeys) await storage.delete(key);
-
-		await recordEvent(db, {
-			action: 'document.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'document',
-			subjectId: event.params.id,
+		await deleteDocument(db, {
+			id: event.params.id,
+			staffUserId: event.locals.staff!.id,
 			ip: clientIp(event) ?? undefined,
-			meta: { files: storageKeys.length }
+			storage: getStorage()
 		});
 
 		redirect(303, localizePath('/admin/documents', event.locals.locale));
