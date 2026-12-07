@@ -1,4 +1,4 @@
-import type { Handle } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
 import { vi } from 'vitest';
 
 type Event = Parameters<Handle>[0]['event'];

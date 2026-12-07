@@ -1,19 +1,19 @@
 <script lang="ts">
-	import DataTable from '$lib/components/admin/DataTable.svelte';
-	import RequestStateBadge from '$lib/components/admin/RequestStateBadge.svelte';
-	import EmptyState from '$lib/components/ui/EmptyState.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import StatCard from '$lib/components/ui/StatCard.svelte';
-	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '$lib/admin-types';
-	import { elapsedParts, formatDate } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
+	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import RequestStateBadge from '#lib/components/admin/RequestStateBadge.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import StatCard from '#lib/components/ui/StatCard.svelte';
+	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '#lib/admin-types.ts';
+	import { elapsedParts, formatDate } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import KeyRound from '@lucide/svelte/icons/key-round';
 	import Clock from '@lucide/svelte/icons/clock';
 	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
-	import { m } from '$lib/paraglide/messages.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();

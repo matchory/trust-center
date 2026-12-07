@@ -1,12 +1,12 @@
 <script lang="ts">
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
-	import { formatDateTime } from '$lib/format';
-	import { m } from '$lib/paraglide/messages.js';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
+	import { formatDateTime } from '#lib/format.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 
 	// Taken from the page's own data rather than imported from
-	// `$lib/server/auditsink/status`: nothing under `$lib/server` may be reached
+	// `#lib/server/auditsink/status`: nothing under `#lib/server` may be reached
 	// from a component, and the load's return type is the same type anyway.
 	type Status = PageData['auditSink'];
 	type Sink = Status['sinks'][number];

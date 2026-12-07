@@ -15,7 +15,7 @@
  * `access_rule`, still shown on the rules page, and still editable and
  * deletable, which is precisely what the audit column is not.
  *
- * Here rather than in `$lib/server/access/rules.ts` because it is a property of
+ * Here rather than in `#lib/server/access/rules.ts` because it is a property of
  * the two routes that write these events, not of rule evaluation, and there are
  * three call sites across the two of them (create, update, delete).
  */

@@ -1,17 +1,17 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import { requireAdminRole } from '$lib/server/admin/guard';
+import { requireAdminRole } from '#lib/server/admin/guard.ts';
 import {
 	createLabel,
 	deleteLabel,
 	labelSchema,
 	LabelInUse,
 	listLabels
-} from '$lib/server/access/labels';
-import { recordEvent } from '$lib/server/audit';
-import { duplicateFail, type AdminActionFailure } from '$lib/server/admin/actions';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+} from '#lib/server/access/labels.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { duplicateFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // Admin only, not approver: a label is what an access rule keys on, so creating

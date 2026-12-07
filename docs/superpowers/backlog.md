@@ -242,7 +242,7 @@ the ones a later task fixed are left out. One line each.
 - The home page and the documents page treat a row's action differently at narrow widths.
 - Non-canonical `?access=` spellings are separate cache keys for the same content.
 - `portalLastUpdated` ignores translation edits and category changes.
-- `StandPanel.svelte` imports a type from `$lib/server`.
+- `StandPanel.svelte` imports a type from `#lib/server`.
 - Subscribe and manage pages nest a group inside a section, so the name is announced twice; a
   fieldset and legend would be quieter. The request page has the same doubled announcement.
 - A subprocessor's legal entity is hidden when it equals its name.

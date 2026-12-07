@@ -23,7 +23,7 @@ import {
 	UsersRound,
 	type LucideIcon
 } from '@lucide/svelte';
-import { m } from '$lib/paraglide/messages.js';
+import { m } from '#lib/paraglide/messages.js';
 
 export type SectionGroup = 'work' | 'content' | 'data' | 'settings';
 

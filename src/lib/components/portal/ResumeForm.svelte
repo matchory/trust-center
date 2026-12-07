@@ -1,8 +1,8 @@
 <script lang="ts">
-	import FieldError from '$lib/components/portal/FieldError.svelte';
+	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
-	import Button from '$lib/components/ui/Button.svelte';
-	import { m } from '$lib/paraglide/messages.js';
+	import Button from '#lib/components/ui/Button.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import PortalField from './PortalField.svelte';
 	import { PORTAL_INPUT_CLASS } from './styles';
 

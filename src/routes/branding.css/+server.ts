@@ -1,5 +1,5 @@
-import { brandingCss, getBranding } from '$lib/server/content/branding';
-import { getDb } from '$lib/server/db/instance';
+import { brandingCss, getBranding } from '#lib/server/content/branding.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ setHeaders }) => {

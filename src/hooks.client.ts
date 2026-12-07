@@ -1,5 +1,5 @@
-import type { ClientInit } from '@sveltejs/kit';
-import { assertIsLocale, overwriteGetLocale } from '$lib/paraglide/runtime.js';
+import type { ClientInit } from '@sveltejs/kit/hooks';
+import { assertIsLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 
 // Paraglide's default client strategy (url → preferredLanguage → baseLocale)
 // resolves independently of `event.locals.locale`, which also honours

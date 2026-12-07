@@ -1,9 +1,9 @@
-import { error, json } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { RULE_PATTERN } from '$lib/server/access/rules';
-import { API_HEADERS, requireToken } from '$lib/server/api/guard';
-import { assertFacts, LabelNotPermitted, readFacts, UnknownLabel } from '$lib/server/api/facts';
-import { getDb } from '$lib/server/db/instance';
+import { RULE_PATTERN } from '#lib/server/access/rules.ts';
+import { API_HEADERS, requireToken } from '#lib/server/api/guard.ts';
+import { assertFacts, LabelNotPermitted, readFacts, UnknownLabel } from '#lib/server/api/facts.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -43,7 +43,7 @@ export const PUT: RequestHandler = async (event) => {
 
 		// The full resulting set, including labels this token does not control
 		// (spec §5.3), so a caller can see what it did not change.
-		return json(result, { headers: API_HEADERS });
+		return Response.json(result, { headers: API_HEADERS });
 	} catch (cause) {
 		// 422 and not 400: the body is well-formed and the request is
 		// understood — it names a label that does not exist, or one this
@@ -67,5 +67,5 @@ export const GET: RequestHandler = async (event) => {
 	const pattern = event.url.searchParams.get('pattern')?.trim().toLowerCase() ?? '';
 	if (!RULE_PATTERN.test(pattern)) error(400, 'invalid pattern');
 
-	return json(await readFacts(getDb(), pattern), { headers: API_HEADERS });
+	return Response.json(await readFacts(getDb(), pattern), { headers: API_HEADERS });
 };

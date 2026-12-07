@@ -1,8 +1,8 @@
-import { duplicateFail, invalidFail } from '$lib/server/admin/actions';
-import { createGroup, groupSchema, listGroups } from '$lib/server/access/groups';
-import { recordEvent } from '$lib/server/audit';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { duplicateFail, invalidFail } from '#lib/server/admin/actions.ts';
+import { createGroup, groupSchema, listGroups } from '#lib/server/access/groups.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => ({ groups: await listGroups(getDb()) });

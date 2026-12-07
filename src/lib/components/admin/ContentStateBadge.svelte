@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { CircleCheck, Globe } from '@lucide/svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import { m } from '$lib/paraglide/messages.js';
+	import Badge from '#lib/components/ui/Badge.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { Component } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 

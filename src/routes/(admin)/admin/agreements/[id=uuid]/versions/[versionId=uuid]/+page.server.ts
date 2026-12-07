@@ -1,22 +1,22 @@
 import { error, fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { type AdminActionFailure } from '$lib/server/admin/actions';
-import { parseAgreementBody, MarkdownNotInSubset } from '$lib/markdown/subset';
-import { recordEvent } from '$lib/server/audit';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
-import { ndaTemplateBody, ndaTemplateVersion } from '$lib/server/db/schema';
-import { clientIp } from '$lib/server/http/client-ip';
-import { IMPORT_TYPES, importAgreementBody } from '$lib/server/nda/import';
-import { PdfHasNoText } from '$lib/server/nda/import/pdf';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { parseAgreementBody, MarkdownNotInSubset } from '#lib/markdown/subset.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { ndaTemplateBody, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { IMPORT_TYPES, importAgreementBody } from '#lib/server/nda/import/index.ts';
+import { PdfHasNoText } from '#lib/server/nda/import/pdf.ts';
 import {
 	getTemplate,
 	publishVersion,
 	setVersionBody,
 	VersionImmutable,
 	VersionIncomplete
-} from '$lib/server/nda/templates';
-import { readPdfPageCount, readUpload, UploadRejected } from '$lib/server/upload';
+} from '#lib/server/nda/templates.ts';
+import { readPdfPageCount, readUpload, UploadRejected } from '#lib/server/upload.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {

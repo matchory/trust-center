@@ -1,13 +1,13 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '$lib/content-types';
-import { localizePath } from '$lib/i18n/locale';
-import { documentGroupIds, listGroups, setDocumentGroups } from '$lib/server/access/groups';
-import { documentGrantCount } from '$lib/server/access/grants';
-import { saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
-import type { AdminActionFailure } from '$lib/server/admin/actions';
-import { queryEvents, recordEvent } from '$lib/server/audit';
-import { getConfig } from '$lib/server/config';
+import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '#lib/content-types.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { documentGroupIds, listGroups, setDocumentGroups } from '#lib/server/access/groups.ts';
+import { documentGrantCount } from '#lib/server/access/grants.ts';
+import { saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
+import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { queryEvents, recordEvent } from '#lib/server/audit/index.ts';
+import { getConfig } from '#lib/server/config/index.ts';
 import {
 	addDocumentFile,
 	deleteDocument,
@@ -16,12 +16,12 @@ import {
 	listCategories,
 	setDocumentTranslation,
 	updateDocument
-} from '$lib/server/content/documents';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
-import { getStorage, newStorageKey } from '$lib/server/storage';
-import { readPdfPageCount, readUpload, UploadRejected } from '$lib/server/upload';
-import { slugField } from '$lib/server/slug';
+} from '#lib/server/content/documents.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { getStorage, newStorageKey } from '#lib/server/storage/index.ts';
+import { readPdfPageCount, readUpload, UploadRejected } from '#lib/server/upload.ts';
+import { slugField } from '#lib/server/slug.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const ALLOWED_UPLOAD_TYPES = ['application/pdf'] as const;

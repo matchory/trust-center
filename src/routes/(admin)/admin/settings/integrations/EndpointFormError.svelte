@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages.js';
+	import { m } from '#lib/paraglide/messages.js';
 
 	/**
 	 * `EndpointInvalid.field`, rendered. Both the create form and the edit form

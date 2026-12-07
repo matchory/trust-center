@@ -1,11 +1,11 @@
 import { error } from '@sveltejs/kit';
-import { companyDetail, COMPANY_DOMAIN } from '$lib/server/analytics';
-import { renderReport } from '$lib/server/analytics/report';
-import { requireAdminRole } from '$lib/server/admin/guard';
-import { recordEvent } from '$lib/server/audit';
-import { getBranding } from '$lib/server/content/branding';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
+import { companyDetail, COMPANY_DOMAIN } from '#lib/server/analytics/index.ts';
+import { renderReport } from '#lib/server/analytics/report.ts';
+import { requireAdminRole } from '#lib/server/admin/guard.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getBranding } from '#lib/server/content/branding.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ params, locals }) => {

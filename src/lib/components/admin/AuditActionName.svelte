@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { auditTone, type BadgeTone } from '$lib/admin/audit-tone';
+	import { auditTone, type BadgeTone } from '#lib/admin/audit-tone.ts';
 	import type { HTMLAttributes } from 'svelte/elements';
 
 	/**

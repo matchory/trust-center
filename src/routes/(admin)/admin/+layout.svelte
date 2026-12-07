@@ -1,12 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { resolve } from '$app/paths';
-	import { ADMIN_SECTIONS, isSectionActive, SECTION_GROUPS } from '$lib/admin/sections';
-	import AdminTopBar from '$lib/components/admin/AdminTopBar.svelte';
-	import SignOutForm from '$lib/components/admin/SignOutForm.svelte';
-	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
-	import { localizePath, stripLocale } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import { ADMIN_SECTIONS, isSectionActive, SECTION_GROUPS } from '#lib/admin/sections.ts';
+	import AdminTopBar from '#lib/components/admin/AdminTopBar.svelte';
+	import SignOutForm from '#lib/components/admin/SignOutForm.svelte';
+	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
+	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { LayoutProps } from './$types';
 
 	// `LayoutProps`, not `LayoutServerData`: the root layout's data is merged
@@ -55,7 +54,11 @@
 			lg:sticky lg:top-0 lg:grid lg:h-screen lg:grid-rows-[auto_1fr_auto] lg:gap-3
 			lg:overflow-hidden lg:border-r lg:border-b-0"
 	>
-		<a href={resolve('/admin')} data-testid="admin-org" class="flex items-center gap-2 px-2">
+		<a
+			href={localizePath('/admin', data.locale)}
+			data-testid="admin-org"
+			class="flex items-center gap-2 px-2"
+		>
 			{#if data.branding.logoStorageKey}
 				<img src="/api/branding/logo" alt={data.branding.organizationName} class="h-6 w-auto" />
 			{/if}

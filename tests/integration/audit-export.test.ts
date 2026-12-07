@@ -15,7 +15,7 @@ let close: () => Promise<void>;
 
 // The action and the handler both call `getDb()`, a lazy module-level
 // singleton: left unmocked each would open a pool nothing in this file closes.
-vi.mock('$lib/server/db/instance', () => ({ getDb: () => db }));
+vi.mock('#lib/server/db/instance.ts', () => ({ getDb: () => db }));
 
 beforeAll(() => {
 	const url = process.env.TEST_DATABASE_URL;

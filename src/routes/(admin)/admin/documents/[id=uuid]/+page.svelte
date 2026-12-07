@@ -1,21 +1,21 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
-	import FileDropzone from '$lib/components/ui/FileDropzone.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import Notice from '$lib/components/ui/Notice.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Select from '$lib/components/ui/Select.svelte';
-	import Textarea from '$lib/components/ui/Textarea.svelte';
-	import AuditActionName from '$lib/components/admin/AuditActionName.svelte';
-	import LocaleTabs from '$lib/components/admin/LocaleTabs.svelte';
-	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
-	import { DOCUMENT_TIERS } from '$lib/content-types';
-	import { formatBytes, formatDate, formatDateTime } from '$lib/format';
-	import { m } from '$lib/paraglide/messages.js';
+	import Badge from '#lib/components/ui/Badge.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Field from '#lib/components/ui/Field.svelte';
+	import FileDropzone from '#lib/components/ui/FileDropzone.svelte';
+	import Input from '#lib/components/ui/Input.svelte';
+	import Notice from '#lib/components/ui/Notice.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Select from '#lib/components/ui/Select.svelte';
+	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
+	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
+	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
+	import { DOCUMENT_TIERS } from '#lib/content-types.ts';
+	import { formatBytes, formatDate, formatDateTime } from '#lib/format.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();

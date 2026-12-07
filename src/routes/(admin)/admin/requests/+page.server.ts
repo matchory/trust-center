@@ -1,12 +1,12 @@
-import { decidedByRule } from '$lib/access-types';
-import { parseRequestSegment } from '$lib/admin-types';
-import { rulesThatDecided } from '$lib/server/access/attribution';
+import { decidedByRule } from '#lib/access-types.ts';
+import { parseRequestSegment } from '#lib/admin-types.ts';
+import { rulesThatDecided } from '#lib/server/access/attribution.ts';
 import {
 	listRequestsForAdmin,
 	requestSegmentCounts,
 	statusesForSegment
-} from '$lib/server/access/requests';
-import { getDb } from '$lib/server/db/instance';
+} from '#lib/server/access/requests.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {

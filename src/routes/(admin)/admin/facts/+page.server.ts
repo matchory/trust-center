@@ -1,11 +1,11 @@
-import { type AdminActionFailure } from '$lib/server/admin/actions';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import { requireAdminRole } from '$lib/server/admin/guard';
-import { deleteFact } from '$lib/server/api/facts';
-import { patternsOverlap } from '$lib/server/access/rules';
-import { apiToken, accessRule, domainLabel, label } from '$lib/server/db/schema';
-import { getDb } from '$lib/server/db/instance';
+import { requireAdminRole } from '#lib/server/admin/guard.ts';
+import { deleteFact } from '#lib/server/api/facts.ts';
+import { patternsOverlap } from '#lib/server/access/rules.ts';
+import { apiToken, accessRule, domainLabel, label } from '#lib/server/db/schema/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import { asc, eq, isNotNull } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 

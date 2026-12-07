@@ -1,8 +1,8 @@
 import { fail } from '@sveltejs/kit';
-import { recordEvent } from '$lib/server/audit';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
-import { confirmSubscription } from '$lib/server/subscriptions';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { confirmSubscription } from '#lib/server/subscriptions/index.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /**

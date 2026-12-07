@@ -1,5 +1,5 @@
-import type { PortalSectionKey, PostureLinkKind, PostureStatus } from '$lib/content-types';
-import { m } from '$lib/paraglide/messages.js';
+import type { PortalSectionKey, PostureLinkKind, PostureStatus } from '#lib/content-types.ts';
+import { m } from '#lib/paraglide/messages.js';
 
 export const postureStatusLabel = (status: PostureStatus): string =>
 	({

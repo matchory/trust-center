@@ -8,7 +8,7 @@
  * answer the question an auditor scanning a ledger is actually asking, which
  * is *what happened*, not *to what*.
  *
- * Here rather than in `$lib/server/**` because a component renders it, and a
+ * Here rather than in `#lib/server/**` because a component renders it, and a
  * component may never import a server module. The unit test is what imports
  * `META_KEYS` and checks the two lists agree.
  */

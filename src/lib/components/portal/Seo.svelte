@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
-	import { localizePath, stripLocale } from '$lib/i18n/locale';
+	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
+	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
 
 	let {
 		baseUrl,

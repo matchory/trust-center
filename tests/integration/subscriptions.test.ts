@@ -34,14 +34,14 @@ let close: () => Promise<void>;
 // Routing it to the same `db` this file already owns and closes in
 // `afterAll` avoids that leak; the closure reads the outer `db` at call time,
 // by which point `beforeAll` has assigned it.
-vi.mock('$lib/server/db/instance', () => ({ getDb: () => db }));
+vi.mock('#lib/server/db/instance.ts', () => ({ getDb: () => db }));
 
 beforeAll(() => {
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
 
-	// getConfig() (`$lib/server/config`) is also a lazy, process-wide
+	// getConfig() (`#lib/server/config/index.ts`) is also a lazy, process-wide
 	// singleton, parsed from `process.env` on first call. The subscribe and
 	// manage-save actions read it (baseUrl, locales, defaultLocale,
 	// magicLinkTtlMinutes), so it has to be configured before either runs.

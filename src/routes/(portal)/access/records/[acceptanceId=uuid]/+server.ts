@@ -1,11 +1,11 @@
 import { error } from '@sveltejs/kit';
 import { and, eq, isNotNull } from 'drizzle-orm';
-import { recordEvent } from '$lib/server/audit';
-import { getDb } from '$lib/server/db/instance';
-import { ndaAcceptance, ndaTemplate, ndaTemplateVersion } from '$lib/server/db/schema';
-import { clientIp } from '$lib/server/http/client-ip';
-import { consumeRateLimit, rateLimitKey } from '$lib/server/ratelimit';
-import { getStorage, StorageObjectNotFound } from '$lib/server/storage';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { ndaAcceptance, ndaTemplate, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
+import { getStorage, StorageObjectNotFound } from '#lib/server/storage/index.ts';
 import type { RequestHandler } from './$types';
 
 /**

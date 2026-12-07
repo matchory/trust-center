@@ -1,16 +1,16 @@
 import { redirect } from '@sveltejs/kit';
-import { localizePath } from '$lib/i18n/locale';
-import { defaultGrantDays } from '$lib/server/access/grants';
-import { consumeSignInLink, verifyRequest } from '$lib/server/access/verify';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { defaultGrantDays } from '#lib/server/access/grants.ts';
+import { consumeSignInLink, verifyRequest } from '#lib/server/access/verify.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
 import {
 	createRequesterSession,
 	REQUESTER_SESSION_COOKIE,
 	requesterCookieOptions
-} from '$lib/server/identity/requester';
-import { consumeRateLimit, rateLimitKey } from '$lib/server/ratelimit';
+} from '#lib/server/identity/requester.ts';
+import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /**

@@ -1,11 +1,11 @@
 <script lang="ts">
-	import RequestForm from '$lib/components/portal/RequestForm.svelte';
-	import RequestSubmitted from '$lib/components/portal/RequestSubmitted.svelte';
-	import ResumeForm from '$lib/components/portal/ResumeForm.svelte';
-	import Seo from '$lib/components/portal/Seo.svelte';
-	import StepsPanel from '$lib/components/portal/StepsPanel.svelte';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import RequestForm from '#lib/components/portal/RequestForm.svelte';
+	import RequestSubmitted from '#lib/components/portal/RequestSubmitted.svelte';
+	import ResumeForm from '#lib/components/portal/ResumeForm.svelte';
+	import Seo from '#lib/components/portal/Seo.svelte';
+	import StepsPanel from '#lib/components/portal/StepsPanel.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();

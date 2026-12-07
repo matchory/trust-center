@@ -1,20 +1,24 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import type { DocumentTier } from '$lib/content-types';
-import { localizePath } from '$lib/i18n/locale';
-import { defaultGrantDays } from '$lib/server/access/grants';
-import { refusesPersonalEmail, responseTimeDays } from '$lib/server/access/portal-settings';
-import { RequestRejected, requestableDocuments, submitRequest } from '$lib/server/access/requests';
-import { PHASE_TIERS } from '$lib/server/access/scope';
-import { requestSignInLink } from '$lib/server/identity/requester';
-import { recordEvent } from '$lib/server/audit';
-import { getConfig } from '$lib/server/config';
-import { listPortalDocuments } from '$lib/server/content/documents';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
-import { enqueueEmail } from '$lib/server/mail/queue';
-import { senderAddress } from '$lib/server/mail/sender';
-import { consumeRateLimit, rateLimitKey } from '$lib/server/ratelimit';
+import type { DocumentTier } from '#lib/content-types.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { defaultGrantDays } from '#lib/server/access/grants.ts';
+import { refusesPersonalEmail, responseTimeDays } from '#lib/server/access/portal-settings.ts';
+import {
+	RequestRejected,
+	requestableDocuments,
+	submitRequest
+} from '#lib/server/access/requests.ts';
+import { PHASE_TIERS } from '#lib/server/access/scope.ts';
+import { requestSignInLink } from '#lib/server/identity/requester.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { listPortalDocuments } from '#lib/server/content/documents.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { enqueueEmail } from '#lib/server/mail/queue.ts';
+import { senderAddress } from '#lib/server/mail/sender.ts';
+import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Answers that carry what a visitor typed, their address included. */

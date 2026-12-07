@@ -1,4 +1,4 @@
-import { contrastRatio, WCAG_AA_TEXT } from '$lib/contrast';
+import { contrastRatio, WCAG_AA_TEXT } from '#lib/contrast.ts';
 import {
 	accentRamp,
 	DARK_ACCENT_MAX_LUMINANCE,

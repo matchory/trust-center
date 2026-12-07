@@ -3,7 +3,7 @@
  * which A5 draws as `l.reiter revoked s.oyelaran@zollern.example` where the
  * build drew a subject type over a raw uuid.
  *
- * Here rather than in `$lib/server/**` for the same reason `audit-tone.ts` is:
+ * Here rather than in `#lib/server/**` for the same reason `audit-tone.ts` is:
  * a component renders it, and a component may never import a server module.
  * `tests/unit/audit-subject.test.ts` is what imports `META_KEYS` and holds the
  * line the type system cannot see — action names are strings, so a *new* action
@@ -25,14 +25,14 @@
  *   document families. Requester personal data appears in `audit_event` only in
  *   `ip`, `ua` and `actor_id` (the three columns erasure may clear), so a
  *   sentence naming a requester **cannot** read the address out of the event.
- *   It joins for it from an id, in `$lib/server/audit/subject-names.ts`.
+ *   It joins for it from an id, in `#lib/server/audit/subject-names.ts`.
  *   Widening `meta` instead would put an address into a column that can never
  *   be corrected, which is the thing the audit design is built not to do.
  *
  * And a fourth non-source: **nothing**. A `label.deleted` declares no keys and
  * its row is gone, so `k.ito deleted a label` is the whole honest sentence.
  */
-import { m } from '$lib/paraglide/messages.js';
+import { m } from '#lib/paraglide/messages.js';
 import type { AuditVerb } from './audit-tone';
 
 /**

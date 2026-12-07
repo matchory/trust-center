@@ -1,10 +1,10 @@
-import { duplicateFail, invalidFail } from '$lib/server/admin/actions';
+import { duplicateFail, invalidFail } from '#lib/server/admin/actions.ts';
 import { redirect } from '@sveltejs/kit';
-import { localizePath } from '$lib/i18n/locale';
-import { recordEvent } from '$lib/server/audit';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
-import { createTemplate, templateSchema } from '$lib/server/nda/templates';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { createTemplate, templateSchema } from '#lib/server/nda/templates.ts';
 import type { Actions } from './$types';
 
 export const actions: Actions = {

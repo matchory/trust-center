@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages.js';
+	import { m } from '#lib/paraglide/messages.js';
 	import { Layers } from '@lucide/svelte';
-	import type { ScopeTier } from '$lib/access-types';
+	import type { ScopeTier } from '#lib/access-types.ts';
 
 	/**
 	 * One rendering of a scope, shared by the grants list, the request queue and

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import PortalFooter from '$lib/components/portal/PortalFooter.svelte';
-	import PortalHeader from '$lib/components/portal/PortalHeader.svelte';
-	import { m } from '$lib/paraglide/messages.js';
+	import PortalFooter from '#lib/components/portal/PortalFooter.svelte';
+	import PortalHeader from '#lib/components/portal/PortalHeader.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();

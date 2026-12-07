@@ -1,22 +1,22 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { type AdminActionFailure } from '$lib/server/admin/actions';
-import { localizePath } from '$lib/i18n/locale';
-import { defaultGrantDays } from '$lib/server/access/grants';
-import { listGroups } from '$lib/server/access/groups';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { defaultGrantDays } from '#lib/server/access/grants.ts';
+import { listGroups } from '#lib/server/access/groups.ts';
 import {
 	InviteDeniedByRule,
 	inviteRequester,
 	InviteRejected,
 	requestableDocuments
-} from '$lib/server/access/requests';
-import { PHASE_TIERS } from '$lib/server/access/scope';
-import { getConfig } from '$lib/server/config';
-import { getBranding } from '$lib/server/content/branding';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
-import { DefaultTemplateMissing, RequirementNotRenderable } from '$lib/server/nda/requirements';
-import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '$lib/server/nda/settings';
+} from '#lib/server/access/requests.ts';
+import { PHASE_TIERS } from '#lib/server/access/scope.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getBranding } from '#lib/server/content/branding.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { DefaultTemplateMissing, RequirementNotRenderable } from '#lib/server/nda/requirements.ts';
+import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/server/nda/settings.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /**

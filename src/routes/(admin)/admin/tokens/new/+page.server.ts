@@ -1,5 +1,5 @@
-import { listLabels } from '$lib/server/access/labels';
-import { getDb } from '$lib/server/db/instance';
+import { listLabels } from '#lib/server/access/labels.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import { requireAdmin } from '../guard';
 import type { PageServerLoad } from './$types';
 

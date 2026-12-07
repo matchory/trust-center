@@ -1,15 +1,15 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
-	import GrantStateBadge from '$lib/components/admin/GrantStateBadge.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
-	import { formatDate } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import Badge from '#lib/components/ui/Badge.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
+	import GrantStateBadge from '#lib/components/admin/GrantStateBadge.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
+	import { formatDate } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();

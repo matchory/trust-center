@@ -1,12 +1,12 @@
 <script lang="ts">
-	import FieldError from '$lib/components/portal/FieldError.svelte';
+	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
-	import AgreementBody from '$lib/components/AgreementBody.svelte';
-	import PortalField from '$lib/components/portal/PortalField.svelte';
-	import Seo from '$lib/components/portal/Seo.svelte';
-	import { PAGE_HEADER, PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
-	import Button from '$lib/components/ui/Button.svelte';
-	import { m } from '$lib/paraglide/messages.js';
+	import AgreementBody from '#lib/components/AgreementBody.svelte';
+	import PortalField from '#lib/components/portal/PortalField.svelte';
+	import Seo from '#lib/components/portal/Seo.svelte';
+	import { PAGE_HEADER, PORTAL_INPUT_CLASS } from '#lib/components/portal/styles.ts';
+	import Button from '#lib/components/ui/Button.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();

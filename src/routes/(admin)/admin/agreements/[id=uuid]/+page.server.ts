@@ -1,9 +1,9 @@
 import { error } from '@sveltejs/kit';
-import { saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
-import { recordEvent } from '$lib/server/audit';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
 import {
 	createVersion,
 	getTemplate,
@@ -11,7 +11,7 @@ import {
 	setTemplateTranslation,
 	templateSchema,
 	updateTemplate
-} from '$lib/server/nda/templates';
+} from '#lib/server/nda/templates.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {

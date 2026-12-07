@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import ActionLink from '$lib/components/portal/ActionLink.svelte';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import ActionLink from '#lib/components/portal/ActionLink.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 
 	// Rendered inside the portal layout, so the visitor keeps the navigation and
 	// the way to ask for access; an absent section answers 404 here (spec §6.1).

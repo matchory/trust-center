@@ -1,4 +1,4 @@
-import { requireAdminRole } from '$lib/server/admin/guard';
+import { requireAdminRole } from '#lib/server/admin/guard.ts';
 
 /**
  * Admin only, not approver: an endpoint URL is where a prospect's name and

@@ -1,11 +1,10 @@
 <script lang="ts">
-	import FieldError from '$lib/components/portal/FieldError.svelte';
-	import type { SubmitFunction } from '@sveltejs/kit';
+	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import { tick } from 'svelte';
-	import { enhance } from '$app/forms';
-	import type { DocumentTier } from '$lib/content-types';
-	import Button from '$lib/components/ui/Button.svelte';
-	import { m } from '$lib/paraglide/messages.js';
+	import { enhance, type SubmitFunction } from '$app/forms';
+	import type { DocumentTier } from '#lib/content-types.ts';
+	import Button from '#lib/components/ui/Button.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import AccessPill from './AccessPill.svelte';
 	import ChoiceCard from './ChoiceCard.svelte';
 	import PortalField from './PortalField.svelte';

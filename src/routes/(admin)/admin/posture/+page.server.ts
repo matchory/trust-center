@@ -1,6 +1,6 @@
-import { listDocumentsForAdmin } from '$lib/server/content/documents';
-import { listPostureForAdmin } from '$lib/server/content/posture';
-import { getDb } from '$lib/server/db/instance';
+import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
+import { listPostureForAdmin } from '#lib/server/content/posture.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {

@@ -1,8 +1,8 @@
-import { parseRequestSegment } from '$lib/admin-types';
-import { listRequestsForAdmin, statusesForSegment } from '$lib/server/access/requests';
-import { overviewSnapshot } from '$lib/server/admin/overview';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
+import { parseRequestSegment } from '#lib/admin-types.ts';
+import { listRequestsForAdmin, statusesForSegment } from '#lib/server/access/requests.ts';
+import { overviewSnapshot } from '#lib/server/admin/overview.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { PageServerLoad } from './$types';
 
 // Spec §8. This replaces the 303 to /admin/insights phase 2 parked here

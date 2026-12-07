@@ -1,17 +1,17 @@
 <script lang="ts">
-	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
-	import Seo from '$lib/components/portal/Seo.svelte';
-	import StatusPill from '$lib/components/portal/StatusPill.svelte';
+	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
+	import Seo from '#lib/components/portal/Seo.svelte';
+	import StatusPill from '#lib/components/portal/StatusPill.svelte';
 	import {
 		PAGE_HEADER,
 		PAGE_LEAD,
 		TIMELINE_ITEM,
 		TIMELINE_LIST
-	} from '$lib/components/portal/styles';
-	import { formatDay } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
-	import { updateKindLabel } from '$lib/portal/words';
+	} from '#lib/components/portal/styles.ts';
+	import { formatDay } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { updateKindLabel } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();

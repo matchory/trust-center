@@ -1,15 +1,15 @@
 <script lang="ts">
-	import Button from '$lib/components/ui/Button.svelte';
-	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import Textarea from '$lib/components/ui/Textarea.svelte';
-	import RequestStateBadge from '$lib/components/admin/RequestStateBadge.svelte';
-	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
-	import { elapsedParts, formatDate, formatDateTime } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import Button from '#lib/components/ui/Button.svelte';
+	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
+	import Input from '#lib/components/ui/Input.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import RequestStateBadge from '#lib/components/admin/RequestStateBadge.svelte';
+	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
+	import { elapsedParts, formatDate, formatDateTime } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();

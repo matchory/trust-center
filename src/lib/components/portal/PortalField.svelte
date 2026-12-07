@@ -1,7 +1,7 @@
 <script lang="ts">
-	import FieldError from '$lib/components/portal/FieldError.svelte';
+	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import type { Snippet } from 'svelte';
-	import { m } from '$lib/paraglide/messages.js';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let {
 		label,

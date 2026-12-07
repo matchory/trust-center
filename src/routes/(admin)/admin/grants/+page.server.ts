@@ -1,14 +1,14 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import { type AdminActionFailure } from '$lib/server/admin/actions';
-import { matchesGrantSegment, parseGrantSegment } from '$lib/admin-types';
-import { blockedGrants } from '$lib/server/access/blocked';
-import { listGrantsForAdmin, revokeGrant } from '$lib/server/access/grants';
-import { groupNames } from '$lib/server/access/groups';
-import { recordEvent } from '$lib/server/audit';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { matchesGrantSegment, parseGrantSegment } from '#lib/admin-types.ts';
+import { blockedGrants } from '#lib/server/access/blocked.ts';
+import { listGrantsForAdmin, revokeGrant } from '#lib/server/access/grants.ts';
+import { groupNames } from '#lib/server/access/groups.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {

@@ -1,11 +1,11 @@
 import { error } from '@sveltejs/kit';
-import { grantedDocumentList, readyFileIds } from '$lib/server/access/your-documents';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
-import { bundleReadyDocuments } from '$lib/server/delivery/bundle';
-import { fileResponse, GATED_TIERS } from '$lib/server/delivery/serve';
-import { clientIp } from '$lib/server/http/client-ip';
-import { consumeRateLimit, rateLimitKey } from '$lib/server/ratelimit';
+import { grantedDocumentList, readyFileIds } from '#lib/server/access/your-documents.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { bundleReadyDocuments } from '#lib/server/delivery/bundle.ts';
+import { fileResponse, GATED_TIERS } from '#lib/server/delivery/serve.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
 /**

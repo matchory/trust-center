@@ -1,4 +1,4 @@
-import { GATED_TIERS, serveDocumentFile } from '$lib/server/delivery/serve';
+import { GATED_TIERS, serveDocumentFile } from '#lib/server/delivery/serve.ts';
 import type { RequestHandler } from './$types';
 
 /**

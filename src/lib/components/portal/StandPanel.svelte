@@ -1,14 +1,14 @@
 <script lang="ts">
-	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
-	import StatusPill from '$lib/components/portal/StatusPill.svelte';
-	import { fileValidity, formatDay } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
-	import { documentAction } from '$lib/portal/document-action';
-	import { PORTAL_SECTIONS } from '$lib/portal/sections';
-	import { tierLabel, VALIDITY_PILL } from '$lib/portal/words';
-	import type { PublicCertification } from '$lib/server/content/certifications';
-	import type { PublicPostureStatement } from '$lib/server/content/posture';
+	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
+	import StatusPill from '#lib/components/portal/StatusPill.svelte';
+	import { fileValidity, formatDay } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { documentAction } from '#lib/portal/document-action.ts';
+	import { PORTAL_SECTIONS } from '#lib/portal/sections.ts';
+	import { tierLabel, VALIDITY_PILL } from '#lib/portal/words.ts';
+	import type { PublicCertification } from '#lib/server/content/certifications.ts';
+	import type { PublicPostureStatement } from '#lib/server/content/posture.ts';
 
 	let {
 		certifications,

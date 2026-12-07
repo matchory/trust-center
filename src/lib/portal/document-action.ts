@@ -1,5 +1,5 @@
-import type { DocumentTier } from '$lib/content-types';
-import { localizePath } from '$lib/i18n/locale';
+import type { DocumentTier } from '#lib/content-types.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
 
 export type DocumentAction = { kind: 'download' | 'request'; href: string };
 

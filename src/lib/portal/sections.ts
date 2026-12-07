@@ -1,5 +1,5 @@
-import { m } from '$lib/paraglide/messages.js';
-import type { PortalSectionKey } from '$lib/server/content/presence';
+import { m } from '#lib/paraglide/messages.js';
+import type { PortalSectionKey } from '#lib/server/content/presence.ts';
 
 export type { PortalSectionKey };
 

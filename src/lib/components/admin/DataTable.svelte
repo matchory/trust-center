@@ -1,11 +1,16 @@
 <script lang="ts" generics="Row extends { id: string }">
 	import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from '@lucide/svelte';
 	import { createTable, type SortingState } from '@tanstack/svelte-table';
-	import { columnDefsFrom, TABLE_FEATURES, HIDE_BELOW, type AdminColumn } from '$lib/admin/table';
-	import SegmentedFilter from '$lib/components/ui/SegmentedFilter.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import EmptyState from '$lib/components/ui/EmptyState.svelte';
-	import { m } from '$lib/paraglide/messages.js';
+	import {
+		columnDefsFrom,
+		TABLE_FEATURES,
+		HIDE_BELOW,
+		type AdminColumn
+	} from '#lib/admin/table.ts';
+	import SegmentedFilter from '#lib/components/ui/SegmentedFilter.svelte';
+	import Input from '#lib/components/ui/Input.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let {
 		rows,
@@ -112,7 +117,7 @@
 
 	let query = $state('');
 
-	// The mapping lives in `$lib/admin/table` so that what it decides — which
+	// The mapping lives in `#lib/admin/table.ts` so that what it decides — which
 	// columns sort, and which column carries the accessor the global filter's
 	// eligibility gate demands — can be asserted without a DOM.
 	let columnDefs = $derived(columnDefsFrom(columns, searchText));

@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { localizePath } from '$lib/i18n/locale';
+import { localizePath } from '#lib/i18n/locale.ts';
 import type { LayoutServerLoad } from './$types';
 
 /**

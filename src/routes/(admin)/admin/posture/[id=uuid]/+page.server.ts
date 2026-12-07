@@ -1,16 +1,16 @@
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { PORTAL_SECTION_KEYS, POSTURE_LINK_KINDS, POSTURE_STATUSES } from '$lib/content-types';
-import { removeAction, saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
-import { listDocumentsForAdmin } from '$lib/server/content/documents';
+import { PORTAL_SECTION_KEYS, POSTURE_LINK_KINDS, POSTURE_STATUSES } from '#lib/content-types.ts';
+import { removeAction, saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
+import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import {
 	deletePosture,
 	getPostureForAdmin,
 	setPostureTranslation,
 	updatePosture
-} from '$lib/server/content/posture';
-import { getDb } from '$lib/server/db/instance';
-import { slugField } from '$lib/server/slug';
+} from '#lib/server/content/posture.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { slugField } from '#lib/server/slug.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {

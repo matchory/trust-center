@@ -1,31 +1,31 @@
 import { error, fail } from '@sveltejs/kit';
-import { type AdminActionFailure } from '$lib/server/admin/actions';
-import { localizePath } from '$lib/i18n/locale';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
 import {
 	decideRequest,
 	DecisionRejected,
 	getRequestForAdmin,
 	requestableDocuments,
 	type Decision
-} from '$lib/server/access/requests';
-import { requestArrival } from '$lib/server/access/attribution';
-import { countGrantDocuments, defaultGrantDays } from '$lib/server/access/grants';
-import { listGroups } from '$lib/server/access/groups';
-import { PHASE_TIERS } from '$lib/server/access/scope';
-import { queryEvents, recordEvent } from '$lib/server/audit';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
+} from '#lib/server/access/requests.ts';
+import { requestArrival } from '#lib/server/access/attribution.ts';
+import { countGrantDocuments, defaultGrantDays } from '#lib/server/access/grants.ts';
+import { listGroups } from '#lib/server/access/groups.ts';
+import { PHASE_TIERS } from '#lib/server/access/scope.ts';
+import { queryEvents, recordEvent } from '#lib/server/audit/index.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import {
 	DefaultTemplateMissing,
 	proposeRequirements,
 	RequirementNotRenderable,
 	type RequirementChoice
-} from '$lib/server/nda/requirements';
-import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '$lib/server/nda/settings';
-import { listTemplates } from '$lib/server/nda/templates';
-import { clientIp } from '$lib/server/http/client-ip';
-import { issueMagicLink } from '$lib/server/identity/magic-link';
-import { enqueueEmail } from '$lib/server/mail/queue';
+} from '#lib/server/nda/requirements.ts';
+import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/server/nda/settings.ts';
+import { listTemplates } from '#lib/server/nda/templates.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { issueMagicLink } from '#lib/server/identity/magic-link.ts';
+import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {

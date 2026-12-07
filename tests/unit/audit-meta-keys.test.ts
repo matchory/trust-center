@@ -207,7 +207,8 @@ function initializerOf(prop: ts.ObjectLiteralElementLike | undefined): ts.Expres
 
 /** Resolves a module specifier as written in `src/` to a path on disk. */
 function modulePath(specifier: string, fromFile: string): string | null {
-	if (specifier.startsWith('$lib/')) return `src/lib/${specifier.slice('$lib/'.length)}.ts`;
+	// `#lib` specifiers carry their extension; relative ones in `src/` do not.
+	if (specifier.startsWith('#lib/')) return `src/lib/${specifier.slice('#lib/'.length)}`;
 	if (specifier.startsWith('.')) return `${join(dirname(fromFile), specifier)}.ts`;
 	return null;
 }

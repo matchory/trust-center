@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
-import { companyDetail, COMPANY_DOMAIN } from '$lib/server/analytics';
-import { grantState } from '$lib/server/access/grants';
-import { getDb } from '$lib/server/db/instance';
+import { companyDetail, COMPANY_DOMAIN } from '#lib/server/analytics/index.ts';
+import { grantState } from '#lib/server/access/grants.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {

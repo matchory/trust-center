@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Mail } from '@lucide/svelte';
 	import { onMount, type Snippet } from 'svelte';
-	import { m } from '$lib/paraglide/messages.js';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let {
 		address,

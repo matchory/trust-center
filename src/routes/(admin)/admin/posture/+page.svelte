@@ -1,12 +1,12 @@
 <script lang="ts">
-	import Button from '$lib/components/ui/Button.svelte';
-	import Notice from '$lib/components/ui/Notice.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import DataTable from '$lib/components/admin/DataTable.svelte';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
-	import { MAX_PUBLIC_POSTURE_STATEMENTS } from '$lib/content-types';
-	import { postureLinkSummary, postureStatusLabel } from '$lib/admin/posture';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Notice from '#lib/components/ui/Notice.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { MAX_PUBLIC_POSTURE_STATEMENTS } from '#lib/content-types.ts';
+	import { postureLinkSummary, postureStatusLabel } from '#lib/admin/posture.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
