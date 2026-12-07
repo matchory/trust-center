@@ -2,7 +2,7 @@
  * WCAG 2.1 relative luminance and contrast ratio, for a *component*.
  *
  * A7's readout updates as the operator drags a colour picker (spec §9.6), so
- * the maths has to run in the browser — and `$lib/server/content/branding.ts`,
+ * the maths has to run in the browser — and `#lib/server/content/branding.ts`,
  * which already has luminance arithmetic, may never be imported by a component.
  * That module also works in a different domain: linear-light sRGB triples,
  * because deriving the accent ramp needs closed-form luminance *scaling*. This

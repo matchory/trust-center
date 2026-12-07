@@ -16,11 +16,6 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 
 export default defineConfig({
 	root,
-	resolve: {
-		// Same reason as the other two configs: server modules import through
-		// `$lib` and plain Vitest never loads SvelteKit's plugin.
-		alias: { $lib: fileURLToPath(new URL('../../src/lib', import.meta.url)) }
-	},
 	test: {
 		environment: 'node',
 		include: ['tests/bench/**/*.bench.ts'],

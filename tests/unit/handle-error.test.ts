@@ -1,0 +1,61 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { handleError } from '../../src/hooks.server';
+import { fakeEvent } from '../helpers/hooks';
+
+afterEach(() => vi.restoreAllMocks());
+
+function logged(spy: ReturnType<typeof vi.spyOn>): Record<string, unknown> {
+	expect(spy).toHaveBeenCalledOnce();
+	return JSON.parse(String(spy.mock.calls[0]![0])) as Record<string, unknown>;
+}
+
+describe('handleError', () => {
+	// SvelteKit 3 routes `error(...)` through this hook as well. Those are answers
+	// the app chose, not faults: returning a body would replace the one the call
+	// site wrote, `code: 'search-throttled'` included, and logging them would put
+	// every throttled search in the error log.
+	it('leaves an app error alone: no log line, no replacement body', async () => {
+		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		const result = await handleError({
+			kind: 'app',
+			error: { status: 429, message: 'Too many searches', code: 'search-throttled' },
+			event: fakeEvent('/de/search')
+		});
+
+		expect(result).toBeUndefined();
+		expect(spy).not.toHaveBeenCalled();
+	});
+
+	it('logs an unknown error as a 500 and answers with an id, never its message', async () => {
+		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		const result = await handleError({
+			kind: 'unknown',
+			error: new Error('connection refused at 10.0.0.5'),
+			event: fakeEvent('/de/documents', '', '/(portal)/documents')
+		});
+
+		const line = logged(spy);
+		expect(line).toMatchObject({
+			level: 'error',
+			status: 500,
+			route: '/(portal)/documents',
+			message: 'connection refused at 10.0.0.5'
+		});
+		expect(result).toEqual({ id: line.id });
+	});
+
+	it('logs a framework error, such as an unmatched route, with its own status', async () => {
+		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		const result = await handleError({
+			kind: 'framework',
+			error: { status: 404, message: 'Not Found' },
+			event: fakeEvent('/de/nowhere')
+		});
+
+		expect(logged(spy)).toMatchObject({ status: 404, message: 'Not Found' });
+		expect(result).toHaveProperty('id');
+	});
+});

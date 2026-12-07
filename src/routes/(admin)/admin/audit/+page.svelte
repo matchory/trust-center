@@ -1,22 +1,22 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import Select from '$lib/components/ui/Select.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import DataTable from '$lib/components/admin/DataTable.svelte';
-	import AuditActionName from '$lib/components/admin/AuditActionName.svelte';
-	import { auditSubjectSentence } from '$lib/admin/audit-subject';
-	import { formatDateTime } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Input from '#lib/components/ui/Input.svelte';
+	import Select from '#lib/components/ui/Select.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
+	import { auditSubjectSentence } from '#lib/admin/audit-subject.ts';
+	import { formatDateTime } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData, PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	// The row type comes from the load through `$types`, never from
-	// `$lib/server/**`: a component may not import a server module.
+	// `#lib/server/**`: a component may not import a server module.
 	type Row = PageData['events'][number];
 
 	// Which row's button last said "Copied" — an id rather than a boolean,
@@ -118,7 +118,7 @@
      uuid. That uuid was the other half of what kept these rows off §9.4's 32px
      (A5-4 took the actor's out in phase 6); this takes the last of it, and the
      `density` prop phase 5 applied starts producing the height it always
-     specified. `$lib/admin/audit-subject.ts` carries the reasoning, including
+     specified. `#lib/admin/audit-subject.ts` carries the reasoning, including
      why an erased requester reads as a word rather than as a blanked address.
 
      Truncated rather than wrapped, and both halves are load-bearing. A wrapped

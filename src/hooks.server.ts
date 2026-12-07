@@ -1,42 +1,38 @@
+import { error, isHttpError } from '@sveltejs/kit';
+import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SpanKind } from '@opentelemetry/api';
 import { sql } from 'drizzle-orm';
-import {
-	error,
-	isHttpError,
-	type Handle,
-	type HandleServerError,
-	type ServerInit
-} from '@sveltejs/kit';
+
 // Two pure functions, and no part of `requireToken`. Spec §2.1 keeps API
 // *identity resolution* out of `hooks` — a token lookup on every page load for
 // the benefit of two routes — and importing the module the response headers are
 // declared in costs nothing on the critical path.
-import { applyApiHeaders, isApiV1Path } from '$lib/server/api/guard';
+import { applyApiHeaders, isApiV1Path } from '#lib/server/api/guard.ts';
 import {
 	SESSION_COOKIE,
 	STAFF_COOKIE_OPTIONS,
 	validateStaffSession
-} from '$lib/server/auth/session';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
-import { waitForDatabase } from '$lib/server/db/wait';
+} from '#lib/server/auth/session.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { waitForDatabase } from '#lib/server/db/wait.ts';
 import {
 	REQUESTER_SESSION_COOKIE,
 	requesterCookieOptions,
 	validateRequesterSession
-} from '$lib/server/identity/requester';
-import { COMPILED_LOCALES } from '$lib/i18n/compiled';
-import { classifyPath, resolveLocale } from '$lib/i18n/locale';
-import { assertIsLocale, overwriteServerAsyncLocalStorage } from '$lib/paraglide/runtime.js';
-import { isAdminRoute, parseTheme, THEME_COOKIE, themeAttribute } from '$lib/theme';
+} from '#lib/server/identity/requester.ts';
+import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
+import { classifyPath, resolveLocale } from '#lib/i18n/locale.ts';
+import { assertIsLocale, overwriteServerAsyncLocalStorage } from '#lib/paraglide/runtime.js';
+import { isAdminRoute, parseTheme, THEME_COOKIE, themeAttribute } from '#lib/theme.ts';
 import {
 	activeTraceId,
 	recordRequestDuration,
 	requestAttributes,
 	requestSpanName,
 	withSpan
-} from '$lib/server/telemetry';
+} from '#lib/server/telemetry/index.ts';
 
 type Locale = ReturnType<typeof assertIsLocale>;
 
@@ -76,7 +72,7 @@ export const init: ServerInit = async () => {
 	// above: a bucket that cannot be written fails the deploy, not the first upload.
 	const { storageS3 } = getConfig();
 	if (storageS3) {
-		const { getStorage, verifyStorage } = await import('$lib/server/storage');
+		const { getStorage, verifyStorage } = await import('#lib/server/storage/index.ts');
 		try {
 			await verifyStorage(getStorage(), storageS3.bucket);
 		} catch (cause) {
@@ -95,7 +91,7 @@ export const init: ServerInit = async () => {
 	// are behind an `await Promise.all([import(…)])` that only runs when an
 	// endpoint is configured. Do not turn those into static imports in
 	// provider.ts on the strength of this line.
-	const { startTelemetry, shutdownTelemetry } = await import('$lib/server/telemetry');
+	const { startTelemetry, shutdownTelemetry } = await import('#lib/server/telemetry/index.ts');
 	await startTelemetry(getConfig().telemetry);
 
 	// adapter-node already handles SIGTERM and SIGINT and emits this once the
@@ -137,7 +133,7 @@ export const init: ServerInit = async () => {
 	// single-container deployment has nowhere else to run them. Imported
 	// dynamically so `pnpm build` still needs neither config nor a database.
 	if (process.env.RUN_JOBS !== 'false') {
-		const { startJobRunner, stopJobRunner } = await import('$lib/server/jobs');
+		const { startJobRunner, stopJobRunner } = await import('#lib/server/jobs/index.ts');
 		startJobRunner();
 
 		// `stopJobRunner` has been exported and called from nowhere since Phase 1
@@ -329,7 +325,13 @@ export const handle: Handle = async (input) => {
  * `console.error`s the whole chain, writing credentials into the operator's
  * logs. Message, route, and a correlation id are enough to investigate.
  */
-export const handleError: HandleServerError = ({ error: caught, event, status, message }) => {
+export const handleError: HandleServerError = ({ kind, error: caught, event }) => {
+	// SvelteKit 3 sends `error(...)` through this hook too. Those are answers the
+	// app chose, not faults: a returned body would replace the one the call site
+	// wrote (`code: 'search-throttled'` included), and logging them would fill
+	// the error log with every throttled search.
+	if (kind === 'app') return;
+
 	// The identifier in the log line is the identifier in the trace backend
 	// when tracing is on; a uuid remains the fallback when it is not, so the
 	// line is never without one.
@@ -339,12 +341,19 @@ export const handleError: HandleServerError = ({ error: caught, event, status, m
 		JSON.stringify({
 			level: 'error',
 			id,
-			status,
+			status: kind === 'unknown' ? 500 : caught.status,
 			method: event.request.method,
 			route: event.route.id,
-			message: caught instanceof Error ? caught.message : String(caught)
+			message:
+				kind !== 'unknown'
+					? caught.message
+					: caught instanceof Error
+						? caught.message
+						: String(caught)
 		})
 	);
 
-	return { message, id };
+	// Only the id: the status and the visitor-safe message ('Internal Error'
+	// for an unknown error) are inherited, so nothing from `caught` leaks.
+	return { id };
 };

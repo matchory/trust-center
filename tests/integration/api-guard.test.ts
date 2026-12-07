@@ -1,10 +1,10 @@
+import { isHttpError, type RequestEvent } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
 import { randomUUID } from 'node:crypto';
-import { isHttpError, json } from '@sveltejs/kit';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
-import type { Handle, RequestEvent } from '@sveltejs/kit';
 
 /**
  * `requireToken` reaches for `getDb()`, a lazy singleton that reads
@@ -180,7 +180,7 @@ async function throughHooks(
 				return await handler(event as RequestEvent);
 			} catch (cause) {
 				if (!isHttpError(cause)) throw cause;
-				return json({ message: cause.body.message }, { status: cause.status });
+				return Response.json({ message: cause.body.message }, { status: cause.status });
 			}
 		}
 	};
@@ -252,7 +252,7 @@ describe('a refused call is uncacheable too', () => {
 		// The success path attaches API_HEADERS itself; the stamp must not
 		// second-guess a handler that spoke.
 		const response = await throughHooks('/api/v1/facts', '/api/v1/facts', null, async () =>
-			json({ ok: true }, { headers: { 'cache-control': 'no-store, max-age=0' } })
+			Response.json({ ok: true }, { headers: { 'cache-control': 'no-store, max-age=0' } })
 		);
 
 		expect(response.headers.get('cache-control')).toBe('no-store, max-age=0');
@@ -268,7 +268,7 @@ describe('a refused call is uncacheable too', () => {
 			`/api/documents/${randomUUID()}`,
 			'/api/documents/[fileId=uuid]',
 			null,
-			async () => json({ message: 'Not found' }, { status: 404 })
+			async () => Response.json({ message: 'Not found' }, { status: 404 })
 		);
 
 		expect(response.status).toBe(404);

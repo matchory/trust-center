@@ -1,20 +1,20 @@
 <script lang="ts">
-	import DataTable from '$lib/components/admin/DataTable.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import RequestStateBadge from '$lib/components/admin/RequestStateBadge.svelte';
-	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
-	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '$lib/admin-types';
-	import { formatDateTime } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import RequestStateBadge from '#lib/components/admin/RequestStateBadge.svelte';
+	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
+	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '#lib/admin-types.ts';
+	import { formatDateTime } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { page } from '$app/state';
 	import type { PageData, PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	// The row type comes from the load through `$types`, never from
-	// `$lib/server/**`: a component may not import a server module.
+	// `#lib/server/**`: a component may not import a server module.
 	type Row = PageData['requests'][number];
 
 	// Pending first, because that is the only status carrying work; within a

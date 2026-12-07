@@ -220,7 +220,7 @@ export interface AppConfig {
 
 /**
  * `compiledLocales` is a parameter rather than an import so this module stays
- * free of `$lib` aliases and Paraglide's generated runtime, and therefore
+ * free of `#lib` aliases and Paraglide's generated runtime, and therefore
  * testable under plain Vitest. `src/lib/server/config/index.ts` supplies the
  * real value.
  */

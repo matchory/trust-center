@@ -1,4 +1,4 @@
-// Relative rather than `$lib/...` on purpose: this module is pulled in by the
+// Relative rather than `#lib/...` on purpose: this module is pulled in by the
 // config singleton, which unit tests import without SvelteKit's aliases.
 import { locales } from '../paraglide/runtime.js';
 
