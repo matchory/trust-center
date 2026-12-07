@@ -79,7 +79,7 @@
 		"openid-client": "^6.8.7",
 		"pdf-lib": "^1.17.1",
 		"pdfjs-dist": "^6.3.289",
-		"postgres": "^3.4.9",
+		"postgres": "^4.2.0",
 		"rehype-parse": "^9.0.1",
 		"rehype-remark": "^10.0.1",
 		"remark-parse": "^11.0.0",
