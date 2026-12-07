@@ -55,6 +55,12 @@ updates:
       timezone: Europe/Berlin
     cooldown:
       default-days: 3
+    # A Postgres major is not a bump: the new image refuses an existing volume
+    # until its data has been through pg_upgrade, so every operator's database
+    # stops starting. It ships as a release with upgrade notes, by hand.
+    ignore:
+      - dependency-name: postgres
+        update-types: ['version-update:semver-major']
     groups:
       minor-and-patch:
         applies-to: version-updates
