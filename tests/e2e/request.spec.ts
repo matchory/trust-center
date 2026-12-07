@@ -203,12 +203,17 @@ test('the form is cacheable; every answer to a submission is private', async ({ 
 	}
 });
 
-test('the request form is not indexed and carries no canonical URL', async ({ page }) => {
+test('the request form is indexable, with a canonical URL and its alternates', async ({ page }) => {
 	await page.goto('/de/request');
 
-	await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
-	// A submission surface has nothing for a crawler to prefer.
-	await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+	// Presence first: the canonical link is what noindex used to suppress, so it
+	// arriving is what proves the page is indexable, not the robots tag's absence.
+	await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /\/de\/request$/);
+	await expect(page.locator('link[rel="alternate"][hreflang="en"]')).toHaveAttribute(
+		'href',
+		/\/en\/request$/
+	);
+	await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
 });
 
 test('a malformed email is rejected without claiming anything was sent', async ({ page }) => {

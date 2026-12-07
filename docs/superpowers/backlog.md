@@ -83,12 +83,6 @@ surface grows.
 
 ### Product gaps
 
-**`REQUEST-INDEX` — whether `/request` should be indexable is undecided.** The sibling of
-`SUBSCRIBE-INDEX`, which was decided on 2026-09-07 in favour of indexing. `/request` still carries
-`noindex, nofollow`, which also suppresses its canonical and hreflang alternates and keeps it out of
-the sitemap. It is not token-bearing, so the argument that settled the two `subscribe` siblings does
-not reach it either way. A decision for the repository owner.
-
 **`INVITE-BULK` — invitation is single-recipient.** Decided on 2026-09-07: ship one at a time, with
 the primitive shaped so bulk is a loop over it (`inviteRequester` is one transaction per invitee, and
 its docstring says so). Design §9.4 says "bulk invitation covers the reverse direction", and the
@@ -187,9 +181,6 @@ here). The task reviews of the portal project deferred these console-facing item
 - An invalid response time on the access settings page marks the field invalid but shows no message.
 - Posture statements have a plain list and editor (§7.1); their guided treatment was left to this
   project.
-- **A decision this project must make:** whether the console takes the theme's colours. Spec §4.5
-  said it would (accent and action ramps); as built it shows the logo and name only, and the
-  settings page tells operators the console is not affected.
 
 **`PORTAL-DARK-ACCENT-HUE` — in dark mode the accent reads grey-blue rather than the brand's
 colour.** Findings S-2, 2026-12-03. The dark ramp lightens the accent for contrast against the dark
@@ -274,24 +265,6 @@ the ones a later task fixed are left out. One line each.
   absent, a panel holding only the status row, a heading-only update body.
 - The access helper pushes the pending email onto the cleanup list only after `signIn` returns.
 - Over-long doc comment lines in `access/documents/[fileId]/+server.ts` and on `PORTAL_TIERS`.
-
-**`PORTAL-DECISIONS-TO-CONFIRM` — behaviour the portal project chose that the owner has not
-confirmed.** 2026-12-03. Not defects; each is true of the code today and each is a decision.
-
-- The console does not take the theme's colours (spec §4.5 said it would); it shows the logo and
-  name only.
-- After signing out, visiting `/admin` goes to the identity provider, which signs the browser
-  straight back in while its own session lives (the anonymous `/admin` redirect, spec §6.1). Staff on
-  a shared machine must sign out of the identity provider too.
-- The subscribe page states "We use this address only for these updates." That is a public
-  data-use statement; it is true of the code, and it binds the operator.
-- The product typeface, Atkinson Hyperlegible Next, draws a slashed zero, visible in every date and
-  in "27001".
-- A portal whose published controls are all "not applicable" has no Security controls section:
-  navigation, page, sitemap and home agree.
-- The confirmation sentences ("We send one email to confirm your address", "If {address} can receive
-  mail, a confirmation link is on its way") presume a configured mail server; a deployment without
-  `SMTP_URL` queues mail and never sends it, which is a supported configuration.
 
 **`NDA-VERSION-RETIRE-UNREACHABLE` — §4's first drift has no operator-reachable mechanism.** Phase 6,
 2026-09-11. §4 says a live grant becomes blocked by one of exactly two drifts, the first being that
@@ -536,6 +509,27 @@ argument in a spec.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-07
+
+Three open decisions, taken by the repository owner on 2026-12-07.
+
+**`REQUEST-INDEX` — `/request` is indexable.** Decided like `SUBSCRIBE-INDEX`: the form holds no
+secret and is what a visitor searching for a report should land on. It carries a canonical URL and
+hreflang alternates and is listed in the sitemap unconditionally, beside `/subscribe`.
+`tests/e2e/request.spec.ts` and `portal-00-empty.serial.spec.ts` pin both halves.
+
+**The console does not take the theme's colours** (`CONSOLE-GUIDED-FLOWS`' open decision). Kept as
+built: the console shows the operator's logo and name only, in one tested palette, and the settings
+page keeps telling operators it is unaffected. Spec §4.5's accent and action ramps for the console
+are withdrawn.
+
+**`PORTAL-DECISIONS-TO-CONFIRM` — every item confirmed as built.** Sign-out ends the trust center's
+session only, so `/admin` signs the browser straight back in while the identity provider's session
+lives; the subscribe page's "We use this address only for these updates" stands as the operator's
+commitment; the slashed zero stays; a portal whose published controls are all "not applicable" has no
+Security controls section; and the confirmation sentences that presume a mail server stay as they
+are, accepted for a deployment without `SMTP_URL`.
 
 ### Closed 2026-12-03
 
