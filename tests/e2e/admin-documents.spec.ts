@@ -165,6 +165,21 @@ test('a published document can only be taken down, and only then deleted', async
 	await expect(page.getByTestId('document-archive')).toHaveCount(0);
 });
 
+test('a file delete with a malformed id is refused, not a server error', async ({ page }) => {
+	// The id arrives in a form field, not the path, so `[id=uuid]` does not
+	// guard it; passed through, it reached Postgres as a cast error and 500ed.
+	await signInAsAdmin(page);
+	await createDocument(page, `bad-file-${randomUUID().slice(0, 8)}`);
+
+	const forced = await page.request.post(`${page.url().split('?')[0]}?/deleteFile`, {
+		form: { fileId: 'not-a-uuid' },
+		// As a native form posts. Under Playwright's default `*/*` Kit answers
+		// in JSON, where a `fail()` travels in a 200 body.
+		headers: { origin: new URL(page.url()).origin, accept: 'text/html' }
+	});
+	expect(forced.status()).toBe(400);
+});
+
 test('the editor shows one filled button', async ({ page }) => {
 	// A10, on the screen it most visibly failed on: this page had four
 	// (publish, save meta, save translations, upload). §11's walk reads the nav

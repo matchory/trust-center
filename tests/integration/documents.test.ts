@@ -424,6 +424,22 @@ describe('deleting documents and their files', () => {
 		expect(await events('document_file.deleted', fileId)).toHaveLength(1);
 	});
 
+	it("does not delete another document's file", async () => {
+		const { documentId } = await seedPublishedDocument();
+		const { fileId, key } = await seedFile(documentId);
+		const otherId = await createDocument(db, {
+			slug: 'other',
+			categoryId: (await getDocumentForAdmin(db, documentId))!.categoryId,
+			position: 1
+		});
+
+		const input = { fileId, documentId: otherId, staffUserId, ip: undefined, storage };
+		expect(await deleteDocumentFile(db, input)).toBe(false);
+		expect(await db.select().from(documentFile).where(eq(documentFile.id, fileId))).toHaveLength(1);
+		expect(await storage.stat(key)).not.toBeNull();
+		expect(await events('document_file.deleted', fileId)).toHaveLength(0);
+	});
+
 	it('keeps a document, and records nothing, when one of its objects cannot be deleted', async () => {
 		const { documentId } = await seedPublishedDocument();
 		const { key } = await seedFile(documentId);

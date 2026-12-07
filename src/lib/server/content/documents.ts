@@ -512,8 +512,8 @@ export async function addDocumentFile(db: Db, input: NewDocumentFile): Promise<s
 /**
  * Removes a file row and its stored object, and records the event, in one
  * transaction, for the reason `deleteDocument` gives. Returns whether the file
- * existed; nothing is recorded when it did not, so a double submit does not
- * log a second deletion.
+ * existed on that document; nothing is recorded when it did not, so a double
+ * submit does not log a second deletion.
  */
 export async function deleteDocumentFile(
 	db: Db,
@@ -528,7 +528,9 @@ export async function deleteDocumentFile(
 	return db.transaction(async (tx) => {
 		const [row] = await tx
 			.delete(documentFile)
-			.where(eq(documentFile.id, input.fileId))
+			// Scoped to the document in the path, so a file id from another
+			// document deletes nothing and records no event under the wrong one.
+			.where(and(eq(documentFile.id, input.fileId), eq(documentFile.documentId, input.documentId)))
 			.returning({ storageKey: documentFile.storageKey });
 		if (!row) return false;
 

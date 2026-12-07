@@ -200,10 +200,13 @@ export const actions: Actions = {
 
 	deleteFile: async (event) => {
 		const form = await event.request.formData();
-		const fileId = String(form.get('fileId'));
+		const fileId = z.string().uuid().safeParse(form.get('fileId'));
+		// Validated rather than passed through: an id that is not a uuid reaches
+		// Postgres as a cast error and 500s a page that should have said no.
+		if (!fileId.success) return fail<AdminActionFailure>(400, { field: 'fileId' });
 
 		await deleteDocumentFile(getDb(), {
-			fileId,
+			fileId: fileId.data,
 			documentId: event.params.id,
 			staffUserId: event.locals.staff!.id,
 			ip: clientIp(event) ?? undefined,
