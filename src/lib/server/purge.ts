@@ -47,7 +47,7 @@ export async function purgeRequester(
 		storage: StorageAdapter;
 	}
 ): Promise<{ eventsPseudonymized: number }> {
-	const orphaned = await db.transaction(async (tx) => {
+	return db.transaction(async (tx) => {
 		// Exactly the three columns spec §10 names. Written as an explicit SET of
 		// three NULLs rather than a dynamic column list, so widening it is a
 		// visible code change and not a configuration accident.
@@ -124,9 +124,12 @@ export async function purgeRequester(
 			})
 			.where(eq(requester.id, input.requesterId));
 
-		// Read and nulled inside the transaction; the objects themselves are
-		// deleted after it commits. A delete that cannot be rolled back must not
-		// happen before the row that stops naming it.
+		// Read, nulled, and the objects deleted, all before the commit. Deleting
+		// after it left the signed record in the store, named by nothing, when
+		// the store failed: the purge reported done and a retry had no key to
+		// find. Here a storage failure rolls the purge back and a retry finds the
+		// keys again; a commit failure after the deletes is retried the same way,
+		// because a missing object counts as deleted.
 		const records = await tx
 			.select({ key: ndaAcceptance.recordPdfKey })
 			.from(ndaAcceptance)
@@ -138,6 +141,9 @@ export async function purgeRequester(
 			.update(ndaAcceptance)
 			.set({ recordPdfKey: null })
 			.where(eq(ndaAcceptance.requesterId, input.requesterId));
+
+		// `isNotNull` in the query above is what makes the `!` safe here.
+		for (const record of records) await input.storage.delete(record.key!);
 
 		await recordEvent(tx, {
 			action: 'requester.purged',
@@ -153,16 +159,6 @@ export async function purgeRequester(
 			meta: { eventsPseudonymized: pseudonymized.length }
 		});
 
-		return {
-			eventsPseudonymized: pseudonymized.length,
-			// `isNotNull` in the query above is what makes the `!` safe here.
-			keys: records.map((record) => record.key!)
-		};
+		return { eventsPseudonymized: pseudonymized.length };
 	});
-
-	for (const key of orphaned.keys) {
-		await input.storage.delete(key);
-	}
-
-	return { eventsPseudonymized: orphaned.eventsPseudonymized };
 }

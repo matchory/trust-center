@@ -66,7 +66,7 @@ refusal is recorded in the audit log.
 | `STORAGE_S3_ACCESS_KEY_ID` | with a bucket | — | Access key. It needs get, put and delete on objects in the bucket, and should be allowed to list it — see §6 for why. |
 | `STORAGE_S3_SECRET_ACCESS_KEY` | with a bucket | — | Secret for the access key. |
 | `STORAGE_S3_ENDPOINT` | no | — | An `http://` or `https://` URL for a store other than AWS (MinIO, Cloudflare R2, Hetzner, Wasabi and the like), addressed path-style. Leave unset for AWS S3. |
-| `STORAGE_S3_PREFIX` | no | — | A path inside the bucket that every object is written under, for a bucket shared with something else. Leading and trailing slashes are ignored. |
+| `STORAGE_S3_PREFIX` | no | — | A path inside the bucket that every object is written under, for a bucket shared with something else. Segments of letters, digits, `.`, `_` and `-`, separated by `/`; leading and trailing slashes are ignored. This and `STORAGE_S3_ENDPOINT` refuse to boot without a bucket. |
 | `MAX_UPLOAD_MB` | no | `25` | Largest accepted upload. Keep `BODY_SIZE_LIMIT` at or above this. |
 | `MAX_PDF_PAGES` | no | `1000` | Largest accepted PDF, in pages. Bytes are not what a watermarked download costs — see §7b. Applies to new uploads only. |
 | `OIDC_ISSUER` | yes | — | Issuer URL. Discovery is fetched from `${OIDC_ISSUER}/.well-known/openid-configuration`. |
@@ -273,9 +273,10 @@ so the container needs no volume and can be replaced or moved freely.
   plain "not found", and the error looks the same as wrong credentials.
 - **Checked at startup.** The app writes a one-byte object and deletes it
   again before it serves anything. If either fails, it logs
-  `Storage check failed for bucket "…"` with the HTTP status (or `network` or
-  `timeout`) and exits, so a wrong bucket, region, endpoint or key stops the
-  deploy rather than the first upload.
+  `Storage check failed for bucket "…"` with the HTTP status (or `timeout`,
+  or `network` with the system code, such as `ENOTFOUND` or
+  `CERT_HAS_EXPIRED`) and exits, so a wrong bucket, region, endpoint or key
+  stops the deploy rather than the first upload.
 
 Back up the bucket with your provider's own tools — versioning, replication,
 or a scheduled copy — and take the database dump at the same time:
@@ -284,6 +285,13 @@ or a scheduled copy — and take the database dump at the same time:
 docker compose exec -T postgres pg_dump -U trustcenter trustcenter \
   | gzip > trustcenter-$(date +%F).sql.gz
 ```
+
+**With versioning on, add a lifecycle rule that expires noncurrent versions**
+(on AWS, `NoncurrentVersionExpiration`), after as many days as your backups
+need. Deleting an object in a versioned bucket only hides it: the signed NDA
+record a requester purge deletes stays in the bucket as an old version, and
+the erasure is complete only once that version expires. The same holds for
+copies a replication target or a scheduled copy keeps.
 
 ### A volume on a single host
 

@@ -418,4 +418,28 @@ describe('S3 storage', () => {
 		const config = parseConfig({ ...valid, ...s3, STORAGE_S3_PREFIX: '//' }, COMPILED);
 		expect(config.storageS3?.prefix).toBeUndefined();
 	});
+
+	it.each(['a/../b', './a', 'a//b', 'a?b', 'a#b', 'a b', 'ä'])(
+		'refuses the prefix %j',
+		(prefix) => {
+			expect(() => parseConfig({ ...valid, ...s3, STORAGE_S3_PREFIX: prefix }, COMPILED)).toThrow(
+				/STORAGE_S3_PREFIX/
+			);
+		}
+	);
+
+	it('accepts a prefix of plain key characters', () => {
+		const config = parseConfig(
+			{ ...valid, ...s3, STORAGE_S3_PREFIX: 'Trust_Center/v1.0-docs' },
+			COMPILED
+		);
+		expect(config.storageS3?.prefix).toBe('Trust_Center/v1.0-docs');
+	});
+
+	it.each([
+		['STORAGE_S3_ENDPOINT', 'https://s3.example.com'],
+		['STORAGE_S3_PREFIX', 'trust']
+	])('refuses %s without a bucket rather than storing locally', (name, value) => {
+		expect(() => parseConfig({ ...valid, [name]: value }, COMPILED)).toThrow(/STORAGE_S3_BUCKET/);
+	});
 });

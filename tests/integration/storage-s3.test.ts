@@ -1,5 +1,5 @@
 import { AwsClient } from 'aws4fetch';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StorageError, verifyStorage, type StorageAdapter } from '../../src/lib/server/storage';
 import { newStorageKey } from '../../src/lib/server/storage/local';
 import { createS3Storage } from '../../src/lib/server/storage/s3';
@@ -116,6 +116,46 @@ describe('S3 storage specifics', () => {
 		await expect(
 			createS3Storage(config(), { fetch: refused }).stat(newStorageKey())
 		).rejects.toMatchObject({ operation: 'stat', status: 'network' });
+	});
+
+	it('names the system code of a connection failure, and nothing else of it', async () => {
+		// undici's own error says only `fetch failed`; the reason is in `cause`.
+		const unresolved: typeof fetch = async () => {
+			throw new TypeError('fetch failed', {
+				cause: Object.assign(new Error('getaddrinfo ENOTFOUND private-host.internal'), {
+					code: 'ENOTFOUND'
+				})
+			});
+		};
+
+		const error = await createS3Storage(config(), { fetch: unresolved, retryDelayMs: 0 })
+			.stat(newStorageKey())
+			.catch((cause: unknown) => cause);
+
+		expect(error).toMatchObject({ status: 'network', code: 'ENOTFOUND' });
+		expect((error as Error).message).toBe('Storage stat failed: network (ENOTFOUND)');
+	});
+
+	it('gives a large upload longer than the timeout to be sent', async () => {
+		// The wait for a PUT's response headers includes sending its body, so a
+		// flat timeout fails a large upload on a slow link that is still moving.
+		const answersLate: typeof fetch = (_input, init) =>
+			new Promise((resolve, reject) => {
+				const timer = setTimeout(() => resolve(new Response(null, { status: 200 })), 150);
+				init?.signal?.addEventListener('abort', () => {
+					clearTimeout(timer);
+					reject(init.signal!.reason);
+				});
+			});
+		const storage = createS3Storage(config(), {
+			fetch: answersLate,
+			timeoutMs: 50,
+			retryDelayMs: 0
+		});
+
+		// 512 KiB earns half a second on top of the timeout.
+		await expect(storage.put(newStorageKey(), new Uint8Array(512 * 1024))).resolves.toBeDefined();
+		await expect(storage.stat(newStorageKey())).rejects.toMatchObject({ status: 'timeout' });
 	});
 
 	it('does not abort a body that outlasts the timeout', async () => {
@@ -239,11 +279,14 @@ describe('verifyStorage', () => {
 });
 
 describe('getStorage', () => {
+	// Restored, so nothing later in this worker reads a configuration it never set.
+	afterEach(() => vi.unstubAllEnvs());
+
 	it('uses the bucket when STORAGE_S3_BUCKET is set', async () => {
 		// Vitest isolates each file's modules, and this file has not called
 		// getConfig() or getStorage() before, so the memoised singletons are
 		// built from the environment set here.
-		Object.assign(process.env, {
+		for (const [name, value] of Object.entries({
 			DATABASE_URL: process.env.TEST_DATABASE_URL,
 			BASE_URL: 'https://trust.example.com',
 			LOCALES: 'de,en',
@@ -259,7 +302,9 @@ describe('getStorage', () => {
 			STORAGE_S3_ACCESS_KEY_ID: process.env.TEST_S3_ACCESS_KEY,
 			STORAGE_S3_SECRET_ACCESS_KEY: process.env.TEST_S3_SECRET_KEY,
 			STORAGE_S3_PREFIX: 'selected'
-		});
+		})) {
+			vi.stubEnv(name, value);
+		}
 		const { getStorage } = await import('../../src/lib/server/storage');
 		const key = newStorageKey();
 
