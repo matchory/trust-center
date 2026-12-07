@@ -16,7 +16,9 @@ import { purgeRequester } from '../../src/lib/server/purge';
 import {
 	alwaysFails,
 	alwaysSucceeds,
+	awaitHorizon,
 	failingAfter,
+	holdHorizon,
 	insertBatch,
 	nullStorage,
 	seedCursorAtHorizon,
@@ -282,12 +284,41 @@ describe('rebuildBatch', () => {
 		for (let i = 0; i < 3; i++) {
 			await recordEvent(db, { actor: { type: 'system', id: null }, action: `test.rebuild.${i}` });
 		}
+		await awaitHorizon(db);
 		const batch = await buildBatch(db, { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 });
 
 		const rebuilt = await rebuildBatch(db, batch!.id);
 
 		expect(rebuilt.digest).toBe(batch!.digest);
 		expect(rebuilt.manifest.row_count).toBe(batch!.manifest.row_count);
+	});
+
+	// The reader leaves rows above the horizon for a later tick, so a transaction
+	// open anywhere on the server hides a row a test just wrote. A test that
+	// expects that row in this tick waits with awaitHorizon first.
+	it('awaitHorizon waits out a transaction holding the horizon, so the row is batched', async () => {
+		const holder = await holdHorizon(process.env.TEST_DATABASE_URL!);
+		try {
+			await seedCursorAtHorizon(db);
+			await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.horizon' });
+			setTimeout(() => void holder.release(), 200);
+
+			await awaitHorizon(db);
+			const batch = await buildBatch(db, { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 });
+
+			expect(batch?.manifest.row_count).toBe(1);
+		} finally {
+			await holder.release();
+		}
+	});
+
+	it('awaitHorizon names the transaction holding the horizon when it gives up', async () => {
+		const holder = await holdHorizon(process.env.TEST_DATABASE_URL!, 'horizon-holder-marker');
+		try {
+			await expect(awaitHorizon(db, 300)).rejects.toThrow(/horizon-holder-marker/);
+		} finally {
+			await holder.release();
+		}
 	});
 
 	it('drops a purged row from the range, so the manifest disagrees on row_count', async () => {
@@ -297,6 +328,7 @@ describe('rebuildBatch', () => {
 		// actually means.
 		await seedCursorAtHorizon(db);
 		const { requesterId } = await seedRequesterWithAuditEvent(db);
+		await awaitHorizon(db);
 		const batch = await buildBatch(db, { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 });
 		expect(batch!.manifest.row_count).toBe(1);
 
