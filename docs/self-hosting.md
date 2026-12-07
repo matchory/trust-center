@@ -124,6 +124,15 @@ refusal is recorded in the audit log.
 `POSTGRES_PASSWORD` is read by `compose.yaml` only, to build
 `DATABASE_URL` and to initialise the bundled Postgres.
 
+**Any setting can be read from a file** by adding `_FILE` to its name, which is
+how Docker and Swarm secrets arrive: `OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc`
+reads the secret from that file, so its value never appears in the
+environment. One trailing newline is dropped. Setting both `NAME` and
+`NAME_FILE` refuses to boot, and so does a file that cannot be read. The
+exceptions are the settings `adapter-node` reads itself (`PORT`,
+`BODY_SIZE_LIMIT`, `ADDRESS_HEADER`, `XFF_DEPTH`, `ORIGIN`, `PROTOCOL_HEADER`)
+and `RUN_MIGRATIONS` and `RUN_JOBS` (§7, §7a). None of those is a secret.
+
 **HTTPS is required.** Session cookies use the `__Host-` and `__Secure-`
 prefixes, which browsers only accept over HTTPS. Reaching the application over
 plain HTTP — other than at `localhost` — means nobody can sign in, staff or
