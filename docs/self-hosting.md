@@ -787,6 +787,15 @@ server {
 
 If a CDN sits in front of nginx, raise `XFF_DEPTH` to match.
 
+### Health checks
+
+`GET /healthz` answers `200 ok` once the server is listening, which it does
+only after the configuration, the storage check and the migrations have passed.
+The image declares it as its `HEALTHCHECK`, so Docker, Compose and Swarm use it
+without further configuration; elsewhere, point a liveness or readiness probe at
+it. It deliberately does not query the database: a check that fails while
+Postgres is down would restart every replica at once, which cures nothing.
+
 ## 9. What this deployment does not send anywhere
 
 - **No telemetry by default.** Nothing reports usage, versions, or errors to us

@@ -56,8 +56,19 @@ jobs:
             -e OIDC_ADMIN_GROUP=trust-center-admins \
             trust-center:ci
           for i in $(seq 1 30); do
-            if curl -fsS -o /dev/null http://localhost:3000/de; then exit 0; fi
+            if curl -fsS -o /dev/null http://localhost:3000/de; then break; fi
+            if [ "$i" = 30 ]; then docker logs tc-smoke; exit 1; fi
             sleep 2
           done
+          # The image's own HEALTHCHECK, run as Docker runs it: it is the only
+          # thing that proves the command works inside distroless, with no shell.
+          docker exec tc-smoke /nodejs/bin/node -e \
+            "fetch('http://127.0.0.1:3000/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+          for i in $(seq 1 15); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' tc-smoke)
+            if [ "$status" = healthy ]; then exit 0; fi
+            sleep 2
+          done
+          echo "health status: $status"
           docker logs tc-smoke
           exit 1
