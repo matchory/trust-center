@@ -220,9 +220,8 @@ export interface AppConfig {
 
 /**
  * `compiledLocales` is a parameter rather than an import so this module stays
- * free of `#lib` aliases and Paraglide's generated runtime, and therefore
- * testable under plain Vitest. `src/lib/server/config/index.ts` supplies the
- * real value.
+ * free of Paraglide's generated runtime, and a test can hand it any set of
+ * locales. `src/lib/server/config/index.ts` supplies the real value.
  */
 function buildSchema(compiledLocales: readonly string[]) {
 	return z

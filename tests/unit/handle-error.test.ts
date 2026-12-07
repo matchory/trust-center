@@ -55,7 +55,14 @@ describe('handleError', () => {
 			event: fakeEvent('/de/nowhere')
 		});
 
-		expect(logged(spy)).toMatchObject({ status: 404, message: 'Not Found' });
+		// The route id is null for an unmatched path, so the path is what names
+		// the request in the log.
+		expect(logged(spy)).toMatchObject({
+			status: 404,
+			route: null,
+			path: '/de/nowhere',
+			message: 'Not Found'
+		});
 		expect(result).toHaveProperty('id');
 	});
 });

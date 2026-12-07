@@ -344,6 +344,10 @@ export const handleError: HandleServerError = ({ kind, error: caught, event }) =
 			status: kind === 'unknown' ? 500 : caught.status,
 			method: event.request.method,
 			route: event.route.id,
+			// SvelteKit 2 put the path in a framework error's message ("Not found:
+			// /de/x"); SvelteKit 3 does not, and `route` is null for an unmatched
+			// path, so without this an unmatched route's 404 names no request.
+			path: event.url.pathname,
 			message:
 				kind !== 'unknown'
 					? caught.message
