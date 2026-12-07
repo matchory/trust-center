@@ -326,8 +326,8 @@ export const handle: Handle = async (input) => {
  * logs. Message, route, and a correlation id are enough to investigate.
  */
 export const handleError: HandleServerError = ({ kind, error: caught, event }) => {
-	// SvelteKit 3 sends `error(...)` through this hook too. Those are answers the
-	// app chose, not faults: a returned body would replace the one the call site
+	// `error(...)` calls arrive here too. Those are answers the app chose, not
+	// faults: a returned body would replace the one the call site
 	// wrote (`code: 'search-throttled'` included), and logging them would fill
 	// the error log with every throttled search.
 	if (kind === 'app') return;
@@ -344,9 +344,8 @@ export const handleError: HandleServerError = ({ kind, error: caught, event }) =
 			status: kind === 'unknown' ? 500 : caught.status,
 			method: event.request.method,
 			route: event.route.id,
-			// SvelteKit 2 put the path in a framework error's message ("Not found:
-			// /de/x"); SvelteKit 3 does not, and `route` is null for an unmatched
-			// path, so without this an unmatched route's 404 names no request.
+			// A framework error's message is only the status text, and `route` is
+			// null for an unmatched path, so without this a 404 names no request.
 			path: event.url.pathname,
 			message:
 				kind !== 'unknown'

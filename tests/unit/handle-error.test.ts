@@ -10,8 +10,8 @@ function logged(spy: ReturnType<typeof vi.spyOn>): Record<string, unknown> {
 }
 
 describe('handleError', () => {
-	// SvelteKit 3 routes `error(...)` through this hook as well. Those are answers
-	// the app chose, not faults: returning a body would replace the one the call
+	// `error(...)` calls reach this hook as well. Those are answers the app
+	// chose, not faults: returning a body would replace the one the call
 	// site wrote, `code: 'search-throttled'` included, and logging them would put
 	// every throttled search in the error log.
 	it('leaves an app error alone: no log line, no replacement body', async () => {
