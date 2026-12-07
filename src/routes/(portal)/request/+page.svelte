@@ -78,7 +78,6 @@
 	locale={data.locale}
 	locales={data.locales}
 	defaultLocale={data.defaultLocale}
-	noindex
 />
 
 {#snippet spamHelp()}

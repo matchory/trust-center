@@ -41,13 +41,14 @@ export const GET: RequestHandler = async ({ setHeaders }) => {
 			path: section.path,
 			locales: locales.filter((locale) => present.get(locale)?.has(section.key))
 		})),
-		// Unconditional, unlike the content sections: the subscribe form exists
-		// whether or not anything has been published, and it is the one portal
-		// page a visitor might search for by name (backlog `SUBSCRIBE-INDEX`).
-		// Its two token-bearing siblings stay out — they are `noindex`, and a
-		// sitemap entry for a page carrying a credential in its query string
-		// would be the worst of both.
-		{ path: '/subscribe', locales }
+		// Unconditional, unlike the content sections: the subscribe and request
+		// forms exist whether or not anything has been published, and they are
+		// the portal pages a visitor might search for by name ("… SOC 2 report
+		// request"). The token-bearing pages beside them stay out — they are
+		// `noindex`, and a sitemap entry for a page carrying a credential in its
+		// query string would be the worst of both.
+		{ path: '/subscribe', locales },
+		{ path: '/request', locales }
 	];
 
 	const urls = paths

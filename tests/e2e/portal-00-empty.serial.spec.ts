@@ -28,6 +28,7 @@ test('the sitemap lists no empty section', async ({ request }) => {
 	const body = await (await request.get('/sitemap.xml')).text();
 	expect(body).toMatch(/<loc>[^<]*\/en<\/loc>/);
 	expect(body).toMatch(/<loc>[^<]*\/en\/subscribe<\/loc>/);
+	expect(body).toMatch(/<loc>[^<]*\/en\/request<\/loc>/);
 	expect(body).not.toMatch(/\/(documents|controls|subprocessors|faq|updates)</);
 });
 
