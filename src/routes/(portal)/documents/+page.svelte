@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '$lib/components/portal/styles';
-	import AccessPill from '$lib/components/portal/AccessPill.svelte';
-	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
-	import Register from '$lib/components/portal/Register.svelte';
-	import Seo from '$lib/components/portal/Seo.svelte';
-	import StatusPill from '$lib/components/portal/StatusPill.svelte';
-	import { DOCUMENT_TIERS, type DocumentTier } from '$lib/content-types';
-	import { fileValidity, formatBytes, formatDay } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
-	import { documentAction } from '$lib/portal/document-action';
-	import { tierLabel, VALIDITY_PILL } from '$lib/portal/words';
+	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
+	import AccessPill from '#lib/components/portal/AccessPill.svelte';
+	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
+	import Register from '#lib/components/portal/Register.svelte';
+	import Seo from '#lib/components/portal/Seo.svelte';
+	import StatusPill from '#lib/components/portal/StatusPill.svelte';
+	import { DOCUMENT_TIERS, type DocumentTier } from '#lib/content-types.ts';
+	import { fileValidity, formatBytes, formatDay } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { documentAction } from '#lib/portal/document-action.ts';
+	import { tierLabel, VALIDITY_PILL } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();

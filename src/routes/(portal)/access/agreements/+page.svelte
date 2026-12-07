@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { PAGE_HEADER, PAGE_LEAD } from '$lib/components/portal/styles';
-	import ActionLink from '$lib/components/portal/ActionLink.svelte';
-	import Seo from '$lib/components/portal/Seo.svelte';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import { PAGE_HEADER, PAGE_LEAD } from '#lib/components/portal/styles.ts';
+	import ActionLink from '#lib/components/portal/ActionLink.svelte';
+	import Seo from '#lib/components/portal/Seo.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();

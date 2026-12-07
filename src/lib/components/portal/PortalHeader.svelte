@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import ActionLink from '$lib/components/portal/ActionLink.svelte';
-	import LocaleSwitcher from '$lib/components/portal/LocaleSwitcher.svelte';
-	import PortalLogo from '$lib/components/portal/PortalLogo.svelte';
-	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
-	import { localizePath, stripLocale } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
-	import { presentPortalSections, type PortalSectionKey } from '$lib/portal/sections';
+	import ActionLink from '#lib/components/portal/ActionLink.svelte';
+	import LocaleSwitcher from '#lib/components/portal/LocaleSwitcher.svelte';
+	import PortalLogo from '#lib/components/portal/PortalLogo.svelte';
+	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
+	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { presentPortalSections, type PortalSectionKey } from '#lib/portal/sections.ts';
 
 	let {
 		locale,

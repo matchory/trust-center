@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import ActionLink from '$lib/components/portal/ActionLink.svelte';
-	import PortalLogo from '$lib/components/portal/PortalLogo.svelte';
-	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
-	import { localizePath, stripLocale } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import ActionLink from '#lib/components/portal/ActionLink.svelte';
+	import PortalLogo from '#lib/components/portal/PortalLogo.svelte';
+	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
+	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 
 	// What answers an address no route matches (`/en/no-such-page`,
 	// `/en/admin/typo`), and any error outside a group with its own page. Only

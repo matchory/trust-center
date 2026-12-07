@@ -1,7 +1,7 @@
-import { type AdminActionFailure } from '$lib/server/admin/actions';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import { defaultGrantDays, setDefaultGrantDays } from '$lib/server/access/grants';
+import { defaultGrantDays, setDefaultGrantDays } from '#lib/server/access/grants.ts';
 import {
 	refusesPersonalEmail,
 	RESPONSE_TIME_DAYS,
@@ -9,12 +9,12 @@ import {
 	responseTimeSchema,
 	setRefusesPersonalEmail,
 	setResponseTimeDays
-} from '$lib/server/access/portal-settings';
-import { recordEvent } from '$lib/server/audit';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
-import { listTemplates } from '$lib/server/nda/templates';
+} from '#lib/server/access/portal-settings.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { listTemplates } from '#lib/server/nda/templates.ts';
 import {
 	ACCEPTANCE_SCOPES,
 	acceptanceDueDays,
@@ -23,7 +23,7 @@ import {
 	setAcceptanceDueDays,
 	setAcceptanceScope,
 	setDefaultTemplateId
-} from '$lib/server/nda/settings';
+} from '#lib/server/nda/settings.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {

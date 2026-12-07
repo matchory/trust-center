@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { CircleCheck, CircleSlash, CircleX, Clock } from '@lucide/svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import { m } from '$lib/paraglide/messages.js';
-	import { decidedByRule, type AccessRequestStatus } from '$lib/access-types';
+	import Badge from '#lib/components/ui/Badge.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import { decidedByRule, type AccessRequestStatus } from '#lib/access-types.ts';
 	import type { Component } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 

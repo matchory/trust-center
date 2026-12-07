@@ -1,23 +1,23 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { localizePath } from '$lib/i18n/locale';
+import { localizePath } from '#lib/i18n/locale.ts';
 import {
 	deleteGroup,
 	getGroup,
 	groupSchema,
 	setGroupTranslation,
 	updateGroup
-} from '$lib/server/access/groups';
-import { ScopeGroupInUse } from '$lib/server/access/scope';
+} from '#lib/server/access/groups.ts';
+import { ScopeGroupInUse } from '#lib/server/access/scope.ts';
 import {
 	type AdminActionFailure,
 	saveMetaAction,
 	saveTranslationsAction
-} from '$lib/server/admin/actions';
-import { recordEvent } from '$lib/server/audit';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
-import { listTemplates } from '$lib/server/nda/templates';
+} from '#lib/server/admin/actions.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { listTemplates } from '#lib/server/nda/templates.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {

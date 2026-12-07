@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '$lib/access-types';
-	import Field from '$lib/components/ui/Field.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import Select from '$lib/components/ui/Select.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '#lib/access-types.ts';
+	import Field from '#lib/components/ui/Field.svelte';
+	import Input from '#lib/components/ui/Input.svelte';
+	import Select from '#lib/components/ui/Select.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();

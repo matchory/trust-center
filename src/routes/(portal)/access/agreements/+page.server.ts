@@ -1,9 +1,9 @@
 import { redirect } from '@sveltejs/kit';
-import { localizePath } from '$lib/i18n/locale';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
-import { outstandingAgreements } from '$lib/server/nda/acceptance';
-import { acceptanceScope } from '$lib/server/nda/settings';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { outstandingAgreements } from '#lib/server/nda/acceptance.ts';
+import { acceptanceScope } from '#lib/server/nda/settings.ts';
 import type { PageServerLoad } from './$types';
 
 /**

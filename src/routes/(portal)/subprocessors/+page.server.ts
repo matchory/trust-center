@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
-import { getConfig } from '$lib/server/config';
-import { listPublicSubprocessors } from '$lib/server/content/subprocessors';
-import { getDb } from '$lib/server/db/instance';
+import { getConfig } from '#lib/server/config/index.ts';
+import { listPublicSubprocessors } from '#lib/server/content/subprocessors.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {

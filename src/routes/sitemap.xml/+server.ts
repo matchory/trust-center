@@ -1,8 +1,8 @@
-import { getConfig } from '$lib/server/config';
-import { presentSections } from '$lib/server/content/presence';
-import { getDb } from '$lib/server/db/instance';
-import { localizePath } from '$lib/i18n/locale';
-import { PORTAL_SECTIONS } from '$lib/portal/sections';
+import { getConfig } from '#lib/server/config/index.ts';
+import { presentSections } from '#lib/server/content/presence.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { PORTAL_SECTIONS } from '#lib/portal/sections.ts';
 import type { RequestHandler } from './$types';
 
 const escapeXml = (value: string) =>

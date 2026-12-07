@@ -1,14 +1,14 @@
 <script lang="ts">
-	import FieldError from '$lib/components/portal/FieldError.svelte';
+	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
-	import ChoiceCard from '$lib/components/portal/ChoiceCard.svelte';
-	import PortalField from '$lib/components/portal/PortalField.svelte';
-	import Seo from '$lib/components/portal/Seo.svelte';
-	import { PAGE_HEADER, PAGE_LEAD, PORTAL_INPUT_CLASS } from '$lib/components/portal/styles';
-	import Button from '$lib/components/ui/Button.svelte';
-	import { UPDATE_KINDS } from '$lib/content-types';
-	import { m } from '$lib/paraglide/messages.js';
-	import { updateKindDescription, updateKindLabel } from '$lib/portal/words';
+	import ChoiceCard from '#lib/components/portal/ChoiceCard.svelte';
+	import PortalField from '#lib/components/portal/PortalField.svelte';
+	import Seo from '#lib/components/portal/Seo.svelte';
+	import { PAGE_HEADER, PAGE_LEAD, PORTAL_INPUT_CLASS } from '#lib/components/portal/styles.ts';
+	import Button from '#lib/components/ui/Button.svelte';
+	import { UPDATE_KINDS } from '#lib/content-types.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { updateKindDescription, updateKindLabel } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();

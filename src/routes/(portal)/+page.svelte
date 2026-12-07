@@ -1,19 +1,19 @@
 <script lang="ts">
-	import { REGISTER_WIDE } from '$lib/components/portal/styles';
-	import AccessPill from '$lib/components/portal/AccessPill.svelte';
-	import Band from '$lib/components/portal/Band.svelte';
-	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
-	import HomeControls from '$lib/components/portal/HomeControls.svelte';
-	import HomeUpdates from '$lib/components/portal/HomeUpdates.svelte';
-	import Register from '$lib/components/portal/Register.svelte';
-	import SearchField from '$lib/components/portal/SearchField.svelte';
-	import Seo from '$lib/components/portal/Seo.svelte';
-	import StandPanel from '$lib/components/portal/StandPanel.svelte';
-	import EmptyState from '$lib/components/ui/EmptyState.svelte';
-	import { formatDay } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { documentAction } from '$lib/portal/document-action';
-	import { m } from '$lib/paraglide/messages.js';
+	import { REGISTER_WIDE } from '#lib/components/portal/styles.ts';
+	import AccessPill from '#lib/components/portal/AccessPill.svelte';
+	import Band from '#lib/components/portal/Band.svelte';
+	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
+	import HomeControls from '#lib/components/portal/HomeControls.svelte';
+	import HomeUpdates from '#lib/components/portal/HomeUpdates.svelte';
+	import Register from '#lib/components/portal/Register.svelte';
+	import SearchField from '#lib/components/portal/SearchField.svelte';
+	import Seo from '#lib/components/portal/Seo.svelte';
+	import StandPanel from '#lib/components/portal/StandPanel.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
+	import { formatDay } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { documentAction } from '#lib/portal/document-action.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();

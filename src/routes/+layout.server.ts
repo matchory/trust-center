@@ -1,8 +1,8 @@
 import { redirect } from '@sveltejs/kit';
-import { getConfig } from '$lib/server/config';
-import { getBranding } from '$lib/server/content/branding';
-import { getDb } from '$lib/server/db/instance';
-import { localizePath } from '$lib/i18n/locale';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getBranding } from '#lib/server/content/branding.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ locals, url }) => {

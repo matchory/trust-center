@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { CONTROL_STATUSES } from '$lib/content-types';
-import { removeAction, saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
+import { CONTROL_STATUSES } from '#lib/content-types.ts';
+import { removeAction, saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
 import {
 	deleteControl,
 	getControlForAdmin,
@@ -9,10 +9,10 @@ import {
 	setControlEvidence,
 	setControlTranslation,
 	updateControl
-} from '$lib/server/content/controls';
-import { listDocumentsForAdmin } from '$lib/server/content/documents';
-import { getDb } from '$lib/server/db/instance';
-import { slugField } from '$lib/server/slug';
+} from '#lib/server/content/controls.ts';
+import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { slugField } from '#lib/server/slug.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {

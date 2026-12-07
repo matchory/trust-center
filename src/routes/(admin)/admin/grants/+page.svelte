@@ -1,15 +1,15 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import Button from '$lib/components/ui/Button.svelte';
-	import DataTable from '$lib/components/admin/DataTable.svelte';
-	import GrantStateBadge from '$lib/components/admin/GrantStateBadge.svelte';
-	import Notice from '$lib/components/ui/Notice.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import ScopeSummary from '$lib/components/admin/ScopeSummary.svelte';
-	import { EXPIRING_WINDOW_DAYS, GRANT_SEGMENTS } from '$lib/admin-types';
-	import { formatDate } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import Button from '#lib/components/ui/Button.svelte';
+	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import GrantStateBadge from '#lib/components/admin/GrantStateBadge.svelte';
+	import Notice from '#lib/components/ui/Notice.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
+	import { EXPIRING_WINDOW_DAYS, GRANT_SEGMENTS } from '#lib/admin-types.ts';
+	import { formatDate } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData, PageProps } from './$types';
 
 	let { data }: PageProps = $props();

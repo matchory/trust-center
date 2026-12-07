@@ -1,13 +1,13 @@
-import { getConfig } from '$lib/server/config';
-import { DEFAULT_ORGANIZATION_NAME } from '$lib/server/content/branding';
-import { listPublicCertifications } from '$lib/server/content/certifications';
-import { listPublicControlGroups } from '$lib/server/content/controls';
-import { listPortalDocuments } from '$lib/server/content/documents';
-import { portalLastUpdated } from '$lib/server/content/last-updated';
-import { listPublicPostureStatements } from '$lib/server/content/posture';
-import { listPublicUpdates } from '$lib/server/content/updates';
-import { getDb } from '$lib/server/db/instance';
-import { firstSentence } from '$lib/markdown/plain';
+import { getConfig } from '#lib/server/config/index.ts';
+import { DEFAULT_ORGANIZATION_NAME } from '#lib/server/content/branding.ts';
+import { listPublicCertifications } from '#lib/server/content/certifications.ts';
+import { listPublicControlGroups } from '#lib/server/content/controls.ts';
+import { listPortalDocuments } from '#lib/server/content/documents.ts';
+import { portalLastUpdated } from '#lib/server/content/last-updated.ts';
+import { listPublicPostureStatements } from '#lib/server/content/posture.ts';
+import { listPublicUpdates } from '#lib/server/content/updates.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { firstSentence } from '#lib/markdown/plain.ts';
 import type { PageServerLoad } from './$types';
 
 /** The register shows the start of the list; the documents page has the rest (spec §6.2). */

@@ -1,14 +1,14 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import AgreementBody from '$lib/components/AgreementBody.svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import MarkdownEditor from '$lib/components/admin/MarkdownEditor.svelte';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import AgreementBody from '#lib/components/AgreementBody.svelte';
+	import Badge from '#lib/components/ui/Badge.svelte';
+	import Field from '#lib/components/ui/Field.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import MarkdownEditor from '#lib/components/admin/MarkdownEditor.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();

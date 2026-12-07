@@ -1,6 +1,6 @@
-import { parseWindow } from '$lib/analytics-types';
-import { companies, demand, downloads, funnel } from '$lib/server/analytics';
-import { getDb } from '$lib/server/db/instance';
+import { parseWindow } from '#lib/analytics-types.ts';
+import { companies, demand, downloads, funnel } from '#lib/server/analytics/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {

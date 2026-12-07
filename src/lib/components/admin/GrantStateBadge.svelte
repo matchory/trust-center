@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { CircleSlash, Clock, OctagonAlert } from '@lucide/svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import { m } from '$lib/paraglide/messages.js';
+	import Badge from '#lib/components/ui/Badge.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { Component } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
-	import type { GrantDisplayState } from '$lib/nda-types';
+	import type { GrantDisplayState } from '#lib/nda-types.ts';
 
 	/**
 	 * How a grant's state reads, in one place. The grants list, the requester

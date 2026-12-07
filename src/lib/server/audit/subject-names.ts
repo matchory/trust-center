@@ -1,5 +1,5 @@
 import { eq, inArray, isNotNull, sql } from 'drizzle-orm';
-import { ACTOR_LOOKUP, AUDIT_SUBJECT, type AuditNames } from '$lib/admin/audit-subject';
+import { ACTOR_LOOKUP, AUDIT_SUBJECT, type AuditNames } from '#lib/admin/audit-subject.ts';
 import { accessGrant, accessRequest, apiToken, document, requester, staffUser } from '../db/schema';
 import type { Db } from '../db';
 import type { AuditEventRow } from './index';

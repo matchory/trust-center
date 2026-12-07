@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { ADMIN_SECTIONS, isSectionActive } from '$lib/admin/sections';
-	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
-	import { stripLocale } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
-	import SignOutForm from '$lib/components/admin/SignOutForm.svelte';
-	import { THEMES } from '$lib/theme';
+	import { ADMIN_SECTIONS, isSectionActive } from '#lib/admin/sections.ts';
+	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
+	import { stripLocale } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import SignOutForm from '#lib/components/admin/SignOutForm.svelte';
+	import { THEMES } from '#lib/theme.ts';
 
 	let {
 		organizationName,

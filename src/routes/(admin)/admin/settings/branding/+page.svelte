@@ -1,22 +1,22 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import Field from '$lib/components/ui/Field.svelte';
-	import FileDropzone from '$lib/components/ui/FileDropzone.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import Select from '$lib/components/ui/Select.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Notice from '$lib/components/ui/Notice.svelte';
-	import Badge from '$lib/components/ui/Badge.svelte';
+	import Field from '#lib/components/ui/Field.svelte';
+	import FileDropzone from '#lib/components/ui/FileDropzone.svelte';
+	import Input from '#lib/components/ui/Input.svelte';
+	import Select from '#lib/components/ui/Select.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Notice from '#lib/components/ui/Notice.svelte';
+	import Badge from '#lib/components/ui/Badge.svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import Ban from '@lucide/svelte/icons/ban';
 	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
-	import { FONT_WEIGHTS } from '$lib/content-types';
-	import { contrastRatio, WCAG_AA_TEXT } from '$lib/contrast';
-	import { formatDate, formatDateTime } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import { FONT_WEIGHTS } from '#lib/content-types.ts';
+	import { contrastRatio, WCAG_AA_TEXT } from '#lib/contrast.ts';
+	import { formatDate, formatDateTime } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();

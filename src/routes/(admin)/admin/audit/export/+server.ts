@@ -1,12 +1,12 @@
-import { requireAdminRole } from '$lib/server/admin/guard';
+import { requireAdminRole } from '#lib/server/admin/guard.ts';
 import {
 	MAX_LIMIT,
 	queryEventsForExport,
 	recordEvent,
 	type AuditExportRow
-} from '$lib/server/audit';
-import { csvRow } from '$lib/server/csv';
-import { getDb } from '$lib/server/db/instance';
+} from '#lib/server/audit/index.ts';
+import { csvRow } from '#lib/server/csv.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import { filterFrom } from '../filter';
 import type { RequestHandler } from './$types';
 

@@ -1,15 +1,15 @@
 <script lang="ts">
-	import { PAGE_HEADER } from '$lib/components/portal/styles';
-	import AccessPill from '$lib/components/portal/AccessPill.svelte';
-	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
-	import SearchField from '$lib/components/portal/SearchField.svelte';
-	import Seo from '$lib/components/portal/Seo.svelte';
-	import StatusPill from '$lib/components/portal/StatusPill.svelte';
-	import { formatDay } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
-	import { PORTAL_SECTIONS } from '$lib/portal/sections';
-	import { CONTROL_STATUS_TONE, controlStatusLabel, updateKindLabel } from '$lib/portal/words';
+	import { PAGE_HEADER } from '#lib/components/portal/styles.ts';
+	import AccessPill from '#lib/components/portal/AccessPill.svelte';
+	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
+	import SearchField from '#lib/components/portal/SearchField.svelte';
+	import Seo from '#lib/components/portal/Seo.svelte';
+	import StatusPill from '#lib/components/portal/StatusPill.svelte';
+	import { formatDay } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { PORTAL_SECTIONS } from '#lib/portal/sections.ts';
+	import { CONTROL_STATUS_TONE, controlStatusLabel, updateKindLabel } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();

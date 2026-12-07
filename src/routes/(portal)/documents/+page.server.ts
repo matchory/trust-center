@@ -1,8 +1,8 @@
 import { error } from '@sveltejs/kit';
-import { DOCUMENT_TIERS } from '$lib/content-types';
-import { getConfig } from '$lib/server/config';
-import { listPortalDocuments } from '$lib/server/content/documents';
-import { getDb } from '$lib/server/db/instance';
+import { DOCUMENT_TIERS } from '#lib/content-types.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { listPortalDocuments } from '#lib/server/content/documents.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) => {

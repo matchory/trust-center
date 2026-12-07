@@ -1,4 +1,4 @@
-import { requireAdminRole } from '$lib/server/admin/guard';
+import { requireAdminRole } from '#lib/server/admin/guard.ts';
 
 /**
  * Admin only, not approver: an `activity:read` token reads the whole audit log,

@@ -1,11 +1,11 @@
 import { error } from '@sveltejs/kit';
-import { blockedGrants } from '$lib/server/access/blocked';
-import { getGrantForAdmin } from '$lib/server/access/grants';
-import { groupNames } from '$lib/server/access/groups';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
-import { grantRequirements } from '$lib/server/nda/requirements';
-import { listTemplates } from '$lib/server/nda/templates';
+import { blockedGrants } from '#lib/server/access/blocked.ts';
+import { getGrantForAdmin } from '#lib/server/access/grants.ts';
+import { groupNames } from '#lib/server/access/groups.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { grantRequirements } from '#lib/server/nda/requirements.ts';
+import { listTemplates } from '#lib/server/nda/templates.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {

@@ -1,7 +1,7 @@
-import { getConfig } from '$lib/server/config';
-import { presentSections } from '$lib/server/content/presence';
-import { getDb } from '$lib/server/db/instance';
-import { PORTAL_SECTIONS } from '$lib/portal/sections';
+import { getConfig } from '#lib/server/config/index.ts';
+import { presentSections } from '#lib/server/content/presence.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { PORTAL_SECTIONS } from '#lib/portal/sections.ts';
 import type { LayoutServerLoad } from './$types';
 
 // No `setHeaders` here, deliberately: this load runs for every portal page,

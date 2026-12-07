@@ -1,14 +1,14 @@
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { removeAction, saveMetaAction, saveTranslationsAction } from '$lib/server/admin/actions';
+import { removeAction, saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
 import {
 	deleteSubprocessor,
 	getSubprocessorForAdmin,
 	setSubprocessorTranslation,
 	updateSubprocessor
-} from '$lib/server/content/subprocessors';
-import { getDb } from '$lib/server/db/instance';
-import { slugField } from '$lib/server/slug';
+} from '#lib/server/content/subprocessors.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { slugField } from '#lib/server/slug.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {

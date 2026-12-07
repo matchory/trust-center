@@ -1,10 +1,10 @@
 import { error } from '@sveltejs/kit';
-import { parseRequestSegment } from '$lib/admin-types';
-import { listRequestsForAdmin, statusesForSegment } from '$lib/server/access/requests';
-import { recordEvent } from '$lib/server/audit';
-import { csvRow } from '$lib/server/csv';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { parseRequestSegment } from '#lib/admin-types.ts';
+import { listRequestsForAdmin, statusesForSegment } from '#lib/server/access/requests.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { csvRow } from '#lib/server/csv.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
 import type { RequestHandler } from './$types';
 
 /** What one row of the file holds. Strings throughout: this is a file, and the

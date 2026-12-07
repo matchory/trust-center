@@ -689,7 +689,7 @@ export const DECIDED_REQUEST_STATUSES = ['approved', 'denied'] as const;
  * lists" — which is not every status: `ne(status, 'unverified')` is not a
  * segment's to relax (spec §8.5.1).
  *
- * Here rather than in `$lib/admin-types` because the statuses are the server's
+ * Here rather than in `#lib/admin-types` because the statuses are the server's
  * vocabulary and the segments are the URL's; the pills only need the names.
  */
 export function statusesForSegment(

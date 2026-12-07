@@ -1,12 +1,16 @@
 <script lang="ts">
-	import Button from '$lib/components/ui/Button.svelte';
-	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
-	import PortalField from '$lib/components/portal/PortalField.svelte';
-	import { PORTAL_INPUT_CLASS, TIMELINE_ITEM, TIMELINE_LIST } from '$lib/components/portal/styles';
-	import { UPDATE_KINDS } from '$lib/content-types';
-	import { formatDay } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import Button from '#lib/components/ui/Button.svelte';
+	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
+	import PortalField from '#lib/components/portal/PortalField.svelte';
+	import {
+		PORTAL_INPUT_CLASS,
+		TIMELINE_ITEM,
+		TIMELINE_LIST
+	} from '#lib/components/portal/styles.ts';
+	import { UPDATE_KINDS } from '#lib/content-types.ts';
+	import { formatDay } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let {
 		updates,

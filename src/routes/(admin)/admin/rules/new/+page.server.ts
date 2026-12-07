@@ -1,11 +1,11 @@
-import { invalidFail } from '$lib/server/admin/actions';
+import { invalidFail } from '#lib/server/admin/actions.ts';
 import { redirect } from '@sveltejs/kit';
-import { localizePath } from '$lib/i18n/locale';
-import { createRule, ruleSchema } from '$lib/server/access/rules';
-import { listLabels } from '$lib/server/access/labels';
-import { recordEvent } from '$lib/server/audit';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { createRule, ruleSchema } from '#lib/server/access/rules.ts';
+import { listLabels } from '#lib/server/access/labels.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
 import { ruleAuditMeta } from '../audit-meta';
 import type { Actions, PageServerLoad } from './$types';
 

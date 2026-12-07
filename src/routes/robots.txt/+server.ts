@@ -1,4 +1,4 @@
-import { getConfig } from '$lib/server/config';
+import { getConfig } from '#lib/server/config/index.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = ({ setHeaders }) => {

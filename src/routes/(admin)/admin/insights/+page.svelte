@@ -1,13 +1,13 @@
 <script lang="ts">
-	import Badge from '$lib/components/ui/Badge.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import DescriptionList from '$lib/components/ui/DescriptionList.svelte';
-	import EmptyState from '$lib/components/ui/EmptyState.svelte';
-	import Panel from '$lib/components/ui/Panel.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import { ANALYTICS_WINDOWS } from '$lib/analytics-types';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import Badge from '#lib/components/ui/Badge.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import { ANALYTICS_WINDOWS } from '#lib/analytics-types.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

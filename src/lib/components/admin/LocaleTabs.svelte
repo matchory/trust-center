@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { CircleCheck } from '@lucide/svelte';
-	import { m } from '$lib/paraglide/messages.js';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let {
 		locales,

@@ -1,18 +1,18 @@
-import { type AdminActionFailure, duplicateFail } from '$lib/server/admin/actions';
+import { type AdminActionFailure, duplicateFail } from '#lib/server/admin/actions.ts';
 import { error, fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import { recordEvent } from '$lib/server/audit';
+import { recordEvent } from '#lib/server/audit/index.ts';
 import {
 	createCategory,
 	deleteCategory,
 	listCategories,
 	setCategoryTranslation,
 	updateCategory
-} from '$lib/server/content/documents';
-import { saveTranslationsFromForm } from '$lib/server/content/translations';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
-import { slugField } from '$lib/server/slug';
+} from '#lib/server/content/documents.ts';
+import { saveTranslationsFromForm } from '#lib/server/content/translations.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { slugField } from '#lib/server/slug.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const recordId = z.string().uuid();

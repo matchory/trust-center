@@ -1,4 +1,4 @@
-import { serveDocumentFile } from '$lib/server/delivery/serve';
+import { serveDocumentFile } from '#lib/server/delivery/serve.ts';
 import type { RequestHandler } from './$types';
 
 /** Public delivery: streamed untouched, no session, still audited. */

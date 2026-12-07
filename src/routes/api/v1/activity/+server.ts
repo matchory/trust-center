@@ -1,8 +1,8 @@
 import { error } from '@sveltejs/kit';
-import { getDb } from '$lib/server/db/instance';
-import { decodeCursor, readActivity, serializeActivityPage } from '$lib/server/api/activity';
-import { API_HEADERS, requireToken } from '$lib/server/api/guard';
-import { recordRead } from '$lib/server/api/reads';
+import { getDb } from '#lib/server/db/instance.ts';
+import { decodeCursor, readActivity, serializeActivityPage } from '#lib/server/api/activity.ts';
+import { API_HEADERS, requireToken } from '#lib/server/api/guard.ts';
+import { recordRead } from '#lib/server/api/reads.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async (event) => {

@@ -1,12 +1,12 @@
 import { error, fail } from '@sveltejs/kit';
-import { type AdminActionFailure } from '$lib/server/admin/actions';
-import { groupNames } from '$lib/server/access/groups';
-import { queryEvents } from '$lib/server/audit';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
-import { getRequesterForAdmin } from '$lib/server/identity/requester';
-import { purgeRequester } from '$lib/server/purge';
-import { getStorage } from '$lib/server/storage';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { groupNames } from '#lib/server/access/groups.ts';
+import { queryEvents } from '#lib/server/audit/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { getRequesterForAdmin } from '#lib/server/identity/requester.ts';
+import { purgeRequester } from '#lib/server/purge.ts';
+import { getStorage } from '#lib/server/storage/index.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {

@@ -1,4 +1,4 @@
-import { ACTOR_TYPES, type AuditFilter } from '$lib/server/audit';
+import { ACTOR_TYPES, type AuditFilter } from '#lib/server/audit/index.ts';
 
 export function text(params: URLSearchParams, key: string): string {
 	return params.get(key)?.trim() ?? '';

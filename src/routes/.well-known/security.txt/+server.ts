@@ -1,8 +1,8 @@
 import { error } from '@sveltejs/kit';
-import { getConfig } from '$lib/server/config';
-import { getBranding } from '$lib/server/content/branding';
-import { securityTxt } from '$lib/server/content/security-txt';
-import { getDb } from '$lib/server/db/instance';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getBranding } from '#lib/server/content/branding.ts';
+import { securityTxt } from '#lib/server/content/security-txt.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { RequestHandler } from './$types';
 
 // A `+server.ts` is never wrapped by the root layout load, which is the only

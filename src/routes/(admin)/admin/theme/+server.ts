@@ -1,5 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
-import { parseTheme, safeReturnPath, THEME_COOKIE, THEME_COOKIE_OPTIONS } from '$lib/theme';
+import { parseTheme, safeReturnPath, THEME_COOKIE, THEME_COOKIE_OPTIONS } from '#lib/theme.ts';
 import type { RequestHandler } from './$types';
 
 /**

@@ -1,13 +1,13 @@
-import { duplicateFail, invalidFail } from '$lib/server/admin/actions';
+import { duplicateFail, invalidFail } from '#lib/server/admin/actions.ts';
 import { redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { UPDATE_KINDS } from '$lib/content-types';
-import { localizePath } from '$lib/i18n/locale';
-import { recordEvent } from '$lib/server/audit';
-import { createUpdate } from '$lib/server/content/updates';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
-import { slugField } from '$lib/server/slug';
+import { UPDATE_KINDS } from '#lib/content-types.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import { createUpdate } from '#lib/server/content/updates.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { slugField } from '#lib/server/slug.ts';
 import type { Actions } from './$types';
 
 const schema = z.object({

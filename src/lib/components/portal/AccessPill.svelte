@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { Lock } from '@lucide/svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
-	import type { DocumentTier } from '$lib/content-types';
-	import { tierLabel } from '$lib/portal/words';
+	import type { DocumentTier } from '#lib/content-types.ts';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import { PILL_CLASS, PILL_TONE, type PillTone } from './styles';
 
 	let {

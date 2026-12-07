@@ -1,7 +1,7 @@
-import { cachedOpenRequestCount } from '$lib/server/access/requests';
-import { auditSinkBacklog } from '$lib/server/auditsink/status';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
+import { cachedOpenRequestCount } from '#lib/server/access/requests.ts';
+import { auditSinkBacklog } from '#lib/server/auditsink/status.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import { redirect } from '@sveltejs/kit';
 import type { LayoutServerLoad } from './$types';
 

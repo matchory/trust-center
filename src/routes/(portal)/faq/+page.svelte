@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { PAGE_HEADER, PAGE_LEAD } from '$lib/components/portal/styles';
+	import { PAGE_HEADER, PAGE_LEAD } from '#lib/components/portal/styles.ts';
 	import { ChevronDown } from '@lucide/svelte';
 	import { onMount } from 'svelte';
-	import FallbackNotice from '$lib/components/portal/FallbackNotice.svelte';
-	import SearchField from '$lib/components/portal/SearchField.svelte';
-	import Seo from '$lib/components/portal/Seo.svelte';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
+	import SearchField from '#lib/components/portal/SearchField.svelte';
+	import Seo from '#lib/components/portal/Seo.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();

@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '$lib/components/portal/styles';
+	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import { Download } from '@lucide/svelte';
-	import ActionLink from '$lib/components/portal/ActionLink.svelte';
-	import Register from '$lib/components/portal/Register.svelte';
-	import Seo from '$lib/components/portal/Seo.svelte';
-	import StatusPill from '$lib/components/portal/StatusPill.svelte';
-	import { formatDay } from '$lib/format';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import ActionLink from '#lib/components/portal/ActionLink.svelte';
+	import Register from '#lib/components/portal/Register.svelte';
+	import Seo from '#lib/components/portal/Seo.svelte';
+	import StatusPill from '#lib/components/portal/StatusPill.svelte';
+	import { formatDay } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();

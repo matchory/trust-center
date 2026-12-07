@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { Search } from '@lucide/svelte';
 	import { onMount } from 'svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import { m } from '$lib/paraglide/messages.js';
+	import Button from '#lib/components/ui/Button.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import { PORTAL_INPUT_CLASS } from './styles';
 
 	let {

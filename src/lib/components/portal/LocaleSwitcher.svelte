@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { COMPILED_LOCALES } from '$lib/i18n/compiled';
-	import { endonym, localizePath, stripLocale } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
+	import { endonym, localizePath, stripLocale } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let { locales, current }: { locales: readonly string[]; current: string } = $props();
 

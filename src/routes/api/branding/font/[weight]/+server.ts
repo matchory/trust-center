@@ -1,8 +1,8 @@
 import { error } from '@sveltejs/kit';
-import { FONT_WEIGHTS } from '$lib/content-types';
-import { getBranding } from '$lib/server/content/branding';
-import { serveThemeAsset } from '$lib/server/content/theme-assets';
-import { getDb } from '$lib/server/db/instance';
+import { FONT_WEIGHTS } from '#lib/content-types.ts';
+import { getBranding } from '#lib/server/content/branding.ts';
+import { serveThemeAsset } from '#lib/server/content/theme-assets.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { RequestHandler } from './$types';
 
 /**

@@ -1,6 +1,6 @@
-import type { DocumentTier, ShownControlStatus } from '$lib/content-types';
-import type { FileValidity } from '$lib/format';
-import { m } from '$lib/paraglide/messages.js';
+import type { DocumentTier, ShownControlStatus } from '#lib/content-types.ts';
+import type { FileValidity } from '#lib/format.ts';
+import { m } from '#lib/paraglide/messages.js';
 
 /*
  * The words a visitor reads for the product's internal names (spec §5.5). One

@@ -6,7 +6,7 @@ import {
 	THEME_COOKIE,
 	THEME_COOKIE_OPTIONS,
 	themeAttribute
-} from '$lib/theme';
+} from '#lib/theme.ts';
 
 describe('parseTheme', () => {
 	it.each(['light', 'dark', 'system'])('accepts %s', (value) => {

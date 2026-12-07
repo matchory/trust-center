@@ -1,22 +1,22 @@
 import { fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { invalidFail, type AdminActionFailure } from '$lib/server/admin/actions';
-import { recordEvent } from '$lib/server/audit';
+import { invalidFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { recordEvent } from '#lib/server/audit/index.ts';
 import {
 	BRANDING_SETTING_KEY,
 	getBranding,
 	parseBranding,
 	setBranding,
 	type Branding
-} from '$lib/server/content/branding';
-import { securityTxtExpiry } from '$lib/server/content/security-txt';
-import { themeIssues, type ThemeIssue } from '$lib/server/content/theme';
-import { applyThemeAssets, discard } from '$lib/server/content/theme-assets';
-import { getDb } from '$lib/server/db/instance';
-import { setting } from '$lib/server/db/schema';
-import { clientIp } from '$lib/server/http/client-ip';
-import { themeIssueMessage } from '$lib/theme-issue-message';
+} from '#lib/server/content/branding.ts';
+import { securityTxtExpiry } from '#lib/server/content/security-txt.ts';
+import { themeIssues, type ThemeIssue } from '#lib/server/content/theme.ts';
+import { applyThemeAssets, discard } from '#lib/server/content/theme-assets.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { setting } from '#lib/server/db/schema/index.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { themeIssueMessage } from '#lib/theme-issue-message.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const issueView = (issue: ThemeIssue) => ({

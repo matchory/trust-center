@@ -1,7 +1,7 @@
-import { requireAdminRole } from '$lib/server/admin/guard';
-import { ACTOR_TYPES, MAX_LIMIT, queryEvents, type AuditFilter } from '$lib/server/audit';
-import { resolveAuditNames } from '$lib/server/audit/subject-names';
-import { getDb } from '$lib/server/db/instance';
+import { requireAdminRole } from '#lib/server/admin/guard.ts';
+import { ACTOR_TYPES, MAX_LIMIT, queryEvents, type AuditFilter } from '#lib/server/audit/index.ts';
+import { resolveAuditNames } from '#lib/server/audit/subject-names.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import { filterFrom, text } from './filter';
 import type { PageServerLoad } from './$types';
 

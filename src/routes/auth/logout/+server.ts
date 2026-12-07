@@ -1,9 +1,13 @@
 import { redirect } from '@sveltejs/kit';
-import { recordEvent } from '$lib/server/audit';
-import { SESSION_COOKIE, STAFF_COOKIE_OPTIONS, revokeStaffSession } from '$lib/server/auth/session';
-import { getDb } from '$lib/server/db/instance';
-import { clientIp } from '$lib/server/http/client-ip';
-import { localizePath } from '$lib/i18n/locale';
+import { recordEvent } from '#lib/server/audit/index.ts';
+import {
+	SESSION_COOKIE,
+	STAFF_COOKIE_OPTIONS,
+	revokeStaffSession
+} from '#lib/server/auth/session.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async (event) => {

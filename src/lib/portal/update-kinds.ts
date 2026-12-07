@@ -1,5 +1,5 @@
-import type { UpdateKind } from '$lib/content-types';
-import { m } from '$lib/paraglide/messages.js';
+import type { UpdateKind } from '#lib/content-types.ts';
+import { m } from '#lib/paraglide/messages.js';
 
 /**
  * A label per kind rather than one interpolated message: a kind is a database

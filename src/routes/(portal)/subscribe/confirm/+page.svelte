@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { PAGE_HEADER, PAGE_LEAD } from '$lib/components/portal/styles';
+	import { PAGE_HEADER, PAGE_LEAD } from '#lib/components/portal/styles.ts';
 	import { CircleAlert } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
-	import Seo from '$lib/components/portal/Seo.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import { localizePath } from '$lib/i18n/locale';
-	import { m } from '$lib/paraglide/messages.js';
+	import Seo from '#lib/components/portal/Seo.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();

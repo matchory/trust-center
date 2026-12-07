@@ -1,4 +1,4 @@
-import { COMPILED_LOCALES } from '$lib/i18n/compiled';
+import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 import { parseConfig, type AppConfig } from './parse';
 
 let cached: AppConfig | undefined;

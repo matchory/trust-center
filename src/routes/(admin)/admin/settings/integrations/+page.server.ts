@@ -1,11 +1,11 @@
-import { type AdminActionFailure } from '$lib/server/admin/actions';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { fail } from '@sveltejs/kit';
-import { auditSinkStatus } from '$lib/server/auditsink/status';
-import { getConfig } from '$lib/server/config';
-import { getDb } from '$lib/server/db/instance';
-import { EGRESS_FORMATS } from '$lib/server/db/schema';
-import { clientIp } from '$lib/server/http/client-ip';
-import { createEndpoint, EndpointInvalid, listEndpoints } from '$lib/server/egress/endpoints';
+import { auditSinkStatus } from '#lib/server/auditsink/status.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { EGRESS_FORMATS } from '#lib/server/db/schema/index.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { createEndpoint, EndpointInvalid, listEndpoints } from '#lib/server/egress/endpoints.ts';
 import { requireAdmin } from './guard';
 import { parsePatterns } from './patterns';
 import type { Actions, PageServerLoad } from './$types';

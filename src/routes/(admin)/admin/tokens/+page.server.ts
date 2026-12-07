@@ -1,10 +1,10 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { type AdminActionFailure } from '$lib/server/admin/actions';
-import { API_CAPABILITIES } from '$lib/api-types';
-import { localizePath } from '$lib/i18n/locale';
-import { createToken, listTokens, revokeToken } from '$lib/server/api/tokens';
-import { getDb } from '$lib/server/db/instance';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { API_CAPABILITIES } from '#lib/api-types.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { createToken, listTokens, revokeToken } from '#lib/server/api/tokens.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import { requireAdmin } from './guard';
 import type { Actions, PageServerLoad } from './$types';
 

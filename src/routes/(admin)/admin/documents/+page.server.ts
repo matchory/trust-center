@@ -1,5 +1,5 @@
-import { listCategories, listDocumentsForAdmin } from '$lib/server/content/documents';
-import { getDb } from '$lib/server/db/instance';
+import { listCategories, listDocumentsForAdmin } from '#lib/server/content/documents.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
