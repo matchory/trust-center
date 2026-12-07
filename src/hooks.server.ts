@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SpanKind } from '@opentelemetry/api';
+import { sql } from 'drizzle-orm';
 import {
 	error,
 	isHttpError,
@@ -19,6 +20,7 @@ import {
 } from '$lib/server/auth/session';
 import { getConfig } from '$lib/server/config';
 import { getDb } from '$lib/server/db/instance';
+import { waitForDatabase } from '$lib/server/db/wait';
 import {
 	REQUESTER_SESSION_COOKIE,
 	requesterCookieOptions,
@@ -54,6 +56,17 @@ overwriteServerAsyncLocalStorage(localeStorage);
 export const init: ServerInit = async () => {
 	try {
 		getConfig();
+	} catch (cause) {
+		console.error(cause instanceof Error ? cause.message : cause);
+		process.exit(1);
+	}
+
+	// First of the network checks: a container's network can come up after the
+	// process does, and once Postgres answers, the bucket's network is up too.
+	// Without the wait the first refused connection exited, and the restart ran
+	// the same race again — on a tailnet, as a new node every time.
+	try {
+		await waitForDatabase(() => getDb().execute(sql`select 1`));
 	} catch (cause) {
 		console.error(cause instanceof Error ? cause.message : cause);
 		process.exit(1);

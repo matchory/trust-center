@@ -56,7 +56,7 @@ refusal is recorded in the audit log.
 
 | Variable | Required | Default | What it does |
 | --- | --- | --- | --- |
-| `DATABASE_URL` | yes | — | Postgres connection string. |
+| `DATABASE_URL` | yes | — | Postgres connection string. At start the app waits up to a minute for it to become reachable, logging `database not reachable yet (…)` meanwhile, so a network or a Postgres that comes up second does not fail the boot. A wrong password or database name fails at once. |
 | `BASE_URL` | yes | — | The public origin this deployment is reached at. Used for the OIDC redirect URI, canonical URLs, and the sitemap. Must match what visitors type, including the scheme. A trailing slash is ignored. |
 | `LOCALES` | no | `de,en` | Locales this deployment serves. Must be a subset of the locales compiled into the image — the app refuses to start otherwise. See §5. |
 | `DEFAULT_LOCALE` | no | `de` | The locale an unprefixed request negotiates to, and the fallback shown when content is untranslated. Must be one of `LOCALES`. |
