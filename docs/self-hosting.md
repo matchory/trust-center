@@ -75,6 +75,7 @@ refusal is recorded in the audit log.
 | `OIDC_ADMIN_GROUP` | yes | — | Group whose members get the `admin` role. |
 | `OIDC_APPROVER_GROUP` | no | — | Group whose members get the `approver` role. Leave unset if you do not separate the two. |
 | `OIDC_GROUPS_CLAIM` | no | `groups` | Claim your IdP returns group memberships under. Entra ID uses `roles` for app roles. |
+| `OIDC_USERNAME_CLAIM` | no | `preferred_username` | Claim holding the sign-in name that SCIM's `userName` is matched against. Stored at every sign-in, so SCIM can reach someone who signed in before it was set up, though not a session from before the upgrade that added SCIM — see §15. |
 | `OIDC_SCOPES` | no | `openid email profile` | Scopes requested at sign-in, space-separated. Must include `openid`. Add `groups` for issuers that release group memberships only under that scope, such as Authentik and Dex; Entra ID refuses it. |
 | `SESSION_TTL_HOURS` | no | `12` | Hours a staff session stays valid before requiring a fresh login. |
 | `RUN_MIGRATIONS` | no | `true` | Whether the server applies migrations at start. Set to `false` when running more than one replica — see §7. |
@@ -1705,12 +1706,13 @@ stored and there is no way to recover or re-display it: a token somebody has
 lost is revoked and replaced, never recovered. Revoking is immediate and
 permanent; the row stays so the audit log's references to it keep resolving.
 
-There are two capabilities, and a token can do nothing outside them:
+There are three capabilities, and a token can do nothing outside them:
 
 | Capability | What it allows |
 | --- | --- |
 | `activity:read` | `GET /api/v1/activity`. Read-only. |
 | `facts:write` | `PUT` and `GET /api/v1/facts` — assert labels about a domain, and read back what a domain currently carries. There is no separate read capability. |
+| `scim:write` | `/api/v1/scim` — your identity provider's SCIM client, which switches staff members off and on. See §15. |
 
 A `facts:write` token carries one more thing: **the labels it may assert**,
 ticked on the same form. A token with no labels ticked can call the facts
@@ -2015,3 +2017,115 @@ decide today's request, but it may not be the evidence that widens a signed
 agreement to an entire domain — that would mean a CRM edit could activate a
 dormant grant, or retract documents out of a live one mid-term. If you want a
 domain's acceptance to cover colleagues, write an unconditional rule for it.
+
+## 15. SCIM deprovisioning
+
+Without SCIM, removing someone at your identity provider stops their *next*
+sign-in, but a session they already hold stays valid for up to
+`SESSION_TTL_HOURS`. SCIM closes that gap: when your IdP deactivates a staff
+member, their session ends on the next request they make.
+
+That is the whole of what it does. It switches staff members **off and on**,
+and nothing else:
+
+- **Roles still come from the groups claim**, re-read at every sign-in
+  (`OIDC_GROUPS_CLAIM`). SCIM groups are not supported, and a role change takes
+  effect at the person's next sign-in, as before.
+- **SCIM does not create staff members.** A user your IdP provisions appears as
+  staff only once they sign in. Until then, the record only waits to be matched.
+- **It is optional.** A deployment that never sets it up signs in exactly as it
+  did before.
+
+### How a SCIM user is matched to a staff member
+
+By SCIM's `userName`, against the `OIDC_USERNAME_CLAIM` claim
+(`preferred_username` unless you set it), compared case-insensitively. The
+claim is stored at every sign-in, and a sign-in links the staff member to the
+SCIM user that names them.
+
+A deactivation reaches the linked staff member **and** anyone whose last
+sign-in carried that name and who is not linked to another SCIM user. The
+second half is what reaches someone who signed in before SCIM was set up and
+has not signed in since.
+
+The name is only stored by sign-ins on a version that has SCIM support. A
+session from before you upgraded carries no name, so no deactivation can reach
+it; it runs out after `SESSION_TTL_HOURS`, and the next sign-in is checked as
+usual. To close that window at once, have staff sign in again after upgrading.
+
+One sequence leaves someone locked out until the IdP's next update: a person
+reached only through their sign-in name is deactivated, the IdP then renames
+them, and later reactivates them. The reactivation looks for the new name and
+does not find the row that was disabled under the old one. Their next sign-in
+links the row to the record but is refused with *"Your account has been
+disabled."*, and the next update the IdP sends for that user re-enables it.
+To send one straight away, change an attribute the IdP maps for them.
+
+### What a deactivation does
+
+- The staff member is disabled, every session they hold is revoked, and their
+  next request is sent to sign in.
+- Signing in is refused with *"Your account has been deactivated in your
+  identity provider."*, even if the IdP still authenticates them.
+- The audit log records `staff.disabled`, with the SCIM token as the actor and
+  `scim_deactivated` as the reason. A refused sign-in is a `staff.login.denied`
+  with reason `scim_inactive`.
+
+A reactivation records `staff.enabled` and lets the person sign in again, with
+a fresh sign-in: no session from before the reactivation validates again,
+including one that was started in the moment the deactivation arrived.
+
+**Once any SCIM user exists, a sign-in whose ID token carries no
+`OIDC_USERNAME_CLAIM` is refused** (`staff.login.denied`, reason
+`missing_username`). That is deliberate: no deactivation could ever reach such
+a login. Make sure your IdP releases the claim before you provision anyone.
+
+### How fast "immediately" is
+
+The session ends on the first request after your IdP calls this endpoint, and
+when that call happens is up to your IdP. Okta sends a change as it happens.
+Entra ID provisions in cycles, roughly every 40 minutes, so a deactivation can
+take that long to arrive. Either way, it is far shorter than a session's
+lifetime.
+
+### Setting it up
+
+1. Mint an API token with the **`scim:write`** capability (§14). Give it no
+   expiry, or put the expiry in your calendar: provisioning stops the moment it
+   lapses.
+2. Make `/api/v1/scim` reachable from your IdP. Its SCIM client calls in from
+   the internet, so a deployment reachable only on a private network needs a
+   route for this path.
+3. Point the IdP at it:
+   - **Entra ID:** in the enterprise application's *Provisioning*, choose
+     *Automatic*. Tenant URL `https://<your host>/api/v1/scim`, secret token the
+     one you minted. Under *Mappings → Provision Microsoft Entra ID Users*,
+     keep `userName` mapped from `userPrincipalName`, and **untick *Delete***
+     under *Target Object Actions* (see below).
+   - **Okta:** a SCIM 2.0 app with base URL `https://<your host>/api/v1/scim`
+     and HTTP header authentication with the token. Enable *Create Users*,
+     *Update User Attributes* and *Deactivate Users*.
+4. Check that the sign-in name your IdP sends as `userName` is the one it
+   releases in `OIDC_USERNAME_CLAIM`. For Entra ID that means the user
+   principal name in `preferred_username`.
+
+### There is no DELETE
+
+A deactivation is `PATCH` or `PUT` with `active: false`, which is what Entra ID
+and Okta send when someone is disabled or unassigned. A SCIM `DELETE` is
+refused. Sent the way IdP clients send it, with no body, it answers `403` and
+*"Cross-site DELETE form submissions are forbidden"*: the framework's
+cross-site request check runs before this endpoint and applies to every route
+at once, so it cannot be relaxed for this one. That is why Entra ID's *Delete* action must be
+unticked. Entra sends it when a user is permanently deleted, which comes after
+the deactivation has already taken effect, so nothing is lost by refusing it.
+
+### What the endpoint supports
+
+`GET` and `POST /api/v1/scim/Users`, `GET`, `PUT` and `PATCH
+/api/v1/scim/Users/{id}`, and `GET /api/v1/scim/ServiceProviderConfig`, all
+behind the token and the same rate limit as the rest of the API (§14). Filters
+are limited to `userName eq "…"` and `externalId eq "…"`, which is what IdP
+clients send to check whether a user exists. Of a user, only `userName`,
+`externalId`, `displayName` and `active` are kept. Other attributes your IdP
+maps, such as emails and names, are accepted and ignored.

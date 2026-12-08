@@ -358,7 +358,14 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'staff.login_failed': ['reason', 'error', 'errorDescription', 'hasSub', 'hasEmail'],
 	'staff.login.denied': ['oidcSub', 'email', 'groups', 'reason', 'role'],
 	'staff.login.succeeded': ['role'],
-	'staff.logout': []
+	'staff.logout': [],
+
+	// --- Staff deprovisioning (SCIM) -----------------------------------------
+	// The actor is the SCIM token and the subject the staff_user row; `reason`
+	// says which SCIM operation it was. No identity in `meta`: the subject id
+	// already names the row, and the sign-in name stays out of a published key.
+	'staff.disabled': ['reason'],
+	'staff.enabled': ['reason']
 };
 
 /**

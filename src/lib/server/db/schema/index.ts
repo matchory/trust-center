@@ -19,3 +19,4 @@ export * from './subscriptions';
 export * from './egress';
 export * from './auditsink';
 export * from './api';
+export * from './scim';

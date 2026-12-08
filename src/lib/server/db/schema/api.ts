@@ -48,7 +48,7 @@ export const apiToken = pgTable(
 		// capability would be a credential nobody can reason about.
 		check(
 			'api_token_capabilities_check',
-			sql`${table.capabilities} <@ ARRAY['activity:read', 'facts:write']::text[]`
+			sql`${table.capabilities} <@ ARRAY['activity:read', 'facts:write', 'scim:write']::text[]`
 		),
 		// Not array_length(...) >= 1: array_length of '{}' is NULL, and NULL >= 1
 		// is NULL, which a CHECK treats as satisfied — the empty array would

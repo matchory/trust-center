@@ -67,7 +67,9 @@ const provider = new Provider(ISSUER, {
 		email: ['email'],
 		// Groups ride on `profile` because the app requests only standard scopes
 		// by default, as Entra ID requires; `groups` stays for anyone asking for it.
-		profile: ['name', 'groups'],
+		// `preferred_username` too, which is where Entra ID and Okta release the
+		// sign-in name SCIM matches against (OIDC_USERNAME_CLAIM).
+		profile: ['name', 'groups', 'preferred_username'],
 		groups: ['groups']
 	},
 	// With the default conformIdTokenClaims:true, the authorization-code flow
@@ -88,7 +90,13 @@ const provider = new Provider(ISSUER, {
 		return {
 			accountId: id,
 			async claims() {
-				return { sub: user.sub, email: user.email, name: user.name, groups: user.groups };
+				return {
+					sub: user.sub,
+					email: user.email,
+					preferred_username: user.email,
+					name: user.name,
+					groups: user.groups
+				};
 			}
 		};
 	}

@@ -164,6 +164,13 @@ export interface AppConfig {
 		clientId: string;
 		clientSecret: string;
 		groupsClaim: string;
+		/**
+		 * The claim SCIM's `userName` is matched against (`scim/users.ts`). Not
+		 * `sub`: Entra issues a per-application `sub` that its SCIM client never
+		 * sends, whereas both Entra and Okta send the sign-in name as `userName`
+		 * and release it as `preferred_username`.
+		 */
+		usernameClaim: string;
 		/** Space-separated, as the authorization request sends it. */
 		scopes: string;
 		adminGroup: string;
@@ -271,6 +278,7 @@ function buildSchema(compiledLocales: readonly string[]) {
 			OIDC_ADMIN_GROUP: z.string().min(1),
 			OIDC_APPROVER_GROUP: blankAsUndefined(z.string().min(1)),
 			OIDC_GROUPS_CLAIM: z.string().min(1).default('groups'),
+			OIDC_USERNAME_CLAIM: z.string().min(1).default('preferred_username'),
 			// Only standard scopes by default: Entra ID refuses a sign-in that asks
 			// for one it does not define, such as `groups`. Issuers that release
 			// group memberships only under a `groups` scope (Authentik, Dex) add it.
@@ -626,6 +634,7 @@ export function parseConfig(
 			clientId: parsed.OIDC_CLIENT_ID,
 			clientSecret: parsed.OIDC_CLIENT_SECRET,
 			groupsClaim: parsed.OIDC_GROUPS_CLAIM,
+			usernameClaim: parsed.OIDC_USERNAME_CLAIM,
 			scopes: parsed.OIDC_SCOPES,
 			adminGroup: parsed.OIDC_ADMIN_GROUP,
 			approverGroup: parsed.OIDC_APPROVER_GROUP

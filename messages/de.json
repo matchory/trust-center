@@ -637,6 +637,7 @@
 	"audit_sentence_denied": "{actor} lehnte {subject} ab",
 	"audit_sentence_disabled": "{actor} deaktivierte {subject}",
 	"audit_sentence_downloaded": "{actor} lud {subject} herunter",
+	"audit_sentence_enabled": "{actor} aktivierte {subject}",
 	"audit_sentence_generated": "{actor} erzeugte {subject}",
 	"audit_sentence_info_requested": "{actor} fragte zu {subject} nach",
 	"audit_sentence_invited": "{actor} lud {subject} ein",

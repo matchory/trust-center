@@ -100,6 +100,7 @@ export const AUDIT_VERB_SENTENCE = {
 	denied: m.audit_sentence_denied,
 	disabled: m.audit_sentence_disabled,
 	downloaded: m.audit_sentence_downloaded,
+	enabled: m.audit_sentence_enabled,
 	generated: m.audit_sentence_generated,
 	info_requested: m.audit_sentence_info_requested,
 	invited: m.audit_sentence_invited,
@@ -567,7 +568,13 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'staff.login_failed': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.login.denied': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.login.succeeded': { kind: 'staff', name: none, detail: 'role' },
-	'staff.logout': { kind: 'staff', name: none }
+	'staff.logout': { kind: 'staff', name: none },
+
+	// --- Staff deprovisioning (SCIM) -----------------------------------------
+	// `none` because staff is not a lookup kind and `meta` carries no name; the
+	// actor is the SCIM token, and `reason` names the operation.
+	'staff.disabled': { kind: 'staff', name: none, detail: 'reason' },
+	'staff.enabled': { kind: 'staff', name: none, detail: 'reason' }
 };
 
 /**
@@ -577,10 +584,10 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
  * entry. `staff.login.denied` shares the verb `denied` with
  * `access_request.denied`, but the two read in opposite directions: a staff
  * decision denies a *request*, whereas a refused login denies the actor
- * themselves, so `{actor} denied {subject}` comes out backwards. Both of that
- * action's call sites mean the same sentence — an account that is disabled, and
- * one whose IdP groups do not authorise it — and neither has a subject the verb
- * could take.
+ * themselves, so `{actor} denied {subject}` comes out backwards. Every one of
+ * that action's call sites means the same sentence — an account that is
+ * disabled, one whose IdP groups do not authorise it, and one its SCIM record
+ * refuses — and none has a subject the verb could take.
  */
 const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'staff.login.denied': m.audit_sentence_action_staff_login_denied
