@@ -290,6 +290,39 @@ describe('listEndpoints', () => {
 		expect(JSON.stringify(summary)).not.toContain('/webhook/abc');
 		expect(summary?.pendingDepth).toBe(3);
 	});
+
+	/**
+	 * The last outcome is the newest row per endpoint out of a mixed set, with
+	 * `id DESC` deciding between rows that share a `created_at` — which a batch
+	 * claim produces. The tie is written into the fixture with explicit ids, and
+	 * the insert order is load-bearing: without the tiebreaker, Postgres returns
+	 * tied rows in insertion order here, so the 200 goes in before the 503.
+	 * Swapped, a query that drops `id DESC` passes this test. Reversing `created_at` surfaces the 500, and a plain select without
+	 * `DISTINCT ON` leaves the map holding the last row of each group, the 500
+	 * again. The second endpoint pins the per-group boundary.
+	 */
+	it('reports the newest delivery per endpoint, breaking a created_at tie on id', async () => {
+		const busy = await seedEndpointRow(db, [], { name: 'busy' });
+		const quiet = await seedEndpointRow(db, [], { name: 'quiet' });
+
+		await db.execute(sql`
+			INSERT INTO event_delivery
+				(id, endpoint_id, audit_seq, audit_id, status, last_status_code, created_at)
+			VALUES
+				(gen_random_uuid(), ${busy}::uuid, 9101, gen_random_uuid(), 'failed', 500,
+				 '2026-01-01T00:00:00.000001Z'),
+				('00000000-0000-4000-8000-000000000000', ${busy}::uuid, 9102, gen_random_uuid(),
+				 'delivered', 200, '2026-01-01T00:00:00.000002Z'),
+				('ffffffff-ffff-4fff-bfff-ffffffffffff', ${busy}::uuid, 9103, gen_random_uuid(),
+				 'failed', 503, '2026-01-01T00:00:00.000002Z'),
+				(gen_random_uuid(), ${quiet}::uuid, 9104, gen_random_uuid(), 'delivered', 204,
+				 '2025-12-31T00:00:00Z')
+		`);
+
+		const byName = new Map((await listEndpoints(db)).map((summary) => [summary.name, summary]));
+		expect(byName.get('busy')?.lastOutcome).toEqual({ status: 'failed', statusCode: 503 });
+		expect(byName.get('quiet')?.lastOutcome).toEqual({ status: 'delivered', statusCode: 204 });
+	});
 });
 
 /**
