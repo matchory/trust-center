@@ -8,6 +8,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
+	import { testSendFailure } from '#lib/admin/failure-reasons.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import EgressOffNotice from '../EgressOffNotice.svelte';
 	import EndpointFormError from '../EndpointFormError.svelte';
@@ -168,7 +169,7 @@
 				>
 					{form.test.reason === null
 						? m.admin_integrations_test_ok({ status: form.test.statusCode ?? 0 })
-						: m.admin_integrations_test_failed({ reason: form.test.reason })}
+						: testSendFailure(form.test.reason, form.test.statusCode)}
 				</Badge>
 			{/if}
 		</div>

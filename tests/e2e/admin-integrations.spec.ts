@@ -41,6 +41,14 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 	await submitAndWait(page, 'endpoint-reveal', '?/reveal');
 	await expect(page.getByTestId('endpoint-secret')).toHaveText(/^[0-9a-f]{64}$/);
 
+	// This deployment leaves EVENT_EGRESS_ENABLED off, so the test send is
+	// refused before any connection. The failure reads as a sentence and keeps
+	// its token, the key docs/self-hosting.md §12 is looked up by (issue #12).
+	await submitAndWait(page, 'endpoint-test', '?/test');
+	const testResult = page.getByTestId('endpoint-test-result');
+	await expect(testResult).toContainText('Nichts hat den Container verlassen');
+	await expect(testResult).toContainText('(egress_disabled)');
+
 	// A URL the destination rules refuse is an operator typo, not a 500.
 	await page.getByTestId('endpoint-url').fill('https://user:pass@example.test/hook');
 	await submitAndWait(page, 'endpoint-save', '?/save');

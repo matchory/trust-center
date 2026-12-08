@@ -5,7 +5,7 @@ import { adapterFor } from './adapters';
 import { lastAttestedAt } from './attest';
 import { pendingShipments } from './ship';
 import type { ObjectLockStatus } from './port';
-import type { SinkName } from '../db/schema';
+import type { ShipmentErrorReason, SinkName } from '../db/schema';
 import type { Db } from '../db';
 
 export interface SinkStatus {
@@ -14,7 +14,7 @@ export interface SinkStatus {
 	pending: number;
 	oldestPendingAt: Date | null;
 	lastShippedAt: Date | null;
-	lastError: { reason: string; statusCode: number | null } | null;
+	lastError: { reason: ShipmentErrorReason; statusCode: number | null } | null;
 	digestMismatches: number;
 	/** Null when the transport has no such notion, or is not configured. */
 	objectLock: ObjectLockStatus | null;
@@ -89,13 +89,19 @@ export function resetAuditSinkStatusCache(): void {
  */
 async function lastErrors(
 	db: Db
-): Promise<Map<string, { reason: string; statusCode: number | null }>> {
+): Promise<Map<string, { reason: ShipmentErrorReason; statusCode: number | null }>> {
 	const rows = (await db.execute(sql`
 		SELECT DISTINCT ON (sink) sink, last_error, last_status_code
 		FROM audit_batch_shipment
 		WHERE shipped_at IS NULL AND last_error IS NOT NULL
 		ORDER BY sink, next_attempt_at DESC
-	`)) as unknown as { sink: string; last_error: string; last_status_code: number | null }[];
+	`)) as unknown as {
+		sink: string;
+		// Plain text in the column, and typed by its only writer: the shipper
+		// records a `SinkError`'s reason and nothing else.
+		last_error: ShipmentErrorReason;
+		last_status_code: number | null;
+	}[];
 
 	return new Map(
 		rows.map((row) => [row.sink, { reason: row.last_error, statusCode: row.last_status_code }])

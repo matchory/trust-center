@@ -7,6 +7,7 @@ import {
 	eventDelivery,
 	eventEndpoint,
 	eventEndpointFilter,
+	type DeliveryErrorReason,
 	type EgressFormat
 } from '../db/schema';
 import { postEvent } from './client';
@@ -577,7 +578,7 @@ export async function sendTestEvent(
 	db: Db,
 	id: string,
 	options?: TestEventOptions
-): Promise<{ statusCode: number | null; reason: string | null }> {
+): Promise<{ statusCode: number | null; reason: DeliveryErrorReason | null }> {
 	const [endpoint] = await db
 		.select({
 			url: eventEndpoint.url,
