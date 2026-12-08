@@ -7,6 +7,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { auditBatch, auditBatchShipment, auditEvent } from '../../src/lib/server/db/schema';
 import { batchRow, seedCursorAtHorizon } from '../helpers/auditsink';
 import { rejectionCause } from '../helpers/db';
+import { awaitHorizon } from '../helpers/horizon';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -32,6 +33,10 @@ beforeEach(async () => {
 	await db.execute(sql`TRUNCATE TABLE audit_batch_shipment, audit_batch`);
 	await db.execute(sql`ALTER TABLE audit_batch_shipment ENABLE TRIGGER USER`);
 	await db.execute(sql`ALTER TABLE audit_batch ENABLE TRIGGER USER`);
+	// seedCursorAtHorizon puts the cursor at the current horizon, which other
+	// files' rows sit below only while nothing else holds it down. The guards
+	// below hold it on purpose, so they need it clear first.
+	await awaitHorizon(db);
 });
 
 describe('audit_batch is append-only and monotonic', () => {
@@ -142,6 +147,7 @@ describe('buildBatch', () => {
 
 	it('returns null when the window is empty', async () => {
 		await seedCursorAtHorizon(db);
+		await awaitHorizon(db);
 		expect(await buildBatch(db, options)).toBeNull();
 	});
 
@@ -150,6 +156,7 @@ describe('buildBatch', () => {
 		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.one' });
 
 		// Two rows, a limit of 1000, and nothing old enough yet.
+		await awaitHorizon(db);
 		expect(await buildBatch(db, { ...options, maxAgeMs: 60 * 60_000 })).toBeNull();
 	});
 
@@ -159,6 +166,7 @@ describe('buildBatch', () => {
 			await recordEvent(db, { actor: { type: 'system', id: null }, action: `test.${i}` });
 		}
 
+		await awaitHorizon(db);
 		const batch = await buildBatch(db, { ...options, batchRows: 3, maxAgeMs: 60 * 60_000 });
 		expect(batch?.manifest.row_count).toBe(3);
 	});
@@ -167,6 +175,7 @@ describe('buildBatch', () => {
 		await seedCursorAtHorizon(db);
 		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.aged' });
 
+		await awaitHorizon(db);
 		const batch = await buildBatch(db, { ...options, maxAgeMs: 0 });
 		expect(batch?.manifest.row_count).toBe(1);
 	});
@@ -174,6 +183,7 @@ describe('buildBatch', () => {
 	it('advances the cursor to the last row of the window, not max(seq)', async () => {
 		await seedCursorAtHorizon(db);
 		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.a' });
+		await awaitHorizon(db);
 		const batch = await buildBatch(db, { ...options, maxAgeMs: 0 });
 
 		const [head] = await db
@@ -188,8 +198,10 @@ describe('buildBatch', () => {
 	it('does not re-read a row the previous batch consumed', async () => {
 		await seedCursorAtHorizon(db);
 		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.first' });
+		await awaitHorizon(db);
 		await buildBatch(db, { ...options, maxAgeMs: 0 });
 
+		await awaitHorizon(db);
 		expect(await buildBatch(db, { ...options, maxAgeMs: 0 })).toBeNull();
 	});
 
@@ -203,6 +215,7 @@ describe('buildBatch', () => {
 			});
 		}
 
+		await awaitHorizon(db);
 		const batch = await buildBatch(db, { ...options, maxAgeMs: 0, maxBytes: 4000 });
 		expect(batch!.manifest.row_count).toBeLessThan(5);
 		expect(batch!.manifest.byte_count).toBeLessThanOrEqual(4000);
@@ -289,6 +302,7 @@ describe('buildBatch keyset', () => {
 		// The trace only means something if the seqs really are out of order.
 		expect(BigInt(slowSeq)).toBeLessThan(BigInt(fastSeq));
 
+		await awaitHorizon(db);
 		const batch = await buildBatch(db, options);
 		expect(batch?.manifest.row_count).toBe(2);
 		expect(batch?.manifest.min_seq).toBe(slowSeq);
@@ -373,6 +387,7 @@ describe('buildBatch keyset', () => {
 		await slow.close();
 
 		// The one that matters: the lower seq is NOT stranded below the cursor.
+		await awaitHorizon(db);
 		const batch2 = await buildBatch(db, options);
 		expect(batch2?.manifest.row_count).toBe(1);
 		expect(batch2?.manifest.min_seq).toBe(fastSeq);

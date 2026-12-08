@@ -13,6 +13,7 @@ import { parseAllowList } from '../../src/lib/server/egress/destination';
 import { fanOut } from '../../src/lib/server/egress/fanout';
 import { expectNoSensitiveAttributes, recordingSpans } from '../helpers/telemetry';
 import { createEndpoint, deliverOptions, webhookFixture } from '../helpers/egress';
+import { awaitHorizon } from '../helpers/horizon';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -38,6 +39,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
 	await db.delete(eventEndpoint);
+	// An endpoint starts at the current horizon; created while something else
+	// holds it down, it would start below and pick up other files' events.
+	await awaitHorizon(db);
 });
 
 afterEach(async () => {
@@ -56,6 +60,7 @@ async function emitFallbackEvent() {
 }
 
 async function tick(...ports: number[]) {
+	await awaitHorizon(db);
 	const claimed = await db.transaction(async (tx) => {
 		await fanOut(tx);
 		return claimDeliveries(tx);
@@ -247,6 +252,7 @@ describe('deliverClaimed', () => {
 		const healthyId = await createEndpoint(db, ['certification.*'], { url: healthy.url });
 		await emitFallbackEvent();
 
+		await awaitHorizon(db);
 		const claimed = await db.transaction(async (tx) => {
 			await fanOut(tx);
 			return claimDeliveries(tx);
@@ -280,6 +286,7 @@ describe('deliverClaimed', () => {
 		const healthyId = await createEndpoint(db, ['certification.*'], { url: healthy.url });
 		await emitFallbackEvent();
 
+		await awaitHorizon(db);
 		const claimed = await db.transaction(async (tx) => {
 			await fanOut(tx);
 			return claimDeliveries(tx);
@@ -304,6 +311,7 @@ describe('deliverClaimed', () => {
 		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
 		for (let index = 0; index < 8; index++) await emitFallbackEvent();
 
+		await awaitHorizon(db);
 		const claimed = await db.transaction(async (tx) => {
 			await fanOut(tx);
 			return claimDeliveries(tx);
@@ -318,6 +326,7 @@ describe('deliverClaimed', () => {
 		await createEndpoint(db, ['certification.*'], { url: server.url });
 		await emitFallbackEvent();
 
+		await awaitHorizon(db);
 		const first = await db.transaction(async (tx) => {
 			await fanOut(tx);
 			return claimDeliveries(tx);
@@ -356,6 +365,7 @@ describe('deliverClaimed', () => {
 
 		// Fan out without claiming, so the row is pending and due before the
 		// endpoint is disabled.
+		await awaitHorizon(db);
 		await db.transaction((tx) => fanOut(tx));
 		await db
 			.update(eventEndpoint)
@@ -372,6 +382,7 @@ describe('deliverClaimed', () => {
 		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
 		await emitFallbackEvent();
 
+		await awaitHorizon(db);
 		const claimed = await db.transaction(async (tx) => {
 			await fanOut(tx);
 			return claimDeliveries(tx);
@@ -392,6 +403,7 @@ describe('deliverClaimed', () => {
 		});
 		await emitFallbackEvent();
 
+		await awaitHorizon(db);
 		const claimed = await db.transaction(async (tx) => {
 			await fanOut(tx);
 			return claimDeliveries(tx);

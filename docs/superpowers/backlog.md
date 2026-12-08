@@ -407,14 +407,6 @@ before trusting any earlier reasoning about it. **`playwright.config.ts` now set
 `trace: 'retain-on-failure'`** (2026-09-11), so the next real failure leaves a trace holding the URL
 this entry has been asking for — there was no trace configured at all through three attempts.
 
-**`EGRESS-FANOUT-FLAKE` — `egress-fanout.test.ts` failed six cases in one shuffled full run.**
-Found 2026-09-07 and **not attributed**. It passes alone (10/10), passes paired with the file whose
-agent saw it (27/27), and six consecutive shuffled full-suite runs afterwards were green (530/530
-each). Recorded as unexplained rather than unreproducible, which is the honest distinction. The file
-opens a held transaction on a second connection and gates on it, so a timing cascade inside the file
-is the likely shape — and its own `beforeEach` asserts that other files' `audit_event` rows are
-harmless to it, which is an assumption worth re-testing before anything else.
-
 **`NDA-TEMPLATES-SWEEP` — the last table-wide sweep in the integration suite.**
 `tests/integration/nda-templates.test.ts` still deletes `nda_template_version` and `nda_template`
 wholesale in `beforeEach`/`afterAll`, and its fixed slugs (`mutual`, `reseller`) depend on that sweep.
@@ -509,6 +501,29 @@ argument in a spec.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-08
+
+**`EGRESS-FANOUT-FLAKE` — attributed: a transaction open elsewhere on the server hides what a test
+just wrote.** The audit log's three readers (the audit sink's `buildBatch`, egress `fanOut`, the
+activity API) read only below the horizon, the oldest transaction still open anywhere on the
+server. Any test that wrote events and read them back at once assumed nothing else was open, and
+`egress-fanout.test.ts`'s own `beforeEach` stated the same assumption for its endpoints' starting
+cursor. #70 found the mechanism through `auditsink-ship.test.ts` failing in CI, and
+`auditsink-reader.test.ts` failed once the same way during #71's Postgres 19 runs.
+
+Reproduced rather than argued: a throwaway setup file holding a transaction for the first 300 ms
+of every test failed **34 of 94** tests across five files, every one by finding nothing where its
+own rows should have been. With the fix, all 94 pass under it, and the suite is green at three
+shuffle seeds.
+
+The fix is in the tests, because leaving those rows for a later tick is the readers' design:
+`tests/helpers/horizon.ts` (moved out of the audit sink's helpers) waits before every read that
+expects rows just written, and at the start of each test in the files that place a cursor at the
+horizon. The guard tests read *during* a transaction they hold on purpose, so they cannot wait
+there; the start-of-test wait clears the horizon before they begin, which leaves only a
+transaction that starts mid-test, a far narrower window. What held the horizon on CI was never
+seen, and `awaitHorizon` names the holders if it ever times out.
 
 ### Closed 2026-12-07
 
