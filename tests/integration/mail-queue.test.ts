@@ -179,6 +179,44 @@ describe('drainOutbox', () => {
 		expect(delivered).toHaveLength(1);
 	});
 
+	/**
+	 * The claim stamp is what stops a drain that dies mid-send from having its
+	 * mail sent again by the very next tick. The seam is a mailer whose `send`
+	 * stays unsettled until the test lets it go: `drainOutbox` calls `send` only
+	 * after the claim transaction has committed, so while it hangs the row is in
+	 * exactly the state a crashed process leaves behind — claimed, committed,
+	 * unlocked, not yet marked sent. A second drain then runs against that state.
+	 * The first drain is released afterwards, so its row ends `sent` and nothing
+	 * is left in flight for a later test to claim.
+	 */
+	it('does not hand a claimed row to the next drain while its send is in flight', async () => {
+		const to = await enqueueOne();
+
+		let release!: () => void;
+		let sending!: () => void;
+		const inFlight = new Promise<void>((resolve) => (sending = resolve));
+		const hung: MailAdapter = {
+			async send(mail) {
+				if (mail.to !== to) return { providerId: 'other' };
+				sending();
+				await new Promise<void>((resolve) => (release = resolve));
+				return { providerId: 'hung' };
+			}
+		};
+
+		const first = drainOutbox(db, { limit: 50, mailer: hung, from: FROM, storage });
+		await inFlight;
+
+		const next = mailerThat('succeed');
+		await drainOutbox(db, { limit: 50, mailer: next.adapter, from: FROM, storage });
+
+		release();
+		await first;
+
+		expect(next.sent).not.toContain(to);
+		expect((await rowFor(to))?.providerId).toBe('hung');
+	});
+
 	it('does not claim a mail whose next attempt is in the future', async () => {
 		const to = await enqueueOne();
 		await db
