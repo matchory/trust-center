@@ -36,7 +36,6 @@ export const DELIVERY_ERROR_REASONS = [
 	'timeout',
 	'network',
 	'signing_key_missing',
-	'body_too_large',
 	// The stored URL no longer satisfies `validateEndpointUrl` — an allowlist
 	// entry withdrawn under a row that was valid when it was saved. Distinct
 	// from `destination_denied`, which is about where the host *resolves*.
