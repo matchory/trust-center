@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
+	import { sinkLastError } from '#lib/admin/failure-reasons.ts';
 	import { formatDateTime } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
@@ -63,12 +64,7 @@
 	function errorLine(sink: Sink): string {
 		if (!sink.lastError) return m.admin_auditsink_no_error();
 
-		return sink.lastError.statusCode === null
-			? m.admin_auditsink_last_error({ reason: sink.lastError.reason })
-			: m.admin_auditsink_last_error_status({
-					reason: sink.lastError.reason,
-					status: sink.lastError.statusCode
-				});
+		return sinkLastError(sink.lastError.reason, sink.lastError.statusCode);
 	}
 </script>
 
