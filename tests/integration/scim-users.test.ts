@@ -196,6 +196,33 @@ describe('reactivation', () => {
 			'staff.enabled'
 		]);
 	});
+	/**
+	 * A sign-in that passed `reconcileLogin` just before a deactivation
+	 * committed mints its session after that deactivation's revoke. Refused
+	 * while the row is disabled, it must not validate again once the record is
+	 * reactivated.
+	 */
+	it('revokes a session minted in a race with the deactivation', async () => {
+		const name = uniqueName();
+		const record = await provision(name);
+		const member = await staff(name);
+
+		await deactivate(record.id);
+		const { token: raced } = await createStaffSession(db, { staffUserId: member.id, ttlHours: 1 });
+		await reactivate(record.id);
+
+		expect(await validateStaffSession(db, raced)).toBeNull();
+	});
+
+	it('leaves live sessions alone when the IdP re-sends active', async () => {
+		const name = uniqueName();
+		const record = await provision(name);
+		const member = await staff(name);
+
+		await reactivate(record.id);
+
+		expect(await validateStaffSession(db, member.token)).not.toBeNull();
+	});
 });
 
 describe('a record that does not exist', () => {

@@ -141,6 +141,11 @@ export const GET: RequestHandler = async (event) => {
 		typeof usernameClaim === 'string' && usernameClaim !== '' ? usernameClaim : null
 	);
 	if (verdict !== 'allowed') {
+		// A row the deactivation could not reach — its stored sign-in name was
+		// missing or different then — may still hold a live session elsewhere.
+		// This refusal is the first moment the record and the row are known to
+		// belong together, so whatever session the row still holds ends here too.
+		if (verdict === 'scim_inactive') await revokeAllStaffSessions(db, user.id);
 		await recordEvent(db, {
 			action: 'staff.login.denied',
 			actor: { type: 'staff', id: user.id },

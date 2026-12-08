@@ -54,6 +54,12 @@ describe('parseUserBody', () => {
 	it('refuses a body without a userName', () => {
 		expect(scimType(() => parseUserBody({ displayName: 'x' }))).toBe('invalidValue');
 	});
+
+	it('names the attribute that failed rather than blaming userName', () => {
+		expect(() => parseUserBody({ userName: 'bob', displayName: 'x'.repeat(300) })).toThrow(
+			/^displayName /
+		);
+	});
 });
 
 describe('applyPatch', () => {
@@ -142,5 +148,10 @@ describe('parsePaging', () => {
 			startIndex: 11,
 			count: 10
 		});
+	});
+
+	it('caps a startIndex past what an OFFSET can hold', () => {
+		const { startIndex } = parsePaging(new URLSearchParams('startIndex=99999999999999999999'));
+		expect(startIndex).toBeLessThanOrEqual(2 ** 31);
 	});
 });

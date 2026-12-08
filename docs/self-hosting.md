@@ -75,7 +75,7 @@ refusal is recorded in the audit log.
 | `OIDC_ADMIN_GROUP` | yes | — | Group whose members get the `admin` role. |
 | `OIDC_APPROVER_GROUP` | no | — | Group whose members get the `approver` role. Leave unset if you do not separate the two. |
 | `OIDC_GROUPS_CLAIM` | no | `groups` | Claim your IdP returns group memberships under. Entra ID uses `roles` for app roles. |
-| `OIDC_USERNAME_CLAIM` | no | `preferred_username` | Claim holding the sign-in name that SCIM's `userName` is matched against. Stored at every sign-in, so SCIM can reach someone who signed in before it was set up — see §15. |
+| `OIDC_USERNAME_CLAIM` | no | `preferred_username` | Claim holding the sign-in name that SCIM's `userName` is matched against. Stored at every sign-in, so SCIM can reach someone who signed in before it was set up, though not a session from before the upgrade that added SCIM — see §15. |
 | `OIDC_SCOPES` | no | `openid email profile` | Scopes requested at sign-in, space-separated. Must include `openid`. Add `groups` for issuers that release group memberships only under that scope, such as Authentik and Dex; Entra ID refuses it. |
 | `SESSION_TTL_HOURS` | no | `12` | Hours a staff session stays valid before requiring a fresh login. |
 | `RUN_MIGRATIONS` | no | `true` | Whether the server applies migrations at start. Set to `false` when running more than one replica — see §7. |
@@ -2048,6 +2048,19 @@ sign-in carried that name and who is not linked to another SCIM user. The
 second half is what reaches someone who signed in before SCIM was set up and
 has not signed in since.
 
+The name is only stored by sign-ins on a version that has SCIM support. A
+session from before you upgraded carries no name, so no deactivation can reach
+it; it runs out after `SESSION_TTL_HOURS`, and the next sign-in is checked as
+usual. To close that window at once, have staff sign in again after upgrading.
+
+One sequence leaves someone locked out until the IdP's next update: a person
+reached only through their sign-in name is deactivated, the IdP then renames
+them, and later reactivates them. The reactivation looks for the new name and
+does not find the row that was disabled under the old one. Their next sign-in
+links the row to the record but is refused with *"Your account has been
+disabled."*, and the next update the IdP sends for that user re-enables it.
+To send one straight away, change an attribute the IdP maps for them.
+
 ### What a deactivation does
 
 - The staff member is disabled, every session they hold is revoked, and their
@@ -2058,8 +2071,9 @@ has not signed in since.
   `scim_deactivated` as the reason. A refused sign-in is a `staff.login.denied`
   with reason `scim_inactive`.
 
-A reactivation records `staff.enabled` and lets the person sign in again. The
-sessions revoked at deactivation stay revoked.
+A reactivation records `staff.enabled` and lets the person sign in again, with
+a fresh sign-in: no session from before the reactivation validates again,
+including one that was started in the moment the deactivation arrived.
 
 **Once any SCIM user exists, a sign-in whose ID token carries no
 `OIDC_USERNAME_CLAIM` is refused** (`staff.login.denied`, reason

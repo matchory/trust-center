@@ -584,10 +584,10 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
  * entry. `staff.login.denied` shares the verb `denied` with
  * `access_request.denied`, but the two read in opposite directions: a staff
  * decision denies a *request*, whereas a refused login denies the actor
- * themselves, so `{actor} denied {subject}` comes out backwards. Both of that
- * action's call sites mean the same sentence — an account that is disabled, and
- * one whose IdP groups do not authorise it — and neither has a subject the verb
- * could take.
+ * themselves, so `{actor} denied {subject}` comes out backwards. Every one of
+ * that action's call sites means the same sentence — an account that is
+ * disabled, one whose IdP groups do not authorise it, and one its SCIM record
+ * refuses — and none has a subject the verb could take.
  */
 const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'staff.login.denied': m.audit_sentence_action_staff_login_denied

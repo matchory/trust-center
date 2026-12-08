@@ -106,8 +106,18 @@ async function enforce(
 				.where(and(eq(staffSession.staffUserId, staff.id), isNull(staffSession.revokedAt)));
 
 			if (staff.disabledAt !== null) continue;
-		} else if (staff.disabledAt === null) {
-			continue;
+		} else {
+			if (staff.disabledAt === null) continue;
+
+			// Every session alive at this moment was minted after the deactivation
+			// revoked the rest — a sign-in that passed `reconcileLogin` just before
+			// the deactivation committed. Refused while the row was disabled, it
+			// would validate again from here on, so it goes now. Only on a real
+			// change: an IdP re-sends `active: true` every cycle.
+			await tx
+				.update(staffSession)
+				.set({ revokedAt: new Date() })
+				.where(and(eq(staffSession.staffUserId, staff.id), isNull(staffSession.revokedAt)));
 		}
 
 		await tx

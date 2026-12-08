@@ -21,6 +21,8 @@ const ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error';
 /** The page size ceiling, and the default when a client names none. */
 export const MAX_PAGE_SIZE = 100;
 
+const MAX_START_INDEX = 2 ** 31;
+
 /** RFC 7644 §3.12's error, with its `scimType` where the RFC defines one. */
 export class ScimError extends Error {
 	constructor(
@@ -88,7 +90,18 @@ const userBody = z.object({
 /** A POST or PUT body. `active` defaults to true, as RFC 7643 §4.1.1 leaves it. */
 export function parseUserBody(body: unknown): UserFields {
 	const parsed = userBody.safeParse(body);
-	if (!parsed.success) throw new ScimError(400, 'invalidValue', 'userName is required');
+	if (!parsed.success) {
+		// Named after the attribute that failed: an operator reading the IdP's
+		// provisioning log otherwise chases a userName that was there all along.
+		const attribute = parsed.error.issues[0]?.path[0];
+		throw new ScimError(
+			400,
+			'invalidValue',
+			typeof attribute === 'string' && attribute !== 'userName'
+				? `${attribute} must be a string of at most 256 characters`
+				: 'userName is required'
+		);
+	}
 
 	return {
 		userName: parsed.data.userName,
@@ -224,8 +237,11 @@ export function parsePaging(params: URLSearchParams): { startIndex: number; coun
 	const startIndex = Number.parseInt(params.get('startIndex') ?? '1', 10);
 	const count = Number.parseInt(params.get('count') ?? String(MAX_PAGE_SIZE), 10);
 
+	// Capped because it becomes an OFFSET: past Postgres's bigint range the query
+	// fails and the client gets a 500 for what is only a page beyond the end.
 	return {
-		startIndex: Number.isFinite(startIndex) && startIndex >= 1 ? startIndex : 1,
+		startIndex:
+			Number.isFinite(startIndex) && startIndex >= 1 ? Math.min(startIndex, MAX_START_INDEX) : 1,
 		count: Number.isFinite(count) ? Math.min(Math.max(count, 0), MAX_PAGE_SIZE) : MAX_PAGE_SIZE
 	};
 }
