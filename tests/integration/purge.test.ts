@@ -18,12 +18,14 @@ import {
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { createRequesterSession, upsertRequester } from '../../src/lib/server/identity/requester';
-import { enqueueEmail } from '../../src/lib/server/mail/queue';
+import { drainOutbox, enqueueEmail } from '../../src/lib/server/mail/queue';
+import { createSmtpMailer } from '../../src/lib/server/mail/smtp';
 import { recordAcceptance, validAcceptance } from '../../src/lib/server/nda/acceptance';
 import { storeRecord } from '../../src/lib/server/nda/record';
 import { purgeRequester } from '../../src/lib/server/purge';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
 import { seedAgreement, seedRule } from '../setup/fixtures';
+import { refusingSmtpServer } from '../helpers/smtp-refusal';
 import type { Db } from '../../src/lib/server/db';
 import type { StorageAdapter } from '../../src/lib/server/storage';
 
@@ -235,6 +237,54 @@ describe('purgeRequester', () => {
 		expect(mail).toBeDefined();
 		expect(mail!.to).toBe('');
 		expect(mail!.status).toBe('failed');
+	});
+
+	// Issue #11. A bounce names its recipient, and the mail that bounced is the
+	// one the purge used to leave alone: already failed, so not "pending", with
+	// the server's sentence in a column nothing erases. Through a real SMTP
+	// refusal, so the message nodemailer builds is the one tested.
+	it('leaves no trace of the address in a mail whose send was refused', async () => {
+		const { id, email } = await person();
+		const smtp = await refusingSmtpServer({
+			rcpt: `550 5.1.1 <${email}>: Recipient address rejected: User unknown`
+		});
+
+		try {
+			await enqueueEmail(db, {
+				to: email,
+				template: 'request_approved',
+				locale: 'de',
+				payload: { url: 'https://example.test' }
+			});
+			const [queued] = await db.select().from(outboundEmail).where(eq(outboundEmail.to, email));
+			// The last attempt, so this drain gives up and the row is `failed`.
+			await db
+				.update(outboundEmail)
+				.set({ attempts: 4, nextAttemptAt: new Date(Date.now() - 1000) })
+				.where(eq(outboundEmail.id, queued!.id));
+
+			await drainOutbox(db, {
+				limit: 50,
+				mailer: createSmtpMailer(smtp.url),
+				from: 'trust@test.invalid',
+				storage: noStorage
+			});
+
+			const [failed] = await db
+				.select()
+				.from(outboundEmail)
+				.where(eq(outboundEmail.id, queued!.id));
+			expect(failed!.status).toBe('failed');
+			expect(failed!.lastError).toBe('recipient_rejected (550 5.1.1)');
+
+			await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });
+
+			const [after] = await db.select().from(outboundEmail).where(eq(outboundEmail.id, queued!.id));
+			const localPart = email.split('@')[0]!;
+			expect(JSON.stringify(after)).not.toContain(localPart);
+		} finally {
+			await smtp.close();
+		}
 	});
 
 	it('cannot be used to delete an audit event', async () => {

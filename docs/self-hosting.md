@@ -382,7 +382,23 @@ held up by, or failed by, an unreachable mail server. With `SMTP_URL` unset the
 queue accepts work and never drains it — correct for a build or a test run, and
 silent in production. If mail is not arriving, look at `outbound_email`:
 `status` is `pending`, `sent`, or `failed`, and `last_error` records why the
-most recent attempt failed.
+most recent attempt failed, as one of these reasons followed by the server's
+reply code where there was one, such as `recipient_rejected (550 5.1.1)`:
+
+| `last_error` | Meaning |
+| --- | --- |
+| `recipient_rejected` | The server refused the recipient's address. |
+| `auth_failed` | The server refused the credentials in `SMTP_URL`. |
+| `rejected` | Any other refusal: relaying, policy, size or content. |
+| `connection` | No conversation at all: refused, unresolvable, reset, or TLS. |
+| `timeout` | The server stopped answering. |
+| `attachment_missing` | The attached file was gone at send time, usually after a purge. |
+| `other` | Anything else. |
+| `requester purged` | Stopped before sending because the person was purged. |
+
+The server's own sentence is never stored: a bounce names the recipient, and
+this column is outside what a purge erases. The database refuses any other
+value. For the full wording, ask the mail provider for its log of the message.
 
 ### Update notifications
 

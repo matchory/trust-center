@@ -1,6 +1,7 @@
 import { SpanKind } from '@opentelemetry/api';
 import { sql } from 'drizzle-orm';
 import { outboundEmail } from '../db/schema';
+import { mailErrorReason } from './errors';
 import { renderTemplate } from './templates';
 import { withSpan } from '../telemetry';
 import type { MailPayload, MailTemplate } from './templates';
@@ -126,14 +127,16 @@ export async function drainOutbox(
 		} catch (cause) {
 			const attempts = Number(row.attempts) + 1;
 			const giveUp = attempts >= MAX_ATTEMPTS;
-			const message = cause instanceof Error ? cause.message : String(cause);
+			// A reason and the reply's codes, never the server's sentence: a
+			// bounce names the recipient, and this column outlives the purge.
+			const reason = mailErrorReason(cause);
 
 			// Exponential backoff: 1, 2, 4, 8 minutes.
 			await db.execute(sql`
 				UPDATE outbound_email
 				SET status = ${giveUp ? 'failed' : 'pending'},
 				    attempts = ${attempts},
-				    last_error = ${message},
+				    last_error = ${reason},
 				    next_attempt_at = now() + make_interval(mins => ${2 ** (attempts - 1)})
 				WHERE id = ${row.id}::uuid
 			`);

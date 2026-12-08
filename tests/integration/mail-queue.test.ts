@@ -145,7 +145,9 @@ describe('drainOutbox', () => {
 		const row = await rowFor(to);
 		expect(row?.status).toBe('pending');
 		expect(row?.attempts).toBe(1);
-		expect(row?.lastError).toContain('smtp is down');
+		// The reason, never the thrown message: that is the server's sentence,
+		// and a bounce's names its recipient (issue #11).
+		expect(row?.lastError).toBe('other');
 		// Backed off, so the next tick does not immediately retry it.
 		expect(row!.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
 	});
@@ -258,6 +260,36 @@ describe('attachments', () => {
 
 		expect(sent).toBe(0);
 		expect(failed).toBe(1);
+	});
+});
+
+describe('outbound_email.last_error', () => {
+	/** Drizzle wraps the driver error; the constraint's name is on the cause. */
+	const violates = (error: unknown) =>
+		(error as { cause?: { code?: string; constraint_name?: string } }).cause?.code === '23514' &&
+		(error as { cause?: { constraint_name?: string } }).cause?.constraint_name ===
+			'outbound_email_last_error_check';
+
+	// The drain is one writer; the constraint is what holds for any other, a
+	// raw UPDATE included.
+	it('refuses a server sentence from any writer', async () => {
+		const to = await enqueueOne();
+
+		const write = db
+			.update(outboundEmail)
+			.set({ lastError: `550 5.1.1 <${to}>: Recipient address rejected` })
+			.where(eq(outboundEmail.to, to));
+
+		await expect(write).rejects.toSatisfy(violates);
+	});
+
+	it('accepts a reason, with and without the reply codes', async () => {
+		const to = await enqueueOne();
+
+		for (const value of ['recipient_rejected (550 5.1.1)', 'rejected (554)', 'timeout', null]) {
+			await db.update(outboundEmail).set({ lastError: value }).where(eq(outboundEmail.to, to));
+			expect((await rowFor(to))?.lastError).toBe(value);
+		}
 	});
 });
 
