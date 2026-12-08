@@ -16,14 +16,13 @@ import { purgeRequester } from '../../src/lib/server/purge';
 import {
 	alwaysFails,
 	alwaysSucceeds,
-	awaitHorizon,
 	failingAfter,
-	holdHorizon,
 	insertBatch,
 	nullStorage,
 	seedCursorAtHorizon,
 	seedRequesterWithAuditEvent
 } from '../helpers/auditsink';
+import { awaitHorizon, holdHorizon } from '../helpers/horizon';
 import type { AuditSinkAdapter } from '../../src/lib/server/auditsink/port';
 import type { Db } from '../../src/lib/server/db';
 

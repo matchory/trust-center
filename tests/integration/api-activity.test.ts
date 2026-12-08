@@ -7,6 +7,7 @@ import {
 	readActivity,
 	serializeActivityPage
 } from '../../src/lib/server/api/activity';
+import { awaitHorizon } from '../helpers/horizon';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -32,6 +33,7 @@ describe('activity window', () => {
 			ua: 'Mozilla/5.0 (a real browser string)'
 		});
 
+		await awaitHorizon(db);
 		const page = await readActivity(db, { cursor: null, action: 'document.downloaded' });
 		const serialised = JSON.stringify(page);
 
@@ -65,6 +67,7 @@ describe('activity window', () => {
 			meta: claims
 		});
 
+		await awaitHorizon(db);
 		const page = await readActivity(db, { cursor: null, action: 'staff.login.denied' });
 		const event = page.events.find((candidate) => candidate.subjectId === marker);
 		expect(event).toBeDefined();
@@ -107,6 +110,7 @@ describe('activity window', () => {
 			}
 		});
 
+		await awaitHorizon(db);
 		const page = await readActivity(db, { cursor: null, action: 'staff.login_failed' });
 		const event = page.events.find((candidate) => candidate.subjectId === marker)!;
 		const published = JSON.parse(event.meta!) as Record<string, unknown>;
@@ -147,6 +151,7 @@ describe('activity window', () => {
 				expect(first.events).toHaveLength(0);
 			});
 
+			await awaitHorizon(db);
 			const second = await readActivity(db, { cursor: null, action: marker });
 			expect(second.events.map((event) => event.action).sort()).toEqual([
 				`${marker}.fast`,
@@ -171,6 +176,7 @@ describe('activity window', () => {
 		let cursor: string | null = null;
 
 		for (let page = 0; page < 10; page++) {
+			await awaitHorizon(db);
 			const result = await readActivity(db, {
 				cursor: decodeCursor(cursor),
 				action: marker,
@@ -194,6 +200,7 @@ describe('activity window', () => {
 			VALUES ('system', ${action}, ${'{"amount":1234567890123456789,"d":0.1234567890123456789}'}::jsonb)
 		`);
 
+		await awaitHorizon(db);
 		const body = serializeActivityPage(await readActivity(db, { cursor: null, action }));
 
 		expect(body).toContain('1234567890123456789');
@@ -210,6 +217,7 @@ describe('activity window', () => {
 	});
 
 	it('clamps a limit above the cap rather than refusing it', async () => {
+		await awaitHorizon(db);
 		const page = await readActivity(db, { cursor: null, limit: 100_000 });
 		expect(page.events.length).toBeLessThanOrEqual(500);
 	});
@@ -230,6 +238,7 @@ describe('action filter', () => {
 			});
 		}
 
+		await awaitHorizon(db);
 		const page = await readActivity(db, { cursor: null, action: `${marker}_a` });
 
 		expect(page.events.map((event) => event.subjectId)).toEqual(['_a']);
@@ -244,6 +253,7 @@ describe('action filter', () => {
 
 		// A substring match, had the `%` reached LIKE unescaped. Escaped, the
 		// honest answer is nothing: no action begins with a literal `%`.
+		await awaitHorizon(db);
 		const page = await readActivity(db, { cursor: null, action: `%${marker}` });
 
 		expect(page.events).toEqual([]);

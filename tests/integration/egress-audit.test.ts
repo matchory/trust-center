@@ -12,6 +12,7 @@ import {
 import { CANARY_SETTING_KEY } from '../../src/lib/server/egress/secret';
 import { fanOut } from '../../src/lib/server/egress/fanout';
 import { createEndpoint, deliverOptions, webhookFixture } from '../helpers/egress';
+import { awaitHorizon } from '../helpers/horizon';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -31,6 +32,9 @@ afterAll(async () => {
 beforeEach(async () => {
 	await db.delete(eventEndpoint);
 	await db.delete(setting).where(eq(setting.key, CANARY_SETTING_KEY));
+	// An endpoint starts at the current horizon; created while something else
+	// holds it down, it would start below and pick up other files' events.
+	await awaitHorizon(db);
 });
 
 afterEach(async () => {
@@ -203,6 +207,7 @@ describe('the loop-prevention rule', () => {
 			});
 		}
 
+		await awaitHorizon(db);
 		const claimed = await db.transaction(async (tx) => {
 			await fanOut(tx);
 			return claimDeliveries(tx);

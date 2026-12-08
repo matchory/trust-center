@@ -5,6 +5,7 @@ import { recordEvent } from '../../src/lib/server/audit';
 import { auditEvent, eventDelivery, eventEndpoint } from '../../src/lib/server/db/schema';
 import { fanOut } from '../../src/lib/server/egress/fanout';
 import { createEndpoint } from '../helpers/egress';
+import { awaitHorizon } from '../helpers/horizon';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -22,8 +23,12 @@ afterAll(async () => {
 
 beforeEach(async () => {
 	// Endpoints and deliveries only. audit_event is append-only and its rows are
-	// harmless here — every endpoint starts at the current horizon anyway.
+	// harmless here, because every endpoint starts at the current horizon.
 	await db.delete(eventEndpoint);
+	// That holds only while nothing else holds the horizon down: an endpoint
+	// created meanwhile starts below it, and other files' events land in its
+	// window. The guards below hold it on purpose, so they need it clear first.
+	await awaitHorizon(db);
 });
 
 async function deliveredSeqs(endpointId: string): Promise<string[]> {
@@ -108,6 +113,7 @@ describe('the visibility watermark', () => {
 		// The trace only means something if the seqs really are out of order.
 		expect(BigInt(slowSeq)).toBeLessThan(BigInt(fastSeq));
 
+		await awaitHorizon(db);
 		await db.transaction((tx) => fanOut(tx));
 		expect(await deliveredSeqs(endpointId)).toEqual([slowSeq, fastSeq]);
 	});
@@ -192,6 +198,7 @@ describe('the visibility watermark', () => {
 		await slow.close();
 
 		// The one that matters: the lower seq is NOT stranded below the cursor.
+		await awaitHorizon(db);
 		await db.transaction((tx) => fanOut(tx));
 		expect(await deliveredSeqs(endpointId)).toEqual([fastSeq, earlySeq]);
 	});
@@ -215,6 +222,7 @@ describe('fanOut', () => {
 			subjectId: crypto.randomUUID()
 		});
 
+		await awaitHorizon(db);
 		await db.transaction((tx) => fanOut(tx));
 
 		expect(await deliveredSeqs(endpointId)).toEqual([
@@ -231,6 +239,7 @@ describe('fanOut', () => {
 			subjectType: 'document_file',
 			subjectId: crypto.randomUUID()
 		});
+		await awaitHorizon(db);
 		await db.transaction((tx) => fanOut(tx));
 
 		const [before] = await db
@@ -251,6 +260,7 @@ describe('fanOut', () => {
 			subjectId: crypto.randomUUID()
 		});
 
+		await awaitHorizon(db);
 		await db.transaction((tx) => fanOut(tx));
 
 		// Silence is the safe reading of an empty set (spec §2.2).
@@ -269,6 +279,7 @@ describe('fanOut', () => {
 		await db.execute(sql`SELECT txid_current()`);
 
 		const endpointId = await createEndpoint(db, ['access_request.*']);
+		await awaitHorizon(db);
 		await db.transaction((tx) => fanOut(tx));
 
 		expect(await deliveredSeqs(endpointId)).toEqual([]);
@@ -291,6 +302,7 @@ describe('fanOut', () => {
 			subjectType: 'access_request',
 			subjectId: crypto.randomUUID()
 		});
+		await awaitHorizon(db);
 		await db.transaction((tx) => fanOut(tx));
 
 		const [after] = await db
@@ -323,10 +335,12 @@ describe('fanOut', () => {
 			.from(eventEndpoint)
 			.where(eq(eventEndpoint.id, endpointId));
 
+		await awaitHorizon(db);
 		await db.transaction(async (tx) => {
 			await fanOut(tx);
 			await tx.update(eventEndpoint).set({ cursorSeq: start!.seq, cursorXmin: start!.xmin });
 		});
+		await awaitHorizon(db);
 		await db.transaction((tx) => fanOut(tx));
 
 		expect(await deliveredSeqs(endpointId)).toHaveLength(1);
@@ -348,6 +362,7 @@ describe('fanOut', () => {
 			subjectType: 'access_request',
 			subjectId: crypto.randomUUID()
 		});
+		await awaitHorizon(db);
 		const result = await db.transaction((tx) => fanOut(tx));
 
 		expect(result.paused).toEqual([endpointId]);
@@ -356,6 +371,7 @@ describe('fanOut', () => {
 		// Draining below the threshold resumes it. The cursor is the backlog's
 		// durable record, so pausing loses nothing (spec §5.2).
 		await db.execute(sql`DELETE FROM event_delivery WHERE audit_seq < 0`);
+		await awaitHorizon(db);
 		const resumed = await db.transaction((tx) => fanOut(tx));
 		expect(resumed.enqueued).toBe(1);
 	});
@@ -376,6 +392,7 @@ describe('what enqueued counts', () => {
 			subjectId
 		});
 
+		await awaitHorizon(db);
 		const first = await db.transaction((tx) => fanOut(tx));
 		expect(first.enqueued).toBe(1);
 
@@ -387,6 +404,7 @@ describe('what enqueued counts', () => {
 		// happened where none did.
 		await db.update(eventEndpoint).set({ cursorSeq: 0n }).where(eq(eventEndpoint.id, endpointId));
 
+		await awaitHorizon(db);
 		const replay = await db.transaction((tx) => fanOut(tx));
 
 		expect(replay.enqueued).toBe(0);
