@@ -459,9 +459,6 @@ They must move together, and nothing enforces that.
 Not tasks yet. Each is a decision somebody has to take before it becomes one, and each has its
 argument in a spec.
 
-- **Subsystem E — SCIM.** Staff provisioning and deprovisioning;
-  `specs/2026-08-31-integrations-decomposition.md` §4. The last subsystem in the decomposition and the
-  next thing on the roadmap.
 - **Phases 5, 6 and 7 of the original design**, decomposed on 2026-09-07 into four deliveries rather
   than three — `specs/2026-08-28-trust-center-design.md` §11. They were never on this list, which was
   an omission: they are the largest open work in the project.
@@ -503,6 +500,16 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-08
+
+**Subsystem E — SCIM, as deprovisioning only (issue #5).** `/api/v1/scim` behind a `scim:write`
+token. A deactivation disables the staff member, revokes their sessions in the same transaction as
+the `staff.disabled` event, and refuses their next sign-in. Roles stay with the groups claim, so
+`staff_user` keeps one writer for role and profile and SCIM writes only `disabled_at`. Users are
+matched on `userName` against `OIDC_USERNAME_CLAIM`. There is no `DELETE`: SvelteKit's CSRF check
+refuses a body-less server-to-server `DELETE` before any hook runs and cannot be relaxed per route,
+so `self-hosting.md` §15 has operators untick Entra's *Delete* action instead. Each rule in
+`scim/users.ts` was mutated and caught by `scim-users.test.ts`. `scim.spec.ts` ends a live browser
+session end to end, and fails when the update skips enforcement.
 
 **`EGRESS-FANOUT-FLAKE` — attributed: a transaction open elsewhere on the server hides what a test
 just wrote.** The audit log's three readers (the audit sink's `buildBatch`, egress `fanOut`, the

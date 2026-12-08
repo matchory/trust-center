@@ -7,13 +7,20 @@ export const staffUser = pgTable(
 		id: uuid('id').primaryKey().defaultRandom(),
 		oidcSub: text('oidc_sub').notNull().unique(),
 		email: text('email').notNull(),
+		// The OIDC_USERNAME_CLAIM value at the last login, which SCIM's `userName`
+		// is matched against. Null for a login whose IdP did not release it.
+		idpUsername: text('idp_username'),
 		name: text('name').notNull(),
 		role: text('role').notNull(),
 		lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
 		disabledAt: timestamp('disabled_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(table) => [check('staff_user_role_check', sql`${table.role} IN ('admin', 'approver')`)]
+	(table) => [
+		check('staff_user_role_check', sql`${table.role} IN ('admin', 'approver')`),
+		// Deactivation finds every row a SCIM userName names, case-insensitively.
+		index('staff_user_idp_username_idx').on(sql`lower(${table.idpUsername})`)
+	]
 );
 
 export const staffSession = pgTable(

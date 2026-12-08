@@ -17,6 +17,7 @@ import {
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { reconcileLogin } from '#lib/server/scim/users.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import type { RequestHandler } from './$types';
 
@@ -129,6 +130,33 @@ export const GET: RequestHandler = async (event) => {
 	}
 
 	const user = await upsertStaffUser(db, { oidcSub: sub, email, name, role });
+
+	// Before the `disabledAt` check, because the SCIM record can refuse a login
+	// that `disabledAt` does not yet: a row never linked to its record, whose
+	// last login predates the deactivation (`scim/users.ts`).
+	const usernameClaim = claims[config.oidc.usernameClaim];
+	const verdict = await reconcileLogin(
+		db,
+		user.id,
+		typeof usernameClaim === 'string' && usernameClaim !== '' ? usernameClaim : null
+	);
+	if (verdict !== 'allowed') {
+		await recordEvent(db, {
+			action: 'staff.login.denied',
+			actor: { type: 'staff', id: user.id },
+			subjectType: 'staff',
+			subjectId: user.id,
+			ip,
+			ua,
+			meta: { reason: verdict, role }
+		});
+		error(
+			403,
+			verdict === 'scim_inactive'
+				? 'Your account has been deactivated in your identity provider.'
+				: 'The identity provider did not return a sign-in name, which this trust center requires.'
+		);
+	}
 
 	if (user.disabledAt !== null) {
 		await recordEvent(db, {

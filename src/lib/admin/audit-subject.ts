@@ -100,6 +100,7 @@ export const AUDIT_VERB_SENTENCE = {
 	denied: m.audit_sentence_denied,
 	disabled: m.audit_sentence_disabled,
 	downloaded: m.audit_sentence_downloaded,
+	enabled: m.audit_sentence_enabled,
 	generated: m.audit_sentence_generated,
 	info_requested: m.audit_sentence_info_requested,
 	invited: m.audit_sentence_invited,
@@ -567,7 +568,13 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'staff.login_failed': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.login.denied': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.login.succeeded': { kind: 'staff', name: none, detail: 'role' },
-	'staff.logout': { kind: 'staff', name: none }
+	'staff.logout': { kind: 'staff', name: none },
+
+	// --- Staff deprovisioning (SCIM) -----------------------------------------
+	// `none` because staff is not a lookup kind and `meta` carries no name; the
+	// actor is the SCIM token, and `reason` names the operation.
+	'staff.disabled': { kind: 'staff', name: none, detail: 'reason' },
+	'staff.enabled': { kind: 'staff', name: none, detail: 'reason' }
 };
 
 /**

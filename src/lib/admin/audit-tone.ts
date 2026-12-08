@@ -30,6 +30,7 @@ export const AUDIT_VERB_TONE = {
 	asserted: 'ok',
 	confirmed: 'ok',
 	created: 'ok',
+	enabled: 'ok',
 	invited: 'ok',
 	published: 'ok',
 	recorded: 'ok',
