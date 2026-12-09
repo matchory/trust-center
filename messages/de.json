@@ -975,6 +975,7 @@
 	"nav_updates": "Neuigkeiten",
 	"portal_access_col_status": "Status",
 	"portal_access_download_all": "Alle herunterladen",
+	"portal_access_download_all_busy": "Gerade werden mehrere Archive erstellt. Versuchen Sie es gleich noch einmal, oder laden Sie die Dokumente unten einzeln herunter.",
 	"portal_access_download_all_note": "{count} Dokumente, eine ZIP-Datei",
 	"portal_access_ends": "Ihr Zugang endet am {date}.",
 	"portal_access_ends_some": "Ihr Zugang zu einigen dieser Dokumente endet am {date}.",

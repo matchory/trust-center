@@ -15,7 +15,7 @@ import {
 } from '#lib/server/db/schema/index.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	// The layout guard already sent an anonymous visitor to the request form.
 	// This is that guarantee restated for the type checker, not a second policy.
 	const requester = locals.requester;
@@ -91,6 +91,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 		// is worse than no link. A bundle within a few kilobytes of the ceiling
 		// can still pass here and be refused there, and then the single
 		// downloads are still on the page.
-		downloadAll: ready.length >= 2 && storedBytes <= BUNDLE_MAX_BYTES
+		downloadAll: ready.length >= 2 && storedBytes <= BUNDLE_MAX_BYTES,
+		// Set by the archive route when it is already building as many as it may.
+		bundleBusy: url.searchParams.get('bundle') === 'busy'
 	};
 };

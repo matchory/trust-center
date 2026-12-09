@@ -166,9 +166,23 @@ function translationOf(
  */
 function vectors(title: SQL, body: SQL): SQL {
 	return sql`CROSS JOIN LATERAL (SELECT
-		to_tsvector('simple', coalesce(${title}, '') || ' ' || coalesce(${body}, '')) AS vec,
-		to_tsvector('simple', coalesce(${title}, '')) AS title_vec
+		to_tsvector('simple', ${indexable(title)} || ' ' || ${indexable(body)}) AS vec,
+		to_tsvector('simple', ${indexable(title)}) AS title_vec
 	) v`;
+}
+
+/**
+ * The text with every run of 512 or more non-space characters taken out.
+ * Postgres ignores a word over 2047 bytes and raises a NOTICE saying so, once
+ * per row per search, so one pasted blob in published content put a log line
+ * on every search anyone made. A word is never longer than the run of
+ * non-space characters it sits in, and 2048 bytes is at least 512 characters
+ * (four bytes at most per character), so no word Postgres would refuse
+ * survives; a 512-character run was never something a visitor searches for.
+ * Three bounded pieces because a Postgres regex repeats at most 255 times.
+ */
+function indexable(text: SQL): SQL {
+	return sql`regexp_replace(coalesce(${text}, ''), '\\S{255}\\S{255}\\S{2,}', ' ', 'g')`;
 }
 
 const MATCH = sql.raw('v.vec @@ q.tsq');
@@ -343,13 +357,16 @@ export async function searchPortal(
 		WHERE ${livePost()} AND ${MATCH}`;
 
 	// The query as typed, or the words before the last one together with
-	// anything the last one begins. An empty head is an empty tsquery, and `&&`
-	// with one is the other operand, so a single word is just its prefix.
+	// anything the last one begins. A single word is just its prefix: the head
+	// is left out rather than parsed empty, because an empty tsquery raises a
+	// NOTICE, and a single word is the commonest search there is.
+	const prefixQuery = prefix && sql`to_tsquery('simple', ${prefix.word}::text || ':*')`;
 	const tsquery = prefix
-		? sql`websearch_to_tsquery('simple', ${query}) || (
-			websearch_to_tsquery('simple', ${prefix.head})
-			&& to_tsquery('simple', ${prefix.word}::text || ':*')
-		)`
+		? prefix.head
+			? sql`websearch_to_tsquery('simple', ${query}) || (
+				websearch_to_tsquery('simple', ${prefix.head}) && ${prefixQuery}
+			)`
+			: sql`websearch_to_tsquery('simple', ${query}) || ${prefixQuery}`
 		: sql`websearch_to_tsquery('simple', ${query})`;
 
 	// `querytree` is `T` for a query no positive word anchors ("-secret", or

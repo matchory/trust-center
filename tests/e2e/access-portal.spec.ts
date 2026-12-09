@@ -369,6 +369,15 @@ test.describe('your documents (P4)', () => {
 			expect(await drawnText(bytes)).toContain(seed.email);
 		}
 
+		// Where the archive route sends a person while it is already building as
+		// many as it may: the page says why and what to do instead.
+		await expect(page.getByTestId('access-bundle-busy')).toHaveCount(0);
+		await page.goto('/en/access?bundle=busy');
+		await expect(page.getByTestId('access-bundle-busy')).toHaveText(
+			'Several archives are being put together right now. Try again in a moment, or download the documents one by one below.'
+		);
+		await page.goto('/en/access');
+
 		// "Read and accept" leads to the agreement, named in the reader's language.
 		await page.getByTestId('access-open-agreements').click();
 		await page.getByTestId(`agreement-open-${seed.agreementSlug}`).click();

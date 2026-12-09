@@ -1,8 +1,9 @@
-import { error } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
+import { localizePath } from '#lib/i18n/locale.ts';
 import { grantedDocumentList, readyFileIds } from '#lib/server/access/your-documents.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { bundleReadyDocuments } from '#lib/server/delivery/bundle.ts';
+import { bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
 import { fileResponse, GATED_TIERS } from '#lib/server/delivery/serve.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
@@ -66,14 +67,27 @@ export const GET: RequestHandler = async (event) => {
 	// The page offers this only from two; one file is the single download.
 	if (fileIds.length < 2) error(404, 'Not found');
 
-	const bundle = await bundleReadyDocuments(db, {
-		requester,
-		locale: locals.locale,
-		fileIds,
-		tiers: GATED_TIERS,
-		ip,
-		ua: request.headers.get('user-agent')
-	});
+	// Claimed last, so nothing that answers 404 holds a slot, and released once
+	// the archive is built: the peak is the build, with the files and the
+	// archive side by side. Busy is a redirect back to the page rather than a
+	// 503, because the link is a plain navigation and a status page would leave
+	// the person on a screen that cannot say what to do next; the page can.
+	const release = claimBundleSlot();
+	if (!release) redirect(303, `${localizePath('/access', locals.locale)}?bundle=busy`);
+
+	let bundle;
+	try {
+		bundle = await bundleReadyDocuments(db, {
+			requester,
+			locale: locals.locale,
+			fileIds,
+			tiers: GATED_TIERS,
+			ip,
+			ua: request.headers.get('user-agent')
+		});
+	} finally {
+		release();
+	}
 	if (!bundle) error(404, 'Not found');
 
 	return fileResponse(

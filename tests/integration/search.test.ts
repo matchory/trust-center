@@ -39,6 +39,8 @@ const made = {
 let sql: postgres.Sql;
 let db: Db;
 let logged: string[] = [];
+/** What Postgres said besides the result: a NOTICE here is a log line in production. */
+const notices: string[] = [];
 let loggedParams: unknown[][] = [];
 
 const run = randomUUID().replace(/-/g, '').slice(0, 10);
@@ -182,7 +184,7 @@ async function addUpdate(
 beforeAll(async () => {
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
-	sql = postgres(url, { max: 2 });
+	sql = postgres(url, { max: 2, onnotice: (notice) => notices.push(String(notice.message)) });
 	db = drizzle(sql, {
 		schema,
 		logger: {
@@ -402,6 +404,22 @@ describe('what is public', () => {
 });
 
 describe('matching', () => {
+	// Postgres ignores a word over 2047 bytes with a NOTICE per row per search,
+	// so one pasted blob in published content logged a line on every search.
+	it('finds the rest of a text holding an over-long word, without a NOTICE', async () => {
+		const word = token('blob');
+		const doc = await addDocument('blob', {
+			title: { en: 'Key material' },
+			summary: { en: `About ${word}: ${'A'.repeat(3000)} and ${'é'.repeat(600)} end.` }
+		});
+		notices.length = 0;
+
+		const { hits } = await search(word);
+
+		expect(hits.map((hit) => hit.id)).toContain(doc.id);
+		expect(notices).toEqual([]);
+	});
+
 	it('finds "Penetration test summary 2026" by the prefix "penetr"', async () => {
 		const doc = await addDocument('pentest', {
 			title: { en: `Penetration test summary 2026 ${token('pt')}` }

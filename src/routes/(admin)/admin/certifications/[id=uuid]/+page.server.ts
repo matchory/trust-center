@@ -64,6 +64,7 @@ export const actions: Actions = {
 	}),
 
 	saveTranslations: saveTranslationsAction({
+		touch: (db, id) => updateCertification(db, id, {}),
 		type: 'certification',
 		required: ['scope'],
 		set: (db, id, locale, values) =>

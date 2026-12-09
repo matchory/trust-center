@@ -39,6 +39,7 @@ export const actions: Actions = {
 	}),
 
 	saveTranslations: saveTranslationsAction({
+		touch: (db, id) => updateAnswer(db, id, {}),
 		type: 'answer',
 		required: ['question', 'answer'],
 		set: (db, id, locale, values) =>
