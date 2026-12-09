@@ -28,7 +28,7 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	// A filter matching nothing empties the table rather than erroring.
 	await gotoAdmin(page, '/de/admin/audit?action=nothing.matches.this');
 	await expect(page.getByTestId(/^audit-action-/)).toHaveCount(0);
-	await expect(page.getByText('Keine Einträge vorhanden.')).toBeVisible();
+	await expect(page.getByText('Noch keine Einträge.')).toBeVisible();
 });
 
 test('the nav scrolls while the org and user blocks stay put', async ({ page }) => {

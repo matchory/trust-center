@@ -58,6 +58,9 @@ that follow it.
 - **Invite form, "Sprache der Einladung" lists locale codes** (`de`, `en`) instead of language names.
 - **Request provenance reads "wartet seit 0 Std." in the first hour.** Below an hour it should say
   minutes, or nothing; that is a formatting branch, not a string.
+- **Insights lists document slugs and domains in letter-spaced capitals** (`PENTEST-MXFDF4HV-…`,
+  `ACME.EXAMPLE`). Capitals make an identifier harder to read and turn a domain into something it is
+  not; the guide's "eyebrow" smell. Document rows should show the document's name, not its slug.
 
 ### Correctness and exposure
 
