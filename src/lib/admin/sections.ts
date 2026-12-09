@@ -1,5 +1,6 @@
 import {
 	BadgeCheck,
+	Bot,
 	Building2,
 	ChartLine,
 	CircleQuestionMark,
@@ -20,8 +21,8 @@ import {
 	ScrollText,
 	ShieldCheck,
 	Tags,
-	UsersRound,
-	type LucideIcon
+	type LucideIcon,
+	UsersRound
 } from '@lucide/svelte';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -50,6 +51,11 @@ export interface AdminSection {
 	 * so an approver is never offered a link that 403s.
 	 */
 	role?: 'admin' | 'approver';
+	/**
+	 * Shown only on a deployment with agents turned on (`MCP_ENABLED`): off,
+	 * the route answers 404, and the nav hides what the route would refuse.
+	 */
+	requiresAgents?: true;
 	/** Which sidebar group the section sits under. One word per entry keeps
 	 *  adding a section a one-line change. */
 	group: SectionGroup;
@@ -64,7 +70,8 @@ export interface AdminSection {
 
 /** One entry per section, in the order the admin nav shows them.
  *
- *  Twenty-two: the twenty-one §7.2 counted plus "At a glance". Phase 3 seated the
+ *  Twenty-three: the twenty-one §7.2 counted, "At a glance", and Agents (operations
+ *  spec, phase 1a; shown only with MCP_ENABLED). Phase 3 seated the
  *  Overview with the screen behind it, and `/admin` is that screen rather than a
  *  forward to Insights. `isSectionActive` carries the exact-match branch this entry needs. */
 export const ADMIN_SECTIONS: AdminSection[] = [
@@ -122,6 +129,14 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 	// identities there (spec §3). It is the only entry in DATA an approver sees,
 	// so the group renders for them with one item in it.
 	{ path: '/admin/insights', label: () => m.nav_insights(), group: 'data', icon: ChartLine },
+	// Both roles: every person connects and disconnects their own agents.
+	{
+		path: '/admin/agents',
+		label: () => m.nav_agents(),
+		requiresAgents: true,
+		group: 'settings',
+		icon: Bot
+	},
 	{
 		path: '/admin/settings/branding',
 		label: () => m.admin_branding(),

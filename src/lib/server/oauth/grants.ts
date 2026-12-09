@@ -1,7 +1,7 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
-import { oauthGrant } from '../db/schema';
+import { oauthGrant, staffUser } from '../db/schema';
 import { rejectGrantPendingActions } from '../ops/pending';
 
 /**
@@ -62,4 +62,44 @@ export async function revokeGrant(
 			...(input.reason !== undefined && { reason: input.reason })
 		}
 	});
+}
+
+export interface GrantRow {
+	id: string;
+	staffUserId: string;
+	staffName: string;
+	clientHost: string;
+	createdAt: Date;
+	lastUsedAt: Date | null;
+}
+
+/** Live grants, a person's own or (no `staffId`) everyone's, newest first. */
+export async function listGrants(db: Db, input: { staffId?: string } = {}): Promise<GrantRow[]> {
+	return db
+		.select({
+			id: oauthGrant.id,
+			staffUserId: oauthGrant.staffUserId,
+			staffName: staffUser.name,
+			clientHost: oauthGrant.clientHost,
+			createdAt: oauthGrant.createdAt,
+			lastUsedAt: oauthGrant.lastUsedAt
+		})
+		.from(oauthGrant)
+		.innerJoin(staffUser, eq(staffUser.id, oauthGrant.staffUserId))
+		.where(
+			and(
+				isNull(oauthGrant.revokedAt),
+				input.staffId ? eq(oauthGrant.staffUserId, input.staffId) : undefined
+			)
+		)
+		.orderBy(desc(oauthGrant.createdAt));
+}
+
+/** The grant's person, for a revocation's authorisation. */
+export async function grantOwner(db: Db, grantId: string): Promise<string | null> {
+	const [row] = await db
+		.select({ staffUserId: oauthGrant.staffUserId })
+		.from(oauthGrant)
+		.where(eq(oauthGrant.id, grantId));
+	return row?.staffUserId ?? null;
 }

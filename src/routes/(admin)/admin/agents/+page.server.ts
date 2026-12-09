@@ -1,0 +1,81 @@
+import { error, fail } from '@sveltejs/kit';
+import { z } from 'zod';
+import { getDb } from '#lib/server/db/instance.ts';
+import { grantOwner, listGrants, revokeGrant } from '#lib/server/oauth/grants.ts';
+import { OpError } from '#lib/server/ops/errors.ts';
+import {
+	confirmPendingAction,
+	listPendingActions,
+	rejectPendingAction
+} from '#lib/server/ops/pending.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+/**
+ * A person's agents and what they are waiting on (operations spec §Identity
+ * and OAuth, Console). Each person sees their own; an admin sees everyone's
+ * and may end any of them. These are console decisions about agents, not
+ * operations exposed to them: an agent cannot confirm its own request.
+ */
+export const load: PageServerLoad = async ({ locals }) => {
+	const db = getDb();
+	const scope = locals.staff!.role === 'admin' ? {} : { staffId: locals.staff!.id };
+	const [grants, pending] = await Promise.all([
+		listGrants(db, scope),
+		listPendingActions(db, scope)
+	]);
+	return { grants, pending, isAdmin: locals.staff!.role === 'admin' };
+};
+
+const id = z.string().uuid();
+
+/** A refusal from the pending-action functions, as the page can say it. */
+function decisionFailure(cause: unknown) {
+	if (!(cause instanceof OpError)) throw cause;
+	if (cause.code === 'forbidden') error(403, 'Forbidden');
+	if (cause.code === 'not_found') error(404, 'Not found');
+	return fail(409, { message: cause.code });
+}
+
+export const actions: Actions = {
+	revoke: async ({ request, locals }) => {
+		const grantId = id.safeParse((await request.formData()).get('grantId'));
+		if (!grantId.success) error(404, 'Not found');
+		const db = getDb();
+		const owner = await grantOwner(db, grantId.data);
+		if (!owner) error(404, 'Not found');
+		if (owner !== locals.staff!.id && locals.staff!.role !== 'admin') error(403, 'Forbidden');
+		await revokeGrant(db, { grantId: grantId.data, byStaffId: locals.staff!.id });
+		return { saved: true };
+	},
+
+	confirm: async ({ request, locals }) => {
+		const pendingId = id.safeParse((await request.formData()).get('pendingId'));
+		if (!pendingId.success) error(404, 'Not found');
+		try {
+			const result = await confirmPendingAction(getDb(), {
+				id: pendingId.data,
+				staffId: locals.staff!.id,
+				via: 'console'
+			});
+			// It ran and refused (a stale version, a taken slug): recorded as
+			// failed, and the person is told why rather than shown a success.
+			if (result.outcome === 'failed') {
+				return fail(409, { message: result.error?.code ?? 'failed', pendingId: pendingId.data });
+			}
+		} catch (cause) {
+			return decisionFailure(cause);
+		}
+		return { saved: true };
+	},
+
+	reject: async ({ request, locals }) => {
+		const pendingId = id.safeParse((await request.formData()).get('pendingId'));
+		if (!pendingId.success) error(404, 'Not found');
+		try {
+			await rejectPendingAction(getDb(), { id: pendingId.data, staffId: locals.staff!.id });
+		} catch (cause) {
+			return decisionFailure(cause);
+		}
+		return { saved: true };
+	}
+};

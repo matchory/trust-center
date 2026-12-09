@@ -4,7 +4,10 @@ import type { Db } from '../db';
 import { oauthGrant, pendingAction, staffUser } from '../db/schema';
 import type { ConfirmedVia } from '../db/schema';
 import { OpError } from './errors';
-import { getOperation } from './registry';
+// From the index, not the registry: importing it is what registers the
+// operations, and a confirmation can be the first thing a process does with
+// them (the console's agents page imports nothing else that would).
+import { getOperation } from './index';
 import { runOperation } from './run';
 
 /** How long a person has to confirm or reject an agent's request (spec §Agent modes). */
