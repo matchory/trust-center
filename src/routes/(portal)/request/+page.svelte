@@ -74,7 +74,7 @@
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.portal_request_title()}
-	description={m.portal_request_lead()}
+	description={data.mailOff ? m.portal_mail_off() : m.portal_request_lead()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -136,6 +136,14 @@
 			<a href="{requestPath}#resume" class="p-link">{m.portal_request_help_try_again()}</a>
 		</li>
 	</RequestSubmitted>
+{:else if data.mailOff}
+	<!-- No mail server: every step after the form is a link by email, and an
+	     unconfirmed request never reaches the console. A form that cannot lead
+	     anywhere is not offered; the notice says why and whom to write to. -->
+	<header class="max-w-[620px]">
+		<h1 class="max-w-[18ch] p-title text-balance">{m.portal_request_title()}</h1>
+		<div class="mt-4"><MailOffNotice contactEmail={data.branding.contactEmail} /></div>
+	</header>
 {:else}
 	<div class={LAYOUT}>
 		<div class="grid gap-14">
@@ -152,9 +160,6 @@
 							{m.resume_notice_body()}
 						</p>
 					</header>
-					{#if data.mailOff}
-						<MailOffNotice contactEmail={data.branding.contactEmail} />
-					{/if}
 					<ResumeForm refusedField={resumeRefused} />
 				</div>
 				<header class="-mb-2 border-t border-line pt-10">
@@ -166,10 +171,6 @@
 					<h1 class="max-w-[18ch] p-title text-balance">{m.portal_request_title()}</h1>
 					<p class="mt-4 max-w-[50ch] p-lead text-ink-muted">{m.portal_request_lead()}</p>
 				</header>
-			{/if}
-
-			{#if data.mailOff}
-				<MailOffNotice contactEmail={data.branding.contactEmail} />
 			{/if}
 
 			<RequestForm

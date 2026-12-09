@@ -107,7 +107,7 @@
 		</div>
 		<p class="mb-6 max-w-[62ch] text-ink-muted">
 			{m.portal_home_documents_public()}
-			{#if data.hasRestricted}{m.portal_home_documents_restricted()}{/if}
+			{#if data.hasRestricted && !data.mailOff}{m.portal_home_documents_restricted()}{/if}
 		</p>
 
 		<Register
@@ -178,6 +178,10 @@
 			: ''}"
 	>
 		{#if showControls}<HomeControls groups={data.controlGroups} locale={data.locale} />{/if}
-		{#if showUpdates}<HomeUpdates updates={data.updates} locale={data.locale} />{/if}
+		{#if showUpdates}<HomeUpdates
+				updates={data.updates}
+				locale={data.locale}
+				subscribe={!data.mailOff}
+			/>{/if}
 	</div>
 {/if}

@@ -32,11 +32,13 @@
 	<p class={PAGE_LEAD} data-testid="updates-lead">
 		{m.portal_updates_lead()}
 	</p>
-	<p class="p-noprint mt-3">
-		<a href={localizePath('/subscribe', data.locale)} class="p-link">
-			{m.portal_updates_subscribe_link()}
-		</a>
-	</p>
+	{#if !data.mailOff}
+		<p class="p-noprint mt-3">
+			<a href={localizePath('/subscribe', data.locale)} class="p-link">
+				{m.portal_updates_subscribe_link()}
+			</a>
+		</p>
+	{/if}
 </header>
 
 {#if data.posts.length === 0}

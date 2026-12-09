@@ -12,7 +12,8 @@
 		privacyUrl,
 		securityContactEmail,
 		vulnerabilityPolicyUrl,
-		statusPageUrl
+		statusPageUrl,
+		subscribe = true
 	}: {
 		locale: string;
 		organizationName: string;
@@ -23,6 +24,8 @@
 		securityContactEmail: string | null;
 		vulnerabilityPolicyUrl: string | null;
 		statusPageUrl: string | null;
+		/** False without a mail server: a subscription could never be confirmed. */
+		subscribe?: boolean;
 	} = $props();
 
 	const LINK = 'hover:underline hover:underline-offset-4';
@@ -89,11 +92,13 @@
 					</a>
 				</li>
 			{/if}
-			<li>
-				<a data-testid="footer-subscribe" href={localizePath('/subscribe', locale)} class={LINK}>
-					{m.portal_footer_subscribe()}
-				</a>
-			</li>
+			{#if subscribe}
+				<li>
+					<a data-testid="footer-subscribe" href={localizePath('/subscribe', locale)} class={LINK}>
+						{m.portal_footer_subscribe()}
+					</a>
+				</li>
+			{/if}
 		</ul>
 	</div>
 </footer>

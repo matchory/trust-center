@@ -14,7 +14,8 @@
 
 	let {
 		updates,
-		locale
+		locale,
+		subscribe = true
 	}: {
 		updates: {
 			id: string;
@@ -26,6 +27,8 @@
 			isTranslationFallback: boolean;
 		}[];
 		locale: string;
+		/** False without a mail server: a subscription could never be confirmed. */
+		subscribe?: boolean;
 	} = $props();
 
 	const id = $props.id();
@@ -56,39 +59,45 @@
 		{/each}
 	</ol>
 
-	<!-- A plain native POST to the subscribe page, so success and failure both
-	     render there and it works without JavaScript (spec §6.2). Every kind is
-	     sent, because the line above the field promises every change. -->
-	<form method="POST" action={localizePath('/subscribe', locale)} class="p-noprint mt-4 grid gap-3">
-		<div>
-			<h3 class="font-medium">{m.portal_home_subscribe_title()}</h3>
-			<p class="p-small text-ink-muted">{m.portal_home_subscribe_body()}</p>
-		</div>
-		{#each UPDATE_KINDS as kind (kind)}
-			<input type="hidden" name="topics" value={kind} />
-		{/each}
-		<div class="flex flex-wrap items-end gap-2">
-			<div class="min-w-[180px] flex-1">
-				<PortalField label={m.subscribe_email()}>
-					{#snippet children({ id: fieldId, describedBy })}
-						<input
-							id={fieldId}
-							type="email"
-							name="email"
-							required
-							autocomplete="email"
-							aria-describedby={describedBy}
-							data-testid="home-subscribe-email"
-							class={PORTAL_INPUT_CLASS}
-						/>
-					{/snippet}
-				</PortalField>
+	{#if subscribe}
+		<!-- A plain native POST to the subscribe page, so success and failure both
+		     render there and it works without JavaScript (spec §6.2). Every kind is
+		     sent, because the line above the field promises every change. -->
+		<form
+			method="POST"
+			action={localizePath('/subscribe', locale)}
+			class="p-noprint mt-4 grid gap-3"
+		>
+			<div>
+				<h3 class="font-medium">{m.portal_home_subscribe_title()}</h3>
+				<p class="p-small text-ink-muted">{m.portal_home_subscribe_body()}</p>
 			</div>
-			<!-- h-12 is the field's own height (11px padding, a 24px line, two 1px
-			     borders), so the two read as one control on the shared baseline. -->
-			<Button type="submit" variant="secondary" class="h-12" data-testid="home-subscribe-send">
-				{m.subscribe_submit()}
-			</Button>
-		</div>
-	</form>
+			{#each UPDATE_KINDS as kind (kind)}
+				<input type="hidden" name="topics" value={kind} />
+			{/each}
+			<div class="flex flex-wrap items-end gap-2">
+				<div class="min-w-[180px] flex-1">
+					<PortalField label={m.subscribe_email()}>
+						{#snippet children({ id: fieldId, describedBy })}
+							<input
+								id={fieldId}
+								type="email"
+								name="email"
+								required
+								autocomplete="email"
+								aria-describedby={describedBy}
+								data-testid="home-subscribe-email"
+								class={PORTAL_INPUT_CLASS}
+							/>
+						{/snippet}
+					</PortalField>
+				</div>
+				<!-- h-12 is the field's own height (11px padding, a 24px line, two 1px
+				     borders), so the two read as one control on the shared baseline. -->
+				<Button type="submit" variant="secondary" class="h-12" data-testid="home-subscribe-send">
+					{m.subscribe_submit()}
+				</Button>
+			</div>
+		</form>
+	{/if}
 </section>
