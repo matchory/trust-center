@@ -20,16 +20,18 @@ import { staffUser } from './staff';
  * tables, because with more than one instrument "which agreement" and "which
  * version of it" are different questions.
  *
- * Never hard-deleted — `retired_at`, and every foreign key pointing here is
- * RESTRICT. Under the house convention of cascading joins, deleting a
- * superseded template would cascade its requirement rows away and make the
- * activation predicate vacuously true for every grant waiting on it: an
- * administrative tidy-up that is a silent bulk unlock.
+ * Never deleted, and every foreign key pointing here is RESTRICT. A family
+ * leaves use when its versions are retired: `nda_template_version.retired_at`
+ * is the one retirement `effectiveVersion` reads, so the family has no column
+ * of its own that could disagree with it. Under the house convention of
+ * cascading joins, deleting a superseded template would cascade its
+ * requirement rows away and make the activation predicate vacuously true for
+ * every grant waiting on it: an administrative tidy-up that is a silent bulk
+ * unlock.
  */
 export const ndaTemplate = pgTable('nda_template', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	slug: text('slug').notNull().unique(),
-	retiredAt: timestamp('retired_at', { withTimezone: true }),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
 

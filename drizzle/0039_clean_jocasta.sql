@@ -1,0 +1,1 @@
+ALTER TABLE "nda_template" DROP COLUMN "retired_at";

@@ -35,7 +35,7 @@ async function expectDesignedNotFound(page: Page, path: string) {
 	await expect(page.getByTestId('root-error')).toBeVisible();
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('This page does not exist');
 	// A 404 is never stored as the page a shared cache hands the next visitor.
-	expect(response?.headers()['cache-control'] ?? '').not.toMatch(/s-maxage|public/);
+	expect(response?.headers()['cache-control']).toBe('no-store');
 	expect(await page.context().cookies()).toHaveLength(0);
 }
 

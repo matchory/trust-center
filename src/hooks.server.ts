@@ -259,6 +259,14 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		// so is `/api/branding/logo`. See `isApiV1Path` for what it excludes.
 		if (isApiV1Path(event.url.pathname)) applyApiHeaders(response.headers);
 
+		// A 404 is never stored. Without a directive a shared cache may keep one
+		// by heuristic (RFC 9111 §4.2.2), so a section that answered 404 while
+		// empty could go on answering it after its first item is published. A
+		// route that sets its own directive on a 404 keeps it.
+		if (response.status === 404 && !response.headers.has('cache-control')) {
+			response.headers.set('cache-control', 'no-store');
+		}
+
 		return response;
 	});
 }

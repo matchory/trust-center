@@ -18,6 +18,8 @@ test('a section with nothing published answers 404 inside the portal shell', asy
 	for (const section of ['documents', 'controls', 'subprocessors', 'faq', 'updates']) {
 		const response = await page.goto(`/en/${section}`);
 		expect(response?.status(), `/en/${section}`).toBe(404);
+		// Never stored: the section must appear as soon as its first item is published.
+		expect(response?.headers()['cache-control'], `/en/${section}`).toBe('no-store');
 		await expect(page.getByTestId('portal-error')).toContainText('This page does not exist');
 		await expect(page.getByTestId('header-request-access')).toBeVisible();
 	}
