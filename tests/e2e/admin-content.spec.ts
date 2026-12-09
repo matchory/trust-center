@@ -225,6 +225,8 @@ test('an admin writes a posture statement and the audit log names it in words', 
 
 	await page.getByTestId('translation-label-de').fill('Hosting');
 	await page.getByTestId('translation-statement-de').fill('Nur Deutschland. Keine Übermittlung.');
+	// A tab names its language in that language, not by its code.
+	await expect(page.getByTestId('locale-tab-en')).toContainText('English');
 	await page.getByTestId('locale-tab-en').click();
 	await page.getByTestId('translation-label-en').fill('Hosting');
 	await page.getByTestId('translation-statement-en').fill('Germany only. No transfer.');

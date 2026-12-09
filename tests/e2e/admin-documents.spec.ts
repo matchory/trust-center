@@ -157,8 +157,11 @@ test('the editor shows both locales at once, and who can see the document', asyn
 	await expect(page.getByTestId('translation-title-de')).toBeVisible();
 	await expect(page.getByTestId('translation-title-en')).toBeVisible();
 
-	// The chips survive as status-and-anchor, keeping their frozen ids.
-	await expect(page.getByTestId('locale-tab-de')).toBeVisible();
+	// The chips survive as status-and-anchor, keeping their frozen ids, and
+	// name each language in its own words rather than by its code.
+	await expect(page.getByTestId('locale-tab-de')).toContainText('Deutsch');
+	await expect(page.getByTestId('locale-tab-en')).toContainText('English');
+	await expect(page.locator('#locale-pane-de')).toContainText('Deutsch');
 
 	// A6's rail.
 	await expect(page.getByTestId('document-visibility')).toBeVisible();
