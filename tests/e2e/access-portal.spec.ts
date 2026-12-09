@@ -108,9 +108,16 @@ test.afterAll(async () => {
  * coverage in request.spec.ts, and what every case here is about starts after
  * verification.
  */
-async function signIn(page: Page, domain: string, locale = 'de'): Promise<string> {
+async function signIn(
+	page: Page,
+	domain: string,
+	locale = 'de',
+	options: { track?: boolean } = {}
+): Promise<string> {
 	const email = `portal-${randomUUID()}@${domain}`;
-	if (domain === DENY_DOMAIN) submittedEmails.push(email);
+	// On the cleanup list before anything is written, so a sign-in that fails
+	// part-way still leaves nothing behind.
+	if (domain === DENY_DOMAIN || options.track) submittedEmails.push(email);
 
 	const { magicLinkToken } = await submitRequest(db, {
 		email,
@@ -192,7 +199,7 @@ test('the gated portal is never cached', async ({ page }) => {
 test('a requester whose request is still pending sees no documents', async ({ page }) => {
 	// No rule matches this domain, so the decision is `review` — spec §9.3's
 	// "everything else becomes pending". The session exists; the grant does not.
-	await signIn(page, `portal-pending-${Date.now()}.example`);
+	await signIn(page, `portal-pending-${Date.now()}.example`, 'de', { track: true });
 
 	await expect(page).toHaveURL(/\/de\/access$/);
 	await expect(page.getByTestId('access-empty')).toBeVisible();
@@ -285,6 +292,20 @@ test.describe('your documents (P4)', () => {
 		);
 	});
 
+	test('says nothing is shared yet while every document waits on an agreement', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 0, waiting: 1 });
+		seeds.push(seed);
+		await signInAs(db, context, seed.requesterId, 'en');
+		await page.goto('/en/access');
+
+		// The waiting row arrives first, so the lead's absence is read on a drawn page.
+		await expect(page.getByTestId(`access-waiting-${seed.waiting[0]!.slug}`)).toBeVisible();
+		await expect(page.getByTestId('access-lead')).toHaveCount(0);
+	});
+
 	test('lists ready and waiting documents, says who they are shared with, and offers all at once', async ({
 		page,
 		context
@@ -305,7 +326,11 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId('access-lead')).toContainText(
 			'Shared with Julie Moreau at Acme Industrie SA.'
 		);
-		await expect(page.getByTestId('access-lead')).toContainText('Your access ends on');
+		// The waiting document's access has not started, so it does not end with
+		// the two ready ones: the date is when some of them end.
+		await expect(page.getByTestId('access-lead')).toContainText(
+			'Your access to some of these documents ends on'
+		);
 
 		await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
 			'One document needs an accepted NDA'
@@ -415,7 +440,7 @@ test.describe('your documents (P4)', () => {
 
 		const pending = await nothingText(async () => {
 			// No rule matches, so the request waits for a person.
-			submittedEmails.push(await signIn(page, `portal-pending-${Date.now()}.example`, 'en'));
+			await signIn(page, `portal-pending-${Date.now()}.example`, 'en', { track: true });
 		});
 		expect(pending).toBe(declined);
 
