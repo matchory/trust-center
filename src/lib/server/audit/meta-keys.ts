@@ -291,6 +291,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'nda_template_version.created': ['version'],
 	'nda_template_version.updated': ['locales'],
 	'nda_template_version.published': [],
+	'nda_template_version.retired': ['version'],
 	'nda_acceptance.recorded': ['templateId', 'versionId'],
 	'nda_record.downloaded': ['slug', 'version'],
 

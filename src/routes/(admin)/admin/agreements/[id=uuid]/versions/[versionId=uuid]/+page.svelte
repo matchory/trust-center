@@ -174,3 +174,31 @@
 		</p>
 	{/if}
 {/if}
+
+{#if data.version.effectiveFrom && !data.version.retiredAt}
+	<section class="mt-8">
+		<Panel>
+			<p class="mb-3 text-sm text-ink-muted">{m.admin_agreement_version_retire_hint()}</p>
+			<form method="POST" action="?/retire" use:enhance>
+				<Button
+					variant="danger"
+					data-testid="version-retire"
+					onclick={(event) => {
+						const question = m.admin_agreement_version_retire_confirm({
+							version: data.version.version
+						});
+						if (!confirm(question)) event.preventDefault();
+					}}
+				>
+					{m.admin_agreement_version_retire()}
+				</Button>
+			</form>
+		</Panel>
+	</section>
+{/if}
+
+{#if form?.field === 'retire' && form.message === 'not-published'}
+	<p data-testid="version-retire-not-published" class="mt-3 text-sm text-danger">
+		{m.admin_agreement_version_retire_not_published()}
+	</p>
+{/if}

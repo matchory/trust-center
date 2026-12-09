@@ -29,6 +29,11 @@
 			{#if form?.field === 'slug'}
 				<p data-testid="error-slug" class="text-sm text-danger">{m.admin_error_slug()}</p>
 			{/if}
+			{#if form?.field === 'name'}
+				<p data-testid="error-category-name" class="text-sm text-danger">
+					{m.admin_category_name_required({ locale: form.locale ?? '' })}
+				</p>
+			{/if}
 
 			<Button variant="primary" data-testid="category-create" class="justify-self-start">
 				{m.admin_new()}
@@ -48,6 +53,7 @@
 				{#each data.locales as locale (locale)}
 					<Field label={locale}>
 						<Input
+							data-testid="category-{category.slug}-name-{locale}"
 							name="name.{locale}"
 							value={category.names[locale] ?? ''}
 							placeholder={m.admin_not_translated()}
@@ -55,8 +61,18 @@
 					</Field>
 				{/each}
 
-				<Button>{m.admin_save()}</Button>
+				<Button data-testid="category-save-{category.slug}">{m.admin_save()}</Button>
 			</form>
+			{#if form?.field === `name.${category.id}`}
+				<p data-testid="error-category-name-{category.slug}" class="mt-2 text-sm text-danger">
+					{m.admin_category_name_required({ locale: form.locale ?? '' })}
+				</p>
+			{/if}
+			{#if Object.keys(category.names).length === 0}
+				<p data-testid="category-unnamed-{category.slug}" class="mt-2 text-sm text-warn">
+					{m.admin_category_unnamed()}
+				</p>
+			{/if}
 		</li>
 	{:else}
 		<li class="p-4 text-ink-muted">{m.admin_no_entries()}</li>

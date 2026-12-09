@@ -10,12 +10,29 @@ import {
 	updateCategory
 } from '#lib/server/content/documents.ts';
 import { saveTranslationsFromForm } from '#lib/server/content/translations.ts';
+import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { slugField } from '#lib/server/slug.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const recordId = z.string().uuid();
+
+/**
+ * A category with no name in the default locale is skipped by the portal's
+ * document list for every visitor whose language it has no name in either, and
+ * with no name at all its published documents are listed nowhere — while the
+ * request page still offers them. Refused here rather than given a fallback
+ * heading on the portal, so the portal predicates stay as they are.
+ *
+ * `field` names the form that failed: every row of the list is a form of its
+ * own, so an update names its row, and the refusal renders under that row.
+ */
+function missingDefaultName(form: FormData, field: string) {
+	const { defaultLocale } = getConfig();
+	if (String(form.get(`name.${defaultLocale}`) ?? '').trim()) return null;
+	return fail<AdminActionFailure>(400, { field, locale: defaultLocale });
+}
 
 export const load: PageServerLoad = async () => ({ categories: await listCategories(getDb()) });
 
@@ -25,6 +42,8 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const parsed = slugField.safeParse(form.get('slug'));
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'slug' });
+		const unnamed = missingDefaultName(form, 'name');
+		if (unnamed) return unnamed;
 
 		const db = getDb();
 		let id: string;
@@ -67,6 +86,8 @@ export const actions: Actions = {
 		const parsedId = recordId.safeParse(form.get('id'));
 		if (!parsedId.success) return fail<AdminActionFailure>(400, { field: 'id' });
 		const id = parsedId.data;
+		const unnamed = missingDefaultName(form, `name.${id}`);
+		if (unnamed) return unnamed;
 		const db = getDb();
 
 		// A row deleted in another tab: nothing to change, and nothing to record.

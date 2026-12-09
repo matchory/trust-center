@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
+import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import { createDb } from '../../src/lib/server/db';
+import { documentCategory } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 // Unique per run so repeated local runs against the shared dev database do not
@@ -33,6 +36,52 @@ async function createDocument(page: Page, slug: string, tier?: string): Promise<
 
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 }
+
+test('a category is refused without a name in the default locale', async ({ page }) => {
+	// PORTAL-UNNAMED-CATEGORY: the portal lists no documents under a category it
+	// cannot name, so the console refuses to save one. This deployment's default
+	// locale is `de`; an English name alone is not enough.
+	await signInAsAdmin(page);
+	const slug = `unnamed-${suffix}`;
+
+	await gotoAdmin(page, '/de/admin/documents/categories');
+	await page.getByTestId('category-slug').fill(slug);
+	await page.getByTestId('category-name-en').fill('Reports');
+	await submitAndWait(page, 'category-create', '?/create');
+	await expect(page.getByTestId('error-category-name')).toBeVisible();
+
+	await page.getByTestId('category-name-de').fill('Berichte');
+	await submitAndWait(page, 'category-create', '?/create');
+	await expect(page.getByTestId(`category-row-${slug}`)).toContainText('Berichte');
+
+	// Clearing the name on the row is refused too, under that row.
+	await page.getByTestId(`category-${slug}-name-de`).fill('');
+	await submitAndWait(page, `category-save-${slug}`, '?/update');
+	await expect(page.getByTestId(`error-category-name-${slug}`)).toBeVisible();
+});
+
+test('a category saved without any name is flagged on the list', async ({ page }) => {
+	// The console can no longer produce one, so the row is written directly: the
+	// shape a category saved before the refusal can still have.
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl)
+		throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
+	const { db, close } = createDb(databaseUrl);
+	const slug = `nameless-${suffix}`;
+	const [row] = await db
+		.insert(documentCategory)
+		.values({ slug })
+		.returning({ id: documentCategory.id });
+
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/de/admin/documents/categories');
+		await expect(page.getByTestId(`category-unnamed-${slug}`)).toBeVisible();
+	} finally {
+		await db.delete(documentCategory).where(eq(documentCategory.id, row!.id));
+		await close();
+	}
+});
 
 test('an admin can create a category, a document, and publish it', async ({ page }) => {
 	await signInAsAdmin(page);

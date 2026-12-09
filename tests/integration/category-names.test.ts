@@ -1,0 +1,100 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { fakeRequestEvent } from '../helpers/request-event';
+import { SeededRows, seedStaff } from '../setup/fixtures';
+
+/**
+ * PORTAL-UNNAMED-CATEGORY: a category with no name is skipped by the portal's
+ * document list while the request page still offers its documents. The console
+ * refuses to save one without a name in the default locale.
+ */
+beforeAll(async () => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'category-names-'))
+	});
+});
+
+const seeded = new SeededRows();
+let staffId: string;
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	const documents = await import('../../src/lib/server/content/documents');
+	return { db: getDb(), schema, documents };
+}
+
+beforeAll(async () => {
+	staffId = await seedStaff((await modules()).db);
+});
+
+afterAll(async () => {
+	const { db, schema } = await modules();
+	await seeded.cleanUp(db);
+	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
+});
+
+async function submit(action: 'create' | 'update', fields: Record<string, string>) {
+	const { actions } =
+		await import('../../src/routes/(admin)/admin/documents/categories/+page.server');
+	const form = new FormData();
+	for (const [name, value] of Object.entries(fields)) form.set(name, value);
+	const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
+	const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+	return (actions[action] as (event: unknown) => Promise<unknown>)({ ...event, request });
+}
+
+async function categoryBySlug(slug: string) {
+	const { db, schema } = await modules();
+	const [row] = await db
+		.select({ id: schema.documentCategory.id })
+		.from(schema.documentCategory)
+		.where(eq(schema.documentCategory.slug, slug));
+	return row;
+}
+
+it('refuses a new category with no name in the default locale, and creates nothing', async () => {
+	const slug = `unnamed-${randomUUID().slice(0, 8)}`;
+
+	// A name in another locale is not enough: a German visitor would not see it.
+	const result = await submit('create', { slug, 'name.de': '  ', 'name.en': 'Reports' });
+
+	expect(result).toMatchObject({ status: 400, data: { field: 'name', locale: 'de' } });
+	expect(await categoryBySlug(slug)).toBeUndefined();
+});
+
+it('creates a category named in the default locale', async () => {
+	const slug = `named-${randomUUID().slice(0, 8)}`;
+
+	expect(await submit('create', { slug, 'name.de': 'Berichte' })).toEqual({ saved: true });
+
+	const row = await categoryBySlug(slug);
+	expect(row).toBeDefined();
+	seeded.categories.push(row!.id);
+});
+
+it('refuses an update that leaves the default-locale name empty, naming the row', async () => {
+	const { db, documents } = await modules();
+	const id = await documents.createCategory(db, { slug: `legacy-${randomUUID().slice(0, 8)}` });
+	seeded.categories.push(id);
+
+	// The shape a category saved before this refusal existed can have: no name
+	// anywhere. Saving it again must give it one.
+	const result = await submit('update', { id, position: '0', 'name.en': 'Reports' });
+
+	expect(result).toMatchObject({ status: 400, data: { field: `name.${id}`, locale: 'de' } });
+	const [category] = (await documents.listCategories(db)).filter((row) => row.id === id);
+	expect(category?.names).toEqual({});
+});
