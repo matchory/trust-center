@@ -59,6 +59,12 @@ describe('firstSentence', () => {
 		}
 	});
 
+	// The home page's preview of an update whose body is only a heading: the
+	// heading is skipped, so there is no sentence to show rather than a fragment.
+	it('is empty for a body that is only a heading', () => {
+		expect(firstSentence('## Scheduled maintenance', 'en')).toBe('');
+	});
+
 	it('is empty for an empty body', () => {
 		expect(firstSentence('', 'en')).toBe('');
 	});

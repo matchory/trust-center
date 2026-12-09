@@ -10,9 +10,10 @@ import type { RequestHandler } from './$types';
  * authorization here is the only authorization there is.
  *
  * Both gated tiers, `GATED_TIERS`, named explicitly rather than "everything
- * that is not public": adding a tier must not widen access by omission. What separates them
- * is not the path but the grant — an `nda`-tier document is conferred only by a
- * grant whose agreements are satisfied, which `mayDownload` already asks.
+ * that is not public": adding a tier must not widen access by omission. What
+ * separates them is not the path but the grant — an `nda`-tier document is
+ * conferred only by a grant whose agreements are satisfied, which
+ * `mayDownload` already asks.
  */
 export const GET: RequestHandler = (event) =>
 	serveDocumentFile(event, { tiers: GATED_TIERS, gated: true });

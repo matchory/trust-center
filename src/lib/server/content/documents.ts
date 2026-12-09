@@ -80,9 +80,10 @@ export const PORTAL_TIERS = ['public', 'request', 'nda'] as const satisfies read
 
 /**
  * A document the documents page lists: published and in a listed tier. The tier
- * is a listed condition, not an omission, and `PORTAL_TIERS` is written out rather
- * than derived: a tier added later is neither listed nor searched until it is added here (CLAUDE.md: a
- * new tier never widens access by omission). The search reads this predicate.
+ * is a listed condition, not an omission, and `PORTAL_TIERS` is written out
+ * rather than derived: a tier added later is neither listed nor searched until
+ * it is added here (CLAUDE.md: a new tier never widens access by omission). The
+ * search reads this predicate.
  */
 export function portalDocument() {
 	return and(publishedDocument(), inArray(document.tier, [...PORTAL_TIERS]));
