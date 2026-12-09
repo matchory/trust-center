@@ -114,7 +114,7 @@ test('revoking a grant shows it as revoked and stamps the row', async ({ page })
 	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Aktiv');
 
 	await page.getByTestId(`grant-revoke-${grantId}`).click();
-	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Entzogen');
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Widerrufen');
 
 	const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
 	expect(row!.revokedAt).not.toBeNull();

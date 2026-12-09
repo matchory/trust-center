@@ -45,23 +45,6 @@ const ENV_VAR = /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
  * it lands, and the list ends empty.
  */
 export const PENDING: string[] = [
-	// Grants, requesters, companies
-	'admin_grant',
-	'admin_grants',
-	'admin_granted',
-	'admin_revoke',
-	'admin_expires',
-	'admin_ended',
-	'admin_term',
-	'admin_requester',
-	'admin_requesters',
-	'admin_company',
-	'admin_purge',
-	'admin_acceptance',
-	'nav_grants',
-	'nav_requesters',
-	'mail_grant',
-	'mail_acceptance',
 	// Overview, dashboard, insights, shell
 	'admin_overview',
 	'admin_dashboard',
