@@ -134,8 +134,11 @@
 
 	// Static strings, because Tailwind cannot see a class assembled at runtime
 	// (the same reason `HIDE_BELOW` is a lookup rather than a template).
-	// `py-1.5` over a 20px `Badge` is the 32px A5 draws.
-	const CELL_PADDING = { default: 'px-4 py-3', dense: 'px-3 py-1.5' };
+	// `dense` is A5's ledger row; at the console's current scale a `Badge` row
+	// is ~36px, above the 32px floor A5 draws. The horizontal step is its own
+	// lookup because the header uses it too, or the heads drift off their cells.
+	const CELL_X = { default: 'px-4', dense: 'px-3' };
+	const CELL_PADDING = { default: `${CELL_X.default} py-3`, dense: `${CELL_X.dense} py-1.5` };
 
 	const table = createTable({
 		features: TABLE_FEATURES,
@@ -230,9 +233,10 @@
 <!-- The radius lives on this wrapper, not on the table: `rounded` on a <table>
      does not clip its children, which is why every list view had square corners
      and a header background overrunning the curve. `overflow-x-auto` rather than
-     `-hidden`: both clip to the curve, but at A9 width in German the audit log
-     outgrew its card, and `hidden` sliced the last column with no way to reach
-     it. -->
+     `-hidden`: both clip to the curve, but `auto` is the safety net when a
+     table outgrows its card — the audit log did at A9 width in German, because
+     its subject column is sized in `ch` and grew with the type scale; `hidden`
+     sliced it with no way to reach the rest. -->
 <div class="overflow-x-auto rounded-xl border border-line bg-panel">
 	<!-- A1 draws the segments, the count and the way out on one line *inside* the
 	     card, above the column heads. Same markup either way — only where it is
@@ -247,7 +251,9 @@
 					<!-- A5 gives the disclosure column no header: the chevron says what it
 					     does, and a label over a 24px column would be the widest thing in
 					     it. -->
-					<th class="w-8 px-4 py-2.5"><span class="sr-only">{m.admin_row_details()}</span></th>
+					<th class="w-8 {CELL_X[density]} py-2.5">
+						<span class="sr-only">{m.admin_row_details()}</span>
+					</th>
 				{/if}
 				<!-- The caller's columns, exactly as the body row below iterates them.
 				     TanStack owns the sort *state*, which is what `getColumn` fetches;
@@ -259,7 +265,7 @@
 					{@const sorted = sortable?.getIsSorted() ?? false}
 					<th
 						aria-sort={sorted ? ARIA_SORT[sorted] : sortable ? 'none' : undefined}
-						class="px-4 py-2.5 text-sm font-medium text-ink-muted
+						class="{CELL_X[density]} py-2.5 text-sm font-medium text-ink-muted
 							{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
 					>
 						{#if sortable}

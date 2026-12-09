@@ -26,7 +26,7 @@ const SCALE = {
 
 describe('the type scale', () => {
 	// Tailwind's own steps, retuned — not a parallel set of names. A call site
-	// reads `text-sm`, and A10's "12.5/500" is stated once (spec §2.3).
+	// reads `text-sm`, and its size and weight are stated once (spec §2.3).
 	it.each(Object.entries(SCALE))('declares %s at its console value', (name, expected) => {
 		expect(css).toMatch(new RegExp(`${name}:\\s*${expected.size};`));
 

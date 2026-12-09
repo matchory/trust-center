@@ -33,8 +33,8 @@
 		</h1>
 		{#if description}
 			<!-- A10's ladder puts a page description at the body step in 300 —
-			     so `text-base font-light` at both sizes,
-			     not `text-sm`, which is the 12.5px table-cell step.
+			     so `text-base font-light` at both sizes, not `text-sm`, which is
+			     the table-cell step.
 			     `font-light` here rather than `--text-base--font-weight: 300` on
 			     the token: the portal's body copy reads `text-base` too, and
 			     phase 1 removed that declaration precisely so public prose would

@@ -154,8 +154,8 @@
 	   writes: it is a work tool with one fixed face. */
 	--ui-radius: 8px;
 	--ui-body-weight: 400;
-	--ui-font-portal: 'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, sans-serif;
 	--ui-font-console: 'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, sans-serif;
+	--ui-font-portal: var(--ui-font-console);
 }
 
 /* An explicit choice, written by hooks.server.ts from the theme cookie. */
@@ -273,8 +273,8 @@
 
 	/* Native checkboxes and radios kept native — labels, `form.getAll` and
 	   every locator depend on them — and given the accent instead of the
-	   browser's blue. The alias, not a literal, so an operator's accent ramp
-	   repaints them like everything else. */
+	   browser's blue. The alias, not a literal, so dark mode repaints them with
+	   the rest of the console. */
 	.admin-shell input[type='checkbox'],
 	.admin-shell input[type='radio'] {
 		accent-color: var(--ui-accent);

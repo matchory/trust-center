@@ -75,9 +75,9 @@
 			{/if}
 			<span class="flex min-w-0 flex-col">
 				<span class="truncate text-base font-semibold">{m.admin_org_title()}</span>
-				<!-- Only when it says something: an unconfigured deployment is named
-				     "Trust Center", and the block read "Trust Center / Trust Center". -->
-				{#if data.branding.organizationName !== m.admin_org_title()}
+				<!-- Only when an operator named it: unconfigured, the block read
+				     "Trust Center / Trust Center". -->
+				{#if data.hasOrganizationName}
 					<span class="truncate text-sm text-ink-muted">{data.branding.organizationName}</span>
 				{/if}
 			</span>

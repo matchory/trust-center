@@ -1,11 +1,12 @@
 import { cachedOpenRequestCount } from '#lib/server/access/requests.ts';
 import { auditSinkBacklog } from '#lib/server/auditsink/status.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import { DEFAULT_ORGANIZATION_NAME } from '#lib/server/content/branding.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { redirect } from '@sveltejs/kit';
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = async ({ locals, setHeaders }) => {
+export const load: LayoutServerLoad = async ({ locals, setHeaders, parent }) => {
 	// To the login rather than the portal: the public footer no longer links the
 	// console (spec §6.1), so `/admin` is how staff get in. It reveals nothing
 	// the footer did not advertise to every visitor before. Plain `/auth/login`,
@@ -35,7 +36,12 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders }) => {
 		// One indexed count, beside the sink's, and memoised on the same window
 		// for the same reason (B1 §4.2). Both roles see it: an approver working
 		// the queue is exactly who the badge is for.
-		openRequests: await cachedOpenRequestCount(getDb())
+		openRequests: await cachedOpenRequestCount(getDb()),
+		// Against the stored default, not the sidebar's translated title: the two
+		// read "Trust Center" today only by coincidence. Same test as the portal
+		// home's `hasOrganizationName`. `parent()` reuses the root's branding
+		// rather than querying it again.
+		hasOrganizationName: (await parent()).branding.organizationName !== DEFAULT_ORGANIZATION_NAME
 		// Branding is deliberately *not* returned here: the root layout's load
 		// already queries it, and layout data is merged into this one's, so the
 		// sidebar reads `data.branding` from there. Returning it again cost a

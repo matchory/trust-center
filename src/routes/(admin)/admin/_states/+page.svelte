@@ -255,10 +255,10 @@
 
 {#snippet typeScale()}
 	<div class="grid gap-2">
-		<p class="text-xs text-ink">The quick brown fox — text-xs, 10px, weight 500</p>
-		<p class="text-sm text-ink">The quick brown fox — text-sm, 12.5px, weight 500</p>
-		<p class="text-base text-ink">The quick brown fox — text-base, 13.5px, inherited weight</p>
-		<p class="text-lg text-ink">The quick brown fox — text-lg, 14.5px, weight 600</p>
+		<p class="text-xs text-ink">The quick brown fox — text-xs, 12px, weight 500</p>
+		<p class="text-sm text-ink">The quick brown fox — text-sm, 13.5px, weight 400</p>
+		<p class="text-base text-ink">The quick brown fox — text-base, 15px, inherited weight</p>
+		<p class="text-lg text-ink">The quick brown fox — text-lg, 17px, weight 600</p>
 		<p class="text-2xl text-ink">The quick brown fox — text-2xl, 28px, weight 600</p>
 		<p class="font-mono text-sm text-ink">2026-09-08T14:32:07Z · admin.grant.revoked</p>
 	</div>

@@ -87,16 +87,10 @@ export function formatDateTime(date: Date, locale: string): string {
  * Callers branch on `days > 0` and render a different sentence under a day,
  * because "0 d 4 h" reads as a rounding artefact rather than as four hours.
  */
-export function elapsedParts(
-	since: Date,
-	now = new Date()
-): { days: number; hours: number; minutes: number } {
+export function elapsedParts(since: Date, now = new Date()): { days: number; hours: number } {
 	const elapsed = Math.max(0, now.getTime() - since.getTime());
 	return {
 		days: Math.floor(elapsed / 86_400_000),
-		hours: Math.floor((elapsed % 86_400_000) / 3_600_000),
-		// Below an hour a wait read "0 h" — true, and useless (backlog). Callers
-		// that want minutes branch on `days === 0 && hours === 0`.
-		minutes: Math.floor((elapsed % 3_600_000) / 60_000)
+		hours: Math.floor((elapsed % 86_400_000) / 3_600_000)
 	};
 }
