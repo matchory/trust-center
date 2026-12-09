@@ -193,7 +193,7 @@
 	"admin_breadcrumb": "Navigationspfad",
 	"admin_categories": "Kategorien",
 	"admin_category": "Kategorie",
-	"admin_category_name_required": "Bitte geben Sie einen Namen ({locale}) ein.",
+	"admin_category_name_required": "Bitte geben Sie einen Namen auf {language} ein.",
 	"admin_category_unnamed": "Diese Kategorie hat keinen Namen, deshalb werden ihre Dokumente im Portal nicht aufgeführt.",
 	"admin_certificate": "Zertifikat",
 	"admin_change": "Ändern",

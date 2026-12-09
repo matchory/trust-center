@@ -193,7 +193,7 @@
 	"admin_breadcrumb": "Breadcrumb",
 	"admin_categories": "Categories",
 	"admin_category": "Category",
-	"admin_category_name_required": "Please enter a name ({locale}).",
+	"admin_category_name_required": "Please enter a name in {language}.",
 	"admin_category_unnamed": "This category has no name, so its documents are not listed on the portal.",
 	"admin_certificate": "Certificate",
 	"admin_change": "Change",

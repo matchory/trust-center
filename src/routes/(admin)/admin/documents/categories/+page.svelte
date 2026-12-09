@@ -9,6 +9,10 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	// The missing language named in the reader's own: "in German", "auf Deutsch".
+	const languageName = (locale: string) =>
+		new Intl.DisplayNames([data.locale], { type: 'language' }).of(locale) ?? locale;
 </script>
 
 <PageHeader title={m.admin_categories()} />
@@ -31,7 +35,7 @@
 			{/if}
 			{#if form?.field === 'name'}
 				<p data-testid="error-category-name" class="text-sm text-danger">
-					{m.admin_category_name_required({ locale: form.locale ?? '' })}
+					{m.admin_category_name_required({ language: languageName(form.locale ?? '') })}
 				</p>
 			{/if}
 
@@ -65,7 +69,7 @@
 			</form>
 			{#if form?.field === `name.${category.id}`}
 				<p data-testid="error-category-name-{category.slug}" class="mt-2 text-sm text-danger">
-					{m.admin_category_name_required({ locale: form.locale ?? '' })}
+					{m.admin_category_name_required({ language: languageName(form.locale ?? '') })}
 				</p>
 			{/if}
 			{#if Object.keys(category.names).length === 0}
