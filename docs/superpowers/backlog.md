@@ -221,6 +221,21 @@ implying a question was sent.
 submit was there all along, and the claim was written from the figure and the status vocabulary
 without opening `+page.server.ts`.
 
+**`PORTAL-REVIEW-REMAINDER` — the portal review's minors that are decisions, not fixes.** What #90
+left of `PORTAL-REVIEW-MINORS`, each skipped with its reason. The four the owner decided on
+2026-12-09 are closed (#93); these remain:
+
+- The navigation may be stale after a client-side navigation; freshness costs a query per navigation.
+- The home page and the documents page treat a row's action differently at narrow widths.
+- `portalLastUpdated` ignores translation edits and category changes; translation tables have no
+  `updated_at`.
+- "Download all": peak memory about twice the 200 MB ceiling and no per-address concurrency bound.
+- A word over 2047 characters in published content raises a Postgres NOTICE per search; a stored
+  vector column would fix it properly.
+- The search field's `maxlength` counts UTF-16 units where the server counts code points.
+- Home coverage gaps that need new rows in the shared serial seed: a public document without a file,
+  and a section link dropped when its section is absent.
+
 ### Performance, all on hot paths
 
 **`LABELS-FULL-SCAN` — `labelIdsForDomain` reads the whole `domain_label` table.** D2. On the
