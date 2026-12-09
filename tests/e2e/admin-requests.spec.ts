@@ -118,7 +118,7 @@ test('an approver narrows a pending request and the requester is told', async ({
 	await page.getByTestId('decision-document-triage-fixture-b').uncheck();
 	await page.getByTestId('decision-approve').click();
 
-	await expect(page.getByTestId('request-detail-status')).toHaveText('Genehmigt');
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Angenommen');
 
 	const [grant] = await db.select().from(accessGrant).where(eq(accessGrant.requestId, requestId));
 	expect(grant).toBeTruthy();
@@ -159,7 +159,7 @@ test('an approver grants a group and a term in days', async ({ page }) => {
 	await page.getByTestId('decision-term-days').fill('14');
 	await page.getByTestId('decision-approve').click();
 
-	await expect(page.getByTestId('request-detail-status')).toHaveText('Genehmigt');
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Angenommen');
 
 	const [grant] = await db.select().from(accessGrant).where(eq(accessGrant.requestId, requestId));
 	expect(await grantGroups(db, grant!.id)).toEqual([groupId]);
@@ -200,7 +200,7 @@ test('a decided request offers no second decision', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
 	await page.getByTestId('decision-approve').click();
-	await expect(page.getByTestId('request-detail-status')).toHaveText('Genehmigt');
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Angenommen');
 
 	await expect(page.getByTestId('decision-approve')).toHaveCount(0);
 });
@@ -244,7 +244,9 @@ test('an approval with an outstanding agreement waits on acceptance', async ({ p
 	// Confirmed rather than waived: the requirement stays outstanding, and the
 	// term hint stops promising a date the clock has not started for.
 	await expect(page.getByTestId('requirement-waive')).not.toBeChecked();
-	await expect(page.getByTestId('decision-term-hint')).toHaveText(/beginnt mit der Zustimmung/);
+	await expect(page.getByTestId('decision-term-hint')).toHaveText(
+		'Die Laufzeit beginnt am Tag der Zustimmung, nicht heute.'
+	);
 	await submitAndWait(page, 'decision-approve', '?/approve');
 
 	const [grant] = await db.select().from(accessGrant).where(eq(accessGrant.requestId, requestId));
@@ -326,7 +328,7 @@ test('a request that has waited a day reads as aged', async ({ page }) => {
 	// Two days, from `Math.floor(waitingHours / 24)`. Asserted as the aged label
 	// *arriving*, never as "Offen" being absent — an absence assertion is
 	// satisfied the instant it is evaluated.
-	await expect(page.getByTestId(`request-status-${requestId}`)).toHaveText('Offen seit 2 T');
+	await expect(page.getByTestId(`request-status-${requestId}`)).toHaveText('Offen seit 2 Tg.');
 });
 
 test('the queue sorts by a column an operator clicks', async ({ page }) => {
@@ -374,10 +376,22 @@ test('an auto-approved row names the rule that decided it', async ({ page }) => 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/requests?segment=decided');
 
-	await expect(page.getByTestId(`request-status-${requestId}`)).toHaveText('Automatisch genehmigt');
-	await expect(page.getByTestId(`request-rule-${requestId}`)).toHaveText(
-		`Von Regel ${domain} entschieden`
+	await expect(page.getByTestId(`request-status-${requestId}`)).toHaveText(
+		'Automatisch angenommen'
 	);
+	await expect(page.getByTestId(`request-rule-${requestId}`)).toHaveText(
+		`Von der Zugangsregel ${domain} entschieden`
+	);
+
+	// The requester's own page reads the same request the same way: it once
+	// drew its own badge, which said "Angenommen" for what the queue calls
+	// automatic.
+	const [row] = await db
+		.select({ requesterId: accessRequest.requesterId })
+		.from(accessRequest)
+		.where(eq(accessRequest.id, requestId));
+	await gotoAdmin(page, `/de/admin/requesters/${row!.requesterId}`);
+	await expect(page.getByTestId('requester-requests')).toContainText('Automatisch angenommen');
 
 	// Rules are deployment-wide configuration, so this one goes when the case
 	// does — a leftover auto-approve rule decides another spec's request.
@@ -464,7 +478,7 @@ test('a decided request still shows its status and its history', async ({ page }
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
 	await page.getByTestId('decision-approve').click();
 
-	await expect(page.getByTestId('request-detail-status')).toHaveText('Genehmigt');
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Angenommen');
 	await expect(page.getByTestId('request-history')).toBeVisible();
 	await expect(page.getByTestId('decision-approve')).toHaveCount(0);
 });

@@ -15,6 +15,8 @@
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { DOCUMENT_TIERS } from '#lib/content-types.ts';
 	import { formatBytes, formatDate, formatDateTime } from '#lib/format.ts';
+	import { DOCUMENT_STATUS_TONE, documentStatusLabel } from '#lib/admin/words.ts';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -35,7 +37,7 @@
 	let subline = $derived(
 		[
 			data.document.slug,
-			m.admin_document_tier_summary({ tier: data.document.tier }),
+			m.admin_document_tier_summary({ tier: tierLabel(data.document.tier, 'list') }),
 			m.admin_scope_group_count({ count: data.groupIds.length })
 		].join(' · ')
 	);
@@ -68,12 +70,6 @@
 			formatBytes(file.sizeBytes, data.locale),
 			...(file.pageCount === null ? [] : [m.admin_file_pages({ count: file.pageCount })])
 		].join(' · ');
-
-	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
-		draft: 'warn',
-		published: 'ok',
-		archived: 'neutral'
-	};
 
 	// A6's take-down gate. Local state rather than a `required` checkbox inside
 	// the form, because the button has to *read* as unavailable before it is
@@ -162,8 +158,8 @@
      jsonb scan rather than a column. Left out rather than approximated. -->
 <PageHeader title={documentTitle} description={subline}>
 	{#snippet actions()}
-		<Badge tone={STATUS_TONE[data.document.status] ?? 'neutral'} data-testid="document-status">
-			{data.document.status}
+		<Badge tone={DOCUMENT_STATUS_TONE[data.document.status]} data-testid="document-status">
+			{documentStatusLabel(data.document.status)}
 		</Badge>
 
 		<!-- Publish only. Taking a document *down* moved into the take-down block
@@ -268,7 +264,9 @@
 					<Field label={m.admin_tier()}>
 						<Select name="tier">
 							{#each DOCUMENT_TIERS as tier (tier)}
-								<option value={tier} selected={tier === data.document.tier}>{tier}</option>
+								<option value={tier} selected={tier === data.document.tier}>
+									{tierLabel(tier, 'list')}
+								</option>
 							{/each}
 						</Select>
 					</Field>
@@ -348,8 +346,10 @@
 			<ul class="grid gap-2 text-sm" data-testid="document-history">
 				{#each data.history as event (event.id)}
 					<li class="grid gap-0.5">
-						<AuditActionName action={event.action} />
-						<span class="text-ink-muted">{formatDateTime(event.at, data.locale)}</span>
+						<span>{event.sentence}</span>
+						<span class="text-ink-muted">
+							{formatDateTime(event.at, data.locale)} · <AuditActionName action={event.action} />
+						</span>
 					</li>
 				{:else}
 					<li class="text-ink-muted">{m.admin_no_entries()}</li>
@@ -375,7 +375,9 @@
 			<div class="grid gap-3" data-testid="document-takedown">
 				{#if data.document.status === 'published'}
 					<Notice tone="danger" title={m.admin_document_takedown()}>
-						{m.admin_document_takedown_unpublish_body({ count: data.liveGrantCount })}
+						{data.liveGrantCount === 0
+							? m.admin_document_takedown_unpublish_body_none()
+							: m.admin_document_takedown_unpublish_body({ count: data.liveGrantCount })}
 					</Notice>
 
 					<!-- `?/setStatus`, the action the header's Archive button used to

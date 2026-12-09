@@ -34,16 +34,14 @@ function day(value: string, endOfDay: boolean): Date | undefined {
 export function filterFrom(params: URLSearchParams): AuditFilter {
 	const action = text(params, 'action');
 	const actorTypeParam = text(params, 'actorType');
-	const actorType = (ACTOR_TYPES as readonly string[]).includes(actorTypeParam)
-		? actorTypeParam
-		: '';
+	const actorType = ACTOR_TYPES.find((type) => type === actorTypeParam);
 	const from = text(params, 'from');
 	const to = text(params, 'to');
 	const before = text(params, 'before');
 
 	return {
 		action: action || undefined,
-		actorType: actorType || undefined,
+		actorType,
 		from: day(from, false),
 		to: day(to, true),
 		beforeSeq: /^\d+$/.test(before) ? BigInt(before) : undefined

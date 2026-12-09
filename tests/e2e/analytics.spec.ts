@@ -12,7 +12,7 @@ test('the dashboard renders its panels for an approver', async ({ page }) => {
 	await gotoAdmin(page, '/de/admin/insights');
 
 	await expect(page.getByRole('heading', { name: 'Downloads' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Anfrage-Trichter' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Von der Anfrage zum Zugang' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Am häufigsten angefragt' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Unternehmen' })).toBeVisible();
 });

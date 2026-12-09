@@ -13,6 +13,7 @@ import { countGrantDocuments, defaultGrantDays } from '#lib/server/access/grants
 import { listGroups } from '#lib/server/access/groups.ts';
 import { PHASE_TIERS } from '#lib/server/access/scope.ts';
 import { queryEvents, recordEvent } from '#lib/server/audit/index.ts';
+import { auditHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
@@ -53,14 +54,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	// §9.2's "This requester before". Keyed on the actor rather than on the
 	// request, which is both what the panel is about and why a purged
 	// requester's history correctly comes back empty: pseudonymised events no
-	// longer carry an actor id.
-	//
-	// Projected rather than passed through. A load's return value is serialised
-	// to the browser whether a component reads it or not, and `queryEvents`
-	// returns whole rows — including this requester's `ip` and `ua`, two of the
-	// three columns §10 confines their personal data to. The panel renders a
-	// date and an action name (precedent: the companies page, which lists its
-	// returned fields one by one for exactly this reason).
+	// longer carry an actor id. `auditHistory` projects the rows, so this
+	// requester's `ip` and `ua` never reach the browser.
 	const [historyRows, arrival] = await Promise.all([
 		queryEvents(db, { actorId: request.requesterId, limit: 5 }),
 		// A3's header sentence. Its two facts — when the address was verified and
@@ -69,11 +64,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		requestArrival(db, request.id)
 	]);
 
-	const history = historyRows.map((event) => ({
-		id: event.id,
-		at: event.at,
-		action: event.action
-	}));
+	const history = await auditHistory(db, historyRows);
 
 	// The proposal is computed for the *requested* scope, so the form arrives
 	// pre-filled. The approver may then change the scope; what is stored is only
@@ -251,12 +242,15 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 	if (outcome.status === 'approved' || outcome.status === 'denied') {
 		// An approval with something outstanding is not "your access is ready" —
 		// the requester's next step is an agreement, and the mail has to say so.
+		// Asked of the grant, not of the form: a returning requester whose earlier
+		// acceptance already covers the agreement has an open grant now, and
+		// "please read and accept" would send them to a step that is done.
 		const template =
 			outcome.status === 'denied'
 				? 'request_denied'
-				: outstanding.length > 0
-					? 'request_acceptance_required'
-					: 'request_approved';
+				: outcome.active
+					? 'request_approved'
+					: 'request_acceptance_required';
 
 		await notifyRequester(request.requesterId, request.email, request.requesterLocale, template, {
 			// What the grant actually covers, asked of the grant. The form's
@@ -265,12 +259,12 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 			// have nothing.
 			//
 			// An inert grant confers nothing yet — `countGrantDocuments` filters
-			// `expires_at > now()` — so what it *will* cover is counted from the
-			// form's own scope instead of reporting zero.
+			// `expires_at > now()` — and the acceptance-required body names no
+			// count, because the form's list misses tiers and groups.
 			documentCount:
-				outcome.grantId && outstanding.length === 0
+				outcome.grantId && outcome.active
 					? await countGrantDocuments(db, outcome.grantId, { locales: config.locales })
-					: documentIds.length,
+					: 0,
 			agreementCount: outstanding.length,
 			// Only meaningful for a grant whose clock has started; the
 			// acceptance-required body does not render it.

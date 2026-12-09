@@ -48,6 +48,41 @@ rests on argument rather than a run, it says so.
 
 ## Open
 
+### Visuals project — found during the copy rewrite (2026-12)
+
+Things the copy rewrite could not fix with words alone, collected for the visuals and UX projects
+that follow it.
+
+- **Invite form, "Sprache der Einladung" lists locale codes** (`de`, `en`) instead of language names.
+- **Request provenance reads "wartet seit 0 Std." in the first hour.** Below an hour it should say
+  minutes, or nothing; that is a formatting branch, not a string.
+- **Insights lists document slugs and domains in letter-spaced capitals** (`PENTEST-MXFDF4HV-…`,
+  `ACME.EXAMPLE`). Capitals make an identifier harder to read and turn a domain into something it is
+  not; the guide's "eyebrow" smell. Document rows should show the document's name, not its slug.
+
+- **Mail dates are ISO strings.** Every mail payload formats dates with `toISOString().slice(0, 10)`,
+  so German mail reads "endet am 2027-01-08". The payload should carry the date and the template
+  should format it in the mail's locale.
+- **The subscription notice says "in another language" rather than which one.** `isFallback` carries
+  no language, so the fallback label cannot name it ("nur auf Englisch verfügbar") as the glossary
+  asks.
+- **The Overview's "Not behind" reads only shipments.** `auditSinkBacklog` asks whether a queued part
+  of the log has waited past six hours; if cutting batches itself stops, it keeps saying "Not
+  behind" while the integrations page's unqueued count grows. The badge should also consider the
+  age of the oldest unqueued event.
+- **German "Besucher" against the glossary's participle forms.** The portal and console say
+  "Besucher" twelve times where the glossary otherwise prefers "Anfragende"-style forms
+  ("Besuchende"). A wording decision rather than a defect.
+
+- **Without `SMTP_URL` the requester flow cannot complete, and the copy still promises mail.** It is a
+  supported configuration, but every requester step runs on mail: the confirmation link ("ein
+  Bestätigungslink ist unterwegs"), the resume link (`resume_notice_body`,
+  `portal_request_resume_*`), subscriptions, and on the admin side the invite ("erhält einen
+  Anmeldelink") and the denial reason ("erhält diese Begründung"). Mail is queued and never drained,
+  so each of these sentences is false there. The copy cannot fix it without hedging every
+  deployment's sentence; the portal and console need to know mail is off and say so, or not offer
+  the flows. Found by the copy rewrite's mail check and its final review.
+
 ### Correctness and exposure
 
 **`RATE-PREAUTH` — an unauthenticated `/api/v1` caller consumes no rate-limit slot.**

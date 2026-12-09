@@ -122,8 +122,8 @@ test('a revoked grant stays visible, struck through, with the date it ended', as
 
 	const row = page.getByTestId(`grant-${grantId}`);
 	await expect(row).toBeVisible();
-	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Entzogen');
-	await expect(page.getByTestId(`grant-revoked-${grantId}`)).toContainText('Entzogen am');
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Widerrufen');
+	await expect(page.getByTestId(`grant-revoked-${grantId}`)).toContainText('Widerrufen am');
 	// Struck through, which is how the row reads as ended rather than as one of
 	// the live ones it sits between.
 	await expect(row).toHaveClass(/line-through/);

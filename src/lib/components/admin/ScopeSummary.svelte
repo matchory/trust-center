@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { scopeTierLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Layers } from '@lucide/svelte';
 	import type { ScopeTier } from '#lib/access-types.ts';
@@ -26,13 +27,8 @@
 		change?: { href: string } | null;
 	} = $props();
 
-	const TIER_LABEL: Record<string, () => string> = {
-		request: () => m.request_tier_request(),
-		nda: () => m.request_tier_nda()
-	};
-
 	let parts = $derived([
-		...tiers.map((tier) => TIER_LABEL[tier]?.() ?? tier),
+		...tiers.map((tier) => scopeTierLabel(tier)),
 		...groupIds.map((id) => groupNames[id] ?? id),
 		...(documentCount > 0 ? [m.admin_scope_document_count({ count: documentCount })] : [])
 	]);

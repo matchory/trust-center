@@ -11,6 +11,7 @@
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import { UPDATE_KINDS } from '#lib/content-types.ts';
+	import { updateKindLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -35,7 +36,7 @@
 	<DescriptionList>
 		<dt>{m.admin_kind()}</dt>
 		<dd>
-			<Badge data-testid="update-kind-badge">{data.post.kind}</Badge>
+			<Badge data-testid="update-kind-badge">{updateKindLabel(data.post.kind)}</Badge>
 		</dd>
 	</DescriptionList>
 </div>
@@ -50,7 +51,7 @@
 			<Field label={m.admin_kind()}>
 				<Select data-testid="update-kind" name="kind">
 					{#each UPDATE_KINDS as kind (kind)}
-						<option value={kind} selected={kind === data.post.kind}>{kind}</option>
+						<option value={kind} selected={kind === data.post.kind}>{updateKindLabel(kind)}</option>
 					{/each}
 				</Select>
 			</Field>

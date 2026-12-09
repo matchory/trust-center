@@ -86,7 +86,7 @@ test('an admin can sign in and reach the admin area', async ({ page }) => {
 	// true when phase 3 restores `/admin` as a real screen.
 	await expect(page).toHaveURL(/\/admin$/);
 	await expect(page.getByTestId('staff-email')).toHaveText('admin@example.test');
-	await expect(page.getByTestId('staff-role')).toHaveText('admin');
+	await expect(page.getByTestId('staff-role')).toHaveText('Admin');
 });
 
 test('a user in no mapped group is refused', async ({ page }) => {

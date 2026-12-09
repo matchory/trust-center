@@ -7,15 +7,11 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { scopeTierLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	const TIER_LABEL: Record<string, () => string> = {
-		request: () => m.request_tier_request(),
-		nda: () => m.request_tier_nda()
-	};
 </script>
 
 <PageHeader
@@ -53,7 +49,7 @@
 				{#each data.tiers as tier (tier)}
 					<label class="flex items-center gap-2 text-sm">
 						<input type="checkbox" name="tiers" value={tier} data-testid="invite-tier-{tier}" />
-						<span>{TIER_LABEL[tier]?.() ?? tier}</span>
+						<span>{scopeTierLabel(tier)}</span>
 					</label>
 				{/each}
 
@@ -75,7 +71,7 @@
 
 				{#if data.noDefaultAgreement}
 					<span data-testid="invite-no-default" class="text-sm text-warn">
-						{m.admin_requirement_no_default()}
+						{m.admin_invite_no_default()}
 					</span>
 				{/if}
 			</fieldset>
@@ -148,7 +144,7 @@
 				     warning above and no error line under it. -->
 				<p data-testid="invite-error" class="text-sm text-danger">
 					{form.message === 'unrenderable'
-						? m.admin_requirement_unrenderable()
+						? m.admin_invite_unrenderable()
 						: m.admin_invite_error_scope()}
 				</p>
 			{/if}

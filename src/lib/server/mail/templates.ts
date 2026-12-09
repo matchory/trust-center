@@ -68,8 +68,9 @@ export function renderTemplate(
 	// locale to someone who asked for another.
 	const options = { locale: assertIsLocale(locale) };
 	const url = String(payload.url ?? '');
-	const documentCount = String(payload.documentCount ?? 0);
-	const agreementCount = String(payload.agreementCount ?? 0);
+	// Numbers, not strings: the messages choose their plural form from them.
+	const documentCount = Number(payload.documentCount ?? 0);
+	const agreementCount = Number(payload.agreementCount ?? 0);
 	const expiresAt = String(payload.expiresAt ?? '');
 	const agreement = String(payload.agreement ?? '');
 	const dueAt = String(payload.dueAt ?? '');
@@ -94,10 +95,7 @@ export function renderTemplate(
 		case 'request_acceptance_required':
 			return {
 				subject: m.mail_request_acceptance_required_subject({}, options),
-				text: m.mail_request_acceptance_required_body(
-					{ url, documentCount, agreementCount },
-					options
-				)
+				text: m.mail_request_acceptance_required_body({ url, agreementCount }, options)
 			};
 		case 'request_denied':
 			return {

@@ -4,22 +4,17 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import GrantStateBadge from '#lib/components/admin/GrantStateBadge.svelte';
+	import RequestStateBadge from '#lib/components/admin/RequestStateBadge.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
-		pending: 'warn',
-		info_requested: 'warn',
-		approved: 'ok',
-		denied: 'danger'
-	};
 </script>
 
 <PageHeader
@@ -49,7 +44,11 @@
 			>
 				{formatDate(request.createdAt, data.locale)}
 			</a>
-			· <Badge tone={STATUS_TONE[request.status] ?? 'neutral'}>{request.status}</Badge>
+			· <RequestStateBadge
+				status={request.status}
+				decidedByStaffId={request.decidedByStaffId}
+				waitingHours={(Date.now() - request.createdAt.getTime()) / 3_600_000}
+			/>
 			· <ScopeSummary tiers={request.tiers} documentCount={request.documentCount} />
 		</li>
 	{:else}
@@ -80,11 +79,16 @@
 </ul>
 
 <h2 class="mb-2 text-lg font-semibold">{m.admin_audit_log()}</h2>
-<ul class="mb-10 grid gap-1 font-mono text-sm" data-testid="requester-events">
+<ul class="mb-10 grid gap-2 text-sm" data-testid="requester-events">
 	{#each data.events as event (event.id)}
-		<li>{formatDate(event.at, data.locale)} · {event.action}</li>
+		<li class="grid gap-0.5">
+			<span>{event.sentence}</span>
+			<span class="text-ink-muted">
+				{formatDate(event.at, data.locale)} · <AuditActionName action={event.action} />
+			</span>
+		</li>
 	{:else}
-		<li class="font-sans text-ink-muted">{m.admin_no_entries()}</li>
+		<li class="text-ink-muted">{m.admin_no_entries()}</li>
 	{/each}
 </ul>
 

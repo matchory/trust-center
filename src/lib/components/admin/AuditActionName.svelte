@@ -7,8 +7,8 @@
 	 * A5 draws, and phase 6 corrected: this was a filled `Badge` until the figure
 	 * was readable. §9.4 specifies the tone *map*, never the chrome.
 	 *
-	 * Both surfaces that render an action name use it — the ledger and the document
-	 * editor's History rail — and A5 and A6 draw the same thing in each: a coloured
+	 * Every surface that renders an action name uses it — the ledger and the
+	 * detail pages' history panels — and draws the same thing in each: a coloured
 	 * name on the row's own ground, never a filled pill.
 	 *
 	 * The glyphs went with the chrome, and the rule they came from survives.
@@ -21,8 +21,8 @@
 	 * identifier — `translationAction()` owns its spelling and the log can never
 	 * be rewritten — so translating it would invent a vocabulary the audit log
 	 * does not have, and an auditor comparing a screen against an exported CSV
-	 * would be reading two different strings. `/admin/requesters/[id]` and
-	 * phase 4's request-history rail render them raw for the same reason.
+	 * would be reading two different strings. The detail pages' history panels
+	 * use it beside the ledger's sentence for the same reason.
 	 */
 	let { action, ...rest }: { action: string } & HTMLAttributes<HTMLSpanElement> = $props();
 

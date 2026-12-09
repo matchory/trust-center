@@ -67,8 +67,7 @@ vi.mock('../../src/lib/server/auditsink/attest', () => ({
 const { auditSinkBacklog, auditSinkStatus, resetAuditSinkStatusCache, BACKLOG_THRESHOLD_MS } =
 	await import('../../src/lib/server/auditsink/status');
 
-/** What the fake ledger currently holds, so a test can move one and not the other. */
-let ledgerHead = '3';
+/** What the fake batches record, and how many events sit above that. */
 let batchedMaxSeq = '0';
 let tailCount = 0;
 let queries: string[] = [];
@@ -89,21 +88,18 @@ const db = {
 
 		if (text.includes('audit_batch_shipment')) return Promise.resolve([]);
 		if (text.includes('FROM audit_batch')) {
-			return Promise.resolve([
-				{ count: batchedMaxSeq === '0' ? 0 : 1, max_seq: batchedMaxSeq, last_at: null }
-			]);
+			return Promise.resolve([{ max_seq: batchedMaxSeq, last_at: null }]);
 		}
 		if (text.includes('count(*)')) return Promise.resolve([{ count: tailCount }]);
 
-		return Promise.resolve([{ max_seq: ledgerHead }]);
+		return Promise.resolve([]);
 	}
 } as unknown as Db;
 
-const tailQueries = () =>
-	queries.filter((text) => text.includes('audit_event') && text.includes('count(*)'));
+/** Every query that touches the append-only, never-pruned ledger. */
+const ledgerQueries = () => queries.filter((text) => text.includes('audit_event'));
 
-const headQueries = () =>
-	queries.filter((text) => text.includes('audit_event') && !text.includes('count(*)'));
+const tailQueries = () => ledgerQueries().filter((text) => text.includes('count(*)'));
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -113,7 +109,6 @@ beforeEach(() => {
 	pendingShipments.mockResolvedValue({ count: 0, oldestAt: null });
 	resetAuditSinkStatusCache();
 	queries = [];
-	ledgerHead = '3';
 	batchedMaxSeq = '0';
 	tailCount = 0;
 });
@@ -207,7 +202,7 @@ describe('the audit sink nav badge', () => {
 });
 
 describe("the coverage panel's unshipped tail", () => {
-	it('counts only above the last batched sequence, and still reads the head', async () => {
+	it('counts only above the last batched sequence, and reads the ledger nowhere else', async () => {
 		batchedMaxSeq = '2';
 		tailCount = 1;
 
@@ -218,10 +213,7 @@ describe("the coverage panel's unshipped tail", () => {
 		// The boundary is in the predicate, which is the whole point: the scan is
 		// an index range bounded by the gap, not by the ledger's age (B1 §4.1).
 		expect(tailQueries()[0]).toContain('seq >');
-		// The head is still read every render: it is what the coverage comparison
-		// the compliance claim rests on is made of, and it costs an index scan.
-		expect(headQueries()).toHaveLength(1);
-		expect(headQueries()[0]).toContain('max(seq)');
+		expect(ledgerQueries()).toHaveLength(1);
 	});
 
 	it('counts nothing at all while no batch covers any event', async () => {
@@ -231,8 +223,7 @@ describe("the coverage panel's unshipped tail", () => {
 		const status = await auditSinkStatus(db);
 
 		expect(status.coverage.unshippedTail).toBeNull();
-		expect(tailQueries()).toHaveLength(0);
-		expect(headQueries()).toHaveLength(1);
+		expect(ledgerQueries()).toHaveLength(0);
 	});
 
 	it('answers from the ledger on every render, memoising nothing', async () => {
@@ -251,11 +242,9 @@ describe("the coverage panel's unshipped tail", () => {
 	});
 
 	it('reports a fresh deployment as no tail rather than throwing', async () => {
-		ledgerHead = '0';
-
 		const status = await auditSinkStatus(db);
 
-		expect(status.coverage.eventMaxSeq).toBe('0');
 		expect(status.coverage.unshippedTail).toBeNull();
+		expect(status.coverage.lastBatchAt).toBeNull();
 	});
 });

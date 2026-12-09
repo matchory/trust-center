@@ -41,6 +41,18 @@ test('the Overview carries its attention and portal panels', async ({ page }) =>
 	await expect(page.getByTestId('overview-portal')).toBeVisible();
 });
 
+test('the Overview says the archive is off, not up to date, on the default deployment', async ({
+	page
+}) => {
+	// The e2e deployment sets no AUDIT_SINK_* variables. "Nothing is behind"
+	// was once the sentence here too, which is not true of an archive that is
+	// not archiving.
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin');
+
+	await expect(page.getByTestId('overview-archive')).toHaveText('Switched off');
+});
+
 test('the embedded table keeps its segment across a reload', async ({ page }) => {
 	// §11: segment state lives in the query string, which is the point of
 	// putting it there — the view is shareable and survives a reload.

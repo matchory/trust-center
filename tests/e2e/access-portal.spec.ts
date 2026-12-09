@@ -308,9 +308,9 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId('access-lead')).toContainText('Your access ends on');
 
 		await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
-			'One document needs a signed NDA'
+			'One document needs an accepted NDA'
 		);
-		await expect(page.getByTestId('access-open-agreements')).toHaveText('Read and sign');
+		await expect(page.getByTestId('access-open-agreements')).toHaveText('Read and accept');
 
 		await expect(page.getByTestId(`access-document-${first!.slug}`)).toContainText('Ready');
 		await expect(page.getByTestId(`access-download-${first!.slug}`)).toHaveAccessibleName(
@@ -344,14 +344,14 @@ test.describe('your documents (P4)', () => {
 			expect(await drawnText(bytes)).toContain(seed.email);
 		}
 
-		// "Read and sign" leads to the agreement, named in the reader's language.
+		// "Read and accept" leads to the agreement, named in the reader's language.
 		await page.getByTestId('access-open-agreements').click();
 		await page.getByTestId(`agreement-open-${seed.agreementSlug}`).click();
 		await expect(page.getByTestId('agreement-body')).toBeVisible();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			'Mutual non-disclosure agreement'
 		);
-		await expect(page.getByTestId('agreement-accept')).toHaveText('Accept and sign');
+		await expect(page.getByTestId('agreement-accept')).toHaveText('Accept the agreement');
 	});
 
 	test('offers no "Download all" for a single ready document', async ({ page, context }) => {

@@ -133,7 +133,7 @@ export async function recordEvent(db: Db, input: AuditEventInput): Promise<void>
 
 export interface AuditFilter {
 	action?: string;
-	actorType?: string;
+	actorType?: AuditActor['type'];
 	actorId?: string;
 	subjectType?: string;
 	subjectId?: string;

@@ -55,10 +55,7 @@
 		if (tail === null) return m.admin_auditsink_coverage_unshipped_unknown();
 		if (tail === 0) return m.admin_auditsink_coverage_shipped_all();
 
-		return m.admin_auditsink_coverage_unshipped({
-			count: tail,
-			seq: status.coverage.batchedMaxSeq
-		});
+		return m.admin_auditsink_coverage_unshipped({ count: tail });
 	}
 
 	function errorLine(sink: Sink): string {
@@ -83,15 +80,6 @@
 			<DescriptionList>
 				<dt>{m.admin_auditsink_coverage()}</dt>
 				<dd class="grid gap-0.5 tabular" data-testid="auditsink-coverage">
-					<span class="text-ink-muted">
-						{m.admin_auditsink_coverage_events({ seq: status.coverage.eventMaxSeq })}
-					</span>
-					<span class="text-ink-muted">
-						{m.admin_auditsink_coverage_batches({
-							count: status.coverage.batchCount,
-							seq: status.coverage.batchedMaxSeq
-						})}
-					</span>
 					<!-- Muted like every other coverage line, deliberately: a large tail
 					     on a deployment whose sink is off is the operator's own
 					     configuration, not a fault, and the six-hour nav badge is this
@@ -136,6 +124,11 @@
 								</span>
 								{#if sink.oldestPendingAt}
 									<span>{m.admin_auditsink_oldest({ at: when(sink.oldestPendingAt) })}</span>
+								{/if}
+								{#if sink.shippedThroughAt}
+									<span data-testid="auditsink-through-{sink.name}">
+										{m.admin_auditsink_shipped_through({ at: when(sink.shippedThroughAt) })}
+									</span>
 								{/if}
 								<span>
 									{sink.lastShippedAt

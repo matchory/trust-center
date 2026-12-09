@@ -138,7 +138,7 @@ test('an admin revokes a token and the API stops accepting it', async ({ page, r
 	await expect(revokeButtons).toHaveCount(1);
 	const row = revokeButtons.first();
 	await row.click();
-	await expect(page.locator('[data-testid^="token-state-"]').first()).toHaveText(/Entzogen/);
+	await expect(page.locator('[data-testid^="token-state-"]').first()).toHaveText('Widerrufen');
 
 	// Revocation is what the API reads, not a cached decision in the guard.
 	expect((await request.get('/api/v1/activity', { headers: authorization })).status()).toBe(401);

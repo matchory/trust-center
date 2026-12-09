@@ -13,7 +13,7 @@
 	let { data }: { data: PageData } = $props();
 </script>
 
-<PageHeader title={data.staff.name} description={m.admin_dashboard_intro()}>
+<PageHeader title={m.nav_insights()} description={m.admin_dashboard_intro()}>
 	{#snippet actions()}
 		<div class="flex gap-2" data-testid="dashboard-window">
 			{#each ANALYTICS_WINDOWS as days (days)}

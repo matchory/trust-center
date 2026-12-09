@@ -7,7 +7,7 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 
 	const host = `hooks-${randomUUID().slice(0, 8)}.example.test`;
 	await gotoAdmin(page, '/de/admin/settings/integrations');
-	await expect(page.getByRole('heading', { name: 'Integrationen' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Anbindungen' })).toBeVisible();
 
 	await page.getByTestId('endpoint-name').fill('Ops Teams channel');
 	await page.getByTestId('endpoint-url').fill(`https://${host}/webhook/abc?secret=shh`);
@@ -46,7 +46,9 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 	// its token, the key docs/self-hosting.md §12 is looked up by (issue #12).
 	await submitAndWait(page, 'endpoint-test', '?/test');
 	const testResult = page.getByTestId('endpoint-test-result');
-	await expect(testResult).toContainText('Nichts hat den Container verlassen');
+	await expect(testResult).toContainText(
+		'Es wurde nichts gesendet: Der Versand von Ereignissen ist abgeschaltet'
+	);
 	await expect(testResult).toContainText('(egress_disabled)');
 
 	// A URL the destination rules refuse is an operator typo, not a 500.
@@ -91,14 +93,16 @@ test('the audit sink panel reports a deployment with no sink honestly', async ({
 
 	// Coverage is a comparison of the log's own head against what the batches
 	// recorded, and this deployment has cut none (spec §10).
-	await expect(panel.getByTestId('auditsink-coverage')).toContainText('Es wurde noch kein Stapel');
-	await expect(panel.getByTestId('auditsink-attested')).toContainText('Nie attestiert');
+	await expect(panel.getByTestId('auditsink-coverage')).toContainText('Noch nichts vorgemerkt');
+	await expect(panel.getByTestId('auditsink-attested')).toContainText('Noch kein Betriebsnachweis');
 
 	// The uncovered tail, with no batch to count from: it says the whole log is
 	// outstanding rather than reporting every recorded event as an outstanding
 	// number, which on a deployment that never enabled a sink would read as an
 	// alarm — and would be the unbounded count the panel dropped.
-	await expect(panel.getByTestId('auditsink-tail')).toContainText('Das gesamte Log ist offen');
+	await expect(panel.getByTestId('auditsink-tail')).toContainText(
+		'Bisher ist nichts zur Archivierung vorgemerkt'
+	);
 	// And the ledger total is gone, not merely unread: this string is what the
 	// retired `count(*)` over `audit_event` rendered.
 	await expect(panel.getByTestId('auditsink-coverage')).not.toContainText('Audit-Ereignisse');

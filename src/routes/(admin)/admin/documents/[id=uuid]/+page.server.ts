@@ -7,6 +7,7 @@ import { documentGrantCount } from '#lib/server/access/grants.ts';
 import { saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
 import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { queryEvents, recordEvent } from '#lib/server/audit/index.ts';
+import { auditHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import {
 	addDocumentFile,
@@ -49,11 +50,8 @@ export const load: PageServerLoad = async ({ params }) => {
 		groupIds,
 		liveGrantCount,
 		/**
-		 * A6's History block. Projected rather than passed through: a load's
-		 * return value is serialised to the browser whether a component reads it
-		 * or not, and `queryEvents` returns whole rows — `ip` and `ua` included.
-		 * The block renders a date and an action name (precedent:
-		 * `requests/[id]`'s own history rail).
+		 * A6's History block, projected by `auditHistory` so no `ip` or `ua`
+		 * reaches the browser.
 		 *
 		 * `subjectType: 'document'` deliberately, which means file uploads and
 		 * deletions are **not** here: those are recorded against
@@ -61,7 +59,7 @@ export const load: PageServerLoad = async ({ params }) => {
 		 * document's own life — published, archived, retitled — and the file list
 		 * above it already says what files exist.
 		 */
-		history: events.map((event) => ({ id: event.id, at: event.at, action: event.action }))
+		history: await auditHistory(db, events)
 	};
 };
 

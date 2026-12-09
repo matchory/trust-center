@@ -40,8 +40,8 @@ describe('the English words', () => {
 		]);
 		expect(DOCUMENT_TIERS.map((tier) => tierLabel(tier, 'request'))).toEqual([
 			'Public',
-			'Reviewed by our team',
-			'Needs a signed NDA'
+			'On request',
+			'Needs an NDA'
 		]);
 		expect(SHOWN.map((status) => controlStatusLabel(status))).toEqual([
 			'In place',

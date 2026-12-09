@@ -1,5 +1,10 @@
 import { eq, inArray, isNotNull, sql } from 'drizzle-orm';
-import { ACTOR_LOOKUP, AUDIT_SUBJECT, type AuditNames } from '#lib/admin/audit-subject.ts';
+import {
+	ACTOR_LOOKUP,
+	AUDIT_SUBJECT,
+	auditSubjectSentence,
+	type AuditNames
+} from '#lib/admin/audit-subject.ts';
 import { accessGrant, accessRequest, apiToken, document, requester, staffUser } from '../db/schema';
 import type { Db } from '../db';
 import type { AuditEventRow } from './index';
@@ -31,6 +36,35 @@ import type { AuditEventRow } from './index';
  * answers what it asks for. That is why a page of `access_rule.*` rows touches
  * the database not at all.
  */
+/** One row of a detail page's history panel: the ledger's sentence, and nothing personal. */
+export interface HistoryEntry {
+	id: string;
+	at: Date;
+	action: string;
+	sentence: string;
+}
+
+/**
+ * A detail page's history, read the way the ledger reads it — the sentence, with
+ * the permanent action name beside it. Projected rather than passed through: a
+ * load's return value is serialised to the browser whether a component reads it
+ * or not, and an `AuditEventRow` carries the requester's `ip` and `ua`, two of
+ * the three columns their personal data is confined to.
+ */
+export async function auditHistory(
+	db: Db,
+	rows: readonly AuditEventRow[]
+): Promise<HistoryEntry[]> {
+	const names = await resolveAuditNames(db, rows);
+
+	return rows.map((row) => ({
+		id: row.id,
+		at: row.at,
+		action: row.action,
+		sentence: auditSubjectSentence(row, names)
+	}));
+}
+
 export async function resolveAuditNames(
 	db: Db,
 	rows: readonly AuditEventRow[]

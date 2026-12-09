@@ -8,6 +8,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -59,7 +60,7 @@
 							value={tier}
 							checked={data.rule.tiers.includes(tier)}
 						/>
-						{tier}
+						{tierLabel(tier, 'list')}
 						{#if tier === 'nda'}
 							<span class="text-ink-muted">{m.admin_rule_tier_nda_pending()}</span>
 						{/if}

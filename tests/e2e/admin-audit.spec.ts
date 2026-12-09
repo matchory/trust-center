@@ -11,6 +11,14 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	const unfiltered = await page.getByTestId(/^audit-[0-9a-f-]{36}$/).count();
 	expect(unfiltered).toBeGreaterThan(0);
 
+	// Who acted is a word, never the stored actor type (`staff`, `api-token`).
+	await expect(page.getByTestId('audit-filter-actor').locator('option[value="staff"]')).toHaveText(
+		'Team'
+	);
+	await expect(
+		page.getByTestId('audit-filter-actor').locator('option[value="api-token"]')
+	).toHaveText('API-Token');
+
 	await page.getByTestId('audit-filter-action').fill('staff.login.succeeded');
 	await page.getByTestId('audit-filter-apply').click();
 
@@ -28,7 +36,7 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	// A filter matching nothing empties the table rather than erroring.
 	await gotoAdmin(page, '/de/admin/audit?action=nothing.matches.this');
 	await expect(page.getByTestId(/^audit-action-/)).toHaveCount(0);
-	await expect(page.getByText('Keine Einträge vorhanden.')).toBeVisible();
+	await expect(page.getByText('Noch keine Einträge.')).toBeVisible();
 });
 
 test('the nav scrolls while the org and user blocks stay put', async ({ page }) => {

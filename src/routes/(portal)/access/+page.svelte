@@ -259,7 +259,7 @@
 					<td>
 						<span class="block font-medium">{record.name}</span>
 						<span class="block p-small text-ink-muted">
-							{m.documents_version({ version: record.version })}
+							{m.access_record_version({ version: record.version })}
 						</span>
 						<span class="block p-small text-ink-muted min-[900px]:hidden">
 							{m.access_record_accepted_at({

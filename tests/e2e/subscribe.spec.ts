@@ -57,7 +57,7 @@ test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 	let [row] = await db.select().from(subscription).where(eq(subscription.email, email));
 	expect(row?.confirmedAt, 'a GET must not confirm').toBeNull();
 
-	await expect(page.getByTestId('confirm-submit')).toHaveText('Anmeldung bestätigen');
+	await expect(page.getByTestId('confirm-submit')).toHaveText('Abonnement bestätigen');
 	await page.getByTestId('confirm-submit').click();
 	await expect(page.getByTestId('confirm-done')).toBeVisible();
 	[row] = await db.select().from(subscription).where(eq(subscription.email, email));
@@ -124,7 +124,7 @@ test('the form names its two groups, preselects every topic and says what happen
 		'We use this address only for these updates.'
 	);
 	await expect(page.locator('main')).toContainText(
-		'We send one email to confirm your address. Every update email has a link to change what you get or to stop.'
+		'We first send one email to the address, so nobody can subscribe someone else. Every update email has a link to change what you get or to stop.'
 	);
 	await expect(page.getByTestId('subscribe-submit')).toHaveText('Subscribe');
 	expect(await page.context().cookies()).toHaveLength(0);
@@ -201,7 +201,7 @@ test('reads in German with the formal address', async ({ page }) => {
 		page.getByRole('group', { name: 'Worüber möchten Sie informiert werden?' })
 	).toBeVisible();
 	await expect(
-		page.getByRole('heading', { level: 2, name: 'Wohin sollen wir sie senden?' })
+		page.getByRole('heading', { level: 2, name: 'Wohin sollen wir die E-Mails senden?' })
 	).toBeVisible();
 	await expect(page.getByTestId('subscribe-submit')).toHaveText('Abonnieren');
 });

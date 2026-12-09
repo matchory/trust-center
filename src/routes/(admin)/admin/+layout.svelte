@@ -5,6 +5,7 @@
 	import SignOutForm from '#lib/components/admin/SignOutForm.svelte';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
+	import { staffRoleLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { LayoutProps } from './$types';
 
@@ -148,7 +149,7 @@
 					data-testid="staff-role"
 					class="rounded-sm bg-panel-muted px-1.5 py-0.5 text-sm text-ink-muted"
 				>
-					{data.staff.role}
+					{staffRoleLabel(data.staff.role)}
 				</span>
 			</div>
 

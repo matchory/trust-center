@@ -1,0 +1,54 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the copy glossary > changes legal strings only deliberately 1`] = `
+{
+  "agreement_erasure_notice": {
+    "de": "Mit Ihrer Zustimmung speichern wir einen Nachweis dieser Vereinbarung: Ihren eingegebenen Namen, Ihre E-Mail-Adresse, Ihr Unternehmen, den genauen Text, dem Sie zugestimmt haben, sowie Zeitpunkt, IP-Adresse und Browser der Zustimmung. Wir bewahren ihn so lange auf, wie wir die Vereinbarung gesetzlich nachweisen können müssen; er wird auch dann nicht gelöscht, wenn Sie die Löschung Ihrer übrigen Daten verlangen. Alles andere über Sie wird auf Verlangen gelöscht.",
+    "en": "Accepting stores a record of this agreement: your name as typed, your email address, your company, the exact text you accepted, and the time, IP address and browser you accepted from. We keep it for as long as the law requires us to be able to prove the agreement, and it is not erased when you ask us to erase your other data. Everything else about you is erased on request.",
+  },
+  "download_confidentiality_notice": {
+    "de": "Vertraulich. Bereitgestellt im Rahmen einer Freigabe für die genannte Person; Weitergabe nicht gestattet.",
+    "en": "Confidential. Provided under an access grant to the named recipient; do not redistribute.",
+  },
+  "record_acceptance_heading": {
+    "de": "Zustimmung",
+    "en": "Acceptance",
+  },
+  "record_field_accepted_at": {
+    "de": "Zugestimmt am",
+    "en": "Accepted at",
+  },
+  "record_field_company": {
+    "de": "Unternehmen",
+    "en": "Company",
+  },
+  "record_field_email": {
+    "de": "E-Mail-Adresse",
+    "en": "Email address",
+  },
+  "record_field_hash": {
+    "de": "SHA-256 des Textes, dem zugestimmt wurde",
+    "en": "SHA-256 of the accepted text",
+  },
+  "record_field_ip": {
+    "de": "IP-Adresse",
+    "en": "IP address",
+  },
+  "record_field_name": {
+    "de": "Name wie eingegeben",
+    "en": "Name as typed",
+  },
+  "record_field_unknown": {
+    "de": "nicht erfasst",
+    "en": "not recorded",
+  },
+  "record_intro": {
+    "de": "Fassung {version}. Der nachstehend wiedergegebene Text ist genau der Text, der vorgelegt und dem zugestimmt wurde; sein SHA-256 ist am Ende dieses Dokuments festgehalten.",
+    "en": "Version {version}. The text reproduced below is the exact text that was presented and accepted, and its SHA-256 is recorded at the end of this document.",
+  },
+  "record_title": {
+    "de": "Nachweis der Zustimmung: {name}",
+    "en": "Record of acceptance: {name}",
+  },
+}
+`;

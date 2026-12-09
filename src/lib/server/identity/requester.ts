@@ -13,7 +13,7 @@ import {
 	requester,
 	requesterSession
 } from '../db/schema';
-import type { ScopeTier } from '../../access-types';
+import type { AccessRequestStatus, ScopeTier } from '../../access-types';
 import type { GrantState } from '../../nda-types';
 import { recordEvent } from '../audit';
 import { issueMagicLink } from './magic-link';
@@ -295,11 +295,12 @@ export interface AdminRequesterDetail extends AdminRequesterRow {
 	notes: string | null;
 	requests: {
 		id: string;
-		status: string;
+		status: AccessRequestStatus;
 		tiers: ScopeTier[];
 		documentCount: number;
 		createdAt: Date;
 		decidedAt: Date | null;
+		decidedByStaffId: string | null;
 	}[];
 	grants: {
 		id: string;
@@ -328,7 +329,8 @@ export async function getRequesterForAdmin(
 				id: accessRequest.id,
 				status: accessRequest.status,
 				createdAt: accessRequest.createdAt,
-				decidedAt: accessRequest.decidedAt
+				decidedAt: accessRequest.decidedAt,
+				decidedByStaffId: accessRequest.decidedByStaffId
 			})
 			.from(accessRequest)
 			.where(eq(accessRequest.requesterId, id))
@@ -389,6 +391,7 @@ export async function getRequesterForAdmin(
 
 	const requests = requestRows.map((request) => ({
 		...request,
+		status: request.status as AccessRequestStatus,
 		tiers: (requestTiers.get(request.id) ?? []).map((row) => row.tier as ScopeTier),
 		documentCount: requestDocuments.get(request.id) ?? 0
 	}));

@@ -94,13 +94,19 @@ describe('auditSinkStatus', () => {
 		return BigInt(rows[0]!.seq);
 	}
 
+	async function shipToS3(batchId: string): Promise<void> {
+		await db
+			.insert(auditBatchShipment)
+			.values({ batchId, sink: 's3', shippedAt: new Date(), digest: 'x'.repeat(64) });
+	}
+
 	/**
 	 * A batch chained onto the cursor head that records the ledger's current
 	 * head as the highest sequence it covers — the boundary the tail counts
 	 * from. `batchRow`'s fixture `max_seq` is 1, which on a ledger this suite
 	 * can never empty is far below the head.
 	 */
-	async function batchCoveringHead(): Promise<{ id: string }> {
+	async function batchCoveringHead(): Promise<{ id: string; createdAt: Date }> {
 		const [head, cursor] = await Promise.all([ledgerHead(), readCursor(db)]);
 		const [row] = await db
 			.insert(auditBatch)
@@ -109,9 +115,9 @@ describe('auditSinkStatus', () => {
 				minSeq: head,
 				maxSeq: head
 			})
-			.returning({ id: auditBatch.id });
+			.returning({ id: auditBatch.id, createdAt: auditBatch.createdAt });
 
-		return { id: row!.id };
+		return row!;
 	}
 
 	it('reports coverage as a comparison, not a keyset re-scan', async () => {
@@ -124,9 +130,10 @@ describe('auditSinkStatus', () => {
 
 		const status = await auditSinkStatus(db);
 
-		expect(Number(status.coverage.eventMaxSeq)).toBeGreaterThan(
-			Number(status.coverage.batchedMaxSeq)
-		);
+		// The forged cursor covers every event, but it recorded no batch
+		// boundary, so the panel says the whole log is outstanding rather than
+		// that nothing is waiting.
+		expect(status.coverage.unshippedTail).toBeNull();
 	});
 
 	it('counts the tail above the last batched sequence exactly', async () => {
@@ -187,10 +194,6 @@ describe('auditSinkStatus', () => {
 		const status = await auditSinkStatus(db);
 
 		expect(status.coverage.unshippedTail).toBeNull();
-		expect(status.coverage.batchedMaxSeq).toBe('0');
-		// The comparison the compliance claim rests on is still exact and still
-		// fresh: the head moved with the event just recorded.
-		expect(Number(status.coverage.eventMaxSeq)).toBeGreaterThan(0);
 	});
 
 	it('counts a batch nobody has claimed yet as pending', async () => {
@@ -217,6 +220,81 @@ describe('auditSinkStatus', () => {
 		expect(s3.pending).toBe(0);
 		expect(s3.oldestPendingAt).toBeNull();
 		expect(s3.lastShippedAt).toBeInstanceOf(Date);
+	});
+
+	it('reports how far each sink has received the log, by the time its batches were queued', async () => {
+		// The panel says "everything queued up to {time} is archived", which is a
+		// claim about what a sink holds: a batch merely cut, or claimed and not
+		// yet shipped, must not move it. Two batches, only the first shipped to s3.
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.through.first' });
+		const first = await batchCoveringHead();
+		await shipToS3(first.id);
+
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.through.second' });
+		await batchCoveringHead();
+
+		const sinks = (await auditSinkStatus(db)).sinks;
+
+		expect(sinks.find((sink) => sink.name === 's3')!.shippedThroughAt).toEqual(first.createdAt);
+		expect(sinks.find((sink) => sink.name === 'syslog')!.shippedThroughAt).toBeNull();
+	});
+
+	it('never claims past a batch the sink has not received, when batches ship out of order', async () => {
+		// A failed batch backs off past the next one's retry, so a later batch can
+		// ship first. The watermark must stop below the gap, not jump over it.
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.gap.first' });
+		const first = await batchCoveringHead();
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.gap.second' });
+		const second = await batchCoveringHead();
+		await shipToS3(second.id);
+
+		const s3 = async () =>
+			(await auditSinkStatus(db)).sinks.find((sink) => sink.name === 's3')!.shippedThroughAt;
+
+		expect(await s3()).toBeNull();
+
+		await shipToS3(first.id);
+
+		expect(await s3()).toEqual(second.createdAt);
+	});
+
+	it('never claims a batch queued in the same instant as one still pending', async () => {
+		// One tick can cut several batches under one transaction's `now()`, so
+		// two batches can share a queue time. Shipping one of them must not let
+		// the sentence cover that instant while the other is still waiting.
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.tie' });
+		const [shipped, waiting] = await db.transaction(async (tx) => {
+			const cursor = await readCursor(tx);
+			const head = await ledgerHead();
+
+			return tx
+				.insert(auditBatch)
+				.values([
+					{
+						...batchRow({
+							prev: [cursor.xmin, cursor.seq],
+							cursor: [cursor.xmin, cursor.seq + 1n]
+						}),
+						minSeq: head,
+						maxSeq: head
+					},
+					{
+						...batchRow({
+							prev: [cursor.xmin, cursor.seq + 1n],
+							cursor: [cursor.xmin, cursor.seq + 2n]
+						}),
+						minSeq: head,
+						maxSeq: head
+					}
+				])
+				.returning({ id: auditBatch.id, createdAt: auditBatch.createdAt });
+		});
+		expect(shipped!.createdAt).toEqual(waiting!.createdAt);
+
+		await shipToS3(shipped!.id);
+
+		const s3 = (await auditSinkStatus(db)).sinks.find((sink) => sink.name === 's3')!;
+		expect(s3.shippedThroughAt).toBeNull();
 	});
 
 	it('counts a shipped digest that disagrees with the batch as a mismatch', async () => {
@@ -294,8 +372,6 @@ describe('auditSinkStatus', () => {
 	it('reports a fresh deployment as zero rather than throwing', async () => {
 		const status = await auditSinkStatus(db);
 
-		expect(status.coverage.batchCount).toBe(0);
-		expect(status.coverage.batchedMaxSeq).toBe('0');
 		expect(status.coverage.unshippedTail).toBeNull();
 		expect(status.coverage.lastBatchAt).toBeNull();
 		expect(status.sinks.every((sink) => sink.pending === 0)).toBe(true);
