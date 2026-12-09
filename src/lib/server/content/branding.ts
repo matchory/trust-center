@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { FONT_WEIGHTS, LOGO_CONTENT_TYPES } from '../../content-types';
+import { DEFAULT_ORGANIZATION_NAME, FONT_WEIGHTS, LOGO_CONTENT_TYPES } from '../../content-types';
 import type { Db } from '../db';
 import { setting } from '../db/schema';
 
@@ -15,12 +15,6 @@ const fontFile = z.object({
 	contentType: z.string(),
 	sha256: z.string()
 });
-
-/**
- * What an operator who never named their organisation has stored. Exported so
- * the portal can tell "no name set" from a name, and word its title around it.
- */
-export const DEFAULT_ORGANIZATION_NAME = 'Trust Center';
 
 const schema = z.object({
 	organizationName: z.string().min(1).max(120).default(DEFAULT_ORGANIZATION_NAME),

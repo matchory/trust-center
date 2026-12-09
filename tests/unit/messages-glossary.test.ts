@@ -16,6 +16,7 @@ const DE_FORBIDDEN = [
 	'Zugriffsstufe',
 	'Zugriffsrecht',
 	'Antragsteller',
+	'Besucher',
 	'Mitarbeitende',
 	'Magic Link',
 	'Fakt',

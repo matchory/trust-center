@@ -42,3 +42,11 @@ export const PORTAL_SECTION_KEYS = [
 	'updates'
 ] as const;
 export type PortalSectionKey = (typeof PORTAL_SECTION_KEYS)[number];
+
+/**
+ * What an operator who never named their organisation has stored. Shared so
+ * the portal can tell "no name set" from a name, and word its title and its
+ * header around it: comparing with the localised site title instead would show
+ * the default name twice in any locale that translates that title.
+ */
+export const DEFAULT_ORGANIZATION_NAME = 'Trust Center';

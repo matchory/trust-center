@@ -7,7 +7,6 @@ import { clientIp } from '#lib/server/http/client-ip.ts';
 import {
 	createVersion,
 	getTemplate,
-	retireTemplate,
 	setTemplateTranslation,
 	templateSchema,
 	updateTemplate
@@ -55,24 +54,6 @@ export const actions: Actions = {
 			subjectId: versionId,
 			ip: clientIp(event) ?? undefined,
 			meta: { version }
-		});
-
-		return { saved: true };
-	},
-
-	// Retire, never delete (P3.16). There is deliberately no delete action on
-	// this page at all: a template with acceptances behind it is evidence.
-	retire: async (event) => {
-		const db = getDb();
-		await retireTemplate(db, event.params.id);
-
-		await recordEvent(db, {
-			action: 'nda_template.retired',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'nda_template',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined,
-			meta: {}
 		});
 
 		return { saved: true };

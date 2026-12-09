@@ -38,8 +38,6 @@
 	"admin_agreement_no_effective_version": "No version is in force, so nobody can be asked to agree to this agreement yet.",
 	"admin_agreement_preview": "Preview",
 	"admin_agreement_publish": "Publish",
-	"admin_agreement_retire": "Retire",
-	"admin_agreement_retire_confirm": "Retire this agreement? You can no longer add versions to it here. Grants and requests that already require it keep requiring it.",
 	"admin_agreement_retired": "Retired",
 	"admin_agreement_slug": "Slug (URL)",
 	"admin_agreement_status": "Status",

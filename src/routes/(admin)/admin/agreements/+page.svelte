@@ -43,9 +43,7 @@
 			</a>
 			<span class="ml-2 font-mono text-sm text-ink-muted">{row.slug}</span>
 		{:else if key === 'status'}
-			{#if row.retiredAt}
-				<Badge tone="neutral">{m.admin_agreement_retired()}</Badge>
-			{:else if row.effectiveVersionNumber !== null}
+			{#if row.effectiveVersionNumber !== null}
 				<Badge tone="ok">
 					{m.admin_agreement_effective({ version: row.effectiveVersionNumber })}
 				</Badge>

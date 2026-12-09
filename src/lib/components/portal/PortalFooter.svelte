@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PortalLogo from '#lib/components/portal/PortalLogo.svelte';
+	import { DEFAULT_ORGANIZATION_NAME } from '#lib/content-types.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -49,7 +50,7 @@
 			<!-- Free text: a long word wraps rather than widening the page. -->
 			<span class="min-w-0 font-semibold wrap-anywhere">{organizationName}</span>
 		{/if}
-		{#if hasDarkLogo || hasLogo || organizationName !== m.site_title()}
+		{#if hasDarkLogo || hasLogo || organizationName !== DEFAULT_ORGANIZATION_NAME}
 			<span>{m.site_title()}</span>
 		{/if}
 

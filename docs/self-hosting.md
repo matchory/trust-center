@@ -531,9 +531,13 @@ a *new agreement* for the purposes of coverage: someone who accepted version 2
 does not thereby hold version 3. Everyone who needs the new one will be asked to
 accept it. Weigh that before publishing over a wording tweak.
 
-**Templates retire rather than delete.** Retiring one stops it being proposed or
-required; it does not touch the records of people who already signed it, and it
-cannot, because those records are the evidence the agreement exists for.
+**Versions retire; nothing is deleted.** Retiring a published version, from its
+own page, takes it out of force: the newest published version that is still in
+force and complete in every enabled locale takes its place, and if there is none,
+grants that require the agreement are blocked until another version is
+published. It does not touch the records of people who already accepted it, and
+it cannot, because those records are the evidence the agreement exists for. An
+agreement as a whole has no retirement of its own.
 
 ### Requiring one
 

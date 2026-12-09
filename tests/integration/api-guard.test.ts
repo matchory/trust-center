@@ -261,9 +261,27 @@ describe('a refused call is uncacheable too', () => {
 	it('does not reach the public document endpoint', async () => {
 		// `/api/documents/{fileId}` is public-tier and outside the `/api/v1`
 		// surface: it sets `no-store` on the path that has a body to protect,
-		// and what it does on a 404 is its own business. A predicate over
-		// `/api/**` would also have caught `/api/branding/logo`, which is
-		// deliberately `public, max-age=3600`.
+		// and its caching is its own business. A predicate over `/api/**` would
+		// also have caught `/api/branding/logo`, which is deliberately
+		// `public, max-age=3600`. Probed with a 200, not a 404: every 404 that
+		// declares nothing is made `no-store` by a floor of its own in `handle`.
+		const response = await throughHooks(
+			`/api/documents/${randomUUID()}`,
+			'/api/documents/[fileId=uuid]',
+			null,
+			async () => new Response('%PDF-', { status: 200 })
+		);
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get('cache-control')).toBeNull();
+	});
+});
+
+// Wherever it comes from, a 404 that declares nothing is never stored: a shared
+// cache may otherwise keep one by heuristic, and an empty portal section that
+// answered 404 would go on answering it after its first item is published.
+describe('a 404 is never stored', () => {
+	it('makes a 404 that declares nothing no-store', async () => {
 		const response = await throughHooks(
 			`/api/documents/${randomUUID()}`,
 			'/api/documents/[fileId=uuid]',
@@ -272,6 +290,18 @@ describe('a refused call is uncacheable too', () => {
 		);
 
 		expect(response.status).toBe(404);
-		expect(response.headers.get('cache-control')).toBeNull();
+		expect(response.headers.get('cache-control')).toBe('no-store');
+	});
+
+	it('leaves a 404 that declared its own caching alone', async () => {
+		const response = await throughHooks(
+			`/api/documents/${randomUUID()}`,
+			'/api/documents/[fileId=uuid]',
+			null,
+			async () =>
+				new Response(null, { status: 404, headers: { 'cache-control': 'private, max-age=5' } })
+		);
+
+		expect(response.headers.get('cache-control')).toBe('private, max-age=5');
 	});
 });
