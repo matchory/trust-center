@@ -20,12 +20,14 @@ import {
 } from '../setup/fixtures';
 
 /**
- * The audit-sink read inside the snapshot calls `getConfig()`, and the
+ * The snapshot calls `getConfig()` for the audit sink and for mail, and the
  * integration suite runs with no application environment — the same reason
- * `auditsink-status.test.ts` mocks it. Off, which is the default deployment.
+ * `auditsink-status.test.ts` mocks it. The sink off, which is the default
+ * deployment; mail configured, so the attention panel holds only what each
+ * case seeds (the mail-off item is `tests/unit/attention.test.ts`'s).
  */
 vi.mock('../../src/lib/server/config', () => ({
-	getConfig: () => ({ auditSink: { enabled: false } })
+	getConfig: () => ({ auditSink: { enabled: false }, mail: { smtpUrl: 'smtp://mail.test' } })
 }));
 
 let db: Db;
