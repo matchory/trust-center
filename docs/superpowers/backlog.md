@@ -221,21 +221,6 @@ implying a question was sent.
 submit was there all along, and the claim was written from the figure and the status vocabulary
 without opening `+page.server.ts`.
 
-**`PORTAL-REVIEW-REMAINDER` — the portal review's minors that are decisions, not fixes.** What #90
-left of `PORTAL-REVIEW-MINORS`, each skipped with its reason. The four the owner decided on
-2026-12-09 are closed (#93); these remain:
-
-- The navigation may be stale after a client-side navigation; freshness costs a query per navigation.
-- The home page and the documents page treat a row's action differently at narrow widths.
-- `portalLastUpdated` ignores translation edits and category changes; translation tables have no
-  `updated_at`.
-- "Download all": peak memory about twice the 200 MB ceiling and no per-address concurrency bound.
-- A word over 2047 characters in published content raises a Postgres NOTICE per search; a stored
-  vector column would fix it properly.
-- The search field's `maxlength` counts UTF-16 units where the server counts code points.
-- Home coverage gaps that need new rows in the shared serial seed: a public document without a file,
-  and a section link dropped when its section is absent.
-
 ### Performance, all on hot paths
 
 **`LABELS-FULL-SCAN` — `labelIdsForDomain` reads the whole `domain_label` table.** D2. On the
@@ -477,6 +462,32 @@ organisation name with the stored default (`DEFAULT_ORGANIZATION_NAME`, now in `
 rather than the localised `site_title`. A dark-ground-only logo leaving the header as text is the
 logo rule working, and stays. Non-canonical `?access=` spellings stay separate cache keys: any extra
 query parameter splits the cache the same way, so a redirect for this one buys nothing.
+
+**The rest of `PORTAL-REVIEW-REMAINDER` (this change), decided by the owner.** The entry is closed.
+- *Stale navigation after a client-side navigation:* accepted. The pages carry a 60-second shared
+  cache, so the navigation is never fresher than that anyway, and a link to a section emptied
+  mid-visit ends in the designed 404 inside the shell.
+- *A row's action at narrow widths:* the home register now does what the documents page does, the
+  action under the title below 900px and no wrapper for a row that offers nothing.
+- *"Last updated" ignoring translations:* saving a translation stamps its record's `updated_at` for
+  the six types the portal dates (`translation-touch.test.ts`, failing without the `touch` call).
+  Updates are left out, because they count from the day they went out. Categories are left out as
+  decided, because a rename or reorder changes no document's content; groups and agreements are not
+  dated on the portal at all.
+- *"Download all" memory:* at most two archives build at once per process (`claimBundleSlot`), about
+  800 MB at peak; a third request is sent back to `/access?bundle=busy`, which says why, rather than
+  answered with a status page the link would leave the person on. `self-hosting.md` states the
+  sizing.
+- *The over-long-word NOTICE:* search strips runs of 512 or more non-space characters before
+  `to_tsvector`, which removes every word Postgres would refuse (2048 bytes is at least 512
+  characters). The test that captured it also found a NOTICE on every single-word search, from an
+  empty head parsed as a tsquery; the head is now left out. `search.test.ts` fails on either.
+- *`maxlength` in UTF-16 units:* closed as harmless. The browser can only be stricter than the
+  server, which truncates at 200 code points rather than refusing.
+- *Home coverage:* a public document with no file offers nothing at either width, and a posture
+  statement's section link goes while its section is absent, each asserted in
+  `portal-home.serial.spec.ts` inside its own test rather than in the shared seed, so no other
+  spec's counts move.
 
 **German "Besucher" (#93), decided as "Besuchende".** All eleven strings; the glossary's participle
 forms now hold throughout, and `messages-glossary.test.ts` rejects the old word.
