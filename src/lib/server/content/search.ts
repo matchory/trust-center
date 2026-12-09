@@ -10,7 +10,7 @@ import {
 	type PortalSectionKey,
 	type UpdateKind
 } from '../../content-types';
-import { plainText } from '../../markdown/plain';
+import { plainText, segmenter } from '../../markdown/plain';
 import type { Db } from '../db';
 import {
 	answer,
@@ -211,10 +211,7 @@ function excerptOf(text: string, needles: readonly string[], locale: string): st
 	const flat = text.replace(/\s+/g, ' ').trim();
 	if (flat === '') return null;
 
-	const graphemes = Array.from(
-		new Intl.Segmenter(locale, { granularity: 'grapheme' }).segment(flat),
-		(part) => part.segment
-	);
+	const graphemes = Array.from(segmenter(locale, 'grapheme').segment(flat), (part) => part.segment);
 	if (graphemes.length <= EXCERPT) return flat;
 
 	// Lowercasing can change a string's length (a dotted capital I), and then an
@@ -355,8 +352,13 @@ export async function searchPortal(
 		)`
 		: sql`websearch_to_tsquery('simple', ${query})`;
 
+	// `querytree` is `T` for a query no positive word anchors ("-secret", or
+	// "a or -b"): every row lacking a word would match it, which is the whole
+	// portal rather than an answer. Such a query matches nothing instead.
 	const rows = (await db.execute(sql`
-		WITH q AS (SELECT ${tsquery} AS tsq)
+		WITH q AS (
+			SELECT tsq FROM (SELECT ${tsquery} AS tsq) typed WHERE querytree(tsq) <> 'T'
+		)
 		SELECT kind, id, title, source, slug, tier, status, update_kind, published_at, locale, is_fallback
 		FROM (
 			${documents} UNION ALL ${controls} UNION ALL ${answers}
