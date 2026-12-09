@@ -14,6 +14,13 @@ export interface SinkStatus {
 	pending: number;
 	oldestPendingAt: Date | null;
 	lastShippedAt: Date | null;
+	/**
+	 * The time of the newest event inside any batch this sink has received —
+	 * what the archive panel states as "archived up to". Null until something
+	 * has shipped. A batch merely cut, or claimed and not yet shipped, does not
+	 * move it: the sentence is a claim about what the sink holds.
+	 */
+	shippedThroughAt: Date | null;
 	lastError: { reason: ShipmentErrorReason; statusCode: number | null } | null;
 	digestMismatches: number;
 	/** Null when the transport has no such notion, or is not configured. */
@@ -116,18 +123,33 @@ async function lastErrors(
  */
 async function shipmentFacts(
 	db: Db
-): Promise<Map<string, { lastShippedAt: Date | null; digestMismatches: number }>> {
+): Promise<
+	Map<
+		string,
+		{ lastShippedAt: Date | null; shippedThroughAt: Date | null; digestMismatches: number }
+	>
+> {
+	// The event's time is looked up by `seq`, which is unique and indexed, once
+	// per sink rather than once per batch; read as text because `db.execute`
+	// applies no type parsers.
 	const rows = (await db.execute(sql`
-		SELECT sh.sink,
-		       max(sh.shipped_at) AS last_shipped_at,
-		       count(*) FILTER (WHERE sh.digest IS NOT NULL AND sh.digest <> b.digest)::int
-		         AS digest_mismatches
-		FROM audit_batch_shipment sh
-		JOIN audit_batch b ON b.id = sh.batch_id
-		GROUP BY sh.sink
+		SELECT f.sink, f.last_shipped_at, f.digest_mismatches,
+		       (SELECT e.at::text FROM audit_event e WHERE e.seq = f.shipped_max_seq)
+		         AS shipped_through_at
+		FROM (
+			SELECT sh.sink,
+			       max(sh.shipped_at) AS last_shipped_at,
+			       max(b.max_seq) FILTER (WHERE sh.shipped_at IS NOT NULL) AS shipped_max_seq,
+			       count(*) FILTER (WHERE sh.digest IS NOT NULL AND sh.digest <> b.digest)::int
+			         AS digest_mismatches
+			FROM audit_batch_shipment sh
+			JOIN audit_batch b ON b.id = sh.batch_id
+			GROUP BY sh.sink
+		) f
 	`)) as unknown as {
 		sink: string;
 		last_shipped_at: Date | string | null;
+		shipped_through_at: string | null;
 		digest_mismatches: number;
 	}[];
 
@@ -136,6 +158,7 @@ async function shipmentFacts(
 			row.sink,
 			{
 				lastShippedAt: row.last_shipped_at ? new Date(row.last_shipped_at) : null,
+				shippedThroughAt: row.shipped_through_at ? new Date(row.shipped_through_at) : null,
 				digestMismatches: row.digest_mismatches
 			}
 		])
@@ -309,6 +332,7 @@ export async function auditSinkStatus(db: Db): Promise<AuditSinkStatus> {
 			pending: pending[index]!.count,
 			oldestPendingAt: pending[index]!.oldestAt,
 			lastShippedAt: facts.get(sink)?.lastShippedAt ?? null,
+			shippedThroughAt: facts.get(sink)?.shippedThroughAt ?? null,
 			lastError: errors.get(sink) ?? null,
 			digestMismatches: facts.get(sink)?.digestMismatches ?? 0,
 			objectLock: locks[index] ?? null

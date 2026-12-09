@@ -48,7 +48,8 @@ const ENV_VAR_ALLOWED = new Set([
 	'admin_egress_reason_signing_key_missing',
 	'admin_integrations_egress_off',
 	'admin_integrations_error_format',
-	'admin_integrations_secret_missing'
+	'admin_integrations_secret_missing',
+	'admin_auditsink_off'
 ]);
 
 /**
@@ -57,8 +58,6 @@ const ENV_VAR_ALLOWED = new Set([
  * it lands, and the list ends empty.
  */
 export const PENDING: string[] = [
-	// Audit-log archive
-	'admin_auditsink',
 	// Audit log
 	'admin_audit',
 	'audit_actor',

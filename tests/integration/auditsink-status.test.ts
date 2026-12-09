@@ -219,6 +219,30 @@ describe('auditSinkStatus', () => {
 		expect(s3.lastShippedAt).toBeInstanceOf(Date);
 	});
 
+	it('reports how far each sink has received the log, by the time of its newest event', async () => {
+		// The archive panel says "Gesichert bis {time}", which is a claim about
+		// what a sink holds: a batch merely cut, or claimed and not yet shipped,
+		// must not move it. Two batches, only the first shipped to s3.
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.through.first' });
+		const first = await batchCoveringHead();
+		await db
+			.insert(auditBatchShipment)
+			.values({ batchId: first.id, sink: 's3', shippedAt: new Date(), digest: 'x'.repeat(64) });
+		const firstAt = (
+			(await db.execute(
+				sql`SELECT at::text AS at FROM audit_event WHERE seq = (SELECT max(seq) FROM audit_event)`
+			)) as unknown as { at: string }[]
+		)[0]!.at;
+
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.through.second' });
+		await batchCoveringHead();
+
+		const sinks = (await auditSinkStatus(db)).sinks;
+
+		expect(sinks.find((sink) => sink.name === 's3')!.shippedThroughAt).toEqual(new Date(firstAt));
+		expect(sinks.find((sink) => sink.name === 'syslog')!.shippedThroughAt).toBeNull();
+	});
+
 	it('counts a shipped digest that disagrees with the batch as a mismatch', async () => {
 		// §4.3: expected after a purge, not alarming — but it must be visible on
 		// a deployment with no metrics collector, which is most of them.

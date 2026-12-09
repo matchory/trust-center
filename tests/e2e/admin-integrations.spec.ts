@@ -93,14 +93,16 @@ test('the audit sink panel reports a deployment with no sink honestly', async ({
 
 	// Coverage is a comparison of the log's own head against what the batches
 	// recorded, and this deployment has cut none (spec §10).
-	await expect(panel.getByTestId('auditsink-coverage')).toContainText('Es wurde noch kein Stapel');
-	await expect(panel.getByTestId('auditsink-attested')).toContainText('Nie attestiert');
+	await expect(panel.getByTestId('auditsink-coverage')).toContainText('Noch nichts vorgemerkt');
+	await expect(panel.getByTestId('auditsink-attested')).toContainText('Noch kein Betriebsnachweis');
 
 	// The uncovered tail, with no batch to count from: it says the whole log is
 	// outstanding rather than reporting every recorded event as an outstanding
 	// number, which on a deployment that never enabled a sink would read as an
 	// alarm — and would be the unbounded count the panel dropped.
-	await expect(panel.getByTestId('auditsink-tail')).toContainText('Das gesamte Log ist offen');
+	await expect(panel.getByTestId('auditsink-tail')).toContainText(
+		'Bisher ist nichts zur Archivierung vorgemerkt'
+	);
 	// And the ledger total is gone, not merely unread: this string is what the
 	// retired `count(*)` over `audit_event` rendered.
 	await expect(panel.getByTestId('auditsink-coverage')).not.toContainText('Audit-Ereignisse');

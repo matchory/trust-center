@@ -99,11 +99,17 @@ const db = {
 	}
 } as unknown as Db;
 
-const tailQueries = () =>
-	queries.filter((text) => text.includes('audit_event') && text.includes('count(*)'));
+/**
+ * The coverage queries only. The per-sink shipment query also reads
+ * `audit_event`, for the time of the newest event a sink has received, but by
+ * `seq` equality — one index lookup per sink, not a scan this file guards.
+ */
+const coverageQueries = () =>
+	queries.filter((text) => text.includes('audit_event') && !text.includes('audit_batch_shipment'));
 
-const headQueries = () =>
-	queries.filter((text) => text.includes('audit_event') && !text.includes('count(*)'));
+const tailQueries = () => coverageQueries().filter((text) => text.includes('count(*)'));
+
+const headQueries = () => coverageQueries().filter((text) => !text.includes('count(*)'));
 
 beforeEach(() => {
 	vi.clearAllMocks();
