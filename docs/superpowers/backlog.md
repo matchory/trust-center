@@ -81,6 +81,22 @@ recorded on the event (`metaKeysDropped`); at the *read* nothing distinguishes "
 harmless, but no consumer has asked, and inventing the field before there is a reader is how a
 surface grows.
 
+**`OPS-1A-MINORS` — what phase 1a's final review left for later.** From #99's ledger, each
+judged too small to hold the phase back and none reachable without an agent connected
+(`MCP_ENABLED` is off by default):
+
+- A confirmation that fails writes no audit event; only the pending action's row records the outcome.
+- A crash between claiming a pending action and recording its outcome leaves it decided with no
+  outcome, and nothing retries or expires it.
+- Expired `oauth_token` rows are never deleted; no job sweeps them.
+- Two refreshes in parallel from one client revoke the grant, because a refresh token has no grace
+  period for its own reuse.
+- A consent form submitted twice creates two grants and two authorization codes.
+- With MCP turned off while actions are pending, the overview's attention item links to a 404 until
+  those actions expire, up to 24 hours.
+- `ops-pending.test.ts` calls `expirePendingActions` over the whole table rather than over the rows it
+  created, against "Prefer deletes scoped to rows the file created".
+
 ### Product gaps
 
 **`OPS-PHASE-1B` — the remaining content types on operations.** From phase 1a (operations spec
@@ -246,21 +262,6 @@ implying a question was sent.
 **An earlier draft of this entry said the state was unreachable from the rail. It was wrong** — the
 submit was there all along, and the claim was written from the figure and the status vocabulary
 without opening `+page.server.ts`.
-
-**`PORTAL-REVIEW-REMAINDER` — the portal review's minors that are decisions, not fixes.** What #90
-left of `PORTAL-REVIEW-MINORS`, each skipped with its reason. The four the owner decided on
-2026-12-09 are closed (#93); these remain:
-
-- The navigation may be stale after a client-side navigation; freshness costs a query per navigation.
-- The home page and the documents page treat a row's action differently at narrow widths.
-- `portalLastUpdated` ignores translation edits and category changes; translation tables have no
-  `updated_at`.
-- "Download all": peak memory about twice the 200 MB ceiling and no per-address concurrency bound.
-- A word over 2047 characters in published content raises a Postgres NOTICE per search; a stored
-  vector column would fix it properly.
-- The search field's `maxlength` counts UTF-16 units where the server counts code points.
-- Home coverage gaps that need new rows in the shared serial seed: a public document without a file,
-  and a section link dropped when its section is absent.
 
 ### Performance, all on hot paths
 
