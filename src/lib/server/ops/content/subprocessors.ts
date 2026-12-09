@@ -1,0 +1,291 @@
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { recordEvent } from '../../audit';
+import {
+	createSubprocessor,
+	deleteSubprocessor,
+	getSubprocessorForAdmin,
+	listSubprocessorsForAdmin,
+	setSubprocessorTranslation,
+	updateSubprocessor
+} from '../../content/subprocessors';
+import type { Db } from '../../db';
+import { subprocessor } from '../../db/schema';
+import { slugField } from '../../slug';
+import { actorToAudit, defineOperation, type OpContext } from '../define';
+import { OpError } from '../errors';
+import {
+	expectedUpdatedAt,
+	lockCurrent,
+	optionalDate,
+	optionalText,
+	publishOnly,
+	readTranslationInput,
+	translationsInput,
+	withIsoUpdatedAt
+} from './shared';
+
+/**
+ * The subprocessors editor's actions as operations (operations spec
+ * §Operations), one to one with `admin/subprocessors/*`, so their audit
+ * events are the console's events. Every content section is open to
+ * approvers, so every operation here needs `approver`.
+ */
+
+const subprocessorAdmin = z.object({
+	id: z.string(),
+	slug: z.string(),
+	name: z.string(),
+	legalEntity: z.string(),
+	country: z.string(),
+	region: z.string(),
+	hostingProvider: z.string().nullable(),
+	dpaUrl: z.string().nullable(),
+	startedAt: z.string().nullable(),
+	endedAt: z.string().nullable(),
+	published: z.boolean(),
+	position: z.number(),
+	coverage: z.enum(['addition-unannounced', 'removal-unannounced']).nullable(),
+	translations: z.array(
+		z.object({ locale: z.string(), purpose: z.string(), dataCategories: z.string() })
+	),
+	updatedAt: z.string()
+});
+
+const byId = z.object({ id: z.string().uuid() });
+
+/** The day an operation speaks of; the columns hold midnight UTC. */
+const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
+
+const withDays = <T extends { startedAt: Date | null; endedAt: Date | null; updatedAt: Date }>(
+	row: T
+) => ({ ...withIsoUpdatedAt(row), startedAt: day(row.startedAt), endedAt: day(row.endedAt) });
+
+async function adminShape(db: Db, id: string) {
+	const row = await getSubprocessorForAdmin(db, id);
+	if (!row) throw new OpError('not_found');
+	return withDays(row);
+}
+
+/** The audit fields every event of an operation carries besides its meta. */
+const audited = (ctx: OpContext, id: string) => ({
+	actor: actorToAudit(ctx.actor),
+	subjectType: 'subprocessor',
+	subjectId: id,
+	ip: ctx.ip,
+	ua: ctx.ua
+});
+
+/** ISO 3166-1 alpha-2, which Intl.DisplayNames resolves on the portal. */
+const country = z
+	.string()
+	.trim()
+	.regex(/^[A-Z]{2}$/);
+
+export const listSubprocessors = defineOperation({
+	name: 'subprocessors.list',
+	summary: 'List every subprocessor, published or not, with its translations.',
+	role: 'approver',
+	readOnly: true,
+	agent: 'allowed',
+	input: z.object({}),
+	output: z.array(subprocessorAdmin),
+	run: async (ctx) => (await listSubprocessorsForAdmin(ctx.db)).map(withDays)
+});
+
+export const getSubprocessor = defineOperation({
+	name: 'subprocessors.get',
+	summary: 'Read one subprocessor, including the updatedAt an update must send back.',
+	role: 'approver',
+	readOnly: true,
+	agent: 'allowed',
+	input: byId,
+	output: subprocessorAdmin,
+	run: async (ctx, input) => adminShape(ctx.db, input.id)
+});
+
+export const createSubprocessorOp = defineOperation({
+	name: 'subprocessors.create',
+	summary:
+		'Create an unpublished subprocessor. The country is an upper-case ISO 3166-1 alpha-2 code. Give it a purpose and data categories with subprocessors.set_translations.',
+	role: 'approver',
+	// A new subprocessor is never public (the console's create form has no
+	// published flag), so creating one needs nobody's confirmation.
+	agent: 'allowed',
+	uniqueField: 'slug',
+	input: z.object({
+		slug: slugField,
+		name: z.string().trim().min(1),
+		legalEntity: z.string().trim().min(1),
+		country,
+		region: z.string().trim().min(1)
+	}),
+	output: subprocessorAdmin,
+	run: async (ctx, input) => {
+		const id = await createSubprocessor(ctx.db, {
+			...input,
+			hostingProvider: null,
+			dpaUrl: null,
+			startedAt: null,
+			endedAt: null
+		});
+		await recordEvent(ctx.db, {
+			action: 'subprocessor.created',
+			...audited(ctx, id),
+			meta: { slug: input.slug, country: input.country }
+		});
+		return adminShape(ctx.db, id);
+	}
+});
+
+const toDate = (value: string | null) => (value ? new Date(value) : null);
+
+export const updateSubprocessorOp = defineOperation({
+	name: 'subprocessors.update',
+	summary:
+		"Change a subprocessor's slug, name, legal entity, country, region, position, published flag, hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none).",
+	role: 'approver',
+	uniqueField: 'slug',
+	input: z.object({
+		id: z.string().uuid(),
+		expectedUpdatedAt,
+		slug: slugField,
+		name: z.string().trim().min(1),
+		legalEntity: z.string().trim().min(1),
+		country,
+		region: z.string().trim().min(1),
+		position: z.number().int(),
+		published: z.boolean(),
+		hostingProvider: optionalText,
+		dpaUrl: optionalText,
+		startedAt: optionalDate,
+		endedAt: optionalDate
+	}),
+	output: subprocessorAdmin,
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({
+				slug: subprocessor.slug,
+				name: subprocessor.name,
+				legalEntity: subprocessor.legalEntity,
+				country: subprocessor.country,
+				region: subprocessor.region,
+				position: subprocessor.position,
+				published: subprocessor.published,
+				hostingProvider: subprocessor.hostingProvider,
+				dpaUrl: subprocessor.dpaUrl,
+				startedAt: subprocessor.startedAt,
+				endedAt: subprocessor.endedAt
+			})
+			.from(subprocessor)
+			.where(eq(subprocessor.id, input.id));
+		return row ? { ...row, startedAt: day(row.startedAt), endedAt: day(row.endedAt) } : null;
+	},
+	agent: (input, current) =>
+		publishOnly(input, current, {
+			published: (row) => row.published,
+			compare: [
+				'slug',
+				'name',
+				'legalEntity',
+				'country',
+				'region',
+				'position',
+				'hostingProvider',
+				'dpaUrl',
+				'startedAt',
+				'endedAt'
+			],
+			field: 'published'
+		}),
+	describe: (input, current) =>
+		`${input.published ? 'Publish' : 'Withdraw'} the subprocessor ${current?.slug ?? input.slug}`,
+	run: async (ctx, input) => {
+		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+		const meta = {
+			slug: input.slug,
+			name: input.name,
+			legalEntity: input.legalEntity,
+			country: input.country,
+			region: input.region,
+			position: input.position,
+			published: input.published,
+			hostingProvider: input.hostingProvider,
+			dpaUrl: input.dpaUrl,
+			startedAt: toDate(input.startedAt),
+			endedAt: toDate(input.endedAt)
+		};
+		await updateSubprocessor(ctx.db, input.id, meta);
+		await recordEvent(ctx.db, {
+			action: resolveMetaAction('subprocessor', meta, (data) => data.published),
+			...audited(ctx, input.id),
+			meta: { ...meta, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
+		});
+		return adminShape(ctx.db, input.id);
+	}
+});
+
+export const setSubprocessorTranslations = defineOperation({
+	name: 'subprocessors.set_translations',
+	summary:
+		"Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged.",
+	role: 'approver',
+	agent: 'allowed',
+	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
+	output: subprocessorAdmin,
+	run: async (ctx, input) => {
+		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+		const values = readTranslationInput(input.translations, {
+			required: ['purpose', 'dataCategories']
+		});
+		for (const [locale, entry] of values) {
+			await setSubprocessorTranslation(ctx.db, input.id, locale, {
+				purpose: entry.purpose!,
+				dataCategories: entry.dataCategories!
+			});
+		}
+		await updateSubprocessor(ctx.db, input.id, {});
+		await recordEvent(ctx.db, {
+			action: translationAction('subprocessor'),
+			...audited(ctx, input.id),
+			meta: { locales: [...values.keys()] }
+		});
+		return adminShape(ctx.db, input.id);
+	}
+});
+
+export const deleteSubprocessorOp = defineOperation({
+	name: 'subprocessors.delete',
+	summary:
+		'Delete a subprocessor and its translations. Deleting a published one waits for your person to confirm it.',
+	role: 'approver',
+	destructive: true,
+	// Deleting a published subprocessor takes it off the portal: a change of
+	// what visitors see, which is the person's to confirm, as a withdrawal is.
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({ slug: subprocessor.slug, published: subprocessor.published })
+			.from(subprocessor)
+			.where(eq(subprocessor.id, input.id));
+		return row ?? null;
+	},
+	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
+	describe: (input, current) => `Delete the published subprocessor ${current?.slug ?? input.id}`,
+	input: byId,
+	output: z.object({ deleted: z.literal(true) }),
+	run: async (ctx, input) => {
+		if (!(await deleteSubprocessor(ctx.db, input.id))) throw new OpError('not_found');
+		await recordEvent(ctx.db, { action: 'subprocessor.deleted', ...audited(ctx, input.id) });
+		return { deleted: true as const };
+	}
+});
+
+export const SUBPROCESSOR_OPERATIONS = [
+	listSubprocessors,
+	getSubprocessor,
+	createSubprocessorOp,
+	updateSubprocessorOp,
+	setSubprocessorTranslations,
+	deleteSubprocessorOp
+];

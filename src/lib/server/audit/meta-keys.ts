@@ -284,6 +284,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 
 	// --- Subprocessors -------------------------------------------------------
 	'subprocessor.created': ['slug', 'country'],
+	// `confirmedVia` when a person confirmed an agent's change of the published
+	// flag (operations spec §Agent modes).
 	'subprocessor.updated': [
 		'slug',
 		'name',
@@ -295,7 +297,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'hostingProvider',
 		'dpaUrl',
 		'startedAt',
-		'endedAt'
+		'endedAt',
+		'confirmedVia'
 	],
 	'subprocessor.published': [
 		'slug',
@@ -308,7 +311,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'hostingProvider',
 		'dpaUrl',
 		'startedAt',
-		'endedAt'
+		'endedAt',
+		'confirmedVia'
 	],
 	'subprocessor.translation.updated': ['locales'],
 	'subprocessor.deleted': [],
