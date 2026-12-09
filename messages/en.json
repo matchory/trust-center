@@ -321,6 +321,7 @@
 	"admin_error_pattern": "An exact domain (acme.example), or a domain with one leading wildcard (*.acme.example).",
 	"admin_error_required": "Please fill in this field.",
 	"admin_error_slug": "Use only lowercase letters, digits and hyphens.",
+	"admin_error_stale": "Someone changed this since you opened it. Reload to see their version.",
 	"admin_evidence": "Evidence",
 	"admin_expires_at": "Access ends",
 	"admin_fact_asserted_at": "Reported",

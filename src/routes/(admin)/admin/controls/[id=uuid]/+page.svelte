@@ -37,6 +37,14 @@
 
 <PageHeader title={data.control.slug} />
 
+<!-- Either form refused because the record changed since this page loaded:
+     a person's edit, or their agent's, landed first. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
+
 <div class="mb-8">
 	<DescriptionList>
 		<dt>{m.admin_status()}</dt>
@@ -49,6 +57,9 @@
 </div>
 
 <form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+	<!-- The version this page loaded: saving over a newer one is refused
+	     rather than silently overwriting it (operations spec §Operations). -->
+	<input type="hidden" name="expectedUpdatedAt" value={data.control.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_slug()}>
@@ -107,6 +118,9 @@
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
+	<!-- The version this page loaded: saving over a newer one is refused
+	     rather than silently overwriting it (operations spec §Operations). -->
+	<input type="hidden" name="expectedUpdatedAt" value={data.control.updatedAt.toISOString()} />
 	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}
 			<Panel>

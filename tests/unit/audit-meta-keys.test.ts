@@ -94,18 +94,11 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	{
 		file: 'src/lib/server/admin/actions.ts',
 		expr: '`${opts.type}.deleted`',
-		actions: [
-			'answer.deleted',
-			'certification.deleted',
-			'control.deleted',
-			'posture.deleted',
-			'subprocessor.deleted',
-			'update.deleted'
-		],
+		actions: ['certification.deleted', 'posture.deleted', 'subprocessor.deleted', 'update.deleted'],
 		note:
-			'removeAction, from its six call sites: one per content type whose deletion reads ' +
-			'nothing first. A seventh caller adds its name here, or check D reports the one it ' +
-			'declared as dead.'
+			'removeAction, from its four call sites: one per content type whose deletion reads ' +
+			'nothing first. Controls and FAQ answers delete through their operations now. A fifth ' +
+			'caller adds its name here, or check D reports the one it declared as dead.'
 	}
 ];
 
@@ -741,7 +734,10 @@ describe('audit meta keys are frozen per action name', () => {
 		// A scan that finds nothing is a broken scan, not a clean tree.
 		expect(sites.length).toBeGreaterThan(40);
 		expect(sites.some((site) => site.keys.length > 0)).toBe(true);
-		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(10);
+		// Eight: controls and FAQ answers moved onto operations (operations spec
+		// phase 1a), whose call sites check A reads directly. Phase 1b moves the
+		// rest, and this count falls with each.
+		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(8);
 		expect(editors.filter((editor) => editor.kind === 'translations').length).toBeGreaterThan(0);
 	});
 

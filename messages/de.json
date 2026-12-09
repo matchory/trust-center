@@ -321,6 +321,7 @@
 	"admin_error_pattern": "Eine genaue Domain (acme.example) oder eine Domain mit einem vorangestellten Platzhalter (*.acme.example).",
 	"admin_error_required": "Bitte füllen Sie dieses Feld aus.",
 	"admin_error_slug": "Bitte nur Kleinbuchstaben, Ziffern und Bindestriche verwenden.",
+	"admin_error_stale": "Jemand hat das inzwischen geändert. Laden Sie die Seite neu, um die aktuelle Fassung zu sehen.",
 	"admin_evidence": "Nachweise",
 	"admin_expires_at": "Zugang endet am",
 	"admin_fact_asserted_at": "Gemeldet am",

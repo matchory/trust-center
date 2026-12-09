@@ -1,0 +1,109 @@
+import { error, fail, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
+import type { AdminActionFailure } from '../../admin/actions';
+import { clientIp } from '../../http/client-ip';
+import type { AnyOperation } from '../define';
+import { OpError } from '../errors';
+import { runOperation } from '../run';
+
+/**
+ * An operation's failure, as the console has always said it (operations spec
+ * §Transports): pages read `form.field`, `form.locale` and `form.message`, so
+ * moving an editor onto operations changes none of them. Anything that is not
+ * an `OpError` is a fault and is rethrown as one.
+ */
+export function formFailure(
+	cause: unknown,
+	fallbackField: string
+): ActionFailure<AdminActionFailure> {
+	if (!(cause instanceof OpError)) throw cause;
+
+	switch (cause.code) {
+		case 'invalid':
+			// The top-level field, as `invalidFail` reports a Zod path: the form's
+			// input is named `evidence`, not `evidence.0`.
+			return fail<AdminActionFailure>(400, {
+				field: cause.field?.split('.')[0] || fallbackField,
+				...(cause.locale !== undefined && { locale: cause.locale })
+			});
+		case 'conflict': {
+			const field = cause.field ?? fallbackField;
+			return fail<AdminActionFailure>(409, {
+				field,
+				message: field === 'expectedUpdatedAt' ? 'stale' : 'duplicate'
+			});
+		}
+		case 'precondition':
+			return fail<AdminActionFailure>(409, {
+				field: cause.field ?? fallbackField,
+				message: 'precondition'
+			});
+		case 'not_found':
+			error(404, 'Not found');
+		case 'forbidden':
+			error(403, 'Forbidden');
+		case 'confirmation_required':
+			// A console call is the person acting, so the runner never asks it
+			// to confirm; reaching here is a bug, and it says so as a fault.
+			throw cause;
+	}
+}
+
+/**
+ * The console's `field.locale` inputs as an operation's `translations`
+ * record, for the enabled locales. A field the form did not send is left
+ * out; the operation applies the console's rules to what is there.
+ */
+export function translationsFromForm(
+	form: FormData,
+	locales: readonly string[],
+	fields: readonly string[]
+): Record<string, Record<string, string>> {
+	const translations: Record<string, Record<string, string>> = {};
+	for (const locale of locales) {
+		for (const field of fields) {
+			const value = form.get(`${field}.${locale}`);
+			if (value === null) continue;
+			(translations[locale] ??= {})[field] = String(value);
+		}
+	}
+	return translations;
+}
+
+type AdminEvent = Pick<RequestEvent, 'request' | 'locals' | 'getClientAddress' | 'params'>;
+
+interface FormActionOptions {
+	/** The operation's input, from the submitted form and the route. */
+	read: (form: FormData, event: AdminEvent) => unknown;
+	/** After a success: a redirect, typically. Without one the action answers `{ saved: true }`. */
+	onSuccess?: (result: unknown, event: AdminEvent) => void;
+	/** A delete lands on the list whether or not the row was still there. */
+	onNotFound?: (event: AdminEvent) => void;
+	fallbackField: string;
+}
+
+/**
+ * A console form action over an operation: the person signed in to the
+ * console is the actor, and the operation's checks, transaction and audit
+ * event are the ones MCP's tool runs (operations spec §Transports).
+ */
+export function formAction(op: AnyOperation, opts: FormActionOptions) {
+	return async (event: AdminEvent) => {
+		const form = await event.request.formData();
+		let result: unknown;
+		try {
+			result = await runOperation(
+				op,
+				{ staffId: event.locals.staff!.id, via: { kind: 'console' } },
+				opts.read(form, event),
+				{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
+			);
+		} catch (cause) {
+			if (opts.onNotFound && cause instanceof OpError && cause.code === 'not_found') {
+				opts.onNotFound(event);
+			}
+			return formFailure(cause, opts.fallbackField);
+		}
+		opts.onSuccess?.(result, event);
+		return { saved: true };
+	};
+}
