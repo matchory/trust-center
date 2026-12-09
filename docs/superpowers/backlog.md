@@ -48,6 +48,17 @@ rests on argument rather than a run, it says so.
 
 ## Open
 
+### Visuals project — found during the copy rewrite (2026-12)
+
+Things the copy rewrite could not fix with words alone, collected for the visuals and UX projects
+that follow it.
+
+- **Request detail, "Frühere Aktivitäten" shows raw action names** (`access_request.pending`) instead
+  of the audit log's sentences. The audit log already renders these as sentences; this panel does not.
+- **Invite form, "Sprache der Einladung" lists locale codes** (`de`, `en`) instead of language names.
+- **Request provenance reads "wartet seit 0 Std." in the first hour.** Below an hour it should say
+  minutes, or nothing; that is a formatting branch, not a string.
+
 ### Correctness and exposure
 
 **`RATE-PREAUTH` — an unauthenticated `/api/v1` caller consumes no rate-limit slot.**
