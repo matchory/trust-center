@@ -58,10 +58,6 @@ const ENV_VAR_ALLOWED = new Set([
  * it lands, and the list ends empty.
  */
 export const PENDING: string[] = [
-	// Mail
-	'mail_subscription',
-	'mail_verify',
-	'mail_',
 	// Legal strings
 	'record_',
 	'download_confidentiality_notice',

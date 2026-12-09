@@ -63,6 +63,12 @@ that follow it.
   `ACME.EXAMPLE`). Capitals make an identifier harder to read and turn a domain into something it is
   not; the guide's "eyebrow" smell. Document rows should show the document's name, not its slug.
 
+- **Request and subscribe pages promise mail on a deployment that cannot send it.** With `SMTP_URL`
+  unset (a supported configuration), "ein Bestätigungslink ist unterwegs" is false: the mail is
+  queued and never drained, and the visitor waits for nothing. The copy cannot fix this without
+  hedging every deployment's sentence; the pages need to know mail is off and say so, or not offer
+  the form. Found by the copy rewrite's mail check.
+
 ### Correctness and exposure
 
 **`RATE-PREAUTH` — an unauthenticated `/api/v1` caller consumes no rate-limit slot.**
