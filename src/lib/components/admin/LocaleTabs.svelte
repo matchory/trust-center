@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CircleCheck } from '@lucide/svelte';
+	import { endonym } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -46,7 +47,10 @@
 </script>
 
 {#snippet chip(locale: string, state: { missing: number; total: number })}
-	{locale}
+	<!-- The language's own name, as the invite form and the portal's switcher
+	     show it: "de" is a code an operator has to decode. `lang` so a screen
+	     reader says "Deutsch" as German (WCAG 3.1.2). -->
+	<span lang={locale}>{endonym(locale)}</span>
 	{#if state.missing === 0}
 		<CircleCheck size={12} class="ml-1 text-ok" aria-hidden="true" />
 	{:else if state.missing === state.total}
@@ -111,7 +115,7 @@
 	>
 		{#if layout === 'stacked'}
 			<p class="mb-2 text-xs {state.missing > 0 ? 'text-warn' : 'text-ink-muted'}">
-				{locale.toUpperCase()} · {state.missing === 0
+				<span lang={locale}>{endonym(locale)}</span> · {state.missing === 0
 					? m.admin_locale_complete()
 					: m.admin_locale_fields_missing({ count: state.missing })}
 			</p>
