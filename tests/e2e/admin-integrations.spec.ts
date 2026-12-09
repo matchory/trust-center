@@ -46,7 +46,9 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 	// its token, the key docs/self-hosting.md §12 is looked up by (issue #12).
 	await submitAndWait(page, 'endpoint-test', '?/test');
 	const testResult = page.getByTestId('endpoint-test-result');
-	await expect(testResult).toContainText('Nichts hat den Container verlassen');
+	await expect(testResult).toContainText(
+		'Nichts wurde gesendet: Der Versand von Ereignissen ist abgeschaltet'
+	);
 	await expect(testResult).toContainText('(egress_disabled)');
 
 	// A URL the destination rules refuse is an operator typo, not a 500.

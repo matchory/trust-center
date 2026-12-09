@@ -40,14 +40,23 @@ const EN_FORBIDDEN = [
 const ENV_VAR = /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
 
 /**
+ * Messages that tell an operator which setting to change. The variable's name
+ * is the one piece of machinery such a message cannot do without.
+ */
+const ENV_VAR_ALLOWED = new Set([
+	'admin_egress_reason_egress_disabled',
+	'admin_egress_reason_signing_key_missing',
+	'admin_integrations_egress_off',
+	'admin_integrations_error_format',
+	'admin_integrations_secret_missing'
+]);
+
+/**
  * Key prefixes not yet rewritten, one group per area of the rewrite. A key is
  * exempt while any prefix here matches it; each area removes its own group as
  * it lands, and the list ends empty.
  */
 export const PENDING: string[] = [
-	// Integrations
-	'admin_integrations',
-	'admin_egress',
 	// Audit-log archive
 	'admin_auditsink',
 	// Audit log
@@ -148,7 +157,8 @@ describe('the copy glossary', () => {
 			offences(en, (text, key) => {
 				const pattern = EN_FORBIDDEN.find((re) => re.test(text));
 				if (pattern) return text.match(pattern)![0];
-				if (!key.endsWith('_hint') && ENV_VAR.test(text)) return text.match(ENV_VAR)![0];
+				if (!key.endsWith('_hint') && !ENV_VAR_ALLOWED.has(key) && ENV_VAR.test(text))
+					return text.match(ENV_VAR)![0];
 
 				return null;
 			})
