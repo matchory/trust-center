@@ -81,7 +81,7 @@ export async function listPublicCertifications(
 			id: row.id,
 			slug: row.slug,
 			framework: row.framework,
-			issuer: row.issuer ?? '',
+			issuer: row.issuer,
 			scope: scope.value,
 			scopeLocale: scope.locale,
 			isScopeFallback: scope.isFallback,
@@ -104,6 +104,7 @@ export interface AdminCertification {
 	certificateDocumentId: string | null;
 	published: boolean;
 	position: number;
+	updatedAt: Date;
 	translations: { locale: string; scope: string }[];
 }
 

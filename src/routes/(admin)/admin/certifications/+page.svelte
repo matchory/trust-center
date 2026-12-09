@@ -31,7 +31,7 @@
 	rows={data.certifications}
 	{columns}
 	testIdPrefix="certifications"
-	searchText={(item) => [item.slug, item.framework, item.issuer].join(' ')}
+	searchText={(item) => [item.slug, item.framework, item.issuer ?? ''].join(' ')}
 >
 	{#snippet cell(item, key)}
 		{#if key === 'framework'}
@@ -42,7 +42,7 @@
 				{item.framework}
 			</a>
 			<span class="ml-2 font-mono text-sm text-ink-muted">{item.slug}</span>
-		{:else if key === 'issuer'}{item.issuer}
+		{:else if key === 'issuer'}{item.issuer ?? '—'}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}{/if}
 	{/snippet}
 </DataTable>

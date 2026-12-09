@@ -26,7 +26,7 @@
 	</Field>
 
 	<Field label={m.admin_issuer()}>
-		<Input data-testid="certification-issuer" name="issuer" required />
+		<Input data-testid="certification-issuer" name="issuer" />
 	</Field>
 
 	{#if form?.field === 'slug'}

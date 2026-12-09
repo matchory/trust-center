@@ -1,0 +1,300 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { seedStaff } from '../setup/fixtures';
+
+/**
+ * The certification operations (operations spec §Operations): the console's
+ * actions, one to one, so their audit events are the console's events, plus
+ * the concurrency check and the agent modes the console never needed.
+ */
+beforeAll(async () => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'ops-certifications-'))
+	});
+});
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	const { getOperation } = await import('../../src/lib/server/ops/registry');
+	await import('../../src/lib/server/ops/index');
+	const { runOperation } = await import('../../src/lib/server/ops/run');
+	return { db: getDb(), schema, getOperation, runOperation };
+}
+
+const staff: string[] = [];
+const grants: string[] = [];
+const clients: string[] = [];
+const certifications: string[] = [];
+
+afterAll(async () => {
+	const { db, schema } = await modules();
+	if (certifications.length > 0) {
+		await db.delete(schema.certification).where(inArray(schema.certification.id, certifications));
+	}
+	if (grants.length > 0) {
+		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
+		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
+	}
+	if (clients.length > 0) {
+		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
+	}
+	if (staff.length > 0)
+		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+});
+
+async function person(): Promise<string> {
+	const { db } = await modules();
+	const id = await seedStaff(db);
+	staff.push(id);
+	return id;
+}
+
+async function agentOf(staffId: string) {
+	const { db, schema } = await modules();
+	const [client] = await db
+		.insert(schema.oauthClient)
+		.values({
+			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
+			host: 'agent.example',
+			metadata: {},
+			fetchedAt: new Date(),
+			cacheUntil: new Date()
+		})
+		.returning({ id: schema.oauthClient.id });
+	clients.push(client!.id);
+	const [grant] = await db
+		.insert(schema.oauthGrant)
+		.values({
+			staffUserId: staffId,
+			clientId: client!.id,
+			clientHost: 'agent.example',
+			resource: 'https://trust.example.com/mcp'
+		})
+		.returning({ id: schema.oauthGrant.id });
+	grants.push(grant!.id);
+	return {
+		staffId,
+		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
+	};
+}
+
+const inConsole = (staffId: string) => ({ staffId, via: { kind: 'console' as const } });
+type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
+
+async function run(name: string, actor: Actor, input: unknown) {
+	const { getOperation, runOperation } = await modules();
+	const op = getOperation(name);
+	if (!op) throw new Error(`no operation ${name}`);
+	return runOperation(op, actor, input, { locale: 'en' });
+}
+
+async function caught(promise: Promise<unknown>) {
+	try {
+		await promise;
+	} catch (error) {
+		return error;
+	}
+	throw new Error('expected a refusal');
+}
+
+type AdminCertification = {
+	id: string;
+	slug: string;
+	framework: string;
+	issuer: string | null;
+	updatedAt: string;
+	published: boolean;
+};
+
+async function newCertification(actor: Actor): Promise<AdminCertification> {
+	const created = (await run('certifications.create', actor, {
+		slug: `ops-cert-${randomUUID().slice(0, 8)}`,
+		framework: 'ISO 27001',
+		issuer: 'TÜV'
+	})) as AdminCertification;
+	certifications.push(created.id);
+	return created;
+}
+
+async function events(action: string, subjectId: string) {
+	const { db, schema } = await modules();
+	return db
+		.select()
+		.from(schema.auditEvent)
+		.where(and(eq(schema.auditEvent.action, action), eq(schema.auditEvent.subjectId, subjectId)));
+}
+
+function updateInput(current: AdminCertification, overrides: Record<string, unknown> = {}) {
+	return {
+		id: current.id,
+		expectedUpdatedAt: current.updatedAt,
+		slug: current.slug,
+		framework: current.framework,
+		issuer: current.issuer,
+		position: 0,
+		published: false,
+		certificateDocumentId: null,
+		validFrom: null,
+		validUntil: null,
+		...overrides
+	};
+}
+
+describe('certification operations', () => {
+	it('create without an issuer stores null', async () => {
+		const id = await person();
+		const created = (await run('certifications.create', inConsole(id), {
+			slug: `ops-cert-${randomUUID().slice(0, 8)}`,
+			framework: 'SOC 2',
+			issuer: null
+		})) as AdminCertification;
+		certifications.push(created.id);
+
+		expect(created.issuer).toBeNull();
+		const [event] = await events('certification.created', created.id);
+		expect(event).toMatchObject({
+			actorId: id,
+			meta: { slug: created.slug, framework: 'SOC 2' }
+		});
+	});
+
+	it('update writes certification.updated with the console meta', async () => {
+		const id = await person();
+		const created = await newCertification(inConsole(id));
+
+		const updated = (await run(
+			'certifications.update',
+			inConsole(id),
+			updateInput(created, { position: 4, issuer: null, validUntil: '2027-03-01' })
+		)) as { position: number; issuer: string | null; validUntil: string | null };
+
+		expect(updated).toMatchObject({ position: 4, issuer: null, validUntil: '2027-03-01' });
+		const [event] = await events('certification.updated', created.id);
+		expect(event).toMatchObject({
+			actorId: id,
+			meta: {
+				slug: created.slug,
+				framework: 'ISO 27001',
+				issuer: null,
+				position: 4,
+				published: false,
+				certificateDocumentId: null,
+				validFrom: null,
+				validUntil: '2027-03-01T00:00:00.000Z'
+			}
+		});
+	});
+
+	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
+		const id = await person();
+		const created = await newCertification(inConsole(id));
+		await run('certifications.update', inConsole(id), updateInput(created, { position: 1 }));
+
+		expect(
+			await caught(
+				run('certifications.update', inConsole(id), updateInput(created, { position: 9 }))
+			)
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
+		expect(await events('certification.updated', created.id)).toHaveLength(1);
+		const current = (await run('certifications.get', inConsole(id), { id: created.id })) as {
+			position: number;
+		};
+		expect(current.position).toBe(1);
+	});
+
+	it('taken slug is a conflict on slug', async () => {
+		const id = await person();
+		const first = await newCertification(inConsole(id));
+		const second = await newCertification(inConsole(id));
+
+		expect(
+			await caught(
+				run('certifications.update', inConsole(id), updateInput(second, { slug: first.slug }))
+			)
+		).toMatchObject({ code: 'conflict', field: 'slug' });
+	});
+
+	it('publishing through an agent needs confirmation; with other changes it is invalid on published', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newCertification(agent);
+
+		expect(
+			await caught(run('certifications.update', agent, updateInput(created, { published: true })))
+		).toMatchObject({ code: 'confirmation_required', pendingActionId: expect.any(String) });
+		expect(
+			await caught(
+				run('certifications.update', agent, updateInput(created, { published: true, position: 9 }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'published' });
+
+		const current = (await run('certifications.get', agent, {
+			id: created.id
+		})) as AdminCertification;
+		expect(current.published).toBe(false);
+		const waiting = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+		expect(waiting).toHaveLength(1);
+	});
+
+	// A certification has one required translated field, so a locale cannot be
+	// half-filled: the console skips one whose scope is empty. The half-filled
+	// refusal is pinned on answers, which require two. What remains to refuse
+	// here is a locale the deployment does not enable.
+	it('set_translations skips an empty locale and refuses one that is not enabled', async () => {
+		const id = await person();
+		const created = await newCertification(inConsole(id));
+
+		const result = (await run('certifications.set_translations', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			translations: { en: { scope: '   ' }, de: { scope: 'Rechenzentrum' } }
+		})) as {
+			translations: { locale: string; scope: string }[];
+			updatedAt: string;
+		};
+		expect(result.translations).toEqual([{ locale: 'de', scope: 'Rechenzentrum' }]);
+		const [event] = await events('certification.translation.updated', created.id);
+		expect(event).toMatchObject({ meta: { locales: ['de'] } });
+
+		expect(
+			await caught(
+				run('certifications.set_translations', inConsole(id), {
+					id: created.id,
+					expectedUpdatedAt: result.updatedAt,
+					translations: { fr: { scope: 'Centre' } }
+				})
+			)
+		).toMatchObject({ code: 'invalid', locale: 'fr' });
+	});
+
+	it('deleting a published certification through an agent needs confirmation', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newCertification(inConsole(id));
+		await run('certifications.update', inConsole(id), updateInput(created, { published: true }));
+
+		expect(await caught(run('certifications.delete', agent, { id: created.id }))).toMatchObject({
+			code: 'confirmation_required'
+		});
+		expect(await run('certifications.get', agent, { id: created.id })).toMatchObject({
+			published: true
+		});
+	});
+});

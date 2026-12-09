@@ -3,6 +3,7 @@ import { expect, test } from './fixtures';
 import { UPDATE_KINDS } from '../../src/lib/content-types';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	certification,
 	document as documentTable,
 	documentTranslation,
 	outboundEmail,
@@ -371,6 +372,31 @@ test.describe('fixture theme', () => {
 		const link = status.getByRole('link', { name: /^Status page/ });
 		await expect(link).toHaveAttribute('href', FIXTURE_THEME.statusPageUrl);
 		await expect(link).toHaveAttribute('rel', 'noreferrer noopener external');
+	});
+
+	// "Audited by ." would claim an audit by nobody; without an issuer the row
+	// says nothing of one and keeps its validity.
+	test('a certification without an issuer shows no "Audited by"', async ({ page }) => {
+		const [target, other] = seed!.certifications;
+		const [before] = await db
+			.select({ issuer: certification.issuer })
+			.from(certification)
+			.where(eq(certification.id, target!.id));
+		await db.update(certification).set({ issuer: null }).where(eq(certification.id, target!.id));
+		try {
+			await page.goto('/en');
+			const panel = page.getByTestId('stand-panel');
+			const row = panel.getByTestId(`certification-${target!.slug}`);
+			await expect(row).toBeVisible();
+			await expect(row).not.toContainText('Audited by');
+			await expect(row).toContainText('Valid until');
+			await expect(panel.getByTestId(`certification-${other!.slug}`)).toContainText('Audited by');
+		} finally {
+			await db
+				.update(certification)
+				.set({ issuer: before!.issuer })
+				.where(eq(certification.id, target!.id));
+		}
 	});
 });
 

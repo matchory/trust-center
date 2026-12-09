@@ -51,7 +51,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
 
 describe('content versioning', () => {
 	it('updateControlGroup stamps updated_at', async () => {
-		const { db, schema, controls } = await modules();
+		const { db, controls } = await modules();
 		const id = await controls.createControlGroup(db, { slug: `cv-group-${tag}` });
 		groups.push(id);
 		const read = async () =>
@@ -65,7 +65,6 @@ describe('content versioning', () => {
 		await tick();
 		await controls.setControlGroupTranslation(db, id, 'de', { name: 'Gruppe', description: null });
 		expect((await read()).getTime()).toBeGreaterThan(after.getTime());
-		void schema;
 	});
 
 	it('updateCategory({}) stamps updated_at', async () => {

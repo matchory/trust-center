@@ -95,3 +95,44 @@ export function withIsoUpdatedAt<T extends { updatedAt: Date }>(
 ): Omit<T, 'updatedAt'> & { updatedAt: string } {
 	return { ...row, updatedAt: row.updatedAt.toISOString() };
 }
+
+/** A date the record may lack: `YYYY-MM-DD`, or null for none. */
+export const optionalDate = z.iso.date().nullable();
+
+/** A text the record may lack. An empty string is not "none": the console's adapter maps it to null. */
+export const optionalText = z.string().trim().min(1).nullable();
+
+function sameValue(a: unknown, b: unknown): boolean {
+	if (Array.isArray(a) && Array.isArray(b)) {
+		return a.length === b.length && a.every((item) => b.includes(item));
+	}
+	return a === b;
+}
+
+/**
+ * The agent mode for a record whose published flag is a person's decision
+ * (operations spec §Agent modes): `allowed` when the flag is unchanged,
+ * `confirm` when only the flag changes. What the person confirms must be
+ * exactly what the description says, so a flag change that also rewrites
+ * another field in `compare` is refused, and the agent makes its other
+ * changes first (they need nobody) and asks for the publish alone.
+ */
+export function publishOnly<I extends object, C extends object>(
+	input: I,
+	current: C | null,
+	opts: {
+		published: (row: I | C) => boolean;
+		compare: readonly (keyof I & keyof C)[];
+		field: string;
+	}
+): 'allowed' | 'confirm' {
+	if (!current || opts.published(input) === opts.published(current)) return 'allowed';
+	if (opts.compare.some((key) => !sameValue(input[key], current[key]))) {
+		throw new OpError('invalid', {
+			field: opts.field,
+			detail:
+				'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
+		});
+	}
+	return 'confirm';
+}

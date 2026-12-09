@@ -200,6 +200,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 
 	// --- Certifications ------------------------------------------------------
 	'certification.created': ['slug', 'framework'],
+	// `confirmedVia` when a person confirmed an agent's change of the published
+	// flag (operations spec §Agent modes).
 	'certification.updated': [
 		'slug',
 		'framework',
@@ -208,7 +210,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'published',
 		'certificateDocumentId',
 		'validFrom',
-		'validUntil'
+		'validUntil',
+		'confirmedVia'
 	],
 	'certification.published': [
 		'slug',
@@ -218,7 +221,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'published',
 		'certificateDocumentId',
 		'validFrom',
-		'validUntil'
+		'validUntil',
+		'confirmedVia'
 	],
 	'certification.translation.updated': ['locales'],
 	'certification.deleted': [],

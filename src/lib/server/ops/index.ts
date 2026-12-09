@@ -1,4 +1,5 @@
 import { ANSWER_OPERATIONS } from './content/answers';
+import { CERTIFICATION_OPERATIONS } from './content/certifications';
 import { CONTROL_OPERATIONS } from './content/controls';
 import { listOperations, registerOperation } from './registry';
 
@@ -7,7 +8,8 @@ import { listOperations, registerOperation } from './registry';
  * (operations spec §Operations). The console, MCP and later the JSON API read
  * the same registry, so an operation exists in all of them or in none.
  */
-for (const op of [...CONTROL_OPERATIONS, ...ANSWER_OPERATIONS]) registerOperation(op);
+for (const op of [...CONTROL_OPERATIONS, ...ANSWER_OPERATIONS, ...CERTIFICATION_OPERATIONS])
+	registerOperation(op);
 
 export { getOperation, listOperations } from './registry';
 export { listOperations as operations };
