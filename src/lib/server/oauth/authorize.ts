@@ -28,6 +28,14 @@ export class AuthorizeError extends Error {
 	}
 }
 
+/**
+ * Authorization requests per client address per minute. The endpoint is
+ * unauthenticated, and a request naming a client this deployment has not
+ * cached makes it fetch a document on a stranger's behalf; a person
+ * connecting an agent needs a handful.
+ */
+export const AUTHORIZE_LIMIT_PER_MINUTE = 20;
+
 /** The protected resources this deployment issues tokens for: `/mcp` in phase 1a. */
 export function mcpResource(): string {
 	return `${getConfig().baseUrl}/mcp`;

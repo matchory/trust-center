@@ -75,7 +75,7 @@ test('consent page leads with the client host and states the role', async ({ pag
 		'It calls itself “Claude Code”.'
 	);
 	await expect(page.getByTestId('consent-body')).toHaveText(
-		'It will be able to do everything you can do as Administrator in this trust center, until you disconnect it.'
+		'It will be able to do everything you can do as Administrator in this trust center, until you disconnect it, your account here is disabled, or you have not signed in for 7 days.'
 	);
 });
 

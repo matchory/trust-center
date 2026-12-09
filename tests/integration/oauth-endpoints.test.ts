@@ -77,7 +77,7 @@ afterAll(async () => {
 	}
 });
 
-function event(path: string, init: RequestInit = {}) {
+function event(path: string, init: RequestInit = {}, address = '203.0.113.7') {
 	const url = new URL(`${BASE}${path}`);
 	return {
 		url,
@@ -87,7 +87,7 @@ function event(path: string, init: RequestInit = {}) {
 		route: { id: null },
 		params: {},
 		setHeaders: () => {},
-		getClientAddress: () => '203.0.113.7'
+		getClientAddress: () => address
 	} as unknown as RequestEvent as never;
 }
 
@@ -188,6 +188,18 @@ describe('/oauth/authorize', () => {
 			authorizeQuery({ resource: 'https://elsewhere.example/mcp' })
 		);
 		expect(new URL(location!).searchParams.get('error')).toBe('invalid_target');
+	});
+
+	// Unauthenticated, and each call can make this server fetch a document on a
+	// stranger's behalf: an address gets a bounded number a minute.
+	it('refuses an address past its per-minute allowance with 429', async () => {
+		const { GET } = await import('../../src/routes/oauth/authorize/+server');
+		const { AUTHORIZE_LIMIT_PER_MINUTE } = await import('../../src/lib/server/oauth/authorize');
+		const address = `198.51.100.${Math.floor(Math.random() * 200) + 20}`;
+		const call = () => outcome(GET(event(`/oauth/authorize?${authorizeQuery()}`, {}, address)));
+
+		for (let i = 0; i < AUTHORIZE_LIMIT_PER_MINUTE; i++) expect((await call()).status).toBe(303);
+		expect((await call()).status).toBe(429);
 	});
 
 	it('an untrusted redirect is never sent the error', async () => {

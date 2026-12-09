@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { error, redirect } from '@sveltejs/kit';
 import { SESSION_COOKIE } from '#lib/server/auth/session.ts';
+import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import {
@@ -61,6 +62,8 @@ export const load: PageServerLoad = async ({ url, cookies, locals }) => {
 		clientHost: authorize.client.host,
 		clientName: authorize.client.name,
 		role: locals.staff!.role,
+		// The consent says when the connection ends, and the sign-in window is one way.
+		signInDays: getConfig().mcp.agentSignInMaxAgeDays,
 		request,
 		token: consentToken(cookies.get(SESSION_COOKIE) ?? '', request)
 	};

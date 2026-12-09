@@ -279,7 +279,8 @@ describe('/mcp', () => {
 				expectedUpdatedAt: created.updatedAt,
 				slug: created.slug,
 				groupId,
-				status: 'implemented',
+				// The control as created, published: a publish asks for nothing else.
+				status: 'planned',
 				position: 0,
 				published: true,
 				evidence: []

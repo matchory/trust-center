@@ -13,7 +13,7 @@ import {
 	updateControl
 } from '../../content/controls';
 import type { Db } from '../../db';
-import { control } from '../../db/schema';
+import { control, controlEvidence } from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
@@ -129,16 +129,48 @@ export const updateControlOp = defineOperation({
 		evidence: z.array(z.string().uuid())
 	}),
 	output: controlAdmin,
-	// Publishing or withdrawing is a person's decision (spec §Agent modes).
+	// Publishing or withdrawing is a person's decision (spec §Agent modes), and
+	// what they confirm must be exactly what the description says: a publish
+	// that also rewrites the control is refused, so the agent makes its other
+	// changes first (they need nobody) and asks for the publish alone.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: control.slug, published: control.published })
+			.select({
+				slug: control.slug,
+				groupId: control.groupId,
+				status: control.status,
+				position: control.position,
+				published: control.published
+			})
 			.from(control)
 			.where(eq(control.id, input.id));
-		return row ?? null;
+		if (!row) return null;
+		const evidence = await ctx.db
+			.select({ documentId: controlEvidence.documentId })
+			.from(controlEvidence)
+			.where(eq(controlEvidence.controlId, input.id));
+		return { ...row, evidence: evidence.map((item) => item.documentId) };
 	},
-	agent: (input, current) =>
-		current && input.published !== current.published ? 'confirm' : 'allowed',
+	agent: (input, current) => {
+		if (!current || input.published === current.published) return 'allowed';
+		const sameEvidence =
+			input.evidence.length === current.evidence.length &&
+			input.evidence.every((documentId) => current.evidence.includes(documentId));
+		const onlyPublished =
+			input.slug === current.slug &&
+			input.groupId === current.groupId &&
+			input.status === current.status &&
+			input.position === current.position &&
+			sameEvidence;
+		if (!onlyPublished) {
+			throw new OpError('invalid', {
+				field: 'published',
+				detail:
+					'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
+			});
+		}
+		return 'confirm';
+	},
 	describe: (input, current) =>
 		`${input.published ? 'Publish' : 'Withdraw'} the control ${current?.slug ?? input.slug}`,
 	run: async (ctx, input) => {
@@ -199,10 +231,21 @@ export const setControlTranslations = defineOperation({
 
 export const deleteControlOp = defineOperation({
 	name: 'controls.delete',
-	summary: 'Delete a control and its translations and evidence links.',
+	summary:
+		'Delete a control and its translations and evidence links. Deleting a published one waits for your person to confirm it.',
 	role: 'approver',
 	destructive: true,
-	agent: 'allowed',
+	// Deleting a published control takes it off the portal: a change of what
+	// visitors see, which is the person's to confirm, as a withdrawal is.
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({ slug: control.slug, published: control.published })
+			.from(control)
+			.where(eq(control.id, input.id));
+		return row ?? null;
+	},
+	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
+	describe: (input, current) => `Delete the published control ${current?.slug ?? input.id}`,
 	input: byId,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {

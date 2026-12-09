@@ -488,7 +488,7 @@
 	"admin_not_translated": "Nicht übersetzt",
 	"admin_note": "Notiz",
 	"admin_oauth_consent_approve": "Erlauben",
-	"admin_oauth_consent_body": "Es kann alles tun, was Sie als {role} in diesem Trust Center tun können, bis Sie die Verbindung trennen.",
+	"admin_oauth_consent_body": "Es kann alles tun, was Sie als {role} in diesem Trust Center tun können, bis Sie die Verbindung trennen, Ihr Konto hier deaktiviert wird oder Sie sich {days} Tage lang nicht angemeldet haben.",
 	"admin_oauth_consent_continue": "Weiter",
 	"admin_oauth_consent_deny": "Ablehnen",
 	"admin_oauth_consent_heading": "{host} möchte in Ihrem Namen handeln",

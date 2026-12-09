@@ -2201,11 +2201,13 @@ registration, so a client that needs one cannot connect.
 In this version: list, read, create, edit, translate and delete **controls and
 FAQ answers**, with the same checks the console applies.
 
-- **Publishing waits for the person.** Publishing or withdrawing a control, or
-  making an FAQ answer public or internal, is not done when an agent asks. It
-  appears under **Waiting for you** on the console's Agents page and on the
-  overview, for the person (or an admin) to confirm or reject. Unanswered, it
-  lapses after 24 hours.
+- **Publishing waits for the person.** Publishing or withdrawing a control,
+  making an FAQ answer public or internal, and deleting a published control or
+  a public answer are not done when an agent asks. They appear under **Waiting
+  for you** on the console's Agents page and on the overview, for the person
+  (or an admin) to confirm or reject. Unanswered, they lapse after 24 hours. A
+  request to publish or withdraw must change nothing else, so what the person
+  confirms is exactly what it says.
 - **No silent overwrites.** An agent sends the version it last read with every
   change; if somebody changed the record since, the change is refused.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute.

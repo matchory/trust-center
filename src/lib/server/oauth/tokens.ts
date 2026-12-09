@@ -175,18 +175,24 @@ export async function refresh(
 	const row = await lookup(db, input.refreshToken, 'refresh');
 	if (!row) throw new OAuthError('invalid_grant', 'unknown refresh token');
 
-	if (row.usedAt || !(await spend(db, row.id, now))) {
-		// A rotated token presented again means two parties hold the grant's
-		// tokens; ending the grant is the only safe answer (spec §Identity and
-		// OAuth: reuse of a rotated refresh token revokes the whole grant).
+	// A token presented again after it was rotated means two parties hold the
+	// grant's tokens; ending the grant is the only safe answer (spec §Identity
+	// and OAuth: reuse of a rotated refresh token revokes the whole grant).
+	const replayed = async () => {
 		await revokeGrant(db, {
 			grantId: row.grantId,
 			byStaffId: null,
 			reason: 'refresh_reused',
 			now
 		});
-		throw new OAuthError('invalid_grant', 'refresh token already used');
-	}
+		return new OAuthError('invalid_grant', 'refresh token already used');
+	};
+	if (row.usedAt) throw await replayed();
+
+	// Every refusal that is not a replay leaves the token unspent, so the same
+	// token works once the reason is gone: a person past the sign-in window
+	// reconnects with one sign-in, and a request naming another client or
+	// resource cannot burn the real client's token.
 	if (row.revokedAt) throw new OAuthError('invalid_grant', 'grant revoked');
 	if (row.expiresAt <= now) throw new OAuthError('invalid_grant', 'refresh token expired');
 	if (row.clientIdUrl !== input.clientIdUrl) {
@@ -210,6 +216,10 @@ export async function refresh(
 	) {
 		throw new OAuthError('invalid_grant', 'sign in again to reconnect this agent');
 	}
+
+	// Spent last, by a conditional update: of two refreshes racing with the same
+	// token, one wins and the other is the replay above.
+	if (!(await spend(db, row.id, now))) throw await replayed();
 
 	return tokenSet(db, row.grantId, now);
 }

@@ -152,6 +152,21 @@ describe('resolveClient', () => {
 		).toMatchObject({ code: 'invalid_client' });
 	});
 
+	it('refuses a host that does not resolve, as invalid_client', async () => {
+		const url = clientUrl();
+		const { fetchDocument } = serving(document(url));
+		expect(
+			await refusal(
+				resolveClient(db, url, {
+					fetchDocument,
+					resolveHost: async () => {
+						throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
+					}
+				})
+			)
+		).toMatchObject({ code: 'invalid_client' });
+	});
+
 	it('refuses a redirect or an error status', async () => {
 		const url = clientUrl();
 		const { fetchDocument } = serving(document(url), { status: 302 });
@@ -320,6 +335,25 @@ describe('fetchPinned', () => {
 			await expect(
 				fetchPinned(server.url, '127.0.0.1', { ca: tls.cert, timeoutMs: 300 })
 			).rejects.toThrow(/time/);
+		} finally {
+			server.close();
+		}
+	});
+
+	// An idle timeout alone resets on every byte: a server dripping one byte
+	// just inside it would hold the request open for hours.
+	it('refuses a document that drips past the time limit', async () => {
+		const server = await serve((_request, response) => {
+			response.writeHead(200);
+			const drip = setInterval(() => response.write('x'), 100);
+			response.on('close', () => clearInterval(drip));
+		});
+		try {
+			const started = Date.now();
+			await expect(
+				fetchPinned(server.url, '127.0.0.1', { ca: tls.cert, timeoutMs: 300 })
+			).rejects.toThrow(/time/);
+			expect(Date.now() - started).toBeLessThan(1500);
 		} finally {
 			server.close();
 		}

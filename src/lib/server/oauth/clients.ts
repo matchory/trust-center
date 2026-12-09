@@ -28,8 +28,25 @@ interface ResolveOptions {
 const MIN_CACHE_MS = 5 * 60_000;
 const MAX_CACHE_MS = 24 * 60 * 60_000;
 
+/** A resolver that answers slowly is refused like a slow document. */
+const LOOKUP_TIMEOUT_MS = 3000;
+
 async function resolveAll(host: string): Promise<string[]> {
-	return (await lookup(host, { all: true })).map((entry) => entry.address);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const entries = await Promise.race([
+			lookup(host, { all: true }),
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(
+					() => reject(new Error(`resolving ${host} took more than ${LOOKUP_TIMEOUT_MS} ms`)),
+					LOOKUP_TIMEOUT_MS
+				);
+			})
+		]);
+		return entries.map((entry) => entry.address);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**
@@ -67,7 +84,16 @@ export async function resolveClient(
 		.where(eq(oauthClient.clientIdUrl, clientIdUrl));
 	if (cached && cached.cacheUntil > now) return fromRow(cached.id, clientIdUrl, cached);
 
-	const addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
+	let addresses: string[];
+	try {
+		addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
+	} catch (cause) {
+		// A host that does not resolve is the client's problem, said as one, not a 500.
+		throw new OAuthError(
+			'invalid_client',
+			`client_id's host could not be resolved: ${(cause as Error).message}`
+		);
+	}
 	if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
 		throw new OAuthError('invalid_client', 'client_id does not resolve to public addresses only');
 	}

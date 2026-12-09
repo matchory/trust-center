@@ -1,7 +1,13 @@
 import { error, redirect } from '@sveltejs/kit';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { AuthorizeError, validateAuthorizeRequest } from '#lib/server/oauth/authorize.ts';
+import {
+	AUTHORIZE_LIMIT_PER_MINUTE,
+	AuthorizeError,
+	validateAuthorizeRequest
+} from '#lib/server/oauth/authorize.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -10,7 +16,15 @@ import type { RequestHandler } from './$types';
  * whose own guard signs them in first and brings them back. Unprefixed, like
  * every protocol endpoint, because a client builds this URL from metadata.
  */
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async (event) => {
+	const { url } = event;
+	const limited = await consumeRateLimit(getDb(), {
+		key: rateLimitKey('oauth-authorize:ip', clientIp(event) ?? 'unknown'),
+		limit: AUTHORIZE_LIMIT_PER_MINUTE,
+		windowSeconds: 60
+	});
+	if (!limited.allowed) error(429, 'Too many requests');
+
 	try {
 		await validateAuthorizeRequest(getDb(), url.searchParams);
 	} catch (cause) {

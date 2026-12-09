@@ -488,7 +488,7 @@
 	"admin_not_translated": "Not translated",
 	"admin_note": "Note",
 	"admin_oauth_consent_approve": "Allow",
-	"admin_oauth_consent_body": "It will be able to do everything you can do as {role} in this trust center, until you disconnect it.",
+	"admin_oauth_consent_body": "It will be able to do everything you can do as {role} in this trust center, until you disconnect it, your account here is disabled, or you have not signed in for {days} days.",
 	"admin_oauth_consent_continue": "Continue",
 	"admin_oauth_consent_deny": "Deny",
 	"admin_oauth_consent_heading": "{host} wants to act as you",

@@ -193,11 +193,44 @@ describe('answer operations', () => {
 		const created = await newAnswer(agent);
 
 		expect(
-			await caught(run('answers.update', agent, updateInput(created, { visibility: 'public' })))
+			await caught(
+				run('answers.update', agent, updateInput(created, { visibility: 'public', position: 0 }))
+			)
 		).toMatchObject({ code: 'confirmation_required' });
 		await run('answers.update', agent, updateInput(created, { position: 4 }));
 		const [event] = await events('answer.updated', created.id);
 		expect(event).toMatchObject({ actorId: id, actorClientHost: 'agent.example' });
+	});
+
+	it('making an answer public through an agent while changing anything else is refused', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newAnswer(agent);
+
+		expect(
+			await caught(
+				run(
+					'answers.update',
+					agent,
+					updateInput(created, { visibility: 'public', slug: `${created.slug}-x` })
+				)
+			)
+		).toMatchObject({ code: 'invalid' });
+	});
+
+	it('deleting a public answer through an agent needs confirmation', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newAnswer(inConsole(id));
+		await run(
+			'answers.update',
+			inConsole(id),
+			updateInput(created, { visibility: 'public', position: 0 })
+		);
+
+		expect(await caught(run('answers.delete', agent, { id: created.id }))).toMatchObject({
+			code: 'confirmation_required'
+		});
 	});
 
 	it('set_translations refuses a half-filled locale', async () => {

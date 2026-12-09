@@ -265,6 +265,65 @@ describe('refresh tokens', () => {
 		).toMatchObject({ code: 'invalid_grant' });
 	});
 
+	// The person reconnects with one sign-in (spec §Identity and OAuth): a
+	// refusal must leave the token usable, or the retry reads as a replay and
+	// ends the grant.
+	it('a refresh refused for the sign-in window works again after signing in', async () => {
+		const context = await setup();
+		const tokens = await tokensFor(context);
+		await db
+			.update(staffUser)
+			.set({ lastLoginAt: new Date(Date.now() - 8 * 86_400_000) })
+			.where(eq(staffUser.id, context.staffId));
+		const input = {
+			refreshToken: tokens.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: MCP,
+			agentSignInMaxAgeDays: 7
+		};
+		expect(await refusal(refresh(db, input))).toMatchObject({ code: 'invalid_grant' });
+
+		await db
+			.update(staffUser)
+			.set({ lastLoginAt: new Date() })
+			.where(eq(staffUser.id, context.staffId));
+
+		expect((await refresh(db, input)).access_token).toMatch(/^tca_/);
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+	});
+
+	it('a refresh sent for another client or resource does not spend the real one', async () => {
+		const context = await setup();
+		const tokens = await tokensFor(context);
+
+		expect(
+			await refusal(
+				refresh(db, {
+					refreshToken: tokens.refresh_token,
+					clientIdUrl: 'https://evil.example/c.json',
+					resource: MCP
+				})
+			)
+		).toMatchObject({ code: 'invalid_grant' });
+		expect(
+			await refusal(
+				refresh(db, {
+					refreshToken: tokens.refresh_token,
+					clientIdUrl: context.clientIdUrl,
+					resource: API
+				})
+			)
+		).toMatchObject({ code: 'invalid_grant' });
+
+		const rotated = await refresh(db, {
+			refreshToken: tokens.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: MCP
+		});
+		expect(rotated.refresh_token).toMatch(/^tcr_/);
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+	});
+
 	it('refresh refused for a disabled person', async () => {
 		const context = await setup();
 		const tokens = await tokensFor(context);

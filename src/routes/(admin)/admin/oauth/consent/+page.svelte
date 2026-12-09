@@ -36,7 +36,7 @@
 				</p>
 			{/if}
 			<p class="mb-6 text-sm" data-testid="consent-body">
-				{m.admin_oauth_consent_body({ role: staffRoleLabel(data.role) })}
+				{m.admin_oauth_consent_body({ role: staffRoleLabel(data.role), days: data.signInDays })}
 			</p>
 
 			<!-- Native POSTs, not enhanced: each answer is a redirect to the client. -->

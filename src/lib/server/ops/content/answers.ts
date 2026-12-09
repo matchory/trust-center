@@ -115,17 +115,38 @@ export const updateAnswerOp = defineOperation({
 		position: z.number().int()
 	}),
 	output: answerAdmin,
+	// Making an answer public or internal is a person's decision, and what they
+	// confirm must be exactly that: a change of visibility that also rewrites
+	// the answer is refused (see controls.update).
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: answer.slug, visibility: answer.visibility })
+			.select({
+				slug: answer.slug,
+				category: answer.category,
+				visibility: answer.visibility,
+				position: answer.position
+			})
 			.from(answer)
 			.where(eq(answer.id, input.id));
 		return row ?? null;
 	},
-	agent: (input, current) =>
-		current && (input.visibility === 'public') !== (current.visibility === 'public')
-			? 'confirm'
-			: 'allowed',
+	agent: (input, current) => {
+		if (!current || (input.visibility === 'public') === (current.visibility === 'public')) {
+			return 'allowed';
+		}
+		if (
+			input.slug !== current.slug ||
+			input.category !== current.category ||
+			input.position !== current.position
+		) {
+			throw new OpError('invalid', {
+				field: 'visibility',
+				detail:
+					'changing visibility must change nothing else; save the other changes first, then ask for the visibility change alone'
+			});
+		}
+		return 'confirm';
+	},
 	describe: (input, current) =>
 		`${input.visibility === 'public' ? 'Publish' : 'Withdraw'} the FAQ answer ${current?.slug ?? input.slug}`,
 	run: async (ctx, input) => {
@@ -176,10 +197,20 @@ export const setAnswerTranslations = defineOperation({
 
 export const deleteAnswerOp = defineOperation({
 	name: 'answers.delete',
-	summary: 'Delete an FAQ answer and its translations.',
+	summary:
+		'Delete an FAQ answer and its translations. Deleting a public one waits for your person to confirm it.',
 	role: 'approver',
 	destructive: true,
-	agent: 'allowed',
+	// Deleting a public answer takes it off the portal (see controls.delete).
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({ slug: answer.slug, visibility: answer.visibility })
+			.from(answer)
+			.where(eq(answer.id, input.id));
+		return row ?? null;
+	},
+	agent: (_input, current) => (current?.visibility === 'public' ? 'confirm' : 'allowed'),
+	describe: (input, current) => `Delete the public FAQ answer ${current?.slug ?? input.id}`,
 	input: byId,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {

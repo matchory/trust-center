@@ -206,6 +206,20 @@ describe('control operations', () => {
 		expect(current.position).toBe(1);
 	});
 
+	// Agents send ids they made up; one that names nothing is the caller's
+	// mistake, said as one, not a database error.
+	it('a group that does not exist is invalid, not a fault', async () => {
+		const id = await person();
+		expect(
+			await caught(
+				run('controls.create', inConsole(id), {
+					slug: `ops-control-${randomUUID().slice(0, 8)}`,
+					groupId: randomUUID()
+				})
+			)
+		).toMatchObject({ code: 'invalid' });
+	});
+
 	it('taken slug is a conflict on slug', async () => {
 		const id = await person();
 		const first = await newControl(inConsole(id));
@@ -222,10 +236,60 @@ describe('control operations', () => {
 		const created = await newControl(agent);
 
 		expect(
-			await caught(run('controls.update', agent, updateInput(created, { published: true })))
+			await caught(
+				run('controls.update', agent, updateInput(created, { published: true, position: 0 }))
+			)
 		).toMatchObject({ code: 'confirmation_required', pendingActionId: expect.any(String) });
 		const current = (await run('controls.get', agent, { id: created.id })) as AdminControl;
 		expect(current.published).toBe(false);
+	});
+
+	// What the person confirms is what the description says (review finding):
+	// a publish that also rewrites the control would apply changes nobody saw.
+	it('a publish through an agent that changes anything else is refused, and nothing waits', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newControl(agent);
+
+		expect(
+			await caught(
+				run('controls.update', agent, updateInput(created, { published: true, position: 9 }))
+			)
+		).toMatchObject({ code: 'invalid' });
+		const waiting = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+		expect(waiting).toEqual([]);
+	});
+
+	it('deleting a published control through an agent needs confirmation', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newControl(inConsole(id));
+		// The newly created control's position is 0 and its status implemented;
+		// the console publishes it, changing nothing else.
+		await run(
+			'controls.update',
+			inConsole(id),
+			updateInput(created, { published: true, position: 0 })
+		);
+
+		expect(await caught(run('controls.delete', agent, { id: created.id }))).toMatchObject({
+			code: 'confirmation_required'
+		});
+		expect(await run('controls.get', agent, { id: created.id })).toMatchObject({
+			published: true
+		});
+	});
+
+	it('deleting an unpublished control through an agent runs', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newControl(agent);
+
+		expect(await run('controls.delete', agent, { id: created.id })).toEqual({ deleted: true });
 	});
 
 	it('an unpublished edit through an agent runs', async () => {

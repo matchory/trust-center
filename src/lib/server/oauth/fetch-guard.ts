@@ -80,6 +80,26 @@ export function fetchPinned(
 	const family = isIP(address);
 
 	return new Promise((resolve, reject) => {
+		// A deadline on the whole exchange, not the socket's idle timeout: an idle
+		// timeout resets on every byte, and a server dripping one byte just inside
+		// it would hold this request (made for anyone who names a client_id) open
+		// for hours.
+		const deadline = setTimeout(
+			() =>
+				req.destroy(
+					new Error(`client metadata document took more than ${timeoutMs} ms (time limit)`)
+				),
+			timeoutMs
+		);
+		const settle =
+			<T>(fn: (value: T) => void) =>
+			(value: T) => {
+				clearTimeout(deadline);
+				fn(value);
+			};
+		resolve = settle(resolve);
+		reject = settle(reject);
+
 		const req = request(
 			url,
 			{
@@ -119,9 +139,6 @@ export function fetchPinned(
 				);
 				response.on('error', reject);
 			}
-		);
-		req.setTimeout(timeoutMs, () =>
-			req.destroy(new Error(`client metadata document took more than ${timeoutMs} ms (time limit)`))
 		);
 		req.on('error', reject);
 		req.end();
