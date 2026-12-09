@@ -55,7 +55,7 @@
 	this={href ? 'a' : 'div'}
 	{...rest}
 	{href}
-	class="grid content-start gap-2 rounded-md border px-4 py-3 {SURFACE[tone]}{className
+	class="grid content-start gap-2 rounded-xl border p-5 {SURFACE[tone]}{className
 		? ` ${className}`
 		: ''}"
 >

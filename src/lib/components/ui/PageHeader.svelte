@@ -21,21 +21,19 @@
 	} = $props();
 </script>
 
-<header class="mb-6 flex flex-wrap items-start gap-3">
+<header class="mb-8 flex flex-wrap items-start gap-3">
 	<div class="grid gap-1">
 		{#if back}
 			<a href={back.href} class="text-sm text-accent underline underline-offset-4">{back.label}</a>
 		{/if}
 		<h1
-			class={size === 'lg'
-				? 'text-3xl font-semibold tracking-tight text-ink'
-				: 'text-xl font-semibold text-ink'}
+			class={size === 'lg' ? 'text-3xl font-semibold tracking-tight text-ink' : 'text-2xl text-ink'}
 		>
 			{title}
 		</h1>
 		{#if description}
-			<!-- A10's ladder puts a page description at 13.5/300, and `--text-base`
-			     is 0.84375rem = 13.5px — so `text-base font-light` at both sizes,
+			<!-- A10's ladder puts a page description at the body step in 300 —
+			     so `text-base font-light` at both sizes,
 			     not `text-sm`, which is the 12.5px table-cell step.
 			     `font-light` here rather than `--text-base--font-weight: 300` on
 			     the token: the portal's body copy reads `text-base` too, and

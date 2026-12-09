@@ -244,7 +244,7 @@
 					<!-- A5 gives the disclosure column no header: the chevron says what it
 					     does, and a label over a 24px column would be the widest thing in
 					     it. -->
-					<th class="w-8 px-3 py-2.5"><span class="sr-only">{m.admin_row_details()}</span></th>
+					<th class="w-8 px-4 py-2.5"><span class="sr-only">{m.admin_row_details()}</span></th>
 				{/if}
 				<!-- The caller's columns, exactly as the body row below iterates them.
 				     TanStack owns the sort *state*, which is what `getColumn` fetches;
@@ -256,7 +256,7 @@
 					{@const sorted = sortable?.getIsSorted() ?? false}
 					<th
 						aria-sort={sorted ? ARIA_SORT[sorted] : sortable ? 'none' : undefined}
-						class="px-3 py-2.5 text-xs tracking-[0.06em] text-ink-muted uppercase
+						class="px-4 py-2.5 text-sm font-medium text-ink-muted
 							{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
 					>
 						{#if sortable}
@@ -267,7 +267,7 @@
 								type="button"
 								data-testid="{testIdPrefix}-sort-{column.key}"
 								onclick={sortable.getToggleSortingHandler()}
-								class="inline-flex items-center gap-1 uppercase"
+								class="inline-flex items-center gap-1"
 							>
 								{column.header}
 								<Glyph size={12} aria-hidden="true" />
