@@ -38,7 +38,7 @@
 	"admin_agreement_preview": "Vorschau",
 	"admin_agreement_publish": "Veröffentlichen",
 	"admin_agreement_retire": "Außer Kraft setzen",
-	"admin_agreement_retire_confirm": "Diese Vereinbarung außer Kraft setzen? Danach wird niemand mehr gebeten, ihr zuzustimmen.",
+	"admin_agreement_retire_confirm": "Diese Vereinbarung außer Kraft setzen? Hier lassen sich dann keine neuen Fassungen mehr anlegen. Freigaben und Anfragen, die sie bereits verlangen, verlangen sie weiterhin.",
 	"admin_agreement_retired": "Außer Kraft",
 	"admin_agreement_slug": "Kurzname (URL)",
 	"admin_agreement_status": "Status",
