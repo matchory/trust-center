@@ -75,7 +75,7 @@ test('the page says what branding does not affect', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/settings/branding');
 
-	await expect(page.getByTestId('branding-affects')).toContainText('Konsole');
+	await expect(page.getByTestId('branding-affects')).toContainText('Verwaltungsbereich');
 });
 
 test('a colour that no text can sit on is refused, and nothing is saved', async ({ page }) => {
