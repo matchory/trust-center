@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import { sinkLastError } from '#lib/admin/failure-reasons.ts';
@@ -16,9 +19,19 @@
 	/**
 	 * Read-only by design (spec §10): every fact here is set in the environment
 	 * or produced by the job, so a form would only offer to change something
-	 * this page cannot change.
+	 * this page cannot change. The one form here changes nothing either: it
+	 * runs the left-out-events check, which reads the whole log and so is not
+	 * run on every visit.
 	 */
-	let { status, locale }: { status: Status; locale: string } = $props();
+	let {
+		status,
+		locale,
+		gapCheck
+	}: {
+		status: Status;
+		locale: string;
+		gapCheck: { count: number; events: { seq: string; at: Date; action: string }[] } | null;
+	} = $props();
 
 	// The shared audit formatter, which renders UTC and says so: an operator
 	// correlating a stuck sink with server logs must not read a timestamp that
@@ -151,6 +164,38 @@
 					</li>
 				{/each}
 			</ul>
+
+			<div class="grid gap-2" data-testid="auditsink-gaps">
+				<p class="text-sm text-ink-muted">{m.admin_auditsink_gaps_hint()}</p>
+				<form method="POST" action="?/checkGaps" use:enhance>
+					<Button size="sm" data-testid="auditsink-gaps-check">
+						{m.admin_auditsink_gaps_check()}
+					</Button>
+				</form>
+
+				{#if gapCheck && gapCheck.count === 0}
+					<p data-testid="auditsink-gaps-none" class="text-sm text-ok">
+						{m.admin_auditsink_gaps_none()}
+					</p>
+				{:else if gapCheck}
+					<div data-testid="auditsink-gaps-found" class="grid gap-1 text-sm">
+						<p class="text-danger">{m.admin_auditsink_gaps_found({ count: gapCheck.count })}</p>
+						<ul class="grid gap-0.5">
+							{#each gapCheck.events as event (event.seq)}
+								<li>
+									<span class="text-ink-muted tabular">{when(event.at)}</span> ·
+									<AuditActionName action={event.action} />
+								</li>
+							{/each}
+						</ul>
+						{#if gapCheck.count > gapCheck.events.length}
+							<p class="text-ink-muted">
+								{m.admin_auditsink_gaps_more({ count: gapCheck.count - gapCheck.events.length })}
+							</p>
+						{/if}
+					</div>
+				{/if}
+			</div>
 		</div>
 	</Panel>
 </section>
