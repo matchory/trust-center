@@ -2,7 +2,7 @@
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
-	import { formatDate } from '#lib/format.ts';
+	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -36,7 +36,7 @@
 			</a>
 			<span class="ml-2 text-sm text-ink-muted">{row.name}</span>
 		{:else if key === 'company'}{row.company}
-		{:else if key === 'firstSeenAt'}{formatDate(row.firstSeenAt, data.locale)}
+		{:else if key === 'firstSeenAt'}{formatDay(row.firstSeenAt, data.locale)}
 		{:else if key === 'grants'}{row.grantCount}
 		{:else if key === 'state'}
 			<Badge tone={row.purgedAt ? 'neutral' : 'ok'} data-testid="requester-state-{row.id}">

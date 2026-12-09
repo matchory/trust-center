@@ -97,7 +97,7 @@
 
 					{#if data.bodies[locale]}
 						<div class="mt-2 rounded border border-line border-dashed p-3">
-							<h3 class="text-xs font-medium tracking-wide text-ink-muted uppercase">
+							<h3 class="text-sm font-medium text-ink-muted">
 								{m.admin_agreement_preview()}
 							</h3>
 							<AgreementBody root={data.bodies[locale].root} />

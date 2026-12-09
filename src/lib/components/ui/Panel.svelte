@@ -35,9 +35,9 @@
 	} = $props();
 </script>
 
-<section class="rounded-md border border-line bg-panel">
+<section class="rounded-xl border border-line bg-panel">
 	{#if title || actions}
-		<header class="flex flex-wrap items-start gap-3 border-b border-line px-4 py-3">
+		<header class="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
 			<div class="grid gap-0.5">
 				{#if title}
 					<div class="flex items-center gap-2">
@@ -54,5 +54,5 @@
 		</header>
 	{/if}
 
-	<div class={flush ? '' : 'p-4'}>{@render children()}</div>
+	<div class={flush ? '' : 'p-5'}>{@render children()}</div>
 </section>

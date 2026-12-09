@@ -582,6 +582,7 @@
 	"admin_row_details": "Diesen Eintrag anzeigen",
 	"admin_role_admin": "Admin",
 	"admin_role_approver": "Prüfung",
+	"admin_row_actions": "Weitere Aktionen",
 	"admin_rule_action": "Entscheidung",
 	"admin_rule_action_auto_approve": "Automatisch annehmen",
 	"admin_rule_action_deny": "Ablehnen",

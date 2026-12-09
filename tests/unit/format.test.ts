@@ -4,6 +4,7 @@ import {
 	fileValidity,
 	formatBytes,
 	formatDate,
+	formatDateTime,
 	formatDay
 } from '../../src/lib/format';
 
@@ -69,6 +70,21 @@ describe('formatDay', () => {
 
 	it('keeps the day-first numeric date in German', () => {
 		expect(formatDay(new Date('2028-01-12T00:00:00Z'), 'de')).toBe('12.01.2028');
+	});
+});
+
+describe('formatDateTime', () => {
+	const at = new Date('2026-12-09T07:35:18Z');
+
+	// Still UTC and still saying so, and still to the second: the audit log is
+	// read against server logs, where two events in one minute must not look
+	// simultaneous. Only the form changed — month in words, a 24-hour clock.
+	it('reads as a date and a time in UTC, in English', () => {
+		expect(formatDateTime(at, 'en')).toBe('Dec 9, 2026, 07:35:18 UTC');
+	});
+
+	it('reads as a date and a time in UTC, in German', () => {
+		expect(formatDateTime(at, 'de')).toBe('9. Dez. 2026, 07:35:18 UTC');
 	});
 });
 

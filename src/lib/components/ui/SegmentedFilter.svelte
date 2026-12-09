@@ -48,7 +48,7 @@
 			href={segment.href}
 			data-testid="{testIdPrefix}-{segment.value}"
 			aria-current={selected ? 'true' : undefined}
-			class="flex items-center gap-1.5 rounded-full px-3 py-1 text-sm
+			class="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium
 				{selected ? 'bg-accent text-accent-ink' : 'text-ink-muted hover:bg-panel-muted'}"
 		>
 			{segment.label}

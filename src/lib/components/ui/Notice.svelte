@@ -61,7 +61,7 @@
 
 <div
 	{...rest}
-	class="flex items-start gap-3 rounded-md border px-4 py-3 {SURFACE[tone]}{className
+	class="flex items-start gap-3 rounded-xl border px-5 py-4 {SURFACE[tone]}{className
 		? ` ${className}`
 		: ''}"
 >

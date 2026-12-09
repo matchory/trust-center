@@ -34,14 +34,16 @@
 		ghost: 'text-ink-muted hover:bg-panel-muted hover:text-ink active:bg-line'
 	};
 
-	const SIZE = { sm: 'px-2 py-1 text-xs', md: 'px-3 py-1.5 text-sm' };
+	// Padding, not a fixed height: the portal restyles `md` by padding and font
+	// size (app.css, `.portal-shell`), and a height here would clip its buttons.
+	const SIZE = { sm: 'px-2.5 py-1 text-sm', md: 'px-3.5 py-2 text-sm' };
 
 	// `className` is appended rather than left in `rest`: a literal `class=`
 	// after `{...rest}` would discard whatever the call site passed.
 	// A muted fill rather than `opacity-50`: a translucent button over a tinted
 	// row reads as a rendering artefact, and A10 draws it as a flat fill.
 	let classes = $derived(
-		`inline-flex items-center gap-1.5 rounded-md ${VARIANT[variant]} ${SIZE[size]}` +
+		`inline-flex items-center justify-center gap-1.5 rounded-lg font-medium ${VARIANT[variant]} ${SIZE[size]}` +
 			' disabled:border-line disabled:bg-panel-muted disabled:text-ink-faint' +
 			(className ? ` ${className}` : '')
 	);

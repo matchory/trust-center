@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { initials } from '#lib/admin/initials.ts';
 	import { ADMIN_SECTIONS, isSectionActive } from '#lib/admin/sections.ts';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { stripLocale } from '#lib/i18n/locale.ts';
@@ -24,11 +25,10 @@
 	 * avatar's accessible name, because two letters identify nobody — and below
 	 * `lg` this is the only place it appears, the sidebar's footer being hidden.
 	 */
-	let initials = $derived.by(() => {
-		const local = staffEmail.split('@')[0] ?? '';
-		const parts = local.split(/[._-]+/).filter(Boolean);
-		return (parts.length > 1 ? parts[0]![0]! + parts[1]![0]! : local.slice(0, 2)).toUpperCase();
-	});
+	// The same rule as the sidebar's `Avatar`, so one person never wears two
+	// sets of letters depending on the viewport. Not `Avatar` itself: that one
+	// is decorative, and this one is the address's only appearance below `lg`.
+	let letters = $derived(initials(null, staffEmail));
 
 	const THEME_LABEL: Record<string, () => string> = {
 		light: () => m.admin_theme_light(),
@@ -100,7 +100,7 @@
 				title={staffEmail}
 				class="grid size-7 place-items-center rounded-full bg-accent-surface text-xs text-accent"
 			>
-				{initials}
+				{letters}
 			</span>
 			<SignOutForm testId="sign-out-narrow" />
 		</div>

@@ -5,7 +5,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
-	import { formatDate } from '#lib/format.ts';
+	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -56,23 +56,23 @@
 		</dd>
 
 		<dt>{m.admin_granted_at()}</dt>
-		<dd data-testid="grant-detail-granted">{formatDate(data.grant.grantedAt, data.locale)}</dd>
+		<dd data-testid="grant-detail-granted">{formatDay(data.grant.grantedAt, data.locale)}</dd>
 
 		<dt>{m.admin_expires_at()}</dt>
 		<dd>
-			{data.grant.expiresAt ? formatDate(data.grant.expiresAt, data.locale) : '—'}
+			{data.grant.expiresAt ? formatDay(data.grant.expiresAt, data.locale) : '—'}
 		</dd>
 
 		{#if data.grant.acceptanceDueAt}
 			<dt>{m.admin_grant_acceptance_due()}</dt>
-			<dd>{formatDate(data.grant.acceptanceDueAt, data.locale)}</dd>
+			<dd>{formatDay(data.grant.acceptanceDueAt, data.locale)}</dd>
 		{/if}
 
 		{#if data.grant.revokedAt}
 			<!-- The date and nothing else: no revocation reason is recorded, and
 			     none is invented here (spec §9.3, amended). -->
 			<dt>{m.admin_grant_state_revoked()}</dt>
-			<dd>{formatDate(data.grant.revokedAt, data.locale)}</dd>
+			<dd>{formatDay(data.grant.revokedAt, data.locale)}</dd>
 		{/if}
 
 		<dt>{m.admin_scope()}</dt>
