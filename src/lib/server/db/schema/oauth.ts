@@ -1,0 +1,113 @@
+import { sql } from 'drizzle-orm';
+import { check, index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { staffUser } from './staff';
+
+/**
+ * An agent's client, identified by the HTTPS URL of its Client ID Metadata
+ * Document (operations spec §Identity and OAuth). `host` is the document's
+ * host and the only name the consent page and the audit log use for the
+ * client: the self-declared name in `metadata` is the client's own claim.
+ */
+export const oauthClient = pgTable('oauth_client', {
+	id: uuid('id').primaryKey().defaultRandom(),
+	clientIdUrl: text('client_id_url').notNull().unique(),
+	host: text('host').notNull(),
+	metadata: jsonb('metadata').notNull(),
+	fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
+	cacheUntil: timestamp('cache_until', { withTimezone: true }).notNull(),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/**
+ * A person's consent for one client to act as them against one resource.
+ * Never deleted: `audit_event.actor_grant_id` names it for the life of the
+ * log. `client_host` is copied at consent so the grant still names its client
+ * after the client row is refreshed or cleaned up.
+ */
+export const oauthGrant = pgTable(
+	'oauth_grant',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		staffUserId: uuid('staff_user_id')
+			.notNull()
+			.references(() => staffUser.id),
+		clientId: uuid('client_id')
+			.notNull()
+			.references(() => oauthClient.id),
+		clientHost: text('client_host').notNull(),
+		resource: text('resource').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+		revokedAt: timestamp('revoked_at', { withTimezone: true })
+	},
+	(table) => [index('oauth_grant_staff_user_idx').on(table.staffUserId)]
+);
+
+export const OAUTH_TOKEN_KINDS = ['code', 'access', 'refresh'] as const;
+export type OAuthTokenKind = (typeof OAUTH_TOKEN_KINDS)[number];
+
+/**
+ * Authorization codes, access tokens and refresh tokens, stored as SHA-256
+ * digests like `api_token.token_hash`: the token itself is never kept. A code
+ * carries its PKCE challenge and redirect URI; `used_at` marks a code or a
+ * rotated refresh token spent, which is how reuse is detected.
+ */
+export const oauthToken = pgTable(
+	'oauth_token',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		grantId: uuid('grant_id')
+			.notNull()
+			.references(() => oauthGrant.id),
+		kind: text('kind').$type<OAuthTokenKind>().notNull(),
+		tokenHash: text('token_hash').notNull().unique(),
+		codeChallenge: text('code_challenge'),
+		redirectUri: text('redirect_uri'),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+		usedAt: timestamp('used_at', { withTimezone: true }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [
+		index('oauth_token_grant_idx').on(table.grantId),
+		check('oauth_token_kind_check', sql`${table.kind} IN ('code', 'access', 'refresh')`)
+	]
+);
+
+export const PENDING_ACTION_OUTCOMES = ['confirmed', 'rejected', 'expired', 'failed'] as const;
+export type PendingActionOutcome = (typeof PENDING_ACTION_OUTCOMES)[number];
+export const CONFIRMED_VIA = ['elicitation', 'console'] as const;
+export type ConfirmedVia = (typeof CONFIRMED_VIA)[number];
+
+/**
+ * An operation an agent asked for that a person must confirm (operations spec
+ * §Agent modes). `decided_at` is set when it is claimed, so confirming twice
+ * runs it once; `outcome` records how it ended.
+ */
+export const pendingAction = pgTable(
+	'pending_action',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		grantId: uuid('grant_id')
+			.notNull()
+			.references(() => oauthGrant.id),
+		operation: text('operation').notNull(),
+		input: jsonb('input').notNull(),
+		description: text('description').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+		decidedAt: timestamp('decided_at', { withTimezone: true }),
+		outcome: text('outcome').$type<PendingActionOutcome>(),
+		confirmedVia: text('confirmed_via').$type<ConfirmedVia>()
+	},
+	(table) => [
+		index('pending_action_grant_idx').on(table.grantId),
+		check(
+			'pending_action_outcome_check',
+			sql`${table.outcome} IN ('confirmed', 'rejected', 'expired', 'failed')`
+		),
+		check(
+			'pending_action_confirmed_via_check',
+			sql`${table.confirmedVia} IN ('elicitation', 'console')`
+		)
+	]
+);

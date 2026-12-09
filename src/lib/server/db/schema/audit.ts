@@ -29,7 +29,13 @@ export const auditEvent = pgTable(
 		ip: text('ip'),
 		ua: text('ua'),
 		requestId: text('request_id'),
-		meta: jsonb('meta')
+		meta: jsonb('meta'),
+		// Who acted through which agent (operations spec §Audit attribution):
+		// the person stays the actor, these name the grant and the client's host.
+		// No foreign key, so OAuth rows can be cleaned up without touching the
+		// log; immutable under the append-only trigger, like `action`.
+		actorGrantId: uuid('actor_grant_id'),
+		actorClientHost: text('actor_client_host')
 	},
 	(table) => [
 		index('audit_event_subject_idx').on(table.subjectType, table.subjectId),

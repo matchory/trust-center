@@ -149,6 +149,43 @@ describe('audit log', () => {
 		).toMatch(/append-only/);
 	});
 
+	// The agent columns (operations spec §Audit attribution) say who acted
+	// through which agent. Neither holds requester data, so neither is on the
+	// erasure list: both are as immutable as `action`.
+	it('rejects an UPDATE of actor_grant_id', async () => {
+		await recordEvent(db, {
+			action: 'test.grant-immutable',
+			actor: { type: 'system', id: null },
+			subjectType: 'test',
+			subjectId: 'grant-immutable'
+		});
+
+		expect(
+			await rejectionCause(
+				db.execute(
+					sql`UPDATE audit_event SET actor_grant_id = gen_random_uuid() WHERE subject_id = 'grant-immutable'`
+				)
+			)
+		).toMatch(/append-only/);
+	});
+
+	it('rejects an UPDATE of actor_client_host', async () => {
+		await recordEvent(db, {
+			action: 'test.client-host-immutable',
+			actor: { type: 'system', id: null },
+			subjectType: 'test',
+			subjectId: 'client-host-immutable'
+		});
+
+		expect(
+			await rejectionCause(
+				db.execute(
+					sql`UPDATE audit_event SET actor_client_host = 'claude.ai' WHERE subject_id = 'client-host-immutable'`
+				)
+			)
+		).toMatch(/append-only/);
+	});
+
 	it('rejects redacting meta, which must never hold requester personal data', async () => {
 		await recordEvent(db, {
 			action: 'test.meta-immutable',
