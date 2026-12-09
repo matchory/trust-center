@@ -57,7 +57,7 @@ test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 	let [row] = await db.select().from(subscription).where(eq(subscription.email, email));
 	expect(row?.confirmedAt, 'a GET must not confirm').toBeNull();
 
-	await expect(page.getByTestId('confirm-submit')).toHaveText('Anmeldung bestätigen');
+	await expect(page.getByTestId('confirm-submit')).toHaveText('Abonnement bestätigen');
 	await page.getByTestId('confirm-submit').click();
 	await expect(page.getByTestId('confirm-done')).toBeVisible();
 	[row] = await db.select().from(subscription).where(eq(subscription.email, email));

@@ -1135,7 +1135,7 @@
 	"request_company": "Company",
 	"request_email": "Work email address",
 	"request_error_email": "Enter a valid email address.",
-	"request_error_required": "This field is required.",
+	"request_error_required": "Please fill in this field.",
 	"request_error_throttled": "Too many requests. Try again later.",
 	"request_submit": "Send request",
 	"request_tier_nda": "All documents requiring an agreement",

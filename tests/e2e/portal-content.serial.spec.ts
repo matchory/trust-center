@@ -252,7 +252,7 @@ test.describe('documents page', () => {
 		await page.goto('/de/documents');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dokumente');
 		await expect(page.getByTestId('documents-lead')).toContainText(
-			'für die übrigen beantragen Sie'
+			'für die übrigen fragen Sie einmal Zugang an'
 		);
 		await expect(page.getByRole('navigation', { name: 'Nach Zugang filtern' })).toBeVisible();
 		await expect(page.getByTestId('documents-filter-all')).toHaveText('Alle');

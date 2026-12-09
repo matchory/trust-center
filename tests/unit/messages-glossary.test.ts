@@ -58,23 +58,6 @@ const ENV_VAR_ALLOWED = new Set([
  * it lands, and the list ends empty.
  */
 export const PENDING: string[] = [
-	// Portal
-	'portal_',
-	'request_',
-	'resume_',
-	'confirm_',
-	'subscribe_',
-	'manage_',
-	'documents_',
-	'certifications_',
-	'subprocessors_',
-	'update_kind',
-	'content_fallback',
-	'access_',
-	'agreement_accepted',
-	'agreement_moved',
-	'agreement_unavailable',
-	'site_title',
 	// Mail
 	'mail_subscription',
 	'mail_verify',
