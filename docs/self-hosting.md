@@ -1428,6 +1428,12 @@ count and the digest of the bytes actually written, so a batch rebuilt after an
 erasure describes itself honestly rather than claiming the contents it would
 have had.
 
+The manifest's `version` is the format of the lines. **Version 2** adds two keys
+to every line, `actor_grant_id` and `actor_client_host`, which name the agent a
+person acted through (§16) and are `null` otherwise. Batches written before the
+upgrade keep version 1 and their digests; from the upgrade on, every batch is
+version 2.
+
 ### The attestation, and why coverage is a comparison
 
 Every `AUDIT_SINK_ATTEST_INTERVAL` hours the sink writes an attestation object:
@@ -2159,3 +2165,67 @@ are limited to `userName eq "…"` and `externalId eq "…"`, which is what IdP
 clients send to check whether a user exists. Of a user, only `userName`,
 `externalId`, `displayName` and `active` are kept. Other attributes your IdP
 maps, such as emails and names, are accepted and ignored.
+
+## 16. Agents and MCP
+
+Staff can connect an AI agent, such as Claude Code, to the console through the
+Model Context Protocol. The agent acts **as the person who connected it, with
+that person's full role**, and the audit log names both.
+
+### Turning it on
+
+Set `MCP_ENABLED=true`. While it is off, which is the default, `/mcp`,
+`/oauth/*`, `/.well-known/oauth-*` and the console's Agents page answer 404 and
+the Agents entry is not in the console's navigation.
+
+The MCP endpoint is `<BASE_URL>/mcp`. It must be reachable from wherever the
+agent runs: from the person's machine for a local client.
+
+### Connecting an agent
+
+Add `<BASE_URL>/mcp` to the client as a remote MCP server. The client finds
+this deployment's authorization server on its own, and sends the person to a
+consent page in the console (signing them in first if needed). The page names
+the client **by the host of its metadata document**, which its operator cannot
+choose freely; the name the client gives itself is shown only underneath.
+**Allow** connects it; **Deny** connects nothing.
+
+A client identifies itself with a Client ID Metadata Document: its client id is
+the HTTPS URL of a JSON document about it. This deployment fetches that document
+itself, only from public addresses, with a 16 KiB and three-second limit, and
+caches it for between five minutes and a day. There is no dynamic client
+registration, so a client that needs one cannot connect.
+
+### What an agent can do
+
+In this version: list, read, create, edit, translate and delete **controls and
+FAQ answers**, with the same checks the console applies.
+
+- **Publishing waits for the person.** Publishing or withdrawing a control, or
+  making an FAQ answer public or internal, is not done when an agent asks. It
+  appears under **Waiting for you** on the console's Agents page and on the
+  overview, for the person (or an admin) to confirm or reject. Unanswered, it
+  lapses after 24 hours.
+- **No silent overwrites.** An agent sends the version it last read with every
+  change; if somebody changed the record since, the change is refused.
+- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute.
+
+### How long a connection lasts, and ending one
+
+A connected agent keeps working until its person's last sign-in is older than
+`AGENT_SIGNIN_MAX_AGE_DAYS` (seven by default); then the person signs in again
+and reconnects it. Signing in also re-reads their role from your identity
+provider, so a demotion reaches the agent at the latest by then. Disabling a
+person, through SCIM (§15) or otherwise, stops their agent on its next call.
+
+**Disconnect** on the Agents page ends a connection at once, and rejects
+anything it was still waiting on. Each person sees and ends their own; an admin
+sees and ends anyone's.
+
+### In the audit log
+
+An event made through an agent reads as the person, followed by "through agent"
+and the client's host. Its IP address and browser are those of the agent's
+connection, not of the person. The archive carries both as format version 2
+(§13).
+

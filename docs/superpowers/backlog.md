@@ -83,6 +83,32 @@ surface grows.
 
 ### Product gaps
 
+**`OPS-PHASE-1B` — the remaining content types on operations.** From phase 1a (operations spec
+§Goals). Control groups, certifications, subprocessors, posture statements, document categories
+and documents (`documents.set_status` in `confirm` mode, `documents.upload_file` as base64 within
+the console's limits counted after decoding, `documents.delete_file`), each console route moved
+onto `formAction` and added to `ops-parity.test.ts`'s route list. Until then an agent can maintain
+controls and FAQ answers only; importing the ISMS content needs this.
+
+**`OPS-PHASE-1C` — the JSON API.** `POST /api/v2/<operation>`, bearer tokens for the resource
+`<BASE_URL>/api/v2`, its protected-resource metadata, an OpenAPI document generated from the
+registry, `no-store`, a per-grant limit, and the consent page naming both resources when a client
+asks for both. The token endpoint defaults `resource` to `/mcp` today; a 1c client must send it.
+
+**`AGENT-ELICITATION` — confirming an agent's request in the client itself.** Phase 1a serves MCP
+statelessly, which has no session to route a client's elicitation answer back to, so every
+publish an agent asks for is confirmed in the console. The spec's elicitation path needs session
+state that survives across replicas (a sticky session or a shared store), and a decision about
+which.
+
+**`AGENT-ID-JAG` — enterprise-managed agent authorization.** Postponed in the spec: Entra does not
+issue ID-JAGs today. Token issuance is built so the `jwt-bearer` grant can create the same grant and
+tokens later.
+
+**`AGENT-DCR` — clients that need dynamic client registration.** By the spec, only Client ID
+Metadata Documents identify a client; `mcp-remote`-based clients and any other that requires RFC
+7591 cannot connect. Revisit if a client the owner wants needs it.
+
 **`INVITE-BULK` — invitation is single-recipient.** Decided on 2026-09-07: ship one at a time, with
 the primitive shaped so bulk is a loop over it (`inviteRequester` is one transaction per invitee, and
 its docstring says so). Design §9.4 says "bulk invitation covers the reverse direction", and the
