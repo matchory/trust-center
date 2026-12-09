@@ -531,9 +531,13 @@ a *new agreement* for the purposes of coverage: someone who accepted version 2
 does not thereby hold version 3. Everyone who needs the new one will be asked to
 accept it. Weigh that before publishing over a wording tweak.
 
-**Templates retire rather than delete.** Retiring one stops it being proposed or
-required; it does not touch the records of people who already signed it, and it
-cannot, because those records are the evidence the agreement exists for.
+**Versions retire; nothing is deleted.** Retiring a published version, from its
+own page, takes it out of force: the newest published version that is still in
+force and complete in every enabled locale takes its place, and if there is none,
+grants that require the agreement are blocked until another version is
+published. It does not touch the records of people who already accepted it, and
+it cannot, because those records are the evidence the agreement exists for. An
+agreement as a whole has no retirement of its own.
 
 ### Requiring one
 
@@ -1432,9 +1436,9 @@ against the batches you hold. The attestation is the only place an exact ledger
 total is recorded, and it is deliberately the place: it is part of a signed
 record, taken on the attestation interval rather than on every page render.
 
-The admin panel answers the live question instead — the log's head, what the
-batches cover, and **how many recorded events sit above the last batched
-sequence**. That last figure is the one to act on: it is exact for what it names,
+The admin panel answers the live question instead — when the log was last
+queued for the archive, how far each sink holds it without a gap, and **how many
+recorded events sit above the last batched sequence**. That last figure is the one to act on: it is exact for what it names,
 it costs an index range scan bounded by the gap rather than by the ledger's age,
 and it falls to zero when the sink catches up. With no batch cut at all the panel
 says the whole log is outstanding rather than counting it, so a deployment that
@@ -1682,6 +1686,22 @@ With telemetry configured (§11) there are four instruments:
 `trustcenter.auditsink.digest_mismatch`. The two depth gauges are separate
 instruments rather than one carrying a `sink` attribute, and both report even
 while their sink is switched off, so batches left pending stay visible.
+
+### Events an earlier version left out
+
+Before the fix for the archive's ordering error, a batch could leave out events:
+when one change wrote several events whose sequence numbers crossed a power of
+ten (999 to 1000, say) and a batch ended among them, the events just below that
+boundary were never archived. Nothing reported it. They are still in the audit
+log; only the archive lacks them.
+
+After upgrading, run **Check for left-out events** on *Settings → Integrations*,
+under the audit-log archive. It reads the whole log once and lists every event a
+batch left out this way, by time and action name, so you can export them from
+the audit log and file them beside the archive. A batch cut by the fixed version
+never matches. If a person's data was erased since, an event left out beside
+theirs can escape the check, so an empty answer on such a deployment is strong
+evidence rather than proof.
 
 ## 14. The inbound API
 

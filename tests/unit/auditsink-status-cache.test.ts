@@ -69,6 +69,8 @@ const { auditSinkBacklog, auditSinkStatus, resetAuditSinkStatusCache, BACKLOG_TH
 
 /** What the fake batches record, and how many events sit above that. */
 let batchedMaxSeq = '0';
+/** The oldest event above every batch's boundary, as the badge reads it; null for none. */
+let unqueuedAt: string | null = null;
 let tailCount = 0;
 let queries: string[] = [];
 
@@ -87,6 +89,9 @@ const db = {
 		queries.push(text);
 
 		if (text.includes('audit_batch_shipment')) return Promise.resolve([]);
+		if (text.includes('ORDER BY seq')) {
+			return Promise.resolve(unqueuedAt === null ? [] : [{ at: unqueuedAt }]);
+		}
 		if (text.includes('FROM audit_batch')) {
 			return Promise.resolve([{ max_seq: batchedMaxSeq, last_at: null }]);
 		}
@@ -110,6 +115,7 @@ beforeEach(() => {
 	resetAuditSinkStatusCache();
 	queries = [];
 	batchedMaxSeq = '0';
+	unqueuedAt = null;
 	tailCount = 0;
 });
 
@@ -162,6 +168,15 @@ describe('the audit sink nav badge', () => {
 		expect(await auditSinkBacklog(db)).toBeNull();
 
 		expect(pendingShipments).toHaveBeenCalledTimes(1);
+	});
+
+	it('raises an event no batch has taken, when nothing is pending to any sink', async () => {
+		// The batch job stopping: every sink is caught up on what was cut, and
+		// the log keeps growing behind the last cut. Shipments alone read healthy.
+		const since = new Date(Date.now() - BACKLOG_THRESHOLD_MS - 60_000);
+		unqueuedAt = since.toISOString();
+
+		expect(await auditSinkBacklog(db)).toEqual({ oldestAt: since });
 	});
 
 	it('stays silent for a backlog younger than the threshold', async () => {

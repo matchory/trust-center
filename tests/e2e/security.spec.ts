@@ -89,12 +89,17 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-	await db.delete(document).where(eq(document.slug, 'public-fixture'));
-	await db.delete(document).where(eq(document.slug, 'gated-fixture'));
-	await db.delete(document).where(eq(document.slug, 'nda-fixture'));
-	await db.delete(documentCategory).where(eq(documentCategory.slug, 'security-fixture'));
-	await db.delete(answer).where(eq(answer.slug, 'security-fixture-answer'));
-	await closeDb();
+	// The pool is closed whatever a delete does, so a failed cleanup reports its
+	// own error and does not also leave the worker holding open connections.
+	try {
+		await db.delete(document).where(eq(document.slug, 'public-fixture'));
+		await db.delete(document).where(eq(document.slug, 'gated-fixture'));
+		await db.delete(document).where(eq(document.slug, 'nda-fixture'));
+		await db.delete(documentCategory).where(eq(documentCategory.slug, 'security-fixture'));
+		await db.delete(answer).where(eq(answer.slug, 'security-fixture-answer'));
+	} finally {
+		await closeDb();
+	}
 });
 
 test("a gated document's file never appears in public HTML", async ({ page }) => {

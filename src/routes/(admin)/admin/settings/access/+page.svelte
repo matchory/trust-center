@@ -121,6 +121,12 @@
 				</Select>
 			</Field>
 
+			{#if form?.field === 'responseTimeDays'}
+				<p data-testid="error-response-time" class="text-sm text-danger">
+					{m.admin_access_response_time_invalid()}
+				</p>
+			{/if}
+
 			<!-- Not a `Field`: its label is a heading above the control, and a
 			     checkbox carries its own text beside it. -->
 			<div class="grid gap-1">

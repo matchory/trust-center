@@ -1,6 +1,6 @@
 import { slugField } from '../slug';
 import { createHash } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, lte, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { parseAgreementBody } from '../../markdown/subset';
 import { groupByKey } from '../collections';
@@ -38,7 +38,6 @@ export interface AdminTemplateRow {
 	id: string;
 	slug: string;
 	names: Record<string, string>;
-	retiredAt: Date | null;
 	effectiveVersionNumber: number | null;
 	/** Enabled locales the newest published version has no body for (§5.2). */
 	blockedLocales: string[];
@@ -93,9 +92,32 @@ export async function setTemplateTranslation(
 		});
 }
 
-/** Retired, never deleted (P3.16). Every FK pointing here is RESTRICT. */
-export async function retireTemplate(db: Db, id: string): Promise<void> {
-	await db.update(ndaTemplate).set({ retiredAt: new Date() }).where(eq(ndaTemplate.id, id));
+/**
+ * Takes one published version out of force: the column `effectiveVersion`
+ * filters on. Answers whether a row changed, so a second submit of the same
+ * form — the version is already retired — records nothing in a log that is
+ * append-only. A draft is never
+ * matched: retired before it was published, it could be published later and
+ * still never be in force.
+ */
+export async function retireVersion(
+	db: Db,
+	templateId: string,
+	versionId: string
+): Promise<boolean> {
+	const rows = await db
+		.update(ndaTemplateVersion)
+		.set({ retiredAt: sql`now()` })
+		.where(
+			and(
+				eq(ndaTemplateVersion.id, versionId),
+				eq(ndaTemplateVersion.templateId, templateId),
+				isNotNull(ndaTemplateVersion.effectiveFrom),
+				isNull(ndaTemplateVersion.retiredAt)
+			)
+		)
+		.returning({ id: ndaTemplateVersion.id });
+	return rows.length > 0;
 }
 
 /**
@@ -333,7 +355,6 @@ export async function listTemplates(
 		return {
 			id: row.id,
 			slug: row.slug,
-			retiredAt: row.retiredAt,
 			names: Object.fromEntries((nameRows.get(row.id) ?? []).map((n) => [n.locale, n.name])),
 			effectiveVersionNumber,
 			blockedLocales

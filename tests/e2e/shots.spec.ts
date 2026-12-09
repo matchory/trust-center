@@ -332,15 +332,9 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 		// it can only become blocked, and the first of its two drifts is the
 		// effective *version* being retired.
 		//
-		// Written straight to the column, which is what `blocked-grants.test.ts`,
-		// `overview.test.ts` and `nda-templates.test.ts` all do, and for a reason
-		// this seed otherwise refuses to insert state: **no code path writes
-		// `nda_template_version.retired_at`.** `effectiveVersion` reads it and the
-		// version page renders a badge for it, but `?/retire` on the agreement
-		// sets `nda_template.retired_at` — a different column `effectiveVersion`
-		// never consults. §4's first drift has no operator-reachable mechanism,
-		// which is a finding of its own (A4-9) and the reason this cannot be done
-		// the way an operator would.
+		// Written straight to `nda_template_version.retired_at`, as
+		// `blocked-grants.test.ts`, `overview.test.ts` and `nda-templates.test.ts`
+		// do. The operator's path is `?/retire` on the version page.
 		const [template] = await db
 			.select({ id: ndaTemplate.id })
 			.from(ndaTemplate)

@@ -3,20 +3,7 @@ import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import { certification, certificationTranslation, document, documentFile } from '../db/schema';
 import { publishedDocument } from './documents';
-
-export interface PublicCertification {
-	id: string;
-	slug: string;
-	framework: string;
-	issuer: string;
-	scope: string;
-	scopeLocale: string;
-	isScopeFallback: boolean;
-	validFrom: Date | null;
-	validUntil: Date | null;
-	/** The current file of the linked certificate, if that document is public. */
-	certificateFileId: string | null;
-}
+import type { PublicCertification } from '../../portal/stand';
 
 /** On the portal at all; exported so the "last updated" date counts by the list's own rule. */
 export function publishedCertification() {

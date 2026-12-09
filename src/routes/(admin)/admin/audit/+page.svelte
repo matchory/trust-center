@@ -38,7 +38,7 @@
 		<!-- A5 puts the export in the page header, not in the filter bar: it is an
 		     action on the page, and the bar is the filter's own row.
 		     Current query string, not just the filter fields: what downloads must
-		     match what is on screen, `before` cursor included. -->
+		     match what is on screen, `before` or `after` cursor included. -->
 		<Button
 			href={`${localizePath('/admin/audit/export', data.locale)}${page.url.search}`}
 			size="sm"
@@ -51,7 +51,7 @@
 </PageHeader>
 
 <!-- GET, so a filtered view is a URL an auditor can be pointed at. Omitting
-     `before` is deliberate: changing the filter starts paging over. -->
+     `before` and `after` is deliberate: changing the filter starts paging over. -->
 <form method="GET" data-testid="audit-filters" class="mb-4">
 	<Panel>
 		<div class="flex flex-wrap items-end gap-3 text-sm">
@@ -208,8 +208,17 @@
 	]}
 />
 
-{#if data.older}
-	<Button href={data.older} size="sm" data-testid="audit-older" class="mt-4">
-		{m.admin_audit_older()}
-	</Button>
+{#if data.newer || data.older}
+	<div class="mt-4 flex gap-2">
+		{#if data.newer}
+			<Button href={data.newer} size="sm" data-testid="audit-newer">
+				{m.admin_audit_newer()}
+			</Button>
+		{/if}
+		{#if data.older}
+			<Button href={data.older} size="sm" data-testid="audit-older">
+				{m.admin_audit_older()}
+			</Button>
+		{/if}
+	</div>
 {/if}

@@ -566,7 +566,6 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'nda_template.created': { kind: 'nda_template', name: meta('slug') },
 	'nda_template.updated': { kind: 'nda_template', name: meta('slug') },
 	'nda_template.translation.updated': { kind: 'nda_template', name: none, detail: 'locales' },
-	'nda_template.retired': { kind: 'nda_template', name: none },
 	'nda_template_version.created': { kind: 'nda_template_version', name: meta('version') },
 	'nda_template_version.updated': {
 		kind: 'nda_template_version',
@@ -574,6 +573,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 		detail: 'locales'
 	},
 	'nda_template_version.published': { kind: 'nda_template_version', name: none },
+	'nda_template_version.retired': { kind: 'nda_template_version', name: meta('version') },
 	'nda_acceptance.recorded': { kind: 'nda_acceptance', name: none },
 	'nda_record.downloaded': {
 		kind: 'nda_template',

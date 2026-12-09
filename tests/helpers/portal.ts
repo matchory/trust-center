@@ -723,15 +723,16 @@ export async function cleanupPortal(db: Db, seed: PortalSeed): Promise<void> {
  * prefix of the seed: an empty list is skipped rather than sent as `IN ()`.
  */
 async function deleteSeeded(db: Db, ids: SeededIds): Promise<void> {
-	if (ids.documents.length > 0) {
-		// The files' bytes live outside the database, so their keys are read first.
-		const files = await db
-			.select({ storageKey: documentFile.storageKey })
-			.from(documentFile)
-			.where(inArray(documentFile.documentId, ids.documents));
-		const store = storage();
-		for (const file of files) await store.delete(file.storageKey);
-	}
+	// The files' bytes live outside the database, so their keys are read first and
+	// the objects deleted last: a row is never left naming an object that is gone,
+	// which a page another worker is drawing meanwhile would answer with a 500.
+	const files =
+		ids.documents.length > 0
+			? await db
+					.select({ storageKey: documentFile.storageKey })
+					.from(documentFile)
+					.where(inArray(documentFile.documentId, ids.documents))
+			: [];
 
 	if (ids.updates.length > 0)
 		await db.delete(updatePost).where(inArray(updatePost.id, ids.updates));
@@ -750,4 +751,7 @@ async function deleteSeeded(db: Db, ids: SeededIds): Promise<void> {
 	if (ids.categories.length > 0) {
 		await db.delete(documentCategory).where(inArray(documentCategory.id, ids.categories));
 	}
+
+	const store = storage();
+	for (const file of files) await store.delete(file.storageKey);
 }

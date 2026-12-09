@@ -80,10 +80,12 @@ export const actions: Actions = {
 		let branding: Branding;
 		try {
 			branding = parseBranding({
-				organizationName: String(form.get('organizationName') ?? '').trim(),
-				primaryColor: form.get('primaryColor'),
-				surfaceColor: form.get('surfaceColor'),
-				inkColor: form.get('inkColor'),
+				organizationName: form.has('organizationName')
+					? String(form.get('organizationName')).trim()
+					: current.organizationName,
+				primaryColor: read('primaryColor', current.primaryColor),
+				surfaceColor: read('surfaceColor', current.surfaceColor),
+				inkColor: read('inkColor', current.inkColor),
 				actionColor,
 				cornerStyle: read('cornerStyle', current.cornerStyle),
 				bodyWeight: read('bodyWeight', current.bodyWeight),

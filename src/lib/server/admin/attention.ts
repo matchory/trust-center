@@ -22,7 +22,9 @@ export type AttentionItem =
 			href: string;
 	  }
 	| { kind: 'audit-sink-backlog'; severity: 'danger'; oldestAt: Date; href: string }
-	| { kind: 'expiring-grant'; severity: 'warn'; name: string; expiresAt: Date; href: string };
+	| { kind: 'expiring-grant'; severity: 'warn'; name: string; expiresAt: Date; href: string }
+	/** No page to open: the fix is a deployment setting, which the line names. */
+	| { kind: 'mail-off'; severity: 'warn'; href: null };
 
 /**
  * Everything the checks read, gathered once by the caller.
@@ -39,6 +41,8 @@ export interface AttentionContext {
 	expiring: readonly ExpiringGrant[];
 	/** Null when the sink is off, which is the default. */
 	backlog: { oldestAt: Date } | null;
+	/** No `SMTP_URL`: a supported deployment, on which no requester mail is ever sent. */
+	mailOff: boolean;
 }
 
 export interface AttentionCheck {
@@ -50,7 +54,10 @@ export interface AttentionCheck {
  * Spec §8.2. Independent checks, shaped like `JOBS`: adding one is one array
  * entry, and no check knows about another.
  *
- * These three and no more — the three A1 draws. The audit sink earns its place
+ * The three A1 draws, and a fourth: mail switched off. Every requester step
+ * runs on a link by email, so on a deployment without `SMTP_URL` nobody can
+ * confirm a request or open an invitation, and nothing else in the console
+ * would say why the queue stays empty. The audit sink earns its place
  * for the reason the sink spec §9 and §10 give: its failure mode is that the
  * compliance record quietly stops leaving the box, and on a deployment with no
  * metrics collector nothing else would say so.
@@ -82,6 +89,11 @@ export const ATTENTION_CHECKS: AttentionCheck[] = [
 						}
 					]
 				: []
+	},
+	{
+		key: 'mail-off',
+		run: ({ mailOff }) =>
+			mailOff ? [{ kind: 'mail-off' as const, severity: 'warn' as const, href: null }] : []
 	},
 	{
 		key: 'expiring-grants',

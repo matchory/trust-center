@@ -200,3 +200,26 @@ test('reports a node the server refuses, which the editor cannot show', async ({
 	await submitAndWait(page, 'version-save', '?/saveBody');
 	await expect(page.getByTestId('body-not-in-subset')).toBeVisible();
 });
+
+test('a published version can be retired from its page', async ({ page }) => {
+	// NDA-VERSION-RETIRE-UNREACHABLE: the column `effectiveVersion` filters on
+	// had no operator-reachable writer. A draft offers no control for it.
+	const url = await draftVersion(page);
+	await expect(page.getByTestId('version-status')).toHaveText('Entwurf');
+	await expect(page.getByTestId('version-retire')).toHaveCount(0);
+
+	await fillBody(page, 'de', '# Vertrag');
+	await fillBody(page, 'en', '# Agreement');
+	await submitAndWait(page, 'version-save', '?/saveBody');
+	await submitAndWait(page, 'version-publish', '?/publish');
+	// The publish's settle before the next submit, as in the cases above.
+	await expect(page.getByTestId('version-status')).toHaveText(/gilt/);
+
+	page.once('dialog', (dialog) => dialog.accept());
+	await submitAndWait(page, 'version-retire', '?/retire');
+
+	// Positive, and from a fresh load: the badge reads the stored column.
+	await gotoAdmin(page, url);
+	await expect(page.getByTestId('version-status')).toHaveText('Außer Kraft');
+	await expect(page.getByTestId('version-retire')).toHaveCount(0);
+});

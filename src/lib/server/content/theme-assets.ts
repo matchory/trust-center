@@ -78,8 +78,15 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 			return refuse(fail<AdminActionFailure>(400, { field: `font${weight}` }));
 		}
 
+		// A storage failure here must not leave the weights stored earlier in this
+		// loop behind, exactly as the logo slots below discard on a throw.
 		const key = newStorageKey();
-		const stored = await getStorage().put(key, bytes);
+		const stored = await getStorage()
+			.put(key, bytes)
+			.catch(async (cause: unknown) => {
+				await discard(written);
+				throw cause;
+			});
 		written.push(key);
 
 		const previous = fonts[weight];

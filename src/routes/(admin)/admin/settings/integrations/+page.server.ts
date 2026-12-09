@@ -1,5 +1,6 @@
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { fail } from '@sveltejs/kit';
+import { findSkippedEvents } from '#lib/server/auditsink/gaps.ts';
 import { auditSinkStatus } from '#lib/server/auditsink/status.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -33,7 +34,27 @@ export const load: PageServerLoad = async ({ locals }) => {
 	};
 };
 
+/** As many as the panel lists; the count says how many there are in all. */
+const SKIPPED_SHOWN = 50;
+
 export const actions: Actions = {
+	/**
+	 * Reads only. A button rather than a line rendered on every visit, because
+	 * the check joins on `xmin` and so reads the whole log (`gaps.ts`).
+	 */
+	checkGaps: async ({ locals }) => {
+		requireAdmin(locals);
+		const skipped = await findSkippedEvents(getDb());
+
+		return {
+			gapCheck: {
+				count: skipped.length,
+				events: skipped
+					.slice(0, SKIPPED_SHOWN)
+					.map((event) => ({ seq: event.seq, at: event.at, action: event.action }))
+			}
+		};
+	},
 	create: async (event) => {
 		const staff = requireAdmin(event.locals);
 		const form = await event.request.formData();

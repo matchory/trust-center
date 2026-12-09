@@ -67,6 +67,22 @@ describe('renderTemplate', () => {
 			expect(de.text, `${id} is not actually translated`).not.toBe(en.text);
 		}
 	});
+
+	it('writes dates the way the mail language writes them', () => {
+		// The payload holds an ISO day; "endet am 2026-12-01" was what German
+		// recipients read before the renderer formatted it.
+		expect(renderTemplate('grant_expiring', 'de', SAMPLE).text).toContain('01.12.2026');
+		expect(renderTemplate('grant_expiring', 'en', SAMPLE).text).toContain('Dec 1, 2026');
+		expect(renderTemplate('grant_expiring', 'en', SAMPLE).text).not.toContain('2026-12-01');
+	});
+
+	it('chooses the singular for one document', () => {
+		const one = { ...SAMPLE, documentCount: 1 };
+
+		expect(renderTemplate('grant_expiring', 'en', one).text).toContain('one document');
+		expect(renderTemplate('grant_expiring', 'de', one).text).toContain('einem Dokument');
+		expect(renderTemplate('grant_expiring', 'de', SAMPLE).text).toContain('2 Dokumenten');
+	});
 });
 
 describe('subscription templates', () => {
@@ -105,6 +121,21 @@ describe('subscription templates', () => {
 			items: [{ title: 'Nur Deutsch', url: 'https://trust.example/de/updates#a', isFallback: true }]
 		});
 		expect(mail.text).toMatch(/anderen Sprache|another language/);
+	});
+
+	it('names the language an item fell back to, in the reader’s language', () => {
+		const mail = renderTemplate('subscription_notice', 'en', {
+			url: 'https://trust.example/en/subscribe/manage?token=xyz',
+			items: [
+				{
+					title: 'Nur Deutsch',
+					url: 'https://trust.example/en/updates#a',
+					isFallback: true,
+					fallbackLocale: 'de'
+				}
+			]
+		});
+		expect(mail.text).toContain('Nur Deutsch (only available in German)');
 	});
 
 	// P4.4: this template exists so the confirmed case is indistinguishable from

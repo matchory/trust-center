@@ -435,6 +435,18 @@ describe('matching', () => {
 		expect(ids).not.toContain(unwanted.id);
 	});
 
+	it('matches nothing for a query that only excludes', async () => {
+		const kept = token('negkept');
+		await addDocument('negation', { title: { en: `${kept} report` } });
+
+		// The row lacks the excluded word, so a bare negation would match it and
+		// every other public row besides.
+		expect((await search(kept)).hits).toHaveLength(1);
+		expect((await search(`-${token('negabsent')}`)).hits).toEqual([]);
+		expect((await search(`-${token('nega')} -${token('negb')}`)).hits).toEqual([]);
+		expect((await search(`${token('negc')} or -${token('negd')}`)).hits).toEqual([]);
+	});
+
 	it('matches case-insensitively and ignores punctuation in the query', async () => {
 		const word = token('Mixed');
 		const doc = await addDocument('case', { title: { en: `Sheet ${word}` } });
@@ -541,8 +553,12 @@ describe('the statement', () => {
 		logged = [];
 		loggedParams = [];
 		await search('anything');
-		expect(logged[0]).toMatch(/"document"\."tier" in \(\$\d+, \$\d+, \$\d+\)/);
-		for (const tier of ['public', 'request', 'nda']) expect(loggedParams[0]).toContain(tier);
+		const clause = /"document"\."tier" in \(\$(\d+), \$(\d+), \$(\d+)\)/.exec(logged[0]!);
+		expect(clause, 'the tier condition').not.toBeNull();
+		// The values bound at exactly those positions, not anywhere in the list:
+		// a tier name elsewhere in the statement would satisfy a bare toContain.
+		const bound = clause!.slice(1).map((position) => loggedParams[0]![Number(position) - 1]);
+		expect([...bound].sort()).toEqual(['nda', 'public', 'request']);
 	});
 
 	it('passes the visitor text only as a bound parameter', async () => {

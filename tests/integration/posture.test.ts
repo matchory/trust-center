@@ -160,6 +160,43 @@ describe('posture statements', () => {
 		}
 	);
 
+	it("links the visitor's own file, else the default locale's", async () => {
+		const categoryId = await createCategory(db, { slug: `${prefix}-cat`, position: 0 });
+		const doc = await createDocument(db, { slug: `${prefix}-files`, categoryId });
+		await updateDocument(db, doc, { status: 'published' });
+		const file = (locale: string) =>
+			addDocumentFile(db, {
+				documentId: doc,
+				locale,
+				storageKey: `${prefix}-key-${locale}`,
+				sha256: 'a'.repeat(64),
+				sizeBytes: 1,
+				filename: `${locale}.pdf`,
+				contentType: 'application/pdf',
+				validFrom: null,
+				validUntil: null,
+				uploadedByStaffId: null
+			});
+		const german = await file('de');
+		await statement(
+			'files',
+			{ linkKind: 'document', linkDocumentId: doc },
+			{
+				de: { label: 'Bericht', statement: 'Aussage.' },
+				en: { label: 'Report', statement: 'Statement.' }
+			}
+		);
+		const linked = async (locale: string) =>
+			mine(await listPublicPostureStatements(db, { locale, defaultLocale: 'de' }))[0]?.link;
+
+		// No English file: the German one, as the documents list offers it.
+		expect(await linked('en')).toMatchObject({ fileId: german });
+
+		const english = await file('en');
+		expect(await linked('en')).toMatchObject({ fileId: english });
+		expect(await linked('de')).toMatchObject({ fileId: german });
+	});
+
 	it('returns a null file id for a published document with no file', async () => {
 		const categoryId = await createCategory(db, { slug: `${prefix}-cat`, position: 0 });
 		const doc = await createDocument(db, { slug: `${prefix}-nofile`, categoryId });

@@ -9,6 +9,23 @@ import { blankPdf, drawnText } from '../helpers/pdf';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { inDays, SeededRows, seedAgreement, seedInertGrant } from '../setup/fixtures';
 import type { Db } from '../../src/lib/server/db';
+import type { recordDownload as RecordDownload } from '../../src/lib/server/delivery/serve';
+
+/**
+ * A way to make one event write fail without a hook in the production
+ * signature: the bundle's `recordDownload` passes through unless a case sets
+ * `recordFault.current`, and that case puts it back.
+ */
+const recordFault = vi.hoisted(() => ({ current: null as typeof RecordDownload | null }));
+
+vi.mock('../../src/lib/server/delivery/serve', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../src/lib/server/delivery/serve')>();
+	return {
+		...actual,
+		recordDownload: (...args: Parameters<typeof actual.recordDownload>) =>
+			(recordFault.current ?? actual.recordDownload)(...args)
+	};
+});
 
 /**
  * "Download all" (spec §6.9). The bundle is the one new path out of storage,
@@ -104,7 +121,12 @@ async function seedHolder(): Promise<Holder> {
 
 /** A published document with one current German file, stored for real. */
 async function seedFile(
-	input: { filename?: string; position?: number; tier?: 'request' | 'nda' } = {}
+	input: {
+		filename?: string;
+		position?: number;
+		tier?: 'public' | 'request' | 'nda';
+		status?: 'draft' | 'published';
+	} = {}
 ): Promise<{ documentId: string; fileId: string; storageKey: string }> {
 	const { getStorage, newStorageKey } = await import('../../src/lib/server/storage');
 	const { document, documentCategory, documentFile } =
@@ -123,7 +145,7 @@ async function seedFile(
 			slug: `bundle-${randomUUID()}`,
 			categoryId: category!.id,
 			tier: input.tier ?? 'request',
-			status: 'published',
+			status: input.status ?? 'published',
 			position: input.position ?? 0
 		})
 		.returning({ id: document.id });
@@ -308,6 +330,45 @@ describe('bundleReadyDocuments', () => {
 		expect(await downloadEvents(ready)).toHaveLength(0);
 	});
 
+	// Each refusal reached directly, with a granted file beside it, rather than
+	// through a page that would never list it: the bundle's own checks are what
+	// a hand-built list of ids meets.
+	it.each([
+		['a public-tier file', { tier: 'public' }],
+		['a draft document', { status: 'draft' }]
+	] as const)('refuses the whole bundle for %s, recording nothing', async (_, shape) => {
+		const holder = await seedHolder();
+		const ready = await seedFile({ position: 0 });
+		const refused = await seedFile({ position: 1, ...shape });
+		await grant(holder, [ready.documentId, refused.documentId]);
+
+		expect(await bundle(holder, [ready.fileId, refused.fileId])).toBeNull();
+		expect(await downloadEvents([ready.fileId, refused.fileId])).toHaveLength(0);
+	});
+
+	it('refuses the whole bundle for a document whose grant waits on an agreement', async () => {
+		const { accessGrantDocument } = await import('../../src/lib/server/db/schema');
+		const handle = await db();
+		const holder = await seedHolder();
+		const ready = await seedFile({ position: 0 });
+		const waiting = await seedFile({ position: 1, tier: 'nda' });
+		await grant(holder, [ready.documentId]);
+
+		const { templateId } = await seedAgreement(handle, {
+			slug: `bundle-${randomUUID().slice(0, 8)}`,
+			locales: ['de', 'en']
+		});
+		seeded.templates.push(templateId);
+		const inert = await seedInertGrant(handle, { requesterId: holder.id, requires: [templateId] });
+		seeded.grants.push(inert);
+		await handle
+			.insert(accessGrantDocument)
+			.values({ grantId: inert, documentId: waiting.documentId });
+
+		expect(await bundle(holder, [ready.fileId, waiting.fileId])).toBeNull();
+		expect(await downloadEvents([ready.fileId, waiting.fileId])).toHaveLength(0);
+	});
+
 	it('gives two files with the same name two distinct entries', async () => {
 		const holder = await seedHolder();
 		const first = await seedFile({ filename: 'policy.pdf' });
@@ -389,7 +450,9 @@ describe('bundleReadyDocuments', () => {
 	});
 
 	it('keeps no event when recording one of them fails', async () => {
-		const { recordDownload } = await import('../../src/lib/server/delivery/serve');
+		const { recordDownload } = await vi.importActual<
+			typeof import('../../src/lib/server/delivery/serve')
+		>('../../src/lib/server/delivery/serve');
 		const { bundleReadyDocuments } = await import('../../src/lib/server/delivery/bundle');
 		const holder = await seedHolder();
 		const first = await seedFile();
@@ -398,22 +461,25 @@ describe('bundleReadyDocuments', () => {
 
 		// The first event is written for real; the second write fails.
 		let calls = 0;
-		const record: typeof recordDownload = async (handle, file, ctx) => {
+		recordFault.current = async (handle, file, ctx) => {
 			if (++calls === 2) throw new Error('audit write failed');
 			await recordDownload(handle, file, ctx);
 		};
 
-		await expect(
-			bundleReadyDocuments(await db(), {
-				requester: holder,
-				locale: 'de',
-				fileIds: [first.fileId, second.fileId],
-				tiers: TIERS,
-				ip: null,
-				ua: null,
-				record
-			})
-		).rejects.toThrow('audit write failed');
+		try {
+			await expect(
+				bundleReadyDocuments(await db(), {
+					requester: holder,
+					locale: 'de',
+					fileIds: [first.fileId, second.fileId],
+					tiers: TIERS,
+					ip: null,
+					ua: null
+				})
+			).rejects.toThrow('audit write failed');
+		} finally {
+			recordFault.current = null;
+		}
 		expect(calls).toBe(2);
 		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
 	});
@@ -461,6 +527,25 @@ describe('entryNames', () => {
 			'document (2).pdf',
 			'document (3).pdf'
 		]);
+	});
+
+	it('caps a name in UTF-8 bytes, cut between characters, keeping the extension', async () => {
+		const { entryNames } = await import('../../src/lib/server/delivery/bundle');
+		const bytes = (name: string) => new TextEncoder().encode(name).byteLength;
+		// Three bytes each in UTF-8, one UTF-16 unit; four bytes and two units.
+		const [cjk, emoji, suffixed] = entryNames([
+			`${'信'.repeat(100)}.pdf`,
+			`${'😀'.repeat(60)}.pdf`,
+			`${'信'.repeat(100)}.pdf`
+		]);
+
+		expect(cjk).toBe(`${'信'.repeat(58)}.pdf`);
+		expect(bytes(cjk!)).toBeLessThanOrEqual(180);
+		expect(emoji).toBe(`${'😀'.repeat(44)}.pdf`);
+		// With the u flag a pair is one code point, so this matches only half of one.
+		expect(emoji).not.toMatch(/[\uD800-\uDFFF]/u);
+		expect(suffixed).toBe(`${'信'.repeat(57)} (2).pdf`);
+		expect(bytes(suffixed!)).toBeLessThanOrEqual(180);
 	});
 
 	it('suffixes past a name that is already taken', async () => {

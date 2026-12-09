@@ -172,6 +172,14 @@ export const actions: Actions = {
 			});
 		}
 
+		// An empty scope is the visitor's own mistake — nothing chosen — and says
+		// nothing about any address or document, so it is the one refusal
+		// answered on the form. Before the limiters: a visitor who forgot to tick
+		// a box has not used up one of their five tries by finding out.
+		if (documentIds.length === 0 && tiers.length === 0) {
+			return fail<RequestFailure>(400, { field: 'scope', ...echo });
+		}
+
 		const db = getDb();
 		const config = getConfig();
 		const ip = clientIp(event);
@@ -229,15 +237,7 @@ export const actions: Actions = {
 			});
 		} catch (cause) {
 			if (!(cause instanceof RequestRejected)) throw cause;
-			// An empty scope is the visitor's own mistake — nothing chosen — and
-			// says nothing about any address or document, so it is the one
-			// rejection answered on the form. Recognised by what was posted rather
-			// than by the error's wording; `submitRequest` stays the authority on
-			// whether it is a rejection at all.
-			if (documentIds.length === 0 && tiers.length === 0) {
-				return fail<RequestFailure>(400, { field: 'scope', ...echo });
-			}
-			// Any other rejected scope must not be distinguishable from success: a
+			// A rejected scope must not be distinguishable from success: a
 			// caller probing for which document ids exist learns nothing either way.
 		}
 

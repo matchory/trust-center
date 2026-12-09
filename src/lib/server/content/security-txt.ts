@@ -18,9 +18,9 @@ export function securityTxtExpiry(savedAt: string | null): Date | null {
 	return expires;
 }
 
-// The format is one field per line. The branding schema already rejects these
-// values, but a forged second line here would be a forged field in a public
-// security statement, so this does not lean on it.
+// The format is one field per line. The branding schema and the config already
+// reject these values, but a forged second line here would be a forged field in
+// a public security statement, so this does not lean on either.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 /**
@@ -39,7 +39,8 @@ export function securityTxt(input: {
 	const contact = branding.securityContactEmail;
 	const policy = branding.vulnerabilityPolicyUrl;
 	if (!contact) return null;
-	if (CONTROL.test(contact) || (policy && CONTROL.test(policy))) return null;
+	if ([contact, policy ?? '', baseUrl, ...locales].some((value) => CONTROL.test(value)))
+		return null;
 
 	const expires = securityTxtExpiry(branding.savedAt);
 	if (!expires || expires.getTime() <= now.getTime()) return null;

@@ -25,6 +25,9 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders, parent }) => 
 		theme: locals.theme ?? 'system',
 		locales,
 		defaultLocale,
+		// No `SMTP_URL`: invitations, decisions and sign-in links are queued and
+		// never sent, which the pages that promise them have to say.
+		mailOff: !getConfig().mail.smtpUrl,
 		// One indexed query, and none at all while the sink is off — which is the
 		// default. A stuck sink must be visible to an operator who never opens
 		// the integrations page (audit sink spec §9, §10).

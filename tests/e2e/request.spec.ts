@@ -136,6 +136,14 @@ test('a document value that is not an id is a refused choice, not a server error
 	expect(
 		await db.select().from(accessRequest).where(eq(accessRequest.submittedEmail, email))
 	).toHaveLength(0);
+	// Refused before the limiters: finding out nothing was chosen does not use
+	// up one of the address's five tries. Read after the 400 has arrived.
+	expect(
+		await db
+			.select()
+			.from(rateLimit)
+			.where(eq(rateLimit.key, rateLimitKey('request:email', email)))
+	).toHaveLength(0);
 });
 
 test('a purpose that is too long is refused with a reason, and the text is kept', async ({

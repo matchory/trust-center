@@ -15,21 +15,7 @@ import {
 	postureStatement,
 	postureStatementTranslation
 } from '../db/schema';
-
-export interface PublicPostureStatement {
-	id: string;
-	slug: string;
-	label: string;
-	statement: string;
-	status: PostureStatus;
-	link:
-		| { kind: 'document'; documentId: string; fileId: string | null; tier: DocumentTier }
-		| { kind: 'section'; section: PortalSectionKey }
-		| { kind: 'url'; url: string }
-		| null;
-	translationLocale: string;
-	isTranslationFallback: boolean;
-}
+import type { PublicPostureStatement } from '../../portal/stand';
 
 /** On the portal at all; exported so the "last updated" date counts by the list's own rule. */
 export function publishedPosture() {

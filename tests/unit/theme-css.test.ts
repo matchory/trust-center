@@ -23,6 +23,19 @@ describe('brandingCss theme output', () => {
 		expect(css).not.toContain('--ui-font-portal');
 	});
 
+	it('declares only the five known weights, whatever else the record holds', () => {
+		const file = { storageKey: 'k', contentType: 'font/woff2', sha256: 'a'.repeat(64) };
+		// Built past the schema: the weight is written into the CSS unescaped.
+		const branding = parseBranding({ fonts: { '400': file } });
+		const css = brandingCss({
+			...branding,
+			fonts: { ...branding.fonts, '400;}body{x:y': file } as never
+		});
+
+		expect(css.match(/@font-face/g)).toHaveLength(1);
+		expect(css).not.toContain('body{');
+	});
+
 	it('maps corner style and body weight', () => {
 		const css = brandingCss(parseBranding({ cornerStyle: 'crisp', bodyWeight: 'light' }));
 		expect(css).toContain('--ui-radius: 4px');

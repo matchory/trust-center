@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PortalLogo from '#lib/components/portal/PortalLogo.svelte';
+	import { DEFAULT_ORGANIZATION_NAME } from '#lib/content-types.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -12,7 +13,8 @@
 		privacyUrl,
 		securityContactEmail,
 		vulnerabilityPolicyUrl,
-		statusPageUrl
+		statusPageUrl,
+		subscribe = true
 	}: {
 		locale: string;
 		organizationName: string;
@@ -23,6 +25,8 @@
 		securityContactEmail: string | null;
 		vulnerabilityPolicyUrl: string | null;
 		statusPageUrl: string | null;
+		/** False without a mail server: a subscription could never be confirmed. */
+		subscribe?: boolean;
 	} = $props();
 
 	const LINK = 'hover:underline hover:underline-offset-4';
@@ -46,7 +50,7 @@
 			<!-- Free text: a long word wraps rather than widening the page. -->
 			<span class="min-w-0 font-semibold wrap-anywhere">{organizationName}</span>
 		{/if}
-		{#if hasDarkLogo || hasLogo || organizationName !== m.site_title()}
+		{#if hasDarkLogo || hasLogo || organizationName !== DEFAULT_ORGANIZATION_NAME}
 			<span>{m.site_title()}</span>
 		{/if}
 
@@ -89,11 +93,13 @@
 					</a>
 				</li>
 			{/if}
-			<li>
-				<a data-testid="footer-subscribe" href={localizePath('/subscribe', locale)} class={LINK}>
-					{m.portal_footer_subscribe()}
-				</a>
-			</li>
+			{#if subscribe}
+				<li>
+					<a data-testid="footer-subscribe" href={localizePath('/subscribe', locale)} class={LINK}>
+						{m.portal_footer_subscribe()}
+					</a>
+				</li>
+			{/if}
 		</ul>
 	</div>
 </footer>

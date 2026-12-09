@@ -1,9 +1,11 @@
 import { expect, test } from './fixtures';
+import { createDb } from '../../src/lib/server/db';
+import { withBranding } from '../helpers/theme';
 
 // Named to sort first in the `serial` project, which runs before `app` on the
 // freshly provisioned database: these cases need a portal with nothing
 // published, and only the start of the run can promise one. Nothing here writes
-// to the database, so nothing needs cleaning up.
+// content; the one branding change is put back by `withBranding`.
 
 test('an empty portal offers only the overview in its navigation', async ({ page }) => {
 	await page.goto('/en');
@@ -16,6 +18,8 @@ test('a section with nothing published answers 404 inside the portal shell', asy
 	for (const section of ['documents', 'controls', 'subprocessors', 'faq', 'updates']) {
 		const response = await page.goto(`/en/${section}`);
 		expect(response?.status(), `/en/${section}`).toBe(404);
+		// Never stored: the section must appear as soon as its first item is published.
+		expect(response?.headers()['cache-control'], `/en/${section}`).toBe('no-store');
 		await expect(page.getByTestId('portal-error')).toContainText('This page does not exist');
 		await expect(page.getByTestId('header-request-access')).toBeVisible();
 	}
@@ -42,6 +46,28 @@ test('an empty portal shows the title and nothing that would have no rows', asyn
 	await expect(page.getByTestId('home-updates')).toHaveCount(0);
 	// No document exists, so there is nothing restricted to explain.
 	await expect(page.getByTestId('home-restricted')).toHaveCount(0);
+});
+
+test('with only a status page set, the panel holds that row and nothing else', async ({ page }) => {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl)
+		throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
+	const { db, close } = createDb(databaseUrl);
+	try {
+		await withBranding(db, { statusPageUrl: 'https://status.example.com' }, async () => {
+			await page.goto('/en');
+
+			const panel = page.getByTestId('stand-panel');
+			await expect(panel.getByTestId('stand-status-page')).toBeVisible();
+			await expect(panel.locator('dl > div')).toHaveCount(1);
+			// Nothing is published, so there is no change to date.
+			await expect(panel.getByTestId('stand-last-updated')).toHaveCount(0);
+			// A panel is something on the page: the empty-portal notice is not drawn.
+			await expect(page.getByTestId('no-sections')).toHaveCount(0);
+		});
+	} finally {
+		await close();
+	}
 });
 
 // Not a test: the empty home page, compared by eye with the seeded one. Run on

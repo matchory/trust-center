@@ -11,6 +11,12 @@
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+
+	// Rankings, not label/value pairs: `DescriptionList` sets its terms as small
+	// letter-spaced capitals, which suits a label and turns a document name or a
+	// domain into something it is not.
+	const RANKING = 'grid gap-2 text-sm';
+	const RANKING_ROW = 'flex items-baseline justify-between gap-4';
 </script>
 
 <PageHeader title={m.nav_insights()} description={m.admin_dashboard_intro()}>
@@ -43,12 +49,14 @@
 		{#if data.downloads.top.length === 0}
 			<EmptyState message={m.admin_dashboard_empty()} />
 		{:else}
-			<DescriptionList>
+			<ol class={RANKING}>
 				{#each data.downloads.top as row (row.slug)}
-					<dt>{row.slug}</dt>
-					<dd>{row.count}</dd>
+					<li class={RANKING_ROW}>
+						<span>{row.name ?? m.admin_dashboard_deleted_document()}</span>
+						<span class="text-ink-muted tabular">{row.count}</span>
+					</li>
 				{/each}
-			</DescriptionList>
+			</ol>
 		{/if}
 	</Panel>
 
@@ -71,12 +79,14 @@
 		{#if data.demand.length === 0}
 			<EmptyState message={m.admin_dashboard_empty()} />
 		{:else}
-			<DescriptionList>
+			<ol class={RANKING}>
 				{#each data.demand as row (row.slug)}
-					<dt>{row.slug}</dt>
-					<dd>{row.requests}</dd>
+					<li class={RANKING_ROW}>
+						<span>{row.name ?? m.admin_dashboard_deleted_document()}</span>
+						<span class="text-ink-muted tabular">{row.requests}</span>
+					</li>
 				{/each}
-			</DescriptionList>
+			</ol>
 		{/if}
 	</Panel>
 
@@ -84,22 +94,22 @@
 		{#if data.companies.length === 0}
 			<EmptyState message={m.admin_dashboard_empty()} />
 		{:else}
-			<DescriptionList>
+			<ol class={RANKING}>
 				{#each data.companies as row (row.domain)}
-					<dt>
+					<li class={RANKING_ROW}>
 						<a
 							href={localizePath(`/admin/companies/${encodeURIComponent(row.domain)}`, data.locale)}
 							class="underline underline-offset-4"
 						>
 							{row.domain}
 						</a>
-					</dt>
-					<dd>
-						{m.admin_dashboard_companies_requests()}: {row.requests} · {m.admin_dashboard_downloads()}:
-						{row.downloads}
-					</dd>
+						<span class="text-ink-muted tabular">
+							{m.admin_dashboard_companies_requests()}: {row.requests} · {m.admin_dashboard_downloads()}:
+							{row.downloads}
+						</span>
+					</li>
 				{/each}
-			</DescriptionList>
+			</ol>
 		{/if}
 	</Panel>
 </div>
