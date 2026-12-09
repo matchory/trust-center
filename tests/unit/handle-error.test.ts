@@ -46,8 +46,9 @@ describe('handleError', () => {
 		expect(result).toEqual({ id: line.id });
 	});
 
-	it('logs a framework error, such as an unmatched route, with its own status', async () => {
-		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+	it('logs a framework 4xx, such as an unmatched route, at info, with its own status', async () => {
+		const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
 		const result = await handleError({
 			kind: 'framework',
@@ -57,12 +58,27 @@ describe('handleError', () => {
 
 		// The route id is null for an unmatched path, so the path is what names
 		// the request in the log.
+		expect(errors).not.toHaveBeenCalled();
 		expect(logged(spy)).toMatchObject({
+			level: 'info',
 			status: 404,
 			route: null,
 			path: '/de/nowhere',
 			message: 'Not Found'
 		});
 		expect(result).toHaveProperty('id');
+	});
+
+	// A framework error at 500 or above is the server's fault and stays an error.
+	it('keeps a framework 5xx in the error log', async () => {
+		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		await handleError({
+			kind: 'framework',
+			error: { status: 503, message: 'Service Unavailable' },
+			event: fakeEvent('/de/documents')
+		});
+
+		expect(logged(spy)).toMatchObject({ level: 'error', status: 503 });
 	});
 });
