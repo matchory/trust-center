@@ -271,6 +271,17 @@
 		outline-offset: 2px;
 	}
 
+	/* Native checkboxes and radios kept native — labels, `form.getAll` and
+	   every locator depend on them — and given the accent instead of the
+	   browser's blue. The alias, not a literal, so an operator's accent ramp
+	   repaints them like everything else. */
+	.admin-shell input[type='checkbox'],
+	.admin-shell input[type='radio'] {
+		accent-color: var(--ui-accent);
+		width: 1rem;
+		height: 1rem;
+	}
+
 	/* The nav is a scroll region by design now (spec §7.2), so its scrollbar
 	   has to be painted rather than an overlay. macOS shows overlay scrollbars
 	   only once a gesture starts, which is exactly how two nav entries hid

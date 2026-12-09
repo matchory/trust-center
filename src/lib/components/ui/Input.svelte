@@ -24,7 +24,7 @@
 	{...rest}
 	bind:value
 	aria-invalid={invalid || undefined}
-	class="rounded-sm border bg-panel px-2 py-1 text-sm text-ink placeholder:text-ink-faint disabled:bg-panel-muted disabled:text-ink-faint {invalid
+	class="h-9 rounded-lg border bg-panel px-3 text-base text-ink placeholder:text-ink-faint disabled:bg-panel-muted disabled:text-ink-faint {invalid
 		? 'border-danger'
 		: 'border-line-strong'}{mono ? ' font-mono' : ''}{className ? ` ${className}` : ''}"
 />

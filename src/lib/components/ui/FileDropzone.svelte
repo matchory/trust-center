@@ -20,7 +20,7 @@
 </script>
 
 <label
-	class="grid gap-1 rounded-md border border-dashed px-3 py-4 text-sm
+	class="grid gap-1 rounded-lg border border-dashed px-4 py-5 text-sm
 		{over ? 'border-accent bg-accent-surface' : 'border-line'}{className ? ` ${className}` : ''}"
 	ondragover={(event) => {
 		event.preventDefault();

@@ -17,7 +17,7 @@
 <!-- A wrapping <label> rather than a `for`/`id` pair: the control is always the
      only one inside, and an id would have to be unique across a page that
      repeats fields per locale. -->
-<label class="grid gap-1">
+<label class="grid gap-1.5">
 	<span class="text-sm font-medium text-ink">{label}</span>
 	{@render children()}
 	{#if hint}<span class="text-sm text-ink-muted">{hint}</span>{/if}
