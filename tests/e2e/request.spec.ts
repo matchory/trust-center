@@ -230,6 +230,9 @@ test('the request form is indexable, with a canonical URL and its alternates', a
 
 test('a malformed email is rejected without claiming anything was sent', async ({ page }) => {
 	await page.goto('/de/request');
+	// As in fillAndSubmit: typed before hydration, a value can be written over,
+	// and a click can submit before the form's handler is attached.
+	await awaitHydration(page);
 	// Bypass the browser's own validation so the server's is what answers.
 	await page.getByTestId('request-email').evaluate((node) => node.removeAttribute('type'));
 
