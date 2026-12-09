@@ -75,6 +75,7 @@
 	"admin_audit_ip": "IP",
 	"admin_audit_log": "Audit-Log",
 	"admin_audit_meta": "Metadaten",
+	"admin_audit_newer": "Neuere Ereignisse",
 	"admin_audit_older": "Ältere Ereignisse",
 	"admin_audit_request_id": "Request-ID (HTTP)",
 	"admin_audit_subject": "Betrifft",

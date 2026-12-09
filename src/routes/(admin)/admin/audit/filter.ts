@@ -22,7 +22,7 @@ function day(value: string, endOfDay: boolean): Date | undefined {
  * (`+page.server.ts`) and the CSV export (`export/+server.ts`) so the two
  * surfaces cannot disagree about what a filter means: actor-type validation
  * against `ACTOR_TYPES`, the day-boundary rule in `day()`, and the `before`
- * cursor. Callers set their own `limit` — the page pages, the export caps at
+ * and `after` cursors. Callers set their own `limit` — the page pages, the export caps at
  * `MAX_LIMIT`.
  *
  * Here rather than exported from `+page.server.ts` because a `+page.server.ts`
@@ -38,12 +38,14 @@ export function filterFrom(params: URLSearchParams): AuditFilter {
 	const from = text(params, 'from');
 	const to = text(params, 'to');
 	const before = text(params, 'before');
+	const after = text(params, 'after');
 
 	return {
 		action: action || undefined,
 		actorType,
 		from: day(from, false),
 		to: day(to, true),
-		beforeSeq: /^\d+$/.test(before) ? BigInt(before) : undefined
+		beforeSeq: /^\d+$/.test(before) ? BigInt(before) : undefined,
+		afterSeq: /^\d+$/.test(after) ? BigInt(after) : undefined
 	};
 }

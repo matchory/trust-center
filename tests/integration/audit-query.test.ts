@@ -122,6 +122,48 @@ describe('queryEvents filtering', () => {
 		expect(second.map((event) => event.id)).toEqual(all.slice(2, 4).map((event) => event.id));
 	});
 
+	it('pages forward from a cursor, newest first, to the rows nearest it', async () => {
+		const subjectType = tag();
+		for (let n = 0; n < 5; n += 1) {
+			await recordEvent(db, {
+				action: `audit-query.forward.${n}`,
+				actor: { type: 'system', id: null },
+				subjectType
+			});
+		}
+
+		const all = await queryEvents(db, { subjectType });
+
+		// Above the oldest row: the two nearest it, not the two newest in the
+		// log, which is what `seq DESC LIMIT 2` above the cursor would return.
+		const newer = await queryEvents(db, { subjectType, limit: 2, afterSeq: all[4]!.seq });
+		expect(newer.map((event) => event.id)).toEqual(all.slice(2, 4).map((event) => event.id));
+
+		// Back and forth over the same cursor meets with no overlap and no gap.
+		const older = await queryEvents(db, { subjectType, limit: 2, beforeSeq: newer[1]!.seq });
+		const again = await queryEvents(db, { subjectType, limit: 2, afterSeq: older[0]!.seq });
+		expect(again.map((event) => event.id)).toEqual(newer.map((event) => event.id));
+	});
+
+	it('returns a short page and then nothing at the newest end', async () => {
+		const subjectType = tag();
+		for (let n = 0; n < 3; n += 1) {
+			await recordEvent(db, {
+				action: `audit-query.edge.${n}`,
+				actor: { type: 'system', id: null },
+				subjectType
+			});
+		}
+
+		const all = await queryEvents(db, { subjectType });
+
+		// The `+1` probe the page asks for: fewer rows than asked is "no newer page".
+		const top = await queryEvents(db, { subjectType, limit: 3, afterSeq: all[2]!.seq });
+		expect(top.map((event) => event.id)).toEqual(all.slice(0, 2).map((event) => event.id));
+
+		expect(await queryEvents(db, { subjectType, afterSeq: all[0]!.seq })).toEqual([]);
+	});
+
 	it('returns an empty array when nothing matches', async () => {
 		expect(await queryEvents(db, { action: `audit-query.absent.${randomUUID()}` })).toEqual([]);
 	});
