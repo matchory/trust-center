@@ -545,6 +545,7 @@
 	"admin_row_details": "Show this record",
 	"admin_role_admin": "Administrator",
 	"admin_role_approver": "Approver",
+	"admin_row_actions": "More actions",
 	"admin_rule_action": "Decision",
 	"admin_rule_action_auto_approve": "Approve automatically",
 	"admin_rule_action_deny": "Deny",

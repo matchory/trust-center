@@ -135,7 +135,7 @@
 	// Static strings, because Tailwind cannot see a class assembled at runtime
 	// (the same reason `HIDE_BELOW` is a lookup rather than a template).
 	// `py-1.5` over a 20px `Badge` is the 32px A5 draws.
-	const CELL_PADDING = { default: 'px-3 py-2.5', dense: 'px-3 py-1.5' };
+	const CELL_PADDING = { default: 'px-4 py-3', dense: 'px-3 py-1.5' };
 
 	const table = createTable({
 		features: TABLE_FEATURES,
@@ -230,7 +230,7 @@
 <!-- The radius lives on this wrapper, not on the table: `rounded` on a <table>
      does not clip its children, which is why every list view had square corners
      and a header background overrunning the curve. -->
-<div class="overflow-hidden rounded-md border border-line bg-panel">
+<div class="overflow-hidden rounded-xl border border-line bg-panel">
 	<!-- A1 draws the segments, the count and the way out on one line *inside* the
 	     card, above the column heads. Same markup either way — only where it is
 	     rendered changes, so the pills keep their test ids and their component. -->
