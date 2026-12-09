@@ -58,13 +58,6 @@ const ENV_VAR_ALLOWED = new Set([
  * it lands, and the list ends empty.
  */
 export const PENDING: string[] = [
-	// Audit log
-	'admin_audit',
-	'audit_actor',
-	'audit_detail',
-	'audit_sentence',
-	'audit_subject',
-	'nav_audit',
 	// Branding, theme, settings
 	'admin_branding',
 	'admin_theme',

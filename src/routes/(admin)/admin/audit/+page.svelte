@@ -10,6 +10,7 @@
 	import { auditSubjectSentence } from '#lib/admin/audit-subject.ts';
 	import { formatDateTime } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { actorTypeLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData, PageProps } from './$types';
 
@@ -65,7 +66,7 @@
 					<option value="">{m.admin_audit_actor_any()}</option>
 					{#each data.actorTypes as actorType (actorType)}
 						<option value={actorType} selected={data.filter.actorType === actorType}>
-							{actorType}
+							{actorTypeLabel(actorType)}
 						</option>
 					{/each}
 				</Select>
@@ -111,7 +112,7 @@
      `system`. The id was a second line of raw uuid under every row, which is
      half of what stops these rows reaching §9.4's 32px; it stays in the copied
      record, so nothing that could be looked up is lost. -->
-{#snippet actorCell(row: Row)}{row.actorType}{/snippet}
+{#snippet actorCell(row: Row)}{actorTypeLabel(row.actorType)}{/snippet}
 
 <!-- A5 draws the subject as a **sentence** — `l.reiter revoked
      s.oyelaran@zollern.example` — where the build drew a subject type over a raw

@@ -69,7 +69,7 @@ describe('the audit sentence vocabulary', () => {
 		const subject = SUBJECT_NOUN.label.bare(undefined, DE);
 
 		expect(AUDIT_VERB_SENTENCE.deleted({ actor: 'k.ito', subject }, DE)).toBe(
-			'k.ito löschte ein Label'
+			'k.ito löschte ein Merkmal'
 		);
 	});
 
@@ -198,7 +198,7 @@ describe('the audit sentence', () => {
 				{ ...STAFF, 'access_grant:grant-1': { label: null, erased: true } },
 				EN
 			)
-		).toBe('l.reiter revoked erased requester');
+		).toBe('l.reiter revoked an erased requester');
 	});
 
 	it('falls back to the actor type when actor_id resolves to nothing', () => {
