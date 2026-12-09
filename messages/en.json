@@ -984,6 +984,7 @@
 	"portal_access_watermark_address": "Each copy is marked with your email address and the time you downloaded it.",
 	"portal_agreement_accept": "Accept the agreement",
 	"portal_agreement_back": "Go to your documents",
+	"portal_agreement_lead": "Read this agreement and accept it.",
 	"portal_agreement_list_lead": "Read and accept each of these agreements.",
 	"portal_agreement_list_title": "Agreements to accept",
 	"portal_agreement_none": "You have nothing left to accept.",

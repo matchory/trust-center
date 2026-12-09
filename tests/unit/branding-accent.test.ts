@@ -121,13 +121,25 @@ describe('the accent ramp derived from an operator colour', () => {
 	// The tinted bands and selected cards are painted in this surface. Blending
 	// the darkened accent toward white left it a grey indistinguishable from
 	// the panel (`#eef0f1` for the default teal), so a band read as no band.
-	it.each(['#1c6b80', '#1e8ea5'])('%s gives a light surface that keeps its hue', (primary) => {
-		const surface = accentRamp(primary).light.accentSurface;
-		const [r, , b] = [1, 3, 5].map((at) => Number.parseInt(surface.slice(at, at + 2), 16));
+	// Two teals, then one brand colour from each other part of the wheel: a hue
+	// lost for reds or greens would pass a teal-only test.
+	it.each(['#1c6b80', '#1e8ea5', '#c0392b', '#e89500', '#2e7d32', '#0f62fe', '#6a1b9a', '#d81b60'])(
+		'%s gives a light surface that keeps its hue',
+		(primary) => {
+			const surface = accentRamp(primary).light.accentSurface;
+			const channels = (hex: string) =>
+				[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+			const strongest = (values: number[]) => values.indexOf(Math.max(...values));
+			const tinted = channels(surface);
 
-		expect(b! - r!, `${surface} is grey`).toBeGreaterThanOrEqual(10);
-		expect(relativeLuminance(surface)).toBeGreaterThan(0.85);
-	});
+			expect(strongest(tinted), `${surface} leans another way`).toBe(strongest(channels(primary)));
+			expect(
+				Math.max(...tinted) - Math.min(...tinted),
+				`${surface} is grey`
+			).toBeGreaterThanOrEqual(10);
+			expect(relativeLuminance(surface)).toBeGreaterThan(0.85);
+		}
+	);
 
 	it('is deterministic and case-insensitive', () => {
 		expect(accentRamp('#0F62FE')).toEqual(accentRamp('#0f62fe'));

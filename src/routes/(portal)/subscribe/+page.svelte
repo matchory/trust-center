@@ -48,7 +48,9 @@
 	</header>
 
 	<form method="POST" use:enhance class="mb-12 grid max-w-[624px] gap-10">
-		<section aria-labelledby="{id}-topics">
+		<!-- Not a labelled region: the group inside carries the name, and a
+		     labelled section around it had it announced twice on the way in. -->
+		<section>
 			<h2 id="{id}-topics" class="p-group">{m.portal_subscribe_topics_title()}</h2>
 			<p id="{id}-topics-hint" class="mt-1 mb-3 p-small text-ink-muted">
 				{m.portal_subscribe_topics_hint()}

@@ -984,6 +984,7 @@
 	"portal_access_watermark_address": "Jede Kopie ist mit Ihrer E-Mail-Adresse und dem Zeitpunkt des Herunterladens gekennzeichnet.",
 	"portal_agreement_accept": "Verbindlich zustimmen",
 	"portal_agreement_back": "Zu Ihren Dokumenten",
+	"portal_agreement_lead": "Bitte lesen Sie diese Vereinbarung und stimmen Sie ihr zu.",
 	"portal_agreement_list_lead": "Bitte lesen Sie jede dieser Vereinbarungen und stimmen Sie ihr zu.",
 	"portal_agreement_list_title": "Vereinbarungen, die auf Ihre Zustimmung warten",
 	"portal_agreement_none": "Es wartet keine Vereinbarung mehr auf Ihre Zustimmung.",

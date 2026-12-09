@@ -78,7 +78,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 	return {
 		expiresAt: granted.expiresAt,
-		endsTogether: granted.endsTogether,
+		// A waiting document's access has not started, so it does not end on the
+		// granted ones' date: with any listed, the date is when *some* end.
+		endsTogether: granted.endsTogether && waiting.length === 0,
 		outstanding,
 		records: acceptanceRecords,
 		documents: granted.documents,

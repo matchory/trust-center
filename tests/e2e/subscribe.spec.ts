@@ -109,6 +109,11 @@ test('the form names its two groups, preselects every topic and says what happen
 
 	const topics = page.getByRole('group', { name: 'What do you want to hear about?' });
 	await expect(topics.getByRole('checkbox')).toHaveCount(4);
+	// Named once, by the group: a region of the same name around it was a
+	// second announcement of the same words on the way in.
+	await expect(page.getByRole('region', { name: 'What do you want to hear about?' })).toHaveCount(
+		0
+	);
 	for (const topic of TOPICS) {
 		await expect(page.getByTestId(`subscribe-topic-${topic}`)).toBeChecked();
 	}

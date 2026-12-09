@@ -7,8 +7,7 @@
 	import { documentAction } from '#lib/portal/document-action.ts';
 	import { PORTAL_SECTIONS } from '#lib/portal/sections.ts';
 	import { tierLabel, VALIDITY_PILL } from '#lib/portal/words.ts';
-	import type { PublicCertification } from '#lib/server/content/certifications.ts';
-	import type { PublicPostureStatement } from '#lib/server/content/posture.ts';
+	import type { PublicCertification, PublicPostureStatement } from '#lib/portal/stand.ts';
 
 	let {
 		certifications,

@@ -1,3 +1,4 @@
+import { FONT_WEIGHTS } from '#lib/content-types.ts';
 import { contrastRatio, WCAG_AA_TEXT } from '#lib/contrast.ts';
 import {
 	accentRamp,
@@ -135,7 +136,11 @@ export function fontFaceCss(fonts: Branding['fonts']): string {
 
 	let css = '';
 
-	for (const [weight, file] of Object.entries(fonts)) {
+	// The fixed list, not Object.entries: the weight is written into the CSS
+	// unescaped, so it comes from the code and never from the stored record.
+	for (const weight of FONT_WEIGHTS) {
+		const file = fonts[weight];
+		if (!file) continue;
 		const format = FORMAT_HINT[file.contentType];
 		css +=
 			`\n@font-face {\n` +

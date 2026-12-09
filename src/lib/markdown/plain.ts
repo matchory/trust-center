@@ -30,6 +30,23 @@ export function plainText(markdown: string): string {
 		.join('\n');
 }
 
+const segmenters = new Map<string, Intl.Segmenter>();
+
+/**
+ * One segmenter per locale and granularity, built on first use: constructing
+ * one loads the locale's break rules, and the home page and search ask for the
+ * same few on every request. The key set is bounded by the compiled locales.
+ */
+export function segmenter(locale: string, granularity: 'grapheme' | 'sentence'): Intl.Segmenter {
+	const key = `${locale}:${granularity}`;
+	let found = segmenters.get(key);
+	if (!found) {
+		found = new Intl.Segmenter(locale, { granularity });
+		segmenters.set(key, found);
+	}
+	return found;
+}
+
 /**
  * The first sentence of a Markdown body as plain text, cut at a word boundary
  * past `max` characters (graphemes): the one-line preview of an update on the home page.
@@ -43,14 +60,14 @@ export function plainText(markdown: string): string {
 export function firstSentence(markdown: string, locale: string, max = 140): string {
 	const text = plainText(markdown);
 
-	const [first] = new Intl.Segmenter(locale, { granularity: 'sentence' }).segment(text);
+	const [first] = segmenter(locale, 'sentence').segment(text);
 	const sentence = (first?.segment ?? '').trim();
 
 	// Counted and cut in graphemes, not UTF-16 units: a unit cut can leave half
 	// a surrogate pair (a stray replacement character on the page), and a code
 	// point cut can still split a flag or a family emoji.
 	const characters = Array.from(
-		new Intl.Segmenter(locale, { granularity: 'grapheme' }).segment(sentence),
+		segmenter(locale, 'grapheme').segment(sentence),
 		(part) => part.segment
 	);
 	if (characters.length <= max) return sentence;

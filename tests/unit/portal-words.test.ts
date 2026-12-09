@@ -70,5 +70,11 @@ describe('the German words', () => {
 			'In Umsetzung',
 			'Geplant'
 		]);
+		expect(UPDATE_KINDS.map((kind) => updateKindLabel(kind))).toEqual([
+			'Dokument',
+			'Unterauftragsverarbeiter',
+			'Zertifizierung',
+			'Sicherheitshinweis'
+		]);
 	});
 });
