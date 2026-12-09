@@ -122,6 +122,12 @@ interface UnresolvedMeta {
 
 const UNRESOLVED_META: UnresolvedMeta[] = [
 	{
+		file: 'src/lib/server/oauth/grants.ts',
+		expr: 'input.reason !== undefined && { reason: input.reason }',
+		keys: ['reason'],
+		note: 'Only on a revocation the server made itself: a replayed code or refresh token.'
+	},
+	{
 		file: 'src/lib/server/ops/content/controls.ts',
 		expr: 'meta',
 		keys: ['slug', 'groupId', 'status', 'position', 'published'],

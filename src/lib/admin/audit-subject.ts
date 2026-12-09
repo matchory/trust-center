@@ -67,6 +67,7 @@ export const SUBJECT_KINDS = [
 	'nda_acceptance',
 	'nda_template',
 	'nda_template_version',
+	'oauth_grant',
 	'pending_action',
 	'posture_statement',
 	'request_export',
@@ -165,6 +166,10 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 	access_rule: { named: m.audit_subject_access_rule_named, bare: m.audit_subject_access_rule },
 	answer: { named: m.audit_subject_answer_named, bare: m.audit_subject_answer },
 	api_token: { named: m.audit_subject_api_token_named, bare: m.audit_subject_api_token },
+	oauth_grant: {
+		named: m.audit_subject_oauth_grant_named,
+		bare: m.audit_subject_oauth_grant
+	},
 	pending_action: {
 		named: m.audit_subject_pending_action_named,
 		bare: m.audit_subject_pending_action
@@ -488,6 +493,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// deleted label — so this one is a lookup rather than a bare noun.
 	'api_token.created': { kind: 'api_token', name: meta('name') },
 	'api_token.revoked': { kind: 'api_token', name: lookup },
+	'oauth_grant.created': { kind: 'oauth_grant', name: meta('clientHost') },
+	'oauth_grant.revoked': { kind: 'oauth_grant', name: meta('clientHost') },
 	'pending_action.confirmed': { kind: 'pending_action', name: meta('operation') },
 	'pending_action.rejected': { kind: 'pending_action', name: meta('operation') },
 

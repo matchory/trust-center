@@ -837,6 +837,8 @@
 	"audit_subject_nda_template_named": "die Vereinbarung {name}",
 	"audit_subject_nda_template_version": "eine Vereinbarungsfassung",
 	"audit_subject_nda_template_version_named": "die Vereinbarungsfassung {name}",
+	"audit_subject_oauth_grant": "eine Agenten-Verbindung",
+	"audit_subject_oauth_grant_named": "die Agenten-Verbindung zu {name}",
 	"audit_subject_pending_action": "eine Agenten-Aktion",
 	"audit_subject_pending_action_named": "die Agenten-Aktion {name}",
 	"audit_subject_posture_statement": "eine Aussage",

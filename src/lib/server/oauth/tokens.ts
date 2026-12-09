@@ -1,0 +1,247 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { and, eq, isNull, lt, or } from 'drizzle-orm';
+import { getConfig } from '../config';
+import type { Db } from '../db';
+import { oauthClient, oauthGrant, oauthToken, staffUser, type OAuthTokenKind } from '../db/schema';
+import { OAuthError } from './errors';
+import { revokeGrant } from './grants';
+
+/**
+ * The three grants this server issues tokens for, written directly on
+ * `node:crypto` (operations spec §Identity and OAuth; the library choice is
+ * recorded in the spec's "Left to the builder"): an authorization code bound
+ * to a PKCE challenge, a refresh, and the access token both produce.
+ */
+
+const ACCESS_TTL_MS = 15 * 60_000;
+const CODE_TTL_MS = 60_000;
+/** Bounded by the sign-in window anyway; this only lets an unused one lapse. */
+const REFRESH_TTL_MS = 30 * 86_400_000;
+/** As API tokens coarsen `last_used_at`: a write per call would be a write per tool call. */
+const LAST_USED_GRANULARITY_MS = 5 * 60_000;
+
+const PREFIX: Record<OAuthTokenKind, string> = { code: 'tcc_', access: 'tca_', refresh: 'tcr_' };
+
+export interface TokenSet {
+	access_token: string;
+	token_type: 'Bearer';
+	expires_in: number;
+	refresh_token: string;
+}
+
+const digest = (token: string) => createHash('sha256').update(token).digest('hex');
+
+async function issue(
+	db: Db,
+	input: {
+		grantId: string;
+		kind: OAuthTokenKind;
+		ttlMs: number;
+		now: Date;
+		codeChallenge?: string;
+		redirectUri?: string;
+	}
+): Promise<string> {
+	// Distinct prefixes from `/api/v1` tokens, so a token in a log or a paste
+	// says which kind it is, and one can never be mistaken for the other.
+	const token = PREFIX[input.kind] + randomBytes(32).toString('base64url');
+	await db.insert(oauthToken).values({
+		grantId: input.grantId,
+		kind: input.kind,
+		tokenHash: digest(token),
+		codeChallenge: input.codeChallenge,
+		redirectUri: input.redirectUri,
+		expiresAt: new Date(input.now.getTime() + input.ttlMs)
+	});
+	return token;
+}
+
+async function tokenSet(db: Db, grantId: string, now: Date): Promise<TokenSet> {
+	return {
+		access_token: await issue(db, { grantId, kind: 'access', ttlMs: ACCESS_TTL_MS, now }),
+		token_type: 'Bearer',
+		expires_in: ACCESS_TTL_MS / 1000,
+		refresh_token: await issue(db, { grantId, kind: 'refresh', ttlMs: REFRESH_TTL_MS, now })
+	};
+}
+
+/** A single-use code, valid for a minute, bound to the PKCE challenge and redirect. */
+export async function issueCode(
+	db: Db,
+	input: { grantId: string; codeChallenge: string; redirectUri: string; now?: Date }
+): Promise<string> {
+	return issue(db, {
+		grantId: input.grantId,
+		kind: 'code',
+		ttlMs: CODE_TTL_MS,
+		now: input.now ?? new Date(),
+		codeChallenge: input.codeChallenge,
+		redirectUri: input.redirectUri
+	});
+}
+
+/** The token row with its grant and the grant's client, if it is of `kind`. */
+async function lookup(db: Db, token: string, kind: OAuthTokenKind) {
+	const [row] = await db
+		.select({
+			id: oauthToken.id,
+			grantId: oauthToken.grantId,
+			codeChallenge: oauthToken.codeChallenge,
+			redirectUri: oauthToken.redirectUri,
+			expiresAt: oauthToken.expiresAt,
+			usedAt: oauthToken.usedAt,
+			staffId: oauthGrant.staffUserId,
+			clientHost: oauthGrant.clientHost,
+			resource: oauthGrant.resource,
+			revokedAt: oauthGrant.revokedAt,
+			lastUsedAt: oauthGrant.lastUsedAt,
+			clientIdUrl: oauthClient.clientIdUrl
+		})
+		.from(oauthToken)
+		.innerJoin(oauthGrant, eq(oauthGrant.id, oauthToken.grantId))
+		.innerJoin(oauthClient, eq(oauthClient.id, oauthGrant.clientId))
+		.where(and(eq(oauthToken.tokenHash, digest(token)), eq(oauthToken.kind, kind)));
+	return row ?? null;
+}
+
+/** Marks a code or refresh token spent; false if somebody spent it first. */
+async function spend(db: Db, id: string, now: Date): Promise<boolean> {
+	const rows = await db
+		.update(oauthToken)
+		.set({ usedAt: now })
+		.where(and(eq(oauthToken.id, id), isNull(oauthToken.usedAt)))
+		.returning({ id: oauthToken.id });
+	return rows.length > 0;
+}
+
+function pkceMatches(verifier: string, challenge: string | null): boolean {
+	if (!challenge) return false;
+	const computed = Buffer.from(createHash('sha256').update(verifier).digest('base64url'));
+	const expected = Buffer.from(challenge);
+	return computed.length === expected.length && timingSafeEqual(computed, expected);
+}
+
+export async function exchangeCode(
+	db: Db,
+	input: {
+		code: string;
+		codeVerifier: string;
+		redirectUri: string;
+		clientIdUrl: string;
+		resource: string;
+		now?: Date;
+	}
+): Promise<TokenSet> {
+	const now = input.now ?? new Date();
+	const row = await lookup(db, input.code, 'code');
+	if (!row) throw new OAuthError('invalid_grant', 'unknown code');
+
+	if (row.usedAt) {
+		// A code presented twice was intercepted or replayed: whatever it
+		// already bought must stop working (RFC 6749 §4.1.2).
+		await revokeGrant(db, { grantId: row.grantId, byStaffId: null, reason: 'code_reused', now });
+		throw new OAuthError('invalid_grant', 'code already used');
+	}
+	if (row.revokedAt) throw new OAuthError('invalid_grant', 'grant revoked');
+	if (row.expiresAt <= now) throw new OAuthError('invalid_grant', 'code expired');
+	if (row.clientIdUrl !== input.clientIdUrl) {
+		throw new OAuthError('invalid_grant', 'code issued to another client');
+	}
+	if (row.redirectUri !== input.redirectUri) {
+		throw new OAuthError('invalid_grant', 'redirect_uri differs from the authorization request');
+	}
+	if (row.resource !== input.resource) {
+		throw new OAuthError('invalid_grant', 'resource differs from the authorization request');
+	}
+	if (!pkceMatches(input.codeVerifier, row.codeChallenge)) {
+		throw new OAuthError('invalid_grant', 'code_verifier does not match');
+	}
+	if (!(await spend(db, row.id, now))) throw new OAuthError('invalid_grant', 'code already used');
+
+	return tokenSet(db, row.grantId, now);
+}
+
+export async function refresh(
+	db: Db,
+	input: {
+		refreshToken: string;
+		clientIdUrl: string;
+		resource: string;
+		agentSignInMaxAgeDays?: number;
+		now?: Date;
+	}
+): Promise<TokenSet> {
+	const now = input.now ?? new Date();
+	const row = await lookup(db, input.refreshToken, 'refresh');
+	if (!row) throw new OAuthError('invalid_grant', 'unknown refresh token');
+
+	if (row.usedAt || !(await spend(db, row.id, now))) {
+		// A rotated token presented again means two parties hold the grant's
+		// tokens; ending the grant is the only safe answer (spec §Identity and
+		// OAuth: reuse of a rotated refresh token revokes the whole grant).
+		await revokeGrant(db, {
+			grantId: row.grantId,
+			byStaffId: null,
+			reason: 'refresh_reused',
+			now
+		});
+		throw new OAuthError('invalid_grant', 'refresh token already used');
+	}
+	if (row.revokedAt) throw new OAuthError('invalid_grant', 'grant revoked');
+	if (row.expiresAt <= now) throw new OAuthError('invalid_grant', 'refresh token expired');
+	if (row.clientIdUrl !== input.clientIdUrl) {
+		throw new OAuthError('invalid_grant', 'refresh token issued to another client');
+	}
+	if (row.resource !== input.resource) {
+		throw new OAuthError('invalid_grant', 'resource differs from the grant');
+	}
+
+	// The sign-in window: an agent outlives its person's last sign-in by this
+	// long, so a demotion or removal at the IdP reaches it even without SCIM.
+	const maxAgeDays = input.agentSignInMaxAgeDays ?? getConfig().mcp.agentSignInMaxAgeDays;
+	const [person] = await db
+		.select({ lastLoginAt: staffUser.lastLoginAt, disabledAt: staffUser.disabledAt })
+		.from(staffUser)
+		.where(eq(staffUser.id, row.staffId));
+	if (!person || person.disabledAt) throw new OAuthError('invalid_grant', 'person disabled');
+	if (
+		!person.lastLoginAt ||
+		now.getTime() - person.lastLoginAt.getTime() > maxAgeDays * 86_400_000
+	) {
+		throw new OAuthError('invalid_grant', 'sign in again to reconnect this agent');
+	}
+
+	return tokenSet(db, row.grantId, now);
+}
+
+/**
+ * Who a bearer token acts for, at `resource`. The role is not here: the
+ * operation runner reads it from `staff_user` on every call.
+ */
+export async function verifyAccessToken(
+	db: Db,
+	token: string,
+	resource: string,
+	opts: { now?: Date } = {}
+): Promise<{ staffId: string; grantId: string; clientHost: string }> {
+	const now = opts.now ?? new Date();
+	const row = await lookup(db, token, 'access');
+	if (!row || row.revokedAt || row.expiresAt <= now || row.resource !== resource) {
+		throw new OAuthError('invalid_token', 'the access token is not valid here');
+	}
+
+	await db
+		.update(oauthGrant)
+		.set({ lastUsedAt: now })
+		.where(
+			and(
+				eq(oauthGrant.id, row.grantId),
+				or(
+					isNull(oauthGrant.lastUsedAt),
+					lt(oauthGrant.lastUsedAt, new Date(now.getTime() - LAST_USED_GRANULARITY_MS))
+				)
+			)
+		);
+
+	return { staffId: row.staffId, grantId: row.grantId, clientHost: row.clientHost };
+}

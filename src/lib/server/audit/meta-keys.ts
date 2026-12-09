@@ -159,6 +159,11 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `expired` (left for 24 hours); the operation's own event, when it runs,
 	// carries `confirmedVia` itself.
 	'pending_action.confirmed': ['operation', 'confirmedVia'],
+	// --- Agents' grants (src/lib/server/oauth/grants.ts) ---------------------
+	// The client's host and the resource, never a token. `reason` on a
+	// revocation the server made itself: `code_reused` or `refresh_reused`.
+	'oauth_grant.created': ['clientHost', 'resource'],
+	'oauth_grant.revoked': ['clientHost', 'reason'],
 	'pending_action.rejected': ['operation', 'reason'],
 
 	// --- Access groups (schema: src/lib/server/access/groups.ts) -------------
