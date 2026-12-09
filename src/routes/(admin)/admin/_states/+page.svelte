@@ -13,6 +13,9 @@
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import RequestStateBadge from '#lib/components/admin/RequestStateBadge.svelte';
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
+	import IdentityCell from '#lib/components/admin/IdentityCell.svelte';
+	import RowMenu from '#lib/components/admin/RowMenu.svelte';
+	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import { ACCESS_REQUEST_STATUSES } from '#lib/access-types.ts';
 	import type { ScopeTier } from '#lib/access-types.ts';
 	import { GRANT_DISPLAY_STATES } from '#lib/nda-types.ts';
@@ -79,7 +82,7 @@
 
 {#snippet group(label: string, note: string | null, body: import('svelte').Snippet)}
 	<section class="grid gap-3 border-b border-line py-6 md:grid-cols-[7rem_1fr] md:gap-6">
-		<p class="text-xs tracking-[0.06em] text-ink-muted uppercase">{label}</p>
+		<p class="text-sm font-medium text-ink-muted">{label}</p>
 		<div class="grid gap-3">
 			{@render body()}
 			{#if note}<p class="max-w-prose text-base text-ink-muted">{note}</p>{/if}
@@ -262,12 +265,34 @@
 {/snippet}
 {@render group('Type scale', null, typeScale)}
 
+{#snippet people()}
+	<div class="flex flex-wrap items-center gap-6">
+		<Avatar email="j.moreau@acme.example" size="sm" />
+		<Avatar name="Ölçer Ünal" />
+		<IdentityCell
+			primary="j.moreau@acme.example"
+			secondary="Acme Industrie SA · Procurement"
+			href="#people"
+		/>
+		<IdentityCell primary="admin0@example.test" avatar={false} />
+		<RowMenu testId="states-row-menu">
+			<a href="#people">Open</a>
+			<button type="button">Revoke</button>
+		</RowMenu>
+	</div>
+{/snippet}
+{@render group(
+	'People and row actions',
+	'The avatar is decorative; the text beside it is the name. The menu opens without JavaScript.',
+	people
+)}
+
 <!-- The portal's primitives under the portal's own shell, so they render in the
      portal's face, scale and corner style rather than the console's. Sample
      content from the reference figures, in plain English like the rest of the
      sheet. -->
 <section data-testid="states-portal" class="grid gap-6 border-b border-line py-6">
-	<h2 class="text-xs tracking-[0.06em] text-ink-muted uppercase">Portal</h2>
+	<h2 class="text-sm font-medium text-ink-muted">Portal</h2>
 	<!-- `overflow-hidden` bounds the tinted band, whose tint a real portal page
 	     paints past the band's box to the window's edges. -->
 	<div class="portal-shell grid gap-8 overflow-hidden bg-panel py-8 text-ink">

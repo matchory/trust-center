@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { fileValidity, formatBytes, formatDate, formatDay } from '../../src/lib/format';
+import {
+	elapsedParts,
+	fileValidity,
+	formatBytes,
+	formatDate,
+	formatDateTime,
+	formatDay
+} from '../../src/lib/format';
 
 const now = new Date('2026-06-01T12:00:00Z');
 
@@ -63,5 +70,39 @@ describe('formatDay', () => {
 
 	it('keeps the day-first numeric date in German', () => {
 		expect(formatDay(new Date('2028-01-12T00:00:00Z'), 'de')).toBe('12.01.2028');
+	});
+});
+
+describe('formatDateTime', () => {
+	const at = new Date('2026-12-09T07:35:18Z');
+
+	// Still UTC and still saying so — only the form changed: month in words, no
+	// seconds, a 24-hour clock in both locales.
+	it('reads as a date and a time in UTC, in English', () => {
+		expect(formatDateTime(at, 'en')).toBe('Dec 9, 2026, 07:35 UTC');
+	});
+
+	it('reads as a date and a time in UTC, in German', () => {
+		expect(formatDateTime(at, 'de')).toBe('9. Dez. 2026, 07:35 UTC');
+	});
+});
+
+describe('elapsedParts', () => {
+	it('counts minutes below an hour', () => {
+		expect(
+			elapsedParts(new Date('2026-12-09T07:00:00Z'), new Date('2026-12-09T07:40:59Z'))
+		).toEqual({ days: 0, hours: 0, minutes: 40 });
+	});
+
+	it('splits a longer wait into days, hours and minutes', () => {
+		expect(
+			elapsedParts(new Date('2026-12-07T03:00:00Z'), new Date('2026-12-09T07:05:00Z'))
+		).toEqual({ days: 2, hours: 4, minutes: 5 });
+	});
+
+	it('reads a clock skew as no wait at all', () => {
+		expect(
+			elapsedParts(new Date('2026-12-09T08:00:00Z'), new Date('2026-12-09T07:00:00Z'))
+		).toEqual({ days: 0, hours: 0, minutes: 0 });
 	});
 });

@@ -54,15 +54,19 @@ export function formatDay(date: Date, locale: string): string {
  * Audit timestamps, always in UTC and always saying so. A log read by someone
  * correlating it with server logs must not silently shift by the reader's
  * offset, so the zone is part of the rendered string rather than implied.
+ *
+ * The month in words and no seconds: "12/09/2026, 07:35:18 AM" was a December
+ * date an English reader used to day-first could take for September, and no
+ * screen reconciles to the second — the audit export carries full precision.
  */
 export function formatDateTime(date: Date, locale: string): string {
 	return new Intl.DateTimeFormat(locale, {
 		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit',
+		month: 'short',
+		day: 'numeric',
 		hour: '2-digit',
 		minute: '2-digit',
-		second: '2-digit',
+		hourCycle: 'h23',
 		timeZone: 'UTC',
 		timeZoneName: 'short'
 	}).format(date);
@@ -81,10 +85,16 @@ export function formatDateTime(date: Date, locale: string): string {
  * Callers branch on `days > 0` and render a different sentence under a day,
  * because "0 d 4 h" reads as a rounding artefact rather than as four hours.
  */
-export function elapsedParts(since: Date, now = new Date()): { days: number; hours: number } {
+export function elapsedParts(
+	since: Date,
+	now = new Date()
+): { days: number; hours: number; minutes: number } {
 	const elapsed = Math.max(0, now.getTime() - since.getTime());
 	return {
 		days: Math.floor(elapsed / 86_400_000),
-		hours: Math.floor((elapsed % 86_400_000) / 3_600_000)
+		hours: Math.floor((elapsed % 86_400_000) / 3_600_000),
+		// Below an hour a wait read "0 h" — true, and useless (backlog). Callers
+		// that want minutes branch on `days === 0 && hours === 0`.
+		minutes: Math.floor((elapsed % 3_600_000) / 60_000)
 	};
 }

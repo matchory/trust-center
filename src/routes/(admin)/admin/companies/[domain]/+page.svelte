@@ -5,7 +5,7 @@
 	import GrantStateBadge from '#lib/components/admin/GrantStateBadge.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
-	import { formatDate, formatDateTime } from '#lib/format.ts';
+	import { formatDateTime, formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
@@ -30,7 +30,7 @@
 							{person.name}
 						</a>
 					</dt>
-					<dd>{person.email} · {formatDate(person.firstSeenAt, data.locale)}</dd>
+					<dd>{person.email} · {formatDay(person.firstSeenAt, data.locale)}</dd>
 				{/each}
 			</DescriptionList>
 		{/if}
@@ -42,11 +42,11 @@
 		{:else}
 			<DescriptionList>
 				{#each data.detail.grants as grant (grant.id)}
-					<dt>{formatDate(grant.grantedAt, data.locale)}</dt>
+					<dt>{formatDay(grant.grantedAt, data.locale)}</dt>
 					<dd>
 						<GrantStateBadge state={grant.state} />
 						{#if grant.expiresAt}
-							· {formatDate(grant.expiresAt, data.locale)}
+							· {formatDay(grant.expiresAt, data.locale)}
 						{/if}
 					</dd>
 				{/each}

@@ -7,7 +7,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { EXPIRING_WINDOW_DAYS, GRANT_SEGMENTS } from '#lib/admin-types.ts';
-	import { formatDate } from '#lib/format.ts';
+	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData, PageProps } from './$types';
@@ -47,7 +47,7 @@
 	/>
 {/snippet}
 
-{#snippet grantedAtCell(row: Row)}{formatDate(row.grantedAt, data.locale)}{/snippet}
+{#snippet grantedAtCell(row: Row)}{formatDay(row.grantedAt, data.locale)}{/snippet}
 
 <!-- A4 pairs the date with what an operator actually reads off it: "10 Oct
      2026 · 33 d". A date alone makes every row an arithmetic problem, and the
@@ -58,7 +58,7 @@
 {#snippet expiresAtCell(row: Row)}
 	{#if row.expiresAt}
 		{@const remaining = Math.ceil((row.expiresAt.getTime() - Date.now()) / 86_400_000)}
-		{formatDate(row.expiresAt, data.locale)}
+		{formatDay(row.expiresAt, data.locale)}
 		{#if remaining >= 0}
 			<span class={remaining <= EXPIRING_WINDOW_DAYS ? 'text-warn' : 'text-ink-muted'}>
 				· {m.admin_grant_days_left({ days: remaining })}
@@ -76,7 +76,7 @@
 			<!-- The time it ended, under the badge. No reason: none is recorded, and
 			     none is invented here (spec §9.3, amended in phase 4). -->
 			<span data-testid="grant-revoked-{row.id}" class="text-sm text-ink-muted">
-				{m.admin_grant_revoked_on({ date: formatDate(row.revokedAt, data.locale) })}
+				{m.admin_grant_revoked_on({ date: formatDay(row.revokedAt, data.locale) })}
 			</span>
 		{/if}
 		<!-- Only an active grant: revoking an expired one changes nothing a

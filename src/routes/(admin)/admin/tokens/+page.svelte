@@ -6,7 +6,7 @@
 	import Notice from '#lib/components/ui/Notice.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
-	import { formatDate } from '#lib/format.ts';
+	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData, PageProps } from './$types';
@@ -16,7 +16,7 @@
 	// From the load through `$types`, never from `#lib/server/**`.
 	type Row = PageData['tokens'][number];
 
-	const day = (value: Date | null) => (value ? formatDate(value, data.locale) : null);
+	const day = (value: Date | null) => (value ? formatDay(value, data.locale) : null);
 
 	// Revoked outranks expired: a revoked token stays revoked once its expiry
 	// passes, and showing the expiry would suggest it lapsed on its own rather

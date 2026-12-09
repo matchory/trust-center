@@ -14,7 +14,7 @@
 	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
 	import { FONT_WEIGHTS } from '#lib/content-types.ts';
 	import { contrastRatio, WCAG_AA_TEXT } from '#lib/contrast.ts';
-	import { formatDate, formatDateTime } from '#lib/format.ts';
+	import { formatDateTime, formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -407,11 +407,11 @@
 						{m.admin_branding_security_expires_never()}
 					{:else if data.securityExpires.getTime() <= Date.now()}
 						{m.admin_branding_security_expired({
-							date: formatDate(data.securityExpires, data.locale)
+							date: formatDay(data.securityExpires, data.locale)
 						})}
 					{:else}
 						{m.admin_branding_security_expires({
-							date: formatDate(data.securityExpires, data.locale)
+							date: formatDay(data.securityExpires, data.locale)
 						})}
 					{/if}
 				</p>

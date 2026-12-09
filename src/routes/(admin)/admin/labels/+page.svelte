@@ -7,7 +7,7 @@
 	import Input from '#lib/components/ui/Input.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
-	import { formatDate } from '#lib/format.ts';
+	import { formatDay } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -86,7 +86,7 @@
 			{:else if key === 'description'}
 				{row.description ?? '—'}
 			{:else if key === 'created'}
-				{formatDate(row.createdAt, data.locale)}
+				{formatDay(row.createdAt, data.locale)}
 			{:else if key === 'delete'}
 				<form method="POST" action="?/delete" use:enhance>
 					<input type="hidden" name="id" value={row.recordId} />
