@@ -28,6 +28,18 @@ Licensed under [AGPL-3.0-or-later](./LICENSE).
   without deleting the record that the access happened. A signed agreement keeps the columns that
   identify the counterparty — either the record identifies them or it should not be kept — while its
   rendered PDF is deleted.
+- **Integrations**, each off until an operator sets it up:
+  - **Event egress.** Webhooks for what happens — a request comes in, a grant is revoked, an NDA is
+    accepted, a document is downloaded — filtered per endpoint, as HMAC-signed JSON or as a Teams
+    message. Nothing leaves the container unless `EVENT_EGRESS_ENABLED` is set, and private
+    addresses are refused unless explicitly allowed.
+  - **An audit log sink.** The audit log is shipped in batches to an S3 bucket under object lock, or
+    to a SIEM over syslog, with a digest per batch that an auditor can re-verify.
+  - **An inbound API** behind scoped, revocable tokens: `activity:read` reads the audit log, and
+    `facts:write` lets your own automation — a CRM, say — assert labels about a company's domain
+    that access rules act on.
+  - **SCIM deprovisioning.** When your identity provider deactivates a staff member, their session
+    ends on their next request rather than when it expires.
 
 ## Running it
 
