@@ -15,10 +15,11 @@ export interface SinkStatus {
 	oldestPendingAt: Date | null;
 	lastShippedAt: Date | null;
 	/**
-	 * The time of the newest event inside any batch this sink has received —
-	 * what the archive panel states as "archived up to". Null until something
-	 * has shipped. A batch merely cut, or claimed and not yet shipped, does not
-	 * move it: the sentence is a claim about what the sink holds.
+	 * The time up to which this sink holds the log without a gap — what the
+	 * archive panel states as "archived up to". Null until a batch below every
+	 * pending one has shipped. A batch merely cut, claimed, or shipped ahead of
+	 * an earlier one does not move it: the sentence is a claim about what the
+	 * sink holds.
 	 */
 	shippedThroughAt: Date | null;
 	lastError: { reason: ShipmentErrorReason; statusCode: number | null } | null;
@@ -129,17 +130,32 @@ async function shipmentFacts(
 		{ lastShippedAt: Date | null; shippedThroughAt: Date | null; digestMismatches: number }
 	>
 > {
-	// The event's time is looked up by `seq`, which is unique and indexed, once
-	// per sink rather than once per batch; read as text because `db.execute`
-	// applies no type parsers.
+	// "Archived up to" is a contiguous watermark, not the highest batch shipped:
+	// a failed batch backs off past the next one's retry, so batches can ship
+	// out of order, and the panel must not claim events across that gap. It is
+	// the newest event of the newest shipped batch lying wholly below the
+	// lowest batch still pending for that sink — the same "pending" as
+	// `pendingShipments`. The event's time is looked up by `seq`, unique and
+	// indexed; read as text because `db.execute` applies no type parsers.
 	const rows = (await db.execute(sql`
 		SELECT f.sink, f.last_shipped_at, f.digest_mismatches,
-		       (SELECT e.at::text FROM audit_event e WHERE e.seq = f.shipped_max_seq)
-		         AS shipped_through_at
+		       (SELECT e.at::text FROM audit_event e WHERE e.seq = (
+		          SELECT max(b.max_seq)
+		          FROM audit_batch b
+		          JOIN audit_batch_shipment s2
+		            ON s2.batch_id = b.id AND s2.sink = f.sink AND s2.shipped_at IS NOT NULL
+		          WHERE b.max_seq < coalesce((
+		            SELECT min(u.min_seq) FROM audit_batch u
+		            WHERE u.row_count > 0
+		              AND NOT EXISTS (
+		                SELECT 1 FROM audit_batch_shipment x
+		                WHERE x.batch_id = u.id AND x.sink = f.sink AND x.shipped_at IS NOT NULL
+		              )
+		          ), 9223372036854775807)
+		       )) AS shipped_through_at
 		FROM (
 			SELECT sh.sink,
 			       max(sh.shipped_at) AS last_shipped_at,
-			       max(b.max_seq) FILTER (WHERE sh.shipped_at IS NOT NULL) AS shipped_max_seq,
 			       count(*) FILTER (WHERE sh.digest IS NOT NULL AND sh.digest <> b.digest)::int
 			         AS digest_mismatches
 			FROM audit_batch_shipment sh

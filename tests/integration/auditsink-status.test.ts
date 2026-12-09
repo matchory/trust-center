@@ -243,6 +243,34 @@ describe('auditSinkStatus', () => {
 		expect(sinks.find((sink) => sink.name === 'syslog')!.shippedThroughAt).toBeNull();
 	});
 
+	it('never claims past a batch the sink has not received, when batches ship out of order', async () => {
+		// A failed batch backs off past the next one's retry, so a later batch can
+		// ship first. "Gesichert bis" must stop below the gap, not jump over it.
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.gap.first' });
+		const first = await batchCoveringHead();
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.gap.second' });
+		const second = await batchCoveringHead();
+		await db
+			.insert(auditBatchShipment)
+			.values({ batchId: second.id, sink: 's3', shippedAt: new Date(), digest: 'x'.repeat(64) });
+
+		const s3 = async () =>
+			(await auditSinkStatus(db)).sinks.find((sink) => sink.name === 's3')!.shippedThroughAt;
+
+		expect(await s3()).toBeNull();
+
+		await db
+			.insert(auditBatchShipment)
+			.values({ batchId: first.id, sink: 's3', shippedAt: new Date(), digest: 'x'.repeat(64) });
+		const headAt = (
+			(await db.execute(
+				sql`SELECT at::text AS at FROM audit_event WHERE seq = (SELECT max(seq) FROM audit_event)`
+			)) as unknown as { at: string }[]
+		)[0]!.at;
+
+		expect(await s3()).toEqual(new Date(headAt));
+	});
+
 	it('counts a shipped digest that disagrees with the batch as a mismatch', async () => {
 		// §4.3: expected after a purge, not alarming — but it must be visible on
 		// a deployment with no metrics collector, which is most of them.
