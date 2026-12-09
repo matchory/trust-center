@@ -7,6 +7,7 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -56,7 +57,7 @@
 							value={tier}
 							checked={tier === 'request'}
 						/>
-						{tier}
+						{tierLabel(tier, 'list')}
 						{#if tier === 'nda'}
 							<span class="text-ink-muted">{m.admin_rule_tier_nda_pending()}</span>
 						{/if}

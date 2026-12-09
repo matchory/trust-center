@@ -159,3 +159,11 @@ test('the response time and the personal-email notice persist across a reload', 
 	await expect(page.getByTestId('access-response-time')).toHaveValue('');
 	await expect(page.getByTestId('access-refuses-personal-email')).not.toBeChecked();
 });
+
+test('the rule form names access tiers in words, not as stored values', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/rules/new');
+
+	await expect(page.getByLabel('Auf Anfrage')).toBeChecked();
+	await expect(page.getByLabel(/Nach NDA/)).not.toBeChecked();
+});
