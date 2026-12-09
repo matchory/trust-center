@@ -229,8 +229,11 @@
 
 <!-- The radius lives on this wrapper, not on the table: `rounded` on a <table>
      does not clip its children, which is why every list view had square corners
-     and a header background overrunning the curve. -->
-<div class="overflow-hidden rounded-xl border border-line bg-panel">
+     and a header background overrunning the curve. `overflow-x-auto` rather than
+     `-hidden`: both clip to the curve, but at A9 width in German the audit log
+     outgrew its card, and `hidden` sliced the last column with no way to reach
+     it. -->
+<div class="overflow-x-auto rounded-xl border border-line bg-panel">
 	<!-- A1 draws the segments, the count and the way out on one line *inside* the
 	     card, above the column heads. Same markup either way — only where it is
 	     rendered changes, so the pills keep their test ids and their component. -->

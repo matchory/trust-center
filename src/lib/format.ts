@@ -55,9 +55,10 @@ export function formatDay(date: Date, locale: string): string {
  * correlating it with server logs must not silently shift by the reader's
  * offset, so the zone is part of the rendered string rather than implied.
  *
- * The month in words and no seconds: "12/09/2026, 07:35:18 AM" was a December
- * date an English reader used to day-first could take for September, and no
- * screen reconciles to the second — the audit export carries full precision.
+ * The month in words: "12/09/2026, 07:35:18 AM" was a December date an English
+ * reader used to day-first could take for September. The seconds stay — two
+ * events in one minute must not look simultaneous on the screen made for
+ * reconciling them.
  */
 export function formatDateTime(date: Date, locale: string): string {
 	return new Intl.DateTimeFormat(locale, {
@@ -66,6 +67,7 @@ export function formatDateTime(date: Date, locale: string): string {
 		day: 'numeric',
 		hour: '2-digit',
 		minute: '2-digit',
+		second: '2-digit',
 		hourCycle: 'h23',
 		timeZone: 'UTC',
 		timeZoneName: 'short'

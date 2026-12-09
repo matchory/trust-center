@@ -5,6 +5,7 @@ import { verifyRequest } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import { expectAccessible } from '../helpers/a11y';
+import { API_CAPABILITIES } from '../../src/lib/api-types';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -235,6 +236,46 @@ test('the grants table sheds two columns at a narrow viewport', async ({ page })
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await expect(page.getByTestId('sign-out')).toBeVisible();
 	await expect(page.getByTestId('sign-out-narrow')).toBeHidden();
+});
+
+test('a wide table scrolls to its last column in German at 900px', async ({ page }) => {
+	await signInAsAdmin(page);
+	await page.setViewportSize({ width: 900, height: 900 });
+	// The audit log always has rows (signing in writes one) and its subject
+	// column is the widest in the console: at the larger steps it outgrew the
+	// card, and a wrapper that only clipped its corners sliced it mid-word with
+	// no way to reach the rest.
+	await gotoAdmin(page, '/de/admin/audit');
+
+	const table = page.getByRole('table');
+	const wrapper = table.locator('xpath=..');
+	// Precondition: at this width the table really is wider than its card.
+	expect(await wrapper.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+
+	// A wheel, not `scrollLeft`: script can scroll an `overflow: hidden` box,
+	// a person cannot, and the person is who this is about.
+	await wrapper.hover();
+	await page.mouse.wheel(2000, 0);
+	await expect.poll(() => wrapper.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+});
+
+test('a status badge stays on one line in German at 900px', async ({ page }) => {
+	await signInAsAdmin(page);
+	await page.setViewportSize({ width: 900, height: 900 });
+
+	// A token with no expiry reads "Aktiv · Kein Ablauf" — the longest badge the
+	// console draws, and the one that broke into a three-line pill at A9 width.
+	await gotoAdmin(page, '/de/admin/tokens/new');
+	await page.getByTestId('token-name').fill(`e2e-${randomUUID().slice(0, 8)}`);
+	await page.getByTestId(`token-capability-${API_CAPABILITIES[0]}`).check();
+	await submitAndWait(page, 'token-create', '/admin/tokens');
+	await gotoAdmin(page, '/de/admin/tokens');
+
+	const badge = page.locator('[data-testid^="token-state-"]').first();
+	await expect(badge).toBeVisible();
+	const box = await badge.boundingBox();
+	// One line of the 13.5px step with its padding is ~24px; two lines is ~44.
+	expect(box!.height).toBeLessThan(32);
 });
 
 test('no admin screen shows two filled buttons', async ({ page }) => {
