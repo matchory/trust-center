@@ -22,9 +22,7 @@
 <section class="mb-8">
 	<Panel>
 		<div class="text-sm">
-			{#if data.template.retiredAt}
-				<Badge tone="neutral">{m.admin_agreement_retired()}</Badge>
-			{:else if data.template.effectiveVersionNumber !== null}
+			{#if data.template.effectiveVersionNumber !== null}
 				<Badge tone="ok" data-testid="agreement-effective-version">
 					{m.admin_agreement_effective({ version: data.template.effectiveVersionNumber })}
 				</Badge>
@@ -86,13 +84,11 @@
 <section class="mb-8">
 	<Panel title={m.admin_agreement_versions()}>
 		{#snippet actions()}
-			{#if !data.template.retiredAt}
-				<form method="POST" action="?/createVersion" use:enhance>
-					<Button data-testid="agreement-new-version">
-						{m.admin_agreement_new_version()}
-					</Button>
-				</form>
-			{/if}
+			<form method="POST" action="?/createVersion" use:enhance>
+				<Button data-testid="agreement-new-version">
+					{m.admin_agreement_new_version()}
+				</Button>
+			</form>
 		{/snippet}
 		{#if data.template.versions.length > 0}
 			<ul class="divide-y text-sm">
@@ -122,17 +118,3 @@
 		{/if}
 	</Panel>
 </section>
-
-{#if !data.template.retiredAt}
-	<form method="POST" action="?/retire" use:enhance>
-		<Button
-			variant="danger"
-			data-testid="agreement-retire"
-			onclick={(event) => {
-				if (!confirm(m.admin_agreement_retire_confirm())) event.preventDefault();
-			}}
-		>
-			{m.admin_agreement_retire()}
-		</Button>
-	</form>
-{/if}

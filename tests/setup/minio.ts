@@ -68,15 +68,19 @@ async function createPlainBucket(endpoint: string): Promise<void> {
 }
 
 /**
- * Pinned by digest, and to a registry that serves it without a login.
- * `quay.io/minio/minio:latest` was what this used until the pull began to be
- * refused (401) for everybody at once: MinIO stopped publishing its own
- * images, and a floating tag on a registry that can withdraw it took the whole
- * integration suite down with it, locally and in CI. Chainguard builds the
- * same server from source and allows anonymous pulls.
+ * Pinned by release tag and digest, on a registry that serves it without a
+ * login. Two sources have been withdrawn from under this suite, each taking it
+ * down in CI while machines with the image cached stayed green:
+ * `quay.io/minio/minio` began refusing pulls (401) when MinIO stopped
+ * publishing images, and Chainguard's free tier garbage-collected the pinned
+ * digest within a week, then refused anonymous layer downloads for `latest`.
+ *
+ * `pgsty/minio` is Pigsty's community fork of the same server (AGPL), so the
+ * object-lock behaviour the audit-sink spike verified is MinIO's own code, and
+ * Docker Hub keeps a tagged release's digest for as long as the tag stands.
  */
 const IMAGE =
-	'cgr.dev/chainguard/minio@sha256:482c1279e6609a7e874c2e95f9de0968b33573c26cd12cf966fd343be0b83589';
+	'pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372';
 
 export async function setup() {
 	try {

@@ -1,5 +1,5 @@
+import { DEFAULT_ORGANIZATION_NAME } from '#lib/content-types.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { DEFAULT_ORGANIZATION_NAME } from '#lib/server/content/branding.ts';
 import { listPublicCertifications } from '#lib/server/content/certifications.ts';
 import { listPublicControlGroups } from '#lib/server/content/controls.ts';
 import { listPortalDocuments } from '#lib/server/content/documents.ts';

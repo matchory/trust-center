@@ -110,7 +110,16 @@ test('the audit sink panel reports a deployment with no sink honestly', async ({
 	// No backlog badge: nothing is pending because nothing is configured.
 	await expect(page.getByTestId('admin-nav-auditsink-backlog')).toHaveCount(0);
 
-	// Read-only (spec §10): the panel adds no form and no button.
-	await expect(panel.locator('form')).toHaveCount(0);
-	await expect(panel.locator('button')).toHaveCount(0);
+	// Read-only (spec §10): the one form is the left-out-events check, which
+	// changes nothing; nothing here edits what the environment sets.
+	await expect(panel.locator('form')).toHaveCount(1);
+	await expect(panel.locator('form')).toHaveAttribute('action', '?/checkGaps');
+	await expect(panel.locator('button')).toHaveCount(1);
+
+	// A deployment that never archived anything has nothing left out, and the
+	// answer has to arrive rather than merely not contradict it.
+	await panel.getByTestId('auditsink-gaps-check').click();
+	await expect(panel.getByTestId('auditsink-gaps-none')).toHaveText(
+		'Es wurde kein Ereignis ausgelassen.'
+	);
 });

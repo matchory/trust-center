@@ -38,8 +38,6 @@
 	"admin_agreement_no_effective_version": "No version is in force, so nobody can be asked to agree to this agreement yet.",
 	"admin_agreement_preview": "Preview",
 	"admin_agreement_publish": "Publish",
-	"admin_agreement_retire": "Retire",
-	"admin_agreement_retire_confirm": "Retire this agreement? You can no longer add versions to it here. Grants and requests that already require it keep requiring it.",
 	"admin_agreement_retired": "Retired",
 	"admin_agreement_slug": "Slug (URL)",
 	"admin_agreement_status": "Status",
@@ -98,6 +96,29 @@
 		}
 	],
 	"admin_auditsink_coverage_unshipped_unknown": "Nothing has been queued for the archive yet, so the whole log is still outstanding.",
+	"admin_auditsink_gaps_check": "Check for left-out events",
+	"admin_auditsink_gaps_found": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} event was never archived. It is still in the audit log:",
+				"countPlural=other": "{count} events were never archived. They are still in the audit log:"
+			}
+		}
+	],
+	"admin_auditsink_gaps_hint": "Earlier versions could, through an ordering error, leave events out of the archive. This check reads the whole audit log once to find them. If a person's data was erased since, an event left out near theirs can escape it.",
+	"admin_auditsink_gaps_more": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "and {count} more",
+				"countPlural=other": "and {count} more"
+			}
+		}
+	],
+	"admin_auditsink_gaps_none": "No event was left out.",
 	"admin_auditsink_intro": "Where this Trust Center keeps a copy of its audit log, outside its own database. Events are sent automatically; nothing here can be edited.",
 	"admin_auditsink_last_attested": "Last proof of operation {at}",
 	"admin_auditsink_last_batch": "Last queued {at}",

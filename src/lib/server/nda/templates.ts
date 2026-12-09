@@ -38,7 +38,6 @@ export interface AdminTemplateRow {
 	id: string;
 	slug: string;
 	names: Record<string, string>;
-	retiredAt: Date | null;
 	effectiveVersionNumber: number | null;
 	/** Enabled locales the newest published version has no body for (§5.2). */
 	blockedLocales: string[];
@@ -93,16 +92,11 @@ export async function setTemplateTranslation(
 		});
 }
 
-/** Retired, never deleted (P3.16). Every FK pointing here is RESTRICT. */
-export async function retireTemplate(db: Db, id: string): Promise<void> {
-	await db.update(ndaTemplate).set({ retiredAt: new Date() }).where(eq(ndaTemplate.id, id));
-}
-
 /**
  * Takes one published version out of force: the column `effectiveVersion`
- * filters on, which `retireTemplate` does not touch. Answers whether a row
- * changed, so a second submit of the same form — the version is already
- * retired — records nothing in a log that is append-only. A draft is never
+ * filters on. Answers whether a row changed, so a second submit of the same
+ * form — the version is already retired — records nothing in a log that is
+ * append-only. A draft is never
  * matched: retired before it was published, it could be published later and
  * still never be in force.
  */
@@ -361,7 +355,6 @@ export async function listTemplates(
 		return {
 			id: row.id,
 			slug: row.slug,
-			retiredAt: row.retiredAt,
 			names: Object.fromEntries((nameRows.get(row.id) ?? []).map((n) => [n.locale, n.name])),
 			effectiveVersionNumber,
 			blockedLocales

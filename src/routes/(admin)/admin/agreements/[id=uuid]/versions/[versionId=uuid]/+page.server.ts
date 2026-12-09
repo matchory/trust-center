@@ -188,9 +188,9 @@ export const actions: Actions = {
 
 	/**
 	 * Sets `nda_template_version.retired_at`, the column `effectiveVersion` and
-	 * the blocked-grant reading filter on. `?/retire` on the agreement sets
-	 * `nda_template.retired_at` instead, which neither consults — so before this
-	 * action a retired version was a state no operator could produce.
+	 * the blocked-grant reading filter on. It is the only retirement there is:
+	 * the agreement-level one set a column neither consulted, so it changed
+	 * nothing about who was asked to accept the agreement, and it was removed.
 	 */
 	retire: async (event) => {
 		const db = getDb();
