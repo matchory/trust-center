@@ -50,38 +50,9 @@ rests on argument rather than a run, it says so.
 
 ### Visuals project — found during the copy rewrite (2026-12)
 
-Things the copy rewrite could not fix with words alone, collected for the visuals and UX projects
-that follow it.
-
-- **Invite form, "Sprache der Einladung" lists locale codes** (`de`, `en`) instead of language names.
-- **Request provenance reads "wartet seit 0 Std." in the first hour.** Below an hour it should say
-  minutes, or nothing; that is a formatting branch, not a string.
-- **Insights lists document slugs and domains in letter-spaced capitals** (`PENTEST-MXFDF4HV-…`,
-  `ACME.EXAMPLE`). Capitals make an identifier harder to read and turn a domain into something it is
-  not; the guide's "eyebrow" smell. Document rows should show the document's name, not its slug.
-
-- **Mail dates are ISO strings.** Every mail payload formats dates with `toISOString().slice(0, 10)`,
-  so German mail reads "endet am 2027-01-08". The payload should carry the date and the template
-  should format it in the mail's locale.
-- **The subscription notice says "in another language" rather than which one.** `isFallback` carries
-  no language, so the fallback label cannot name it ("nur auf Englisch verfügbar") as the glossary
-  asks.
-- **The Overview's "Not behind" reads only shipments.** `auditSinkBacklog` asks whether a queued part
-  of the log has waited past six hours; if cutting batches itself stops, it keeps saying "Not
-  behind" while the integrations page's unqueued count grows. The badge should also consider the
-  age of the oldest unqueued event.
 - **German "Besucher" against the glossary's participle forms.** The portal and console say
   "Besucher" twelve times where the glossary otherwise prefers "Anfragende"-style forms
-  ("Besuchende"). A wording decision rather than a defect.
-
-- **Without `SMTP_URL` the requester flow cannot complete, and the copy still promises mail.** It is a
-  supported configuration, but every requester step runs on mail: the confirmation link ("ein
-  Bestätigungslink ist unterwegs"), the resume link (`resume_notice_body`,
-  `portal_request_resume_*`), subscriptions, and on the admin side the invite ("erhält einen
-  Anmeldelink") and the denial reason ("erhält diese Begründung"). Mail is queued and never drained,
-  so each of these sentences is false there. The copy cannot fix it without hedging every
-  deployment's sentence; the portal and console need to know mail is off and say so, or not offer
-  the flows. Found by the copy rewrite's mail check and its final review.
+  ("Besuchende"). A wording decision rather than a defect, deferred by the owner on 2026-12-09.
 
 ### Correctness and exposure
 
@@ -116,6 +87,17 @@ recorded on the event (`metaKeysDropped`); at the *read* nothing distinguishes "
 harmless, but no consumer has asked, and inventing the field before there is a reader is how a
 surface grows.
 
+**`SEQ-ORDER-GAPS` — a deployment that ran before #85 may have gaps in its archive and in what API
+consumers read.** From 2026-12-09. Until #85 the audit sink's `buildBatch` and the activity API
+sorted their keyset by `seq` as text, so when one transaction wrote events whose `seq` crossed a
+power of ten and a batch or page boundary fell inside them, the rows below the boundary were left
+behind the cursor and never read. Nothing reported it. Rare — it needs a multi-event transaction, a
+digit boundary and a cut inside the run — but a deployment that shipped batches before the fix
+cannot rule it out. The work is a check an operator can run: compare each batch's recorded
+`row_count` with the events its half-open keyset range covers today (allowing for rows a purge
+removed), or count ledger rows at or below the cursor that no batch range contains. Nothing that
+archived the gap can be repaired after the fact; the check says whether there is one.
+
 ### Product gaps
 
 **`INVITE-BULK` — invitation is single-recipient.** Decided on 2026-09-07: ship one at a time, with
@@ -135,35 +117,6 @@ is a record (company or domain, which agreement, from when, by whom, with an aud
 surface for it, and a rule for when that record satisfies an agreement requirement on a request, an
 invitation or an existing grant. It touches how access is decided, which the portal project
 deliberately did not, so it needs its own spec before code.
-
-**`INVITE-COUNT-ZERO` — a group- or tier-scoped invitation that is waiting on an agreement mails
-"0 document(s)".** From 2026-09-07. The count comes from `countGrantDocuments`, which counts what a
-*live* grant confers, and an inert grant confers nothing yet. It is the same shape
-`mail_request_acceptance_required_body` already has, so it is not new — but the invite is a colder
-first contact than an approval, and "access to 0 documents" is a poor one. The fix needs a
-non-live variant of `grantCoversDocument`.
-
-**`DASHBOARD-EMPTY-FUNNEL` — the funnel panel renders five labelled zero counters rather than an
-empty state.** From the analytics plan, 2026-09-07. Every other dashboard panel
-(`admin_dashboard_downloads`, `_demand`, `_companies`) falls back to `EmptyState` when its window
-holds nothing; the funnel panel never does, because it always has exactly five rows to show — three
-of the five other panels' cards are lists that can be empty, and the funnel is five named cumulative
-counters that cannot. Judged correct during review (a list of labelled zeros — Submitted 0, Verified 0,
-Approved 0, Denied 0, Granted 0 — is self-explanatory where a blank list is not) and recorded here
-only so the choice is visible rather than reading as an oversight.
-
-**`AUDIT-NO-NEWER` — the audit log pages backwards and cannot page forward again.**
-Phase 5, 2026-09-10. §9.4 says "Cursor display and Newer/Older keep their contract", but only Older
-exists: `queryEvents` takes `beforeSeq` and nothing else, so an auditor three pages deep has to clear
-the filter and start over. Not invented in phase 5, on §8.5.3's precedent — A2 draws a `withdrawn`
-status, no such status exists, and a layout phase is the wrong place to add behaviour that needs its
-own test surface.
-
-The fix is small and known: an `afterSeq` on `AuditFilter`, ordered `seq ASC` and reversed in JS
-before it is returned, plus a `Newer` link built the way `older` already is. What makes it worth
-doing deliberately rather than incidentally is the cursor's edge: the newest page must not offer a
-Newer link, and "am I on the first page" is not answerable from a keyset cursor alone without asking
-for one row more in the other direction — the same trick `+page.server.ts` already uses for Older.
 
 **`TYPE-DESCRIPTION-WEIGHT` — A10's 300 weight for descriptions is specified and unimplemented.**
 Phase 1, 2026-09-08. `--text-base--font-weight: 300` was removed because the portal's body copy uses
@@ -208,12 +161,8 @@ three pieces of work the portal design spec names (§1), 2026-12-03. Not designe
 console screens and decides whether the console adopts the product typeface (§4.5 deferred that
 here). The task reviews of the portal project deferred these console-facing items to it:
 
-- The branding settings' hints say "accent" where the field label says "Primary colour".
 - Several settings hints run longer than the one sentence §9 asks for.
-- "security.txt" appears as a visible term on the settings page; an operator who has not met RFC
-  9116 needs it explained or named in words.
 - The typeface inputs carry no per-field line saying what a visitor sees.
-- An invalid response time on the access settings page marks the field invalid but shows no message.
 - Posture statements have a plain list and editor (§7.1); their guided treatment was left to this
   project.
 
@@ -231,90 +180,6 @@ English and 250px on the gated pages, where the signed-in address and "Sign out"
 ruled out a menu button **(call)**, so the repair is a design decision: a horizontally scrolling
 navigation strip (the console's §7.4 pattern), moving the language switch into the footer at narrow
 widths, or accepting it.
-
-**`PORTAL-UNNAMED-CATEGORY` — a document in a category with no name is requestable but not listed.**
-Findings S-4, 2026-12-03. `listPublicDocuments` skips a category with no name in any locale, so its
-published documents are absent from the documents page, the home count and search, while the request
-page deliberately still offers them (its load says so) without a summary. Decide which is right:
-refuse a nameless category in the console, or list its documents under a fallback heading.
-
-**`PORTAL-REVIEW-MINORS` — minor findings the portal project's task reviews deferred.** Collected
-2026-12-03 from the ledger's "minor (deferred)" lines, each checked against the code on that date;
-the ones a later task fixed are left out. One line each.
-
-*Theme and settings*
-- `app.css` declares the three `--ui-action*` dark aliases twice in the `prefers-color-scheme` block.
-- `fontFaceCss` iterates `Object.entries(fonts)` without re-checking the weight keys (the schema
-  restricts them).
-- Branding action reads organisation name and the three colours straight from the form, so a
-  submission missing one fails generically instead of keeping the stored value.
-- A font `put` sits outside the try that discards written keys, so a storage exception mid-loop
-  leaves earlier uploads behind.
-- The two new access-settings audit events fire only on change (their neighbour fires every save)
-  and no test asserts they are recorded.
-- Untested: a failing storage delete not failing the save; the branding audit meta shape; the dark
-  logo route's 404 for a missing object; the stored-value warning on load; the security.txt expiry
-  date on the settings page; the preview link target.
-- The accent-surface hue test covers two teal inputs only.
-- `securityTxt` does not run the base URL and locales through its control-character check (both are
-  validated config).
-
-*Shell and pages*
-- The header compares the organisation name with the localised `site_title` to decide whether to
-  show "Trust Center" twice.
-- With only a dark-ground logo set, the footer shows it while the header shows the name as text.
-- The navigation may be stale after a client-side navigation until a full load.
-- 404 responses for empty sections carry no cache-control header.
-- The home page and the documents page treat a row's action differently at narrow widths.
-- Non-canonical `?access=` spellings are separate cache keys for the same content.
-- `portalLastUpdated` ignores translation edits and category changes.
-- `StandPanel.svelte` imports a type from `#lib/server`.
-- Subscribe and manage pages nest a group inside a section, so the name is announced twice; a
-  fieldset and legend would be quieter. The request page has the same doubled announcement.
-- A subprocessor's legal entity is hidden when it equals its name.
-- `Intl.Segmenter` is constructed per call in `plain.ts` and `search.ts`.
-
-*Request, access and delivery*
-- The request action spends its rate limits before refusing an empty scope.
-- "Shared with…" shows when only waiting rows exist, and the end date ignores waiting documents.
-- The agreement page's description meta is the agreements list's lead.
-- "Download all": peak memory about twice the 200 MB ceiling and no per-address concurrency bound;
-  the 180-character entry-name cap counts UTF-16 units, not bytes; `bundleReadyDocuments` carries a
-  `record` test hook in its production signature.
-- Bundle tests reach public-tier, draft and inert ids only indirectly.
-
-*Search*
-- A word over 2047 characters in published content raises a Postgres NOTICE per search.
-- The field's `maxlength` counts UTF-16 units where the server counts code points.
-- A negation-only query matches broadly within public rows.
-- The structural tier test would notice a wrong three-tier list only through `toContain`.
-
-*Tests*
-- `cleanupPortal` deletes stored files before the rows that name them.
-- `security.spec.ts`'s `afterAll` is not wrapped in try/finally.
-- `seo.spec.ts` still says an anonymous visitor to `/admin` is redirected to the portal (it now goes
-  to `/auth/login`).
-- No test for a posture link's file-for-locale fallback, for topic headings shown as written, or for
-  the pinned German update-kind labels.
-- Home coverage gaps: a public document without a file, a section link dropped when its section is
-  absent, a panel holding only the status row, a heading-only update body.
-- The access helper pushes the pending email onto the cleanup list only after `signIn` returns.
-- Over-long doc comment lines in `access/documents/[fileId]/+server.ts` and on `PORTAL_TIERS`.
-
-**`NDA-VERSION-RETIRE-UNREACHABLE` — §4's first drift has no operator-reachable mechanism.** Phase 6,
-2026-09-11. §4 says a live grant becomes blocked by one of exactly two drifts, the first being that
-"the effective version was retired", and `effectiveVersion` does filter on
-`nda_template_version.retired_at`. **Nothing writes that column.** `?/retire` on an agreement sets
-`nda_template.retired_at`, a different column `effectiveVersion` never consults, and the version page
-renders a badge for a state no code path produces. Every test that needs a blocked grant writes the
-column directly (`blocked-grants.test.ts`, `overview.test.ts`, `nda-templates.test.ts`), and so does
-phase 6's screenshot seed.
-
-The reading is sound and the derivation is right — this is about the operator's half. Either version
-retirement becomes a control on the version page, or §4's first drift should say that it is reachable
-only by a locale change and a direct write. Worth deciding rather than leaving: an operator who
-retires an *agreement* today may reasonably expect the grants requiring it to start reporting as
-blocked, and they do not.
 
 **`REDESIGN-ROW-AFFORDANCES` — the figures give every row an action and an identity; the console gives
 it a link.** Phase 6, 2026-09-11. Four findings that are one piece of work: A1's and A2's per-row
@@ -373,6 +238,36 @@ implying a question was sent.
 submit was there all along, and the claim was written from the figure and the status vocabulary
 without opening `+page.server.ts`.
 
+**`AGREEMENT-RETIRE-MEANING` — retiring a whole agreement changes nothing about who is asked to
+accept it.** From 2026-12-09, found while closing `NDA-VERSION-RETIRE-UNREACHABLE`. `?/retire` on an
+agreement sets `nda_template.retired_at`, which only hides the console's version controls: decisions,
+the default agreement and existing grants still offer and require it. The confirmation now says
+exactly that (#88). What retirement *should* mean — not proposed for new decisions, refused as the
+default, or nothing beyond the console — is a product decision, and the version-level retirement
+#88 added may already be the mechanism operators need.
+
+**`PORTAL-REVIEW-REMAINDER` — the portal review's minors that are decisions, not fixes.** What #90
+left of `PORTAL-REVIEW-MINORS`, each skipped with its reason:
+
+- The header compares the organisation name with the localised `site_title`; comparing with the
+  stored default would show both if they ever differ. Which is right is a decision.
+- With only a dark-ground logo set, the footer shows it while the header shows the name as text; the
+  logo rule forbids it on a light ground.
+- The navigation may be stale after a client-side navigation; freshness costs a query per navigation.
+- 404s for empty sections carry no cache-control header, and the two candidate rules disagree
+  (`portal-shell.serial.spec.ts` says a 404 is never stored; the section's own header is a 60s cache).
+- The home page and the documents page treat a row's action differently at narrow widths.
+- Non-canonical `?access=` spellings are separate cache keys; fixing it means a canonicalising
+  redirect.
+- `portalLastUpdated` ignores translation edits and category changes; translation tables have no
+  `updated_at`.
+- "Download all": peak memory about twice the 200 MB ceiling and no per-address concurrency bound.
+- A word over 2047 characters in published content raises a Postgres NOTICE per search; a stored
+  vector column would fix it properly.
+- The search field's `maxlength` counts UTF-16 units where the server counts code points.
+- Home coverage gaps that need new rows in the shared serial seed: a public document without a file,
+  and a section link dropped when its section is absent.
+
 ### Performance, all on hot paths
 
 **`LABELS-FULL-SCAN` — `labelIdsForDomain` reads the whole `domain_label` table.** D2. On the
@@ -382,12 +277,13 @@ less, since the engine now has one more property that a second implementation co
 Bounded by the operator's label list times the domains a CRM has asserted, so it is a scaling
 question, not a bug.
 
-**`ACTIVITY-COST` — the cost of the request the rate limit *admits* has never been measured.**
-Named by `RATE-GUESS`'s measurement on 2026-09-07, which deliberately stopped at the limiter. At the
-default 120 calls/minute, one token may pull up to **60,000 audit rows per minute** through
-`/api/v1/activity` at `limit=500`, each page a keyset scan over an append-only table plus a
-`touchToken` upsert. The limiter costs 1ms; this is where the surface's real expense lives, and
-`tests/bench/ratelimit.bench.ts` is the pattern to follow (`pnpm bench`, deliberately not in CI).
+**`ACTIVITY-SCAN` — every `/api/v1/activity` page is a full scan of the ledger.** Measured by
+`ACTIVITY-COST`'s bench (#89): the keyset orders on `xmin`, which Postgres cannot index, so each
+page is a sequential scan plus a top-N sort whatever the cursor. At `limit=500` a first page costs
+17ms at 10k events, 46ms at 100k and 349ms at 1M; an empty tail poll 6, 22 and 70ms; eight
+concurrent callers at 1M manage about 6 requests a second. Catching up from the start is quadratic.
+Not broken at this product's volumes, but it is the surface's scaling limit, and the published rate
+limit is what bounds it today.
 
 ### Test suite
 
@@ -442,13 +338,6 @@ before trusting any earlier reasoning about it. **`playwright.config.ts` now set
 `trace: 'retain-on-failure'`** (2026-09-11), so the next real failure leaves a trace holding the URL
 this entry has been asking for — there was no trace configured at all through three attempts.
 
-**`NDA-TEMPLATES-SWEEP` — the last table-wide sweep in the integration suite.**
-`tests/integration/nda-templates.test.ts` still deletes `nda_template_version` and `nda_template`
-wholesale in `beforeEach`/`afterAll`, and its fixed slugs (`mutual`, `reseller`) depend on that sweep.
-`UNSCOPED-DELETES` scoped the other four files on 2026-09-07 and proved it by counting rows across
-sixteen tables afterwards (all zero); this one was left because scoping it means giving every case a
-unique slug, and it never failed across twelve shuffled seeds. One instance of a closed class.
-
 **`TWO-SERVERS` — the e2e run starts two application servers against one database.** Open since
 Phase 2. The `origin` project's server exists only to prove canonical URLs come from `BASE_URL`, but
 it runs migrations and the full job runner too. Nothing has gone wrong because of it, and it is the
@@ -478,21 +367,17 @@ deterministic key and the whole retry path depend on it; `list-object-versions` 
 delete without `s3:BypassGovernanceRetention` (refused) and with it (succeeds). Minutes, once
 credentials exist.
 
-**`E2E-DB-LEAK` — throwaway e2e databases accumulate in the dev Postgres.** Found 2026-09-07: eight
-`trustcenter_e2e_*` databases left by runs killed before `globalTeardown`. Cosmetic and pre-existing,
-but it is unbounded, and the teardown is the only thing that drops them. A sweep of stale ones at
-provision time would close it.
-
-**`MAILPIT-PIN` — the Mailpit image tag now lives in two places.** From 2026-09-07's `SMTP-ATTACH`
-work, which starts `axllent/mailpit:v1.31.0` in a Testcontainer. `compose.dev.yaml` pins the same tag.
-They must move together, and nothing enforces that.
-
 ---
 
 ## Deferred by design
 
 Not tasks yet. Each is a decision somebody has to take before it becomes one, and each has its
 argument in a spec.
+
+- **`DASHBOARD-EMPTY-FUNNEL` — the funnel panel shows five labelled zeros rather than an empty
+  state.** Judged correct in the analytics review (a list of labelled zeros — Submitted 0 … Granted 0
+  — explains itself where a blank list does not) and confirmed by the owner on 2026-12-09. Moved here
+  from Open so the choice reads as one.
 
 - **Phases 5, 6 and 7 of the original design**, decomposed on 2026-09-07 into four deliveries rather
   than three — `specs/2026-08-28-trust-center-design.md` §11. They were never on this list, which was
@@ -533,6 +418,71 @@ argument in a spec.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-09
+
+The backlog pass of 2026-12-09: every small, concrete entry, in #85–#90 and this change. Decisions
+taken by the owner that day are named where they settled an entry.
+
+**`SEQ-TEXT-ORDER` — filed and fixed the same day (#85).** The activity API, `buildBatch` and
+`rebuildBatch` projected `seq::text AS seq` and then ordered by the bare name, which binds to the
+output column, so rows sorted as text while the keyset compared the bigint. One transaction crossing
+a power of ten, cut by a page or batch boundary, lost the rows below the cut for good. The column is
+qualified; regression tests in `api-activity.test.ts` and `auditsink-reader.test.ts` write one
+transaction across a digit boundary and fail on the old ordering. What it may already have cost a
+deployment is `SEQ-ORDER-GAPS`.
+
+**The copy rewrite's visuals list (#86).** The invite form names languages; waiting times below an
+hour read in minutes; Insights names documents by title and lists rankings without the label
+style's capitals; mail dates are formatted in the mail's locale at render time, so queued rows
+benefit; the subscription notice names the language an item fell back to; the Overview's "Not
+behind" also reads the oldest event no batch has taken (an integration test fails without it).
+**No `SMTP_URL`**, decided by the owner: no requester flow can complete without mail — an
+unconfirmed request never reaches the console and the invite page never shows its link — so the
+request and subscribe pages show a notice with the operator's contact address in place of their
+forms, the home page, footer and updates page drop their subscribe and "we email you" lines, and the
+console says so in an attention item and in the invite and deny hints. Checked on a server started
+without `SMTP_URL`.
+
+**`CONSOLE-GUIDED-FLOWS`, three of its items.** The branding action hint names the primary colour
+(#83), the security contact hint introduces security.txt, and a rejected response time says why
+(#86). The entry stays open for the rest.
+
+**`INVITE-COUNT-ZERO` — already fixed when it was checked.** `inviteRequester` counts an inert
+grant's scope with `countGrantScope` (#45), and `tests/integration/invite.test.ts` pins it. The entry
+described the code before that change.
+
+**`AUDIT-NO-NEWER` (#87).** An `afterSeq` cursor reads ascending from the cursor and reverses, so
+both directions return newest first; the newest page offers no Newer, a hand-edited cursor included,
+and the export follows the same cursor. Integration tests fail with the old ordering.
+
+**`NDA-VERSION-RETIRE-UNREACHABLE` (#88), decided as a control.** The version page retires a
+published version (`nda_template_version.retired`, refused for a draft, idempotent); the newest
+version still in force takes over, or the grants requiring the agreement are blocked. The
+agreement-level retire confirmation was untrue and now says what it does; its meaning is
+`AGREEMENT-RETIRE-MEANING`.
+
+**`PORTAL-UNNAMED-CATEGORY` (#88), decided as a refusal.** A category is saved only with a name in
+the default language; an existing nameless one is flagged on the list. The portal is unchanged.
+
+**`PORTAL-REVIEW-MINORS` (#90).** Every line checked against the code; the fixes and missing tests
+landed, with each new test failing on the old code where it guards a fix. What is a decision rather
+than a fix is `PORTAL-REVIEW-REMAINDER`.
+
+**`NDA-TEMPLATES-SWEEP` (#89).** Every case gets a unique slug and deletes only what it created,
+versions before templates, after listing every table that references both. The suite passes shuffled
+at seeds 11 and 4242.
+
+**`E2E-DB-LEAK` (#89).** Provisioning drops `trustcenter_e2e_*` databases with no connections whose
+directory is more than 12 hours old (`pg_stat_file`), without `FORCE`, so another session's live run
+is never dropped; `e2e-db-sweep.test.ts` pins the rules.
+
+**`MAILPIT-PIN` (#89).** The Testcontainer reads its image from `compose.dev.yaml`; the two copies
+had already drifted (v1.34.1 against v1.31.0). The same file's literal NUL byte, which made grep and
+git treat it as binary, is written as an escape since this change.
+
+**`ACTIVITY-COST` (#89).** `tests/bench/activity.bench.ts` measures the admitted request; the numbers
+and what they mean are `ACTIVITY-SCAN`. The bench is also what found `SEQ-TEXT-ORDER`.
 
 ### Closed 2026-12-08
 
