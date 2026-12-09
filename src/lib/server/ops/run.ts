@@ -1,0 +1,90 @@
+import { eq } from 'drizzle-orm';
+import { uniqueViolationField } from '../admin/actions';
+import { getConfig } from '../config';
+import type { Db } from '../db';
+import { getDb } from '../db/instance';
+import { staffUser } from '../db/schema';
+import type { ConfirmedVia } from '../db/schema';
+import type { Actor, OpContext, Operation, Role } from './define';
+import { OpError } from './errors';
+import { createPendingAction } from './pending';
+
+const RANK: Record<Role, number> = { approver: 0, admin: 1 };
+
+export interface RunOptions {
+	db?: Db;
+	/** For a confirmed pending action: the person already decided. */
+	skipAgentMode?: boolean;
+	confirmedVia?: ConfirmedVia;
+	locale?: string;
+}
+
+/**
+ * Every call of every operation, from every transport, goes through here and
+ * in this order (operations spec §Operations): the person is read fresh, the
+ * role checked, the input parsed, the agent mode applied, and the work done in
+ * one transaction. A check added here is a check every entry point has.
+ */
+export async function runOperation(
+	op: Operation,
+	actor: Actor,
+	rawInput: unknown,
+	opts: RunOptions = {}
+): Promise<unknown> {
+	const db = opts.db ?? getDb();
+
+	// Read per call, never carried by the token or the session: a person
+	// disabled through SCIM or demoted at sign-in is refused on the next call.
+	const [person] = await db
+		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
+		.from(staffUser)
+		.where(eq(staffUser.id, actor.staffId));
+	if (!person || person.disabledAt) throw new OpError('forbidden');
+	const role = person.role as Role;
+	if (RANK[role] < RANK[op.role]) throw new OpError('forbidden');
+
+	const parsed = op.input.safeParse(rawInput);
+	if (!parsed.success) {
+		const issue = parsed.error.issues[0];
+		throw new OpError('invalid', {
+			field: issue?.path.join('.') || undefined,
+			detail: issue?.message
+		});
+	}
+	const input = parsed.data;
+
+	const ctx: OpContext = {
+		db,
+		actor: { ...actor, role },
+		now: new Date(),
+		locale: opts.locale ?? getConfig().defaultLocale,
+		confirmedVia: opts.confirmedVia
+	};
+
+	// The console is the person acting; only an agent's call has a mode.
+	if (actor.via.kind === 'oauth' && !opts.skipAgentMode) {
+		const current = op.current ? await op.current(ctx, input) : undefined;
+		const mode = typeof op.agent === 'function' ? op.agent(input, current) : op.agent;
+		if (mode === 'never') throw new OpError('forbidden');
+		if (mode === 'confirm') {
+			const pendingActionId = await createPendingAction(db, {
+				grantId: actor.via.grantId,
+				operation: op.name,
+				input,
+				description: op.describe?.(input, current) ?? op.summary
+			});
+			throw new OpError('confirmation_required', { pendingActionId });
+		}
+	}
+
+	try {
+		// A transaction is not typed as `Db`, but it carries the same query API
+		// every data function uses, which is all an operation is handed.
+		return await db.transaction((tx) => op.run({ ...ctx, db: tx as unknown as Db }, input));
+	} catch (cause) {
+		if (op.uniqueField && uniqueViolationField(cause, op.uniqueField)) {
+			throw new OpError('conflict', { field: op.uniqueField });
+		}
+		throw cause;
+	}
+}

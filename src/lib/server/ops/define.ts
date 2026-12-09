@@ -1,0 +1,82 @@
+import type { z } from 'zod';
+import type { AuditActor } from '../audit';
+import type { Db } from '../db';
+import type { ConfirmedVia } from '../db/schema';
+
+export type Role = 'approver' | 'admin';
+export type AgentMode = 'allowed' | 'confirm' | 'never';
+
+/**
+ * Who is acting, and how (operations spec §Operations). The role is not part
+ * of it: the runner reads it from `staff_user` on every call, so a demotion
+ * or a disabling takes effect on the next call whatever the caller holds.
+ */
+export type Actor = {
+	staffId: string;
+	via: { kind: 'console' } | { kind: 'oauth'; grantId: string; clientHost: string };
+};
+
+export interface OpContext {
+	/** The transaction the operation runs in. */
+	db: Db;
+	actor: Actor & { role: Role };
+	now: Date;
+	locale: string;
+	/** Set when a person confirmed an agent's pending action, for the audit meta. */
+	confirmedVia?: ConfirmedVia;
+}
+
+export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C> {
+	/** `<type>.<verb>`; the MCP tool is the name with `_` for `.`. Permanent. */
+	name: string;
+	/** One sentence; it is the tool description an agent reads. */
+	summary: string;
+	/** The minimum role, matching the console exactly (spec §Operations). */
+	role: Role;
+	readOnly?: boolean;
+	destructive?: boolean;
+	/** What an agent may do: run it, ask its person first, or never. */
+	agent: AgentMode | ((input: z.infer<I>, current: C) => AgentMode);
+	/** The state `agent` and `describe` need, read before the mode is decided. */
+	current?: (ctx: OpContext, input: z.infer<I>) => Promise<C>;
+	/** The pending action's description, as the person will read it. */
+	describe?: (input: z.infer<I>, current: C) => string;
+	/** The input field a unique violation is reported on, as a `conflict`. */
+	uniqueField?: string;
+	input: I;
+	output: O;
+	/** The business logic. It writes its own audit event, with `actorToAudit`. */
+	run: (ctx: OpContext, input: z.infer<I>) => Promise<z.infer<O>>;
+}
+
+export type Operation<
+	I extends z.ZodType = z.ZodType,
+	O extends z.ZodType = z.ZodType,
+	C = unknown
+> = OperationDefinition<I, O, C>;
+
+/** `<type>.<verb>`, lower case and underscores: a tool name and a route segment both. */
+const NAME = /^[a-z_]+\.[a-z_]+$/;
+
+export function defineOperation<I extends z.ZodType, O extends z.ZodType, C = unknown>(
+	def: OperationDefinition<I, O, C>
+): Operation<I, O, C> {
+	if (!NAME.test(def.name)) {
+		throw new Error(`operation name ${JSON.stringify(def.name)} must match ${NAME}`);
+	}
+	return def;
+}
+
+/**
+ * The audit actor for an operation's event: always the person, with the agent
+ * beside them when one acted (spec §Audit attribution).
+ */
+export function actorToAudit(actor: Actor): AuditActor {
+	return actor.via.kind === 'oauth'
+		? {
+				type: 'staff',
+				id: actor.staffId,
+				via: { grantId: actor.via.grantId, clientHost: actor.via.clientHost }
+			}
+		: { type: 'staff', id: actor.staffId };
+}
