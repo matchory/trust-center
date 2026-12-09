@@ -590,7 +590,22 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
  * refuses — and none has a subject the verb could take.
  */
 const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
-	'staff.login.denied': m.audit_sentence_action_staff_login_denied
+	'staff.login.denied': m.audit_sentence_action_staff_login_denied,
+	// The grant subject names the grant ("die Freigabe für …"), which is what
+	// "revoked" takes; an invitation creates one, and "invited" would take a
+	// person, so it reads as the grant being set up by invitation.
+	'access_grant.invited': m.audit_sentence_action_access_grant_invited
+};
+
+/**
+ * What an erased person's subject reads as, per kind. A request or a grant is
+ * still a request or a grant when the person behind it is gone; only the
+ * requester itself is the person ("l.reiter nahm eine gelöschte Person an"
+ * was the sentence a single erased noun produced).
+ */
+const ERASED_SUBJECT: Partial<Record<SubjectKind, SubjectNoun['bare']>> = {
+	access_request: m.audit_subject_access_request_erased,
+	access_grant: m.audit_subject_access_grant_erased
 };
 
 /** One resolved name. `erased` is the branch A5 does not draw. */
@@ -680,7 +695,9 @@ function subjectPhrase(
 		const resolved = names[`${spec.kind}:${row.subjectId}`];
 		// Checked before the label, because a purged requester has both: a row that
 		// still resolves and an address that must never be rendered.
-		if (resolved?.erased) return m.audit_subject_erased(undefined, options);
+		if (resolved?.erased) {
+			return (ERASED_SUBJECT[spec.kind] ?? m.audit_subject_erased)(undefined, options);
+		}
 		if (resolved?.label) return noun.named({ name: resolved.label }, options);
 		return noun.bare(undefined, options);
 	}

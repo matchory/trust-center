@@ -167,7 +167,7 @@ describe('the audit sentence', () => {
 				},
 				EN
 			)
-		).toBe('l.reiter revoked s.oyelaran@zollern.example');
+		).toBe('l.reiter revoked the grant for s.oyelaran@zollern.example');
 	});
 
 	it('reads a name out of meta without any lookup', () => {
@@ -198,7 +198,36 @@ describe('the audit sentence', () => {
 				{ ...STAFF, 'access_grant:grant-1': { label: null, erased: true } },
 				EN
 			)
-		).toBe('l.reiter revoked an erased requester');
+		).toBe('l.reiter revoked the grant for an erased requester');
+	});
+
+	it('reads in German as the thing acted on, whatever the subject resolves to', () => {
+		// A revoked grant is a grant, not a person; an approved request from an
+		// erased person is still a request. The verb takes the noun it means.
+		const grant = { 'access_grant:grant-1': { label: 's.o@zollern.example', erased: false } };
+		const erasedGrant = { 'access_grant:grant-1': { label: null, erased: true } };
+		const request = row({
+			action: 'access_request.approved',
+			subjectType: 'access_request',
+			subjectId: 'req-1'
+		});
+
+		expect(auditSubjectSentence(row(), { ...STAFF, ...grant }, DE)).toBe(
+			'l.reiter widerrief die Freigabe für s.o@zollern.example'
+		);
+		expect(auditSubjectSentence(row(), { ...STAFF, ...erasedGrant }, DE)).toBe(
+			'l.reiter widerrief die Freigabe für eine gelöschte Person'
+		);
+		expect(
+			auditSubjectSentence(row({ action: 'access_grant.invited' }), { ...STAFF, ...grant }, DE)
+		).toBe('l.reiter richtete die Freigabe für s.o@zollern.example per Einladung ein');
+		expect(
+			auditSubjectSentence(
+				request,
+				{ ...STAFF, 'access_request:req-1': { label: null, erased: true } },
+				DE
+			)
+		).toBe('l.reiter nahm die Anfrage einer gelöschten Person an');
 	});
 
 	it('falls back to the actor type when actor_id resolves to nothing', () => {
