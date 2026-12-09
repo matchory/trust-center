@@ -1,0 +1,341 @@
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createDb, type Db } from '../../src/lib/server/db';
+import { oauthClient } from '../../src/lib/server/db/schema';
+import {
+	assertRedirectAllowed,
+	resolveClient,
+	type DocumentResponse
+} from '../../src/lib/server/oauth/clients';
+import { fetchPinned, isPublicAddress } from '../../src/lib/server/oauth/fetch-guard';
+
+/**
+ * A client is who its metadata document says it is, fetched from where its id
+ * says (operations spec §Identity and OAuth). The id is a URL a stranger
+ * supplies, so fetching it is a request the server makes on their behalf: only
+ * to public addresses, to the address that was checked, small and quick.
+ */
+let db: Db;
+let close: () => Promise<void>;
+const urls: string[] = [];
+
+beforeAll(() => {
+	const url = process.env.TEST_DATABASE_URL;
+	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
+	({ db, close } = createDb(url));
+});
+
+afterAll(async () => {
+	if (urls.length > 0) await db.delete(oauthClient).where(inArray(oauthClient.clientIdUrl, urls));
+	await close();
+});
+
+const PUBLIC = '93.184.216.34';
+
+function clientUrl(): string {
+	const url = `https://agent-${randomUUID().slice(0, 8)}.example/oauth/client.json`;
+	urls.push(url);
+	return url;
+}
+
+function document(url: string, overrides: Record<string, unknown> = {}) {
+	const host = new URL(url).host;
+	return {
+		client_id: url,
+		client_name: 'An Agent',
+		redirect_uris: [`https://${host}/callback`, 'http://127.0.0.1/callback'],
+		token_endpoint_auth_method: 'none',
+		...overrides
+	};
+}
+
+/** A fetch that serves `body` and counts its calls, for the rules above the socket. */
+function serving(body: unknown, init: Partial<DocumentResponse> = {}) {
+	const calls: { url: string; address: string }[] = [];
+	const fetchDocument = async (url: URL, address: string): Promise<DocumentResponse> => {
+		calls.push({ url: url.href, address });
+		return { status: 200, cacheControl: 'max-age=600', body: JSON.stringify(body), ...init };
+	};
+	return { calls, fetchDocument };
+}
+
+async function refusal(promise: Promise<unknown>): Promise<{ code: string; message: string }> {
+	try {
+		await promise;
+	} catch (error) {
+		return error as { code: string; message: string };
+	}
+	throw new Error('expected the client to be refused');
+}
+
+describe('resolveClient', () => {
+	it('accepts an https document on a public host and caches it', async () => {
+		const url = clientUrl();
+		const { calls, fetchDocument } = serving(document(url));
+		const opts = { fetchDocument, resolveHost: async () => [PUBLIC] };
+
+		const client = await resolveClient(db, url, opts);
+		expect(client).toMatchObject({
+			clientIdUrl: url,
+			host: new URL(url).host,
+			name: 'An Agent',
+			redirectUris: document(url).redirect_uris
+		});
+		expect(calls).toEqual([{ url, address: PUBLIC }]);
+
+		await resolveClient(db, url, opts);
+		expect(calls).toHaveLength(1);
+	});
+
+	it('refuses http', async () => {
+		const url = clientUrl().replace('https:', 'http:');
+		const { fetchDocument } = serving({});
+		expect(
+			await refusal(resolveClient(db, url, { fetchDocument, resolveHost: async () => [PUBLIC] }))
+		).toMatchObject({ code: 'invalid_client' });
+	});
+
+	it.each([
+		'10.1.2.3',
+		'127.0.0.1',
+		'169.254.169.254',
+		'172.16.0.1',
+		'192.168.1.1',
+		'100.64.0.1',
+		'0.0.0.0',
+		'::1',
+		'fc00::1',
+		'fe80::1',
+		'::ffff:10.0.0.1'
+	])('refuses a host resolving to %s', async (address) => {
+		const url = clientUrl();
+		const { calls, fetchDocument } = serving(document(url));
+		expect(
+			await refusal(resolveClient(db, url, { fetchDocument, resolveHost: async () => [address] }))
+		).toMatchObject({ code: 'invalid_client' });
+		expect(calls).toHaveLength(0);
+	});
+
+	it('refuses when any resolved address is private', async () => {
+		const url = clientUrl();
+		const { calls, fetchDocument } = serving(document(url));
+		expect(
+			await refusal(
+				resolveClient(db, url, { fetchDocument, resolveHost: async () => [PUBLIC, '10.0.0.5'] })
+			)
+		).toMatchObject({ code: 'invalid_client' });
+		expect(calls).toHaveLength(0);
+	});
+
+	it('refuses a document whose client_id differs from its URL', async () => {
+		const url = clientUrl();
+		const { fetchDocument } = serving(document(url, { client_id: 'https://elsewhere.example/c' }));
+		expect(
+			await refusal(resolveClient(db, url, { fetchDocument, resolveHost: async () => [PUBLIC] }))
+		).toMatchObject({ code: 'invalid_client' });
+	});
+
+	it('refuses a document that is not a public client', async () => {
+		const url = clientUrl();
+		const { fetchDocument } = serving(
+			document(url, { token_endpoint_auth_method: 'private_key_jwt' })
+		);
+		expect(
+			await refusal(resolveClient(db, url, { fetchDocument, resolveHost: async () => [PUBLIC] }))
+		).toMatchObject({ code: 'invalid_client' });
+	});
+
+	it('refuses a redirect or an error status', async () => {
+		const url = clientUrl();
+		const { fetchDocument } = serving(document(url), { status: 302 });
+		expect(
+			await refusal(resolveClient(db, url, { fetchDocument, resolveHost: async () => [PUBLIC] }))
+		).toMatchObject({ code: 'invalid_client' });
+	});
+
+	it('refetches after cacheUntil', async () => {
+		const url = clientUrl();
+		const { calls, fetchDocument } = serving(document(url));
+		const opts = { fetchDocument, resolveHost: async () => [PUBLIC] };
+		const start = new Date();
+
+		await resolveClient(db, url, { ...opts, now: start });
+		// max-age=600 is ten minutes; eleven later the cached copy is stale.
+		await resolveClient(db, url, { ...opts, now: new Date(start.getTime() + 11 * 60_000) });
+		expect(calls).toHaveLength(2);
+	});
+
+	it('bounds the cache lifetime to between five minutes and a day', async () => {
+		const short = clientUrl();
+		const start = new Date();
+		const { calls, fetchDocument } = serving(document(short), { cacheControl: 'max-age=1' });
+		const opts = { fetchDocument, resolveHost: async () => [PUBLIC] };
+		await resolveClient(db, short, { ...opts, now: start });
+		await resolveClient(db, short, { ...opts, now: new Date(start.getTime() + 4 * 60_000) });
+		expect(calls).toHaveLength(1);
+
+		const long = clientUrl();
+		const year = serving(document(long), { cacheControl: 'max-age=31536000' });
+		const yearOpts = { fetchDocument: year.fetchDocument, resolveHost: async () => [PUBLIC] };
+		await resolveClient(db, long, { ...yearOpts, now: start });
+		await resolveClient(db, long, {
+			...yearOpts,
+			now: new Date(start.getTime() + 25 * 60 * 60_000)
+		});
+		expect(year.calls).toHaveLength(2);
+	});
+});
+
+describe('assertRedirectAllowed', () => {
+	const client = {
+		id: 'c',
+		clientIdUrl: 'https://agent.example/client.json',
+		host: 'agent.example',
+		name: null,
+		redirectUris: ['https://agent.example/callback', 'http://127.0.0.1/callback']
+	};
+
+	it('accepts a listed redirect on the client’s host', () => {
+		expect(() => assertRedirectAllowed(client, 'https://agent.example/callback')).not.toThrow();
+	});
+
+	it('refuses a redirect_uri on another host', () => {
+		expect(() =>
+			assertRedirectAllowed(
+				{ ...client, redirectUris: [...client.redirectUris, 'https://evil.example/callback'] },
+				'https://evil.example/callback'
+			)
+		).toThrow(expect.objectContaining({ code: 'invalid_request' }));
+	});
+
+	it('refuses a redirect the document does not list', () => {
+		expect(() => assertRedirectAllowed(client, 'https://agent.example/other')).toThrow(
+			expect.objectContaining({ code: 'invalid_request' })
+		);
+	});
+
+	it('allows a loopback redirect_uri (http://127.0.0.1:<any port>/…)', () => {
+		expect(() => assertRedirectAllowed(client, 'http://127.0.0.1:53682/callback')).not.toThrow();
+		expect(() => assertRedirectAllowed(client, 'http://127.0.0.1:53682/elsewhere')).toThrow();
+	});
+});
+
+describe('isPublicAddress', () => {
+	it('tells a public address from every reserved range the fetch must not reach', () => {
+		expect(isPublicAddress('93.184.216.34')).toBe(true);
+		expect(isPublicAddress('2606:2800:220:1::1')).toBe(true);
+		for (const address of ['10.0.0.1', '127.0.0.1', '169.254.0.1', '::1', 'fd00::1', '224.0.0.1']) {
+			expect(isPublicAddress(address), address).toBe(false);
+		}
+	});
+});
+
+/**
+ * The socket half, against a real TLS server for a host name that resolves
+ * nowhere: reaching it at all proves the request went to the pinned address,
+ * with the name kept for SNI and the certificate check.
+ */
+describe('fetchPinned', () => {
+	let tls: { key: string; cert: string };
+	const HOST = 'client-document.test';
+
+	beforeAll(() => {
+		const dir = mkdtempSync(join(tmpdir(), 'cimd-tls-'));
+		execFileSync('openssl', [
+			'req',
+			'-x509',
+			'-newkey',
+			'rsa:2048',
+			'-nodes',
+			'-keyout',
+			join(dir, 'key.pem'),
+			'-out',
+			join(dir, 'cert.pem'),
+			'-days',
+			'1',
+			'-subj',
+			`/CN=${HOST}`,
+			'-addext',
+			`subjectAltName=DNS:${HOST}`
+		]);
+		tls = {
+			key: readFileSync(join(dir, 'key.pem'), 'utf8'),
+			cert: readFileSync(join(dir, 'cert.pem'), 'utf8')
+		};
+	});
+
+	async function serve(handler: Parameters<typeof createServer>[1]) {
+		const server = createServer({ key: tls.key, cert: tls.cert }, handler);
+		server.listen(0, '127.0.0.1');
+		await once(server, 'listening');
+		const address = server.address();
+		if (address === null || typeof address === 'string') throw new Error('no port');
+		return {
+			url: new URL(`https://${HOST}:${address.port}/client.json`),
+			close: () => {
+				server.closeAllConnections();
+				server.close();
+			}
+		};
+	}
+
+	it('connects to the vetted address with the original host for TLS', async () => {
+		const server = await serve((request, response) => {
+			response.setHeader('cache-control', 'max-age=60');
+			response.end(JSON.stringify({ host: request.headers.host }));
+		});
+		try {
+			const result = await fetchPinned(server.url, '127.0.0.1', { ca: tls.cert });
+			expect(result.status).toBe(200);
+			expect(result.cacheControl).toBe('max-age=60');
+			expect(JSON.parse(result.body)).toEqual({ host: server.url.host });
+		} finally {
+			server.close();
+		}
+	});
+
+	it('refuses a document over 16 KiB', async () => {
+		const server = await serve((_request, response) => response.end('x'.repeat(17 * 1024)));
+		try {
+			await expect(fetchPinned(server.url, '127.0.0.1', { ca: tls.cert })).rejects.toThrow(
+				/16 KiB/
+			);
+		} finally {
+			server.close();
+		}
+	});
+
+	it('refuses after the time limit', async () => {
+		const server = await serve(() => {
+			/* never answers */
+		});
+		try {
+			await expect(
+				fetchPinned(server.url, '127.0.0.1', { ca: tls.cert, timeoutMs: 300 })
+			).rejects.toThrow(/time/);
+		} finally {
+			server.close();
+		}
+	});
+
+	it('does not follow a redirect', async () => {
+		const server = await serve((_request, response) => {
+			response.statusCode = 302;
+			response.setHeader('location', 'https://169.254.169.254/latest/meta-data');
+			response.end();
+		});
+		try {
+			const result = await fetchPinned(server.url, '127.0.0.1', { ca: tls.cert });
+			expect(result.status).toBe(302);
+		} finally {
+			server.close();
+		}
+	});
+});

@@ -1,0 +1,203 @@
+import { lookup } from 'node:dns/promises';
+import { eq } from 'drizzle-orm';
+import type { Db } from '../db';
+import { oauthClient } from '../db/schema';
+import { OAuthError } from './errors';
+import { fetchPinned, isPublicAddress, type PinnedResponse } from './fetch-guard';
+
+export type DocumentResponse = PinnedResponse;
+
+export interface ResolvedClient {
+	/** `oauth_client.id`. */
+	id: string;
+	clientIdUrl: string;
+	/** Who the client is, on the consent page and in the audit log. */
+	host: string;
+	/** The client's own claim; shown only as secondary text. */
+	name: string | null;
+	redirectUris: string[];
+}
+
+interface ResolveOptions {
+	fetchDocument?: (url: URL, address: string) => Promise<DocumentResponse>;
+	resolveHost?: (host: string) => Promise<string[]>;
+	now?: Date;
+}
+
+/** The cache lifetime a document asks for, kept between five minutes and a day. */
+const MIN_CACHE_MS = 5 * 60_000;
+const MAX_CACHE_MS = 24 * 60 * 60_000;
+
+async function resolveAll(host: string): Promise<string[]> {
+	return (await lookup(host, { all: true })).map((entry) => entry.address);
+}
+
+/**
+ * The client a Client ID Metadata Document describes (operations spec
+ * §Identity and OAuth). The client id is the document's HTTPS URL; the host is
+ * the only identity the consent page and the audit log use, because it is the
+ * one thing about the client its operator cannot choose freely.
+ *
+ * The fetch is a request made on a stranger's behalf, so every address the
+ * host resolves to must be public before any connection is made, and the
+ * connection goes to the address that was checked.
+ */
+export async function resolveClient(
+	db: Db,
+	clientIdUrl: string,
+	opts: ResolveOptions = {}
+): Promise<ResolvedClient> {
+	const now = opts.now ?? new Date();
+	let url: URL;
+	try {
+		url = new URL(clientIdUrl);
+	} catch {
+		throw new OAuthError('invalid_client', 'client_id is not a URL');
+	}
+	if (url.protocol !== 'https:' || url.username || url.password || url.hash) {
+		throw new OAuthError('invalid_client', 'client_id must be a plain https URL');
+	}
+	if (url.pathname === '/' || url.pathname === '') {
+		throw new OAuthError('invalid_client', 'client_id must name a document, not a site');
+	}
+
+	const [cached] = await db
+		.select()
+		.from(oauthClient)
+		.where(eq(oauthClient.clientIdUrl, clientIdUrl));
+	if (cached && cached.cacheUntil > now) return fromRow(cached.id, clientIdUrl, cached);
+
+	const addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
+	if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
+		throw new OAuthError('invalid_client', 'client_id does not resolve to public addresses only');
+	}
+
+	let response: DocumentResponse;
+	try {
+		response = await (opts.fetchDocument ?? ((target, address) => fetchPinned(target, address)))(
+			url,
+			addresses[0]!
+		);
+	} catch (cause) {
+		throw new OAuthError(
+			'invalid_client',
+			`client metadata document could not be fetched: ${(cause as Error).message}`
+		);
+	}
+	if (response.status !== 200) {
+		throw new OAuthError('invalid_client', `client metadata document answered ${response.status}`);
+	}
+
+	const metadata = parseDocument(response.body, clientIdUrl);
+	const cacheUntil = new Date(now.getTime() + cacheLifetime(response.cacheControl));
+	const host = url.host;
+
+	const [row] = await db
+		.insert(oauthClient)
+		.values({ clientIdUrl, host, metadata, fetchedAt: now, cacheUntil })
+		.onConflictDoUpdate({
+			target: oauthClient.clientIdUrl,
+			set: { host, metadata, fetchedAt: now, cacheUntil }
+		})
+		.returning();
+	return fromRow(row!.id, clientIdUrl, row!);
+}
+
+interface ClientDocument {
+	client_id: string;
+	client_name?: string;
+	redirect_uris: string[];
+	token_endpoint_auth_method?: string;
+}
+
+function parseDocument(body: string, clientIdUrl: string): ClientDocument {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(body);
+	} catch {
+		throw new OAuthError('invalid_client', 'client metadata document is not JSON');
+	}
+	const doc = parsed as Partial<ClientDocument>;
+	if (doc.client_id !== clientIdUrl) {
+		throw new OAuthError('invalid_client', 'client metadata document names another client_id');
+	}
+	if (
+		!Array.isArray(doc.redirect_uris) ||
+		doc.redirect_uris.length === 0 ||
+		!doc.redirect_uris.every((uri) => typeof uri === 'string')
+	) {
+		throw new OAuthError('invalid_client', 'client metadata document lists no redirect_uris');
+	}
+	// A public client: it has no secret to present, and PKCE is what binds the
+	// code to it. A document asking for any other method is a client this
+	// server does not support.
+	if (doc.token_endpoint_auth_method !== undefined && doc.token_endpoint_auth_method !== 'none') {
+		throw new OAuthError('invalid_client', 'only public clients (token_endpoint_auth_method none)');
+	}
+	return {
+		client_id: doc.client_id,
+		client_name: typeof doc.client_name === 'string' ? doc.client_name : undefined,
+		redirect_uris: doc.redirect_uris,
+		token_endpoint_auth_method: doc.token_endpoint_auth_method
+	};
+}
+
+function cacheLifetime(cacheControl: string | null): number {
+	const maxAge = /(?:^|,)\s*max-age=(\d+)/i.exec(cacheControl ?? '');
+	const asked = maxAge ? Number(maxAge[1]!) * 1000 : 0;
+	return Math.min(MAX_CACHE_MS, Math.max(MIN_CACHE_MS, asked));
+}
+
+function fromRow(
+	id: string,
+	clientIdUrl: string,
+	row: { host: string; metadata: unknown }
+): ResolvedClient {
+	const doc = row.metadata as ClientDocument;
+	return {
+		id,
+		clientIdUrl,
+		host: row.host,
+		name: doc.client_name ?? null,
+		redirectUris: doc.redirect_uris
+	};
+}
+
+const LOOPBACK = new Set(['127.0.0.1', '[::1]', 'localhost']);
+
+/**
+ * A redirect the client's document lists, on the client's own host over
+ * HTTPS, or on loopback over HTTP for a client running on the person's
+ * machine. A loopback redirect's port is chosen when the client starts, so it
+ * is compared without it (RFC 8252 §7.3).
+ */
+export function assertRedirectAllowed(client: ResolvedClient, redirectUri: string): void {
+	let target: URL;
+	try {
+		target = new URL(redirectUri);
+	} catch {
+		throw new OAuthError('invalid_request', 'redirect_uri is not a URL');
+	}
+
+	const loopback = target.protocol === 'http:' && LOOPBACK.has(target.hostname);
+	const sameHost = target.protocol === 'https:' && target.host === client.host;
+	if (!loopback && !sameHost) {
+		throw new OAuthError('invalid_request', "redirect_uri is not on the client's host");
+	}
+
+	const listed = client.redirectUris.some((uri) => {
+		if (!loopback) return uri === target.href;
+		try {
+			const candidate = new URL(uri);
+			return (
+				candidate.protocol === 'http:' &&
+				candidate.hostname === target.hostname &&
+				candidate.pathname === target.pathname &&
+				candidate.search === target.search
+			);
+		} catch {
+			return false;
+		}
+	});
+	if (!listed) throw new OAuthError('invalid_request', 'redirect_uri is not listed by the client');
+}
