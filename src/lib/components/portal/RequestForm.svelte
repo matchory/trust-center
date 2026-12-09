@@ -93,7 +93,9 @@
 {/snippet}
 
 <form method="POST" action="?/request" use:enhance={focusRefusal} class="grid gap-12">
-	<section aria-labelledby="{id}-need">
+	<!-- Not a labelled region: the group inside carries the name, and a
+	     labelled section around it had it announced twice on the way in. -->
+	<section>
 		<h2 id="{id}-need" class="p-group">{m.portal_request_need_title()}</h2>
 		{#if documents.length === 0}
 			<p
