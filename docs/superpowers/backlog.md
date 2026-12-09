@@ -48,12 +48,6 @@ rests on argument rather than a run, it says so.
 
 ## Open
 
-### Visuals project — found during the copy rewrite (2026-12)
-
-- **German "Besucher" against the glossary's participle forms.** The portal and console say
-  "Besucher" twelve times where the glossary otherwise prefers "Anfragende"-style forms
-  ("Besuchende"). A wording decision rather than a defect, deferred by the owner on 2026-12-09.
-
 ### Correctness and exposure
 
 **`RATE-PREAUTH` — an unauthenticated `/api/v1` caller consumes no rate-limit slot.**
@@ -86,17 +80,6 @@ recorded on the event (`metaKeysDropped`); at the *read* nothing distinguishes "
 `errorDescription`" from "it has one you cannot see". Publishing the withheld *names* would be
 harmless, but no consumer has asked, and inventing the field before there is a reader is how a
 surface grows.
-
-**`SEQ-ORDER-GAPS` — a deployment that ran before #85 may have gaps in its archive and in what API
-consumers read.** From 2026-12-09. Until #85 the audit sink's `buildBatch` and the activity API
-sorted their keyset by `seq` as text, so when one transaction wrote events whose `seq` crossed a
-power of ten and a batch or page boundary fell inside them, the rows below the boundary were left
-behind the cursor and never read. Nothing reported it. Rare — it needs a multi-event transaction, a
-digit boundary and a cut inside the run — but a deployment that shipped batches before the fix
-cannot rule it out. The work is a check an operator can run: compare each batch's recorded
-`row_count` with the events its half-open keyset range covers today (allowing for rows a purge
-removed), or count ledger rows at or below the cursor that no batch range contains. Nothing that
-archived the gap can be repaired after the fact; the check says whether there is one.
 
 ### Product gaps
 
@@ -238,27 +221,12 @@ implying a question was sent.
 submit was there all along, and the claim was written from the figure and the status vocabulary
 without opening `+page.server.ts`.
 
-**`AGREEMENT-RETIRE-MEANING` — retiring a whole agreement changes nothing about who is asked to
-accept it.** From 2026-12-09, found while closing `NDA-VERSION-RETIRE-UNREACHABLE`. `?/retire` on an
-agreement sets `nda_template.retired_at`, which only hides the console's version controls: decisions,
-the default agreement and existing grants still offer and require it. The confirmation now says
-exactly that (#88). What retirement *should* mean — not proposed for new decisions, refused as the
-default, or nothing beyond the console — is a product decision, and the version-level retirement
-#88 added may already be the mechanism operators need.
-
 **`PORTAL-REVIEW-REMAINDER` — the portal review's minors that are decisions, not fixes.** What #90
-left of `PORTAL-REVIEW-MINORS`, each skipped with its reason:
+left of `PORTAL-REVIEW-MINORS`, each skipped with its reason. The four the owner decided on
+2026-12-09 are closed (#93); these remain:
 
-- The header compares the organisation name with the localised `site_title`; comparing with the
-  stored default would show both if they ever differ. Which is right is a decision.
-- With only a dark-ground logo set, the footer shows it while the header shows the name as text; the
-  logo rule forbids it on a light ground.
 - The navigation may be stale after a client-side navigation; freshness costs a query per navigation.
-- 404s for empty sections carry no cache-control header, and the two candidate rules disagree
-  (`portal-shell.serial.spec.ts` says a 404 is never stored; the section's own header is a 60s cache).
 - The home page and the documents page treat a row's action differently at narrow widths.
-- Non-canonical `?access=` spellings are separate cache keys; fixing it means a canonicalising
-  redirect.
 - `portalLastUpdated` ignores translation edits and category changes; translation tables have no
   `updated_at`.
 - "Download all": peak memory about twice the 200 MB ceiling and no per-address concurrency bound.
@@ -421,7 +389,7 @@ next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-09
 
-The backlog pass of 2026-12-09: every small, concrete entry, in #85–#90 and this change. Decisions
+The backlog pass of 2026-12-09: every small, concrete entry, in #85–#95 and the two backlog changes. Decisions
 taken by the owner that day are named where they settled an entry.
 
 **`SEQ-TEXT-ORDER` — filed and fixed the same day (#85).** The activity API, `buildBatch` and
@@ -483,6 +451,45 @@ git treat it as binary, is written as an escape since this change.
 
 **`ACTIVITY-COST` (#89).** `tests/bench/activity.bench.ts` measures the admitted request; the numbers
 and what they mean are `ACTIVITY-SCAN`. The bench is also what found `SEQ-TEXT-ORDER`.
+
+**`SEQ-ORDER-GAPS` (#92).** The archive panel's "Check for left-out events" lists the events
+#85's bug kept out of the archive. A row was lost exactly when it shares its batch's last row's
+transaction (`xmin`), lies below that row's `seq` and sorts after it as text; a batch counts only if
+its recorded `row_count` matches a text-order cut, which keeps batches the fixed reader cut out of
+it (that test failed before the row-count step). **An erasure can hide a gap, never invent one:** a
+purge lowers both counts, so after one an empty answer is strong evidence rather than proof, and the
+panel says so. `self-hosting.md` §13 tells operators to run it after upgrading. What it cannot see
+is an `/api/v1/activity` consumer that paged past a gap before #85: the server does not know what
+a client read, so that consumer has to re-read from a cursor before its first page after the
+upgrade.
+
+**`AGREEMENT-RETIRE-MEANING` (#93), decided as a removal.** Version retirement (#88) is the one
+mechanism. The agreement-level `?/retire`, its button and confirmation, the list badge, the
+`nda_template.retired` audit action and the `nda_template.retired_at` column (migration `0039`) are
+gone, with no compatibility shim: the project is pre-1.0 and not in production use.
+`self-hosting.md` had said retiring an agreement stopped it being proposed or required, which it
+never did; it now describes version retirement.
+
+**Four lines of `PORTAL-REVIEW-REMAINDER`, decided by the owner (#93).** A 404 that declares no
+caching is made `no-store` in `handle`, so an empty section is never stored as one
+(`api-guard.test.ts`, and both serial specs assert it). The header and footer compare the
+organisation name with the stored default (`DEFAULT_ORGANIZATION_NAME`, now in `content-types.ts`)
+rather than the localised `site_title`. A dark-ground-only logo leaving the header as text is the
+logo rule working, and stays. Non-canonical `?access=` spellings stay separate cache keys: any extra
+query parameter splits the cache the same way, so a redirect for this one buys nothing.
+
+**German "Besucher" (#93), decided as "Besuchende".** All eleven strings; the glossary's participle
+forms now hold throughout, and `messages-glossary.test.ts` rejects the old word.
+
+**Editors' locale tabs (#94).** The tabs and stacked pane headings name each language by its endonym
+in a `lang` span, as the invite form and the portal switcher do. Specs already selected the tabs by
+test id, so the change added assertions rather than rewriting selectors.
+
+**`MINIO-IMAGE` — filed and fixed the same day (#95).** The integration suite's S3 server image
+stopped being pullable anonymously: Chainguard's free tier garbage-collected the pinned digest within
+a week and then refused layer downloads for `latest`, and `minio/minio` and `quay.io/minio` refuse
+anonymous pulls. CI failed on every branch while machines with the image cached stayed green. The
+suite now runs `pgsty/minio`, a community fork of the same server, pinned by release tag and digest.
 
 ### Closed 2026-12-08
 
