@@ -98,6 +98,29 @@
 		}
 	],
 	"admin_auditsink_coverage_unshipped_unknown": "Bisher ist nichts zur Archivierung vorgemerkt; das gesamte Log steht noch aus.",
+	"admin_auditsink_gaps_check": "Auf ausgelassene Ereignisse prüfen",
+	"admin_auditsink_gaps_found": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Ereignis wurde nie archiviert. Es steht weiterhin im Audit-Log:",
+				"countPlural=other": "{count} Ereignisse wurden nie archiviert. Sie stehen weiterhin im Audit-Log:"
+			}
+		}
+	],
+	"admin_auditsink_gaps_hint": "Frühere Versionen konnten durch einen Fehler in der Sortierung Ereignisse beim Archivieren auslassen. Diese Prüfung liest das gesamte Audit-Log einmal, um sie zu finden. Wurden seitdem Daten einer Person gelöscht, kann ihr ein ausgelassenes Ereignis in deren Nähe entgehen.",
+	"admin_auditsink_gaps_more": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "und {count} weiteres",
+				"countPlural=other": "und {count} weitere"
+			}
+		}
+	],
+	"admin_auditsink_gaps_none": "Es wurde kein Ereignis ausgelassen.",
 	"admin_auditsink_intro": "Wohin dieses Trust Center eine Kopie seines Audit-Logs außerhalb der eigenen Datenbank sichert. Die Ereignisse werden automatisch übertragen; hier lässt sich nichts bearbeiten.",
 	"admin_auditsink_last_attested": "Letzter Betriebsnachweis am {at}",
 	"admin_auditsink_last_batch": "Zuletzt vorgemerkt am {at}",
