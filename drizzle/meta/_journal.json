@@ -288,6 +288,13 @@
       "when": 1796841047710,
       "tag": "0040_narrow_sharon_carter",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796858739164,
+      "tag": "0041_smiling_kabuki",
+      "breakpoints": true
     }
   ]
 }

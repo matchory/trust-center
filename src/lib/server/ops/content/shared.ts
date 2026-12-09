@@ -3,11 +3,28 @@ import { z } from 'zod';
 import { pickTranslations } from '../../admin/actions';
 import { getConfig } from '../../config';
 import type { Db } from '../../db';
-import { answer, control } from '../../db/schema';
+import {
+	answer,
+	certification,
+	control,
+	controlGroup,
+	document,
+	documentCategory,
+	postureStatement,
+	subprocessor
+} from '../../db/schema';
 import { OpError } from '../errors';
 
 /** The content tables whose rows an operation updates under `expectedUpdatedAt`. */
-type Versioned = typeof control | typeof answer;
+type Versioned =
+	| typeof control
+	| typeof answer
+	| typeof controlGroup
+	| typeof documentCategory
+	| typeof certification
+	| typeof subprocessor
+	| typeof postureStatement
+	| typeof document;
 
 /**
  * The `updated_at` the caller last saw, as the admin shape returns it. Every

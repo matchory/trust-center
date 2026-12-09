@@ -552,6 +552,7 @@ export interface AdminCategory {
 	id: string;
 	slug: string;
 	position: number;
+	updatedAt: Date;
 	names: Record<string, string>;
 }
 
@@ -569,6 +570,7 @@ export async function listCategories(db: Db): Promise<AdminCategory[]> {
 		id: row.id,
 		slug: row.slug,
 		position: row.position,
+		updatedAt: row.updatedAt,
 		names: Object.fromEntries((byCategory.get(row.id) ?? []).map((n) => [n.locale, n.name]))
 	}));
 }
@@ -593,7 +595,7 @@ export async function updateCategory(
 ): Promise<boolean> {
 	const changed = await db
 		.update(documentCategory)
-		.set(input)
+		.set({ ...input, updatedAt: new Date() })
 		.where(eq(documentCategory.id, id))
 		.returning({ id: documentCategory.id });
 	return changed.length > 0;
@@ -605,13 +607,20 @@ export async function setCategoryTranslation(
 	locale: string,
 	values: { name: string }
 ): Promise<void> {
-	await db
-		.insert(documentCategoryTranslation)
-		.values({ categoryId, locale, ...values })
-		.onConflictDoUpdate({
-			target: [documentCategoryTranslation.categoryId, documentCategoryTranslation.locale],
-			set: values
-		});
+	await db.transaction(async (tx) => {
+		await tx
+			.insert(documentCategoryTranslation)
+			.values({ categoryId, locale, ...values })
+			.onConflictDoUpdate({
+				target: [documentCategoryTranslation.categoryId, documentCategoryTranslation.locale],
+				set: values
+			});
+		// A translation edit is an edit of the category: the version a caller saw is stale after it.
+		await tx
+			.update(documentCategory)
+			.set({ updatedAt: new Date() })
+			.where(eq(documentCategory.id, categoryId));
+	});
 }
 
 export async function deleteCategory(db: Db, id: string): Promise<boolean> {

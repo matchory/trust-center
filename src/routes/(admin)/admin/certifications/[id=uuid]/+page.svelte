@@ -42,7 +42,7 @@
 			</Field>
 
 			<Field label={m.admin_issuer()}>
-				<Input name="issuer" value={data.certification.issuer} />
+				<Input name="issuer" value={data.certification.issuer ?? ''} />
 			</Field>
 
 			<Field label={m.admin_valid_from()}>

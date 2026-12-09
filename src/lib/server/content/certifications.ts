@@ -81,7 +81,7 @@ export async function listPublicCertifications(
 			id: row.id,
 			slug: row.slug,
 			framework: row.framework,
-			issuer: row.issuer,
+			issuer: row.issuer ?? '',
 			scope: scope.value,
 			scopeLocale: scope.locale,
 			isScopeFallback: scope.isFallback,
@@ -98,7 +98,7 @@ export interface AdminCertification {
 	id: string;
 	slug: string;
 	framework: string;
-	issuer: string;
+	issuer: string | null;
 	validFrom: Date | null;
 	validUntil: Date | null;
 	certificateDocumentId: string | null;
@@ -144,7 +144,7 @@ export async function createCertification(
 	input: {
 		slug: string;
 		framework: string;
-		issuer: string;
+		issuer: string | null;
 		validFrom: Date | null;
 		validUntil: Date | null;
 		certificateDocumentId: string | null;
@@ -166,7 +166,7 @@ export async function updateCertification(
 	input: Partial<{
 		slug: string;
 		framework: string;
-		issuer: string;
+		issuer: string | null;
 		validFrom: Date | null;
 		validUntil: Date | null;
 		certificateDocumentId: string | null;

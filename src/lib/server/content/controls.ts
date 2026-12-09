@@ -316,6 +316,7 @@ export interface AdminControlGroup {
 	id: string;
 	slug: string;
 	position: number;
+	updatedAt: Date;
 	names: Record<string, string>;
 	translations: { locale: string; name: string; description: string | null }[];
 }
@@ -335,6 +336,7 @@ export async function listControlGroups(db: Db): Promise<AdminControlGroup[]> {
 			id: row.id,
 			slug: row.slug,
 			position: row.position,
+			updatedAt: row.updatedAt,
 			names: Object.fromEntries(mine.map((name) => [name.locale, name.name])),
 			translations: mine.map((name) => ({
 				locale: name.locale,
@@ -365,7 +367,7 @@ export async function updateControlGroup(
 ): Promise<boolean> {
 	const changed = await db
 		.update(controlGroup)
-		.set(input)
+		.set({ ...input, updatedAt: new Date() })
 		.where(eq(controlGroup.id, id))
 		.returning({ id: controlGroup.id });
 	return changed.length > 0;
@@ -377,13 +379,20 @@ export async function setControlGroupTranslation(
 	locale: string,
 	values: { name: string; description: string | null }
 ): Promise<void> {
-	await db
-		.insert(controlGroupTranslation)
-		.values({ groupId, locale, ...values })
-		.onConflictDoUpdate({
-			target: [controlGroupTranslation.groupId, controlGroupTranslation.locale],
-			set: values
-		});
+	await db.transaction(async (tx) => {
+		await tx
+			.insert(controlGroupTranslation)
+			.values({ groupId, locale, ...values })
+			.onConflictDoUpdate({
+				target: [controlGroupTranslation.groupId, controlGroupTranslation.locale],
+				set: values
+			});
+		// A translation edit is an edit of the group: the version a caller saw is stale after it.
+		await tx
+			.update(controlGroup)
+			.set({ updatedAt: new Date() })
+			.where(eq(controlGroup.id, groupId));
+	});
 }
 
 export async function deleteControlGroup(db: Db, id: string): Promise<boolean> {
