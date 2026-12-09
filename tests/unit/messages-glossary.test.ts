@@ -57,12 +57,7 @@ const ENV_VAR_ALLOWED = new Set([
  * exempt while any prefix here matches it; each area removes its own group as
  * it lands, and the list ends empty.
  */
-export const PENDING: string[] = [
-	// Legal strings
-	'record_',
-	'download_confidentiality_notice',
-	'agreement_erasure_notice'
-];
+export const PENDING: string[] = [];
 
 /**
  * Strings with legal weight: printed into the acceptance-record PDF that is
