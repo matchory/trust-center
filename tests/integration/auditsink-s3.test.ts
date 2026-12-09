@@ -34,6 +34,8 @@ function row(overrides: Partial<AuditRowText> = {}): AuditRowText {
 		ua: null,
 		request_id: 'req-1',
 		meta: '{"a": 1}',
+		actor_grant_id: null,
+		actor_client_host: null,
 		...overrides
 	};
 }

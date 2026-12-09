@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { gotoAdmin, signInAsAdmin, signInAsApprover } from '../helpers/admin';
+import { recordEvent } from '../../src/lib/server/audit';
+import { createDb } from '../../src/lib/server/db';
 
 test('an admin reads the audit log and narrows it by action', async ({ page }) => {
 	// Signing in is itself an audited event, so the log is never empty here and
@@ -238,4 +241,37 @@ test('the subject column reads as a sentence, in single-line rows', async ({ pag
 	const row = page.locator('tbody tr').first();
 	const box = await row.boundingBox();
 	expect(box!.height).toBeLessThan(40);
+});
+
+// Operations spec §Audit attribution: an event a person made through an agent
+// names the agent's host beside the person, and says that its address and
+// browser are the agent's connection, not the person's.
+test('an event made through an agent names the agent beside the person', async ({ page }) => {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const action = `test.through-agent-${randomUUID().slice(0, 8)}`;
+	const { db, close } = createDb(databaseUrl);
+	try {
+		await recordEvent(db, {
+			action,
+			actor: {
+				type: 'staff',
+				id: randomUUID(),
+				via: { grantId: randomUUID(), clientHost: 'claude.ai' }
+			},
+			subjectType: 'test',
+			subjectId: 'through-agent'
+		});
+	} finally {
+		await close();
+	}
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/en/admin/audit?action=${action}`);
+	const row = page.locator('tbody tr').first();
+	await expect(row).toContainText('through agent claude.ai');
+	await page.locator('[data-testid^="audit-details-"]').first().locator('summary').click();
+	await expect(page.locator('[data-testid$="-expanded"]').first()).toContainText(
+		"the IP address and browser are those of the agent's connection"
+	);
 });

@@ -112,7 +112,13 @@
      `system`. The id was a second line of raw uuid under every row, which is
      half of what stops these rows reaching §9.4's 32px; it stays in the copied
      record, so nothing that could be looked up is lost. -->
-{#snippet actorCell(row: Row)}{actorTypeLabel(row.actorType)}{/snippet}
+<!-- An agent's host follows the person it acted for (operations spec §Audit
+     attribution): the host is the client's metadata document's, the one name
+     a client cannot choose for itself. -->
+{#snippet actorCell(row: Row)}{actorTypeLabel(row.actorType)}{#if row.actorClientHost}
+		<span class="text-ink-muted">
+			· {m.admin_audit_through_agent({ host: row.actorClientHost })}
+		</span>{/if}{/snippet}
 
 <!-- A5 draws the subject as a **sentence** — `l.reiter revoked
      s.oyelaran@zollern.example` — where the build drew a subject type over a raw
@@ -158,6 +164,9 @@
 			<dt class="text-ink-muted">{m.admin_audit_ua()}</dt>
 			<dd class="break-all">{row.ua ?? '—'}</dd>
 		</div>
+		{#if row.actorClientHost}
+			<p class="text-ink-muted">{m.admin_audit_agent_transport()}</p>
+		{/if}
 		<div>
 			<dt class="text-ink-muted">{m.admin_audit_request_id()}</dt>
 			<dd class="break-all">{row.requestId ?? '—'}</dd>

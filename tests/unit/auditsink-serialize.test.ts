@@ -21,11 +21,28 @@ function row(overrides: Partial<AuditRowText> = {}): AuditRowText {
 		ua: null,
 		request_id: 'req-1',
 		meta: '{"a": 1}',
+		actor_grant_id: null,
+		actor_client_host: null,
 		...overrides
 	};
 }
 
 describe('serializeBatch', () => {
+	// Format version 2 carries who acted through which agent (operations spec
+	// §Audit attribution); a reader of version 1 objects never sees the keys.
+	it('version 2 carries actor_grant_id and actor_client_host', () => {
+		expect(SERIALIZATION_VERSION).toBe(2);
+		const { body } = serializeBatch([
+			row({
+				actor_grant_id: '00000000-0000-4000-8000-0000000000aa',
+				actor_client_host: 'claude.ai'
+			})
+		]);
+		const parsed = JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown>;
+		expect(parsed.actor_grant_id).toBe('00000000-0000-4000-8000-0000000000aa');
+		expect(parsed.actor_client_host).toBe('claude.ai');
+	});
+
 	it('emits one LF-terminated JSON object per row, keys in declared order', () => {
 		const { body } = serializeBatch([row()]);
 		const text = new TextDecoder().decode(body);

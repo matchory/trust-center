@@ -152,6 +152,37 @@ describe('audit log', () => {
 	// The agent columns (operations spec §Audit attribution) say who acted
 	// through which agent. Neither holds requester data, so neither is on the
 	// erasure list: both are as immutable as `action`.
+	it('recordEvent stores via in actor_grant_id and actor_client_host', async () => {
+		const grantId = crypto.randomUUID();
+		await recordEvent(db, {
+			action: 'test.via-agent',
+			actor: { type: 'staff', id: crypto.randomUUID(), via: { grantId, clientHost: 'claude.ai' } },
+			subjectType: 'test',
+			subjectId: 'via-agent'
+		});
+
+		const [row] = await db
+			.select({ grantId: auditEvent.actorGrantId, host: auditEvent.actorClientHost })
+			.from(auditEvent)
+			.where(eq(auditEvent.subjectId, 'via-agent'));
+		expect(row).toEqual({ grantId, host: 'claude.ai' });
+	});
+
+	it('recordEvent without via leaves both null', async () => {
+		await recordEvent(db, {
+			action: 'test.no-agent',
+			actor: { type: 'staff', id: crypto.randomUUID() },
+			subjectType: 'test',
+			subjectId: 'no-agent'
+		});
+
+		const [row] = await db
+			.select({ grantId: auditEvent.actorGrantId, host: auditEvent.actorClientHost })
+			.from(auditEvent)
+			.where(eq(auditEvent.subjectId, 'no-agent'));
+		expect(row).toEqual({ grantId: null, host: null });
+	});
+
 	it('rejects an UPDATE of actor_grant_id', async () => {
 		await recordEvent(db, {
 			action: 'test.grant-immutable',
