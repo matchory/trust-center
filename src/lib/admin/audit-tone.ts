@@ -43,6 +43,8 @@ export const AUDIT_VERB_TONE = {
 	// and A6 draws take-down as a danger block — one word, one tone, across two
 	// screens.
 	archived: 'danger',
+	// An agent reached for what its person may not do.
+	call_refused: 'danger',
 	deleted: 'danger',
 	denied: 'danger',
 	disabled: 'danger',

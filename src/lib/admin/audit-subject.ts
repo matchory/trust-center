@@ -97,6 +97,7 @@ export const AUDIT_VERB_SENTENCE = {
 	approved: m.audit_sentence_approved,
 	archived: m.audit_sentence_archived,
 	asserted: m.audit_sentence_asserted,
+	call_refused: m.audit_sentence_call_refused,
 	confirmed: m.audit_sentence_confirmed,
 	created: m.audit_sentence_created,
 	deleted: m.audit_sentence_deleted,
@@ -495,6 +496,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'api_token.revoked': { kind: 'api_token', name: lookup },
 	'oauth_grant.created': { kind: 'oauth_grant', name: meta('clientHost') },
 	'oauth_grant.revoked': { kind: 'oauth_grant', name: meta('clientHost') },
+	'mcp.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
 	'pending_action.confirmed': { kind: 'pending_action', name: meta('operation') },
 	'pending_action.rejected': { kind: 'pending_action', name: meta('operation') },
 

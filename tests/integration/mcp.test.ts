@@ -1,0 +1,348 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { RequestEvent } from '@sveltejs/kit';
+import { and, eq, inArray } from 'drizzle-orm';
+import { z } from 'zod';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { seedStaff } from '../setup/fixtures';
+
+/**
+ * Operations as MCP tools (operations spec §Transports), driven by the
+ * official SDK client against the route handler itself. Stateless: every
+ * request is authenticated and served on its own.
+ */
+const BASE = 'https://trust.example.com';
+const RATE_LIMIT = 30;
+
+beforeAll(async () => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: BASE,
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		MCP_ENABLED: 'true',
+		MCP_RATE_LIMIT_PER_MINUTE: String(RATE_LIMIT),
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'mcp-'))
+	});
+});
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	const { createControlGroup } = await import('../../src/lib/server/content/controls');
+	const { createGrant } = await import('../../src/lib/server/oauth/grants');
+	const { issueCode, exchangeCode } = await import('../../src/lib/server/oauth/tokens');
+	return { db: getDb(), schema, createControlGroup, createGrant, issueCode, exchangeCode };
+}
+
+const staff: string[] = [];
+const grants: string[] = [];
+const controls: string[] = [];
+let clientRowId: string;
+const clientIdUrl = `https://mcp-${randomUUID().slice(0, 8)}.example/client.json`;
+const REDIRECT = 'http://127.0.0.1:1/callback';
+let groupId: string;
+
+beforeAll(async () => {
+	const { db, schema, createControlGroup } = await modules();
+	const [row] = await db
+		.insert(schema.oauthClient)
+		.values({
+			clientIdUrl,
+			host: 'agent.example',
+			metadata: { client_id: clientIdUrl, redirect_uris: [REDIRECT] },
+			fetchedAt: new Date(),
+			cacheUntil: new Date(Date.now() + 3_600_000)
+		})
+		.returning();
+	clientRowId = row!.id;
+	groupId = await createControlGroup(db, { slug: `mcp-${randomUUID().slice(0, 8)}` });
+
+	// An admin-only operation, so an approver's call to it is a refusal.
+	const { defineOperation } = await import('../../src/lib/server/ops/define');
+	const { registerOperation } = await import('../../src/lib/server/ops/registry');
+	registerOperation(
+		defineOperation({
+			name: 'test_mcp.admin_only',
+			summary: 'Admins only.',
+			role: 'admin',
+			agent: 'allowed',
+			input: z.object({}),
+			output: z.object({}),
+			run: async () => ({})
+		})
+	);
+});
+
+afterAll(async () => {
+	const { db, schema } = await modules();
+	if (controls.length > 0) {
+		await db.delete(schema.control).where(inArray(schema.control.id, controls));
+	}
+	await db.delete(schema.controlGroup).where(eq(schema.controlGroup.id, groupId));
+	if (grants.length > 0) {
+		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
+		await db.delete(schema.oauthToken).where(inArray(schema.oauthToken.grantId, grants));
+		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
+	}
+	await db.delete(schema.oauthClient).where(eq(schema.oauthClient.id, clientRowId));
+	if (staff.length > 0) {
+		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	}
+});
+
+/** A connected agent for a fresh approver: their grant and an access token. */
+async function connected() {
+	const { db, schema, createGrant, issueCode, exchangeCode } = await modules();
+	const staffId = await seedStaff(db);
+	staff.push(staffId);
+	await db
+		.update(schema.staffUser)
+		.set({ lastLoginAt: new Date() })
+		.where(eq(schema.staffUser.id, staffId));
+	const grantId = await createGrant(db, {
+		staffId,
+		clientId: clientRowId,
+		clientHost: 'agent.example',
+		resource: `${BASE}/mcp`
+	});
+	grants.push(grantId);
+	const verifier = randomBytes(32).toString('base64url');
+	const code = await issueCode(db, {
+		grantId,
+		codeChallenge: createHash('sha256').update(verifier).digest('base64url'),
+		redirectUri: REDIRECT
+	});
+	const tokens = await exchangeCode(db, {
+		code,
+		codeVerifier: verifier,
+		redirectUri: REDIRECT,
+		clientIdUrl,
+		resource: `${BASE}/mcp`
+	});
+	return { staffId, grantId, token: tokens.access_token };
+}
+
+/** The route, called as SvelteKit calls it. */
+async function route(request: Request): Promise<Response> {
+	const { POST, GET } = await import('../../src/routes/mcp/+server');
+	const event = {
+		url: new URL(request.url),
+		request,
+		locals: {} as App.Locals,
+		getClientAddress: () => '203.0.113.9'
+	} as unknown as RequestEvent as never;
+	return request.method === 'POST' ? POST(event) : GET(event);
+}
+
+async function client(token: string) {
+	const sdk = new Client({ name: 'test-agent', version: '1.0.0' });
+	await sdk.connect(
+		new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
+			fetch: (url, init) => route(new Request(url, init)),
+			requestInit: { headers: { authorization: `Bearer ${token}` } }
+		})
+	);
+	return sdk;
+}
+
+function parsed(result: unknown): unknown {
+	const [first] = (result as { content: { type: string; text: string }[] }).content;
+	return JSON.parse(first!.text);
+}
+
+describe('/mcp', () => {
+	it('401 with WWW-Authenticate resource_metadata when no token', async () => {
+		const response = await route(
+			new Request(`${BASE}/mcp`, {
+				method: 'POST',
+				headers: {
+					'content-type': 'application/json',
+					accept: 'application/json, text/event-stream'
+				},
+				body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+			})
+		);
+		expect(response.status).toBe(401);
+		expect(response.headers.get('www-authenticate')).toBe(
+			`Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`
+		);
+	});
+
+	it('an invalid token is a 401 naming invalid_token', async () => {
+		const response = await route(
+			new Request(`${BASE}/mcp`, {
+				method: 'POST',
+				headers: { authorization: 'Bearer tca_forged', 'content-type': 'application/json' },
+				body: '{}'
+			})
+		);
+		expect(response.status).toBe(401);
+		expect(response.headers.get('www-authenticate')).toMatch(/error="invalid_token"/);
+	});
+
+	it('tools/list for an approver lists controls_* and answers_*', async () => {
+		const sdk = await client((await connected()).token);
+		const { tools } = await sdk.listTools();
+		const names = tools.map((tool) => tool.name);
+
+		for (const name of [
+			'controls_list',
+			'controls_get',
+			'controls_create',
+			'controls_update',
+			'controls_set_translations',
+			'controls_delete',
+			'answers_list',
+			'answers_update'
+		]) {
+			expect(names).toContain(name);
+		}
+		// The role decides the list: an approver is not shown an admin's tools.
+		expect(names).not.toContain('test_mcp_admin_only');
+		const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
+		expect(byName.controls_get!.annotations).toMatchObject({ readOnlyHint: true });
+		expect(byName.controls_delete!.annotations).toMatchObject({ destructiveHint: true });
+		expect(byName.controls_update!.inputSchema.properties).toHaveProperty('expectedUpdatedAt');
+		await sdk.close();
+	});
+
+	it('controls_update writes an audit event naming the person and the client host', async () => {
+		const { db, schema } = await modules();
+		const agent = await connected();
+		const sdk = await client(agent.token);
+
+		const created = parsed(
+			await sdk.callTool({
+				name: 'controls_create',
+				arguments: { slug: `mcp-${randomUUID().slice(0, 8)}`, groupId, status: 'planned' }
+			})
+		) as { id: string; slug: string; updatedAt: string };
+		controls.push(created.id);
+
+		const result = await sdk.callTool({
+			name: 'controls_update',
+			arguments: {
+				id: created.id,
+				expectedUpdatedAt: created.updatedAt,
+				slug: created.slug,
+				groupId,
+				status: 'implemented',
+				position: 1,
+				published: false,
+				evidence: []
+			}
+		});
+		expect(result.isError).toBeFalsy();
+
+		const [event] = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'control.updated'),
+					eq(schema.auditEvent.subjectId, created.id)
+				)
+			);
+		expect(event).toMatchObject({
+			actorId: agent.staffId,
+			actorGrantId: agent.grantId,
+			actorClientHost: 'agent.example',
+			ip: '203.0.113.9'
+		});
+		await sdk.close();
+	});
+
+	it('a publish returns a tool error with confirmation_required and the pending action id', async () => {
+		const agent = await connected();
+		const sdk = await client(agent.token);
+		const created = parsed(
+			await sdk.callTool({
+				name: 'controls_create',
+				arguments: { slug: `mcp-${randomUUID().slice(0, 8)}`, groupId }
+			})
+		) as { id: string; slug: string; updatedAt: string };
+		controls.push(created.id);
+
+		const result = await sdk.callTool({
+			name: 'controls_update',
+			arguments: {
+				id: created.id,
+				expectedUpdatedAt: created.updatedAt,
+				slug: created.slug,
+				groupId,
+				status: 'implemented',
+				position: 0,
+				published: true,
+				evidence: []
+			}
+		});
+
+		expect(result.isError).toBe(true);
+		expect(parsed(result)).toMatchObject({
+			code: 'confirmation_required',
+			pendingActionId: expect.any(String)
+		});
+		await sdk.close();
+	});
+
+	it('a forbidden call is audited as mcp.call_refused with the operation name, person and client host', async () => {
+		const { db, schema } = await modules();
+		const agent = await connected();
+		const sdk = await client(agent.token);
+
+		const result = await sdk.callTool({ name: 'test_mcp_admin_only', arguments: {} });
+
+		expect(result.isError).toBe(true);
+		expect(parsed(result)).toMatchObject({ code: 'forbidden' });
+		const [event] = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'mcp.call_refused'),
+					eq(schema.auditEvent.subjectId, agent.grantId)
+				)
+			);
+		expect(event).toMatchObject({
+			actorId: agent.staffId,
+			actorClientHost: 'agent.example',
+			meta: { operation: 'test_mcp.admin_only' }
+		});
+		await sdk.close();
+	});
+
+	it('an unknown tool is an error, not a crash', async () => {
+		const sdk = await client((await connected()).token);
+		const result = await sdk.callTool({ name: 'nothing_here', arguments: {} });
+		expect(result.isError).toBe(true);
+		expect(parsed(result)).toMatchObject({ code: 'not_found' });
+		await sdk.close();
+	});
+
+	it('requests over MCP_RATE_LIMIT_PER_MINUTE get 429', async () => {
+		const { token } = await connected();
+		const call = () =>
+			route(
+				new Request(`${BASE}/mcp`, {
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${token}`,
+						'content-type': 'application/json',
+						accept: 'application/json, text/event-stream'
+					},
+					body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })
+				})
+			);
+		for (let i = 0; i < RATE_LIMIT; i++) expect((await call()).status).not.toBe(429);
+		expect((await call()).status).toBe(429);
+	});
+});

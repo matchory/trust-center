@@ -766,6 +766,7 @@
 	"audit_sentence_approved": "{actor} nahm {subject} an",
 	"audit_sentence_archived": "{actor} archivierte {subject}",
 	"audit_sentence_asserted": "{actor} meldete {subject}",
+	"audit_sentence_call_refused": "{actor} wurde ein Aufruf über {subject} verweigert",
 	"audit_sentence_confirmed": "{actor} bestätigte {subject}",
 	"audit_sentence_created": "{actor} legte {subject} an",
 	"audit_sentence_deleted": "{actor} löschte {subject}",

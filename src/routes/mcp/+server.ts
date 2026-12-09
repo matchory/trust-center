@@ -1,0 +1,102 @@
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { eq } from 'drizzle-orm';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { staffUser } from '#lib/server/db/schema/index.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { buildMcpServer } from '#lib/server/mcp/server.ts';
+import { OAuthError } from '#lib/server/oauth/errors.ts';
+import { verifyAccessToken } from '#lib/server/oauth/tokens.ts';
+import type { Role } from '#lib/server/ops/define.ts';
+import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
+import type { RequestHandler } from './$types';
+
+const NO_STORE = { 'cache-control': 'no-store' };
+
+/**
+ * A 401 that tells the client where to start (RFC 9728 §5.1, and MCP's
+ * authorization flow): the protected-resource metadata names this server as
+ * the one that issues tokens for `/mcp`.
+ */
+function unauthorized(error?: string): Response {
+	const { baseUrl } = getConfig();
+	const challenge = [`resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/mcp"`];
+	if (error) challenge.unshift(`error="${error}"`);
+	return new Response(JSON.stringify({ error: error ?? 'unauthorized' }), {
+		status: 401,
+		headers: {
+			...NO_STORE,
+			'content-type': 'application/json',
+			'www-authenticate': `Bearer ${challenge.join(', ')}`
+		}
+	});
+}
+
+/**
+ * MCP over Streamable HTTP, stateless (operations spec §Transports): every
+ * request carries its token, is checked on its own, and is answered by a
+ * server built for it. No session id, so any replica can answer any request.
+ * Without a session there is no channel for a server-initiated elicitation,
+ * so a publish an agent asks for is confirmed in the console.
+ */
+export const POST: RequestHandler = async (event) => {
+	const { request } = event;
+	const config = getConfig();
+	const db = getDb();
+
+	const header = request.headers.get('authorization') ?? '';
+	const bearer = /^Bearer ([^ ]+)$/i.exec(header)?.[1];
+	if (!bearer) return unauthorized();
+
+	let who: Awaited<ReturnType<typeof verifyAccessToken>>;
+	try {
+		who = await verifyAccessToken(db, bearer, `${config.baseUrl}/mcp`);
+	} catch (cause) {
+		if (cause instanceof OAuthError) return unauthorized('invalid_token');
+		throw cause;
+	}
+
+	const limited = await consumeRateLimit(db, {
+		key: rateLimitKey('mcp:grant', who.grantId),
+		limit: config.mcp.rateLimitPerMinute,
+		windowSeconds: 60
+	});
+	if (!limited.allowed) {
+		return new Response(JSON.stringify({ error: 'rate_limited' }), {
+			status: 429,
+			headers: { ...NO_STORE, 'content-type': 'application/json', 'retry-after': '60' }
+		});
+	}
+
+	// The role for the tool list; `runOperation` reads it again on every call.
+	const [person] = await db
+		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
+		.from(staffUser)
+		.where(eq(staffUser.id, who.staffId));
+	if (!person || person.disabledAt) return unauthorized('invalid_token');
+
+	const server = buildMcpServer({
+		db,
+		actor: {
+			staffId: who.staffId,
+			role: person.role as Role,
+			via: { kind: 'oauth', grantId: who.grantId, clientHost: who.clientHost }
+		},
+		locale: config.defaultLocale,
+		ip: clientIp(event) ?? undefined,
+		ua: request.headers.get('user-agent') ?? undefined
+	});
+	const transport = new WebStandardStreamableHTTPServerTransport({
+		sessionIdGenerator: undefined,
+		enableJsonResponse: true
+	});
+	await server.connect(transport);
+	const response = await transport.handleRequest(request);
+	response.headers.set('cache-control', 'no-store');
+	return response;
+};
+
+/** No server-initiated stream without a session: GET and DELETE are not offered. */
+export const GET: RequestHandler = () =>
+	new Response(null, { status: 405, headers: { ...NO_STORE, allow: 'POST' } });
+export const DELETE = GET;
