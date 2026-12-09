@@ -167,7 +167,10 @@ export async function rebuildBatch(db: Db, batchId: string): Promise<SinkBatch> 
 		FROM audit_event
 		WHERE (xmin::text::bigint, seq) > (${meta.prevCursorXmin}, ${meta.prevCursorSeq})
 		  AND (xmin::text::bigint, seq) <= (${meta.cursorXmin}, ${meta.cursorSeq})
-		ORDER BY xmin::text::bigint, seq
+		-- Qualified: the projection aliases seq as text, and a bare name here
+		-- would sort by that output column ('1000' before '990') while the
+		-- keyset above compares the bigint, skipping rows for good.
+		ORDER BY xmin::text::bigint, audit_event.seq
 	`)) as unknown as AuditRowText[];
 
 	const { body, digest } = serializeBatch(rows);
