@@ -79,7 +79,8 @@ export function planNotices(
 			items.push({
 				title: title.value,
 				url: `${options.baseUrl}${localizePath('/updates', locale)}#${post.slug}`,
-				isFallback: title.isFallback
+				isFallback: title.isFallback,
+				fallbackLocale: title.isFallback ? title.locale : undefined
 			});
 		}
 

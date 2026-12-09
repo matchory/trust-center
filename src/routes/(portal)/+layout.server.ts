@@ -17,6 +17,9 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 	// An array in display order rather than the Set, so layout data serialises
 	// and every consumer iterates in the same order.
 	return {
-		sections: PORTAL_SECTIONS.map((section) => section.key).filter((key) => present.has(key))
+		sections: PORTAL_SECTIONS.map((section) => section.key).filter((key) => present.has(key)),
+		// No `SMTP_URL` is a supported deployment: mail is queued and never sent.
+		// Every page that promises a link by email says so instead of promising.
+		mailOff: !getConfig().mail.smtpUrl
 	};
 };

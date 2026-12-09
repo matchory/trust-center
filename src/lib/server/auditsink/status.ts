@@ -256,8 +256,11 @@ async function coverage(db: Db): Promise<SinkCoverage> {
 }
 
 /**
- * The badge's question alone, for the admin navigation: is any configured sink
- * carrying a batch older than the threshold?
+ * The badge's question alone, for the admin navigation: has anything waited
+ * longer than the threshold — a batch a configured sink has not received, or an
+ * event no batch has taken yet? The second half is what notices the batch job
+ * itself stopping: then nothing is pending to any sink, and the shipments alone
+ * would keep reading healthy while the unqueued tail grows.
  *
  * Separate from `auditSinkStatus` because it runs on **every** admin page
  * render, so it must stay one indexed query and must never reach the network —
@@ -281,9 +284,11 @@ export async function auditSinkBacklog(db: Db): Promise<{ oldestAt: Date } | nul
 	const cached = backlogCache;
 	if (cached && Date.now() - cached.at < BACKLOG_CACHE_MS) return cached.value;
 
-	const pending = await Promise.all(configured.map((sink) => pendingShipments(db, sink)));
-	const oldest = pending
-		.map((row) => row.oldestAt)
+	const [pending, unqueued] = await Promise.all([
+		Promise.all(configured.map((sink) => pendingShipments(db, sink))),
+		oldestUnqueuedAt(db)
+	]);
+	const oldest = [...pending.map((row) => row.oldestAt), unqueued]
 		.filter((at): at is Date => at !== null)
 		.sort((a, b) => a.getTime() - b.getTime())[0];
 
@@ -292,6 +297,25 @@ export async function auditSinkBacklog(db: Db): Promise<{ oldestAt: Date } | nul
 	backlogCache = { at: Date.now(), value };
 
 	return value;
+}
+
+/**
+ * When the oldest event above every batch's boundary was recorded — the head of
+ * the tail `unshippedTail` counts. One row by `seq` order, so the unique index
+ * answers it from the boundary forward whatever the ledger's age: the badge's
+ * hot path may not scan the ledger (B1 §4.1). A late-committing row below the
+ * boundary is not seen, the same lower bound the tail states.
+ */
+async function oldestUnqueuedAt(db: Db): Promise<Date | null> {
+	const rows = (await db.execute(sql`
+		SELECT at::text AS at
+		FROM audit_event
+		WHERE seq > (SELECT coalesce(max(max_seq), 0) FROM audit_batch)
+		ORDER BY seq
+		LIMIT 1
+	`)) as unknown as { at: string }[];
+
+	return rows[0] ? new Date(rows[0].at) : null;
 }
 
 /**

@@ -61,11 +61,15 @@
 		);
 
 		if (!decided) {
-			const { days, hours } = elapsedParts(data.request.createdAt);
+			const { days, hours, minutes } = elapsedParts(data.request.createdAt);
 			parts.push(
 				days > 0
 					? m.admin_request_waiting_for({ days, hours })
-					: m.admin_request_waiting_for_hours({ hours })
+					: hours > 0
+						? m.admin_request_waiting_for_hours({ hours })
+						: minutes > 0
+							? m.admin_request_waiting_for_minutes({ minutes })
+							: m.admin_request_waiting_for_moment()
 			);
 		}
 
@@ -326,7 +330,9 @@
 			     it, which is what §9.2 guessed at before the figure was readable. -->
 			<Panel title={m.admin_decision_deny()}>
 				{#snippet actions()}
-					<span class="text-sm text-ink-muted">{m.admin_decision_deny_hint()}</span>
+					<span class="text-sm text-ink-muted">
+						{data.mailOff ? m.admin_decision_deny_hint_mail_off() : m.admin_decision_deny_hint()}
+					</span>
 				{/snippet}
 				<div class="grid gap-3">
 					<!-- A10: destructive is outlined until pressed, filling only on

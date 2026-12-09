@@ -33,10 +33,13 @@
 	let waitingAge = $derived.by(() => {
 		const oldest = data.tiles.waiting.oldestAt;
 		if (!oldest) return null;
-		const { days, hours } = elapsedParts(oldest);
-		return days > 0
-			? m.admin_overview_waiting_oldest({ days, hours })
-			: m.admin_overview_waiting_oldest_hours({ hours });
+		const { days, hours, minutes } = elapsedParts(oldest);
+		// Below an hour in minutes: "0 h" read as a request that had not waited at all.
+		if (days > 0) return m.admin_overview_waiting_oldest({ days, hours });
+		if (hours > 0) return m.admin_overview_waiting_oldest_hours({ hours });
+		return minutes > 0
+			? m.admin_overview_waiting_oldest_minutes({ minutes })
+			: m.admin_overview_waiting_oldest_moment();
 	});
 
 	// The panel shows two and collapses the rest (spec §8.2). The ranking is the
@@ -155,6 +158,8 @@
 									{m.admin_overview_item_sink({
 										date: formatDate(item.oldestAt, data.locale)
 									})}
+								{:else if item.kind === 'mail-off'}
+									{m.admin_overview_item_mail_off()}
 								{:else}
 									{m.admin_overview_item_expiring({
 										name: item.name,
@@ -162,12 +167,14 @@
 									})}
 								{/if}
 							</span>
-							<a
-								href={localizePath(item.href, data.locale)}
-								class="ml-auto shrink-0 text-sm text-accent underline underline-offset-4"
-							>
-								{m.admin_overview_attention_open()} →
-							</a>
+							{#if item.href}
+								<a
+									href={localizePath(item.href, data.locale)}
+									class="ml-auto shrink-0 text-sm text-accent underline underline-offset-4"
+								>
+									{m.admin_overview_attention_open()} →
+								</a>
+							{/if}
 						</li>
 					{/each}
 				</ul>

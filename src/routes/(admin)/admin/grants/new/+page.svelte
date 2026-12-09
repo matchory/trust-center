@@ -6,7 +6,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
-	import { localizePath } from '#lib/i18n/locale.ts';
+	import { endonym, localizePath } from '#lib/i18n/locale.ts';
 	import { scopeTierLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -16,7 +16,7 @@
 
 <PageHeader
 	title={`${m.nav_grants()} · ${m.admin_invite()}`}
-	description={m.admin_invite_intro()}
+	description={data.mailOff ? m.admin_invite_intro_mail_off() : m.admin_invite_intro()}
 	back={{ href: localizePath('/admin/grants', data.locale), label: m.nav_grants() }}
 />
 
@@ -38,7 +38,9 @@
 			<Field label={m.admin_invite_locale()}>
 				<Select data-testid="invite-locale" name="locale">
 					{#each data.locales as locale (locale)}
-						<option value={locale} selected={locale === data.defaultLocale}>{locale}</option>
+						<option value={locale} selected={locale === data.defaultLocale}>
+							{endonym(locale)}
+						</option>
 					{/each}
 				</Select>
 			</Field>

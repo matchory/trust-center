@@ -30,7 +30,8 @@ describe('attentionItems', () => {
 		const items = attentionItems({
 			blocked: blocked('nda'),
 			expiring: expiring('A Person', 6),
-			backlog: { oldestAt: new Date('2026-09-01T00:00:00Z') }
+			backlog: { oldestAt: new Date('2026-09-01T00:00:00Z') },
+			mailOff: false
 		});
 
 		expect(items.map((item) => item.severity)).toEqual(['danger', 'danger', 'warn']);
@@ -42,7 +43,12 @@ describe('attentionItems', () => {
 		// input that produces it: a healthy deployment, not an empty registry.
 		// Asserting `[]` against no checks at all would have been true by
 		// construction and could not have failed.
-		const items = attentionItems({ blocked: new Map(), expiring: [], backlog: null });
+		const items = attentionItems({
+			blocked: new Map(),
+			expiring: [],
+			backlog: null,
+			mailOff: false
+		});
 
 		expect(items).toEqual([]);
 	});
@@ -55,9 +61,22 @@ describe('attentionItems', () => {
 			['grant-b', [{ id: 'tpl-nda', slug: 'nda', names: { en: 'NDA' }, locales: [] }]]
 		]);
 
-		const items = attentionItems({ blocked: two, expiring: [], backlog: null });
+		const items = attentionItems({ blocked: two, expiring: [], backlog: null, mailOff: false });
 
 		expect(items).toHaveLength(2);
 		expect(items.every((item) => item.kind === 'blocked-grant')).toBe(true);
+	});
+
+	it('says that no mail is sent on a deployment without a mail server', () => {
+		// Every requester step is a link by email; without SMTP_URL the queue
+		// stays empty and nothing else in the console says why.
+		const items = attentionItems({
+			blocked: new Map(),
+			expiring: [],
+			backlog: null,
+			mailOff: true
+		});
+
+		expect(items).toEqual([{ kind: 'mail-off', severity: 'warn', href: null }]);
 	});
 });
