@@ -4,6 +4,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { documentStatusLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -59,7 +60,7 @@
 		{:else if key === 'category'}{categoryName(doc.categoryId)}
 		{:else if key === 'tier'}{doc.tier}
 		{:else if key === 'status'}
-			<Badge tone={STATUS_TONE[doc.status] ?? 'neutral'}>{doc.status}</Badge>
+			<Badge tone={STATUS_TONE[doc.status] ?? 'neutral'}>{documentStatusLabel(doc.status)}</Badge>
 		{/if}
 	{/snippet}
 </DataTable>

@@ -244,7 +244,7 @@ test('an approval with an outstanding agreement waits on acceptance', async ({ p
 	// Confirmed rather than waived: the requirement stays outstanding, and the
 	// term hint stops promising a date the clock has not started for.
 	await expect(page.getByTestId('requirement-waive')).not.toBeChecked();
-	await expect(page.getByTestId('decision-term-hint')).toHaveText(/beginnt mit der Zustimmung/);
+	await expect(page.getByTestId('decision-term-hint')).toHaveText('Der Zugang zählt ab dem Tag der Zustimmung, nicht ab heute.');
 	await submitAndWait(page, 'decision-approve', '?/approve');
 
 	const [grant] = await db.select().from(accessGrant).where(eq(accessGrant.requestId, requestId));

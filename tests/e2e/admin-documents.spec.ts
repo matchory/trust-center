@@ -56,7 +56,11 @@ test('an admin can create a category, a document, and publish it', async ({ page
 	await expect(page.getByTestId('translation-title-de')).toHaveValue('ISO 27001 Zertifikat');
 
 	await page.getByTestId('document-publish').click();
-	await expect(page.getByTestId('document-status')).toHaveText('published');
+	await expect(page.getByTestId('document-status')).toHaveText('Veröffentlicht');
+	// The tier is the visitor's word for it, never the database value `request`.
+	await expect(page.getByText(/Zugangsstufe: /)).toContainText(
+		/Zugangsstufe: (Öffentlich|Auf Anfrage|Nach NDA)/
+	);
 
 	// Published, public tier, and translated — so it is now on the portal.
 	await page.goto('/de/documents');
@@ -140,7 +144,7 @@ test('a published document can only be taken down, and only then deleted', async
 	await createDocument(page, slug);
 
 	await page.getByTestId('document-publish').click();
-	await expect(page.getByTestId('document-status')).toHaveText('published');
+	await expect(page.getByTestId('document-status')).toHaveText('Veröffentlicht');
 
 	// Published: the unpublish is offered and the delete is *gone*, not merely
 	// disabled — and the block says why, so the absence is explained rather than
@@ -160,7 +164,7 @@ test('a published document can only be taken down, and only then deleted', async
 
 	// Unpublished: the delete rung appears, still behind its checkbox.
 	await page.getByTestId('document-archive').click();
-	await expect(page.getByTestId('document-status')).toHaveText('archived');
+	await expect(page.getByTestId('document-status')).toHaveText('Archiviert');
 	await expect(page.getByTestId('document-delete')).toBeDisabled();
 	await expect(page.getByTestId('document-archive')).toHaveCount(0);
 });
@@ -206,7 +210,7 @@ test('a public-tier document names itself public rather than showing an empty sc
 	await signInAsAdmin(page);
 	await createDocument(page, slug, 'request');
 
-	await page.getByLabel('Zugriffsstufe').selectOption('public');
+	await page.getByLabel('Zugangsstufe').selectOption('public');
 	await submitAndWait(page, 'document-save', '?/saveMeta');
 
 	// Asserts the arrival of the public wording, never the absence of the
@@ -237,6 +241,6 @@ test('the visibility panel warns that an unpublished document reaches nobody, ti
 	// for its scope text instead would prove nothing at all: this document is
 	// `public` as well as draft, so the panel already contained "Öffentlich"
 	// above the caveat before the publish.
-	await expect(page.getByTestId('document-status')).toHaveText('published');
+	await expect(page.getByTestId('document-status')).toHaveText('Veröffentlicht');
 	await expect(page.getByTestId('document-visibility')).not.toContainText('Nicht im Portal');
 });

@@ -15,6 +15,8 @@
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { DOCUMENT_TIERS } from '#lib/content-types.ts';
 	import { formatBytes, formatDate, formatDateTime } from '#lib/format.ts';
+	import { documentStatusLabel } from '#lib/admin/words.ts';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -35,7 +37,7 @@
 	let subline = $derived(
 		[
 			data.document.slug,
-			m.admin_document_tier_summary({ tier: data.document.tier }),
+			m.admin_document_tier_summary({ tier: tierLabel(data.document.tier, 'list') }),
 			m.admin_scope_group_count({ count: data.groupIds.length })
 		].join(' · ')
 	);
@@ -163,7 +165,7 @@
 <PageHeader title={documentTitle} description={subline}>
 	{#snippet actions()}
 		<Badge tone={STATUS_TONE[data.document.status] ?? 'neutral'} data-testid="document-status">
-			{data.document.status}
+			{documentStatusLabel(data.document.status)}
 		</Badge>
 
 		<!-- Publish only. Taking a document *down* moved into the take-down block
