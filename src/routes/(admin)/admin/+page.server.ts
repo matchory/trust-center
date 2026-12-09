@@ -8,7 +8,7 @@ import type { PageServerLoad } from './$types';
 // Spec §8. This replaces the 303 to /admin/insights phase 2 parked here
 // (spec §9.8) — the analytics panels keep their own route, and this is the
 // screen the console opens on again.
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = async ({ url, locals }) => {
 	const db = getDb();
 	const { locales } = getConfig();
 	const segment = parseRequestSegment(url.searchParams.get('requests'));
@@ -24,7 +24,7 @@ export const load: PageServerLoad = async ({ url }) => {
 	// is `pending` plus `info_requested`, and an auto-approved row is decided,
 	// which is where A2's own subtitle puts it (§8.5.1).
 	const [snapshot, requests] = await Promise.all([
-		overviewSnapshot(db, { locales }),
+		overviewSnapshot(db, { locales, staffId: locals.staff!.id }),
 		listRequestsForAdmin(db, { statuses: statusesForSegment(segment), limit: 5 })
 	]);
 

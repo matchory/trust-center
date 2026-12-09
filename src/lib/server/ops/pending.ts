@@ -1,5 +1,11 @@
+import { and, asc, eq, gt, isNull, lte } from 'drizzle-orm';
+import { recordEvent } from '../audit';
 import type { Db } from '../db';
-import { pendingAction } from '../db/schema';
+import { oauthGrant, pendingAction, staffUser } from '../db/schema';
+import type { ConfirmedVia } from '../db/schema';
+import { OpError } from './errors';
+import { getOperation } from './registry';
+import { runOperation } from './run';
 
 /** How long a person has to confirm or reject an agent's request (spec §Agent modes). */
 export const PENDING_ACTION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -25,4 +31,193 @@ export async function createPendingAction(
 		})
 		.returning({ id: pendingAction.id });
 	return row!.id;
+}
+
+export interface PendingActionRow {
+	id: string;
+	grantId: string;
+	staffUserId: string;
+	clientHost: string;
+	operation: string;
+	description: string;
+	createdAt: Date;
+	expiresAt: Date;
+}
+
+/** The grant behind a pending action, and whether `staffId` may decide it. */
+async function decidable(db: Db, id: string, staffId: string) {
+	const [row] = await db
+		.select({
+			id: pendingAction.id,
+			grantId: pendingAction.grantId,
+			operation: pendingAction.operation,
+			staffUserId: oauthGrant.staffUserId,
+			clientHost: oauthGrant.clientHost
+		})
+		.from(pendingAction)
+		.innerJoin(oauthGrant, eq(oauthGrant.id, pendingAction.grantId))
+		.where(eq(pendingAction.id, id));
+	if (!row) throw new OpError('not_found');
+
+	// The grant's own person, or an admin; read fresh, like every operation.
+	const [decider] = await db
+		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
+		.from(staffUser)
+		.where(eq(staffUser.id, staffId));
+	if (!decider || decider.disabledAt) throw new OpError('forbidden');
+	if (row.staffUserId !== staffId && decider.role !== 'admin') throw new OpError('forbidden');
+	return row;
+}
+
+/**
+ * Claims the row for a decision: the conditional update is the lock, so of
+ * two confirmations (a double click, the client and the console at once)
+ * exactly one finds it undecided and runs the operation.
+ */
+async function claim(db: Db, id: string, now: Date) {
+	const [row] = await db
+		.update(pendingAction)
+		.set({ decidedAt: now })
+		.where(
+			and(
+				eq(pendingAction.id, id),
+				isNull(pendingAction.decidedAt),
+				gt(pendingAction.expiresAt, now)
+			)
+		)
+		.returning();
+	if (!row) throw new OpError('conflict', { detail: 'already decided or expired' });
+	return row;
+}
+
+/**
+ * Runs what the agent asked for, as the grant's person (spec §Agent modes):
+ * the operation's own audit event names the person with the agent beside them
+ * and `confirmedVia`; `pending_action.confirmed` names whoever decided. The
+ * operation runs in its own transaction, so a stale input fails it whole and
+ * the pending action is recorded as `failed` with nothing written.
+ */
+export async function confirmPendingAction(
+	db: Db,
+	input: { id: string; staffId: string; via: ConfirmedVia; now?: Date }
+): Promise<{ outcome: 'confirmed' | 'failed'; error?: OpError }> {
+	const now = input.now ?? new Date();
+	const target = await decidable(db, input.id, input.staffId);
+	const row = await claim(db, input.id, now);
+
+	const op = getOperation(row.operation);
+	const actor = {
+		staffId: target.staffUserId,
+		via: { kind: 'oauth' as const, grantId: target.grantId, clientHost: target.clientHost }
+	};
+
+	try {
+		if (!op) throw new OpError('not_found', { detail: `no operation ${row.operation}` });
+		await runOperation(op, actor, row.input, { db, skipAgentMode: true, confirmedVia: input.via });
+	} catch (cause) {
+		await db.update(pendingAction).set({ outcome: 'failed' }).where(eq(pendingAction.id, input.id));
+		if (cause instanceof OpError) return { outcome: 'failed', error: cause };
+		throw cause;
+	}
+
+	await db
+		.update(pendingAction)
+		.set({ outcome: 'confirmed', confirmedVia: input.via })
+		.where(eq(pendingAction.id, input.id));
+	await recordEvent(db, {
+		action: 'pending_action.confirmed',
+		actor: { type: 'staff', id: input.staffId },
+		subjectType: 'pending_action',
+		subjectId: input.id,
+		meta: { operation: row.operation, confirmedVia: input.via }
+	});
+	return { outcome: 'confirmed' };
+}
+
+export async function rejectPendingAction(
+	db: Db,
+	input: { id: string; staffId: string; now?: Date }
+): Promise<void> {
+	const now = input.now ?? new Date();
+	await decidable(db, input.id, input.staffId);
+	const row = await claim(db, input.id, now);
+	await db.update(pendingAction).set({ outcome: 'rejected' }).where(eq(pendingAction.id, input.id));
+	await recordEvent(db, {
+		action: 'pending_action.rejected',
+		actor: { type: 'staff', id: input.staffId },
+		subjectType: 'pending_action',
+		subjectId: input.id,
+		meta: { operation: row.operation, reason: 'rejected' }
+	});
+}
+
+/**
+ * Rejects every undecided action of a grant, for its revocation: a grant that
+ * no longer acts for its person leaves nothing behind that a click could still
+ * run. Audited as `system`, the revocation itself names who revoked.
+ */
+export async function rejectGrantPendingActions(
+	db: Db,
+	input: { grantId: string; now?: Date }
+): Promise<number> {
+	const now = input.now ?? new Date();
+	const rows = await db
+		.update(pendingAction)
+		.set({ decidedAt: now, outcome: 'rejected' })
+		.where(and(eq(pendingAction.grantId, input.grantId), isNull(pendingAction.decidedAt)))
+		.returning({ id: pendingAction.id, operation: pendingAction.operation });
+	for (const row of rows) {
+		await recordEvent(db, {
+			action: 'pending_action.rejected',
+			actor: { type: 'system', id: null },
+			subjectType: 'pending_action',
+			subjectId: row.id,
+			meta: { operation: row.operation, reason: 'revoked' }
+		});
+	}
+	return rows.length;
+}
+
+/** Undecided actions past their 24 hours. Audited as rejected (spec §Agent modes). */
+export async function expirePendingActions(db: Db, now: Date): Promise<number> {
+	const rows = await db
+		.update(pendingAction)
+		.set({ decidedAt: now, outcome: 'expired' })
+		.where(and(isNull(pendingAction.decidedAt), lte(pendingAction.expiresAt, now)))
+		.returning({ id: pendingAction.id, operation: pendingAction.operation });
+	for (const row of rows) {
+		await recordEvent(db, {
+			action: 'pending_action.rejected',
+			actor: { type: 'system', id: null },
+			subjectType: 'pending_action',
+			subjectId: row.id,
+			meta: { operation: row.operation, reason: 'expired' }
+		});
+	}
+	return rows.length;
+}
+
+/** Undecided, unexpired actions, a person's own or (no `staffId`) everyone's. */
+export async function listPendingActions(
+	db: Db,
+	input: { staffId?: string; now?: Date } = {}
+): Promise<PendingActionRow[]> {
+	const now = input.now ?? new Date();
+	const conditions = [isNull(pendingAction.decidedAt), gt(pendingAction.expiresAt, now)];
+	if (input.staffId) conditions.push(eq(oauthGrant.staffUserId, input.staffId));
+	return db
+		.select({
+			id: pendingAction.id,
+			grantId: pendingAction.grantId,
+			staffUserId: oauthGrant.staffUserId,
+			clientHost: oauthGrant.clientHost,
+			operation: pendingAction.operation,
+			description: pendingAction.description,
+			createdAt: pendingAction.createdAt,
+			expiresAt: pendingAction.expiresAt
+		})
+		.from(pendingAction)
+		.innerJoin(oauthGrant, eq(oauthGrant.id, pendingAction.grantId))
+		.where(and(...conditions))
+		.orderBy(asc(pendingAction.createdAt));
 }

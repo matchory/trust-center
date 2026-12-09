@@ -1,0 +1,372 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, eq, inArray } from 'drizzle-orm';
+import { z } from 'zod';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { seedStaff } from '../setup/fixtures';
+
+/**
+ * What an agent may not do alone waits for its person (operations spec §Agent
+ * modes): confirmed, it runs once and is audited as the person's with the
+ * agent beside them; rejected, revoked or left for 24 hours, it never runs.
+ */
+beforeAll(async () => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'ops-pending-'))
+	});
+});
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	const { defineOperation, actorToAudit } = await import('../../src/lib/server/ops/define');
+	const { registerOperation } = await import('../../src/lib/server/ops/registry');
+	const { runOperation } = await import('../../src/lib/server/ops/run');
+	const pending = await import('../../src/lib/server/ops/pending');
+	const { OpError } = await import('../../src/lib/server/ops/errors');
+	const { recordEvent } = await import('../../src/lib/server/audit');
+	return {
+		db: getDb(),
+		schema,
+		defineOperation,
+		actorToAudit,
+		registerOperation,
+		runOperation,
+		pending,
+		OpError,
+		recordEvent
+	};
+}
+
+const staff: string[] = [];
+const grants: string[] = [];
+const clients: string[] = [];
+const keys: string[] = [];
+let runs = 0;
+
+/**
+ * Sets a `setting` row's value, refusing (`conflict`) when the row no longer
+ * holds the value the caller saw: the shape of every update operation's
+ * `expectedUpdatedAt`, on a table nothing else here touches.
+ */
+beforeAll(async () => {
+	const { defineOperation, registerOperation, recordEvent, actorToAudit, OpError, schema } =
+		await modules();
+	registerOperation(
+		defineOperation({
+			name: 'test_pending.set',
+			summary: 'Set a test value.',
+			role: 'approver',
+			agent: 'confirm',
+			input: z.object({ key: z.string(), expected: z.string(), value: z.string() }),
+			output: z.object({ ok: z.boolean() }),
+			describe: (input) => `Set ${input.key} to ${input.value}`,
+			run: async (ctx, input) => {
+				runs += 1;
+				const [row] = await ctx.db
+					.select()
+					.from(schema.setting)
+					.where(eq(schema.setting.key, input.key))
+					.for('update');
+				if ((row?.value as { v?: string } | undefined)?.v !== input.expected) {
+					throw new OpError('conflict', { field: 'expectedUpdatedAt' });
+				}
+				await ctx.db
+					.update(schema.setting)
+					.set({ value: { v: input.value } })
+					.where(eq(schema.setting.key, input.key));
+				await recordEvent(ctx.db, {
+					action: 'test_pending.set',
+					actor: actorToAudit(ctx.actor),
+					subjectType: 'test',
+					subjectId: input.key,
+					meta: { confirmedVia: ctx.confirmedVia }
+				});
+				return { ok: true };
+			}
+		})
+	);
+});
+
+afterAll(async () => {
+	const { db, schema } = await modules();
+	if (grants.length > 0) {
+		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
+		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
+	}
+	if (clients.length > 0) {
+		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
+	}
+	if (staff.length > 0)
+		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	if (keys.length > 0) await db.delete(schema.setting).where(inArray(schema.setting.key, keys));
+});
+
+async function person(role: 'admin' | 'approver' = 'approver'): Promise<string> {
+	const { db, schema } = await modules();
+	const id = await seedStaff(db);
+	staff.push(id);
+	if (role === 'admin') {
+		await db.update(schema.staffUser).set({ role }).where(eq(schema.staffUser.id, id));
+	}
+	return id;
+}
+
+async function agentOf(staffId: string) {
+	const { db, schema } = await modules();
+	const [client] = await db
+		.insert(schema.oauthClient)
+		.values({
+			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
+			host: 'agent.example',
+			metadata: {},
+			fetchedAt: new Date(),
+			cacheUntil: new Date()
+		})
+		.returning({ id: schema.oauthClient.id });
+	clients.push(client!.id);
+	const [grant] = await db
+		.insert(schema.oauthGrant)
+		.values({
+			staffUserId: staffId,
+			clientId: client!.id,
+			clientHost: 'agent.example',
+			resource: 'https://trust.example.com/mcp'
+		})
+		.returning({ id: schema.oauthGrant.id });
+	grants.push(grant!.id);
+	return {
+		staffId,
+		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
+	};
+}
+
+/** An agent's request to set a fresh key from 'a' to 'b', left pending. */
+async function pendingSet(agent: Awaited<ReturnType<typeof agentOf>>) {
+	const { db, schema, runOperation, OpError } = await modules();
+	const { getOperation } = await import('../../src/lib/server/ops/registry');
+	const key = `ops-pending-${randomUUID()}`;
+	keys.push(key);
+	await db.insert(schema.setting).values({ key, value: { v: 'a' } });
+	try {
+		await runOperation(getOperation('test_pending.set')!, agent, {
+			key,
+			expected: 'a',
+			value: 'b'
+		});
+	} catch (error) {
+		if (error instanceof OpError && error.code === 'confirmation_required') {
+			return { key, id: error.pendingActionId! };
+		}
+		throw error;
+	}
+	throw new Error('expected the agent call to wait for confirmation');
+}
+
+async function valueOf(key: string) {
+	const { db, schema } = await modules();
+	const [row] = await db.select().from(schema.setting).where(eq(schema.setting.key, key));
+	return (row?.value as { v: string }).v;
+}
+
+async function events(action: string, subjectId: string) {
+	const { db, schema } = await modules();
+	return db
+		.select()
+		.from(schema.auditEvent)
+		.where(and(eq(schema.auditEvent.action, action), eq(schema.auditEvent.subjectId, subjectId)));
+}
+
+async function rowOf(id: string) {
+	const { db, schema } = await modules();
+	const [row] = await db.select().from(schema.pendingAction).where(eq(schema.pendingAction.id, id));
+	return row!;
+}
+
+async function caught(promise: Promise<unknown>) {
+	try {
+		await promise;
+	} catch (error) {
+		return error;
+	}
+	throw new Error('expected a refusal');
+}
+
+describe('pending actions', () => {
+	it('confirm runs the operation once as the person, with via and confirmedVia', async () => {
+		const { db, pending } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const { key, id: pendingId } = await pendingSet(agent);
+		const before = runs;
+
+		const result = await pending.confirmPendingAction(db, {
+			id: pendingId,
+			staffId: id,
+			via: 'console'
+		});
+
+		expect(result.outcome).toBe('confirmed');
+		expect(runs).toBe(before + 1);
+		expect(await valueOf(key)).toBe('b');
+		const [event] = await events('test_pending.set', key);
+		expect(event).toMatchObject({
+			actorType: 'staff',
+			actorId: id,
+			actorGrantId: agent.via.grantId,
+			actorClientHost: 'agent.example',
+			meta: { confirmedVia: 'console' }
+		});
+		expect(await rowOf(pendingId)).toMatchObject({
+			outcome: 'confirmed',
+			confirmedVia: 'console'
+		});
+		expect(await events('pending_action.confirmed', pendingId)).toHaveLength(1);
+	});
+
+	it('confirm is idempotent', async () => {
+		const { db, pending } = await modules();
+		const id = await person();
+		const { key, id: pendingId } = await pendingSet(await agentOf(id));
+		const before = runs;
+
+		const results = await Promise.allSettled([
+			pending.confirmPendingAction(db, { id: pendingId, staffId: id, via: 'console' }),
+			pending.confirmPendingAction(db, { id: pendingId, staffId: id, via: 'elicitation' })
+		]);
+
+		const fulfilled = results.filter((result) => result.status === 'fulfilled');
+		const rejected = results.filter((result) => result.status === 'rejected');
+		expect(fulfilled).toHaveLength(1);
+		expect(rejected).toHaveLength(1);
+		expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({ code: 'conflict' });
+		expect(runs).toBe(before + 1);
+		expect(await events('test_pending.set', key)).toHaveLength(1);
+	});
+
+	it('confirming a stale pending action fails cleanly', async () => {
+		const { db, schema, pending } = await modules();
+		const id = await person();
+		const { key, id: pendingId } = await pendingSet(await agentOf(id));
+		// The person changes the value after the agent asked.
+		await db
+			.update(schema.setting)
+			.set({ value: { v: 'changed' } })
+			.where(eq(schema.setting.key, key));
+
+		const result = await pending.confirmPendingAction(db, {
+			id: pendingId,
+			staffId: id,
+			via: 'console'
+		});
+
+		expect(result.outcome).toBe('failed');
+		expect(result.error).toMatchObject({ code: 'conflict' });
+		expect(await valueOf(key)).toBe('changed');
+		expect(await events('test_pending.set', key)).toHaveLength(0);
+		expect(await rowOf(pendingId)).toMatchObject({ outcome: 'failed' });
+	});
+
+	it("only the grant's person or an admin may confirm", async () => {
+		const { db, pending } = await modules();
+		const owner = await person();
+		const { key, id: pendingId } = await pendingSet(await agentOf(owner));
+
+		expect(
+			await caught(
+				pending.confirmPendingAction(db, { id: pendingId, staffId: await person(), via: 'console' })
+			)
+		).toMatchObject({ code: 'forbidden' });
+		expect(await rowOf(pendingId)).toMatchObject({ decidedAt: null });
+
+		const admin = await person('admin');
+		expect(
+			(await pending.confirmPendingAction(db, { id: pendingId, staffId: admin, via: 'console' }))
+				.outcome
+		).toBe('confirmed');
+		// Still the person's action, decided by the admin.
+		const [event] = await events('test_pending.set', key);
+		expect(event).toMatchObject({ actorId: owner });
+		const [decision] = await events('pending_action.confirmed', pendingId);
+		expect(decision).toMatchObject({ actorId: admin });
+	});
+
+	it('a rejected pending action never runs and is audited', async () => {
+		const { db, pending } = await modules();
+		const id = await person();
+		const { key, id: pendingId } = await pendingSet(await agentOf(id));
+
+		await pending.rejectPendingAction(db, { id: pendingId, staffId: id });
+
+		expect(await rowOf(pendingId)).toMatchObject({ outcome: 'rejected' });
+		expect(await valueOf(key)).toBe('a');
+		const [event] = await events('pending_action.rejected', pendingId);
+		expect(event).toMatchObject({ actorId: id, meta: { reason: 'rejected' } });
+		expect(
+			await caught(pending.confirmPendingAction(db, { id: pendingId, staffId: id, via: 'console' }))
+		).toMatchObject({ code: 'conflict' });
+	});
+
+	it('revoking the grant rejects its pending actions', async () => {
+		const { db, pending } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const first = await pendingSet(agent);
+		const second = await pendingSet(agent);
+
+		expect(await pending.rejectGrantPendingActions(db, { grantId: agent.via.grantId })).toBe(2);
+
+		expect(await rowOf(first.id)).toMatchObject({ outcome: 'rejected' });
+		expect(await rowOf(second.id)).toMatchObject({ outcome: 'rejected' });
+		const [event] = await events('pending_action.rejected', first.id);
+		expect(event).toMatchObject({ actorType: 'system', meta: { reason: 'revoked' } });
+	});
+
+	it('expire marks actions older than 24 hours expired and audits them', async () => {
+		const { db, schema, pending } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const old = await pendingSet(agent);
+		const fresh = await pendingSet(agent);
+		await db
+			.update(schema.pendingAction)
+			.set({ expiresAt: new Date(Date.now() - 1000) })
+			.where(eq(schema.pendingAction.id, old.id));
+
+		expect(await pending.expirePendingActions(db, new Date())).toBeGreaterThanOrEqual(1);
+
+		expect(await rowOf(old.id)).toMatchObject({ outcome: 'expired' });
+		expect(await rowOf(fresh.id)).toMatchObject({ decidedAt: null });
+		const [event] = await events('pending_action.rejected', old.id);
+		expect(event).toMatchObject({ actorType: 'system', meta: { reason: 'expired' } });
+		expect(
+			await caught(pending.confirmPendingAction(db, { id: old.id, staffId: id, via: 'console' }))
+		).toMatchObject({ code: 'conflict' });
+	});
+
+	it("lists a person's undecided actions with their agent's host", async () => {
+		const { db, pending } = await modules();
+		const id = await person();
+		const { id: pendingId } = await pendingSet(await agentOf(id));
+
+		const rows = await pending.listPendingActions(db, { staffId: id });
+		expect(rows).toEqual([
+			expect.objectContaining({
+				id: pendingId,
+				operation: 'test_pending.set',
+				clientHost: 'agent.example',
+				description: expect.stringMatching(/^Set ops-pending-.* to b$/)
+			})
+		]);
+	});
+});

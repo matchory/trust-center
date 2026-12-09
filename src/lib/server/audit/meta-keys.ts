@@ -154,6 +154,13 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'api_token.created': ['name', 'capabilities', 'labelIds'],
 	'api_token.revoked': [],
 
+	// --- Agents' pending actions (src/lib/server/ops/pending.ts) -------------
+	// `reason` is `rejected` (by a person), `revoked` (with the grant) or
+	// `expired` (left for 24 hours); the operation's own event, when it runs,
+	// carries `confirmedVia` itself.
+	'pending_action.confirmed': ['operation', 'confirmedVia'],
+	'pending_action.rejected': ['operation', 'reason'],
+
 	// --- Access groups (schema: src/lib/server/access/groups.ts) -------------
 	'access_group.created': ['slug', 'position', 'ndaTemplateId'],
 	'access_group.updated': ['slug', 'position', 'ndaTemplateId'],

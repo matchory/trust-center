@@ -160,6 +160,11 @@
 									})}
 								{:else if item.kind === 'mail-off'}
 									{m.admin_overview_item_mail_off()}
+								{:else if item.kind === 'agent-pending'}
+									{m.admin_overview_item_agent_pending({
+										host: item.clientHost,
+										description: item.description
+									})}
 								{:else}
 									{m.admin_overview_item_expiring({
 										name: item.name,

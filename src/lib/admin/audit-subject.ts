@@ -67,6 +67,7 @@ export const SUBJECT_KINDS = [
 	'nda_acceptance',
 	'nda_template',
 	'nda_template_version',
+	'pending_action',
 	'posture_statement',
 	'request_export',
 	'requester',
@@ -112,6 +113,7 @@ export const AUDIT_VERB_SENTENCE = {
 	published: m.audit_sentence_published,
 	purged: m.audit_sentence_purged,
 	recorded: m.audit_sentence_recorded,
+	rejected: m.audit_sentence_rejected,
 	requested: m.audit_sentence_requested,
 	response_time_set: m.audit_sentence_response_time_set,
 	retired: m.audit_sentence_retired,
@@ -163,6 +165,10 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 	access_rule: { named: m.audit_subject_access_rule_named, bare: m.audit_subject_access_rule },
 	answer: { named: m.audit_subject_answer_named, bare: m.audit_subject_answer },
 	api_token: { named: m.audit_subject_api_token_named, bare: m.audit_subject_api_token },
+	pending_action: {
+		named: m.audit_subject_pending_action_named,
+		bare: m.audit_subject_pending_action
+	},
 	audit_export: { named: m.audit_subject_audit_export_named, bare: m.audit_subject_audit_export },
 	certification: {
 		named: m.audit_subject_certification_named,
@@ -482,6 +488,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// deleted label — so this one is a lookup rather than a bare noun.
 	'api_token.created': { kind: 'api_token', name: meta('name') },
 	'api_token.revoked': { kind: 'api_token', name: lookup },
+	'pending_action.confirmed': { kind: 'pending_action', name: meta('operation') },
+	'pending_action.rejected': { kind: 'pending_action', name: meta('operation') },
 
 	// --- Access groups -------------------------------------------------------
 	'access_group.created': { kind: 'access_group', name: meta('slug') },

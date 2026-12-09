@@ -17,6 +17,7 @@ import { sweepUnconfirmedSubscriptions } from '../subscriptions';
 import { notifySubscribers } from '../subscriptions/notify';
 import { runJob } from './runner';
 import type { Db } from '../db';
+import { expirePendingActions } from '../ops/pending';
 
 export { runJob };
 
@@ -115,6 +116,16 @@ export const JOBS: readonly Job[] = [
 		afterLock: runAuditSinkShip
 	},
 	{ name: 'sessions:cleanup', everyMs: 60 * 60 * 1000, run: cleanupExpiredSessions },
+	// Fifteen minutes: an agent's request lapses after 24 hours, and the
+	// console already hides one past its expiry, so this only records the lapse
+	// (operations spec §Agent modes) and needs no precision.
+	{
+		name: 'agents:expire',
+		everyMs: 15 * 60 * 1000,
+		run: async (db) => {
+			await expirePendingActions(db, new Date());
+		}
+	},
 	{
 		name: 'requests:sweep',
 		everyMs: 15 * 60 * 1000,

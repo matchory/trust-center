@@ -31,7 +31,8 @@ describe('attentionItems', () => {
 			blocked: blocked('nda'),
 			expiring: expiring('A Person', 6),
 			backlog: { oldestAt: new Date('2026-09-01T00:00:00Z') },
-			mailOff: false
+			mailOff: false,
+			pending: []
 		});
 
 		expect(items.map((item) => item.severity)).toEqual(['danger', 'danger', 'warn']);
@@ -47,7 +48,8 @@ describe('attentionItems', () => {
 			blocked: new Map(),
 			expiring: [],
 			backlog: null,
-			mailOff: false
+			mailOff: false,
+			pending: []
 		});
 
 		expect(items).toEqual([]);
@@ -61,7 +63,13 @@ describe('attentionItems', () => {
 			['grant-b', [{ id: 'tpl-nda', slug: 'nda', names: { en: 'NDA' }, locales: [] }]]
 		]);
 
-		const items = attentionItems({ blocked: two, expiring: [], backlog: null, mailOff: false });
+		const items = attentionItems({
+			blocked: two,
+			expiring: [],
+			backlog: null,
+			mailOff: false,
+			pending: []
+		});
 
 		expect(items).toHaveLength(2);
 		expect(items.every((item) => item.kind === 'blocked-grant')).toBe(true);
@@ -74,9 +82,32 @@ describe('attentionItems', () => {
 			blocked: new Map(),
 			expiring: [],
 			backlog: null,
-			mailOff: true
+			mailOff: true,
+			pending: []
 		});
 
 		expect(items).toEqual([{ kind: 'mail-off', severity: 'warn', href: null }]);
+	});
+
+	// An agent's request its person has not decided (operations spec §Agent
+	// modes): a warning, because nothing runs until somebody confirms it.
+	it("lists each of the person's pending agent actions as a warning", () => {
+		const items = attentionItems({
+			blocked: new Map(),
+			expiring: [],
+			backlog: null,
+			mailOff: false,
+			pending: [{ id: 'p-1', clientHost: 'claude.ai', description: 'Publish control mfa' }]
+		});
+
+		expect(items).toEqual([
+			{
+				kind: 'agent-pending',
+				severity: 'warn',
+				clientHost: 'claude.ai',
+				description: 'Publish control mfa',
+				href: '/admin/agents'
+			}
+		]);
 	});
 });
