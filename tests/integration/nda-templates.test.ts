@@ -1,10 +1,11 @@
-import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../../src/lib/server/db';
 import { MarkdownNotInSubset } from '../../src/lib/markdown/subset';
 import { ndaTemplate, ndaTemplateVersion } from '../../src/lib/server/db/schema';
 import {
-	createTemplate,
+	createTemplate as createTemplateRow,
 	createVersion,
 	effectiveVersion,
 	listTemplates,
@@ -25,18 +26,32 @@ beforeAll(() => {
 	({ db, close } = createDb(process.env.TEST_DATABASE_URL!));
 });
 
-// Children before parents: nda_template_version references nda_template with
-// RESTRICT, so this order is load-bearing rather than cosmetic. A file that
-// leaves a version behind breaks whichever file next tries to clear templates.
-afterAll(async () => {
-	await db.delete(ndaTemplateVersion);
-	await db.delete(ndaTemplate);
-	await close();
-});
+// Templates this file created, so cleanup deletes exactly those rows rather
+// than every template in the suite's shared database. Every case takes a fresh
+// slug (`slug` is UNIQUE), which is what lets the cases share one database
+// without a sweep between them.
+const createdTemplateIds: string[] = [];
 
-beforeEach(async () => {
-	await db.delete(ndaTemplateVersion);
-	await db.delete(ndaTemplate);
+async function createTemplate(target: Db, input: { slug: string }): Promise<string> {
+	const id = await createTemplateRow(target, { slug: `${input.slug}-${randomUUID()}` });
+	createdTemplateIds.push(id);
+	return id;
+}
+
+// Everything referencing `nda_template`: `nda_template_translation` (CASCADE),
+// `nda_template_version` (RESTRICT), `access_group.nda_template_id` and
+// `access_grant_nda` (both RESTRICT). Referencing `nda_template_version`:
+// `nda_template_body` (CASCADE) and `nda_acceptance` (RESTRICT). This file
+// writes translations, versions and bodies only, so versions go first (taking
+// their bodies with them), then the templates (taking their translations).
+afterAll(async () => {
+	if (createdTemplateIds.length) {
+		await db
+			.delete(ndaTemplateVersion)
+			.where(inArray(ndaTemplateVersion.templateId, createdTemplateIds));
+		await db.delete(ndaTemplate).where(inArray(ndaTemplate.id, createdTemplateIds));
+	}
+	await close();
 });
 
 describe('nda templates', () => {
@@ -160,7 +175,10 @@ describe('nda templates', () => {
 		await setVersionBody(db, versionId, 'en', '# Agreement');
 		await publishVersion(db, versionId, LOCALES);
 
-		const [row] = await listTemplates(db, ['de', 'en', 'fr']);
+		// Found by id: another file's templates may share the table.
+		const row = (await listTemplates(db, ['de', 'en', 'fr'])).find(
+			(entry) => entry.id === templateId
+		);
 		expect(row?.effectiveVersionNumber).toBeNull();
 		expect(row?.blockedLocales).toEqual(['fr']);
 	});
