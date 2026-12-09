@@ -63,11 +63,14 @@ that follow it.
   `ACME.EXAMPLE`). Capitals make an identifier harder to read and turn a domain into something it is
   not; the guide's "eyebrow" smell. Document rows should show the document's name, not its slug.
 
-- **Request and subscribe pages promise mail on a deployment that cannot send it.** With `SMTP_URL`
-  unset (a supported configuration), "ein Bestätigungslink ist unterwegs" is false: the mail is
-  queued and never drained, and the visitor waits for nothing. The copy cannot fix this without
-  hedging every deployment's sentence; the pages need to know mail is off and say so, or not offer
-  the form. Found by the copy rewrite's mail check.
+- **Without `SMTP_URL` the requester flow cannot complete, and the copy still promises mail.** It is a
+  supported configuration, but every requester step runs on mail: the confirmation link ("ein
+  Bestätigungslink ist unterwegs"), the resume link (`resume_notice_body`,
+  `portal_request_resume_*`), subscriptions, and on the admin side the invite ("erhält einen
+  Anmeldelink") and the denial reason ("erhält diese Begründung"). Mail is queued and never drained,
+  so each of these sentences is false there. The copy cannot fix it without hedging every
+  deployment's sentence; the portal and console need to know mail is off and say so, or not offer
+  the flows. Found by the copy rewrite's mail check and its final review.
 
 ### Correctness and exposure
 

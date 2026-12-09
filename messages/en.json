@@ -8,7 +8,7 @@
 	"admin_acceptance_due_days_hint": "How long a requester has to agree to an outstanding agreement before the approval lapses. If you leave this empty, {days} days apply.",
 	"admin_acceptance_scope": "Whose agreement counts",
 	"admin_acceptance_scope_domain": "Anyone at the same company domain",
-	"admin_acceptance_scope_hint": "With the company domain setting, one person's agreement also counts for colleagues at the same domain. It applies only to domains an auto-approve rule covers or names, so it never widens access beyond what such a rule already allows.",
+	"admin_acceptance_scope_hint": "With “Anyone at the same company domain”, one person's agreement also counts for colleagues at that domain: they get access without agreeing themselves. It applies only to domains whose deciding access rule approves automatically and requires no label.",
 	"admin_acceptance_scope_person": "Each person agrees themselves",
 	"admin_access_refuses_personal_email": "Tell visitors that personal email addresses are not accepted",
 	"admin_access_refuses_personal_email_hint": "This only adds a sentence to the request form. To actually decline such addresses, add an access rule for them.",
@@ -354,7 +354,16 @@
 	"admin_integrations_disable_reason": "Reason",
 	"admin_integrations_egress_off": "Sending events is switched off (EVENT_EGRESS_ENABLED). You can set up endpoints, but nothing is sent.",
 	"admin_integrations_enable_catch_up": "Enable and send what was missed",
-	"admin_integrations_enable_skip": "Enable and skip what is waiting ({count} events)",
+	"admin_integrations_enable_skip": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Enable and skip what is waiting ({count} event)",
+				"countPlural=other": "Enable and skip what is waiting ({count} events)"
+			}
+		}
+	],
 	"admin_integrations_error_format": "Choose a supported format. The generic format needs EVENT_SIGNING_KEY to be set.",
 	"admin_integrations_error_name": "Please enter a name.",
 	"admin_integrations_error_patterns": "Enter at least one pattern, such as access_request.approved or access_request.*.",
@@ -368,7 +377,16 @@
 	"admin_integrations_new": "Add an endpoint",
 	"admin_integrations_patterns": "Event patterns",
 	"admin_integrations_patterns_hint": "One per line: an exact event name (access_request.approved), or a name ending in a wildcard (access_request.*).",
-	"admin_integrations_pending": "{count} waiting",
+	"admin_integrations_pending": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} waiting",
+				"countPlural=other": "{count} waiting"
+			}
+		}
+	],
 	"admin_integrations_reveal": "Show signing secret",
 	"admin_integrations_rotate": "Replace signing secret",
 	"admin_integrations_secret_missing": "EVENT_SIGNING_KEY is not set, so there is no signing secret.",
@@ -428,8 +446,8 @@
 	"admin_organization_name": "Organisation name",
 	"admin_overview_all_requests": "All requests →",
 	"admin_overview_attention": "Needs attention",
-	"admin_overview_attention_empty": "Nothing is blocked.",
-	"admin_overview_attention_hint": "Empty when nothing is blocked",
+	"admin_overview_attention_empty": "Nothing needs attention.",
+	"admin_overview_attention_hint": "Empty when nothing needs attention",
 	"admin_overview_attention_more": "{count} more",
 	"admin_overview_attention_open": "Open",
 	"admin_overview_blocked": "Blocked grants",
@@ -443,7 +461,7 @@
 	"admin_overview_intro": "What is waiting, what is at risk, and whether the portal is up to date.",
 	"admin_overview_item_blocked": "“{name}” has no version that can be shown, so nobody can agree to it.",
 	"admin_overview_item_expiring": "{name} loses access on {date}.",
-	"admin_overview_item_sink": "The audit-log archive has received nothing since {date}.",
+	"admin_overview_item_sink": "Part of the audit log has been waiting for the archive since {date}.",
 	"admin_overview_portal": "Portal status",
 	"admin_overview_published": "Last published",
 	"admin_overview_untranslated": "Missing translations",
@@ -538,7 +556,7 @@
 	"admin_rule_tier_nda_pending": "saved, not yet granted",
 	"admin_rule_tiers": "Access tiers this rule may approve",
 	"admin_rule_tiers_hint": "The rule may approve every document at a tier checked here. With none checked, it approves only the documents a request names.",
-	"admin_rules_intro": "Rules decide a request by the requester's domain, before anyone reads it. They are checked in the order listed.",
+	"admin_rules_intro": "Rules decide a request by the requester's domain, before anyone reads it. They are checked by priority; on a tie, the more specific domain wins.",
 	"admin_save": "Save",
 	"admin_saved": "Saved.",
 	"admin_scope": "Scope",
