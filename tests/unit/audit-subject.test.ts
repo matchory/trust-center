@@ -248,7 +248,7 @@ describe('the audit sentence', () => {
 				{ 'document_file:file-1': { label: 'soc2-type-ii', erased: false } },
 				EN
 			)
-		).toBe('a requester downloaded the file on soc2-type-ii — version 4');
+		).toBe('someone downloaded the file of document soc2-type-ii — version 4');
 	});
 
 	it('falls back to the bare noun when a lookup finds nothing', () => {
@@ -267,7 +267,7 @@ describe('the audit sentence', () => {
 				STAFF,
 				EN
 			)
-		).toBe('l.reiter updated the branding settings — 3 changes');
+		).toBe('l.reiter updated the Branding settings — 3 changes');
 	});
 
 	it('omits the clause when a declared key is absent from meta', () => {
@@ -280,6 +280,61 @@ describe('the audit sentence', () => {
 				EN
 			)
 		).toBe('l.reiter generated an audit log export');
+	});
+
+	it('explains a reason code the system writes, and keeps the code', () => {
+		// The code is what an auditor finds in the export; the sentence spares the
+		// lookup. Both, so a screen and a CSV can be compared.
+		expect(
+			auditSubjectSentence(
+				row({ action: 'staff.login.denied', meta: { reason: 'scim_inactive' } }),
+				STAFF,
+				EN
+			)
+		).toContain('— the account is deactivated in the identity provider (scim_inactive)');
+	});
+
+	it('reads the reasons the system writes in English in the reader’s language', () => {
+		const disabled = (reason: string) =>
+			auditSubjectSentence(
+				row({
+					action: 'event_endpoint.disabled',
+					actorType: 'system',
+					actorId: null,
+					subjectType: 'event_endpoint',
+					meta: { name: 'Teams', reason }
+				}),
+				{},
+				DE
+			);
+
+		expect(disabled('no delivery succeeded in 24 hours')).toContain(
+			'Automatisch deaktiviert: 24 Stunden lang ist keine Zustellung gelungen.'
+		);
+		expect(disabled('disabled by an operator')).toContain('ohne Angabe eines Grundes');
+		// What an operator typed is theirs, and reads as typed.
+		expect(disabled('Wartungsfenster')).toContain('— Wartungsfenster');
+	});
+
+	it('names approved tiers and a role in words, not as stored', () => {
+		expect(
+			auditSubjectSentence(
+				row({
+					action: 'access_request.approved',
+					subjectType: 'access_request',
+					meta: { tiers: ['request', 'nda'] }
+				}),
+				STAFF,
+				EN
+			)
+		).toContain('— All restricted documents, All documents requiring an agreement');
+		expect(
+			auditSubjectSentence(
+				row({ action: 'staff.login.succeeded', meta: { role: 'approver' } }),
+				STAFF,
+				DE
+			)
+		).toContain('— Prüfung');
 	});
 
 	it('renders an action it has never seen rather than throwing', () => {

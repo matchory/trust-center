@@ -7,7 +7,7 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 
 	const host = `hooks-${randomUUID().slice(0, 8)}.example.test`;
 	await gotoAdmin(page, '/de/admin/settings/integrations');
-	await expect(page.getByRole('heading', { name: 'Integrationen' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Anbindungen' })).toBeVisible();
 
 	await page.getByTestId('endpoint-name').fill('Ops Teams channel');
 	await page.getByTestId('endpoint-url').fill(`https://${host}/webhook/abc?secret=shh`);
@@ -47,7 +47,7 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 	await submitAndWait(page, 'endpoint-test', '?/test');
 	const testResult = page.getByTestId('endpoint-test-result');
 	await expect(testResult).toContainText(
-		'Nichts wurde gesendet: Der Versand von Ereignissen ist abgeschaltet'
+		'Es wurde nichts gesendet: Der Versand von Ereignissen ist abgeschaltet'
 	);
 	await expect(testResult).toContainText('(egress_disabled)');
 

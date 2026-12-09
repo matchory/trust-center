@@ -3,7 +3,7 @@ import { blockedGrants } from '../access/blocked';
 import { EXPIRING_WINDOW_DAYS } from '#lib/admin-types.ts';
 import { expiringSoon } from '../access/expiry';
 import { openRequestSummary } from '../access/requests';
-import { auditSinkBacklog } from '../auditsink/status';
+import { archiveMode, auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { accessGrant } from '../db/schema';
 import { attentionItems } from './attention';
@@ -37,7 +37,9 @@ export interface OverviewTiles {
 export interface PortalStatus {
 	/** The newest content publish, or null on a deployment that has published nothing. */
 	lastPublishedAt: Date | null;
-	/** Null when the sink is off, which is the default. */
+	/** Off is the default; `sinkBehindSince` is meaningful only when on. */
+	sinkMode: ReturnType<typeof archiveMode>;
+	/** Null when nothing has waited past the backlog threshold, or the sink is not on. */
 	sinkBehindSince: Date | null;
 	/** Records missing a translation in at least one enabled locale. */
 	untranslated: number;
@@ -219,6 +221,7 @@ export async function overviewSnapshot(
 		attention: attentionItems({ blocked, expiring, backlog }),
 		portal: {
 			lastPublishedAt: published,
+			sinkMode: archiveMode(),
 			sinkBehindSince: backlog?.oldestAt ?? null,
 			untranslated
 		}

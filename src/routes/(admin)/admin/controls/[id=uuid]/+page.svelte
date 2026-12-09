@@ -11,7 +11,7 @@
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import { CONTROL_STATUSES } from '#lib/content-types.ts';
-	import { controlStatusWord } from '#lib/admin/words.ts';
+	import { CONTROL_STATUS_TONE, controlStatusLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -33,13 +33,6 @@
 		const fields = [translation?.title];
 		return { missing: fields.filter((field) => !field).length, total: fields.length };
 	};
-
-	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
-		implemented: 'ok',
-		in_progress: 'warn',
-		planned: 'neutral',
-		not_applicable: 'neutral'
-	};
 </script>
 
 <PageHeader title={data.control.slug} />
@@ -48,11 +41,8 @@
 	<DescriptionList>
 		<dt>{m.admin_status()}</dt>
 		<dd>
-			<Badge
-				tone={STATUS_TONE[data.control.status] ?? 'neutral'}
-				data-testid="control-status-badge"
-			>
-				{controlStatusWord(data.control.status)}
+			<Badge tone={CONTROL_STATUS_TONE[data.control.status]} data-testid="control-status-badge">
+				{controlStatusLabel(data.control.status)}
 			</Badge>
 		</dd>
 	</DescriptionList>
@@ -79,7 +69,7 @@
 				<Select data-testid="control-status" name="status">
 					{#each CONTROL_STATUSES as status (status)}
 						<option value={status} selected={status === data.control.status}>
-							{controlStatusWord(status)}
+							{controlStatusLabel(status)}
 						</option>
 					{/each}
 				</Select>

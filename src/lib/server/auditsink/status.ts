@@ -15,11 +15,17 @@ export interface SinkStatus {
 	oldestPendingAt: Date | null;
 	lastShippedAt: Date | null;
 	/**
-	 * The time up to which this sink holds the log without a gap — what the
-	 * archive panel states as "archived up to". Null until a batch below every
-	 * pending one has shipped. A batch merely cut, claimed, or shipped ahead of
-	 * an earlier one does not move it: the sentence is a claim about what the
-	 * sink holds.
+	 * Every batch queued up to this time has reached this sink — what the panel
+	 * states as "everything queued up to {time} is archived". Null until a
+	 * batch queued before every pending one has shipped. A batch merely cut,
+	 * claimed, or shipped ahead of an earlier one does not move it.
+	 *
+	 * A time of the batches, not of the events in them, deliberately: an
+	 * event's `at` is its transaction's start, and batches are cut in commit
+	 * order, so a long transaction's event can sit outside every shipped batch
+	 * with an `at` older than events inside one. No cheap query can make "every
+	 * event before {time}" true; "every batch queued before {time}" is true by
+	 * construction, because batches are cut one at a time under the job's lock.
 	 */
 	shippedThroughAt: Date | null;
 	lastError: { reason: ShipmentErrorReason; statusCode: number | null } | null;
@@ -32,18 +38,15 @@ export interface SinkStatus {
  * Deliberately **not** "rows not yet batched" evaluated from the keyset. That
  * figure would be an unindexable sequential scan on every render — `xmin` is a
  * system column — and it would read zero in exactly the two cases that matter:
- * a forged cursor (§2.1) and a period when the sink was off (§3.4). Comparing
- * the log's own height against what the batches recorded detects both.
+ * a forged cursor (§2.1) and a period when the sink was off (§3.4). Counting
+ * the log above what the batches recorded detects both.
  *
- * `unshippedTail` is that comparison counted rather than left to the reader's
- * subtraction, and it is not the rejected figure: its boundary is the `max_seq`
- * the batches themselves recorded, not the keyset, so it is an index range on
- * `seq` and reads *large* — never zero — for a period when the sink was off.
+ * `unshippedTail` is that count, and it is not the rejected figure: its
+ * boundary is the `max_seq` the batches themselves recorded, not the keyset, so
+ * it is an index range on `seq` and reads *large* — never zero — for a period
+ * when the sink was off.
  */
 export interface SinkCoverage {
-	eventMaxSeq: string;
-	batchCount: number;
-	batchedMaxSeq: string;
 	/** Null when no batch covers any event; see `unshippedTail`. */
 	unshippedTail: number | null;
 	lastBatchAt: Date | null;
@@ -130,29 +133,27 @@ async function shipmentFacts(
 		{ lastShippedAt: Date | null; shippedThroughAt: Date | null; digestMismatches: number }
 	>
 > {
-	// "Archived up to" is a contiguous watermark, not the highest batch shipped:
-	// a failed batch backs off past the next one's retry, so batches can ship
-	// out of order, and the panel must not claim events across that gap. It is
-	// the newest event of the newest shipped batch lying wholly below the
-	// lowest batch still pending for that sink — the same "pending" as
-	// `pendingShipments`. The event's time is looked up by `seq`, unique and
-	// indexed; read as text because `db.execute` applies no type parsers.
+	// A contiguous watermark, not the newest batch shipped: a failed batch
+	// backs off past the next one's retry, so batches can ship out of order,
+	// and the panel must not claim across that gap. It is the newest shipped
+	// batch queued strictly before the oldest batch still pending for that
+	// sink — the same "pending" as `pendingShipments`. Strictly, because one
+	// tick can cut several batches under one `now()`.
 	const rows = (await db.execute(sql`
 		SELECT f.sink, f.last_shipped_at, f.digest_mismatches,
-		       (SELECT e.at::text FROM audit_event e WHERE e.seq = (
-		          SELECT max(b.max_seq)
-		          FROM audit_batch b
-		          JOIN audit_batch_shipment s2
-		            ON s2.batch_id = b.id AND s2.sink = f.sink AND s2.shipped_at IS NOT NULL
-		          WHERE b.max_seq < coalesce((
-		            SELECT min(u.min_seq) FROM audit_batch u
-		            WHERE u.row_count > 0
-		              AND NOT EXISTS (
-		                SELECT 1 FROM audit_batch_shipment x
-		                WHERE x.batch_id = u.id AND x.sink = f.sink AND x.shipped_at IS NOT NULL
-		              )
-		          ), 9223372036854775807)
-		       )) AS shipped_through_at
+		       (SELECT max(b.created_at)
+		        FROM audit_batch b
+		        JOIN audit_batch_shipment s2
+		          ON s2.batch_id = b.id AND s2.sink = f.sink AND s2.shipped_at IS NOT NULL
+		        WHERE b.created_at < coalesce((
+		          SELECT min(u.created_at) FROM audit_batch u
+		          WHERE u.row_count > 0
+		            AND NOT EXISTS (
+		              SELECT 1 FROM audit_batch_shipment x
+		              WHERE x.batch_id = u.id AND x.sink = f.sink AND x.shipped_at IS NOT NULL
+		            )
+		        ), 'infinity')
+		       ) AS shipped_through_at
 		FROM (
 			SELECT sh.sink,
 			       max(sh.shipped_at) AS last_shipped_at,
@@ -165,7 +166,7 @@ async function shipmentFacts(
 	`)) as unknown as {
 		sink: string;
 		last_shipped_at: Date | string | null;
-		shipped_through_at: string | null;
+		shipped_through_at: Date | string | null;
 		digest_mismatches: number;
 	}[];
 
@@ -235,36 +236,20 @@ async function unshippedTail(db: Db, batchedMaxSeq: string): Promise<number | nu
 }
 
 async function coverage(db: Db): Promise<SinkCoverage> {
-	const [head, batches, attested] = await Promise.all([
-		// `max(seq)` on its own, which the unique index on `seq` answers with a
-		// backward index scan — 4 buffers and 0.12ms on a 2M-row ledger. It used
-		// to share a statement with `count(*)`, which meant the figure the
-		// coverage comparison is actually made of cost a scan of the whole ledger
-		// to produce (B1 §4.1). Read on every render, and uncached: it is what
-		// the compliance claim rests on.
+	const [batches, attested] = await Promise.all([
 		db.execute(sql`
-			SELECT coalesce(max(seq), 0)::text AS max_seq
-			FROM audit_event
-		`) as unknown as Promise<{ max_seq: string }[]>,
-		db.execute(sql`
-			SELECT count(*)::int AS count,
-			       coalesce(max(max_seq), 0)::text AS max_seq,
+			SELECT coalesce(max(max_seq), 0)::text AS max_seq,
 			       max(created_at) AS last_at
 			FROM audit_batch
-		`) as unknown as Promise<{ count: number; max_seq: string; last_at: Date | string | null }[]>,
+		`) as unknown as Promise<{ max_seq: string; last_at: Date | string | null }[]>,
 		lastAttestedAt(db)
 	]);
 
-	const batchedMaxSeq = batches[0]?.max_seq ?? '0';
-
 	return {
-		eventMaxSeq: head[0]?.max_seq ?? '0',
-		batchCount: batches[0]?.count ?? 0,
-		batchedMaxSeq,
-		// Sequential to the three above, and necessarily so: its boundary is what
+		// Sequential to the two above, and necessarily so: its boundary is what
 		// the batch query answers. One extra round trip on a deployment that has
 		// cut a batch, none on one that has not.
-		unshippedTail: await unshippedTail(db, batchedMaxSeq),
+		unshippedTail: await unshippedTail(db, batches[0]?.max_seq ?? '0'),
 		lastBatchAt: batches[0]?.last_at ? new Date(batches[0].last_at) : null,
 		lastAttestedAt: attested
 	};
@@ -286,11 +271,9 @@ async function coverage(db: Db): Promise<SinkCoverage> {
  * so caching only a raised badge would have saved nothing.
  */
 export async function auditSinkBacklog(db: Db): Promise<{ oldestAt: Date } | null> {
-	const { auditSink } = getConfig();
-	if (!auditSink.enabled) return null;
+	if (archiveMode() !== 'on') return null;
 
 	const configured = SINK_NAMES.filter((sink) => adapterFor(sink) !== null);
-	if (configured.length === 0) return null;
 
 	// Both guards stay ahead of the memo, so an off deployment — the default —
 	// still runs no query and stores nothing, and the first render after an
@@ -309,6 +292,17 @@ export async function auditSinkBacklog(db: Db): Promise<{ oldestAt: Date } | nul
 	backlogCache = { at: Date.now(), value };
 
 	return value;
+}
+
+/**
+ * Whether anything is being archived at all. A null backlog means "not behind"
+ * only in `on`; a page that reads it in the other two would tell an operator
+ * whose archive is off, the default, that it is up to date.
+ */
+export function archiveMode(): 'off' | 'unconfigured' | 'on' {
+	if (!getConfig().auditSink.enabled) return 'off';
+
+	return SINK_NAMES.some((sink) => adapterFor(sink) !== null) ? 'on' : 'unconfigured';
 }
 
 /**

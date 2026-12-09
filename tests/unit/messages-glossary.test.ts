@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { catalog } from '../helpers/messages';
 
 /**
  * The German glossary, enforced. Each term below was once the word-for-word
@@ -53,49 +53,25 @@ const ENV_VAR_ALLOWED = new Set([
 ]);
 
 /**
- * Key prefixes not yet rewritten, one group per area of the rewrite. A key is
- * exempt while any prefix here matches it; each area removes its own group as
- * it lands, and the list ends empty.
- */
-export const PENDING: string[] = [];
-
-/**
  * Strings with legal weight: printed into the acceptance-record PDF that is
  * stored as evidence, stamped onto every watermarked download, or a privacy
  * disclosure. They change in one deliberate commit, shown to legal, and the
  * snapshot is what keeps an earlier area from changing them in passing.
  */
-export const LEGAL_PREFIXES = [
-	'record_',
-	'download_confidentiality_notice',
-	'agreement_erasure_notice'
-];
-
-function catalog(locale: string): Record<string, unknown> {
-	const parsed = JSON.parse(readFileSync(`messages/${locale}.json`, 'utf8')) as Record<
-		string,
-		unknown
-	>;
-	delete parsed.$schema;
-
-	return parsed;
-}
+const LEGAL_PREFIXES = ['record_', 'download_confidentiality_notice', 'agreement_erasure_notice'];
 
 const en = catalog('en');
 const de = catalog('de');
-const pending = (key: string) => PENDING.some((prefix) => key.startsWith(prefix));
 
 function offences(
 	messages: Record<string, unknown>,
 	matches: (text: string, key: string) => string | null
 ): string[] {
-	return Object.entries(messages)
-		.filter(([key]) => !pending(key))
-		.flatMap(([key, value]) => {
-			const term = matches(JSON.stringify(value), key);
+	return Object.entries(messages).flatMap(([key, value]) => {
+		const term = matches(JSON.stringify(value), key);
 
-			return term ? [`${key}: ${term}`] : [];
-		});
+		return term ? [`${key}: ${term}`] : [];
+	});
 }
 
 describe('the copy glossary', () => {
@@ -112,12 +88,13 @@ describe('the copy glossary', () => {
 	it('keeps the machinery out of English', () => {
 		expect(
 			offences(en, (text, key) => {
-				const pattern = EN_FORBIDDEN.find((re) => re.test(text));
-				if (pattern) return text.match(pattern)![0];
-				if (!key.endsWith('_hint') && !ENV_VAR_ALLOWED.has(key) && ENV_VAR.test(text))
-					return text.match(ENV_VAR)![0];
+				for (const pattern of EN_FORBIDDEN) {
+					const found = text.match(pattern)?.[0];
+					if (found) return found;
+				}
+				if (key.endsWith('_hint') || ENV_VAR_ALLOWED.has(key)) return null;
 
-				return null;
+				return text.match(ENV_VAR)?.[0] ?? null;
 			})
 		).toEqual([]);
 	});
@@ -130,11 +107,5 @@ describe('the copy glossary', () => {
 		expect(
 			Object.fromEntries(legal.map((key) => [key, { en: en[key], de: de[key] }]))
 		).toMatchSnapshot();
-	});
-
-	it('names only prefixes that exist in the pending list', () => {
-		expect(
-			PENDING.filter((prefix) => !Object.keys(en).some((key) => key.startsWith(prefix)))
-		).toEqual([]);
 	});
 });

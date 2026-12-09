@@ -194,12 +194,21 @@
 				</div>
 				<div class="flex justify-between gap-4">
 					<dt class="text-ink-muted">{m.admin_overview_delivery()}</dt>
-					<dd class={data.portal.sinkBehindSince ? 'text-danger' : ''}>
-						{data.portal.sinkBehindSince
-							? m.admin_overview_delivery_behind({
-									date: formatDate(data.portal.sinkBehindSince, data.locale)
-								})
-							: m.admin_overview_delivery_current()}
+					<dd
+						class={data.portal.sinkBehindSince ? 'text-danger' : ''}
+						data-testid="overview-archive"
+					>
+						{#if data.portal.sinkMode === 'off'}
+							{m.admin_overview_delivery_off()}
+						{:else if data.portal.sinkMode === 'unconfigured'}
+							{m.admin_overview_delivery_unconfigured()}
+						{:else if data.portal.sinkBehindSince}
+							{m.admin_overview_delivery_behind({
+								date: formatDate(data.portal.sinkBehindSince, data.locale)
+							})}
+						{:else}
+							{m.admin_overview_delivery_not_behind()}
+						{/if}
 					</dd>
 				</div>
 				<div class="flex justify-between gap-4">

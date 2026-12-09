@@ -6,6 +6,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import { UPDATE_KINDS } from '#lib/content-types.ts';
+	import { updateKindLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -26,7 +27,7 @@
 	<Field label={m.admin_kind()}>
 		<Select data-testid="update-kind" name="kind">
 			{#each UPDATE_KINDS as kind (kind)}
-				<option value={kind}>{kind}</option>
+				<option value={kind}>{updateKindLabel(kind)}</option>
 			{/each}
 		</Select>
 	</Field>

@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { OPERATOR_DISABLE_REASON } from '../../egress-reasons';
 import { currentHorizon, recordEvent } from '../audit';
 import { localizePath } from '../../i18n/locale';
 import { getConfig } from '../config';
@@ -25,6 +26,8 @@ import type { Db } from '../db';
 import type { EventModel } from './model';
 
 /** What the list page may show. Deliberately no `url` — see `EndpointDetail`. */
+export type DeliveryStatus = 'pending' | 'delivered' | 'failed' | 'skipped';
+
 export interface EndpointSummary {
 	id: string;
 	name: string;
@@ -38,7 +41,7 @@ export interface EndpointSummary {
 	enabled: boolean;
 	disabledReason: string | null;
 	lastSuccessAt: Date | null;
-	lastOutcome: { status: string; statusCode: number | null } | null;
+	lastOutcome: { status: DeliveryStatus; statusCode: number | null } | null;
 	pendingDepth: number;
 	patterns: string[];
 }
@@ -254,7 +257,8 @@ async function detail(db: Db, rows: EndpointRow[]): Promise<EndpointDetail[]> {
 	const outcomeByEndpoint = new Map(
 		outcomes.map((row) => [
 			row.endpoint_id,
-			{ status: row.status, statusCode: row.last_status_code }
+			// The column's CHECK (`event_delivery_status_check`) holds it to these four.
+			{ status: row.status as DeliveryStatus, statusCode: row.last_status_code }
 		])
 	);
 
@@ -411,7 +415,7 @@ export async function setEndpointEnabled(
 		// `enabled` and `disabled_at` move together or `event_endpoint_disabled_check`
 		// rejects the row: "disabled" is one state, not two columns that usually
 		// agree, and it always carries a reason.
-		const reason = input.enabled ? null : input.reason?.trim() || 'disabled by an operator';
+		const reason = input.enabled ? null : input.reason?.trim() || OPERATOR_DISABLE_REASON;
 		const values: Record<string, unknown> = {
 			enabled: input.enabled,
 			disabledAt: input.enabled ? null : new Date(),

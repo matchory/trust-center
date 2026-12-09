@@ -399,11 +399,21 @@
 				</Field>
 
 				<p class="text-sm text-ink-muted" data-testid="branding-security-expires">
-					{data.securityExpires
-						? m.admin_branding_security_expires({
-								date: formatDate(data.securityExpires, data.locale)
-							})
-						: m.admin_branding_security_expires_never()}
+					<!-- The three states `securityTxt()` publishes in: nothing without a
+					     contact, nothing once the expiry has passed. -->
+					{#if !data.branding.securityContactEmail}
+						{m.admin_branding_security_unpublished()}
+					{:else if !data.securityExpires}
+						{m.admin_branding_security_expires_never()}
+					{:else if data.securityExpires.getTime() <= Date.now()}
+						{m.admin_branding_security_expired({
+							date: formatDate(data.securityExpires, data.locale)
+						})}
+					{:else}
+						{m.admin_branding_security_expires({
+							date: formatDate(data.securityExpires, data.locale)
+						})}
+					{/if}
 				</p>
 			</div>
 		</Panel>

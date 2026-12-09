@@ -1,4 +1,5 @@
 import { SpanKind } from '@opentelemetry/api';
+import { staleDisableReason } from '../../egress-reasons';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import {
@@ -397,7 +398,7 @@ export async function disableStaleEndpoints(db: Db): Promise<{ disabled: string[
 	const disabled: string[] = [];
 
 	for (const endpoint of stale) {
-		const reason = `no delivery succeeded in ${DISABLE_AFTER_HOURS} hours`;
+		const reason = staleDisableReason(DISABLE_AFTER_HOURS);
 
 		const wrote = await db.transaction(async (tx) => {
 			// `enabled` and `disabled_at` move together or the row is rejected:

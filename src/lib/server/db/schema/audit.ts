@@ -9,6 +9,7 @@ import {
 	timestamp,
 	uuid
 } from 'drizzle-orm/pg-core';
+import type { AuditActor } from '../../audit';
 
 export const auditEvent = pgTable(
 	'audit_event',
@@ -20,7 +21,7 @@ export const auditEvent = pgTable(
 		// unlike a random id, a gap in `seq` makes a deleted row detectable.
 		seq: bigserial('seq', { mode: 'bigint' }).notNull().unique(),
 		at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
-		actorType: text('actor_type').notNull(),
+		actorType: text('actor_type').$type<AuditActor['type']>().notNull(),
 		actorId: text('actor_id'),
 		action: text('action').notNull(),
 		subjectType: text('subject_type'),

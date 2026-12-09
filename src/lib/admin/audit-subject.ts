@@ -33,6 +33,7 @@
  * its row is gone, so `k.ito deleted a label` is the whole honest sentence.
  */
 import { m } from '#lib/paraglide/messages.js';
+import { endpointDisabledReason, scopeTierLabel, staffRoleLabel } from './words';
 import type { AuditVerb } from './audit-tone';
 
 /**
@@ -259,13 +260,14 @@ export const DETAIL = {
 	},
 	reason: {
 		metaKey: 'reason',
-		render: (value: unknown, options?: MessageLocale) =>
-			m.audit_detail_reason({ reason: String(value) }, options)
+		render: (value: unknown, options?: MessageLocale) => reasonClause(String(value), options)
 	},
 	role: {
 		metaKey: 'role',
 		render: (value: unknown, options?: MessageLocale) =>
-			m.audit_detail_role({ role: String(value) }, options)
+			value === 'admin' || value === 'approver'
+				? staffRoleLabel(value, options)
+				: m.audit_detail_role({ role: String(value) }, options)
 	},
 	rowCount: {
 		metaKey: 'rowCount',
@@ -280,7 +282,20 @@ export const DETAIL = {
 	tiers: {
 		metaKey: 'tiers',
 		render: (value: unknown, options?: MessageLocale) =>
-			m.audit_detail_tiers({ tiers: listOf(value) }, options)
+			m.audit_detail_tiers(
+				{
+					tiers: Array.isArray(value)
+						? value
+								.map((tier) =>
+									tier === 'request' || tier === 'nda'
+										? scopeTierLabel(tier, options)
+										: String(tier)
+								)
+								.join(', ')
+						: listOf(value)
+				},
+				options
+			)
 	},
 	topicCount: {
 		metaKey: 'topicCount',
@@ -291,6 +306,13 @@ export const DETAIL = {
 		metaKey: 'version',
 		render: (value: unknown, options?: MessageLocale) =>
 			m.audit_detail_version({ version: String(value) }, options)
+	},
+	// The same key, an agreement's: German says "Fassung" for an agreement and
+	// keeps "Version" for document files (the copy glossary).
+	agreementVersion: {
+		metaKey: 'version',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_agreement_version({ version: String(value) }, options)
 	}
 } as const satisfies Record<
 	string,
@@ -308,6 +330,36 @@ export type DetailKey = keyof typeof DETAIL;
  *  no keys to read, and an empty object reads the same as a null column. */
 function metaOf(meta: unknown): Record<string, unknown> {
 	return typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>) : {};
+}
+
+/**
+ * The reason codes the system writes, as a sentence **and** the code: the code
+ * is the permanent value an auditor finds in the export, the sentence spares
+ * them the lookup (the failure-reason pattern, `failure-reasons.ts`). Free text
+ * an operator typed reads as typed.
+ */
+const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale) => string> = {
+	idp_error: m.audit_reason_idp_error,
+	state_mismatch: m.audit_reason_state_mismatch,
+	code_exchange_failed: m.audit_reason_code_exchange_failed,
+	missing_claims: m.audit_reason_missing_claims,
+	scim_inactive: m.audit_reason_scim_inactive,
+	missing_username: m.audit_reason_missing_username,
+	disabled: m.audit_reason_disabled,
+	scim_deactivated: m.audit_reason_scim_deactivated,
+	scim_reactivated: m.audit_reason_scim_reactivated
+};
+
+function reasonClause(reason: string, options?: MessageLocale): string {
+	const explain = REASON[reason];
+	if (explain) {
+		return m.audit_detail_reason_code(
+			{ explanation: explain(undefined, options), reason },
+			options
+		);
+	}
+
+	return m.audit_detail_reason({ reason: endpointDisabledReason(reason, options) }, options);
 }
 
 function countOf(value: unknown): number {
@@ -523,7 +575,11 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	},
 	'nda_template_version.published': { kind: 'nda_template_version', name: none },
 	'nda_acceptance.recorded': { kind: 'nda_acceptance', name: none },
-	'nda_record.downloaded': { kind: 'nda_template', name: meta('slug'), detail: 'version' },
+	'nda_record.downloaded': {
+		kind: 'nda_template',
+		name: meta('slug'),
+		detail: 'agreementVersion'
+	},
 
 	// --- Reports and exports -------------------------------------------------
 	// `access_report.generated`'s subject id *is* the company domain, so it reads
@@ -594,8 +650,31 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	// The grant subject names the grant ("die Freigabe für …"), which is what
 	// "revoked" takes; an invitation creates one, and "invited" would take a
 	// person, so it reads as the grant being set up by invitation.
-	'access_grant.invited': m.audit_sentence_action_access_grant_invited
+	'access_grant.invited': m.audit_sentence_action_access_grant_invited,
+	// Written with the `system` actor, because nobody is signed in when a visitor
+	// submits the form; "the system submitted" would name the wrong party.
+	'access_request.submitted': m.audit_sentence_action_access_request_submitted,
+	// The actor is the person who agreed. They recorded nothing; they accepted.
+	'nda_acceptance.recorded': m.audit_sentence_action_nda_acceptance_recorded
 };
+
+/**
+ * A request an access rule decided at verification. `verify.ts` writes these
+ * with the requester as actor, because the requester's click is what ran the
+ * rule — so the shared template would read "anna@… approved the request from
+ * anna@…". A staff decision has a `staff` actor and never lands here.
+ */
+const RULE_DECISION_SENTENCE: Record<string, VerbTemplate> = {
+	'access_request.approved': m.audit_sentence_rule_approved,
+	'access_request.denied': m.audit_sentence_rule_denied
+};
+
+/** The settings pages' own names, for the `setting` subject's key. */
+const SETTING_NAME: Record<string, (inputs?: Record<string, never>, o?: MessageLocale) => string> =
+	{
+		access: m.admin_access_settings,
+		branding: m.admin_branding
+	};
 
 /**
  * What an erased person's subject reads as, per kind. A request or a grant is
@@ -710,7 +789,8 @@ function subjectPhrase(
 	}
 
 	if (spec.name.from === 'id' && row.subjectId) {
-		return noun.named({ name: row.subjectId }, options);
+		const word = spec.kind === 'setting' ? SETTING_NAME[row.subjectId] : undefined;
+		return noun.named({ name: word ? word(undefined, options) : row.subjectId }, options);
 	}
 
 	return noun.bare(undefined, options);
@@ -721,7 +801,12 @@ function subjectPhrase(
  *  clause. */
 function detailClause(key: DetailKey, meta: unknown, options?: MessageLocale): string | null {
 	const value = metaOf(meta)[DETAIL[key].metaKey];
-	return value === undefined || value === null ? null : DETAIL[key].render(value, options);
+	if (value === undefined || value === null) return null;
+	// A request by tier or group names no documents; "— 0 documents" would
+	// read as an empty request.
+	if (key === 'documentCount' && countOf(value) === 0) return null;
+
+	return DETAIL[key].render(value, options);
 }
 
 /**
@@ -744,7 +829,10 @@ export function auditSubjectSentence(
 	const actor = actorName(row, names, options);
 	const spec = AUDIT_SUBJECT[row.action];
 	const verb = row.action.slice(row.action.lastIndexOf('.') + 1);
-	const template = AUDIT_ACTION_SENTENCE[row.action] ?? AUDIT_VERB_SENTENCE[verb as AuditVerb];
+	const template =
+		(row.actorType === 'requester' ? RULE_DECISION_SENTENCE[row.action] : undefined) ??
+		AUDIT_ACTION_SENTENCE[row.action] ??
+		AUDIT_VERB_SENTENCE[verb as AuditVerb];
 
 	if (!spec || !template) return m.audit_sentence_unknown({ actor, action: row.action }, options);
 

@@ -209,7 +209,12 @@ export interface DecideRequestInput {
 export async function decideRequest(
 	db: Db,
 	input: DecideRequestInput
-): Promise<{ status: AccessRequestStatus; grantId: string | null }> {
+): Promise<{
+	status: AccessRequestStatus;
+	grantId: string | null;
+	/** Whether the grant opened at once — the return-visit fast path below. */
+	active: boolean;
+}> {
 	return db.transaction(async (tx) => {
 		const [request] = await tx
 			.select()
@@ -233,7 +238,7 @@ export async function decideRequest(
 				.set({ status: 'info_requested', reason: input.reason })
 				.where(eq(accessRequest.id, request.id));
 
-			return { status: 'info_requested', grantId: null };
+			return { status: 'info_requested', grantId: null, active: false };
 		}
 
 		if (input.decision === 'deny') {
@@ -247,7 +252,7 @@ export async function decideRequest(
 				})
 				.where(eq(accessRequest.id, request.id));
 
-			return { status: 'denied', grantId: null };
+			return { status: 'denied', grantId: null, active: false };
 		}
 
 		const documentIds = [...new Set(input.documentIds)];
@@ -308,7 +313,7 @@ export async function decideRequest(
 		// requirement satisfied the moment they are recorded, so the grant
 		// activates here with no second click-through. For everyone else this is
 		// a no-op — `isActivatable` finds a requirement outstanding.
-		await activateGrants(tx, request.requesterId, {
+		const { activated } = await activateGrants(tx, request.requesterId, {
 			scope: input.acceptanceScope,
 			locales: input.locales
 		});
@@ -323,7 +328,7 @@ export async function decideRequest(
 			})
 			.where(eq(accessRequest.id, request.id));
 
-		return { status: 'approved', grantId };
+		return { status: 'approved', grantId, active: !inert || activated.includes(grantId) };
 	});
 }
 

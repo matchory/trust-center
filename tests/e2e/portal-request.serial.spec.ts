@@ -157,14 +157,14 @@ test.describe('with the seed', () => {
 		const card = page.locator('label', { has: request });
 		await expect(card).toContainText('Penetration test summary 2026');
 		await expect(card).toContainText('Scope, method and remediation status');
-		await expect(card).toContainText('Reviewed by our team');
+		await expect(card).toContainText('On request');
 
 		const nda = page.locator('label', {
 			has: page.getByTestId(`request-document-${seed!.documents.nda.slug}`)
 		});
-		await expect(nda).toContainText('Needs a signed NDA');
+		await expect(nda).toContainText('Needs an NDA');
 		await expect(page.getByTestId('request-nda-note')).toHaveText(
-			'Documents marked “Needs a signed NDA” are released after you accept a confidentiality agreement online. That takes a few minutes.'
+			'Documents marked “Needs an NDA” are released once your request is approved and you have accepted a confidentiality agreement online. Accepting takes a few minutes.'
 		);
 
 		// A public document needs no request and is not offered.
@@ -328,7 +328,7 @@ test.describe('with the seed', () => {
 		await page.getByTestId('request-submit').click();
 
 		const email = page.getByTestId('request-email');
-		await expect(email).toHaveAccessibleDescription(/Enter a valid email address\./);
+		await expect(email).toHaveAccessibleDescription(/Please enter a valid email address\./);
 		await expect(email).toBeFocused();
 	});
 
@@ -362,7 +362,7 @@ test.describe('with the seed', () => {
 			await expect(submitted).toBeVisible();
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check your inbox');
 			await expect(submitted).toContainText(
-				`If ${email} can receive mail, a confirmation link is on its way. Open it within 30 minutes to send your request to our team.`
+				`If ${email} can receive mail, a confirmation link is on its way. Open it within 30 minutes to confirm your request.`
 			);
 
 			const [row] = await db
@@ -391,7 +391,7 @@ test.describe('with the seed', () => {
 			await page.getByTestId('request-submit').click();
 
 			await expect(page.getByTestId('request-email')).toHaveAccessibleDescription(
-				/Enter a valid email address\./
+				/Please enter a valid email address\./
 			);
 			await expect(
 				page.getByTestId(`request-document-${seed!.documents.request.slug}`)
@@ -446,18 +446,18 @@ test.describe('with the seed', () => {
 			const email = address('resume');
 			await page.goto('/en/request');
 			await expect(
-				page.getByText('Confirmed your address before, or lost your link?')
+				page.getByText('Confirmed your address before, invited, or lost your link?')
 			).toBeVisible();
 			await page.getByRole('link', { name: 'Email me a new link' }).click();
 			await expect(page).toHaveURL(/\/en\/request#resume$/);
 			await expect(page.locator('#resume')).toContainText(
-				'For people who have confirmed their address here before.'
+				'For people who have confirmed their address here before or were invited.'
 			);
 			await page.getByTestId('resume-email').fill(email);
 			await page.getByTestId('resume-send').click();
 
 			await expect(page.getByTestId('resume-submitted')).toContainText(
-				`If ${email} has confirmed a request here before, a sign-in link is on its way.`
+				`If ${email} has confirmed a request here or been invited, a sign-in link is on its way.`
 			);
 		});
 	});

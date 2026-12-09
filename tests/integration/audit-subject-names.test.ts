@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { inArray } from 'drizzle-orm';
 import { schema, type Db } from '../../src/lib/server/db';
 import { accessGrant, accessRequest, requester, staffUser } from '../../src/lib/server/db/schema';
-import { resolveAuditNames } from '../../src/lib/server/audit/subject-names';
+import { auditHistory, resolveAuditNames } from '../../src/lib/server/audit/subject-names';
 import { purgeRequester } from '../../src/lib/server/purge';
 import type { AuditEventRow } from '../../src/lib/server/audit';
 
@@ -245,5 +245,19 @@ describe('resolveAuditNames', () => {
 		// `purged-<uuid>@invalid` into a ledger that can never be corrected, which
 		// is worse than the uuid it replaced.
 		expect(JSON.stringify(names)).not.toContain('@invalid');
+	});
+});
+
+describe('auditHistory', () => {
+	it('carries the sentence and nothing personal', async () => {
+		// A detail page's load is serialised to the browser whole, and an audit
+		// row carries the requester's address and browser. Only these four fields
+		// may cross.
+		const [entry] = await auditHistory(db, [
+			row({ ip: '203.0.113.7', ua: 'Mozilla/5.0 (fixture)' })
+		]);
+
+		expect(Object.keys(entry!).sort()).toEqual(['action', 'at', 'id', 'sentence']);
+		expect(entry!.sentence).toContain('holder@zollern.example');
 	});
 });

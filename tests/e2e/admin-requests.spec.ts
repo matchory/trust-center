@@ -245,7 +245,7 @@ test('an approval with an outstanding agreement waits on acceptance', async ({ p
 	// term hint stops promising a date the clock has not started for.
 	await expect(page.getByTestId('requirement-waive')).not.toBeChecked();
 	await expect(page.getByTestId('decision-term-hint')).toHaveText(
-		'Der Zugang zählt ab dem Tag der Zustimmung, nicht ab heute.'
+		'Die Laufzeit beginnt am Tag der Zustimmung, nicht heute.'
 	);
 	await submitAndWait(page, 'decision-approve', '?/approve');
 
@@ -380,8 +380,18 @@ test('an auto-approved row names the rule that decided it', async ({ page }) => 
 		'Automatisch angenommen'
 	);
 	await expect(page.getByTestId(`request-rule-${requestId}`)).toHaveText(
-		`Von Regel ${domain} entschieden`
+		`Von der Zugangsregel ${domain} entschieden`
 	);
+
+	// The requester's own page reads the same request the same way: it once
+	// drew its own badge, which said "Angenommen" for what the queue calls
+	// automatic.
+	const [row] = await db
+		.select({ requesterId: accessRequest.requesterId })
+		.from(accessRequest)
+		.where(eq(accessRequest.id, requestId));
+	await gotoAdmin(page, `/de/admin/requesters/${row!.requesterId}`);
+	await expect(page.getByTestId('requester-requests')).toContainText('Automatisch angenommen');
 
 	// Rules are deployment-wide configuration, so this one goes when the case
 	// does — a leftover auto-approve rule decides another spec's request.

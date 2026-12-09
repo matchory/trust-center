@@ -569,7 +569,7 @@ test.describe('subprocessors page', () => {
 		await page.goto('/de/subprocessors');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Unterauftragsverarbeiter');
 		await expect(page.getByTestId('subprocessors-lead')).toHaveText(
-			'Die Unternehmen, die in unserem Auftrag Daten verarbeiten, was sie tun und wo. Änderungen veröffentlichen wir unter Neuigkeiten.'
+			'Die Unternehmen, die in unserem Auftrag Daten verarbeiten – was sie tun und wo. Änderungen veröffentlichen wir unter Neuigkeiten.'
 		);
 		const row = page.getByTestId(`subprocessor-${seed!.subprocessors[1]!.slug}`);
 		await expect(row).toContainText('Irland');
@@ -679,7 +679,7 @@ test.describe('updates page', () => {
 		await page.goto('/en/updates');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Updates');
 		await expect(page.getByTestId('updates-lead')).toContainText(
-			'Changes to documents, subprocessors and certifications, newest first.'
+			'Changes to documents, subprocessors and certifications, and security notices, newest first.'
 		);
 		await expect(page.getByRole('link', { name: 'Get these by email' })).toHaveAttribute(
 			'href',

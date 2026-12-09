@@ -252,7 +252,7 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	const row = page.getByRole('row').filter({ hasText: slug });
 	await expect(row).toContainText('Hosting');
 	await expect(row).toContainText('Aktuell');
-	await expect(row).toContainText('Ein Bereich des Portals: Häufige Fragen');
+	await expect(row).toContainText('Ein Bereich des Portals: Fragen');
 
 	// A sentence naming the statement, not a subject type over a raw id.
 	await gotoAdmin(page, '/de/admin/audit?action=posture.published');

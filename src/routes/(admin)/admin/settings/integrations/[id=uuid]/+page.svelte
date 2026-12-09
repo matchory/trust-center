@@ -9,6 +9,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { testSendFailure } from '#lib/admin/failure-reasons.ts';
+	import { endpointDisabledReason } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import EgressOffNotice from '../EgressOffNotice.svelte';
 	import EndpointFormError from '../EndpointFormError.svelte';
@@ -106,16 +107,17 @@
 			{:else}
 				{#if data.endpoint.disabledReason}
 					<p data-testid="endpoint-disabled-reason" class="text-sm text-danger">
-						{data.endpoint.disabledReason}
+						{endpointDisabledReason(data.endpoint.disabledReason)}
 					</p>
 				{/if}
 
-				<!-- Skip first, with the pending count beside it: a channel flooded with
-				     a day of stale notices is worse than a gap (spec §5.5). -->
+				<!-- Skip first: a channel flooded with a day of stale notices is worse
+				     than a gap (spec §5.5). No count beside it: a disabled endpoint is
+				     left out of fan-out, so the pending rows understate what is skipped. -->
 				<form method="POST" action="?/enable" use:enhance class="flex flex-wrap gap-3">
 					<input type="hidden" name="skipBacklog" value="true" />
 					<Button variant="primary" data-testid="endpoint-enable-skip">
-						{m.admin_integrations_enable_skip({ count: data.endpoint.pendingDepth })}
+						{m.admin_integrations_enable_skip()}
 					</Button>
 				</form>
 				<form method="POST" action="?/enable" use:enhance>

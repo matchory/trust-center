@@ -4,7 +4,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
-	import { controlStatusWord } from '#lib/admin/words.ts';
+	import { CONTROL_STATUS_TONE, controlStatusLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -18,13 +18,6 @@
 		{ key: 'published', header: m.admin_published() },
 		{ key: 'status', header: m.admin_status() }
 	]);
-
-	const STATUS_TONE: Record<string, 'ok' | 'neutral' | 'danger' | 'warn'> = {
-		implemented: 'ok',
-		in_progress: 'warn',
-		planned: 'neutral',
-		not_applicable: 'neutral'
-	};
 </script>
 
 <PageHeader title={m.nav_controls()}>
@@ -60,7 +53,7 @@
 		{:else if key === 'group'}{groupName(item.groupId)}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}
 		{:else if key === 'status'}
-			<Badge tone={STATUS_TONE[item.status] ?? 'neutral'}>{controlStatusWord(item.status)}</Badge>
+			<Badge tone={CONTROL_STATUS_TONE[item.status]}>{controlStatusLabel(item.status)}</Badge>
 		{/if}
 	{/snippet}
 </DataTable>

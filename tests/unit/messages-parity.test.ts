@@ -1,18 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-
-// Read as files rather than through Paraglide: a key missing from one catalog
-// compiles to a silent fallback to the base locale, which is exactly the
-// mixed-language page this test exists to rule out.
-function catalog(locale: string): Record<string, unknown> {
-	const parsed = JSON.parse(readFileSync(`messages/${locale}.json`, 'utf8')) as Record<
-		string,
-		unknown
-	>;
-	delete parsed.$schema;
-
-	return parsed;
-}
+import { catalog } from '../helpers/messages';
 
 const en = catalog('en');
 const de = catalog('de');

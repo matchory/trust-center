@@ -9,6 +9,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { deliveryStatusLabel, endpointDisabledReason } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import AuditSinkPanel from './AuditSinkPanel.svelte';
 	import EgressOffNotice from './EgressOffNotice.svelte';
@@ -85,13 +86,18 @@
 			</div>
 
 			<div class="flex flex-wrap gap-4 text-sm text-ink-muted">
-				<span data-testid="endpoint-pending">
-					{m.admin_integrations_pending({ count: endpoint.pendingDepth })}
-				</span>
+				<!-- Only while enabled: a disabled endpoint is left out of fan-out, so
+				     its count stops growing and would understate what is waiting. -->
+				{#if endpoint.enabled}
+					<span data-testid="endpoint-pending">
+						{m.admin_integrations_pending({ count: endpoint.pendingDepth })}
+					</span>
+				{/if}
 				<span>
 					{m.admin_integrations_last_outcome()}:
 					{#if endpoint.lastOutcome}
-						{endpoint.lastOutcome.status}{endpoint.lastOutcome.statusCode !== null
+						{deliveryStatusLabel(endpoint.lastOutcome.status)}{endpoint.lastOutcome.statusCode !==
+						null
 							? ` (${endpoint.lastOutcome.statusCode})`
 							: ''}
 					{:else}
@@ -103,7 +109,7 @@
 
 			{#if !endpoint.enabled && endpoint.disabledReason}
 				<p data-testid="endpoint-disabled-reason" class="text-sm text-danger">
-					{endpoint.disabledReason}
+					{endpointDisabledReason(endpoint.disabledReason)}
 				</p>
 			{/if}
 		</li>

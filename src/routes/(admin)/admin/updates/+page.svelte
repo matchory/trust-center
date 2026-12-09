@@ -4,6 +4,7 @@
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { updateKindLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -43,7 +44,7 @@
 				{post.titles[data.locale] ?? post.titles[data.defaultLocale] ?? post.slug}
 			</a>
 			<span class="ml-2 font-mono text-sm text-ink-muted">{post.slug}</span>
-		{:else if key === 'kind'}{post.kind}
+		{:else if key === 'kind'}{updateKindLabel(post.kind)}
 		{:else if key === 'publishedAt'}
 			{post.publishedAt ? formatDate(post.publishedAt, data.locale) : '—'}
 		{/if}

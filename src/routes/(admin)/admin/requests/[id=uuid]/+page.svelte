@@ -9,15 +9,12 @@
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { elapsedParts, formatDate, formatDateTime } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { scopeTierLabel } from '#lib/admin/words.ts';
+	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	const TIER_LABEL: Record<string, () => string> = {
-		request: () => m.request_tier_request(),
-		nda: () => m.request_tier_nda()
-	};
 
 	// A decided request is read-only: `decideRequest` refuses a second decision,
 	// so offering the form would only produce a 409.
@@ -144,14 +141,18 @@
 
 <div class="mb-8 max-w-prose">
 	<Panel title={m.admin_request_history()}>
-		<!-- Raw action names in a mono list, exactly as /admin/requesters/[id]
-		     renders them: an action name is a permanent identifier, and
-		     translating it would invent a vocabulary the audit log does not have. -->
-		<ul class="grid gap-1 font-mono text-sm" data-testid="request-history">
+		<!-- The ledger's reading: the sentence, then the permanent action name an
+		     auditor matches against the export (see `AuditActionName`). -->
+		<ul class="grid gap-2 text-sm" data-testid="request-history">
 			{#each data.history as event (event.id)}
-				<li>{formatDate(event.at, data.locale)} · {event.action}</li>
+				<li class="grid gap-0.5">
+					<span>{event.sentence}</span>
+					<span class="text-ink-muted">
+						{formatDate(event.at, data.locale)} · <AuditActionName action={event.action} />
+					</span>
+				</li>
 			{:else}
-				<li class="font-sans text-ink-muted">{m.admin_no_entries()}</li>
+				<li class="text-ink-muted">{m.admin_no_entries()}</li>
 			{/each}
 		</ul>
 		<a
@@ -188,7 +189,7 @@
 								data-testid="decision-tier-{tier}"
 								checked={data.request.tiers.includes(tier)}
 							/>
-							<span>{TIER_LABEL[tier]?.() ?? tier}</span>
+							<span>{scopeTierLabel(tier)}</span>
 						</label>
 					{/each}
 

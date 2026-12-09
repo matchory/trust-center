@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { groupNames } from '#lib/server/access/groups.ts';
 import { queryEvents } from '#lib/server/audit/index.ts';
+import { auditHistory } from '#lib/server/audit/subject-names.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { getRequesterForAdmin } from '#lib/server/identity/requester.ts';
@@ -21,7 +22,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		queryEvents(db, { actorId: params.id, limit: 50 })
 	]);
 
-	return { requester: person, breadcrumb: person.email, groupNames: names, events };
+	return {
+		requester: person,
+		breadcrumb: person.email,
+		groupNames: names,
+		events: await auditHistory(db, events)
+	};
 };
 
 export const actions: Actions = {
