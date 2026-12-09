@@ -2,12 +2,15 @@
 	import { Mail } from '@lucide/svelte';
 	import { onMount, type Snippet } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import MailOffNotice from './MailOffNotice.svelte';
 
 	let {
 		address,
 		lifetime,
 		body,
 		helpTestid,
+		mailOff = false,
+		contactEmail = null,
 		'data-testid': testid,
 		children
 	}: {
@@ -17,6 +20,12 @@
 		/** The sentence naming both; they are drawn in the text's own weight. */
 		body: (values: { address: string; lifetime: string }) => string;
 		helpTestid: string;
+		/**
+		 * No `SMTP_URL`: the link was queued and will never be sent, so the panel
+		 * says that instead of "check your inbox" and offers no "Nothing arrived?".
+		 */
+		mailOff?: boolean;
+		contactEmail?: string | null;
 		'data-testid': string;
 		/** The items of "Nothing arrived?". */
 		children: Snippet;
@@ -46,21 +55,27 @@
 		<Mail size={22} />
 	</span>
 	<h1 bind:this={heading} tabindex="-1" class="p-title outline-none">
-		{m.portal_request_inbox_title()}
+		{mailOff ? m.portal_mail_off_title() : m.portal_request_inbox_title()}
 	</h1>
-	<p class="mt-4 p-lead text-ink-muted">
-		{#each parts as part, index (index)}{#if part === ADDRESS}<strong class="font-medium text-ink">
-					{address}
-				</strong>{:else if part === LIFETIME}<strong class="font-medium text-ink">
-					{lifetime}
-				</strong>{:else}{part}{/if}{/each}
-	</p>
-	<p class="mt-3 p-lead text-ink-muted">{m.portal_request_inbox_close()}</p>
+	{#if mailOff}
+		<div class="mt-4"><MailOffNotice {contactEmail} /></div>
+	{:else}
+		<p class="mt-4 p-lead text-ink-muted">
+			{#each parts as part, index (index)}{#if part === ADDRESS}<strong
+						class="font-medium text-ink"
+					>
+						{address}
+					</strong>{:else if part === LIFETIME}<strong class="font-medium text-ink">
+						{lifetime}
+					</strong>{:else}{part}{/if}{/each}
+		</p>
+		<p class="mt-3 p-lead text-ink-muted">{m.portal_request_inbox_close()}</p>
 
-	<details data-testid={helpTestid} open class="mt-8 border-t border-line pt-5">
-		<summary class="cursor-pointer font-medium">{m.portal_request_help_title()}</summary>
-		<ul class="mt-2.5 list-disc space-y-1 pl-5 text-ink-muted">
-			{@render children()}
-		</ul>
-	</details>
+		<details data-testid={helpTestid} open class="mt-8 border-t border-line pt-5">
+			<summary class="cursor-pointer font-medium">{m.portal_request_help_title()}</summary>
+			<ul class="mt-2.5 list-disc space-y-1 pl-5 text-ink-muted">
+				{@render children()}
+			</ul>
+		</details>
+	{/if}
 </div>

@@ -415,6 +415,23 @@ describe('auditSinkBacklog', () => {
 		expect(Math.abs(backlog!.oldestAt.getTime() - stuckSince.getTime())).toBeLessThan(1_000);
 	});
 
+	it('reports an event no batch has taken once it is past the threshold', async () => {
+		// The batch job stopping: nothing is pending to any sink, and the log
+		// grows behind the last cut. The clock moves rather than the event: an
+		// old row would stay in the shared ledger for every later case.
+		await seedCursorAtHorizon(db);
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.unqueued' });
+		resetAuditSinkStatusCache();
+
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			vi.setSystemTime(Date.now() + BACKLOG_THRESHOLD_MS + 60 * 60_000);
+			expect(await auditSinkBacklog(db)).not.toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('stays silent for a batch still inside the threshold', async () => {
 		// §3.1 puts the latency budget at minutes to hours: the ordinary rhythm
 		// of a working sink must never raise the badge.

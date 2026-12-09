@@ -159,6 +159,7 @@ describe('planNotices', () => {
 		// portal already applies, and a mail must not silently swap languages.
 		// The wording itself is `renderTemplate`'s, and pinned there.
 		expect(plan.mail?.payload.items[0]?.isFallback).toBe(true);
+		expect(plan.mail?.payload.items[0]?.fallbackLocale).toBe('de');
 	});
 
 	// P4.20. `assertIsLocale` validates against the COMPILED catalogs, so a mail

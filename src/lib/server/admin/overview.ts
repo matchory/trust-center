@@ -6,6 +6,7 @@ import { openRequestSummary } from '../access/requests';
 import { archiveMode, auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { accessGrant } from '../db/schema';
+import { getConfig } from '../config';
 import { attentionItems } from './attention';
 import type { AttentionItem } from './attention';
 import type { AnalyticsWindow } from '../../analytics-types';
@@ -218,7 +219,7 @@ export async function overviewSnapshot(
 			},
 			blocked: { count: blocked.size }
 		},
-		attention: attentionItems({ blocked, expiring, backlog }),
+		attention: attentionItems({ blocked, expiring, backlog, mailOff: !getConfig().mail.smtpUrl }),
 		portal: {
 			lastPublishedAt: published,
 			sinkMode: archiveMode(),

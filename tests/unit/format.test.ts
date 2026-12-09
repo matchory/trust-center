@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { fileValidity, formatBytes, formatDate, formatDay } from '../../src/lib/format';
+import {
+	elapsedParts,
+	fileValidity,
+	formatBytes,
+	formatDate,
+	formatDay
+} from '../../src/lib/format';
 
 const now = new Date('2026-06-01T12:00:00Z');
 
@@ -63,5 +69,33 @@ describe('formatDay', () => {
 
 	it('keeps the day-first numeric date in German', () => {
 		expect(formatDay(new Date('2028-01-12T00:00:00Z'), 'de')).toBe('12.01.2028');
+	});
+});
+
+describe('elapsedParts', () => {
+	const now = new Date('2026-12-09T12:00:00Z');
+
+	it('carries minutes, so the first hour does not read as no wait at all', () => {
+		expect(elapsedParts(new Date('2026-12-09T11:35:30Z'), now)).toEqual({
+			days: 0,
+			hours: 0,
+			minutes: 24
+		});
+	});
+
+	it('splits a long wait into days, hours and the minutes left over', () => {
+		expect(elapsedParts(new Date('2026-12-07T09:15:00Z'), now)).toEqual({
+			days: 2,
+			hours: 2,
+			minutes: 45
+		});
+	});
+
+	it('reads a time in the future as no wait rather than a negative one', () => {
+		expect(elapsedParts(new Date('2026-12-09T12:05:00Z'), now)).toEqual({
+			days: 0,
+			hours: 0,
+			minutes: 0
+		});
 	});
 });

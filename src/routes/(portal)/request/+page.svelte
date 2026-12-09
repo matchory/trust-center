@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MailOffNotice from '#lib/components/portal/MailOffNotice.svelte';
 	import RequestForm from '#lib/components/portal/RequestForm.svelte';
 	import RequestSubmitted from '#lib/components/portal/RequestSubmitted.svelte';
 	import ResumeForm from '#lib/components/portal/ResumeForm.svelte';
@@ -98,6 +99,8 @@
 				address={form.email}
 				{lifetime}
 				body={m.portal_request_inbox_body}
+				mailOff={data.mailOff}
+				contactEmail={data.branding.contactEmail}
 			>
 				{@render spamHelp()}
 				<!-- Sending again, not the resume form: that form helps only an address
@@ -124,6 +127,8 @@
 		address={form.email}
 		{lifetime}
 		body={m.portal_request_resume_inbox_body}
+		mailOff={data.mailOff}
+		contactEmail={data.branding.contactEmail}
 	>
 		{@render spamHelp()}
 		<li>
@@ -147,6 +152,9 @@
 							{m.resume_notice_body()}
 						</p>
 					</header>
+					{#if data.mailOff}
+						<MailOffNotice contactEmail={data.branding.contactEmail} />
+					{/if}
 					<ResumeForm refusedField={resumeRefused} />
 				</div>
 				<header class="-mb-2 border-t border-line pt-10">
@@ -158,6 +166,10 @@
 					<h1 class="max-w-[18ch] p-title text-balance">{m.portal_request_title()}</h1>
 					<p class="mt-4 max-w-[50ch] p-lead text-ink-muted">{m.portal_request_lead()}</p>
 				</header>
+			{/if}
+
+			{#if data.mailOff}
+				<MailOffNotice contactEmail={data.branding.contactEmail} />
 			{/if}
 
 			<RequestForm

@@ -49,7 +49,10 @@ const ENV_VAR_ALLOWED = new Set([
 	'admin_integrations_egress_off',
 	'admin_integrations_error_format',
 	'admin_integrations_secret_missing',
-	'admin_auditsink_off'
+	'admin_auditsink_off',
+	'admin_overview_item_mail_off',
+	'admin_invite_intro_mail_off',
+	'admin_decision_deny_hint_mail_off'
 ]);
 
 /**

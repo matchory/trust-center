@@ -1,5 +1,6 @@
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
+import { formatDay } from '../../format';
 import type { MailAttachment } from './index';
 
 export const MAIL_TEMPLATES = [
@@ -43,12 +44,30 @@ export interface MailNoticeItem {
 	title: string;
 	url: string;
 	isFallback: boolean;
+	/**
+	 * The language the title fell back to, so the mail can name it. Optional:
+	 * rows queued before it existed still render, with the unnamed label.
+	 */
+	fallbackLocale?: string;
 }
 
 export type MailPayload = Record<
 	string,
 	string | number | readonly MailAttachment[] | readonly MailNoticeItem[]
 >;
+
+/**
+ * A date in the mail's own language. Payloads carry an ISO day (`2027-01-08`),
+ * which is what a queued row should hold: it stays correct whichever locale
+ * renders it, and a wording or format change reaches mail not yet sent. A
+ * value that does not parse renders as it came rather than as "Invalid Date".
+ */
+function mailDay(value: unknown, locale: string): string {
+	const text = String(value ?? '');
+	const date = new Date(text);
+
+	return text && !Number.isNaN(date.getTime()) ? formatDay(date, locale) : text;
+}
 
 /**
  * Every message function is called with an explicit `locale` option, so these
@@ -71,9 +90,9 @@ export function renderTemplate(
 	// Numbers, not strings: the messages choose their plural form from them.
 	const documentCount = Number(payload.documentCount ?? 0);
 	const agreementCount = Number(payload.agreementCount ?? 0);
-	const expiresAt = String(payload.expiresAt ?? '');
+	const expiresAt = mailDay(payload.expiresAt, options.locale);
 	const agreement = String(payload.agreement ?? '');
-	const dueAt = String(payload.dueAt ?? '');
+	const dueAt = mailDay(payload.dueAt, options.locale);
 	// Named fields of their own rather than reused ones: `agreement` already
 	// means "the title of an agreement" and `expiresAt` "when access ends", and
 	// an invitation needs neither. A value smuggled through either would render
@@ -148,9 +167,16 @@ export function renderTemplate(
 			// the tick happened to plan under.
 			const items = (payload.items ?? []) as readonly MailNoticeItem[];
 			const lines = items.map((item) => {
-				const label = item.isFallback
-					? ` (${m.mail_subscription_notice_fallback({}, options)})`
-					: '';
+				// Named in the reader's language ("nur auf Englisch verfügbar"), as the
+				// portal's own fallback notice does.
+				const language = item.fallbackLocale
+					? new Intl.DisplayNames([options.locale], { type: 'language' }).of(item.fallbackLocale)
+					: undefined;
+				const label = !item.isFallback
+					? ''
+					: language
+						? ` (${m.mail_subscription_notice_fallback_named({ language }, options)})`
+						: ` (${m.mail_subscription_notice_fallback({}, options)})`;
 				return `${item.title}${label}\n${item.url}`;
 			});
 			return {

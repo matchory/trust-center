@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MailOffNotice from '#lib/components/portal/MailOffNotice.svelte';
 	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
 	import ChoiceCard from '#lib/components/portal/ChoiceCard.svelte';
@@ -37,14 +38,21 @@
 {#if form?.submitted}
 	<header class={PAGE_HEADER}>
 		<h1 class="p-title">{m.subscribe_submitted_title()}</h1>
-		<p data-testid="subscribe-submitted" class={PAGE_LEAD}>
-			{m.subscribe_submitted_body()}
-		</p>
+		{#if data.mailOff}
+			<div class="mt-4"><MailOffNotice contactEmail={data.branding.contactEmail} /></div>
+		{:else}
+			<p data-testid="subscribe-submitted" class={PAGE_LEAD}>
+				{m.subscribe_submitted_body()}
+			</p>
+		{/if}
 	</header>
 {:else}
 	<header class={PAGE_HEADER}>
 		<h1 class="p-title">{m.portal_subscribe_title()}</h1>
 		<p class={PAGE_LEAD}>{m.portal_subscribe_lead()}</p>
+		{#if data.mailOff}
+			<div class="mt-4"><MailOffNotice contactEmail={data.branding.contactEmail} /></div>
+		{/if}
 	</header>
 
 	<form method="POST" use:enhance class="mb-12 grid max-w-[624px] gap-10">
