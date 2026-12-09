@@ -8,6 +8,7 @@ import {
 	serializeActivityPage
 } from '../../src/lib/server/api/activity';
 import { awaitHorizon } from '../helpers/horizon';
+import { writeAcrossDigitBoundary } from '../helpers/seq-boundary';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -188,6 +189,31 @@ describe('activity window', () => {
 		}
 
 		expect(seen).toEqual(Array.from({ length: 25 }, (_, index) => String(index)));
+	});
+
+	it('pages one transaction across a power of ten in seq without skipping', async () => {
+		// `seq` is projected as text, and an unqualified `ORDER BY … seq` sorts
+		// by the output column: '1000' before '990'. The cursor compares the
+		// bigint, so a page boundary inside the run left 990…999 behind it for
+		// good. One transaction, so one xmin and the order falls through to seq.
+		const marker = `boundary-${crypto.randomUUID()}`;
+		const written = await writeAcrossDigitBoundary(db, `${marker}.event`);
+
+		const seen: string[] = [];
+		let cursor: string | null = null;
+		for (let page = 0; page < 10; page++) {
+			await awaitHorizon(db);
+			const result = await readActivity(db, {
+				cursor: decodeCursor(cursor),
+				action: marker,
+				limit: 7
+			});
+			if (result.events.length === 0) break;
+			seen.push(...result.events.map((event) => event.seq));
+			cursor = result.cursor;
+		}
+
+		expect(seen).toEqual(written);
 	});
 
 	it('publishes a high-precision jsonb number without corrupting it', async () => {

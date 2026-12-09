@@ -8,6 +8,7 @@ import { auditBatch, auditBatchShipment, auditEvent } from '../../src/lib/server
 import { batchRow, seedCursorAtHorizon } from '../helpers/auditsink';
 import { rejectionCause } from '../helpers/db';
 import { awaitHorizon } from '../helpers/horizon';
+import { writeAcrossDigitBoundary } from '../helpers/seq-boundary';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -178,6 +179,29 @@ describe('buildBatch', () => {
 		await awaitHorizon(db);
 		const batch = await buildBatch(db, { ...options, maxAgeMs: 0 });
 		expect(batch?.manifest.row_count).toBe(1);
+	});
+
+	it('batches one transaction across a power of ten in seq without skipping', async () => {
+		// The same text ordering the activity read had: `AUDIT_SELECT` projects
+		// `seq` as text, so the window sorted '1000' before '990', the cursor
+		// landed mid-run, and the rows below it were never batched — a gap in
+		// the archive nothing would report.
+		await seedCursorAtHorizon(db);
+		const marker = `boundary-${crypto.randomUUID()}`;
+		const written = await writeAcrossDigitBoundary(db, marker);
+		await awaitHorizon(db);
+
+		const batched: string[] = [];
+		for (let round = 0; round < 10; round++) {
+			const batch = await buildBatch(db, { ...options, batchRows: 7, maxAgeMs: 0 });
+			if (!batch) break;
+			for (const line of new TextDecoder().decode(batch.body).split('\n').filter(Boolean)) {
+				const row = JSON.parse(line) as { seq: number; action: string };
+				if (row.action === marker) batched.push(String(row.seq));
+			}
+		}
+
+		expect(batched).toEqual(written);
 	});
 
 	it('advances the cursor to the last row of the window, not max(seq)', async () => {
