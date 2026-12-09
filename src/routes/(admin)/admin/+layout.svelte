@@ -3,6 +3,8 @@
 	import { ADMIN_SECTIONS, isSectionActive, SECTION_GROUPS } from '#lib/admin/sections.ts';
 	import AdminTopBar from '#lib/components/admin/AdminTopBar.svelte';
 	import SignOutForm from '#lib/components/admin/SignOutForm.svelte';
+	import Avatar from '#lib/components/ui/Avatar.svelte';
+	import { ShieldCheck } from '@lucide/svelte';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
 	import { staffRoleLabel } from '#lib/admin/words.ts';
@@ -58,14 +60,26 @@
 		<a
 			href={localizePath('/admin', data.locale)}
 			data-testid="admin-org"
-			class="flex items-center gap-2 px-2"
+			class="flex items-center gap-3 px-2"
 		>
 			{#if data.branding.logoStorageKey}
-				<img src="/api/branding/logo" alt={data.branding.organizationName} class="h-6 w-auto" />
+				<img src="/api/branding/logo" alt={data.branding.organizationName} class="h-8 w-auto" />
+			{:else}
+				<!-- A1's mark. Decorative: the title beside it is the link's name. -->
+				<span
+					class="grid size-8 shrink-0 place-items-center rounded-lg bg-accent text-accent-ink"
+					aria-hidden="true"
+				>
+					<ShieldCheck size={18} />
+				</span>
 			{/if}
 			<span class="flex min-w-0 flex-col">
-				<span class="truncate text-sm font-semibold">{m.admin_org_title()}</span>
-				<span class="truncate text-xs text-ink-muted">{data.branding.organizationName}</span>
+				<span class="truncate text-base font-semibold">{m.admin_org_title()}</span>
+				<!-- Only when it says something: an unconfigured deployment is named
+				     "Trust Center", and the block read "Trust Center / Trust Center". -->
+				{#if data.branding.organizationName !== m.admin_org_title()}
+					<span class="truncate text-sm text-ink-muted">{data.branding.organizationName}</span>
+				{/if}
 			</span>
 		</a>
 
@@ -83,10 +97,7 @@
 					     caught via `getByRole('heading', ...)` strict-mode.
 					     `aria-labelledby` below is what keeps the group's grouping
 					     announced to assistive tech despite not being a heading. -->
-					<p
-						id="nav-group-{group.key}"
-						class="px-2 text-xs tracking-[0.06em] text-ink-muted uppercase"
-					>
+					<p id="nav-group-{group.key}" class="px-2.5 text-sm font-medium text-ink-muted">
 						{group.label()}
 					</p>
 
@@ -98,7 +109,7 @@
 									href={localizePath(section.path, data.locale)}
 									data-testid="admin-nav-{section.path.split('/').pop()}"
 									aria-current={active ? 'page' : undefined}
-									class="flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm whitespace-nowrap
+									class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-base whitespace-nowrap
 										{active ? 'bg-accent-surface font-medium text-accent' : 'text-ink hover:bg-panel-muted'}"
 								>
 									<!-- Decorative: the label beside it is the accessible name, and
@@ -113,7 +124,7 @@
 								{#if section.path === '/admin/requests' && data.openRequests > 0}
 									<span
 										data-testid="admin-nav-requests-count"
-										class="rounded-sm bg-accent-surface px-1.5 py-0.5 text-xs text-accent"
+										class="rounded-full bg-accent-surface px-2 py-0.5 text-xs text-accent"
 									>
 										{data.openRequests}
 									</span>
@@ -127,7 +138,7 @@
 									<span
 										data-testid="admin-nav-auditsink-backlog"
 										title={m.admin_auditsink_backlog()}
-										class="rounded-sm bg-warn-surface px-1.5 py-0.5 text-sm text-warn"
+										class="rounded-full bg-warn-surface px-2 py-0.5 text-sm text-warn"
 									>
 										!
 									</span>
@@ -143,13 +154,13 @@
 		     (A9), and this block would be a third full-width row between the nav
 		     strip and the content. -->
 		<div class="hidden flex-col gap-3 border-t border-line pt-4 text-sm lg:flex">
-			<div class="flex flex-wrap items-center gap-2 px-2">
-				<span data-testid="staff-email" class="truncate text-ink-muted">{data.staff.email}</span>
-				<span
-					data-testid="staff-role"
-					class="rounded-sm bg-panel-muted px-1.5 py-0.5 text-sm text-ink-muted"
-				>
-					{staffRoleLabel(data.staff.role)}
+			<div class="flex items-center gap-3 px-2">
+				<Avatar email={data.staff.email} />
+				<span class="grid min-w-0">
+					<span data-testid="staff-email" class="truncate text-ink">{data.staff.email}</span>
+					<span data-testid="staff-role" class="text-sm text-ink-muted">
+						{staffRoleLabel(data.staff.role)}
+					</span>
 				</span>
 			</div>
 
