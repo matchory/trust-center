@@ -1,7 +1,7 @@
+import { DEFAULT_ORGANIZATION_NAME } from '#lib/content-types.ts';
 import { cachedOpenRequestCount } from '#lib/server/access/requests.ts';
 import { auditSinkBacklog } from '#lib/server/auditsink/status.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { DEFAULT_ORGANIZATION_NAME } from '#lib/server/content/branding.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { redirect } from '@sveltejs/kit';
 import type { LayoutServerLoad } from './$types';

@@ -85,6 +85,9 @@ describe('formatDateTime', () => {
 
 	it('reads as a date and a time in UTC, in German', () => {
 		expect(formatDateTime(at, 'de')).toBe('9. Dez. 2026, 07:35:18 UTC');
+	});
+});
+
 describe('elapsedParts', () => {
 	const now = new Date('2026-12-09T12:00:00Z');
 
