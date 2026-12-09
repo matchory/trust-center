@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, lt, lte, sql, type SQL } from 'drizzle-orm';
 import { auditEvent } from '../db/schema';
 import type { Db } from '../db';
 import { activeTraceId } from '../telemetry';
@@ -141,6 +141,11 @@ export interface AuditFilter {
 	to?: Date;
 	/** Keyset cursor: return events with `seq` strictly below this. */
 	beforeSeq?: bigint;
+	/**
+	 * Keyset cursor the other way: return the `limit` events with `seq`
+	 * strictly above this that sit nearest to it, still newest first.
+	 */
+	afterSeq?: bigint;
 	limit?: number;
 }
 
@@ -171,18 +176,34 @@ function auditConditions(filter: AuditFilter): SQL[] {
 	// Keyset rather than OFFSET: the log only grows, and OFFSET over a growing
 	// table both slows down and skips rows as new events arrive mid-paging.
 	if (filter.beforeSeq !== undefined) conditions.push(lt(auditEvent.seq, filter.beforeSeq));
+	if (filter.afterSeq !== undefined) conditions.push(gt(auditEvent.seq, filter.afterSeq));
 	return conditions;
+}
+
+/**
+ * Paging forward has to walk up from the cursor: `seq DESC LIMIT n` above it
+ * would return the newest n events in the whole log, skipping every page in
+ * between. So an `afterSeq` read is ordered ascending and reversed before it is
+ * returned, and both directions hand back newest first.
+ */
+function forward(filter: AuditFilter): boolean {
+	return filter.afterSeq !== undefined;
+}
+
+function newestFirst<T>(filter: AuditFilter, rows: T[]): T[] {
+	return forward(filter) ? rows.reverse() : rows;
 }
 
 export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEventRow[]> {
 	const conditions = auditConditions(filter);
 
-	return db
+	const rows = await db
 		.select()
 		.from(auditEvent)
 		.where(conditions.length > 0 ? and(...conditions) : undefined)
-		.orderBy(desc(auditEvent.seq))
+		.orderBy(forward(filter) ? asc(auditEvent.seq) : desc(auditEvent.seq))
 		.limit(Math.min(filter.limit ?? 100, MAX_LIMIT));
+	return newestFirst(filter, rows);
 }
 
 /** The CSV export's row shape — every column the export publishes, and
@@ -216,12 +237,14 @@ export interface AuditExportRow {
  * because `audit_event` only grows and this table already has one answer to
  * "how much can be asked for at once" — an export is not a second answer. An
  * unfiltered export is therefore the newest MAX_LIMIT rows, in the page's own
- * order, rather than a scan of the whole ledger.
+ * order, rather than a scan of the whole ledger. Exported from a page
+ * reached through Newer, it is the MAX_LIMIT rows nearest that page's cursor,
+ * so the rows on screen are in the file, as they are for `beforeSeq`.
  */
 export async function queryEventsForExport(db: Db, filter: AuditFilter): Promise<AuditExportRow[]> {
 	const conditions = auditConditions(filter);
 
-	return db
+	const rows = await db
 		.select({
 			seq: sql<string>`${auditEvent.seq}::text`,
 			at: sql<string>`to_char(${auditEvent.at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
@@ -236,6 +259,7 @@ export async function queryEventsForExport(db: Db, filter: AuditFilter): Promise
 		})
 		.from(auditEvent)
 		.where(conditions.length > 0 ? and(...conditions) : undefined)
-		.orderBy(desc(auditEvent.seq))
+		.orderBy(forward(filter) ? asc(auditEvent.seq) : desc(auditEvent.seq))
 		.limit(MAX_LIMIT);
+	return newestFirst(filter, rows);
 }
