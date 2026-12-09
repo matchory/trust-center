@@ -167,7 +167,7 @@ test('the ledger tones an action by what happened, and copies a record', async (
 	await expect(expanded.locator('pre')).toContainText('{');
 });
 
-test('the subject column reads as a sentence, in 32px rows', async ({ page }) => {
+test('the subject column reads as a sentence, in single-line rows', async ({ page }) => {
 	// A5-1 and A5-2, which are one defect: the build drew a subject *type* over a
 	// raw uuid, and the wrapped uuid is what kept these rows off §9.4's 32px.
 	// Phase 5's `density` prop was already right; nothing but this fixes the
@@ -194,9 +194,12 @@ test('the subject column reads as a sentence, in 32px rows', async ({ page }) =>
 	// with `genehmigt` gone.
 	await expect(subject).toContainText('meldete sich an');
 
-	// 33, not 32: a 1px border and sub-pixel rounding. What this catches is a
-	// wrapped cell, which is ~48px and not a rounding question.
+	// What this catches is a wrapped cell, which adds a whole line (~48px and
+	// up), so the bound sits between that and one line rather than at A5's 32px.
+	// The console's type scale has since grown past 32 (DataTable's
+	// `CELL_PADDING` note), and rasterising differs by platform: CI's Linux drew
+	// this row at 33.56px against a bound of 33, a failure about fonts, not wraps.
 	const row = page.locator('tbody tr').first();
 	const box = await row.boundingBox();
-	expect(box!.height).toBeLessThanOrEqual(33);
+	expect(box!.height).toBeLessThan(40);
 });
