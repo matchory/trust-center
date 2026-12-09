@@ -229,6 +229,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 
 	// --- Posture statements --------------------------------------------------
 	'posture.created': ['slug'],
+	// `confirmedVia` when a person confirmed an agent's change of the published
+	// flag (operations spec §Agent modes).
 	'posture.updated': [
 		'slug',
 		'status',
@@ -237,7 +239,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkSection',
 		'linkUrl',
 		'position',
-		'published'
+		'published',
+		'confirmedVia'
 	],
 	'posture.published': [
 		'slug',
@@ -247,7 +250,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkSection',
 		'linkUrl',
 		'position',
-		'published'
+		'published',
+		'confirmedVia'
 	],
 	'posture.translation.updated': ['locales'],
 	'posture.deleted': [],

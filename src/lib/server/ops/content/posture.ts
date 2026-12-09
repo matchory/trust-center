@@ -1,0 +1,285 @@
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { PORTAL_SECTION_KEYS, POSTURE_LINK_KINDS, POSTURE_STATUSES } from '../../../content-types';
+import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { recordEvent } from '../../audit';
+import {
+	createPosture,
+	deletePosture,
+	getPostureForAdmin,
+	listPostureForAdmin,
+	setPostureTranslation,
+	updatePosture
+} from '../../content/posture';
+import type { Db } from '../../db';
+import { postureStatement } from '../../db/schema';
+import { slugField } from '../../slug';
+import { actorToAudit, defineOperation, type OpContext } from '../define';
+import { OpError } from '../errors';
+import {
+	expectedUpdatedAt,
+	lockCurrent,
+	optionalText,
+	publishOnly,
+	readTranslationInput,
+	translationsInput,
+	withIsoUpdatedAt
+} from './shared';
+
+/**
+ * The posture statements editor's actions as operations (operations spec
+ * §Operations), one to one with `admin/posture/*`, so their audit events are
+ * the console's events. Every content section is open to approvers, so every
+ * operation here needs `approver`.
+ */
+
+const postureAdmin = z.object({
+	id: z.string(),
+	slug: z.string(),
+	status: z.enum(POSTURE_STATUSES),
+	linkKind: z.enum(POSTURE_LINK_KINDS),
+	linkDocumentId: z.string().nullable(),
+	linkSection: z.enum(PORTAL_SECTION_KEYS).nullable(),
+	linkUrl: z.string().nullable(),
+	published: z.boolean(),
+	position: z.number(),
+	translations: z.array(z.object({ locale: z.string(), label: z.string(), statement: z.string() })),
+	updatedAt: z.string()
+});
+
+const byId = z.object({ id: z.string().uuid() });
+
+async function adminShape(db: Db, id: string) {
+	const row = await getPostureForAdmin(db, id);
+	if (!row) throw new OpError('not_found');
+	return withIsoUpdatedAt(row);
+}
+
+/** The audit fields every event of an operation carries besides its meta. */
+const audited = (ctx: OpContext, id: string) => ({
+	actor: actorToAudit(ctx.actor),
+	subjectType: 'posture_statement',
+	subjectId: id,
+	ip: ctx.ip,
+	ua: ctx.ua
+});
+
+// The prefix test is the database's own (`link_url LIKE 'https://%'`): `URL`
+// alone accepts `HTTPS://…` and `https:example.com`, which the constraint then
+// refuses as a 500 instead of a message beside the field.
+const isHttpsUrl = (raw: string) => {
+	if (!raw.startsWith('https://')) return false;
+	try {
+		return new URL(raw).protocol === 'https:';
+	} catch {
+		return false;
+	}
+};
+
+export const listPosture = defineOperation({
+	name: 'posture.list',
+	summary: 'List every posture statement, published or not, with its translations.',
+	role: 'approver',
+	readOnly: true,
+	agent: 'allowed',
+	input: z.object({}),
+	output: z.array(postureAdmin),
+	run: async (ctx) => (await listPostureForAdmin(ctx.db)).map(withIsoUpdatedAt)
+});
+
+export const getPosture = defineOperation({
+	name: 'posture.get',
+	summary: 'Read one posture statement, including the updatedAt an update must send back.',
+	role: 'approver',
+	readOnly: true,
+	agent: 'allowed',
+	input: byId,
+	output: postureAdmin,
+	run: async (ctx, input) => adminShape(ctx.db, input.id)
+});
+
+export const createPostureOp = defineOperation({
+	name: 'posture.create',
+	summary:
+		'Create an unpublished posture statement. Give it a label and a statement with posture.set_translations.',
+	role: 'approver',
+	// A new statement is never public (the console's create form has no
+	// published flag), so creating one needs nobody's confirmation.
+	agent: 'allowed',
+	uniqueField: 'slug',
+	input: z.object({ slug: slugField }),
+	output: postureAdmin,
+	run: async (ctx, input) => {
+		const id = await createPosture(ctx.db, input);
+		await recordEvent(ctx.db, {
+			action: 'posture.created',
+			...audited(ctx, id),
+			meta: { slug: input.slug }
+		});
+		return adminShape(ctx.db, id);
+	}
+});
+
+export const updatePostureOp = defineOperation({
+	name: 'posture.update',
+	summary:
+		"Change a posture statement's slug, status, position, published flag and link. linkKind names the one link field that is set (linkDocumentId, linkSection or an https linkUrl); the other two must be null, and all three are null for none.",
+	role: 'approver',
+	uniqueField: 'slug',
+	input: z
+		.object({
+			id: z.string().uuid(),
+			expectedUpdatedAt,
+			slug: slugField,
+			status: z.enum(POSTURE_STATUSES),
+			linkKind: z.enum(POSTURE_LINK_KINDS),
+			linkDocumentId: z.uuid().nullable(),
+			linkSection: z.enum(PORTAL_SECTION_KEYS).nullable(),
+			linkUrl: optionalText,
+			position: z.number().int(),
+			published: z.boolean()
+		})
+		// Exactly the field the kind names is filled in. Mirrors
+		// `posture_statement_link_consistency_check`, so a bad submission is a
+		// message beside a field rather than a 500. The console's `read` blanks
+		// the two the kind does not name, so a stale value left in a hidden
+		// control is not an error there; an agent that sends one is refused.
+		.superRefine((data, ctx) => {
+			const named = (field: 'linkDocumentId' | 'linkSection' | 'linkUrl', kind: string) => {
+				if (data.linkKind !== kind && data[field] !== null) {
+					ctx.addIssue({ code: 'custom', path: [field], message: 'must be null' });
+				}
+			};
+			named('linkDocumentId', 'document');
+			named('linkSection', 'section');
+			named('linkUrl', 'url');
+
+			if (data.linkKind === 'document' && data.linkDocumentId === null) {
+				ctx.addIssue({ code: 'custom', path: ['linkDocumentId'], message: 'required' });
+			}
+			if (data.linkKind === 'section' && data.linkSection === null) {
+				ctx.addIssue({ code: 'custom', path: ['linkSection'], message: 'required' });
+			}
+			if (data.linkKind === 'url' && !(data.linkUrl && isHttpsUrl(data.linkUrl))) {
+				ctx.addIssue({ code: 'custom', path: ['linkUrl'], message: 'https url' });
+			}
+		}),
+	output: postureAdmin,
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({
+				slug: postureStatement.slug,
+				status: postureStatement.status,
+				linkKind: postureStatement.linkKind,
+				linkDocumentId: postureStatement.linkDocumentId,
+				linkSection: postureStatement.linkSection,
+				linkUrl: postureStatement.linkUrl,
+				position: postureStatement.position,
+				published: postureStatement.published
+			})
+			.from(postureStatement)
+			.where(eq(postureStatement.id, input.id));
+		return row ?? null;
+	},
+	agent: (input, current) =>
+		publishOnly(input, current, {
+			published: (row) => row.published,
+			compare: [
+				'slug',
+				'status',
+				'linkKind',
+				'linkDocumentId',
+				'linkSection',
+				'linkUrl',
+				'position'
+			],
+			field: 'published'
+		}),
+	describe: (input, current) =>
+		`${input.published ? 'Publish' : 'Withdraw'} the posture statement ${current?.slug ?? input.slug}`,
+	run: async (ctx, input) => {
+		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
+		const meta = {
+			slug: input.slug,
+			status: input.status,
+			linkKind: input.linkKind,
+			linkDocumentId: input.linkDocumentId,
+			linkSection: input.linkSection,
+			linkUrl: input.linkUrl,
+			position: input.position,
+			published: input.published
+		};
+		await updatePosture(ctx.db, input.id, meta);
+		await recordEvent(ctx.db, {
+			action: resolveMetaAction('posture', meta, (data) => data.published),
+			...audited(ctx, input.id),
+			meta: { ...meta, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
+		});
+		return adminShape(ctx.db, input.id);
+	}
+});
+
+export const setPostureTranslations = defineOperation({
+	name: 'posture.set_translations',
+	summary:
+		"Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged.",
+	role: 'approver',
+	agent: 'allowed',
+	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
+	output: postureAdmin,
+	run: async (ctx, input) => {
+		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
+		const values = readTranslationInput(input.translations, {
+			required: ['label', 'statement']
+		});
+		for (const [locale, entry] of values) {
+			await setPostureTranslation(ctx.db, input.id, locale, {
+				label: entry.label!,
+				statement: entry.statement!
+			});
+		}
+		await updatePosture(ctx.db, input.id, {});
+		await recordEvent(ctx.db, {
+			action: translationAction('posture'),
+			...audited(ctx, input.id),
+			meta: { locales: [...values.keys()] }
+		});
+		return adminShape(ctx.db, input.id);
+	}
+});
+
+export const deletePostureOp = defineOperation({
+	name: 'posture.delete',
+	summary:
+		'Delete a posture statement and its translations. Deleting a published one waits for your person to confirm it.',
+	role: 'approver',
+	destructive: true,
+	// Deleting a published statement takes it off the portal: a change of what
+	// visitors see, which is the person's to confirm, as a withdrawal is.
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({ slug: postureStatement.slug, published: postureStatement.published })
+			.from(postureStatement)
+			.where(eq(postureStatement.id, input.id));
+		return row ?? null;
+	},
+	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
+	describe: (input, current) =>
+		`Delete the published posture statement ${current?.slug ?? input.id}`,
+	input: byId,
+	output: z.object({ deleted: z.literal(true) }),
+	run: async (ctx, input) => {
+		if (!(await deletePosture(ctx.db, input.id))) throw new OpError('not_found');
+		await recordEvent(ctx.db, { action: 'posture.deleted', ...audited(ctx, input.id) });
+		return { deleted: true as const };
+	}
+});
+
+export const POSTURE_OPERATIONS = [
+	listPosture,
+	getPosture,
+	createPostureOp,
+	updatePostureOp,
+	setPostureTranslations,
+	deletePostureOp
+];

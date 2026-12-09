@@ -80,6 +80,12 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'certifications.update, naming its event exactly as the console editor does.'
 	},
 	{
+		file: 'src/lib/server/ops/content/posture.ts',
+		expr: "resolveMetaAction('posture', meta, (data) => data.published)",
+		actions: ['posture.updated', 'posture.published'],
+		note: 'posture.update, naming its event exactly as the console editor does.'
+	},
+	{
 		file: 'src/lib/server/ops/content/subprocessors.ts',
 		expr: "resolveMetaAction('subprocessor', meta, (data) => data.published)",
 		actions: ['subprocessor.updated', 'subprocessor.published'],
@@ -204,6 +210,27 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	},
 	{
 		file: 'src/lib/server/ops/content/subprocessors.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
+		file: 'src/lib/server/ops/content/posture.ts',
+		expr: 'meta',
+		keys: [
+			'slug',
+			'status',
+			'linkKind',
+			'linkDocumentId',
+			'linkSection',
+			'linkUrl',
+			'position',
+			'published'
+		],
+		note: 'posture.update spells its meta out from its parsed input, minus id and expectedUpdatedAt.'
+	},
+	{
+		file: 'src/lib/server/ops/content/posture.ts',
 		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
 		keys: ['confirmedVia'],
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
@@ -797,10 +824,10 @@ describe('audit meta keys are frozen per action name', () => {
 		// A scan that finds nothing is a broken scan, not a clean tree.
 		expect(sites.length).toBeGreaterThan(40);
 		expect(sites.some((site) => site.keys.length > 0)).toBe(true);
-		// Six: controls, FAQ answers, certifications and subprocessors moved onto
-		// operations (operations spec phases 1a and 1b), whose call sites check A
-		// reads directly. Phase 1b moves the rest, and this count falls with each.
-		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(6);
+		// Five: controls, FAQ answers, certifications, subprocessors and posture
+		// statements moved onto operations (operations spec phases 1a and 1b),
+		// whose call sites check A reads directly. Phase 1b moves the rest, and this count falls with each.
+		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(5);
 		expect(editors.filter((editor) => editor.kind === 'translations').length).toBeGreaterThan(0);
 	});
 
