@@ -1,4 +1,5 @@
-import type { DocumentStatus } from '#lib/content-types.ts';
+import type { AccessRequestStatus } from '#lib/access-types.ts';
+import type { ControlStatus, DocumentStatus } from '#lib/content-types.ts';
 import type { AuditActor } from '#lib/server/audit/index.ts';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -35,4 +36,32 @@ const ACTOR: Record<AuditActor['type'], () => string> = {
  */
 export function actorTypeLabel(type: string): string {
 	return type in ACTOR ? ACTOR[type as AuditActor['type']]() : type;
+}
+
+/**
+ * A control's status on the console. The portal's words cover the statuses it
+ * shows; the console also edits `not_applicable`, which the portal hides.
+ */
+const CONTROL: Record<ControlStatus, () => string> = {
+	implemented: m.portal_word_control_implemented,
+	in_progress: m.portal_word_control_in_progress,
+	planned: m.portal_word_control_planned,
+	not_applicable: m.admin_control_status_not_applicable
+};
+
+export function controlStatusWord(status: ControlStatus): string {
+	return CONTROL[status]();
+}
+
+const REQUEST: Record<AccessRequestStatus, () => string> = {
+	unverified: m.admin_request_state_unverified,
+	pending: m.admin_request_status_pending,
+	info_requested: m.admin_request_status_info_requested,
+	approved: m.admin_request_status_approved,
+	denied: m.admin_request_status_denied
+};
+
+/** A plain string in, as `actorTypeLabel`: the requester page's rows carry the column's text type. */
+export function requestStatusLabel(status: string): string {
+	return status in REQUEST ? REQUEST[status as AccessRequestStatus]() : status;
 }

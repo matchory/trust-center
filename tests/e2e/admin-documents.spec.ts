@@ -61,6 +61,9 @@ test('an admin can create a category, a document, and publish it', async ({ page
 	await expect(page.getByText(/Zugangsstufe: /)).toContainText(
 		/Zugangsstufe: (Öffentlich|Auf Anfrage|Nach NDA)/
 	);
+	await expect(page.locator('select[name="tier"] option[value="request"]')).toHaveText(
+		'Auf Anfrage'
+	);
 
 	// Published, public tier, and translated — so it is now on the portal.
 	await page.goto('/de/documents');

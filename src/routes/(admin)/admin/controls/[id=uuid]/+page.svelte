@@ -11,6 +11,7 @@
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import { CONTROL_STATUSES } from '#lib/content-types.ts';
+	import { controlStatusWord } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -51,7 +52,7 @@
 				tone={STATUS_TONE[data.control.status] ?? 'neutral'}
 				data-testid="control-status-badge"
 			>
-				{data.control.status}
+				{controlStatusWord(data.control.status)}
 			</Badge>
 		</dd>
 	</DescriptionList>
@@ -77,7 +78,9 @@
 			<Field label={m.admin_status()}>
 				<Select data-testid="control-status" name="status">
 					{#each CONTROL_STATUSES as status (status)}
-						<option value={status} selected={status === data.control.status}>{status}</option>
+						<option value={status} selected={status === data.control.status}>
+							{controlStatusWord(status)}
+						</option>
 					{/each}
 				</Select>
 			</Field>

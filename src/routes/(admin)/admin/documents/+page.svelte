@@ -5,6 +5,7 @@
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { documentStatusLabel } from '#lib/admin/words.ts';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -58,7 +59,7 @@
 			</a>
 			<span class="ml-2 font-mono text-sm text-ink-muted">{doc.slug}</span>
 		{:else if key === 'category'}{categoryName(doc.categoryId)}
-		{:else if key === 'tier'}{doc.tier}
+		{:else if key === 'tier'}{tierLabel(doc.tier, 'list')}
 		{:else if key === 'status'}
 			<Badge tone={STATUS_TONE[doc.status] ?? 'neutral'}>{documentStatusLabel(doc.status)}</Badge>
 		{/if}

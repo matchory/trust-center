@@ -9,6 +9,7 @@
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { requestStatusLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -49,7 +50,9 @@
 			>
 				{formatDate(request.createdAt, data.locale)}
 			</a>
-			· <Badge tone={STATUS_TONE[request.status] ?? 'neutral'}>{request.status}</Badge>
+			· <Badge tone={STATUS_TONE[request.status] ?? 'neutral'}>
+				{requestStatusLabel(request.status)}
+			</Badge>
 			· <ScopeSummary tiers={request.tiers} documentCount={request.documentCount} />
 		</li>
 	{:else}

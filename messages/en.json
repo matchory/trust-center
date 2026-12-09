@@ -207,6 +207,7 @@
 	"admin_content_state_draft": "Draft",
 	"admin_content_state_published": "Published",
 	"admin_content_state_untranslated": "Untranslated",
+	"admin_control_status_not_applicable": "Not applicable",
 	"admin_dashboard_companies": "Companies",
 	"admin_dashboard_companies_requests": "Requests",
 	"admin_dashboard_demand": "Most requested",

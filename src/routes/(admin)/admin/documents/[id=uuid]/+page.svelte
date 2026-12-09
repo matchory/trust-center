@@ -270,7 +270,9 @@
 					<Field label={m.admin_tier()}>
 						<Select name="tier">
 							{#each DOCUMENT_TIERS as tier (tier)}
-								<option value={tier} selected={tier === data.document.tier}>{tier}</option>
+								<option value={tier} selected={tier === data.document.tier}>
+									{tierLabel(tier, 'list')}
+								</option>
 							{/each}
 						</Select>
 					</Field>

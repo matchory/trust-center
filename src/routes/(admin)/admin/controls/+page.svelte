@@ -4,6 +4,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { controlStatusWord } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -59,7 +60,7 @@
 		{:else if key === 'group'}{groupName(item.groupId)}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}
 		{:else if key === 'status'}
-			<Badge tone={STATUS_TONE[item.status] ?? 'neutral'}>{item.status}</Badge>
+			<Badge tone={STATUS_TONE[item.status] ?? 'neutral'}>{controlStatusWord(item.status)}</Badge>
 		{/if}
 	{/snippet}
 </DataTable>

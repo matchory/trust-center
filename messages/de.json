@@ -207,6 +207,7 @@
 	"admin_content_state_draft": "Entwurf",
 	"admin_content_state_published": "Veröffentlicht",
 	"admin_content_state_untranslated": "Nicht übersetzt",
+	"admin_control_status_not_applicable": "Nicht zutreffend",
 	"admin_dashboard_companies": "Unternehmen",
 	"admin_dashboard_companies_requests": "Anfragen",
 	"admin_dashboard_demand": "Am häufigsten angefragt",

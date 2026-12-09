@@ -90,6 +90,11 @@ test('an admin can publish a control and see it on the portal', async ({ page })
 	await page.getByTestId('control-status').selectOption('implemented');
 	await page.getByTestId('control-published').check();
 	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
+	// Status is a word on the console too, never the stored `implemented`.
+	await expect(page.getByTestId('control-status-badge')).toHaveText('Umgesetzt');
+	await expect(
+		page.getByTestId('control-status').locator('option[value="not_applicable"]')
+	).toHaveText('Nicht zutreffend');
 
 	await page.goto('/de/controls');
 	await expect(page.getByTestId(`control-ctl-${suffix}`)).toBeVisible();
