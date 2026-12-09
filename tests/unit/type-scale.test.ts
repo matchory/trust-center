@@ -4,23 +4,27 @@ import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(fileURLToPath(new URL('../../src/app.css', import.meta.url)), 'utf8');
 
-/** A10's scale, as the spec's §2.3 table states it. */
+/**
+ * The console's scale. A10's was a step smaller throughout (10 / 12.5 / 13.5 /
+ * 14.5px); the admin-visuals pass raised it because compliance staff read these
+ * screens all day, and 10px labels were the first thing called unreadable.
+ */
 const SCALE = {
-	'--text-xs': { size: '0.625rem', weight: '500' },
-	'--text-sm': { size: '0.78125rem', weight: '500' },
+	'--text-xs': { size: '0.75rem', weight: '500' },
+	'--text-sm': { size: '0.84375rem', weight: '500' },
 	// `base` carries no weight of its own — see `app.css`. It is the one step
 	// both surfaces use for different purposes (console descriptions want 300,
 	// the portal's body copy does not), so the weight lives at the description
 	// call sites.
-	'--text-base': { size: '0.84375rem', weight: null },
-	'--text-lg': { size: '0.90625rem', weight: '600' },
+	'--text-base': { size: '0.9375rem', weight: null },
+	'--text-lg': { size: '1.0625rem', weight: '600' },
 	'--text-2xl': { size: '1.75rem', weight: '600' }
 };
 
 describe('the type scale', () => {
 	// Tailwind's own steps, retuned — not a parallel set of names. A call site
 	// reads `text-sm`, and A10's "12.5/500" is stated once (spec §2.3).
-	it.each(Object.entries(SCALE))('declares %s at its A10 value', (name, expected) => {
+	it.each(Object.entries(SCALE))('declares %s at its console value', (name, expected) => {
 		expect(css).toMatch(new RegExp(`${name}:\\s*${expected.size};`));
 
 		if (expected.weight === null) {
@@ -36,6 +40,18 @@ describe('the type scale', () => {
 	it('leaves xl and 3xl alone', () => {
 		expect(css).not.toMatch(/--text-xl:/);
 		expect(css).not.toMatch(/--text-3xl:/);
+	});
+});
+
+describe('the console face', () => {
+	// Its own property, not `--ui-font-portal`: `brandingCss()` overrides that one
+	// at `:root:root` when an operator uploads a face, and the console is a work
+	// tool with one fixed face (admin-visuals spec).
+	it('sets the product face on the console shell, out of branding reach', () => {
+		expect(css).toMatch(
+			/--ui-font-console:\s*'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, sans-serif;/
+		);
+		expect(css).toMatch(/\.admin-shell\s*\{[^}]*font-family:\s*var\(--ui-font-console\);/);
 	});
 });
 
