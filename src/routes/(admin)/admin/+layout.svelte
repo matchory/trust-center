@@ -101,7 +101,7 @@
 						{group.label()}
 					</p>
 
-					<ul class="flex gap-1 lg:flex-col" aria-labelledby="nav-group-{group.key}">
+					<ul class="flex gap-0.5 lg:flex-col" aria-labelledby="nav-group-{group.key}">
 						{#each group.sections as section (section.path)}
 							{@const active = isSectionActive(section.path, current)}
 							<li class="flex items-center gap-1">
@@ -109,7 +109,7 @@
 									href={localizePath(section.path, data.locale)}
 									data-testid="admin-nav-{section.path.split('/').pop()}"
 									aria-current={active ? 'page' : undefined}
-									class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-base whitespace-nowrap
+									class="flex items-center gap-2.5 rounded-lg px-2.5 py-1 text-base whitespace-nowrap
 										{active ? 'bg-accent-surface font-medium text-accent' : 'text-ink hover:bg-panel-muted'}"
 								>
 									<!-- Decorative: the label beside it is the accessible name, and

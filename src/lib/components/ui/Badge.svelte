@@ -47,9 +47,9 @@
 <span
 	data-tone={tone}
 	{...rest}
-	class="inline-flex items-center rounded-full px-2.5 py-0.5 text-sm {TONE[tone]}{className
-		? ` ${className}`
-		: ''}"
+	class="inline-flex items-center rounded-full px-2.5 py-0.5 text-sm font-medium {TONE[
+		tone
+	]}{className ? ` ${className}` : ''}"
 >
 	{#if icon}
 		{@const Glyph = icon}

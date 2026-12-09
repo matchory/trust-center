@@ -43,7 +43,7 @@
 	// A muted fill rather than `opacity-50`: a translucent button over a tinted
 	// row reads as a rendering artefact, and A10 draws it as a flat fill.
 	let classes = $derived(
-		`inline-flex items-center justify-center gap-1.5 rounded-lg ${VARIANT[variant]} ${SIZE[size]}` +
+		`inline-flex items-center justify-center gap-1.5 rounded-lg font-medium ${VARIANT[variant]} ${SIZE[size]}` +
 			' disabled:border-line disabled:bg-panel-muted disabled:text-ink-faint' +
 			(className ? ` ${className}` : '')
 	);

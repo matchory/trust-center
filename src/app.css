@@ -58,7 +58,7 @@
 	--text-xs--font-weight: 500;
 	--text-sm: 0.84375rem;
 	--text-sm--line-height: 1.45;
-	--text-sm--font-weight: 500;
+	--text-sm--font-weight: 400;
 	/* `base` states no weight, and is the only step that does not. A10 asks for
 	   300 on the console's page and panel *descriptions*, but `base` is the one
 	   step both surfaces share for different purposes: the portal's ~40 body-copy

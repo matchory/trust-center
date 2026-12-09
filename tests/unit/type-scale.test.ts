@@ -11,7 +11,10 @@ const css = readFileSync(fileURLToPath(new URL('../../src/app.css', import.meta.
  */
 const SCALE = {
 	'--text-xs': { size: '0.75rem', weight: '500' },
-	'--text-sm': { size: '0.84375rem', weight: '500' },
+	// 400, not A10's 500: in Atkinson Hyperlegible 500 reads as bold, and `sm`
+	// is the step whole tables are set in. Labels that want weight say
+	// `font-medium` at the call site.
+	'--text-sm': { size: '0.84375rem', weight: '400' },
 	// `base` carries no weight of its own — see `app.css`. It is the one step
 	// both surfaces use for different purposes (console descriptions want 300,
 	// the portal's body copy does not), so the weight lives at the description
