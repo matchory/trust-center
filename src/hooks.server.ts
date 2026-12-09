@@ -344,12 +344,19 @@ export const handleError: HandleServerError = ({ kind, error: caught, event }) =
 	// when tracing is on; a uuid remains the fallback when it is not, so the
 	// line is never without one.
 	const id = activeTraceId() ?? crypto.randomUUID();
+	const status = kind === 'unknown' ? 500 : caught.status;
+	// A 4xx the framework raised — an unmatched path, above all — is the
+	// visitor's mistake, not the server's. Browsers ask for /favicon.ico and
+	// /apple-touch-icon.png on their own, and scanners probe at will, so logged
+	// as errors these buried the faults the error log is for. Still logged, at
+	// `info`, because an unmatched path is what a probe looks like.
+	const fault = status >= 500;
 
-	console.error(
+	(fault ? console.error : console.log)(
 		JSON.stringify({
-			level: 'error',
+			level: fault ? 'error' : 'info',
 			id,
-			status: kind === 'unknown' ? 500 : caught.status,
+			status,
 			method: event.request.method,
 			route: event.route.id,
 			// A framework error's message is only the status text, and `route` is

@@ -160,6 +160,33 @@ describe('GET /api/branding/logo-dark', () => {
 	});
 });
 
+// Browsers ask for /favicon.ico by themselves on every page that names no icon,
+// which every console page and error page is.
+describe('GET /favicon.ico', () => {
+	it('answers 404 when no logo is set', async () => {
+		await setBrandingTo({});
+		const { GET } = await import('../../src/routes/favicon.ico/+server');
+
+		await expect(GET(fakeRequestEvent({ params: {} }) as never)).rejects.toMatchObject({
+			status: 404
+		});
+	});
+
+	it('sends the request to the operator’s logo, for an hour, not for good', async () => {
+		const { getStorage, newStorageKey } = await modules();
+		const key = newStorageKey();
+		await getStorage().put(key, PNG);
+		await setBrandingTo({ logoStorageKey: key, logoContentType: 'image/png' });
+		const { GET } = await import('../../src/routes/favicon.ico/+server');
+
+		const response = (await GET(fakeRequestEvent({ params: {} }) as never)) as Response;
+
+		expect(response.status).toBe(302);
+		expect(response.headers.get('location')).toBe('/api/branding/logo');
+		expect(response.headers.get('cache-control')).toBe('public, max-age=3600');
+	});
+});
+
 describe('branding settings load', () => {
 	async function load() {
 		const { load } = await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
