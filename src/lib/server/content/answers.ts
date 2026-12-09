@@ -91,6 +91,8 @@ export interface AdminAnswer {
 	position: number;
 	translations: { locale: string; question: string; answer: string }[];
 	questions: Record<string, string>;
+	/** What an operation's `expectedUpdatedAt` is compared with. */
+	updatedAt: Date;
 }
 
 export async function listAnswersForAdmin(db: Db): Promise<AdminAnswer[]> {
@@ -123,7 +125,8 @@ export async function listAnswersForAdmin(db: Db): Promise<AdminAnswer[]> {
 				question: item.question,
 				answer: item.answer
 			})),
-			questions: Object.fromEntries(mine.map((item) => [item.locale, item.question]))
+			questions: Object.fromEntries(mine.map((item) => [item.locale, item.question])),
+			updatedAt: row.updatedAt
 		};
 	});
 }

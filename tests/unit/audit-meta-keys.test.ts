@@ -62,6 +62,18 @@ interface DynamicActionSite {
 
 const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	{
+		file: 'src/lib/server/ops/content/controls.ts',
+		expr: "resolveMetaAction('control', meta, (data) => data.published)",
+		actions: ['control.updated', 'control.published'],
+		note: 'controls.update, naming its event exactly as the console editor does.'
+	},
+	{
+		file: 'src/lib/server/ops/content/answers.ts',
+		expr: "resolveMetaAction('answer', meta, (data) => data.visibility === 'public')",
+		actions: ['answer.updated', 'answer.published'],
+		note: 'answers.update, naming its event exactly as the console editor does.'
+	},
+	{
 		file: 'src/lib/server/access/verify.ts',
 		expr: '`access_request.${status}`',
 		actions: ['access_request.pending', 'access_request.approved', 'access_request.denied'],
@@ -116,6 +128,30 @@ interface UnresolvedMeta {
 }
 
 const UNRESOLVED_META: UnresolvedMeta[] = [
+	{
+		file: 'src/lib/server/ops/content/controls.ts',
+		expr: 'meta',
+		keys: ['slug', 'groupId', 'status', 'position', 'published'],
+		note: 'controls.update spreads its parsed input minus id, expectedUpdatedAt and evidence.'
+	},
+	{
+		file: 'src/lib/server/ops/content/controls.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
+		file: 'src/lib/server/ops/content/answers.ts',
+		expr: 'meta',
+		keys: ['slug', 'category', 'visibility', 'position'],
+		note: 'answers.update spreads its parsed input minus id and expectedUpdatedAt.'
+	},
+	{
+		file: 'src/lib/server/ops/content/answers.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
 	{
 		file: 'src/routes/(admin)/admin/groups/+page.server.ts',
 		expr: 'parsed.data',
@@ -792,6 +828,12 @@ describe('audit meta keys are frozen per action name', () => {
 	 * schemas therefore fails here, which is what the old single blanket
 	 * approval could not do. So does a declared key the editor stopped emitting.
 	 */
+	// Keys an operation publishes and a console form never sends: a person's
+	// confirmation of an agent's pending action is recorded on the operation's
+	// own event (operations spec §Agent modes). Check A still holds every
+	// operation call site to its declaration.
+	const OPERATION_ONLY_KEYS = ['confirmedVia'];
+
 	it('C — declares exactly what each of the ten content editors publishes', () => {
 		const problems: string[] = [];
 
@@ -815,6 +857,7 @@ describe('audit meta keys are frozen per action name', () => {
 				}
 
 				for (const key of keys) {
+					if (OPERATION_ONLY_KEYS.includes(key)) continue;
 					if (!editor.emitted.includes(key)) {
 						problems.push(
 							`${editor.file} — '${action}' declares '${key}', which this editor no longer ` +

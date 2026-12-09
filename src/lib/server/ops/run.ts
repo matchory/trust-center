@@ -5,7 +5,7 @@ import type { Db } from '../db';
 import { getDb } from '../db/instance';
 import { staffUser } from '../db/schema';
 import type { ConfirmedVia } from '../db/schema';
-import type { Actor, OpContext, Operation, Role } from './define';
+import type { Actor, AnyOperation, OpContext, Role } from './define';
 import { OpError } from './errors';
 import { createPendingAction } from './pending';
 
@@ -17,6 +17,8 @@ export interface RunOptions {
 	skipAgentMode?: boolean;
 	confirmedVia?: ConfirmedVia;
 	locale?: string;
+	ip?: string;
+	ua?: string;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface RunOptions {
  * one transaction. A check added here is a check every entry point has.
  */
 export async function runOperation(
-	op: Operation,
+	op: AnyOperation,
 	actor: Actor,
 	rawInput: unknown,
 	opts: RunOptions = {}
@@ -58,7 +60,9 @@ export async function runOperation(
 		actor: { ...actor, role },
 		now: new Date(),
 		locale: opts.locale ?? getConfig().defaultLocale,
-		confirmedVia: opts.confirmedVia
+		confirmedVia: opts.confirmedVia,
+		ip: opts.ip,
+		ua: opts.ua
 	};
 
 	// The console is the person acting; only an agent's call has a mode.

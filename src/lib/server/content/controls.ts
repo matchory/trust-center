@@ -198,6 +198,8 @@ export interface AdminControl {
 	translations: { locale: string; title: string; description: string | null }[];
 	titles: Record<string, string>;
 	evidenceDocumentIds: string[];
+	/** What an operation's `expectedUpdatedAt` is compared with. */
+	updatedAt: Date;
 }
 
 export async function listControlsForAdmin(db: Db): Promise<AdminControl[]> {
@@ -227,7 +229,8 @@ export async function listControlsForAdmin(db: Db): Promise<AdminControl[]> {
 			titles: Object.fromEntries(mine.map((t) => [t.locale, t.title])),
 			evidenceDocumentIds: evidence
 				.filter((item) => item.controlId === row.id)
-				.map((item) => item.documentId)
+				.map((item) => item.documentId),
+			updatedAt: row.updatedAt
 		};
 	});
 }

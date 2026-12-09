@@ -1,0 +1,338 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { seedStaff } from '../setup/fixtures';
+
+/**
+ * The control operations (operations spec §Operations): the console's actions,
+ * one to one, so their audit events are the console's events, plus the
+ * concurrency check and the agent modes the console never needed.
+ */
+beforeAll(async () => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'ops-controls-'))
+	});
+});
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	const { getOperation } = await import('../../src/lib/server/ops/registry');
+	await import('../../src/lib/server/ops/index');
+	const { runOperation } = await import('../../src/lib/server/ops/run');
+	const { createControlGroup } = await import('../../src/lib/server/content/controls');
+	return { db: getDb(), schema, getOperation, runOperation, createControlGroup };
+}
+
+const staff: string[] = [];
+const grants: string[] = [];
+const clients: string[] = [];
+const controls: string[] = [];
+const groups: string[] = [];
+let groupId: string;
+
+beforeAll(async () => {
+	const { db, createControlGroup } = await modules();
+	groupId = await createControlGroup(db, { slug: `ops-controls-${randomUUID().slice(0, 8)}` });
+	groups.push(groupId);
+});
+
+afterAll(async () => {
+	const { db, schema } = await modules();
+	if (controls.length > 0)
+		await db.delete(schema.control).where(inArray(schema.control.id, controls));
+	if (groups.length > 0) {
+		await db.delete(schema.controlGroup).where(inArray(schema.controlGroup.id, groups));
+	}
+	if (grants.length > 0) {
+		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
+		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
+	}
+	if (clients.length > 0) {
+		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
+	}
+	if (staff.length > 0)
+		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+});
+
+async function person(): Promise<string> {
+	const { db } = await modules();
+	const id = await seedStaff(db);
+	staff.push(id);
+	return id;
+}
+
+async function agentOf(staffId: string) {
+	const { db, schema } = await modules();
+	const [client] = await db
+		.insert(schema.oauthClient)
+		.values({
+			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
+			host: 'agent.example',
+			metadata: {},
+			fetchedAt: new Date(),
+			cacheUntil: new Date()
+		})
+		.returning({ id: schema.oauthClient.id });
+	clients.push(client!.id);
+	const [grant] = await db
+		.insert(schema.oauthGrant)
+		.values({
+			staffUserId: staffId,
+			clientId: client!.id,
+			clientHost: 'agent.example',
+			resource: 'https://trust.example.com/mcp'
+		})
+		.returning({ id: schema.oauthGrant.id });
+	grants.push(grant!.id);
+	return {
+		staffId,
+		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
+	};
+}
+
+const inConsole = (staffId: string) => ({ staffId, via: { kind: 'console' as const } });
+type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
+
+async function run(name: string, actor: Actor, input: unknown) {
+	const { getOperation, runOperation } = await modules();
+	const op = getOperation(name);
+	if (!op) throw new Error(`no operation ${name}`);
+	return runOperation(op, actor, input, { locale: 'en' });
+}
+
+async function caught(promise: Promise<unknown>) {
+	try {
+		await promise;
+	} catch (error) {
+		return error;
+	}
+	throw new Error('expected a refusal');
+}
+
+type AdminControl = { id: string; slug: string; updatedAt: string; published: boolean };
+
+async function newControl(actor: Actor): Promise<AdminControl> {
+	const created = (await run('controls.create', actor, {
+		slug: `ops-control-${randomUUID().slice(0, 8)}`,
+		groupId,
+		status: 'implemented'
+	})) as AdminControl;
+	controls.push(created.id);
+	return created;
+}
+
+async function events(action: string, subjectId: string) {
+	const { db, schema } = await modules();
+	return db
+		.select()
+		.from(schema.auditEvent)
+		.where(and(eq(schema.auditEvent.action, action), eq(schema.auditEvent.subjectId, subjectId)));
+}
+
+function updateInput(current: AdminControl, overrides: Record<string, unknown> = {}) {
+	return {
+		id: current.id,
+		expectedUpdatedAt: current.updatedAt,
+		slug: current.slug,
+		groupId,
+		status: 'implemented',
+		position: 3,
+		published: false,
+		evidence: [],
+		...overrides
+	};
+}
+
+describe('control operations', () => {
+	it('create writes control.created and returns the admin shape', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		expect(created).toMatchObject({ published: false, updatedAt: expect.any(String) });
+		const [event] = await events('control.created', created.id);
+		expect(event).toMatchObject({ actorId: id, meta: { slug: created.slug } });
+	});
+
+	it('update writes control.updated with evidenceIds, as the console does', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		const updated = (await run('controls.update', inConsole(id), updateInput(created))) as {
+			position: number;
+			updatedAt: string;
+		};
+
+		expect(updated.position).toBe(3);
+		expect(updated.updatedAt).not.toBe(created.updatedAt);
+		const [event] = await events('control.updated', created.id);
+		expect(event).toMatchObject({
+			actorId: id,
+			meta: {
+				slug: created.slug,
+				groupId,
+				status: 'implemented',
+				position: 3,
+				published: false,
+				evidenceIds: []
+			}
+		});
+	});
+
+	it('stale expectedUpdatedAt is a conflict', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+		await run('controls.update', inConsole(id), updateInput(created, { position: 1 }));
+
+		// The agent still holds the first copy.
+		expect(
+			await caught(run('controls.update', inConsole(id), updateInput(created, { position: 9 })))
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
+		expect(await events('control.updated', created.id)).toHaveLength(1);
+		const current = (await run('controls.get', inConsole(id), { id: created.id })) as {
+			position: number;
+		};
+		expect(current.position).toBe(1);
+	});
+
+	it('taken slug is a conflict on slug', async () => {
+		const id = await person();
+		const first = await newControl(inConsole(id));
+		const second = await newControl(inConsole(id));
+
+		expect(
+			await caught(run('controls.update', inConsole(id), updateInput(second, { slug: first.slug })))
+		).toMatchObject({ code: 'conflict', field: 'slug' });
+	});
+
+	it('publishing through an agent needs confirmation', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newControl(agent);
+
+		expect(
+			await caught(run('controls.update', agent, updateInput(created, { published: true })))
+		).toMatchObject({ code: 'confirmation_required', pendingActionId: expect.any(String) });
+		const current = (await run('controls.get', agent, { id: created.id })) as AdminControl;
+		expect(current.published).toBe(false);
+	});
+
+	it('an unpublished edit through an agent runs', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newControl(agent);
+
+		await run('controls.update', agent, updateInput(created, { position: 5 }));
+
+		const [event] = await events('control.updated', created.id);
+		expect(event).toMatchObject({
+			actorId: id,
+			actorGrantId: agent.via.grantId,
+			actorClientHost: 'agent.example'
+		});
+	});
+
+	// A control has one required field, so it cannot be half-filled: the
+	// console's rule skips a locale whose required fields are all empty, and a
+	// description alone is that. The half-filled refusal is pinned on answers,
+	// which require two fields.
+	it('set_translations skips a locale with no title, as the console does', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		const result = (await run('controls.set_translations', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			translations: { en: { title: 'Encryption at rest' }, de: { description: 'Nur Text' } }
+		})) as { titles: Record<string, string> };
+
+		expect(result.titles).toEqual({ en: 'Encryption at rest' });
+	});
+
+	it('set_translations writes control.translation.updated with the locales written', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		const result = (await run('controls.set_translations', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			translations: {
+				en: { title: 'Encryption at rest', description: '' },
+				de: { title: 'Verschlüsselung im Ruhezustand' }
+			}
+		})) as { titles: Record<string, string> };
+
+		expect(result.titles).toEqual({
+			en: 'Encryption at rest',
+			de: 'Verschlüsselung im Ruhezustand'
+		});
+		const [event] = await events('control.translation.updated', created.id);
+		expect(event).toMatchObject({ meta: { locales: ['de', 'en'] } });
+	});
+
+	it('set_translations refuses a locale the deployment does not enable', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		expect(
+			await caught(
+				run('controls.set_translations', inConsole(id), {
+					id: created.id,
+					expectedUpdatedAt: created.updatedAt,
+					translations: { fr: { title: 'Chiffrement' } }
+				})
+			)
+		).toMatchObject({ code: 'invalid', locale: 'fr' });
+	});
+
+	it('get returns the admin shape including updatedAt', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		expect(await run('controls.get', inConsole(id), { id: created.id })).toMatchObject({
+			id: created.id,
+			slug: created.slug,
+			groupId,
+			status: 'implemented',
+			published: false,
+			evidenceDocumentIds: [],
+			updatedAt: created.updatedAt
+		});
+		expect(await caught(run('controls.get', inConsole(id), { id: randomUUID() }))).toMatchObject({
+			code: 'not_found'
+		});
+	});
+
+	it('list includes the control', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		const list = (await run('controls.list', inConsole(id), {})) as { id: string }[];
+		expect(list.map((row) => row.id)).toContain(created.id);
+	});
+
+	it('delete writes control.deleted, and a second delete is not_found', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		expect(await run('controls.delete', inConsole(id), { id: created.id })).toEqual({
+			deleted: true
+		});
+		expect(await events('control.deleted', created.id)).toHaveLength(1);
+		expect(await caught(run('controls.delete', inConsole(id), { id: created.id }))).toMatchObject({
+			code: 'not_found'
+		});
+		expect(await events('control.deleted', created.id)).toHaveLength(1);
+	});
+});

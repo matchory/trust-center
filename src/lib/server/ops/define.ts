@@ -24,6 +24,13 @@ export interface OpContext {
 	locale: string;
 	/** Set when a person confirmed an agent's pending action, for the audit meta. */
 	confirmedVia?: ConfirmedVia;
+	/**
+	 * The calling transport's address and user agent, for the audit event: the
+	 * browser's in the console, the agent's client's through OAuth (spec §Audit
+	 * attribution).
+	 */
+	ip?: string;
+	ua?: string;
 }
 
 export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C> {
@@ -54,6 +61,17 @@ export type Operation<
 	O extends z.ZodType = z.ZodType,
 	C = unknown
 > = OperationDefinition<I, O, C>;
+
+/**
+ * Any operation, for the registry and the runner, which hold operations of
+ * every input type. `any` rather than `unknown` because `agent`, `current`,
+ * `describe` and `run` take the input as a parameter, and a function of a
+ * specific input is not a function of `unknown`: the runner parses the input
+ * with the operation's own schema before handing it to any of them, which is
+ * what makes the widening safe.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyOperation = OperationDefinition<any, any, any>;
 
 /** `<type>.<verb>`, lower case and underscores: a tool name and a route segment both. */
 const NAME = /^[a-z_]+\.[a-z_]+$/;

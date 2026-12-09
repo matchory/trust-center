@@ -183,8 +183,10 @@ export const META_KEYS: Record<string, readonly string[]> = {
 
 	// --- FAQ answers ---------------------------------------------------------
 	'answer.created': ['slug', 'category'],
-	'answer.updated': ['slug', 'category', 'visibility', 'position'],
-	'answer.published': ['slug', 'category', 'visibility', 'position'],
+	// `confirmedVia` when a person confirmed an agent's change of visibility
+	// (operations spec §Agent modes).
+	'answer.updated': ['slug', 'category', 'visibility', 'position', 'confirmedVia'],
+	'answer.published': ['slug', 'category', 'visibility', 'position', 'confirmedVia'],
 	'answer.translation.updated': ['locales'],
 	'answer.deleted': [],
 
@@ -242,8 +244,26 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `evidence` is a set of document ids the editor's `meta` override replaces
 	// with `evidenceCount`: ids are references, not control metadata.
 	'control.created': ['slug'],
-	'control.updated': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceIds'],
-	'control.published': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceIds'],
+	// `confirmedVia` when a person confirmed an agent's change of the published
+	// flag (operations spec §Agent modes).
+	'control.updated': [
+		'slug',
+		'groupId',
+		'status',
+		'position',
+		'published',
+		'evidenceIds',
+		'confirmedVia'
+	],
+	'control.published': [
+		'slug',
+		'groupId',
+		'status',
+		'position',
+		'published',
+		'evidenceIds',
+		'confirmedVia'
+	],
 	'control.translation.updated': ['locales'],
 	'control.deleted': [],
 	'control_group.created': ['slug'],

@@ -198,10 +198,28 @@ export function readTranslations(
 	locales: readonly string[],
 	opts: { required: readonly string[]; optional?: readonly string[] }
 ): { values: Map<string, Record<string, string | null>> } | { missing: AdminActionFailure } {
+	return pickTranslations(
+		(locale, field) => String(form.get(`${field}.${locale}`) ?? '').trim(),
+		locales,
+		opts
+	);
+}
+
+/**
+ * The rules `readTranslations` applies, over any source of values: the
+ * console's form, or an operation's JSON input (operations spec §Operations:
+ * `set_translations` keeps today's rules). One implementation, so the console
+ * and an agent cannot disagree about what a half-filled locale is.
+ */
+export function pickTranslations(
+	source: (locale: string, field: string) => string,
+	locales: readonly string[],
+	opts: { required: readonly string[]; optional?: readonly string[] }
+): { values: Map<string, Record<string, string | null>> } | { missing: AdminActionFailure } {
 	const values = new Map<string, Record<string, string | null>>();
 
 	for (const locale of locales) {
-		const read = (field: string): string => String(form.get(`${field}.${locale}`) ?? '').trim();
+		const read = (field: string): string => source(locale, field);
 
 		if (opts.required.every((field) => read(field).length === 0)) continue;
 
