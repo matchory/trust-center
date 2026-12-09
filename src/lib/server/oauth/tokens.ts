@@ -245,3 +245,16 @@ export async function verifyAccessToken(
 
 	return { staffId: row.staffId, grantId: row.grantId, clientHost: row.clientHost };
 }
+
+/**
+ * RFC 7009: the grant a token of any kind belongs to ends, recorded as the
+ * person's act through their client. Unknown tokens change nothing.
+ */
+export async function revokeByToken(db: Db, token: string): Promise<void> {
+	const [row] = await db
+		.select({ grantId: oauthToken.grantId, staffId: oauthGrant.staffUserId })
+		.from(oauthToken)
+		.innerJoin(oauthGrant, eq(oauthGrant.id, oauthToken.grantId))
+		.where(eq(oauthToken.tokenHash, digest(token)));
+	if (row) await revokeGrant(db, { grantId: row.grantId, byStaffId: row.staffId });
+}

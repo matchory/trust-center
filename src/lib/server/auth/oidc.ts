@@ -48,6 +48,8 @@ export interface PendingLogin {
 
 export const OIDC_STATE_COOKIE = 'tc_oidc_state';
 export const OIDC_VERIFIER_COOKIE = 'tc_oidc_verifier';
+/** Where to send the person after signing in; a console path, see `safeReturnPath`. */
+export const OIDC_RETURN_COOKIE = 'tc_oidc_return';
 
 /**
  * The two cookies that carry a login across the redirect to the identity

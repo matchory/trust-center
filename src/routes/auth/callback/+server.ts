@@ -2,6 +2,7 @@ import { error, redirect } from '@sveltejs/kit';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import {
 	completeLogin,
+	OIDC_RETURN_COOKIE,
 	OIDC_STATE_COOKIE,
 	OIDC_VERIFIER_COOKIE,
 	oidcFlowCookieOptions
@@ -20,6 +21,7 @@ import { clientIp } from '#lib/server/http/client-ip.ts';
 import { reconcileLogin } from '#lib/server/scim/users.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import type { RequestHandler } from './$types';
+import { safeReturnPath } from '#lib/server/auth/return-to.ts';
 
 export const GET: RequestHandler = async (event) => {
 	const { url, cookies, locals, request } = event;
@@ -64,9 +66,13 @@ export const GET: RequestHandler = async (event) => {
 
 	const state = cookies.get(OIDC_STATE_COOKIE);
 	const codeVerifier = cookies.get(OIDC_VERIFIER_COOKIE);
+	// Checked again here, not trusted from the login's check: the cookie is the
+	// browser's to send, and only a console path may come back out of it.
+	const returnTo = safeReturnPath(cookies.get(OIDC_RETURN_COOKIE) ?? null);
 
 	cookies.delete(OIDC_STATE_COOKIE, oidcFlowCookieOptions());
 	cookies.delete(OIDC_VERIFIER_COOKIE, oidcFlowCookieOptions());
+	cookies.delete(OIDC_RETURN_COOKIE, oidcFlowCookieOptions());
 
 	if (!state || !codeVerifier) {
 		await recordFailure('state_mismatch');
@@ -198,5 +204,5 @@ export const GET: RequestHandler = async (event) => {
 
 	cookies.set(SESSION_COOKIE, token, { ...STAFF_COOKIE_OPTIONS, expires: expiresAt });
 
-	redirect(303, localizePath('/admin', locals.locale));
+	redirect(303, returnTo ?? localizePath('/admin', locals.locale));
 };

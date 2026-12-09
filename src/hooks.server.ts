@@ -150,6 +150,19 @@ export const init: ServerInit = async () => {
  * Everything `handle` did before instrumentation, unchanged and at its original
  * indentation: the span belongs around this, not woven through it.
  */
+/** Every path agents use: the OAuth endpoints, their metadata, `/mcp`, and the consent page. */
+function isAgentPath(path: string): boolean {
+	return (
+		path === '/oauth' ||
+		path.startsWith('/oauth/') ||
+		path.startsWith('/.well-known/oauth-') ||
+		path === '/mcp' ||
+		path.startsWith('/mcp/') ||
+		path.startsWith('/admin/oauth/') ||
+		path.startsWith('/admin/agents')
+	);
+}
+
 async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise<Response> {
 	const { locales, defaultLocale } = getConfig();
 	const route = classifyPath(event.url.pathname, COMPILED_LOCALES, locales);
@@ -159,6 +172,14 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	// the day an operator narrows LOCALES.
 	if (route.kind === 'unknown-locale') {
 		error(404, `Locale "${route.locale}" is not enabled on this deployment.`);
+	}
+
+	// Agents are off unless an operator turns them on (operations spec
+	// §Identity and OAuth): then every path they use answers as if it did not
+	// exist, before any session or database work, and a deployment that never
+	// connects one carries none of the surface.
+	if (isAgentPath(route.path) && !getConfig().mcp.enabled) {
+		return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 	}
 
 	event.locals.pathLocale = route.kind === 'localized' ? route.locale : null;

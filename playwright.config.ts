@@ -102,7 +102,11 @@ export default defineConfig({
 				DATABASE_URL: databaseUrl,
 				MAX_PDF_PAGES: '5',
 				MAX_UPLOAD_MB: '1',
-				EVENT_SIGNING_KEY: 'e2e-signing-key-'.padEnd(32, 'x')
+				EVENT_SIGNING_KEY: 'e2e-signing-key-'.padEnd(32, 'x'),
+				// Agents on, so the consent page and the OAuth endpoints are
+				// reachable; nothing here makes an outbound request, because the
+				// e2e specs seed the client's metadata document as already cached.
+				MCP_ENABLED: 'true'
 			}
 		},
 		{

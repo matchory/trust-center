@@ -1,0 +1,117 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { error, redirect } from '@sveltejs/kit';
+import { SESSION_COOKIE } from '#lib/server/auth/session.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import {
+	AuthorizeError,
+	redirectWith,
+	validateAuthorizeRequest
+} from '#lib/server/oauth/authorize.ts';
+import { createGrant } from '#lib/server/oauth/grants.ts';
+import { issueCode } from '#lib/server/oauth/tokens.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+/**
+ * Binds the consent form to the person's session and to the exact request it
+ * shows: an HMAC of the request, keyed by the session cookie. A form forged
+ * elsewhere, or one whose request was edited after it was shown, does not
+ * carry a matching token (operations spec §Identity and OAuth).
+ */
+function consentToken(session: string, request: string): string {
+	return createHmac('sha256', session).update(`oauth-consent:${request}`).digest('base64url');
+}
+
+function tokenMatches(session: string | undefined, request: string, presented: string): boolean {
+	if (!session) return false;
+	const expected = Buffer.from(consentToken(session, request));
+	const given = Buffer.from(presented);
+	return expected.length === given.length && timingSafeEqual(expected, given);
+}
+
+/**
+ * The request as `validateAuthorizeRequest` reads it, refusing as the endpoint
+ * does. A refusal to the client's redirect is returned rather than thrown, so
+ * each caller can send it the way its response allows (see the actions).
+ */
+async function validated(
+	query: string
+): Promise<{ ok: Awaited<ReturnType<typeof validateAuthorizeRequest>> } | { location: string }> {
+	try {
+		return { ok: await validateAuthorizeRequest(getDb(), new URLSearchParams(query)) };
+	} catch (cause) {
+		if (!(cause instanceof AuthorizeError)) throw cause;
+		if (cause.redirect) return { location: cause.redirect };
+		error(400, `${cause.code}: ${cause.description}`);
+	}
+}
+
+export const load: PageServerLoad = async ({ url, cookies, locals }) => {
+	// The action URL repeats the request (`?<request>&/approve`), so the page a
+	// POST renders still has it; SvelteKit's `/approve` key is not part of it.
+	const params = new URLSearchParams(url.search);
+	for (const key of [...params.keys()]) if (key.startsWith('/')) params.delete(key);
+	const request = params.toString();
+	const result = await validated(request);
+	// A GET navigation may redirect anywhere; only a form's answer is bound by
+	// `form-action`.
+	if ('location' in result) redirect(303, result.location, { external: true });
+	const authorize = result.ok;
+	return {
+		clientHost: authorize.client.host,
+		clientName: authorize.client.name,
+		role: locals.staff!.role,
+		request,
+		token: consentToken(cookies.get(SESSION_COOKIE) ?? '', request)
+	};
+};
+
+async function decide(event: Parameters<Actions[string]>[0]) {
+	const form = await event.request.formData();
+	const request = String(form.get('request') ?? '');
+	if (!tokenMatches(event.cookies.get(SESSION_COOKIE), request, String(form.get('token') ?? ''))) {
+		error(403, 'This consent form was not issued to you. Start again from your agent.');
+	}
+	return validated(request);
+}
+
+/**
+ * Both answers go back to the client, on another origin. The CSP's
+ * `form-action 'self'` applies to the redirect that follows a form POST, and a
+ * second policy can only narrow it, never widen it for this page; so the
+ * action returns the location and the page sends the person there with a
+ * meta refresh, which `form-action` does not govern, and a link beside it.
+ */
+export const actions: Actions = {
+	approve: async (event) => {
+		const result = await decide(event);
+		if ('location' in result) return { location: result.location };
+		const authorize = result.ok;
+		const db = getDb();
+		const grantId = await createGrant(db, {
+			staffId: event.locals.staff!.id,
+			clientId: authorize.client.id,
+			clientHost: authorize.client.host,
+			resource: authorize.resource,
+			ip: clientIp(event) ?? undefined
+		});
+		const code = await issueCode(db, {
+			grantId,
+			codeChallenge: authorize.codeChallenge,
+			redirectUri: authorize.redirectUri
+		});
+		return { location: redirectWith(authorize.redirectUri, { code }, authorize.state) };
+	},
+
+	deny: async (event) => {
+		const result = await decide(event);
+		if ('location' in result) return { location: result.location };
+		return {
+			location: redirectWith(
+				result.ok.redirectUri,
+				{ error: 'access_denied', error_description: 'the person declined' },
+				result.ok.state
+			)
+		};
+	}
+};

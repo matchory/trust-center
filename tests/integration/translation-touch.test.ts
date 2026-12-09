@@ -128,6 +128,8 @@ it('moves an answer’s date when only its translation changed', async () => {
 
 	expect(
 		await saveTranslations('faq', row!.id, {
+			// The FAQ editor runs on operations: the version it loaded travels with it.
+			expectedUpdatedAt: PAST.toISOString(),
 			'question.de': 'Wo liegen die Daten?',
 			'answer.de': 'In Deutschland.'
 		})
