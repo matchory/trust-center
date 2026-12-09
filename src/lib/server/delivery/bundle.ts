@@ -29,8 +29,8 @@ export const BUNDLE_MAX_BYTES = 200 * 1024 * 1024;
  * either, and nothing is delivered unrecorded.
  *
  * `at` is stamped on every page and is the archive's modification time, so the
- * same input at the same `at` produces the same bytes. `maxBytes` and `record`
- * exist for tests: the route passes neither.
+ * same input at the same `at` produces the same bytes. `maxBytes` exists for
+ * tests: the route does not pass it.
  */
 export async function bundleReadyDocuments(
 	db: Db,
@@ -43,12 +43,10 @@ export async function bundleReadyDocuments(
 		ua: string | null;
 		at?: Date;
 		maxBytes?: number;
-		record?: typeof recordDownload;
 	}
 ): Promise<{ filename: string; bytes: Uint8Array } | null> {
 	const at = input.at ?? new Date();
 	const maxBytes = input.maxBytes ?? BUNDLE_MAX_BYTES;
-	const record = input.record ?? recordDownload;
 	const delivered: DeliveredFile[] = [];
 	let total = 0;
 
@@ -83,7 +81,7 @@ export async function bundleReadyDocuments(
 
 	await db.transaction(async (tx) => {
 		for (const file of delivered) {
-			await record(tx, file, {
+			await recordDownload(tx, file, {
 				requesterId: input.requester.id,
 				ip: input.ip,
 				ua: input.ua,
@@ -122,7 +120,7 @@ export function entryNames(filenames: readonly string[]): string[] {
 		let name = base;
 		for (let count = 2; taken.has(name.toLowerCase()); count++) {
 			const suffix = ` (${count})`;
-			name = `${stem.slice(0, MAX_ENTRY - extension.length - suffix.length)}${suffix}${extension}`;
+			name = `${cutToBytes(stem, MAX_ENTRY - byteLength(extension) - suffix.length)}${suffix}${extension}`;
 		}
 
 		taken.add(name.toLowerCase());
@@ -131,10 +129,26 @@ export function entryNames(filenames: readonly string[]): string[] {
 }
 
 /**
- * The longest entry name written, a ` (n)` suffix included: inside the 255-byte
- * name limit of common file systems for most names, and readable in a listing.
+ * The longest entry name written, in UTF-8 bytes and a ` (n)` suffix included:
+ * inside the 255-byte name limit of common file systems, and readable in a
+ * listing. Bytes, not UTF-16 units: 180 units of CJK are 540 bytes.
  */
 const MAX_ENTRY = 180;
+
+const encoder = new TextEncoder();
+const byteLength = (text: string) => encoder.encode(text).byteLength;
+
+/** The longest prefix of `text` within `max` UTF-8 bytes, never half a code point. */
+function cutToBytes(text: string, max: number): string {
+	let kept = '';
+	let used = 0;
+	for (const character of text) {
+		used += byteLength(character);
+		if (used > max) break;
+		kept += character;
+	}
+	return kept;
+}
 
 function safeBasename(raw: string): string {
 	const segment = raw.normalize('NFC').split(/[/\\]/).pop() ?? '';
@@ -143,12 +157,12 @@ function safeBasename(raw: string): string {
 		.replace(/^[.\s]+/, '')
 		.replace(/[.\s]+$/, '');
 	if (cleaned.length === 0) return FALLBACK_ENTRY;
-	if (cleaned.length <= MAX_ENTRY) return cleaned;
+	if (byteLength(cleaned) <= MAX_ENTRY) return cleaned;
 
 	// Cut the stem, never the extension: a PDF must still open as one.
 	const dot = cleaned.lastIndexOf('.');
-	const extension = dot > 0 && cleaned.length - dot <= 16 ? cleaned.slice(dot) : '';
-	return `${cleaned.slice(0, MAX_ENTRY - extension.length).trimEnd()}${extension}`;
+	const extension = dot > 0 && byteLength(cleaned.slice(dot)) <= 16 ? cleaned.slice(dot) : '';
+	return `${cutToBytes(cleaned, MAX_ENTRY - byteLength(extension)).trimEnd()}${extension}`;
 }
 
 /**

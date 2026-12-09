@@ -181,7 +181,10 @@ export async function readActivity(
 		WHERE xmin::text::bigint < ${horizon}
 		  AND (xmin::text::bigint, seq) > (${cursor.xmin}, ${cursor.seq})
 		  AND (${actionPrefix}::text IS NULL OR action LIKE ${actionPrefix})
-		ORDER BY xmin::text::bigint, seq
+		-- Qualified: the projection aliases seq as text, and a bare name here
+		-- would sort by that output column ('1000' before '990') while the
+		-- keyset above compares the bigint, skipping rows for good.
+		ORDER BY xmin::text::bigint, audit_event.seq
 		LIMIT ${limit}
 	`)) as unknown as (ActivityRow & { xmin: string })[];
 

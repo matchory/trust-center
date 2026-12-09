@@ -1,5 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { parseAgreementBody, MarkdownNotInSubset } from '#lib/markdown/subset.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
@@ -12,6 +12,7 @@ import { PdfHasNoText } from '#lib/server/nda/import/pdf.ts';
 import {
 	getTemplate,
 	publishVersion,
+	retireVersion,
 	setVersionBody,
 	VersionImmutable,
 	VersionIncomplete
@@ -180,6 +181,52 @@ export const actions: Actions = {
 			subjectId: event.params.versionId,
 			ip: clientIp(event) ?? undefined,
 			meta: {}
+		});
+
+		return { saved: true };
+	},
+
+	/**
+	 * Sets `nda_template_version.retired_at`, the column `effectiveVersion` and
+	 * the blocked-grant reading filter on. `?/retire` on the agreement sets
+	 * `nda_template.retired_at` instead, which neither consults — so before this
+	 * action a retired version was a state no operator could produce.
+	 */
+	retire: async (event) => {
+		const db = getDb();
+
+		const [existing] = await db
+			.select({
+				version: ndaTemplateVersion.version,
+				effectiveFrom: ndaTemplateVersion.effectiveFrom
+			})
+			.from(ndaTemplateVersion)
+			.where(
+				and(
+					eq(ndaTemplateVersion.id, event.params.versionId),
+					eq(ndaTemplateVersion.templateId, event.params.id)
+				)
+			)
+			.limit(1);
+
+		if (!existing) error(404, 'Version not found');
+		if (!existing.effectiveFrom) {
+			return fail<AdminActionFailure>(409, { field: 'retire', message: 'not-published' });
+		}
+
+		// Already retired — a double submit, or a form from a stale tab. Nothing
+		// changed, so nothing is recorded.
+		if (!(await retireVersion(db, event.params.id, event.params.versionId))) {
+			return { saved: true };
+		}
+
+		await recordEvent(db, {
+			action: 'nda_template_version.retired',
+			actor: { type: 'staff', id: event.locals.staff!.id },
+			subjectType: 'nda_template_version',
+			subjectId: event.params.versionId,
+			ip: clientIp(event) ?? undefined,
+			meta: { version: existing.version }
 		});
 
 		return { saved: true };

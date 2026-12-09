@@ -141,5 +141,19 @@ test('saving twice keeps every theme field', async ({ page }) => {
 		vulnerabilityPolicyUrl: 'https://acme.example/policy',
 		statusPageUrl: 'https://status.acme.example'
 	});
-	await expect(page.getByTestId('branding-security-expires')).toBeVisible();
+	// The date shown is the file's Expires: a year after the save just made.
+	const savedAt = (row?.value as { savedAt: string }).savedAt;
+	const expiryYear = new Date(savedAt).getUTCFullYear() + 1;
+	await expect(page.getByTestId('branding-security-expires')).toContainText(String(expiryYear));
+});
+
+test('the preview opens the portal home in a new tab', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+
+	// A new tab, so unsaved edits on this page survive looking at the portal.
+	const preview = page.getByTestId('branding-preview');
+	await expect(preview).toHaveAttribute('href', /^\/de\/?$/);
+	await expect(preview).toHaveAttribute('target', '_blank');
+	await expect(preview).toHaveAttribute('rel', /noopener/);
 });

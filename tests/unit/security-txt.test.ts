@@ -83,6 +83,17 @@ describe('securityTxt', () => {
 		}
 	);
 
+	it.each(['\n', '\u0085', '\u2028'])(
+		'refuses a base URL or locale holding a control character (%j)',
+		(control) => {
+			// Both are validated config; the function still does not lean on it.
+			expect(
+				securityTxt({ ...input(), baseUrl: `https://trust.acme.example${control}Expires: x` })
+			).toBeNull();
+			expect(securityTxt({ ...input(), locales: ['de', `en${control}Contact: x`] })).toBeNull();
+		}
+	);
+
 	it('ends with exactly one LF and holds no CR and no BOM', () => {
 		const text = securityTxt(input())!;
 		expect(text.endsWith('\n')).toBe(true);

@@ -1,7 +1,7 @@
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
@@ -145,10 +145,57 @@ describe('GET /api/branding/logo-dark', () => {
 		expect(response.status).toBe(200);
 		expect(response.headers.get('content-type')).toBe('image/png');
 	});
+
+	it('answers 404, not 500, when the stored object is gone', async () => {
+		const { getStorage, newStorageKey } = await modules();
+		const key = newStorageKey();
+		await getStorage().put(key, PNG);
+		await getStorage().delete(key);
+		await setBrandingTo({ darkLogoStorageKey: key, darkLogoContentType: 'image/png' });
+		const { GET } = await import('../../src/routes/api/branding/logo-dark/+server');
+
+		await expect(GET(fakeRequestEvent({ params: {} }) as never)).rejects.toMatchObject({
+			status: 404
+		});
+	});
+});
+
+describe('branding settings load', () => {
+	async function load() {
+		const { load } = await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
+		return (await (load as () => Promise<unknown>)()) as {
+			issues: { field: string; message: string }[];
+			securityExpires: Date | null;
+		};
+	}
+
+	it('warns about a stored theme that breaks a rule written after it was saved', async () => {
+		// setBranding stores what the schema takes; the theme's own rules are the
+		// action's, so this is the state an older deployment can be in.
+		await setBrandingTo({ inkColor: '#707070' });
+
+		const data = await load();
+
+		expect(data.issues.map((issue) => issue.field)).toEqual(['inkColor']);
+		expect(data.issues[0]!.message).toBeTruthy();
+	});
+
+	it('gives the security.txt expiry as a year after the last save', async () => {
+		await setBrandingTo({});
+		const { db, branding } = await modules();
+		const { savedAt } = await branding.getBranding(db);
+
+		const expires = (await load()).securityExpires!;
+		const expected = new Date(savedAt!);
+		expected.setUTCFullYear(expected.getUTCFullYear() + 1);
+
+		expect(expires.toISOString()).toBe(expected.toISOString());
+	});
 });
 
 describe('branding action: fonts and dark logo', () => {
-	async function submit(fields: Record<string, string | File>) {
+	/** `null` leaves a field out of the submission altogether. */
+	async function submit(fields: Record<string, string | File | null>) {
 		const { actions } =
 			await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
 		const form = new FormData();
@@ -156,7 +203,10 @@ describe('branding action: fonts and dark logo', () => {
 		form.set('primaryColor', '#1c6b80');
 		form.set('surfaceColor', '#ffffff');
 		form.set('inkColor', '#14181f');
-		for (const [name, value] of Object.entries(fields)) form.set(name, value);
+		for (const [name, value] of Object.entries(fields)) {
+			if (value === null) form.delete(name);
+			else form.set(name, value);
+		}
 
 		const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
 		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
@@ -391,5 +441,112 @@ describe('branding action: fonts and dark logo', () => {
 		expect(second.darkLogoStorageKey).toBeNull();
 		expect(second.darkLogoContentType).toBeNull();
 		expect(await storedExists(oldKey)).toBe(false);
+	});
+
+	it('keeps the stored name and colours when a submission omits them', async () => {
+		await setBrandingTo({
+			organizationName: 'Kept GmbH',
+			primaryColor: '#7a1c80',
+			surfaceColor: '#fafaf5',
+			inkColor: '#00162e'
+		});
+
+		const result = await submit({
+			organizationName: null,
+			primaryColor: null,
+			surfaceColor: null,
+			inkColor: null
+		});
+		const { db, branding } = await modules();
+
+		expect(result).toEqual({ saved: true });
+		expect(await branding.getBranding(db)).toMatchObject({
+			organizationName: 'Kept GmbH',
+			primaryColor: '#7a1c80',
+			surfaceColor: '#fafaf5',
+			inkColor: '#00162e'
+		});
+	});
+
+	it('discards the weights already stored when storage fails part-way through the fonts', async () => {
+		await setBrandingTo({});
+		const { getStorage } = await modules();
+		const storage = getStorage();
+		const put = storage.put.bind(storage);
+		const keys: string[] = [];
+		const spy = vi.spyOn(storage, 'put').mockImplementation(async (key, data) => {
+			keys.push(key);
+			if (keys.length === 2) throw new Error('storage unavailable');
+			return put(key, data);
+		});
+
+		try {
+			await expect(submit({ font400: file(WOFF2), font700: file(WOFF2) })).rejects.toThrow(
+				'storage unavailable'
+			);
+		} finally {
+			spy.mockRestore();
+		}
+
+		expect(keys).toHaveLength(2);
+		expect(await storedExists(keys[0]!)).toBe(false);
+	});
+
+	it('saves even when deleting a replaced object fails', async () => {
+		await setBrandingTo({});
+		await submit({ font400: file(WOFF2) });
+		const { db, branding, getStorage } = await modules();
+		const old400 = (await branding.getBranding(db)).fonts['400']!.storageKey;
+
+		const spy = vi
+			.spyOn(getStorage(), 'delete')
+			.mockRejectedValue(new Error('storage unavailable'));
+		let result: unknown;
+		let deleted: string[] = [];
+		try {
+			result = await submit({ font400: file(TTF) });
+			deleted = spy.mock.calls.map(([key]) => key);
+		} finally {
+			spy.mockRestore();
+		}
+
+		expect(result).toEqual({ saved: true });
+		expect(deleted).toEqual([old400]);
+		const saved = await branding.getBranding(db);
+		expect(saved.fonts['400']?.storageKey).not.toBe(old400);
+		expect(saved.fonts['400']?.contentType).toBe('font/ttf');
+	});
+
+	it('records the changed field names and whether the logo moved, never the values', async () => {
+		await setBrandingTo({ contactEmail: 'old@acme.example' });
+		const { db, schema } = await modules();
+		const logo = new File([PNG as BlobPart], 'logo.png', { type: 'image/png' });
+
+		await submit({ contactEmail: 'new@acme.example', primaryColor: '#7a1c80', logo });
+
+		const [event] = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'settings.branding.updated'),
+					eq(schema.auditEvent.actorId, staffId)
+				)
+			)
+			.orderBy(desc(schema.auditEvent.seq))
+			.limit(1);
+
+		expect(event).toMatchObject({
+			actorType: 'staff',
+			subjectType: 'setting',
+			subjectId: 'branding'
+		});
+		const meta = event!.meta as { changed: string[]; logoReplaced: boolean };
+		expect(Object.keys(meta).sort()).toEqual(['changed', 'logoReplaced']);
+		expect(meta.logoReplaced).toBe(true);
+		expect([...meta.changed].sort()).toEqual(
+			['contactEmail', 'logoContentType', 'logoStorageKey', 'primaryColor'].sort()
+		);
+		expect(JSON.stringify(meta)).not.toContain('acme.example');
 	});
 });

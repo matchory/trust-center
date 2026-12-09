@@ -24,6 +24,9 @@
 			? { name: data.requester.name, company: data.requester.company }
 			: null
 	);
+	// "Shared with" only once something is: a document still waiting on an
+	// agreement has not been, so a page of waiting rows alone does not say it.
+	let sharedWith = $derived(data.documents.length > 0 ? identified : null);
 
 	// A marker no translation contains, so the date can be drawn in its own
 	// weight wherever the language puts it.
@@ -62,10 +65,10 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_access_title()}</h1>
-	{#if hasRows && (identified || data.expiresAt)}
+	{#if hasRows && (sharedWith || data.expiresAt)}
 		<p data-testid="access-lead" class={PAGE_LEAD}>
-			{#if identified}
-				{m.portal_access_shared_with(identified)}
+			{#if sharedWith}
+				{m.portal_access_shared_with(sharedWith)}
 			{/if}
 			{#if data.expiresAt}
 				{ends[0]}<strong class="font-medium text-ink">
