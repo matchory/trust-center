@@ -42,6 +42,10 @@ test.afterAll(async () => {
 
 async function fillAndSubmit(page: Page, email: string) {
 	await page.goto('/de/request');
+	// Before hydration a typed value can be written over (see awaitHydration),
+	// and the form then submits without it: CI saw this as a submission that
+	// never reached the confirmation.
+	await awaitHydration(page);
 	await page.getByTestId('request-email').fill(email);
 	await page.fill('input[name="name"]', 'E2E Person');
 	await page.fill('input[name="company"]', 'Acme');

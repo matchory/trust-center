@@ -1,8 +1,15 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { UPDATE_KINDS } from '../../src/lib/content-types';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { outboundEmail, subscription, subscriptionTopic } from '../../src/lib/server/db/schema';
+import {
+	document as documentTable,
+	documentTranslation,
+	outboundEmail,
+	subprocessor,
+	subscription,
+	subscriptionTopic
+} from '../../src/lib/server/db/schema';
 import {
 	cleanupPortal,
 	cleanupPostureStatements,
@@ -156,6 +163,81 @@ test.describe('default theme', () => {
 			'href',
 			'/en/updates'
 		);
+	});
+
+	test('a public document with no file offers nothing, at either width', async ({ page }) => {
+		// Public, published and listed, but with no file to download: there is no
+		// action, and no empty wrapper under the title at narrow widths either.
+		const [doc] = await db
+			.insert(documentTable)
+			.values({
+				slug: `home-nofile-${seed!.suffix}`,
+				categoryId: seed!.categories[0]!.id,
+				tier: 'public',
+				status: 'published',
+				position: 0
+			})
+			.returning({ id: documentTable.id, slug: documentTable.slug });
+		try {
+			await db
+				.insert(documentTranslation)
+				.values({ documentId: doc!.id, locale: 'en', title: 'Security whitepaper' });
+
+			for (const width of [1280, 390]) {
+				await page.setViewportSize({ width, height: 900 });
+				await page.goto('/en');
+				const row = page.getByTestId(`home-document-${doc!.slug}`);
+				await expect(row).toContainText('Security whitepaper');
+				// The row has rendered, so these counts are about it, not about timing.
+				await expect(row.getByRole('link')).toHaveCount(0);
+				await expect(row.getByTestId(`narrow-action-${doc!.slug}`)).toHaveCount(0);
+			}
+
+			// And a row that offers something draws it under the title when narrow.
+			const { request } = seed!.documents;
+			await expect(page.getByTestId(`narrow-action-${request.slug}`)).toBeVisible();
+			await expect(
+				page.getByTestId(`narrow-action-${request.slug}`).getByRole('link')
+			).toHaveAttribute('href', `/en/request?document=${request.id}`);
+		} finally {
+			// Translations cascade with the document.
+			await db.delete(documentTable).where(eq(documentTable.id, doc!.id));
+		}
+	});
+
+	test('drops a posture statement’s section link while that section is absent', async ({
+		page
+	}) => {
+		const posture = await seedPostureStatements(db, seed!);
+		// Exactly the rows that were published go back, so the restore cannot
+		// publish one the seed left unpublished.
+		const subprocessorIds = (
+			await db
+				.select({ id: subprocessor.id })
+				.from(subprocessor)
+				.where(eq(subprocessor.published, true))
+		).map((row) => row.id);
+		try {
+			await page.goto('/en');
+			const hosting = page.getByTestId(`posture-${posture.hosting}`);
+			await expect(hosting.getByRole('link')).toHaveAttribute('href', '/en/subprocessors');
+
+			// No published subprocessor: the section is absent, and a link to it
+			// would be a link to a 404.
+			await db
+				.update(subprocessor)
+				.set({ published: false })
+				.where(inArray(subprocessor.id, subprocessorIds));
+			await page.goto('/en');
+			await expect(hosting).toContainText('Germany only. No transfer outside the EU.');
+			await expect(hosting.getByRole('link')).toHaveCount(0);
+		} finally {
+			await db
+				.update(subprocessor)
+				.set({ published: true })
+				.where(inArray(subprocessor.id, subprocessorIds));
+			await cleanupPostureStatements(db, posture.ids);
+		}
 	});
 
 	test('names nothing by its internal word', async ({ page }) => {

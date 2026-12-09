@@ -173,6 +173,13 @@ interface SaveTranslationsOptions {
 		locale: string,
 		values: Record<string, string | null>
 	) => Promise<unknown>;
+	/**
+	 * Stamps the record's own `updated_at`, for a type the portal dates. A
+	 * translation table has no timestamp of its own, so without this a corrected
+	 * German sentence moved neither the home page's "Last updated" nor the row's
+	 * date on its list.
+	 */
+	touch?: (db: Db, id: string) => Promise<unknown>;
 }
 
 /**
@@ -246,6 +253,8 @@ export function saveTranslationsAction(opts: SaveTranslationsOptions) {
 			if (pgErrorCode(cause) === '23503') error(404, 'Not found');
 			throw cause;
 		}
+
+		await opts.touch?.(db, event.params.id);
 
 		// Insertion order, which is `getConfig().locales` order — the same list the
 		// sequential write recorded.

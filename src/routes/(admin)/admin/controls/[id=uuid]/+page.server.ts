@@ -70,6 +70,7 @@ export const actions: Actions = {
 	}),
 
 	saveTranslations: saveTranslationsAction({
+		touch: (db, id) => updateControl(db, id, {}),
 		type: 'control',
 		required: ['title'],
 		optional: ['description'],

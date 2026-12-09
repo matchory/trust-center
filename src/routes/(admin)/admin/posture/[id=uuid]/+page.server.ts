@@ -92,6 +92,7 @@ export const actions: Actions = {
 	}),
 
 	saveTranslations: saveTranslationsAction({
+		touch: (db, id) => updatePosture(db, id, {}),
 		type: 'posture',
 		subjectType: 'posture_statement',
 		required: ['label', 'statement'],

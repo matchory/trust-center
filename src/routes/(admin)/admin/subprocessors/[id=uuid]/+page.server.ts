@@ -67,6 +67,7 @@ export const actions: Actions = {
 	}),
 
 	saveTranslations: saveTranslationsAction({
+		touch: (db, id) => updateSubprocessor(db, id, {}),
 		type: 'subprocessor',
 		required: ['purpose', 'dataCategories'],
 		set: (db, id, locale, values) =>

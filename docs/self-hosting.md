@@ -750,6 +750,13 @@ nothing: if any file cannot be delivered, or the archive would exceed 200 MB,
 nothing is sent and nothing is recorded, and the single downloads still work.
 Each address and each person may build ten archives an hour.
 
+**Size memory for two archives at once.** An archive is built in memory, with
+the watermarked files and the ZIP side by side, so one peaks at roughly twice
+the 200 MB ceiling. Each container builds at most two at a time, about 800 MB
+on top of its ordinary use; a third request in that moment is sent back to the
+page, which asks the person to try again shortly or download the files one by
+one.
+
 ## 8. Reverse proxy
 
 The container serves plain HTTP. Terminate TLS in front of it and forward both

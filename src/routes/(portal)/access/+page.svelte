@@ -120,6 +120,11 @@
 			>
 				<Download size={16} aria-hidden="true" />{m.portal_access_download_all()}
 			</ActionLink>
+			{#if data.bundleBusy}
+				<p role="status" class="w-full text-right p-small" data-testid="access-bundle-busy">
+					{m.portal_access_download_all_busy()}
+				</p>
+			{/if}
 		</div>
 	{/if}
 

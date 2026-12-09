@@ -706,4 +706,55 @@ describe('GET /access/documents/all', () => {
 		}
 		await expect(get(holder)).rejects.toMatchObject({ status: 429 });
 	});
+
+	// BUNDLE_CONCURRENCY per process: past it, the person is sent back to the
+	// page, which says why, and nothing is built or recorded.
+	it('sends the person back to the page while two bundles are being built', async () => {
+		const { BUNDLE_CONCURRENCY, claimBundleSlot } =
+			await import('../../src/lib/server/delivery/bundle');
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		const held = Array.from({ length: BUNDLE_CONCURRENCY }, () => claimBundleSlot());
+		try {
+			expect(held.every(Boolean)).toBe(true);
+			await expect(get(holder)).rejects.toMatchObject({
+				status: 303,
+				location: '/de/access?bundle=busy'
+			});
+			expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+		} finally {
+			for (const release of held) release?.();
+		}
+
+		expect((await get(holder)).status).toBe(200);
+	});
+
+	it('frees its slot whether the bundle was served or refused', async () => {
+		const { BUNDLE_CONCURRENCY, claimBundleSlot } =
+			await import('../../src/lib/server/delivery/bundle');
+		const { getStorage } = await import('../../src/lib/server/storage');
+		const served = await seedHolder();
+		const a = await seedFile();
+		const b = await seedFile();
+		await grant(served, [a.documentId, b.documentId]);
+		const refused = await seedHolder();
+		const c = await seedFile();
+		const d = await seedFile();
+		await grant(refused, [c.documentId, d.documentId]);
+		await getStorage().delete(d.storageKey);
+
+		expect((await get(served)).status).toBe(200);
+		await expect(get(refused)).rejects.toMatchObject({ status: 404 });
+
+		// Every slot is free again: a leak in either path would leave one short.
+		const held = Array.from({ length: BUNDLE_CONCURRENCY }, () => claimBundleSlot());
+		try {
+			expect(held.every(Boolean)).toBe(true);
+		} finally {
+			for (const release of held) release?.();
+		}
+	});
 });

@@ -36,8 +36,9 @@
 	let requestHref = $derived(localizePath('/request', data.locale));
 
 	// Below 900px four columns squeeze the title into a word per line, so the
-	// register keeps the document and its action, and the access pill moves
-	// under the title. The date stays on the documents page.
+	// register keeps the document alone: the access pill and the action move
+	// under the title, as the documents page does. The date stays on the
+	// documents page.
 	const WIDE = REGISTER_WIDE;
 </script>
 
@@ -116,14 +117,33 @@
 				{ key: 'document', label: m.portal_home_col_document() },
 				{ key: 'access', label: m.portal_home_col_access(), class: WIDE },
 				{ key: 'updated', label: m.portal_home_col_updated(), class: WIDE },
-				{ key: 'action', label: m.portal_home_col_action(), hidden: true }
+				{ key: 'action', label: m.portal_home_col_action(), hidden: true, class: WIDE }
 			]}
 		>
 			{#each data.documents as item (item.id)}
-				{@const action = documentAction(
+				{@const offered = documentAction(
 					{ id: item.id, tier: item.tier, fileId: item.file?.id ?? null },
 					data.locale
 				)}
+				{#snippet action()}
+					{#if offered?.kind === 'download'}
+						<a
+							href={offered.href}
+							aria-label="{m.portal_home_download_pdf()}, {item.title}"
+							class="p-link p-print-href"
+						>
+							{m.portal_home_download_pdf()}
+						</a>
+					{:else if offered}
+						<a
+							href={offered.href}
+							aria-label="{m.documents_request_access()}, {item.title}"
+							class="p-link"
+						>
+							{m.documents_request_access()}
+						</a>
+					{/if}
+				{/snippet}
 				<tr data-testid="home-document-{item.slug}">
 					<td>
 						<span class="block font-medium">{item.title}</span>
@@ -134,6 +154,13 @@
 							<FallbackNotice locale={item.translationLocale} />
 						{/if}
 						<AccessPill tier={item.tier} where="list" class="mt-1.5 min-[900px]:hidden" />
+						<!-- Not drawn when the row offers nothing: an empty wrapper would still
+						     add its margin under the row. -->
+						{#if offered}
+							<span class="mt-2 block min-[900px]:hidden" data-testid="narrow-action-{item.slug}">
+								{@render action()}
+							</span>
+						{/if}
 					</td>
 					<td class={WIDE}><AccessPill tier={item.tier} where="list" /></td>
 					<td class="whitespace-nowrap text-ink-muted {WIDE}">
@@ -141,25 +168,7 @@
 							{formatDay(item.updatedAt, data.locale)}
 						</time>
 					</td>
-					<td class="text-right whitespace-nowrap">
-						{#if action?.kind === 'download'}
-							<a
-								href={action.href}
-								aria-label="{m.portal_home_download_pdf()}, {item.title}"
-								class="p-link p-print-href"
-							>
-								{m.portal_home_download_pdf()}
-							</a>
-						{:else if action}
-							<a
-								href={action.href}
-								aria-label="{m.documents_request_access()}, {item.title}"
-								class="p-link"
-							>
-								{m.documents_request_access()}
-							</a>
-						{/if}
-					</td>
+					<td class="text-right whitespace-nowrap {WIDE}">{@render action()}</td>
 				</tr>
 			{/each}
 		</Register>
