@@ -73,33 +73,34 @@ export async function gotoAdmin(page: Page, path: string) {
  * click can outrun the action. Wait for the POST to come back before asserting
  * on anything the action wrote.
  *
+ * On a versioned editor the response is not the end of it. A successful save
+ * moves the record's `updated_at`, and the page shows the new version only once
+ * the enhanced form has reloaded its data, after the response. A second submit
+ * in between carries the old version and is refused as stale, and the first
+ * save's result, applied last, then replaces whatever the second one said. So
+ * when the form carries `expectedUpdatedAt` and the save succeeded, this also
+ * waits for that value to move (or for the form to go, when the save removed it).
+ *
  * Here rather than in a spec for the same reason as `signInAs`: Playwright
  * refuses to let one test file import another, so each spec that needed this
  * was inlining its own copy.
  */
 export async function submitAndWait(page: Page, testId: string, action: string) {
-	await Promise.all([
+	const button = page.getByTestId(testId);
+	const version = button.locator('xpath=ancestor::form[1]//input[@name="expectedUpdatedAt"]');
+	const before = (await version.count()) === 1 ? await version.inputValue() : null;
+	const [response] = await Promise.all([
 		page.waitForResponse(
 			(response) => response.request().method() === 'POST' && response.url().includes(action)
 		),
-		page.getByTestId(testId).click()
+		button.click()
 	]);
-}
-
-/**
- * `submitAndWait` for a save on a document's page that the next step publishes
- * after. The publish carries the version the page shows (`expectedUpdatedAt`),
- * and the page shows the new one only once the enhanced form has reloaded its
- * data, which is after the response: a publish clicked in between is refused
- * as stale. So this waits for the publish form's version to move.
- */
-export async function saveDocumentAndWait(page: Page, testId: string, action: string) {
-	const version = page
-		.locator('form[action="?/setStatus"] input[name="expectedUpdatedAt"]')
-		.first();
-	const before = await version.inputValue();
-	await submitAndWait(page, testId, action);
-	await expect(version).not.toHaveValue(before);
+	if (before === null) return;
+	const result = (await response.json().catch(() => null)) as { type?: string } | null;
+	if (result?.type !== 'success') return;
+	await expect
+		.poll(async () => (await version.count()) === 0 || (await version.inputValue()) !== before)
+		.toBe(true);
 }
 
 /**
@@ -207,7 +208,7 @@ export async function seedRequestForAgreement(
 
 	// Membership is edited from the document, per Phase 3a.
 	await page.getByTestId(`document-group-${groupSlug}`).check();
-	await saveDocumentAndWait(page, 'document-save', '?/saveMeta');
+	await submitAndWait(page, 'document-save', '?/saveMeta');
 	await submitAndWait(page, 'document-publish', '?/setStatus');
 
 	// 5. The prospect submits for that one document, on a domain no rule
