@@ -53,7 +53,8 @@ const ENV_VAR_ALLOWED = new Set([
 	'admin_auditsink_off',
 	'admin_overview_item_mail_off',
 	'admin_invite_intro_mail_off',
-	'admin_decision_deny_hint_mail_off'
+	'admin_decision_deny_hint_mail_off',
+	'admin_decision_request_info_mail_off'
 ]);
 
 /**

@@ -5,6 +5,8 @@ import {
 	decideRequest,
 	DecisionRejected,
 	getRequestForAdmin,
+	queueQuestion,
+	questionReplyTo,
 	requestableDocuments,
 	type Decision
 } from '#lib/server/access/requests.ts';
@@ -100,7 +102,10 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		defaultTermDays,
 		templates,
 		proposed,
-		noDefaultAgreement
+		noDefaultAgreement,
+		// Where the requester's answer to "Send a question" goes, so the rail can
+		// say so — resolved by the function the action uses, so the two agree.
+		questionReplyTo: questionReplyTo(locals.staff?.email, config.mail.staffNotificationEmail)
 	};
 };
 
@@ -152,6 +157,15 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 
 	const form = await event.request.formData();
 	const reason = String(form.get('reason') ?? '').trim() || null;
+	// Its own field, read only on its own branch: one form posts every field on
+	// every submit, and the reason box beside the scope is what a denial sends.
+	const question = String(form.get('question') ?? '').trim();
+
+	// A question nobody wrote would mail the requester an empty paragraph and
+	// park the request in `info_requested` for nothing.
+	if (decision === 'request_info' && !question) {
+		return fail<AdminActionFailure>(400, { field: 'question' });
+	}
 
 	// A term in days, not an absolute date. In Phase 3b a grant's clock starts
 	// at acceptance rather than at approval, and a date chosen today would land
@@ -193,7 +207,9 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 			tiers,
 			groupIds,
 			termDays,
-			reason,
+			// The question is what is kept with an `info_requested` request, so a
+			// deployment that cannot mail it still has it on the page.
+			reason: decision === 'request_info' ? question : reason,
 			requirements,
 			acceptanceDueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
 			locales: config.locales,
@@ -237,8 +253,17 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		}
 	});
 
-	// `info_requested` is a question, not a decision, and this phase has no
-	// template for it — the operator follows up out of band.
+	// Not a decision, so no sign-in link: there is nothing new to open. The
+	// answer comes back by email to a person, never into the app.
+	if (outcome.status === 'info_requested') {
+		await queueQuestion(db, {
+			to: request.email,
+			locale: request.requesterLocale,
+			question,
+			replyTo: questionReplyTo(staff.email, config.mail.staffNotificationEmail)
+		});
+	}
+
 	if (outcome.status === 'approved' || outcome.status === 'denied') {
 		// An approval with something outstanding is not "your access is ready" —
 		// the requester's next step is an agreement, and the mail has to say so.

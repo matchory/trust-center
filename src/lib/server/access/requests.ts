@@ -332,6 +332,50 @@ export async function decideRequest(
 	});
 }
 
+/**
+ * Where the requester's answer to a question goes: the staff member who asked,
+ * else the deployment's staff notification address, else nowhere.
+ *
+ * The asker first because the question is theirs and so is the follow-up. This
+ * is the one mail that names a staff member to a requester — every other
+ * template deliberately does not — and it does so only in a header the
+ * requester needs in order to answer at all. Nothing comes back into the app,
+ * so without an address the mail must not ask for a reply: a reply to the
+ * sending address may reach nobody. `null` is what tells the template so.
+ */
+export function questionReplyTo(
+	staffEmail: string | null | undefined,
+	staffNotificationEmail: string | null | undefined
+): string | null {
+	return staffEmail?.trim() || staffNotificationEmail?.trim() || null;
+}
+
+/**
+ * Queues "Send a question": the text the staff member typed, to the requester,
+ * in the requester's locale. Through the queue like every other request mail,
+ * so a deployment without `SMTP_URL` keeps it queued rather than failing the
+ * decision.
+ *
+ * The question travels in the payload and not in `audit_event.meta`, which is
+ * published permanently and never redacted; the payload is blanked by the
+ * retention sweep and by `purgeRequester`. `replyTo` is omitted rather than
+ * empty when there is none, so the drain and the template read one condition.
+ */
+export async function queueQuestion(
+	db: Db,
+	input: { to: string; locale: string; question: string; replyTo: string | null }
+): Promise<void> {
+	await enqueueEmail(db, {
+		to: input.to,
+		template: 'request_question',
+		locale: input.locale,
+		payload: {
+			question: input.question,
+			...(input.replyTo ? { replyTo: input.replyTo } : {})
+		}
+	});
+}
+
 /** An invitation the server will not send. Surfaced to staff, like DecisionRejected. */
 export class InviteRejected extends Error {}
 

@@ -192,6 +192,51 @@ test('a denial records a reason, mints no grant, and mails the requester', async
 	expect(mail).toHaveLength(1);
 });
 
+test('a question is mailed to the requester and the request stays open', async ({ page }) => {
+	// `REQUEST-INFO-BRANCH`. The rail says what happens on this deployment —
+	// whether a mail goes at all, and where the answer lands — and the queued
+	// mail carries the question and the reply address the rail named.
+	const { requestId, email } = await pendingRequest();
+	const question = 'Über welche Gesellschaft wird der Vertrag geschlossen?';
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
+
+	// An empty question is refused, and the refusal arrives — an absence
+	// assertion on the status would pass whatever the server did.
+	await page.getByTestId('decision-request-info').click();
+	await expect(page.getByTestId('decision-error')).toHaveText(
+		'Schreiben Sie die Frage, die die anfragende Person beantworten soll.'
+	);
+	await expect(page.getByTestId('request-detail-status')).not.toHaveText('Rückfrage gestellt');
+
+	const hint = (await page.getByTestId('decision-question-hint').textContent()) ?? '';
+	expect(hint).not.toContain('keine E-Mail versendet');
+
+	await page.getByTestId('decision-question').fill(question);
+	await page.getByTestId('decision-request-info').click();
+
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Rückfrage gestellt');
+	// Still undecided, so the rail is still there for the decision itself.
+	await expect(page.getByTestId('decision-approve')).toBeVisible();
+
+	const [mail] = (await db.select().from(outboundEmail).where(eq(outboundEmail.to, email))).filter(
+		(row) => row.template === 'request_question'
+	);
+	expect(mail, 'no question was queued').toBeDefined();
+	const payload = mail!.payload as { question: string; replyTo?: string };
+	expect(payload.question).toBe(question);
+
+	// A staff record always carries the address the IdP released, so the asker
+	// is the reply address here; the rail must have named it unless mail is off.
+	expect(payload.replyTo).toBeTruthy();
+	if (!hint.includes('SMTP_URL')) expect(hint).toContain(payload.replyTo!);
+
+	expect(
+		await db.select().from(accessGrant).where(eq(accessGrant.requestId, requestId))
+	).toHaveLength(0);
+});
+
 test('a decided request offers no second decision', async ({ page }) => {
 	// decideRequest refuses one, so the form would only produce a 409 — and a
 	// second approval would mean a second grant.
