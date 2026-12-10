@@ -39,6 +39,9 @@ COPY --from=build /app/build        ./build
 # The migrations travel with the image: the server applies them at start unless
 # RUN_MIGRATIONS=false.
 COPY --from=build /app/drizzle      ./drizzle
+# The operator command docs/self-hosting.md §7 names for running migrations
+# on their own. By name, so tools/dev-idp never reaches the image.
+COPY --from=build /app/tools/migrate.js ./tools/
 # The agreement typefaces travel with the image too: a missing face is a
 # failure that first appears when somebody signs a contract.
 COPY --from=build /app/assets       ./assets

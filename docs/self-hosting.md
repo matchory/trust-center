@@ -349,7 +349,7 @@ migrations enabled first — the server applies them before it starts serving:
 
 ```bash
 # Apply migrations once, then exit. Nothing starts serving.
-docker compose run --rm --entrypoint node app tools/migrate.js
+docker compose run --rm app tools/migrate.js
 
 # Then the replicas, migrations off.
 RUN_MIGRATIONS=false docker compose up -d --scale app=3
