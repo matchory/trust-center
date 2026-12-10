@@ -101,7 +101,9 @@ test('an admin can create a category, a document, and publish it', async ({ page
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 
 	await page.getByTestId('translation-title-de').fill('ISO 27001 Zertifikat');
-	await page.getByTestId('translation-save').click();
+	// Waited for, not just clicked: the save moves the document's updated_at, and
+	// a publish sent before it lands carries the old one and is refused as stale.
+	await submitAndWait(page, 'translation-save', '?/saveTranslations');
 	await expect(page.getByTestId('translation-title-de')).toHaveValue('ISO 27001 Zertifikat');
 
 	await page.getByTestId('document-publish').click();
