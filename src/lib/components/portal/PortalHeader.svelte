@@ -70,8 +70,19 @@
 			{/if}
 		</a>
 
-		<nav aria-label={m.portal_nav_label()} class="p-noprint">
-			<ul class="flex flex-wrap gap-x-[22px] gap-y-1">
+		<!-- Below 900px one strip that scrolls sideways, as the console's navigation
+		     does (console spec §7.4), rather than wrapping into two or three rows
+		     above the page title; no menu button (spec §6.1). Every entry is a
+		     link, so Tab reaches each and the browser scrolls it into view. The
+		     strip is padded and pulled out by the same 4px so the focus ring
+		     (2px, offset 2px) is not clipped by the scroll box, with the text
+		     still aligned to the name above it. -->
+		<nav
+			aria-label={m.portal_nav_label()}
+			class="portal-nav p-noprint -mx-1 w-[calc(100%+0.5rem)] overflow-x-auto p-1
+				min-[900px]:mx-0 min-[900px]:w-auto min-[900px]:overflow-visible min-[900px]:p-0"
+		>
+			<ul class="flex gap-x-[22px] gap-y-1 whitespace-nowrap min-[900px]:flex-wrap">
 				<li>
 					<a
 						href={localizePath('/', locale)}

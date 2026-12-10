@@ -291,23 +291,30 @@
 	   §7.2 also specified a fade. There isn't one: a static fade claims "more
 	   below" while you are looking at the last entry, and an honest one needs
 	   either scroll-driven animation this suite only exercises in Chromium or
-	   a scroll listener in the layout for a decoration. */
-	.admin-nav {
+	   a scroll listener in the layout for a decoration.
+
+	   The portal's header navigation is the same kind of strip below 900px,
+	   and a hidden scrollbar there would hide sections the same way. */
+	.admin-nav,
+	.portal-nav {
 		scrollbar-width: thin;
 		scrollbar-color: var(--ui-line-strong) transparent;
 	}
 
-	.admin-nav::-webkit-scrollbar {
+	.admin-nav::-webkit-scrollbar,
+	.portal-nav::-webkit-scrollbar {
 		width: 0.5rem;
 		height: 0.5rem;
 	}
 
-	.admin-nav::-webkit-scrollbar-thumb {
+	.admin-nav::-webkit-scrollbar-thumb,
+	.portal-nav::-webkit-scrollbar-thumb {
 		border-radius: 9999px;
 		background: var(--ui-line-strong);
 	}
 
-	.admin-nav::-webkit-scrollbar-track {
+	.admin-nav::-webkit-scrollbar-track,
+	.portal-nav::-webkit-scrollbar-track {
 		background: transparent;
 	}
 
