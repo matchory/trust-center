@@ -1,5 +1,5 @@
 {
-  "id": "224f7145-2b86-4c62-900f-dd61fc86365e",
+  "id": "8c568e6c-4afd-44a3-b044-1f27d0c95382",
   "prevId": "5619098c-4991-4b54-b126-df73ee3e373e",
   "version": "7",
   "dialect": "postgresql",
@@ -220,53 +220,6 @@
           "value": "\"audit_event\".\"actor_type\" IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system', 'api-token')"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.audit_event_xid": {
-      "name": "audit_event_xid",
-      "schema": "",
-      "columns": {
-        "xid": {
-          "name": "xid",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seq": {
-          "name": "seq",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "audit_event_xid_seq_audit_event_seq_fk": {
-          "name": "audit_event_xid_seq_audit_event_seq_fk",
-          "tableFrom": "audit_event_xid",
-          "tableTo": "audit_event",
-          "columnsFrom": [
-            "seq"
-          ],
-          "columnsTo": [
-            "seq"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "audit_event_xid_xid_seq_pk": {
-          "name": "audit_event_xid_xid_seq_pk",
-          "columns": [
-            "xid",
-            "seq"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.staff_session": {
@@ -5604,6 +5557,12 @@
         },
         "used_at": {
           "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reissued_at": {
+          "name": "reissued_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

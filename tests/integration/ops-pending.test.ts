@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
@@ -53,6 +53,8 @@ const grants: string[] = [];
 const clients: string[] = [];
 const keys: string[] = [];
 let runs = 0;
+/** Set to make the next run kill its own connection, as a crash would. */
+let crashNext = false;
 
 /**
  * Sets a `setting` row's value, refusing (`conflict`) when the row no longer
@@ -73,6 +75,10 @@ beforeAll(async () => {
 			describe: (input) => `Set ${input.key} to ${input.value}`,
 			run: async (ctx, input) => {
 				runs += 1;
+				if (crashNext) {
+					crashNext = false;
+					await ctx.db.execute(sql`SELECT pg_terminate_backend(pg_backend_pid())`);
+				}
 				const [row] = await ctx.db
 					.select()
 					.from(schema.setting)
@@ -275,6 +281,34 @@ describe('pending actions', () => {
 		expect(await valueOf(key)).toBe('changed');
 		expect(await events('test_pending.set', key)).toHaveLength(0);
 		expect(await rowOf(pendingId)).toMatchObject({ outcome: 'failed' });
+		const [failure] = await events('pending_action.failed', pendingId);
+		expect(failure).toMatchObject({
+			actorId: id,
+			meta: { operation: 'test_pending.set', confirmedVia: 'console', error: 'conflict' }
+		});
+		expect(await events('pending_action.confirmed', pendingId)).toHaveLength(0);
+	});
+
+	// The connection dying mid-operation is the crash: nothing after the claim
+	// reaches the database. The claim must go with it, or the action is decided
+	// with no outcome and nothing ever retries or expires it.
+	it('a crash while confirming leaves the action undecided, and it can be confirmed again', async () => {
+		const { db, pending } = await modules();
+		const id = await person();
+		const { key, id: pendingId } = await pendingSet(await agentOf(id));
+		crashNext = true;
+
+		await expect(
+			pending.confirmPendingAction(db, { id: pendingId, staffId: id, via: 'console' })
+		).rejects.toThrow();
+
+		expect(await rowOf(pendingId)).toMatchObject({ decidedAt: null, outcome: null });
+		expect(await valueOf(key)).toBe('a');
+		expect(
+			(await pending.confirmPendingAction(db, { id: pendingId, staffId: id, via: 'console' }))
+				.outcome
+		).toBe('confirmed');
+		expect(await valueOf(key)).toBe('b');
 	});
 
 	it("only the grant's person or an admin may confirm", async () => {
@@ -343,7 +377,8 @@ describe('pending actions', () => {
 			.set({ expiresAt: new Date(Date.now() - 1000) })
 			.where(eq(schema.pendingAction.id, old.id));
 
-		expect(await pending.expirePendingActions(db, new Date())).toBeGreaterThanOrEqual(1);
+		// Scoped to this file's grants: another file's lapsed actions are theirs.
+		expect(await pending.expirePendingActions(db, new Date(), { grantIds: grants })).toBe(1);
 
 		expect(await rowOf(old.id)).toMatchObject({ outcome: 'expired' });
 		expect(await rowOf(fresh.id)).toMatchObject({ decidedAt: null });

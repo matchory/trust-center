@@ -331,12 +331,16 @@ export const setDocumentStatus = defineOperation({
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
 		await updateDocument(ctx.db, input.id, { status: input.status });
-		// Publication and archival get their own audit actions rather than
-		// hiding inside document.updated: they are the events an auditor asks
-		// about. Returning to draft is logged as archived, as the console always
-		// has: an action name is permanent once written.
+		// Publication, archival and the return to draft get their own audit
+		// actions rather than hiding inside document.updated: they are the events
+		// an auditor asks about.
 		await recordEvent(ctx.db, {
-			action: input.status === 'published' ? 'document.published' : 'document.archived',
+			action:
+				input.status === 'published'
+					? 'document.published'
+					: input.status === 'archived'
+						? 'document.archived'
+						: 'document.unpublished',
 			...audited(ctx, input.id),
 			meta: {
 				status: input.status,

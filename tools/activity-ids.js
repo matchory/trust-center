@@ -35,7 +35,7 @@
  * valid, so a second run, or a run after a restore that needed none, changes
  * nothing.
  *
- * The table's write guard (drizzle/0042) is switched off for the rewrite and on
+ * The table's write guard (drizzle/0043) is switched off for the rewrite and on
  * again inside one transaction, so a failure part-way leaves the guard and the
  * old rows exactly as they were. `audit_event` is locked first, in the order an
  * insert takes the two tables, so events written meanwhile wait rather than
@@ -48,7 +48,7 @@ export async function rebuildActivityIds(sql) {
 	return /** @type {Promise<RebuildResult>} */ (
 		sql.begin(async (tx) => {
 			const [table] = await tx`SELECT to_regclass('audit_event_xid') IS NOT NULL AS present`;
-			// Older than migration 0042: that migration derives the ids from the
+			// Older than migration 0043: that migration derives the ids from the
 			// restored rows itself when the application next starts.
 			if (!table?.present) return { status: 'absent' };
 

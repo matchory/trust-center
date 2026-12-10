@@ -18,6 +18,7 @@ import { notifySubscribers } from '../subscriptions/notify';
 import { runJob } from './runner';
 import type { Db } from '../db';
 import { expirePendingActions } from '../ops/pending';
+import { sweepOAuthTokens } from '../oauth/tokens';
 
 export { runJob };
 
@@ -115,7 +116,16 @@ export const JOBS: readonly Job[] = [
 		run: runAuditSinkBatch,
 		afterLock: runAuditSinkShip
 	},
-	{ name: 'sessions:cleanup', everyMs: 60 * 60 * 1000, run: cleanupExpiredSessions },
+	// Agents' tokens with the sessions: the same kind of dead weight, on the same
+	// clock, and not worth a timer of their own.
+	{
+		name: 'sessions:cleanup',
+		everyMs: 60 * 60 * 1000,
+		run: async (db) => {
+			await cleanupExpiredSessions(db);
+			await sweepOAuthTokens(db);
+		}
+	},
 	// Fifteen minutes: an agent's request lapses after 24 hours, and the
 	// console already hides one past its expiry, so this only records the lapse
 	// (operations spec §Agent modes) and needs no precision.

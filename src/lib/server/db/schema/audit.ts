@@ -96,7 +96,7 @@ export const auditEvent = pgTable(
  * row a new `xmin`: the audit sink and egress fan-out, which still key on
  * `xmin`, would ship and deliver the whole history again.
  *
- * Written only by a trigger on `audit_event` (drizzle/0042), with the inserting
+ * Written only by a trigger on `audit_event` (drizzle/0043), with the inserting
  * transaction's own id; a direct INSERT, UPDATE, DELETE or TRUNCATE is refused.
  * Rows from before that migration carry the `xmin` they had then, so a cursor
  * issued before it still names the same position.

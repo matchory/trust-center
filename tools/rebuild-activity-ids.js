@@ -18,7 +18,7 @@ try {
 	const result = await rebuildActivityIds(client);
 	if (result.status === 'absent') {
 		console.log(
-			'nothing to rebuild: this database predates the activity ids, and migration 0042 derives them from the restored events'
+			'nothing to rebuild: this database predates the activity ids, and migration 0043 derives them from the restored events'
 		);
 	} else if (result.status === 'current') {
 		console.log(`nothing to rebuild: the ids of all ${result.events} events fit this server`);

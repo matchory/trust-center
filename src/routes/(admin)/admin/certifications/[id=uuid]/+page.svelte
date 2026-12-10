@@ -68,7 +68,12 @@
 				<Input type="date" name="validUntil" value={dateValue(data.certification.validUntil)} />
 			</Field>
 
-			<Field label={m.admin_certificate()}>
+			<!-- The one way this field fails: the document was deleted after the page
+			     loaded, and the operation names the field (`foreignKeyFields`). -->
+			<Field
+				label={m.admin_certificate()}
+				error={form?.field === 'certificateDocumentId' ? m.admin_error_missing_document() : null}
+			>
 				<Select name="certificateDocumentId" data-testid="certification-document">
 					<option value="">—</option>
 					{#each data.documents as doc (doc.id)}

@@ -13,7 +13,7 @@ import { awaitHorizon } from '../helpers/horizon';
  * against the failure it exists for: stored ids from a server that had counted
  * further than this one, which hide the whole ledger from `/api/v1/activity`.
  *
- * A restore is simulated the way drizzle/0042's backfill writes ids: past the
+ * A restore is simulated the way drizzle/0043's backfill writes ids: past the
  * table's guard, inside one transaction. Every id in the shared database is
  * moved, and the rebuild under test is what puts them back, so the file leaves
  * the ledger readable for the files after it.
