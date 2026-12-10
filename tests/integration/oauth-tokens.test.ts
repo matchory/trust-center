@@ -11,6 +11,7 @@ import {
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { createPendingAction } from '../../src/lib/server/ops/pending';
+import { approveAuthorization } from '../../src/lib/server/oauth/authorize';
 import { createGrant, revokeGrant } from '../../src/lib/server/oauth/grants';
 import {
 	exchangeCode,
@@ -503,5 +504,86 @@ describe('sweeping tokens', () => {
 		expect(await exists(tokens.access_token)).toBe(false);
 		expect(await exists(tokens.refresh_token)).toBe(false);
 		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+	});
+});
+
+describe('consent', () => {
+	/** A person and a client with no grant yet, and the request the consent page shows. */
+	async function consentRequest() {
+		const staffId = await seedStaff(db);
+		staff.push(staffId);
+		const [client] = await db
+			.insert(oauthClient)
+			.values({
+				clientIdUrl: `${CLIENT_URL}?${randomUUID()}`,
+				host: 'agent.example',
+				metadata: {},
+				fetchedAt: new Date(),
+				cacheUntil: new Date()
+			})
+			.returning();
+		clients.push(client!.id);
+		const request = (codeVerifier: string) => ({
+			client: {
+				id: client!.id,
+				clientIdUrl: client!.clientIdUrl,
+				host: 'agent.example',
+				name: null,
+				redirectUris: [REDIRECT]
+			},
+			redirectUri: REDIRECT,
+			codeChallenge: challenge(codeVerifier),
+			state: null,
+			resource: MCP
+		});
+		const grantsOf = async () => {
+			const rows = await db
+				.select({ id: oauthGrant.id })
+				.from(oauthGrant)
+				.where(eq(oauthGrant.clientId, client!.id));
+			grants.push(...rows.map((row) => row.id).filter((id) => !grants.includes(id)));
+			return rows;
+		};
+		return { staffId, request, grantsOf, clientIdUrl: client!.clientIdUrl };
+	}
+
+	it('a consent form submitted twice creates one grant, and each code works', async () => {
+		const { staffId, request, grantsOf, clientIdUrl } = await consentRequest();
+		const codeVerifier = verifier();
+
+		// Both at once, as a double click sends them, then once more.
+		const codes = await Promise.all([
+			approveAuthorization(db, request(codeVerifier), { staffId }),
+			approveAuthorization(db, request(codeVerifier), { staffId })
+		]);
+		codes.push(await approveAuthorization(db, request(codeVerifier), { staffId }));
+
+		const rows = await grantsOf();
+		expect(rows).toHaveLength(1);
+		const created = await db
+			.select()
+			.from(auditEvent)
+			.where(
+				and(eq(auditEvent.action, 'oauth_grant.created'), eq(auditEvent.subjectId, rows[0]!.id))
+			);
+		expect(created).toHaveLength(1);
+		const tokens = await exchangeCode(db, {
+			code: codes[0]!,
+			codeVerifier,
+			redirectUri: REDIRECT,
+			clientIdUrl
+		});
+		expect(await verifyAccessToken(db, tokens.access_token, MCP)).toMatchObject({
+			grantId: rows[0]!.id
+		});
+	});
+
+	it('another request from the same client is another grant', async () => {
+		const { staffId, request, grantsOf } = await consentRequest();
+
+		await approveAuthorization(db, request(verifier()), { staffId });
+		await approveAuthorization(db, request(verifier()), { staffId });
+
+		expect(await grantsOf()).toHaveLength(2);
 	});
 });
