@@ -110,6 +110,14 @@ fallback field instead of the one that named the missing row (posture `linkDocum
 certification `certificateDocumentId`). The fix belongs in `run.ts`'s mapping, which would need to
 know which column a constraint names.
 
+**`OPS-DELETE-MODE-RACE` — an agent's delete decides its mode before the transaction.** `run.ts` reads
+`current` and picks the mode (`allowed` or `confirm`) ahead of the transaction. Updates are safe
+(`lockCurrent` plus `expectedUpdatedAt`), but a delete takes no version, so a person publishing a row
+in the window between the mode decision and the delete lets an agent's `allowed` delete remove a
+now-published row without confirmation (`documents.delete` is safe: it re-checks under FOR UPDATE).
+The fix is to decide the mode inside the transaction, with `current` read FOR UPDATE when the actor is
+OAuth. It applies to phase 1a's deletes too.
+
 **`OPS-PHASE-1C` — the JSON API.** `POST /api/v2/<operation>`, bearer tokens for the resource
 `<BASE_URL>/api/v2`, its protected-resource metadata, an OpenAPI document generated from the
 registry, `no-store`, a per-grant limit, and the consent page naming both resources when a client

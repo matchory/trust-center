@@ -160,6 +160,9 @@ export const actions: Actions = {
 		// Validated by the operation: an id that is not a uuid is a 400 on
 		// `fileId`, as it was, rather than a cast error from Postgres.
 		read: (form, event) => ({ documentId: event.params.id, fileId: form.get('fileId') }),
+		// A second submit of the same form (a double click, another tab) finds
+		// the file gone; that is the outcome the person asked for.
+		onNotFound: () => {},
 		fallbackField: 'fileId'
 	}),
 

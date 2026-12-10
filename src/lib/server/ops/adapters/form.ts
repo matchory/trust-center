@@ -85,8 +85,8 @@ interface FormActionOptions {
 	/**
 	 * A failure the page reads differently from the default mapping, such as a
 	 * refusal that renders under its own row of a list. Called before
-	 * `formFailure`, with the input `read` returned; a failure it returns is answered as is, nothing returned
-	 * leaves the default mapping to answer.
+	 * `formFailure`, with the input `read` returned; a failure it returns is
+	 * answered as is, nothing returned leaves the default mapping to answer.
 	 */
 	onFailure?: (
 		cause: OpError,

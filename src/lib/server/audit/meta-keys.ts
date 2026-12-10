@@ -200,7 +200,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'answer.updated': ['slug', 'category', 'visibility', 'position', 'confirmedVia'],
 	'answer.published': ['slug', 'category', 'visibility', 'position', 'confirmedVia'],
 	'answer.translation.updated': ['locales'],
-	'answer.deleted': [],
+	'answer.deleted': ['confirmedVia'],
 
 	// --- Certifications ------------------------------------------------------
 	'certification.created': ['slug', 'framework'],
@@ -229,7 +229,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedVia'
 	],
 	'certification.translation.updated': ['locales'],
-	'certification.deleted': [],
+	'certification.deleted': ['confirmedVia'],
 
 	// --- Posture statements --------------------------------------------------
 	'posture.created': ['slug'],
@@ -258,7 +258,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedVia'
 	],
 	'posture.translation.updated': ['locales'],
-	'posture.deleted': [],
+	'posture.deleted': ['confirmedVia'],
 
 	// --- Controls ------------------------------------------------------------
 	// `evidence` is a set of document ids the editor's `meta` override replaces
@@ -285,7 +285,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedVia'
 	],
 	'control.translation.updated': ['locales'],
-	'control.deleted': [],
+	'control.deleted': ['confirmedVia'],
 	'control_group.created': ['slug'],
 	'control_group.updated': [],
 	'control_group.deleted': [],
@@ -323,7 +323,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedVia'
 	],
 	'subprocessor.translation.updated': ['locales'],
-	'subprocessor.deleted': [],
+	'subprocessor.deleted': ['confirmedVia'],
 
 	// --- Update posts --------------------------------------------------------
 	// The subject type is `update_post` while the action reads `update.*`; the

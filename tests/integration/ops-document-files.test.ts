@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
 /**
@@ -399,7 +400,9 @@ describe('document file operations', () => {
 			.select()
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		expect(pending!.description).toBe(`Delete a file of the published document ${created.slug}`);
+		expect(pending!.description).toBe(
+			`Delete the current de file (version 1) of the published document ${created.slug}`
+		);
 
 		const confirmed = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
@@ -410,5 +413,37 @@ describe('document file operations', () => {
 		expect(await storedObjects()).toBe(before - 1);
 		const [event] = await events('document_file.deleted', uploaded.fileId);
 		expect(event!.meta).toMatchObject({ documentId: created.id, confirmedVia: 'console' });
+	});
+
+	it('the console form deleting a file that is already gone answers saved, and records one event', async () => {
+		const id = await person();
+		const created = await newDocument(inConsole(id));
+		const uploaded = (await run('documents.upload_file', inConsole(id), {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		})) as { fileId: string };
+
+		// A double click or a second tab submits the same form twice; the row
+		// being gone is what the person asked for, not a 404 page.
+		const { actions } =
+			await import('../../src/routes/(admin)/admin/documents/[id=uuid]/+page.server');
+		const submit = () => {
+			const form = new FormData();
+			form.set('fileId', uploaded.fileId);
+			const event = fakeRequestEvent({
+				params: { id: created.id },
+				locals: { staff: { id }, locale: 'en' } as never
+			});
+			const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+			return (actions.deleteFile as (event: unknown) => Promise<unknown>)({ ...event, request });
+		};
+
+		expect(await submit()).toEqual({ saved: true });
+		expect(await submit()).toEqual({ saved: true });
+		expect(await events('document_file.deleted', uploaded.fileId)).toHaveLength(1);
 	});
 });

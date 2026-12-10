@@ -31,7 +31,8 @@ async function modules() {
 	const { getOperation } = await import('../../src/lib/server/ops/registry');
 	await import('../../src/lib/server/ops/index');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
-	return { db: getDb(), schema, getOperation, runOperation };
+	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
+	return { db: getDb(), schema, getOperation, runOperation, confirmPendingAction };
 }
 
 const staff: string[] = [];
@@ -322,11 +323,28 @@ describe('subprocessor operations', () => {
 		const created = await newSubprocessor(inConsole(id));
 		await run('subprocessors.update', inConsole(id), updateInput(created, { published: true }));
 
-		expect(await caught(run('subprocessors.delete', agent, { id: created.id }))).toMatchObject({
-			code: 'confirmation_required'
-		});
+		const refusal = (await caught(run('subprocessors.delete', agent, { id: created.id }))) as {
+			code: string;
+			pendingActionId: string;
+		};
+		expect(refusal.code).toBe('confirmation_required');
 		expect(await run('subprocessors.get', agent, { id: created.id })).toMatchObject({
 			published: true
+		});
+		// A confirmed delete is audited as the person's, naming the agent and the
+		// surface that confirmed (operations spec §Agent modes).
+		const { confirmPendingAction, db } = await modules();
+		const confirmed = await confirmPendingAction(db, {
+			id: refusal.pendingActionId,
+			staffId: id,
+			via: 'console'
+		});
+		expect(confirmed.outcome).toBe('confirmed');
+		const [deleted] = await events('subprocessor.deleted', created.id);
+		expect(deleted).toMatchObject({
+			actorId: id,
+			actorGrantId: agent.via.grantId,
+			meta: { confirmedVia: 'console' }
 		});
 	});
 });

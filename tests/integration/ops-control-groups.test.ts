@@ -90,7 +90,6 @@ type AdminGroup = {
 async function newGroup(actor: Actor, translations: Record<string, Record<string, string>> = {}) {
 	const created = (await run('control_groups.create', actor, {
 		slug: `ops-group-${randomUUID().slice(0, 8)}`,
-		position: 0,
 		translations
 	})) as AdminGroup;
 	groups.push(created.id);
@@ -121,6 +120,11 @@ async function addControl(groupId: string) {
 }
 
 describe('control group operations', () => {
+	it('create without a position puts the group first, as the console does', async () => {
+		const id = await person();
+		expect(await newGroup(inConsole(id))).toMatchObject({ position: 0 });
+	});
+
 	it('create writes control_group.created with the console meta and the names', async () => {
 		const id = await person();
 		const created = await newGroup(inConsole(id), { en: { name: 'Access', description: 'Who' } });

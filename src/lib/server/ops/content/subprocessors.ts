@@ -276,7 +276,13 @@ export const deleteSubprocessorOp = defineOperation({
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
 		if (!(await deleteSubprocessor(ctx.db, input.id))) throw new OpError('not_found');
-		await recordEvent(ctx.db, { action: 'subprocessor.deleted', ...audited(ctx, input.id) });
+		await recordEvent(ctx.db, {
+			action: 'subprocessor.deleted',
+			...audited(ctx, input.id),
+			// Only a confirmed delete has anything to say: a console delete keeps the
+			// event without meta.
+			meta: ctx.confirmedVia ? { confirmedVia: ctx.confirmedVia } : undefined
+		});
 		return { deleted: true as const };
 	}
 });

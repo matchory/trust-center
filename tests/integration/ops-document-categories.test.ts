@@ -93,7 +93,6 @@ async function newCategory(
 ) {
 	const created = (await run('document_categories.create', actor, {
 		slug: `ops-cat-${randomUUID().slice(0, 8)}`,
-		position: 0,
 		translations
 	})) as AdminCategory;
 	categories.push(created.id);
@@ -140,6 +139,11 @@ async function addDocument(categoryId: string) {
 }
 
 describe('document category operations', () => {
+	it('create without a position puts the category first, as the console does', async () => {
+		const id = await person();
+		expect(await newCategory(inConsole(id))).toMatchObject({ position: 0 });
+	});
+
 	it('create writes document_category.created with the console meta and the names', async () => {
 		const id = await person();
 		const created = await newCategory(inConsole(id), {

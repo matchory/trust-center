@@ -100,7 +100,7 @@ export const createControlGroupOp = defineOperation({
 	role: 'approver',
 	agent: 'allowed',
 	uniqueField: 'slug',
-	input: z.object({ slug: slugField, position: z.number().int(), ...names }),
+	input: z.object({ slug: slugField, position: z.number().int().default(0), ...names }),
 	output: groupAdmin,
 	run: async (ctx, input) => {
 		const id = await createControlGroup(ctx.db, { slug: input.slug, position: input.position });

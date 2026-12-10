@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '../../../content-types';
 import { translationAction } from '../../admin/actions';
@@ -465,16 +465,30 @@ export const deleteDocumentFileOp = defineOperation({
 	destructive: true,
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: document.slug, status: document.status })
+			.select({
+				slug: document.slug,
+				status: document.status,
+				locale: documentFile.locale,
+				version: documentFile.version,
+				isCurrent: documentFile.isCurrent
+			})
 			.from(document)
+			.leftJoin(
+				documentFile,
+				and(eq(documentFile.documentId, document.id), eq(documentFile.id, input.fileId))
+			)
 			.where(eq(document.id, input.documentId));
 		return row ?? null;
 	},
 	// Only a published document's files are in front of visitors; a draft's or
 	// an archived one's are edited freely.
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
+	// Names the file, so the person confirming sees which of the document's
+	// versions goes, not only that one does.
 	describe: (input, current) =>
-		`Delete a file of the published document ${current?.slug ?? input.documentId}`,
+		current?.locale
+			? `Delete the ${current.isCurrent ? 'current ' : ''}${current.locale} file (version ${current.version}) of the published document ${current.slug}`
+			: `Delete a file of the published document ${current?.slug ?? input.documentId}`,
 	input: z.object({ documentId: z.string().uuid(), fileId: z.string().uuid() }),
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {

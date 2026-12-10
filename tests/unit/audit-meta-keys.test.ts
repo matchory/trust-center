@@ -444,6 +444,9 @@ function collectMetaKeys(
 		return;
 	}
 
+	// A branch of `undefined` publishes no key (`recordEvent` stores `null`).
+	if (ts.isIdentifier(inner) && inner.text === 'undefined') return;
+
 	if (ts.isConditionalExpression(inner)) {
 		collectMetaKeys(inner.whenTrue, file, source, keys, unresolved);
 		collectMetaKeys(inner.whenFalse, file, source, keys, unresolved);

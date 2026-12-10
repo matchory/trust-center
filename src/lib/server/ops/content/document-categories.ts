@@ -99,7 +99,7 @@ export const createDocumentCategoryOp = defineOperation({
 	role: 'approver',
 	agent: 'allowed',
 	uniqueField: 'slug',
-	input: z.object({ slug: slugField, position: z.number().int(), ...names }),
+	input: z.object({ slug: slugField, position: z.number().int().default(0), ...names }),
 	output: categoryAdmin,
 	run: async (ctx, input) => {
 		const id = await createCategory(ctx.db, { slug: input.slug, position: input.position });
