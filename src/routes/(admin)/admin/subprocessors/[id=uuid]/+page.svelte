@@ -67,8 +67,16 @@
 				<Input name="hostingProvider" value={data.subprocessor.hostingProvider ?? ''} />
 			</Field>
 
-			<Field label={m.admin_dpa_url()}>
-				<Input name="dpaUrl" type="url" value={data.subprocessor.dpaUrl ?? ''} />
+			<Field
+				label={m.admin_dpa_url()}
+				error={form?.field === 'dpaUrl' ? m.admin_dpa_url_error() : null}
+			>
+				<Input
+					name="dpaUrl"
+					type="url"
+					invalid={form?.field === 'dpaUrl'}
+					value={data.subprocessor.dpaUrl ?? ''}
+				/>
 			</Field>
 
 			<Field label={m.admin_started_at()}>

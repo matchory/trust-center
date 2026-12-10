@@ -322,6 +322,7 @@
 	"admin_document_visibility_unpublished": "Nicht im Portal. Solange es nicht veröffentlicht ist, erreicht es niemand, unabhängig vom Umfang unten.",
 	"admin_domain": "Domain",
 	"admin_dpa_url": "AVV-Link",
+	"admin_dpa_url_error": "Geben Sie eine Webadresse ein, die mit https:// oder http:// beginnt.",
 	"admin_egress_reason_destination_denied": "Der Host verweist auf eine Adresse, die nicht angesprochen werden darf.",
 	"admin_egress_reason_egress_disabled": "Es wurde nichts gesendet: Der Versand von Ereignissen ist abgeschaltet (EVENT_EGRESS_ENABLED).",
 	"admin_egress_reason_http_status": "Der Empfänger hat nicht mit einem Erfolgsstatus geantwortet.",

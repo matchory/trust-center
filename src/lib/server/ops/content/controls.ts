@@ -240,7 +240,10 @@ export const deleteControlOp = defineOperation({
 		const [row] = await ctx.db
 			.select({ slug: control.slug, published: control.published })
 			.from(control)
-			.where(eq(control.id, input.id));
+			.where(eq(control.id, input.id))
+			// Locked: the runner decides the mode from this in the delete's own
+			// transaction, so a publish cannot slip in between.
+			.for('update');
 		return row ?? null;
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),

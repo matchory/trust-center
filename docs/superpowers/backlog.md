@@ -110,14 +110,6 @@ fallback field instead of the one that named the missing row (posture `linkDocum
 certification `certificateDocumentId`). The fix belongs in `run.ts`'s mapping, which would need to
 know which column a constraint names.
 
-**`OPS-DELETE-MODE-RACE` — an agent's delete decides its mode before the transaction.** `run.ts` reads
-`current` and picks the mode (`allowed` or `confirm`) ahead of the transaction. Updates are safe
-(`lockCurrent` plus `expectedUpdatedAt`), but a delete takes no version, so a person publishing a row
-in the window between the mode decision and the delete lets an agent's `allowed` delete remove a
-now-published row without confirmation (`documents.delete` is safe: it re-checks under FOR UPDATE).
-The fix is to decide the mode inside the transaction, with `current` read FOR UPDATE when the actor is
-OAuth. It applies to phase 1a's deletes too.
-
 **`AGENT-ELICITATION` — confirming an agent's request in the client itself.** Phase 1a serves MCP
 statelessly, which has no session to route a client's elicitation answer back to, so every
 publish an agent asks for is confirmed in the console. The spec's elicitation path needs session
@@ -431,6 +423,13 @@ answers, `MCP_RATE_LIMIT_PER_MINUTE` in a bucket of its own, and refusals audite
 the consent page names the one it opens. The token endpoint no longer defaults `resource` to `/mcp`:
 omitted, it is the code's or the grant's own (RFC 8707 §2.2). `ops-parity.test.ts` checks the OpenAPI
 document names exactly MCP's tools.
+
+**`OPS-DELETE-MODE-RACE` — an agent's delete decided its mode before the transaction.** The
+runner now decides an agent's mode inside the operation's own transaction, and every delete's
+`current` reads its row `FOR UPDATE` (`documents.delete_file` locks the document), so a publish
+racing the delete is waited for and the delete asks for confirmation. A pending action is written
+in that transaction and the `confirmation_required` thrown after it commits. Pinned by
+`ops-certifications.test.ts`'s "a delete racing a publish…", which fails with either half removed.
 
 **`OPS-PHASE-1B` — the remaining content types on operations.** Control groups, certifications,
 subprocessors, posture statements, document categories and documents (with `set_status`,

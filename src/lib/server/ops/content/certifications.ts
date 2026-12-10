@@ -239,7 +239,10 @@ export const deleteCertificationOp = defineOperation({
 		const [row] = await ctx.db
 			.select({ slug: certification.slug, published: certification.published })
 			.from(certification)
-			.where(eq(certification.id, input.id));
+			.where(eq(certification.id, input.id))
+			// Locked: the runner decides the mode from this in the delete's own
+			// transaction, so a publish cannot slip in between.
+			.for('update');
 		return row ?? null;
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),

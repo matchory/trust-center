@@ -260,7 +260,10 @@ export const deletePostureOp = defineOperation({
 		const [row] = await ctx.db
 			.select({ slug: postureStatement.slug, published: postureStatement.published })
 			.from(postureStatement)
-			.where(eq(postureStatement.id, input.id));
+			.where(eq(postureStatement.id, input.id))
+			// Locked: the runner decides the mode from this in the delete's own
+			// transaction, so a publish cannot slip in between.
+			.for('update');
 		return row ?? null;
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),

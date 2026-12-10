@@ -220,6 +220,24 @@ describe('subprocessor operations', () => {
 		});
 	});
 
+	// The portal renders it as an href, and an agent may edit it on a
+	// published row without confirmation.
+	it('a dpaUrl that is not http or https is invalid on dpaUrl', async () => {
+		const id = await person();
+		const created = await newSubprocessor(inConsole(id));
+		for (const dpaUrl of ['javascript:alert(1)', 'data:text/html,x', 'not a url']) {
+			expect(
+				await caught(run('subprocessors.update', inConsole(id), updateInput(created, { dpaUrl })))
+			).toMatchObject({ code: 'invalid', field: 'dpaUrl' });
+		}
+		const updated = (await run(
+			'subprocessors.update',
+			inConsole(id),
+			updateInput(created, { dpaUrl: 'https://hetzner.example/dpa.pdf' })
+		)) as { dpaUrl: string | null };
+		expect(updated.dpaUrl).toBe('https://hetzner.example/dpa.pdf');
+	});
+
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
 		const id = await person();
 		const created = await newSubprocessor(inConsole(id));

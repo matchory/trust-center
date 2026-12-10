@@ -477,7 +477,10 @@ export const deleteDocumentFileOp = defineOperation({
 				documentFile,
 				and(eq(documentFile.documentId, document.id), eq(documentFile.id, input.fileId))
 			)
-			.where(eq(document.id, input.documentId));
+			.where(eq(document.id, input.documentId))
+			// The document only: the file side of an outer join cannot be locked,
+			// and the document's status is what the mode is decided from.
+			.for('update', { of: document });
 		return row ?? null;
 	},
 	// Only a published document's files are in front of visitors; a draft's or
