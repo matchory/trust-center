@@ -186,7 +186,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'document.deleted': ['files'],
 	'document.downloaded': ['documentId', 'locale', 'version', 'sha256', 'tier', 'watermarked'],
 	'document_file.uploaded': ['documentId', 'locale', 'sha256', 'filename'],
-	'document_file.deleted': ['documentId'],
+	// `confirmedVia` when a person confirmed an agent's deletion from a published
+	// document (operations spec §Agent modes).
+	'document_file.deleted': ['documentId', 'confirmedVia'],
 	'document_category.created': ['slug'],
 	'document_category.updated': [],
 	'document_category.deleted': [],

@@ -4,23 +4,28 @@ import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '../../../content-types';
 import { translationAction } from '../../admin/actions';
 import { documentGroupIds, setDocumentGroups } from '../../access/groups';
 import { recordEvent } from '../../audit';
+import { getConfig } from '../../config';
 import {
+	addDocumentFile,
 	createDocument,
 	deleteDocument,
+	deleteDocumentFile,
 	getDocumentForAdmin,
 	listDocumentsForAdmin,
 	setDocumentTranslation,
 	updateDocument
 } from '../../content/documents';
 import type { Db } from '../../db';
-import { document } from '../../db/schema';
+import { document, documentFile } from '../../db/schema';
 import { slugField } from '../../slug';
-import { getStorage } from '../../storage';
+import { getStorage, newStorageKey } from '../../storage';
+import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '../../upload';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	expectedUpdatedAt,
 	lockCurrent,
+	optionalDate,
 	publishOnly,
 	readTranslationInput,
 	translationsInput,
@@ -30,9 +35,10 @@ import {
 /**
  * The documents editor's actions as operations (operations spec §Operations),
  * one to one with `admin/documents/*`, so their audit events are the
- * console's events. Files are not here: an upload is bytes, which no agent
- * sends through a tool call. Every content section is open to approvers, so
- * every operation here needs `approver`.
+ * console's events. A file travels as base64 in `documents.upload_file`, which
+ * is the one upload path: the console's multipart action encodes what it read
+ * and calls it. Every content section is open to approvers, so every
+ * operation here needs `approver`.
  */
 
 const documentAdmin = z.object({
@@ -343,6 +349,141 @@ export const deleteDocumentOp = defineOperation({
 	}
 });
 
+export const uploadDocumentFile = defineOperation({
+	name: 'documents.upload_file',
+	summary:
+		"Upload a PDF as a document's next version in one locale, which becomes its current file. Send the bytes as base64 in contentBase64; the filename is display only. validFrom and validUntil are optional dates.",
+	role: 'approver',
+	// A new version of a published document is what visitors read from then
+	// on, which the console lets an approver do without a second person, and
+	// so does an agent: the file list and the audit log name every upload.
+	agent: 'allowed',
+	input: z.object({
+		documentId: z.string().uuid(),
+		locale: z.string(),
+		filename: z.string().min(1).max(255),
+		contentBase64: z.base64(),
+		validFrom: optionalDate,
+		validUntil: optionalDate
+	}),
+	output: z.object({
+		fileId: z.string(),
+		version: z.number(),
+		sizeBytes: z.number(),
+		pageCount: z.number()
+	}),
+	run: async (ctx, input) => {
+		const config = getConfig();
+		if (!config.locales.includes(input.locale)) {
+			throw new OpError('invalid', { field: 'locale', detail: 'not an enabled locale' });
+		}
+		const [owner] = await ctx.db
+			.select({ id: document.id })
+			.from(document)
+			.where(eq(document.id, input.documentId))
+			.for('update');
+		// Before anything is stored: a document that is not there must not
+		// leave an object behind for nothing to name.
+		if (!owner) throw new OpError('not_found');
+
+		const bytes = new Uint8Array(Buffer.from(input.contentBase64, 'base64'));
+		const file = { filename: baseName(input.filename), contentType: 'application/pdf', bytes };
+		let pageCount: number;
+		try {
+			checkUploadBytes(file, {
+				maxBytes: config.maxUploadBytes,
+				allowedTypes: ['application/pdf']
+			});
+			// Bytes are not what watermarking costs, pages are (readPdfPageCount):
+			// refused before storage, and the count it read is kept on the file.
+			pageCount = await readPdfPageCount(bytes, config.maxPdfPages);
+		} catch (cause) {
+			if (cause instanceof UploadRejected) {
+				throw new OpError('invalid', { field: 'contentBase64', detail: cause.message });
+			}
+			throw cause;
+		}
+
+		const storage = getStorage();
+		const stored = await storage.put(newStorageKey(), bytes);
+		try {
+			const fileId = await addDocumentFile(ctx.db, {
+				documentId: input.documentId,
+				locale: input.locale,
+				storageKey: stored.key,
+				sha256: stored.sha256,
+				sizeBytes: stored.size,
+				filename: file.filename,
+				contentType: file.contentType,
+				pageCount,
+				validFrom: input.validFrom ? new Date(input.validFrom) : null,
+				validUntil: input.validUntil ? new Date(input.validUntil) : null,
+				uploadedByStaffId: ctx.actor.staffId
+			});
+			await recordEvent(ctx.db, {
+				action: 'document_file.uploaded',
+				actor: actorToAudit(ctx.actor),
+				subjectType: 'document_file',
+				subjectId: fileId,
+				ip: ctx.ip,
+				ua: ctx.ua,
+				meta: {
+					documentId: input.documentId,
+					locale: input.locale,
+					sha256: stored.sha256,
+					filename: file.filename
+				}
+			});
+			const [row] = await ctx.db
+				.select({ version: documentFile.version })
+				.from(documentFile)
+				.where(eq(documentFile.id, fileId));
+			return { fileId, version: row!.version, sizeBytes: stored.size, pageCount };
+		} catch (cause) {
+			// The row and its event roll back with the transaction; the object
+			// is outside it, and would otherwise sit in storage with nothing
+			// naming it.
+			await storage.delete(stored.key).catch(() => {});
+			throw cause;
+		}
+	}
+});
+
+export const deleteDocumentFileOp = defineOperation({
+	name: 'documents.delete_file',
+	summary:
+		'Delete one stored file of a document. On a published document it waits for your person to confirm it: visitors may be reading that file.',
+	role: 'approver',
+	destructive: true,
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({ slug: document.slug, status: document.status })
+			.from(document)
+			.where(eq(document.id, input.documentId));
+		return row ?? null;
+	},
+	// Only a published document's files are in front of visitors; a draft's or
+	// an archived one's are edited freely.
+	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
+	describe: (input, current) =>
+		`Delete a file of the published document ${current?.slug ?? input.documentId}`,
+	input: z.object({ documentId: z.string().uuid(), fileId: z.string().uuid() }),
+	output: z.object({ deleted: z.literal(true) }),
+	run: async (ctx, input) => {
+		const existed = await deleteDocumentFile(ctx.db, {
+			fileId: input.fileId,
+			documentId: input.documentId,
+			actor: actorToAudit(ctx.actor),
+			ip: ctx.ip,
+			ua: ctx.ua,
+			confirmedVia: ctx.confirmedVia,
+			storage: getStorage()
+		});
+		if (!existed) throw new OpError('not_found');
+		return { deleted: true as const };
+	}
+});
+
 export const DOCUMENT_OPERATIONS = [
 	listDocuments,
 	getDocument,
@@ -350,5 +491,7 @@ export const DOCUMENT_OPERATIONS = [
 	updateDocumentOp,
 	setDocumentTranslations,
 	setDocumentStatus,
-	deleteDocumentOp
+	deleteDocumentOp,
+	uploadDocumentFile,
+	deleteDocumentFileOp
 ];

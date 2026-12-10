@@ -4,6 +4,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffUser } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { mcpMaxBodyBytes } from '#lib/server/mcp/limits.ts';
 import { buildMcpServer } from '#lib/server/mcp/server.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
 import { verifyAccessToken } from '#lib/server/oauth/tokens.ts';
@@ -88,7 +89,9 @@ export const POST: RequestHandler = async (event) => {
 	});
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
-		enableJsonResponse: true
+		enableJsonResponse: true,
+		// An upload is base64 in the body; see mcpMaxBodyBytes.
+		maxRequestBodySize: mcpMaxBodyBytes(config.maxUploadBytes)
 	});
 	await server.connect(transport);
 	const response = await transport.handleRequest(request);

@@ -48,7 +48,7 @@ COPY --from=build --chown=65532:65532 /data /data
 ENV NODE_ENV=production \
     PORT=3000 \
     STORAGE_DIR=/data/storage \
-    BODY_SIZE_LIMIT=32M
+    BODY_SIZE_LIMIT=40M
 
 EXPOSE 3000
 

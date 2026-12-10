@@ -89,7 +89,7 @@ export default defineConfig({
 			// PROTOCOL_HEADER is set — which is right behind a TLS-terminating
 			// proxy and wrong here, and would 403 every form POST as a CSRF
 			// mismatch against the browser's `http://localhost` Origin.
-			// BODY_SIZE_LIMIT mirrors the Dockerfile's 32M rather than taking the
+			// BODY_SIZE_LIMIT mirrors the Dockerfile's 40M rather than taking the
 			// adapter's 512K default: the over-size upload case posts more than
 			// half a megabyte on purpose, and must reach the route's own refusal
 			// rather than the adapter's.
@@ -97,7 +97,7 @@ export default defineConfig({
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: PREVIEW,
 				PORT: '4173',
-				BODY_SIZE_LIMIT: '32M',
+				BODY_SIZE_LIMIT: '40M',
 				BASE_URL: PREVIEW,
 				DATABASE_URL: databaseUrl,
 				MAX_PDF_PAGES: '5',

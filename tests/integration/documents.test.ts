@@ -400,7 +400,12 @@ describe('deleting documents and their files', () => {
 		// object nothing named, and the throw skipped the audit event.
 		const { documentId } = await seedPublishedDocument();
 		const { fileId, key } = await seedFile(documentId);
-		const input = { fileId, documentId, staffUserId, ip: undefined };
+		const input = {
+			fileId,
+			documentId,
+			actor: { type: 'staff' as const, id: staffUserId },
+			ip: undefined
+		};
 
 		await expect(deleteDocumentFile(db, { ...input, storage: failing })).rejects.toThrow(
 			'store unavailable'
@@ -417,7 +422,13 @@ describe('deleting documents and their files', () => {
 	it('records a file deletion once, however often it is submitted', async () => {
 		const { documentId } = await seedPublishedDocument();
 		const { fileId } = await seedFile(documentId);
-		const input = { fileId, documentId, staffUserId, ip: undefined, storage };
+		const input = {
+			fileId,
+			documentId,
+			actor: { type: 'staff' as const, id: staffUserId },
+			ip: undefined,
+			storage
+		};
 
 		expect(await deleteDocumentFile(db, input)).toBe(true);
 		expect(await deleteDocumentFile(db, input)).toBe(false);
@@ -433,7 +444,13 @@ describe('deleting documents and their files', () => {
 			position: 1
 		});
 
-		const input = { fileId, documentId: otherId, staffUserId, ip: undefined, storage };
+		const input = {
+			fileId,
+			documentId: otherId,
+			actor: { type: 'staff' as const, id: staffUserId },
+			ip: undefined,
+			storage
+		};
 		expect(await deleteDocumentFile(db, input)).toBe(false);
 		expect(await db.select().from(documentFile).where(eq(documentFile.id, fileId))).toHaveLength(1);
 		expect(await storage.stat(key)).not.toBeNull();

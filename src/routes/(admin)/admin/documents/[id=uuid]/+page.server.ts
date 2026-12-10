@@ -1,29 +1,26 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { z } from 'zod';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { documentGroupIds, listGroups } from '#lib/server/access/groups.ts';
 import { documentGrantCount } from '#lib/server/access/grants.ts';
 import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
-import { queryEvents, recordEvent } from '#lib/server/audit/index.ts';
+import { queryEvents } from '#lib/server/audit/index.ts';
 import { auditHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import {
-	addDocumentFile,
-	deleteDocumentFile,
-	getDocumentForAdmin,
-	listCategories
-} from '#lib/server/content/documents.ts';
+import { getDocumentForAdmin, listCategories } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
-import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import { formAction, formFailure, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
 import {
+	deleteDocumentFileOp,
 	deleteDocumentOp,
 	setDocumentStatus,
 	setDocumentTranslations,
-	updateDocumentOp
+	updateDocumentOp,
+	uploadDocumentFile
 } from '#lib/server/ops/content/documents.ts';
-import { getStorage, newStorageKey } from '#lib/server/storage/index.ts';
-import { readPdfPageCount, readUpload, UploadRejected } from '#lib/server/upload.ts';
+import { OpError } from '#lib/server/ops/errors.ts';
+import { runOperation } from '#lib/server/ops/run.ts';
+import { readUpload, UploadRejected } from '#lib/server/upload.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const ALLOWED_UPLOAD_TYPES = ['application/pdf'] as const;
@@ -64,9 +61,8 @@ export const load: PageServerLoad = async ({ params }) => {
 	};
 };
 
-function optionalDate(value: FormDataEntryValue | null): Date | null {
-	const text = String(value ?? '').trim();
-	return text ? new Date(text) : null;
+function optionalDate(value: FormDataEntryValue | null): string | null {
+	return String(value ?? '').trim() || null;
 }
 
 export const actions: Actions = {
@@ -105,85 +101,64 @@ export const actions: Actions = {
 		fallbackField: 'status'
 	}),
 
+	// Hand-written, because it must read multipart; everything after the read is
+	// the operation an agent's upload runs, with the bytes as base64 (operations
+	// spec §Transports). The notices stay what they always were: `readUpload`
+	// words the type and size, and the operation's refusal of the bytes is
+	// mapped back to the `file` field the pane renders.
 	uploadFile: async (event) => {
 		const form = await event.request.formData();
 		const locale = String(form.get('locale'));
 		if (!getConfig().locales.includes(locale))
 			return fail<AdminActionFailure>(400, { field: 'locale' });
 
+		const rejected = (message: string) =>
+			// Carries the locale so the notice renders in the pane the operator
+			// uploaded from. Every pane is mounted now, so an unscoped notice
+			// appears once per locale.
+			fail<AdminActionFailure>(400, { field: 'file', locale, message });
+
 		let upload;
-		let pageCount: number;
 		try {
 			upload = await readUpload(form, 'file', {
 				maxBytes: getConfig().maxUploadBytes,
 				allowedTypes: ALLOWED_UPLOAD_TYPES
 			});
-			// Bytes are not what watermarking costs — see readPdfPageCount. Checked
-			// here rather than at download time, so a file that would be expensive
-			// to serve never reaches storage in the first place. The count it read
-			// is kept: parsing the PDF is the cost, and the operator wants the
-			// number on the file list.
-			pageCount = await readPdfPageCount(upload.bytes, getConfig().maxPdfPages);
 		} catch (cause) {
-			// Carries the locale so the notice renders in the pane the operator
-			// uploaded from. Every pane is mounted now, so an unscoped notice
-			// appears once per locale.
-			if (cause instanceof UploadRejected)
-				return fail<AdminActionFailure>(400, { field: 'file', locale, message: cause.message });
+			if (cause instanceof UploadRejected) return rejected(cause.message);
 			throw cause;
 		}
 
-		const stored = await getStorage().put(newStorageKey(), upload.bytes);
-		const db = getDb();
-
-		const fileId = await addDocumentFile(db, {
-			documentId: event.params.id,
-			locale,
-			storageKey: stored.key,
-			sha256: stored.sha256,
-			sizeBytes: stored.size,
-			filename: upload.filename,
-			contentType: upload.contentType,
-			pageCount,
-			validFrom: optionalDate(form.get('validFrom')),
-			validUntil: optionalDate(form.get('validUntil')),
-			uploadedByStaffId: event.locals.staff!.id
-		});
-
-		await recordEvent(db, {
-			action: 'document_file.uploaded',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'document_file',
-			subjectId: fileId,
-			ip: clientIp(event) ?? undefined,
-			meta: {
-				documentId: event.params.id,
-				locale,
-				sha256: stored.sha256,
-				filename: upload.filename
+		try {
+			await runOperation(
+				uploadDocumentFile,
+				{ staffId: event.locals.staff!.id, via: { kind: 'console' } },
+				{
+					documentId: event.params.id,
+					locale,
+					filename: upload.filename,
+					contentBase64: Buffer.from(upload.bytes).toString('base64'),
+					validFrom: optionalDate(form.get('validFrom')),
+					validUntil: optionalDate(form.get('validUntil'))
+				},
+				{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
+			);
+		} catch (cause) {
+			if (cause instanceof OpError && cause.code === 'invalid' && cause.field === 'contentBase64') {
+				return rejected(cause.detail ?? '');
 			}
-		});
+			return formFailure(cause, 'file');
+		}
 
 		return { saved: true };
 	},
 
-	deleteFile: async (event) => {
-		const form = await event.request.formData();
-		const fileId = z.string().uuid().safeParse(form.get('fileId'));
-		// Validated rather than passed through: an id that is not a uuid reaches
-		// Postgres as a cast error and 500s a page that should have said no.
-		if (!fileId.success) return fail<AdminActionFailure>(400, { field: 'fileId' });
-
-		await deleteDocumentFile(getDb(), {
-			fileId: fileId.data,
-			documentId: event.params.id,
-			staffUserId: event.locals.staff!.id,
-			ip: clientIp(event) ?? undefined,
-			storage: getStorage()
-		});
-
-		return { saved: true };
-	},
+	deleteFile: formAction(deleteDocumentFileOp, {
+		// Validated by the operation: an id that is not a uuid is a 400 on
+		// `fileId`, as it was, rather than a cast error from Postgres.
+		read: (form, event) => ({ documentId: event.params.id, fileId: form.get('fileId') }),
+		fallbackField: 'fileId'
+	}),
 
 	// The ladder `DOC-TAKEDOWN-IS-DELETE` put on this screen is the operation's
 	// precondition, so the one screen this is reachable from is not the only

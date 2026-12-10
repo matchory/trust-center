@@ -10,7 +10,8 @@ import {
 	documentCategory,
 	documentCategoryTranslation,
 	documentFile,
-	documentTranslation
+	documentTranslation,
+	type ConfirmedVia
 } from '../db/schema';
 
 export type { DocumentStatus, DocumentTier } from '../../content-types';
@@ -527,8 +528,11 @@ export async function deleteDocumentFile(
 	input: {
 		fileId: string;
 		documentId: string;
-		staffUserId: string;
+		actor: AuditActor;
 		ip: string | undefined;
+		ua?: string;
+		/** Set when a person confirmed an agent's pending deletion. */
+		confirmedVia?: ConfirmedVia;
 		storage: StorageAdapter;
 	}
 ): Promise<boolean> {
@@ -544,11 +548,15 @@ export async function deleteDocumentFile(
 		await input.storage.delete(row.storageKey);
 		await recordEvent(tx, {
 			action: 'document_file.deleted',
-			actor: { type: 'staff', id: input.staffUserId },
+			actor: input.actor,
 			subjectType: 'document_file',
 			subjectId: input.fileId,
 			ip: input.ip,
-			meta: { documentId: input.documentId }
+			ua: input.ua,
+			meta: {
+				documentId: input.documentId,
+				...(input.confirmedVia && { confirmedVia: input.confirmedVia })
+			}
 		});
 		return true;
 	});

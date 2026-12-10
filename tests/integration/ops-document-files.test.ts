@@ -1,0 +1,414 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, eq, inArray } from 'drizzle-orm';
+import { PDFDocument } from 'pdf-lib';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { seedStaff } from '../setup/fixtures';
+
+/**
+ * The document file operations (operations spec §Operations): an agent sends
+ * a file as base64, and what it stores, records and refuses is what the
+ * console's upload does.
+ */
+let storageDir: string;
+const MAX_PAGES = 3;
+
+beforeAll(async () => {
+	storageDir = await mkdtemp(join(tmpdir(), 'ops-document-files-'));
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		MAX_UPLOAD_MB: '1',
+		MAX_PDF_PAGES: String(MAX_PAGES),
+		STORAGE_DIR: storageDir
+	});
+});
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	const { getOperation } = await import('../../src/lib/server/ops/registry');
+	await import('../../src/lib/server/ops/index');
+	const { runOperation } = await import('../../src/lib/server/ops/run');
+	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
+	return { db: getDb(), schema, getOperation, runOperation, confirmPendingAction };
+}
+
+const staff: string[] = [];
+const grants: string[] = [];
+const clients: string[] = [];
+const documents: string[] = [];
+const categories: string[] = [];
+
+afterAll(async () => {
+	const { db, schema } = await modules();
+	// Documents first: they reference the categories, and their files cascade.
+	if (documents.length > 0) {
+		await db.delete(schema.document).where(inArray(schema.document.id, documents));
+	}
+	if (categories.length > 0) {
+		await db.delete(schema.documentCategory).where(inArray(schema.documentCategory.id, categories));
+	}
+	if (grants.length > 0) {
+		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
+		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
+	}
+	if (clients.length > 0) {
+		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
+	}
+	if (staff.length > 0)
+		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+});
+
+async function person(): Promise<string> {
+	const { db } = await modules();
+	const id = await seedStaff(db);
+	staff.push(id);
+	return id;
+}
+
+async function agentOf(staffId: string) {
+	const { db, schema } = await modules();
+	const [client] = await db
+		.insert(schema.oauthClient)
+		.values({
+			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
+			host: 'agent.example',
+			metadata: {},
+			fetchedAt: new Date(),
+			cacheUntil: new Date()
+		})
+		.returning({ id: schema.oauthClient.id });
+	clients.push(client!.id);
+	const [grant] = await db
+		.insert(schema.oauthGrant)
+		.values({
+			staffUserId: staffId,
+			clientId: client!.id,
+			clientHost: 'agent.example',
+			resource: 'https://trust.example.com/mcp'
+		})
+		.returning({ id: schema.oauthGrant.id });
+	grants.push(grant!.id);
+	return {
+		staffId,
+		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
+	};
+}
+
+const inConsole = (staffId: string) => ({ staffId, via: { kind: 'console' as const } });
+type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
+
+async function run(name: string, actor: Actor, input: unknown) {
+	const { getOperation, runOperation } = await modules();
+	const op = getOperation(name);
+	if (!op) throw new Error(`no operation ${name}`);
+	return runOperation(op, actor, input, { locale: 'en' });
+}
+
+async function caught(promise: Promise<unknown>) {
+	try {
+		await promise;
+	} catch (error) {
+		return error;
+	}
+	throw new Error('expected a refusal');
+}
+
+type AdminDocument = { id: string; slug: string; updatedAt: string };
+
+async function newDocument(actor: Actor): Promise<AdminDocument> {
+	const { db, schema } = await modules();
+	const [category] = await db
+		.insert(schema.documentCategory)
+		.values({ slug: `ops-files-cat-${randomUUID().slice(0, 8)}` })
+		.returning({ id: schema.documentCategory.id });
+	categories.push(category!.id);
+	const created = (await run('documents.create', actor, {
+		slug: `ops-files-${randomUUID().slice(0, 8)}`,
+		categoryId: category!.id,
+		tier: 'request'
+	})) as AdminDocument;
+	documents.push(created.id);
+	return created;
+}
+
+async function events(action: string, subjectId: string) {
+	const { db, schema } = await modules();
+	return db
+		.select()
+		.from(schema.auditEvent)
+		.where(and(eq(schema.auditEvent.action, action), eq(schema.auditEvent.subjectId, subjectId)));
+}
+
+/** Every object under STORAGE_DIR, which is what "stores nothing" counts. */
+async function storedObjects(): Promise<number> {
+	const entries = await readdir(storageDir, { recursive: true, withFileTypes: true });
+	return entries.filter((entry) => entry.isFile()).length;
+}
+
+async function pdf(pages = 1): Promise<Uint8Array> {
+	const doc = await PDFDocument.create();
+	for (let index = 0; index < pages; index += 1) doc.addPage();
+	return doc.save();
+}
+
+const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
+
+describe('document file operations', () => {
+	it('upload_file stores the bytes and logs document_file.uploaded naming the agent', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const bytes = await pdf(2);
+
+		const before = await storedObjects();
+		const result = (await run('documents.upload_file', agent, {
+			documentId: created.id,
+			locale: 'en',
+			filename: '../../etc/report.pdf',
+			contentBase64: base64(bytes),
+			validFrom: '2026-01-01',
+			validUntil: null
+		})) as { fileId: string; version: number; sizeBytes: number; pageCount: number };
+
+		expect(result).toEqual({
+			fileId: expect.any(String),
+			version: 1,
+			sizeBytes: bytes.length,
+			pageCount: 2
+		});
+		expect(await storedObjects()).toBe(before + 1);
+
+		const { db, schema } = await modules();
+		const [row] = await db
+			.select()
+			.from(schema.documentFile)
+			.where(eq(schema.documentFile.id, result.fileId));
+		expect(row).toMatchObject({
+			documentId: created.id,
+			locale: 'en',
+			filename: 'report.pdf',
+			contentType: 'application/pdf',
+			isCurrent: true,
+			uploadedByStaffId: id,
+			pageCount: 2
+		});
+		expect(row!.validFrom).toEqual(new Date('2026-01-01'));
+
+		const [event] = await events('document_file.uploaded', result.fileId);
+		expect(event).toMatchObject({
+			actorId: id,
+			actorGrantId: agent.via.grantId,
+			actorClientHost: 'agent.example',
+			meta: {
+				documentId: created.id,
+				locale: 'en',
+				sha256: row!.sha256,
+				filename: 'report.pdf'
+			}
+		});
+
+		const second = (await run('documents.upload_file', agent, {
+			documentId: created.id,
+			locale: 'en',
+			filename: 'report.pdf',
+			contentBase64: base64(bytes),
+			validFrom: null,
+			validUntil: null
+		})) as { version: number };
+		expect(second.version).toBe(2);
+	});
+
+	it('invalid base64, a non-PDF and a PDF over MAX_PDF_PAGES are invalid on contentBase64 and store nothing', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const attempt = (contentBase64: string) =>
+			caught(
+				run('documents.upload_file', agent, {
+					documentId: created.id,
+					locale: 'en',
+					filename: 'a.pdf',
+					contentBase64,
+					validFrom: null,
+					validUntil: null
+				})
+			);
+
+		const before = await storedObjects();
+		for (const content of [
+			'not base64 at all!',
+			base64(new TextEncoder().encode('plain text, not a PDF')),
+			base64(await pdf(MAX_PAGES + 1))
+		]) {
+			expect(await attempt(content)).toMatchObject({ code: 'invalid', field: 'contentBase64' });
+		}
+		expect(await attempt(base64(await pdf(MAX_PAGES + 1)))).toMatchObject({
+			detail: `PDF has too many pages: ${MAX_PAGES + 1}, limit ${MAX_PAGES}.`
+		});
+		expect(await storedObjects()).toBe(before);
+
+		const { db, schema } = await modules();
+		expect(
+			await db
+				.select()
+				.from(schema.documentFile)
+				.where(eq(schema.documentFile.documentId, created.id))
+		).toHaveLength(0);
+	});
+
+	it('decoded bytes over maxUploadBytes are invalid even when the base64 length is under it', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const limit = 1024 * 1024;
+		const attempt = (bytes: Uint8Array) =>
+			run('documents.upload_file', agent, {
+				documentId: created.id,
+				locale: 'en',
+				filename: 'a.pdf',
+				contentBase64: base64(bytes),
+				validFrom: null,
+				validUntil: null
+			});
+		// Trailing bytes after %%EOF leave the PDF readable, so the size alone decides.
+		const small = await pdf();
+		const over = new Uint8Array(limit + 1);
+		over.set(small);
+
+		const before = await storedObjects();
+		expect(await caught(attempt(over))).toMatchObject({
+			code: 'invalid',
+			field: 'contentBase64',
+			detail: `File is too large: ${limit + 1} bytes, limit ${limit} bytes.`
+		});
+		expect(await storedObjects()).toBe(before);
+
+		// Under the limit once decoded, though its base64 text is longer than the limit.
+		const under = new Uint8Array(limit - 1);
+		under.set(small);
+		expect(base64(under).length).toBeGreaterThan(limit);
+		expect(await attempt(under)).toMatchObject({ version: 1 });
+	});
+
+	it('an upload to a missing document is not_found and leaves no stored object', async () => {
+		const id = await person();
+		const before = await storedObjects();
+		const cause = await caught(
+			run('documents.upload_file', inConsole(id), {
+				documentId: randomUUID(),
+				locale: 'en',
+				filename: 'a.pdf',
+				contentBase64: base64(await pdf()),
+				validFrom: null,
+				validUntil: null
+			})
+		);
+		expect(cause).toMatchObject({ code: 'not_found' });
+		expect(await storedObjects()).toBe(before);
+	});
+
+	it('an upload in a locale that is not enabled is invalid on locale and stores nothing', async () => {
+		const id = await person();
+		const created = await newDocument(inConsole(id));
+		const before = await storedObjects();
+		const cause = await caught(
+			run('documents.upload_file', inConsole(id), {
+				documentId: created.id,
+				locale: 'fr',
+				filename: 'a.pdf',
+				contentBase64: base64(await pdf()),
+				validFrom: null,
+				validUntil: null
+			})
+		);
+		expect(cause).toMatchObject({ code: 'invalid', field: 'locale' });
+		expect(await storedObjects()).toBe(before);
+	});
+
+	it('delete_file removes the row and the object; a file of another document is not_found', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const other = await newDocument(inConsole(id));
+		const uploaded = (await run('documents.upload_file', agent, {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		})) as { fileId: string };
+
+		const before = await storedObjects();
+		expect(
+			await caught(
+				run('documents.delete_file', agent, { documentId: other.id, fileId: uploaded.fileId })
+			)
+		).toMatchObject({ code: 'not_found' });
+		expect(await storedObjects()).toBe(before);
+
+		// A draft document's file is deleted without anybody's confirmation.
+		expect(
+			await run('documents.delete_file', agent, { documentId: created.id, fileId: uploaded.fileId })
+		).toEqual({ deleted: true });
+		expect(await storedObjects()).toBe(before - 1);
+		const [event] = await events('document_file.deleted', uploaded.fileId);
+		expect(event).toMatchObject({
+			actorId: id,
+			actorGrantId: agent.via.grantId,
+			meta: { documentId: created.id }
+		});
+	});
+
+	it('delete_file on a published document through an agent needs confirmation', async () => {
+		const { confirmPendingAction, db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const uploaded = (await run('documents.upload_file', agent, {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		})) as { fileId: string };
+		await run('documents.set_status', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			status: 'published'
+		});
+
+		const before = await storedObjects();
+		const refusal = (await caught(
+			run('documents.delete_file', agent, { documentId: created.id, fileId: uploaded.fileId })
+		)) as { code: string; pendingActionId: string };
+		expect(refusal.code).toBe('confirmation_required');
+		expect(await storedObjects()).toBe(before);
+		const [pending] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(pending!.description).toBe(`Delete a file of the published document ${created.slug}`);
+
+		const confirmed = await confirmPendingAction(db, {
+			id: refusal.pendingActionId,
+			staffId: id,
+			via: 'console'
+		});
+		expect(confirmed.outcome).toBe('confirmed');
+		expect(await storedObjects()).toBe(before - 1);
+		const [event] = await events('document_file.deleted', uploaded.fileId);
+		expect(event!.meta).toMatchObject({ documentId: created.id, confirmedVia: 'console' });
+	});
+});

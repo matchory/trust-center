@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
+import { PDFDocument } from 'pdf-lib';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
@@ -46,6 +47,8 @@ async function modules() {
 const staff: string[] = [];
 const grants: string[] = [];
 const controls: string[] = [];
+const documents: string[] = [];
+const categories: string[] = [];
 let clientRowId: string;
 const clientIdUrl = `https://mcp-${randomUUID().slice(0, 8)}.example/client.json`;
 const REDIRECT = 'http://127.0.0.1:1/callback';
@@ -88,6 +91,12 @@ afterAll(async () => {
 		await db.delete(schema.control).where(inArray(schema.control.id, controls));
 	}
 	await db.delete(schema.controlGroup).where(eq(schema.controlGroup.id, groupId));
+	if (documents.length > 0) {
+		await db.delete(schema.document).where(inArray(schema.document.id, documents));
+	}
+	if (categories.length > 0) {
+		await db.delete(schema.documentCategory).where(inArray(schema.documentCategory.id, categories));
+	}
 	if (grants.length > 0) {
 		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
 		await db.delete(schema.oauthToken).where(inArray(schema.oauthToken.grantId, grants));
@@ -326,6 +335,52 @@ describe('/mcp', () => {
 		const result = await sdk.callTool({ name: 'nothing_here', arguments: {} });
 		expect(result.isError).toBe(true);
 		expect(parsed(result)).toMatchObject({ code: 'not_found' });
+		await sdk.close();
+	});
+
+	it('/mcp accepts a body of maxUploadBytes encoded', async () => {
+		const { db, schema } = await modules();
+		const agent = await connected();
+		const sdk = await client(agent.token);
+
+		const [category] = await db
+			.insert(schema.documentCategory)
+			.values({ slug: `mcp-cat-${randomUUID().slice(0, 8)}` })
+			.returning({ id: schema.documentCategory.id });
+		categories.push(category!.id);
+		const created = parsed(
+			await sdk.callTool({
+				name: 'documents_create',
+				arguments: {
+					slug: `mcp-${randomUUID().slice(0, 8)}`,
+					categoryId: category!.id,
+					tier: 'request'
+				}
+			})
+		) as { id: string };
+		documents.push(created.id);
+
+		// A readable PDF with 5 MiB of trailing bytes: more than the transport's
+		// 4 MiB default once encoded, well under the console's ceiling.
+		const doc = await PDFDocument.create();
+		doc.addPage();
+		const head = await doc.save();
+		const bytes = new Uint8Array(5 * 1024 * 1024);
+		bytes.set(head);
+
+		const result = await sdk.callTool({
+			name: 'documents_upload_file',
+			arguments: {
+				documentId: created.id,
+				locale: 'de',
+				filename: 'large.pdf',
+				contentBase64: Buffer.from(bytes).toString('base64'),
+				validFrom: null,
+				validUntil: null
+			}
+		});
+		expect(result.isError).toBeFalsy();
+		expect(parsed(result)).toMatchObject({ version: 1, sizeBytes: bytes.length, pageCount: 1 });
 		await sdk.close();
 	});
 

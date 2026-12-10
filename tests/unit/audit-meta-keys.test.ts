@@ -242,6 +242,12 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
+		file: 'src/lib/server/content/documents.ts',
+		expr: 'input.confirmedVia && { confirmedVia: input.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'document_file.deleted: set only when a person confirmed an agent’s pending deletion (operations spec §Agent modes).'
+	},
+	{
 		file: 'src/routes/(admin)/admin/groups/+page.server.ts',
 		expr: 'parsed.data',
 		schema: { module: 'src/lib/server/access/groups.ts', name: 'groupSchema' },

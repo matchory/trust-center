@@ -67,7 +67,7 @@ refusal is recorded in the audit log.
 | `STORAGE_S3_SECRET_ACCESS_KEY` | with a bucket | — | Secret for the access key. |
 | `STORAGE_S3_ENDPOINT` | no | — | An `http://` or `https://` URL for a store other than AWS (MinIO, Cloudflare R2, Hetzner, Wasabi and the like), addressed path-style. Leave unset for AWS S3. |
 | `STORAGE_S3_PREFIX` | no | — | A path inside the bucket that every object is written under, for a bucket shared with something else. Segments of letters, digits, `.`, `_` and `-`, separated by `/`; leading and trailing slashes are ignored. This and `STORAGE_S3_ENDPOINT` refuse to boot without a bucket. |
-| `MAX_UPLOAD_MB` | no | `25` | Largest accepted upload. Keep `BODY_SIZE_LIMIT` at or above this. |
+| `MAX_UPLOAD_MB` | no | `25` | Largest accepted upload. Keep `BODY_SIZE_LIMIT` above this (see its row for agent uploads). |
 | `MAX_PDF_PAGES` | no | `1000` | Largest accepted PDF, in pages. Bytes are not what a watermarked download costs — see §7b. Applies to new uploads only. |
 | `OIDC_ISSUER` | yes | — | Issuer URL. Discovery is fetched from `${OIDC_ISSUER}/.well-known/openid-configuration`. |
 | `OIDC_CLIENT_ID` | yes | — | Confidential client id. |
@@ -119,7 +119,7 @@ refusal is recorded in the audit log.
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | MCP calls one connected agent may make per minute. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
-| `BODY_SIZE_LIMIT` | no | `32M` | Largest request body `adapter-node` accepts, uploads included. |
+| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. |
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
 | `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. |
 | `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
@@ -813,8 +813,8 @@ server {
 	ssl_certificate     /etc/letsencrypt/live/trust.example.com/fullchain.pem;
 	ssl_certificate_key /etc/letsencrypt/live/trust.example.com/privkey.pem;
 
-	# At or above MAX_UPLOAD_MB, or uploads fail at the proxy.
-	client_max_body_size 32m;
+	# At or above BODY_SIZE_LIMIT, or uploads fail at the proxy.
+	client_max_body_size 40m;
 
 	location / {
 		proxy_pass http://127.0.0.1:3000;
