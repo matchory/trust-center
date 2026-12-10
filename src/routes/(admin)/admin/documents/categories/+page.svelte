@@ -51,6 +51,7 @@
 		<li class="p-4" data-testid="category-row-{category.slug}">
 			<form method="POST" action="?/update" use:enhance class="flex flex-wrap items-end gap-3">
 				<input type="hidden" name="id" value={category.id} />
+				<input type="hidden" name="expectedUpdatedAt" value={category.updatedAt.toISOString()} />
 				<span class="font-medium">{category.names[data.locale] ?? category.slug}</span>
 				<span class="font-mono text-sm text-ink-muted">{category.slug}</span>
 

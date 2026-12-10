@@ -1,7 +1,20 @@
-import { isHttpError } from '@sveltejs/kit';
-import { describe, expect, it } from 'vitest';
-import { formFailure, translationsFromForm } from '../../src/lib/server/ops/adapters/form';
+import { fail, isHttpError } from '@sveltejs/kit';
+import type { AdminActionFailure } from '../../src/lib/server/admin/actions';
+import { describe, expect, it, vi } from 'vitest';
+import {
+	formAction,
+	formFailure,
+	translationsFromForm
+} from '../../src/lib/server/ops/adapters/form';
 import { OpError } from '../../src/lib/server/ops/errors';
+
+// The runner needs a database; the adapter's own mapping of what it throws does not.
+const refusal = vi.hoisted(() => ({ cause: undefined as unknown }));
+vi.mock('../../src/lib/server/ops/run', () => ({
+	runOperation: async () => {
+		throw refusal.cause;
+	}
+}));
 
 function thrown(fn: () => unknown): unknown {
 	try {
@@ -71,6 +84,46 @@ describe('translationsFromForm', () => {
 		expect(translationsFromForm(form, ['de', 'en'], ['title', 'description'])).toEqual({
 			de: { title: 'Verschlüsselung', description: '' },
 			en: { title: 'Encryption' }
+		});
+	});
+});
+
+describe('formAction onFailure', () => {
+	const request = () => new Request('http://localhost/', { method: 'POST', body: new FormData() });
+	const event = () =>
+		({
+			request: request(),
+			locals: { staff: { id: 'staff' }, locale: 'en' },
+			getClientAddress: () => '127.0.0.1',
+			params: {}
+		}) as never;
+
+	it('onFailure’s failure replaces the default mapping', async () => {
+		refusal.cause = new OpError('invalid', { field: 'name', locale: 'de' });
+		const action = formAction({} as never, {
+			read: () => ({}),
+			fallbackField: 'id',
+			onFailure: (cause) =>
+				cause.field === 'name'
+					? fail<AdminActionFailure>(400, { field: 'name.row', locale: cause.locale })
+					: undefined
+		});
+		expect(await action(event())).toMatchObject({
+			status: 400,
+			data: { field: 'name.row', locale: 'de' }
+		});
+	});
+
+	it('a hook that returns nothing leaves the default mapping', async () => {
+		refusal.cause = new OpError('conflict', { field: 'slug' });
+		const action = formAction({} as never, {
+			read: () => ({}),
+			fallbackField: 'id',
+			onFailure: () => {}
+		});
+		expect(await action(event())).toMatchObject({
+			status: 409,
+			data: { field: 'slug', message: 'duplicate' }
 		});
 	});
 });

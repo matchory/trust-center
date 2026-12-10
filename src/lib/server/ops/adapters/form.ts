@@ -82,6 +82,13 @@ interface FormActionOptions {
 	 * success: the row is gone, which is what the person asked for.
 	 */
 	onNotFound?: (event: AdminEvent) => void;
+	/**
+	 * A failure the page reads differently from the default mapping, such as a
+	 * refusal that renders under its own row of a list. Called before
+	 * `formFailure`; a failure it returns is answered as is, nothing returned
+	 * leaves the default mapping to answer.
+	 */
+	onFailure?: (cause: OpError, event: AdminEvent) => ActionFailure<AdminActionFailure> | void;
 	fallbackField: string;
 }
 
@@ -105,6 +112,10 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 			if (opts.onNotFound && cause instanceof OpError && cause.code === 'not_found') {
 				opts.onNotFound(event);
 				return { saved: true };
+			}
+			if (opts.onFailure && cause instanceof OpError) {
+				const failure = opts.onFailure(cause, event);
+				if (failure) return failure;
 			}
 			return formFailure(cause, opts.fallbackField);
 		}
