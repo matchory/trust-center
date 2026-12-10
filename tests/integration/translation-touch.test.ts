@@ -101,7 +101,11 @@ it('moves a document’s date when only its translation changed', async () => {
 	created.documents.push(row!.id);
 
 	expect(
-		await saveTranslations('documents', row!.id, { 'title.de': 'Sicherheitskonzept' })
+		await saveTranslations('documents', row!.id, {
+			// The document editor runs on operations: the version it loaded travels with it.
+			expectedUpdatedAt: PAST.toISOString(),
+			'title.de': 'Sicherheitskonzept'
+		})
 	).toEqual({
 		saved: true
 	});

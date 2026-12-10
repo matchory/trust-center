@@ -99,12 +99,16 @@ judged too small to hold the phase back and none reachable without an agent conn
 
 ### Product gaps
 
-**`OPS-PHASE-1B` — the remaining content types on operations.** From phase 1a (operations spec
-§Goals). Control groups, certifications, subprocessors, posture statements, document categories
-and documents (`documents.set_status` in `confirm` mode, `documents.upload_file` as base64 within
-the console's limits counted after decoding, `documents.delete_file`), each console route moved
-onto `formAction` and added to `ops-parity.test.ts`'s route list. Until then an agent can maintain
-controls and FAQ answers only; importing the ISMS content needs this.
+**`OPS-DOC-DRAFT-ACTION` — `documents.set_status` to `draft` logs `document.archived`.** The console's
+`setStatus` always did, and the operation follows it one to one. Action names are permanent, so a fix
+is a decision about a new action name (and about how the archive's readers treat the old rows), not a
+correction.
+
+**`OPS-FK-MISS-FIELD` — a missing foreign-key target reads as a form-level error.** A 23503 from an
+operation maps to `invalid` with no `field`, so the console shows the message beside the form's
+fallback field instead of the one that named the missing row (posture `linkDocumentId`,
+certification `certificateDocumentId`). The fix belongs in `run.ts`'s mapping, which would need to
+know which column a constraint names.
 
 **`OPS-PHASE-1C` — the JSON API.** `POST /api/v2/<operation>`, bearer tokens for the resource
 `<BASE_URL>/api/v2`, its protected-resource metadata, an OpenAPI document generated from the
@@ -413,6 +417,20 @@ argument in a spec.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-10
+
+**`OPS-PHASE-1B` — the remaining content types on operations.** Control groups, certifications,
+subprocessors, posture statements, document categories and documents (with `set_status`,
+`upload_file` and `delete_file`) are operations and MCP tools, and each console route sits on
+`formAction` and in `ops-parity.test.ts`'s list (`uploadFile` is hand-written over `runOperation`
+because it is multipart, and is exempt by name). Publishing, withdrawing and deleting published
+content wait for the person, as the owner's decisions D1–D4 set out. **D5 narrowed the console:**
+`control.group_id` and `document.category_id` cascade, so the old `remove` actions destroyed
+everything inside a group or category; deleting a non-empty one is now refused, console and agent
+alike. A certification's issuer became optional and the portal omits "Audited by" without one. Agent
+uploads need `BODY_SIZE_LIMIT` of at least `MAX_UPLOAD_MB × 4/3 + 1M` (the default is now `40M`).
+`OPS-1A-MINORS` is untouched: none of its items was reached.
 
 ### Closed 2026-12-09
 

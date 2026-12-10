@@ -2198,16 +2198,37 @@ registration, so a client that needs one cannot connect.
 
 ### What an agent can do
 
-In this version: list, read, create, edit, translate and delete **controls and
-FAQ answers**, with the same checks the console applies.
+List, read, create, edit and translate every content type the console
+maintains, and delete most of them, with the same checks the console applies:
+**controls and FAQ answers, control groups, certifications, subprocessors,
+posture statements, document categories and documents**. For a document that
+includes setting its status and uploading and deleting its files.
 
-- **Publishing waits for the person.** Publishing or withdrawing a control,
-  making an FAQ answer public or internal, and deleting a published control or
-  a public answer are not done when an agent asks. They appear under **Waiting
-  for you** on the console's Agents page and on the overview, for the person
-  (or an admin) to confirm or reject. Unanswered, they lapse after 24 hours. A
-  request to publish or withdraw must change nothing else, so what the person
-  confirms is exactly what it says.
+- **Publishing waits for the person.** These are not done when an agent asks.
+  They appear under **Waiting for you** on the console's Agents page and on the
+  overview, for the person (or an admin) to confirm or reject. Unanswered, they
+  lapse after 24 hours:
+  - publishing or withdrawing a control, certification, subprocessor or posture
+    statement, and making an FAQ answer public or internal;
+  - deleting a published control, certification, subprocessor or posture
+    statement, or a public answer;
+  - moving a published document into or out of the public tier;
+  - changing a document's status (publishing, archiving, returning it to draft),
+    always;
+  - deleting a file of a published document.
+
+  A request to publish, withdraw or change a document's tier must change nothing
+  else, so what the person confirms is exactly what it says.
+- **Some deletes are refused outright.** An agent cannot delete a published
+  document: it first asks for the status change to be confirmed, then deletes.
+  A control group that still holds controls and a document category that still
+  holds documents are refused for everyone, console included, because deleting
+  them would delete what is inside.
+- **Uploading a file needs room in the request.** An agent sends a file as
+  base64, a third larger than the file; see `BODY_SIZE_LIMIT` in §3 for the
+  setting that must allow it. A file over `MAX_UPLOAD_MB` is refused.
+- **A certification's issuer is optional.** Without one, the portal does not
+  show an "Audited by" line.
 - **No silent overwrites.** An agent sends the version it last read with every
   change; if somebody changed the record since, the change is refused.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute.

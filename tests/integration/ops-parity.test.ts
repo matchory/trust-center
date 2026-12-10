@@ -72,21 +72,43 @@ describe('operations parity', () => {
 		'src/routes/(admin)/admin/controls/[id=uuid]/+page.server.ts',
 		'src/routes/(admin)/admin/controls/new/+page.server.ts',
 		'src/routes/(admin)/admin/faq/[id=uuid]/+page.server.ts',
-		'src/routes/(admin)/admin/faq/new/+page.server.ts'
+		'src/routes/(admin)/admin/faq/new/+page.server.ts',
+		'src/routes/(admin)/admin/certifications/[id=uuid]/+page.server.ts',
+		'src/routes/(admin)/admin/certifications/new/+page.server.ts',
+		'src/routes/(admin)/admin/subprocessors/[id=uuid]/+page.server.ts',
+		'src/routes/(admin)/admin/subprocessors/new/+page.server.ts',
+		'src/routes/(admin)/admin/posture/[id=uuid]/+page.server.ts',
+		'src/routes/(admin)/admin/posture/new/+page.server.ts',
+		'src/routes/(admin)/admin/controls/groups/+page.server.ts',
+		'src/routes/(admin)/admin/documents/categories/+page.server.ts',
+		'src/routes/(admin)/admin/documents/[id=uuid]/+page.server.ts',
+		'src/routes/(admin)/admin/documents/new/+page.server.ts'
 	])('%s writes only through operations', (file) => {
 		const source = readFileSync(file, 'utf8');
 		const actions = source.slice(source.indexOf('export const actions'));
 
 		expect(actions).toMatch(/formAction\(/);
 		expect(source).not.toMatch(/recordEvent/);
-		expect(source).not.toMatch(/saveMetaAction|saveTranslationsAction|removeAction/);
+		expect(source).not.toMatch(
+			/saveMetaAction|saveTranslationsAction|saveTranslationsFromForm|removeAction/
+		);
 		// No data function that writes: they are the operations' to call.
 		expect(source).not.toMatch(
 			/\b(create|update|delete|set)(Control|Answer)(Translation|Evidence)?\b/
 		);
+		expect(source).not.toMatch(
+			/\b(create|update|delete|set)(Certification|Subprocessor|Posture|ControlGroup|Category|Document|DocumentFile)(Translation)?\b|\b(addDocumentFile|setDocumentGroups)\b/
+		);
 		// Every exported action is a `formAction(…)`.
-		const names = [...actions.matchAll(/^\t(\w+): /gm)].map((match) => match[1]);
+		// The one exemption is a multipart upload, which `formAction` cannot
+		// carry; it is hand-written over `runOperation`, so it still goes
+		// through the same checks and the same audit.
+		const handWritten = file.includes('documents/[id=uuid]') ? ['uploadFile'] : [];
+		const names = [...actions.matchAll(/^\t(\w+): /gm)]
+			.map((match) => match[1])
+			.filter((name) => !handWritten.includes(name!));
 		const wrapped = [...actions.matchAll(/^\t(\w+): formAction\(/gm)].map((match) => match[1]);
 		expect(wrapped).toEqual(names);
+		if (handWritten.length > 0) expect(source).toMatch(/runOperation\(/);
 	});
 });
