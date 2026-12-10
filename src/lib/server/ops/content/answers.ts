@@ -206,7 +206,10 @@ export const deleteAnswerOp = defineOperation({
 		const [row] = await ctx.db
 			.select({ slug: answer.slug, visibility: answer.visibility })
 			.from(answer)
-			.where(eq(answer.id, input.id));
+			.where(eq(answer.id, input.id))
+			// Locked: the runner decides the mode from this in the delete's own
+			// transaction, so a publish cannot slip in between.
+			.for('update');
 		return row ?? null;
 	},
 	agent: (_input, current) => (current?.visibility === 'public' ? 'confirm' : 'allowed'),

@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
@@ -283,6 +284,51 @@ describe('certification operations', () => {
 				})
 			)
 		).toMatchObject({ code: 'invalid', locale: 'fr' });
+	});
+
+	// OPS-DELETE-MODE-RACE: a person publishes the row while an agent's delete
+	// is deciding its mode. The publish is held open until the delete is
+	// waiting on the row, so the delete can only see it by locking: read
+	// before its transaction, it saw a draft and deleted a published row.
+	it('a delete racing a publish waits for it and asks for confirmation', async () => {
+		const { db } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newCertification(inConsole(id));
+
+		const other = postgres(process.env.TEST_DATABASE_URL!, { max: 1, onnotice: () => {} });
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => (release = resolve));
+		let updated!: () => void;
+		const published = new Promise<void>((resolve) => (updated = resolve));
+		const publisher = other.begin(async (tx) => {
+			await tx`update certification set published = true where id = ${created.id}`;
+			updated();
+			await held;
+		});
+		await published;
+
+		const deleting = run('certifications.delete', agent, { id: created.id }).then(
+			(value) => ({ value }),
+			(error: unknown) => ({ error })
+		);
+		// Until the delete waits on the publisher's row lock.
+		for (let tries = 0; ; tries++) {
+			const [row] = (await db.execute(
+				sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock'`
+			)) as unknown as { waiting: number }[];
+			if (row!.waiting > 0) break;
+			if (tries > 100) throw new Error('the delete never waited on the row');
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		release();
+		await publisher;
+		await other.end();
+
+		expect(await deleting).toMatchObject({ error: { code: 'confirmation_required' } });
+		expect(await run('certifications.get', agent, { id: created.id })).toMatchObject({
+			published: true
+		});
 	});
 
 	it('deleting a published certification through an agent needs confirmation', async () => {

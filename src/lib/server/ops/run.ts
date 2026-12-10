@@ -66,26 +66,41 @@ export async function runOperation(
 		ua: opts.ua
 	};
 
-	// The console is the person acting; only an agent's call has a mode.
-	if (actor.via.kind === 'oauth' && !opts.skipAgentMode) {
-		const current = op.current ? await op.current(ctx, input) : undefined;
-		const mode = typeof op.agent === 'function' ? op.agent(input, current) : op.agent;
-		if (mode === 'never') throw new OpError('forbidden');
-		if (mode === 'confirm') {
-			const pendingActionId = await createPendingAction(db, {
-				grantId: actor.via.grantId,
-				operation: op.name,
-				input,
-				description: op.describe?.(input, current) ?? op.summary
-			});
-			throw new OpError('confirmation_required', { pendingActionId });
-		}
-	}
+	// The console is the person acting; only an agent's call has a mode. It is
+	// decided in the operation's own transaction, from a `current` that locks
+	// what it reads, so a row published between the decision and the write
+	// cannot be deleted under an `allowed` the decision no longer holds for.
+	const grantId = actor.via.kind === 'oauth' && !opts.skipAgentMode ? actor.via.grantId : undefined;
+	let pending: { id: string } | undefined;
 
 	try {
 		// A transaction is not typed as `Db`, but it carries the same query API
 		// every data function uses, which is all an operation is handed.
-		return await db.transaction((tx) => op.run({ ...ctx, db: tx as unknown as Db }, input));
+		const output = await db.transaction(async (raw) => {
+			const tx = raw as unknown as Db;
+			const txCtx = { ...ctx, db: tx };
+			if (grantId) {
+				const current = op.current ? await op.current(txCtx, input) : undefined;
+				const mode = typeof op.agent === 'function' ? op.agent(input, current) : op.agent;
+				if (mode === 'never') throw new OpError('forbidden');
+				if (mode === 'confirm') {
+					// Committed with the transaction, and the error thrown after it:
+					// thrown here, it would roll the pending action back.
+					pending = {
+						id: await createPendingAction(tx, {
+							grantId,
+							operation: op.name,
+							input,
+							description: op.describe?.(input, current) ?? op.summary
+						})
+					};
+					return undefined;
+				}
+			}
+			return op.run(txCtx, input);
+		});
+		if (pending) throw new OpError('confirmation_required', { pendingActionId: pending.id });
+		return output;
 	} catch (cause) {
 		if (op.uniqueField && uniqueViolationField(cause, op.uniqueField)) {
 			throw new OpError('conflict', { field: op.uniqueField });

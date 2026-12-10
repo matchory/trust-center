@@ -110,14 +110,6 @@ fallback field instead of the one that named the missing row (posture `linkDocum
 certification `certificateDocumentId`). The fix belongs in `run.ts`'s mapping, which would need to
 know which column a constraint names.
 
-**`OPS-DELETE-MODE-RACE` — an agent's delete decides its mode before the transaction.** `run.ts` reads
-`current` and picks the mode (`allowed` or `confirm`) ahead of the transaction. Updates are safe
-(`lockCurrent` plus `expectedUpdatedAt`), but a delete takes no version, so a person publishing a row
-in the window between the mode decision and the delete lets an agent's `allowed` delete remove a
-now-published row without confirmation (`documents.delete` is safe: it re-checks under FOR UPDATE).
-The fix is to decide the mode inside the transaction, with `current` read FOR UPDATE when the actor is
-OAuth. It applies to phase 1a's deletes too.
-
 **`OPS-PHASE-1C` — the JSON API.** `POST /api/v2/<operation>`, bearer tokens for the resource
 `<BASE_URL>/api/v2`, its protected-resource metadata, an OpenAPI document generated from the
 registry, `no-store`, a per-grant limit, and the consent page naming both resources when a client
@@ -427,6 +419,13 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-10
+
+**`OPS-DELETE-MODE-RACE` — an agent's delete decided its mode before the transaction.** The
+runner now decides an agent's mode inside the operation's own transaction, and every delete's
+`current` reads its row `FOR UPDATE` (`documents.delete_file` locks the document), so a publish
+racing the delete is waited for and the delete asks for confirmation. A pending action is written
+in that transaction and the `confirmation_required` thrown after it commits. Pinned by
+`ops-certifications.test.ts`'s "a delete racing a publish…", which fails with either half removed.
 
 **`OPS-PHASE-1B` — the remaining content types on operations.** Control groups, certifications,
 subprocessors, posture statements, document categories and documents (with `set_status`,
