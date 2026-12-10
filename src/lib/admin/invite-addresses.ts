@@ -6,10 +6,16 @@
 export const MAX_BULK_INVITES = 50;
 
 /**
- * The addresses an operator pasted, in the order they pasted them: split on
- * whitespace, commas and semicolons — what a mail client's address field or a
- * spreadsheet column produces — lowercased, and with repeats dropped, so one
- * person pasted twice is invited once.
+ * The addresses an operator pasted, in the order they pasted them, lowercased,
+ * with repeats dropped so one person pasted twice is invited once.
+ *
+ * Two shapes of paste are understood. A mail client's To field —
+ * `"Doe, Jane" <jane@acme.example>, Max <max@acme.example>` — is split into
+ * entries on commas, semicolons and new lines once the quoted display names are
+ * gone (a quoted name may hold a comma), and an entry with an address in angle
+ * brackets contributes only that address: the display name is not an address
+ * and must not come back as a refused one. Anything else — a spreadsheet column,
+ * addresses separated by spaces — splits on whitespace as well.
  *
  * Not validated: an address that is not one is refused on its own line of the
  * result rather than failing the whole form.
@@ -18,14 +24,17 @@ export const MAX_BULK_INVITES = 50;
  * shown are the ones the server invites.
  */
 export function parseInviteAddresses(text: string): string[] {
-	return [
-		...new Set(
-			text
-				.split(/[\s,;]+/)
-				.map((part) => part.trim().toLowerCase())
-				.filter(Boolean)
-		)
-	];
+	const addresses = text
+		.replace(/"[^"]*"/g, ' ')
+		.split(/[,;\n]+/)
+		.flatMap((entry) => {
+			const bracketed = [...entry.matchAll(/<([^<>]*)>/g)].map((match) => match[1]!);
+			return bracketed.length > 0 ? bracketed : entry.split(/\s+/);
+		})
+		.map((part) => part.trim().toLowerCase())
+		.filter(Boolean);
+
+	return [...new Set(addresses)];
 }
 
 /**

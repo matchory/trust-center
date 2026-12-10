@@ -412,6 +412,20 @@ export class InviteDeniedByRule extends Error {
 
 export interface InviteInput {
 	/** The address the operator asserts. Nobody has proven control of it yet. */
+/**
+ * The invitation committed — grant, event and sign-in link — but its mail could
+ * not be queued. Not a refusal: the address holds access, and an operator told
+ * otherwise would invite it a second time.
+ */
+export class InviteMailNotQueued extends Error {
+	constructor(
+		readonly grantId: string,
+		cause: unknown
+	) {
+		super(`invitation ${grantId} committed, but its mail was not queued`, { cause });
+	}
+}
+
 	email: string;
 	name: string;
 	company: string;
@@ -653,43 +667,53 @@ export async function inviteRequester(
 		};
 	});
 
-	// What the invitation actually covers, asked of the grant rather than counted
-	// from the form — the same choice the decision route makes, and for the same
-	// reason: explicit documents are one of three scope sources, so an operator
-	// who invited a tier or a group named no documents at all and would be
-	// telling the invitee they have nothing.
-	//
-	// An inert grant confers nothing yet (`countGrantDocuments` filters on a
-	// started clock), so it is asked what its scope names instead. Not the
-	// form's `documentIds`: a tier or a group names none, and the mail would
-	// offer "0 documents".
-	const documentCount = outcome.inert
-		? await countGrantScope(db, outcome.grantId)
-		: await countGrantDocuments(db, outcome.grantId, { locales: input.locales });
+	// Everything below runs after the commit, so a failure here is not a
+	// refusal: the grant, its event and the link exist. It is thrown as
+	// `InviteMailNotQueued`, carrying the grant, so a caller that reports per
+	// address (`inviteRequesters`) can say "invited, mail not queued" rather
+	// than "refused" about somebody who now holds access. The single form does
+	// not catch it: its 500 is about the one address on the page.
+	try {
+		// What the invitation actually covers, asked of the grant rather than counted
+		// from the form — the same choice the decision route makes, and for the same
+		// reason: explicit documents are one of three scope sources, so an operator
+		// who invited a tier or a group named no documents at all and would be
+		// telling the invitee they have nothing.
+		//
+		// An inert grant confers nothing yet (`countGrantDocuments` filters on a
+		// started clock), so it is asked what its scope names instead. Not the
+		// form's `documentIds`: a tier or a group names none, and the mail would
+		// offer "0 documents".
+		const documentCount = outcome.inert
+			? await countGrantScope(db, outcome.grantId)
+			: await countGrantDocuments(db, outcome.grantId, { locales: input.locales });
 
-	// After the commit, for the reason `verifyRequest` queues its notification
-	// there: a mail enqueued inside a transaction that rolls back is an
-	// invitation to access that does not exist.
-	//
-	// `invite`, not `sign_in`. A bare link from an organisation the reader never
-	// contacted is indistinguishable from phishing, and this is the first contact
-	// a prospect has with the trust centre — so the mail names the sender, what
-	// it opens, that an agreement may still be in the way, and how long the link
-	// lasts. Not who sent it: the operator is internal.
-	await enqueueEmail(db, {
-		to: input.email.trim().toLowerCase(),
-		template: 'invite',
-		locale: input.locale,
-		payload: {
-			url: `${input.baseUrl}${localizePath(
-				`/access/verify?token=${encodeURIComponent(outcome.token)}`,
-				input.locale
-			)}`,
-			organization: input.organizationName,
-			documentCount,
-			linkTtlMinutes: input.linkTtlMinutes
-		}
-	});
+		// After the commit, for the reason `verifyRequest` queues its notification
+		// there: a mail enqueued inside a transaction that rolls back is an
+		// invitation to access that does not exist.
+		//
+		// `invite`, not `sign_in`. A bare link from an organisation the reader never
+		// contacted is indistinguishable from phishing, and this is the first contact
+		// a prospect has with the trust centre — so the mail names the sender, what
+		// it opens, that an agreement may still be in the way, and how long the link
+		// lasts. Not who sent it: the operator is internal.
+		await enqueueEmail(db, {
+			to: input.email.trim().toLowerCase(),
+			template: 'invite',
+			locale: input.locale,
+			payload: {
+				url: `${input.baseUrl}${localizePath(
+					`/access/verify?token=${encodeURIComponent(outcome.token)}`,
+					input.locale
+				)}`,
+				organization: input.organizationName,
+				documentCount,
+				linkTtlMinutes: input.linkTtlMinutes
+			}
+		});
+	} catch (cause) {
+		throw new InviteMailNotQueued(outcome.grantId, cause);
+	}
 
 	return {
 		requesterId: outcome.requesterId,
@@ -703,7 +727,12 @@ export async function inviteRequester(
 export type InviteRefusal = 'invalid' | 'deny' | 'scope' | 'no_default' | 'unrenderable' | 'failed';
 
 export type InviteOutcome =
-	| { email: string; status: 'invited' }
+	| {
+			email: string;
+			status: 'invited';
+			/** False when the grant committed and its mail could not be queued. */
+			mailQueued: boolean;
+	  }
 	| { email: string; status: 'refused'; reason: InviteRefusal; pattern?: string };
 
 /**
@@ -721,6 +750,10 @@ export type InviteOutcome =
  *
  * Sequential, not concurrent: fifty parallel transactions would take the pool
  * from every other request for a form an operator submits once, and the result
+ * `failed` means nothing committed for that address. A failure after the commit
+ * — the grant exists, the mail could not be queued — is `invited` with
+ * `mailQueued: false`, because the address holds access whatever the mail did.
+ *
  * reads in the order the addresses were pasted.
  *
  * A `deny` rule refuses the address rather than asking. Confirming past a
@@ -748,9 +781,12 @@ export async function inviteRequesters(
 
 		try {
 			await inviteRequester(db, { ...shared, email, name: '', confirmedDenyRuleId: null });
-			outcomes.push({ email, status: 'invited' });
+			outcomes.push({ email, status: 'invited', mailQueued: true });
 		} catch (cause) {
-			if (cause instanceof InviteDeniedByRule) {
+			if (cause instanceof InviteMailNotQueued) {
+				console.error(cause);
+				outcomes.push({ email, status: 'invited', mailQueued: false });
+			} else if (cause instanceof InviteDeniedByRule) {
 				outcomes.push({ email, status: 'refused', reason: 'deny', pattern: cause.rule.pattern });
 			} else if (cause instanceof InviteRejected) {
 				outcomes.push({ email, status: 'refused', reason: 'scope' });

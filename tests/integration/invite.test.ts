@@ -616,8 +616,8 @@ describe('inviteRequesters', () => {
 		const outcomes = await inviteRequesters(db, [first, second], shared());
 
 		expect(outcomes).toEqual([
-			{ email: first, status: 'invited' },
-			{ email: second, status: 'invited' }
+			{ email: first, status: 'invited', mailQueued: true },
+			{ email: second, status: 'invited', mailQueued: true }
 		]);
 
 		const people = await db
@@ -676,7 +676,7 @@ describe('inviteRequesters', () => {
 		expect(outcomes).toEqual([
 			{ email: 'not-an-address', status: 'refused', reason: 'invalid' },
 			{ email: denied, status: 'refused', reason: 'deny', pattern: `*.${base}` },
-			{ email: fine, status: 'invited' }
+			{ email: fine, status: 'invited', mailQueued: true }
 		]);
 
 		// The refusal rolled back only itself.
@@ -704,6 +704,43 @@ describe('inviteRequesters', () => {
 		});
 
 		expect(outcomes).toEqual([{ email: only, status: 'refused', reason: 'scope' }]);
+	});
+
+	it('reports an address whose mail could not be queued as invited, not refused', async () => {
+		const target = address(`bulk-nomail-${randomUUID().slice(0, 8)}.example`);
+
+		// The queue insert fails after the invitation's transaction committed.
+		// Only the outer handle's `insert` into `outbound_email` is refused: the
+		// transaction runs on its own handle, so the grant, its event and the
+		// link are written as usual.
+		const failingQueue = new Proxy(db, {
+			get(target, property, receiver) {
+				const value = Reflect.get(target, property, receiver);
+				if (property !== 'insert') return value;
+				return (table: unknown) => {
+					if (table === outboundEmail) throw new Error('queue unavailable');
+					return (value as (table: unknown) => unknown).call(target, table);
+				};
+			}
+		}) as Db;
+
+		const outcomes = await inviteRequesters(failingQueue, [target], shared());
+
+		expect(outcomes).toEqual([{ email: target, status: 'invited', mailQueued: false }]);
+
+		const [person] = await db
+			.select({ id: requesterTable.id })
+			.from(requesterTable)
+			.where(eq(requesterTable.email, target));
+		const grants = await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(eq(accessGrant.requesterId, person!.id));
+		expect(grants).toHaveLength(1);
+		expect(await invitedEvents(grants.map((row) => row.id))).toHaveLength(1);
+		expect(await db.select().from(outboundEmail).where(eq(outboundEmail.to, target))).toHaveLength(
+			0
+		);
 	});
 
 	it(`refuses more than ${MAX_BULK_INVITES} addresses before inviting any`, async () => {

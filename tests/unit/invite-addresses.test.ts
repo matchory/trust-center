@@ -12,6 +12,20 @@ describe('parseInviteAddresses', () => {
 		expect(parseInviteAddresses('a@acme.example\nA@ACME.example')).toEqual(['a@acme.example']);
 	});
 
+	it('takes the addresses out of a mail client’s To field and drops the names', () => {
+		const pasted = '"Jane Doe" <jane@acme.com>, Max <max@acme.com>';
+
+		expect(parseInviteAddresses(pasted)).toEqual(['jane@acme.com', 'max@acme.com']);
+		expect(domainCounts(parseInviteAddresses(pasted))).toEqual([{ domain: 'acme.com', count: 2 }]);
+	});
+
+	it('keeps a comma inside a quoted name from splitting the entry', () => {
+		expect(parseInviteAddresses('"Doe, Jane" <Jane@Acme.com>;\nbare@other.example')).toEqual([
+			'jane@acme.com',
+			'bare@other.example'
+		]);
+	});
+
 	it('reads an empty field as no addresses', () => {
 		expect(parseInviteAddresses(' \n, ')).toEqual([]);
 	});
