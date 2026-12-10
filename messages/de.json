@@ -493,6 +493,8 @@
 	"admin_oauth_consent_deny": "Ablehnen",
 	"admin_oauth_consent_heading": "{host} möchte in Ihrem Namen handeln",
 	"admin_oauth_consent_name": "Es nennt sich „{name}“.",
+	"admin_oauth_consent_resource_api": "Es verbindet sich über die JSON-API.",
+	"admin_oauth_consent_resource_mcp": "Es verbindet sich über den MCP-Server.",
 	"admin_oauth_consent_returning": "Zurück zu {host} …",
 	"admin_org_title": "Trust Center",
 	"admin_organization_name": "Organisationsname",

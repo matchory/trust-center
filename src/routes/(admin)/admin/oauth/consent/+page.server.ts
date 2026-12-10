@@ -61,6 +61,8 @@ export const load: PageServerLoad = async ({ url, cookies, locals }) => {
 	return {
 		clientHost: authorize.client.host,
 		clientName: authorize.client.name,
+		// A grant is for one resource; the person should know which they open.
+		resource: authorize.resource.endsWith('/api/v2') ? ('api' as const) : ('mcp' as const),
 		role: locals.staff!.role,
 		// The consent says when the connection ends, and the sign-in window is one way.
 		signInDays: getConfig().mcp.agentSignInMaxAgeDays,

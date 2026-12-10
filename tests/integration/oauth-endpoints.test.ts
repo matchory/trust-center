@@ -156,6 +156,13 @@ describe('metadata', () => {
 		const { body } = await outcome(GET(event('/.well-known/oauth-protected-resource/mcp')));
 		expect(body).toMatchObject({ resource: `${BASE}/mcp`, authorization_servers: [BASE] });
 	});
+
+	it('the JSON API names this server as its authorization server', async () => {
+		const { GET } =
+			await import('../../src/routes/.well-known/oauth-protected-resource/api/v2/+server');
+		const { body } = await outcome(GET(event('/.well-known/oauth-protected-resource/api/v2')));
+		expect(body).toMatchObject({ resource: `${BASE}/api/v2`, authorization_servers: [BASE] });
+	});
 });
 
 describe('/oauth/authorize', () => {
@@ -187,6 +194,21 @@ describe('/oauth/authorize', () => {
 		const { location } = await authorize(
 			authorizeQuery({ resource: 'https://elsewhere.example/mcp' })
 		);
+		expect(new URL(location!).searchParams.get('error')).toBe('invalid_target');
+	});
+
+	it('the JSON API is a resource a client may ask for', async () => {
+		const query = authorizeQuery({ resource: `${BASE}/api/v2` });
+		const { status, location } = await authorize(query);
+		expect(status).toBe(303);
+		expect(location).toBe(`/de/admin/oauth/consent?${query}`);
+	});
+
+	// A grant names one resource; a token good at both would cost both when lost.
+	it('authorize naming two resources is refused', async () => {
+		const params = new URLSearchParams(authorizeQuery());
+		params.append('resource', `${BASE}/api/v2`);
+		const { location } = await authorize(params.toString());
 		expect(new URL(location!).searchParams.get('error')).toBe('invalid_target');
 	});
 
@@ -225,7 +247,7 @@ describe('/oauth/token', () => {
 		);
 	}
 
-	async function code() {
+	async function code(resource = `${BASE}/mcp`) {
 		const { db, schema } = await modules();
 		const { createGrant } = await import('../../src/lib/server/oauth/grants');
 		const { issueCode } = await import('../../src/lib/server/oauth/tokens');
@@ -239,7 +261,7 @@ describe('/oauth/token', () => {
 			staffId,
 			clientId: clientRowId,
 			clientHost: new URL(clientIdUrl).host,
-			resource: `${BASE}/mcp`
+			resource
 		});
 		return issueCode(db, { grantId, codeChallenge: challenge, redirectUri: REDIRECT });
 	}
@@ -255,6 +277,32 @@ describe('/oauth/token', () => {
 		});
 		expect(status).toBe(200);
 		expect(body).toMatchObject({ token_type: 'Bearer', expires_in: 900 });
+	});
+
+	// RFC 8707 §2.2 makes the parameter optional; a default of either resource
+	// would refuse every client of the other.
+	it('a code for the JSON API is exchanged without repeating its resource', async () => {
+		const { status } = await token({
+			grant_type: 'authorization_code',
+			code: await code(`${BASE}/api/v2`),
+			code_verifier: verifier,
+			redirect_uri: REDIRECT,
+			client_id: clientIdUrl
+		});
+		expect(status).toBe(200);
+	});
+
+	it('a code is refused for a resource it was not issued for', async () => {
+		expect(
+			await token({
+				grant_type: 'authorization_code',
+				code: await code(`${BASE}/api/v2`),
+				code_verifier: verifier,
+				redirect_uri: REDIRECT,
+				client_id: clientIdUrl,
+				resource: `${BASE}/mcp`
+			})
+		).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
 	});
 
 	it('token endpoint maps errors to RFC 6749 error bodies', async () => {
@@ -304,7 +352,10 @@ describe('with MCP disabled', () => {
 		'/oauth/revoke',
 		'/.well-known/oauth-authorization-server',
 		'/.well-known/oauth-protected-resource/mcp',
+		'/.well-known/oauth-protected-resource/api/v2',
 		'/mcp',
+		'/api/v2/controls.list',
+		'/api/v2/openapi.json',
 		'/de/admin/oauth/consent'
 	])('all oauth paths 404 when MCP is disabled: %s', async (path) => {
 		const { handle } = await import('../../src/hooks.server');

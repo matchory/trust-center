@@ -1,4 +1,3 @@
-import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
 import { exchangeCode, refresh } from '#lib/server/oauth/tokens.ts';
@@ -17,8 +16,9 @@ function oauthError(code: string, description: string): Response {
 /**
  * The token endpoint: an authorization code with its PKCE verifier, or a
  * refresh token, for a public client (no secret: PKCE and the code's binding
- * to the client are the proof). The resource defaults to `/mcp`, the only one
- * in phase 1a, for a client that does not repeat it here.
+ * to the client are the proof). A client need not repeat the resource here:
+ * the code and the grant each name the one they were issued for, and a
+ * default of either resource would refuse every client of the other.
  */
 export const POST: RequestHandler = async ({ request }) => {
 	let form: FormData;
@@ -32,7 +32,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		return typeof value === 'string' && value !== '' ? value : null;
 	};
 	const clientIdUrl = field('client_id');
-	const resource = field('resource') ?? `${getConfig().baseUrl}/mcp`;
+	const resource = field('resource') ?? undefined;
 
 	try {
 		switch (field('grant_type')) {

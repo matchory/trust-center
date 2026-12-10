@@ -35,6 +35,11 @@
 					{m.admin_oauth_consent_name({ name: data.clientName })}
 				</p>
 			{/if}
+			<p class="mb-3 text-sm" data-testid="consent-resource">
+				{data.resource === 'api'
+					? m.admin_oauth_consent_resource_api()
+					: m.admin_oauth_consent_resource_mcp()}
+			</p>
 			<p class="mb-6 text-sm" data-testid="consent-body">
 				{m.admin_oauth_consent_body({ role: staffRoleLabel(data.role), days: data.signInDays })}
 			</p>

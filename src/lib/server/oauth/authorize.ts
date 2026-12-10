@@ -36,9 +36,13 @@ export class AuthorizeError extends Error {
  */
 export const AUTHORIZE_LIMIT_PER_MINUTE = 20;
 
-/** The protected resources this deployment issues tokens for: `/mcp` in phase 1a. */
-export function mcpResource(): string {
-	return `${getConfig().baseUrl}/mcp`;
+/**
+ * The protected resources this deployment issues tokens for (operations spec
+ * §Identity and OAuth): MCP and the JSON API.
+ */
+export function agentResources(): string[] {
+	const { baseUrl } = getConfig();
+	return [`${baseUrl}/mcp`, `${baseUrl}/api/v2`];
 }
 
 /** `redirectUri` with the outcome, `state` and `iss` (RFC 9207) appended. */
@@ -97,9 +101,13 @@ export async function validateAuthorizeRequest(
 	if (!codeChallenge || params.get('code_challenge_method') !== 'S256') {
 		refuse('invalid_request', 'PKCE with code_challenge_method=S256 is required');
 	}
-	const resource = params.get('resource');
-	if (resource !== mcpResource()) {
-		refuse('invalid_target', `resource must be ${mcpResource()}`);
+	// One resource per grant: a grant row names one, and a token good at both
+	// would be a token whose loss costs both. A client that wants both
+	// connects twice (RFC 8707 §2 lets the server refuse several).
+	const resources = params.getAll('resource');
+	const resource = resources[0];
+	if (resources.length !== 1 || !agentResources().includes(resource!)) {
+		refuse('invalid_target', `resource must be one of ${agentResources().join(', ')}`);
 	}
 
 	return { client, redirectUri, codeChallenge: codeChallenge!, state, resource: resource! };

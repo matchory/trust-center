@@ -128,7 +128,8 @@ export async function exchangeCode(
 		codeVerifier: string;
 		redirectUri: string;
 		clientIdUrl: string;
-		resource: string;
+		/** Optional (RFC 8707 §2.2): when absent, the code's own resource. */
+		resource?: string;
 		now?: Date;
 	}
 ): Promise<TokenSet> {
@@ -150,7 +151,7 @@ export async function exchangeCode(
 	if (row.redirectUri !== input.redirectUri) {
 		throw new OAuthError('invalid_grant', 'redirect_uri differs from the authorization request');
 	}
-	if (row.resource !== input.resource) {
+	if (input.resource !== undefined && row.resource !== input.resource) {
 		throw new OAuthError('invalid_grant', 'resource differs from the authorization request');
 	}
 	if (!pkceMatches(input.codeVerifier, row.codeChallenge)) {
@@ -166,7 +167,8 @@ export async function refresh(
 	input: {
 		refreshToken: string;
 		clientIdUrl: string;
-		resource: string;
+		/** Optional (RFC 8707 §2.2): when absent, the grant's own resource. */
+		resource?: string;
 		agentSignInMaxAgeDays?: number;
 		now?: Date;
 	}
@@ -198,7 +200,7 @@ export async function refresh(
 	if (row.clientIdUrl !== input.clientIdUrl) {
 		throw new OAuthError('invalid_grant', 'refresh token issued to another client');
 	}
-	if (row.resource !== input.resource) {
+	if (input.resource !== undefined && row.resource !== input.resource) {
 		throw new OAuthError('invalid_grant', 'resource differs from the grant');
 	}
 
