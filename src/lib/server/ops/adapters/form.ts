@@ -85,10 +85,14 @@ interface FormActionOptions {
 	/**
 	 * A failure the page reads differently from the default mapping, such as a
 	 * refusal that renders under its own row of a list. Called before
-	 * `formFailure`; a failure it returns is answered as is, nothing returned
+	 * `formFailure`, with the input `read` returned; a failure it returns is answered as is, nothing returned
 	 * leaves the default mapping to answer.
 	 */
-	onFailure?: (cause: OpError, event: AdminEvent) => ActionFailure<AdminActionFailure> | void;
+	onFailure?: (
+		cause: OpError,
+		event: AdminEvent,
+		input: unknown
+	) => ActionFailure<AdminActionFailure> | void;
 	fallbackField: string;
 }
 
@@ -101,11 +105,12 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 	return async (event: AdminEvent) => {
 		const form = await event.request.formData();
 		let result: unknown;
+		const input = opts.read(form, event);
 		try {
 			result = await runOperation(
 				op,
 				{ staffId: event.locals.staff!.id, via: { kind: 'console' } },
-				opts.read(form, event),
+				input,
 				{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
 			);
 		} catch (cause) {
@@ -114,7 +119,7 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 				return { saved: true };
 			}
 			if (opts.onFailure && cause instanceof OpError) {
-				const failure = opts.onFailure(cause, event);
+				const failure = opts.onFailure(cause, event, input);
 				if (failure) return failure;
 			}
 			return formFailure(cause, opts.fallbackField);

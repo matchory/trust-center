@@ -13,8 +13,6 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => ({ categories: await listCategories(getDb()) });
 
-const submitted = new WeakMap<object, string>();
-
 const names = (form: FormData) => translationsFromForm(form, getConfig().locales, ['name']);
 
 // Every write is an operation (operations spec §Transports): the checks,
@@ -32,21 +30,16 @@ export const actions: Actions = {
 
 	// The page has no position input, so none is sent and the position stays.
 	update: formAction(updateDocumentCategoryOp, {
-		read: (form, event) => {
-			// The refusal names the row, and the body is read once: the hook below
-			// finds the id by the event, which both receive.
-			submitted.set(event, String(form.get('id')));
-			return {
-				id: form.get('id'),
-				expectedUpdatedAt: form.get('expectedUpdatedAt'),
-				translations: names(form)
-			};
-		},
+		read: (form) => ({
+			id: form.get('id'),
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			translations: names(form)
+		}),
 		// Every row of the list is a form of its own, so a missing name is
 		// reported under the row that was submitted.
-		onFailure: (cause, event) => {
-			const id = submitted.get(event);
-			if (cause.code === 'invalid' && cause.field === 'name' && id) {
+		onFailure: (cause, _event, input) => {
+			const { id } = input as { id: string };
+			if (cause.code === 'invalid' && cause.field === 'name') {
 				return fail<AdminActionFailure>(400, { field: `name.${id}`, locale: cause.locale });
 			}
 		},

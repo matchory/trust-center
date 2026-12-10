@@ -17,6 +17,14 @@
 
 <PageHeader title={m.admin_categories()} />
 
+<!-- A row refused because it changed since this page loaded: one notice for
+     the list, whichever row was saved. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
+
 <form method="POST" action="?/create" use:enhance class="mb-8 grid gap-3">
 	<Panel>
 		<div class="grid gap-3">

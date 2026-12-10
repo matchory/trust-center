@@ -101,11 +101,14 @@ describe('formAction onFailure', () => {
 	it('onFailure’s failure replaces the default mapping', async () => {
 		refusal.cause = new OpError('invalid', { field: 'name', locale: 'de' });
 		const action = formAction({} as never, {
-			read: () => ({}),
+			read: () => ({ id: 'row' }),
 			fallbackField: 'id',
-			onFailure: (cause) =>
+			onFailure: (cause, _event, input) =>
 				cause.field === 'name'
-					? fail<AdminActionFailure>(400, { field: 'name.row', locale: cause.locale })
+					? fail<AdminActionFailure>(400, {
+							field: `name.${(input as { id: string }).id}`,
+							locale: cause.locale
+						})
 					: undefined
 		});
 		expect(await action(event())).toMatchObject({
