@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	candidatePatterns,
 	decideFromRules,
 	matchRule,
 	patternMatches,
@@ -44,6 +45,53 @@ describe('patternMatches', () => {
 	it('refuses empty input on either side', () => {
 		expect(patternMatches('', 'acme.example')).toBe(false);
 		expect(patternMatches('acme.example', '')).toBe(false);
+	});
+});
+
+describe('candidatePatterns', () => {
+	it('lists the domain and a wildcard above each of its dots, never its own', () => {
+		expect(candidatePatterns(' EU.Acme.example ')).toEqual([
+			'eu.acme.example',
+			'*.acme.example',
+			'*.example'
+		]);
+		expect(candidatePatterns('acme.example')).not.toContain('*.acme.example');
+		expect(candidatePatterns('')).toEqual([]);
+	});
+
+	// The property `labelIdsForDomain` rests on: the SQL may only narrow, so
+	// every pattern `patternMatches` accepts must be a candidate. Checked over
+	// every pairing of a set that includes the cases the matcher distinguishes
+	// — bare against wildcard, lookalike suffixes, case, and a leading dot.
+	it('contains every pattern patternMatches accepts', () => {
+		const domains = [
+			'acme.example',
+			'eu.acme.example',
+			'a.b.acme.example',
+			'evilacme.example',
+			'ACME.Example',
+			'.acme.example',
+			'example',
+			'x.y'
+		];
+		const patterns = [
+			...domains.map((domain) => domain.toLowerCase()),
+			...domains.map((domain) => `*.${domain.toLowerCase()}`),
+			'*.example',
+			'*.y',
+			'*.cme.example'
+		];
+
+		for (const domain of domains) {
+			const candidates = candidatePatterns(domain);
+			for (const pattern of patterns) {
+				if (patternMatches(pattern, domain))
+					expect(candidates, `${pattern} ~ ${domain}`).toContain(pattern);
+			}
+			for (const candidate of candidates) {
+				expect(patternMatches(candidate, domain), `${candidate} ~ ${domain}`).toBe(true);
+			}
+		}
 	});
 });
 

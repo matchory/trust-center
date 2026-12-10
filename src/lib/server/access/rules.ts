@@ -51,6 +51,32 @@ export function patternMatches(pattern: string, domain: string): boolean {
 }
 
 /**
+ * Every pattern `patternMatches` could accept for `domain`: the domain itself,
+ * and `*.` before each suffix that follows one of its dots. It is the inverse
+ * of `patternMatches`, so it narrows a lookup to an indexed `IN` and leaves
+ * the deciding to `patternMatches`: a stored pattern outside this set matches
+ * nothing.
+ *
+ * The dot at position 0 is skipped on purpose: `*.acme.example` is never a
+ * candidate for `acme.example`, for the reason `patternMatches` gives.
+ *
+ * Exact for stored patterns in normal form (trimmed, lowercase), which the only
+ * writer of `domain_label` guarantees — `/api/v1/facts` lowercases and trims
+ * before `RULE_PATTERN` sees the value.
+ */
+export function candidatePatterns(domain: string): string[] {
+	const d = domain.trim().toLowerCase();
+	if (!d) return [];
+
+	const candidates = [d];
+	for (let dot = d.indexOf('.', 1); dot !== -1; dot = d.indexOf('.', dot + 1)) {
+		candidates.push(`*${d.slice(dot)}`);
+	}
+
+	return candidates;
+}
+
+/**
  * Whether any domain could match both patterns at once.
  *
  * Asked of a fact and a rule, not of two rules: spec §12.1's fourth cost is two

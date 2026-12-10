@@ -2,7 +2,7 @@ import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { domainLabel, label } from '../db/schema';
 import { pgErrorCode } from '../db/errors';
-import { patternMatches } from './rules';
+import { candidatePatterns, patternMatches } from './rules';
 import type { Db } from '../db';
 
 /**
@@ -103,13 +103,21 @@ export async function labelsByKey(db: Db, keys: readonly string[]): Promise<Map<
  * (spec §5.1). A `LIKE` in the query would be a second implementation of it,
  * and the two would drift on exactly the case §12.1 warns about.
  *
- * The table is bounded by the operator's own label list times the domains a CRM
- * has asserted, so reading it whole is the cheaper correctness.
+ * The query only narrows: it reads the rows whose pattern is one of
+ * `candidatePatterns(domain)`, an equality list the
+ * `domain_label_pattern_label_unique` index answers, and every row it returns
+ * still goes through `patternMatches`. Reading the table whole cost a scan of
+ * every fact a CRM had asserted on each verification (backlog
+ * `LABELS-FULL-SCAN`).
  */
 export async function labelIdsForDomain(db: Db, domain: string): Promise<string[]> {
+	const candidates = candidatePatterns(domain);
+	if (candidates.length === 0) return [];
+
 	const rows = await db
 		.select({ pattern: domainLabel.pattern, labelId: domainLabel.labelId })
-		.from(domainLabel);
+		.from(domainLabel)
+		.where(inArray(domainLabel.pattern, candidates));
 
 	return [
 		...new Set(rows.filter((row) => patternMatches(row.pattern, domain)).map((row) => row.labelId))
