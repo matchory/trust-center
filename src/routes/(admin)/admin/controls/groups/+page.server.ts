@@ -31,7 +31,6 @@ export const actions: Actions = {
 		read: (form) => ({
 			id: form.get('id'),
 			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			position: Number(form.get('position') ?? 0),
 			translations: names(form)
 		}),
 		fallbackField: 'id'

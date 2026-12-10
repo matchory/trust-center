@@ -170,20 +170,39 @@ describe('control group operations', () => {
 		expect(event!.meta).toBeNull();
 	});
 
-	it('a locale with a description and no name is invalid naming the locale', async () => {
+	it('a locale with a description and no name is skipped, as the console always did', async () => {
+		const { db, schema } = await modules();
 		const id = await person();
 		const created = await newGroup(inConsole(id));
-		expect(
-			await caught(
-				run('control_groups.update', inConsole(id), {
-					id: created.id,
-					expectedUpdatedAt: created.updatedAt,
-					position: 0,
-					translations: { en: { name: '', description: 'Only a description' } }
-				})
-			)
-		).toMatchObject({ code: 'invalid', field: 'name', locale: 'en' });
-		expect(await events('control_group.updated', created.id)).toHaveLength(0);
+		const updated = (await run('control_groups.update', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			translations: { en: { name: '', description: 'Only a description' } }
+		})) as AdminGroup;
+
+		expect(updated.names.en).toBeUndefined();
+		const rows = await db
+			.select()
+			.from(schema.controlGroupTranslation)
+			.where(eq(schema.controlGroupTranslation.groupId, created.id));
+		expect(rows).toHaveLength(0);
+	});
+
+	it('an update without position keeps the position', async () => {
+		const id = await person();
+		const created = await newGroup(inConsole(id));
+		const set = (await run('control_groups.update', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			position: 7,
+			translations: {}
+		})) as AdminGroup;
+		const kept = (await run('control_groups.update', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: set.updatedAt,
+			translations: { en: { name: 'Access', description: '' } }
+		})) as AdminGroup;
+		expect(kept.position).toBe(7);
 	});
 
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {

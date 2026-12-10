@@ -62,22 +62,12 @@ const audited = (ctx: OpContext, id: string) => ({
 	ua: ctx.ua
 });
 
-/**
- * A locale with neither is skipped; one with a name is written. A description
- * alone is refused naming the locale, rather than dropped.
- */
+/** A locale with an empty name is skipped; one with a name is written. */
 async function writeNames(
 	db: Db,
 	id: string,
 	translations: Record<string, Record<string, string>>
 ) {
-	// `readTranslationInput` skips a locale whose required fields are all empty,
-	// so a description with no name would be dropped without a word.
-	for (const [locale, entry] of Object.entries(translations)) {
-		if (!entry.name?.trim() && entry.description?.trim()) {
-			throw new OpError('invalid', { field: 'name', locale, detail: 'required' });
-		}
-	}
 	const values = readTranslationInput(translations, {
 		required: ['name'],
 		optional: ['description']
@@ -133,13 +123,16 @@ export const updateControlGroupOp = defineOperation({
 	input: z.object({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
-		position: z.number().int(),
+		// Omitted is unchanged: the console's form has no position input.
+		position: z.number().int().optional(),
 		...names
 	}),
 	output: groupAdmin,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, controlGroup, input.id, input.expectedUpdatedAt);
-		await updateControlGroup(ctx.db, input.id, { position: input.position });
+		await updateControlGroup(ctx.db, input.id, {
+			...(input.position !== undefined && { position: input.position })
+		});
 		await writeNames(ctx.db, input.id, input.translations);
 		await recordEvent(ctx.db, { action: 'control_group.updated', ...audited(ctx, input.id) });
 		return adminShape(ctx.db, input.id);
