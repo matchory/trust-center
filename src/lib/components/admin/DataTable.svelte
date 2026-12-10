@@ -215,13 +215,14 @@
 	// Row-invariant, so it resolves once rather than once per row — the audit
 	// log renders a hundred of them.
 	let revealClass = $derived(expand ? 'reveals-next:table-row' : '');
-</script>
 
-<!-- The record the action is about, for a screen reader: out of its row, a
-     column of "Review" is the same link over and over. -->
-{#snippet context(item: RowAction)}
-	{#if item.context}<span class="sr-only">: {item.context}</span>{/if}
-{/snippet}
+	// The record an action is about, for a screen reader: out of its row, a
+	// column of "Review" is the same link over and over. A composed label rather
+	// than a hidden span beside the text: whitespace between the two ends up in
+	// the accessible name ("Open : …"). It starts with the visible text, so what
+	// a person sees is still what they can say to voice control.
+	const named = (item: RowAction) => (item.context ? `${item.label}: ${item.context}` : undefined);
+</script>
 
 <!-- A row's only action, drawn as itself. `secondary` for a button, never
      `primary`: A10 allows one filled button per page, and a column of them is a
@@ -229,16 +230,23 @@
 {#snippet lone(item: RowAction)}
 	{#if 'href' in item}
 		{#if item.kind === 'button'}
-			<Button href={item.href} size="sm" variant="secondary" data-testid={item.testId}>
-				{item.label}{@render context(item)}
+			<Button
+				href={item.href}
+				size="sm"
+				variant="secondary"
+				data-testid={item.testId}
+				aria-label={named(item)}
+			>
+				{item.label}
 			</Button>
 		{:else}
 			<a
 				href={item.href}
 				data-testid={item.testId}
+				aria-label={named(item)}
 				class="inline-flex items-center gap-1 text-sm text-accent underline-offset-4 hover:underline"
 			>
-				{item.label}{@render context(item)}
+				{item.label}
 				<ArrowRight size={14} aria-hidden="true" />
 			</a>
 		{/if}
@@ -251,8 +259,9 @@
 				size="sm"
 				variant={item.tone === 'danger' ? 'danger' : 'secondary'}
 				data-testid={item.testId}
+				aria-label={named(item)}
 			>
-				{item.label}{@render context(item)}
+				{item.label}
 			</Button>
 		</form>
 	{/if}
@@ -262,7 +271,7 @@
      gives its padding to the button inside it, which then fills the entry. -->
 {#snippet menuItem(item: RowAction)}
 	{#if 'href' in item}
-		<a href={item.href} data-testid={item.testId}>{item.label}{@render context(item)}</a>
+		<a href={item.href} data-testid={item.testId} aria-label={named(item)}>{item.label}</a>
 	{:else}
 		<form method="POST" action={item.action} use:enhance class="!p-0">
 			{#each Object.entries(item.fields) as [name, value] (name)}
@@ -270,11 +279,12 @@
 			{/each}
 			<button
 				data-testid={item.testId}
+				aria-label={named(item)}
 				class="w-full cursor-pointer px-3 py-2 text-left {item.tone === 'danger'
 					? 'text-danger'
 					: ''}"
 			>
-				{item.label}{@render context(item)}
+				{item.label}
 			</button>
 		</form>
 	{/if}
