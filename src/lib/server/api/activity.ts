@@ -102,8 +102,8 @@ export function serializeActivityPage(page: ActivityPage): string {
 	return `{"events":[${events.join(',')}],"cursor":${JSON.stringify(page.cursor)}}`;
 }
 
-export function encodeCursor(position: { xmin: bigint; seq: bigint }): string {
-	return Buffer.from(`${position.xmin}:${position.seq}`).toString('base64url');
+export function encodeCursor(position: { xid: bigint; seq: bigint }): string {
+	return Buffer.from(`${position.xid}:${position.seq}`).toString('base64url');
 }
 
 /**
@@ -111,18 +111,23 @@ export function encodeCursor(position: { xmin: bigint; seq: bigint }): string {
  * because it encodes two values today and the key must stay changeable without
  * a `/v2`. Anything that is not one of ours is null, and the route turns a
  * *present* malformed cursor into a 400 rather than silently restarting.
+ *
+ * The first value is the row's `audit_event_xid.xid`. For a row older than that
+ * table it is the `xmin` the row carried when the table was filled, which is
+ * the value a cursor issued against `xmin` holds, so such a cursor resumes
+ * where it left off.
  */
-export function decodeCursor(raw: string | null): { xmin: bigint; seq: bigint } | null {
+export function decodeCursor(raw: string | null): { xid: bigint; seq: bigint } | null {
 	if (!raw) return null;
 
 	const decoded = Buffer.from(raw, 'base64url').toString('utf8');
 	const match = /^(\d+):(\d+)$/.exec(decoded);
 	if (!match) return null;
 
-	const position = { xmin: BigInt(match[1]!), seq: BigInt(match[2]!) };
+	const position = { xid: BigInt(match[1]!), seq: BigInt(match[2]!) };
 	// Both are compared against `bigint` columns. A larger number is not one of
 	// ours, and passed on it is a Postgres range error, which is a 500.
-	if (position.xmin > MAX_BIGINT || position.seq > MAX_BIGINT) return null;
+	if (position.xid > MAX_BIGINT || position.seq > MAX_BIGINT) return null;
 
 	return position;
 }
@@ -136,7 +141,15 @@ const MAX_BIGINT = 2n ** 63n - 1n;
  * consumer paging on `seq` alone skips it permanently and is never told.
  *
  * `currentHorizon` is the oldest transaction still running; everything below it
- * has completed, so ordering by `(xmin, seq)` under it is stable forever.
+ * has completed, so ordering by `(xid, seq)` under it is stable forever.
+ *
+ * **Keyed on `audit_event_xid`, not on `xmin`** (backlog `ACTIVITY-SCAN`).
+ * `xmin` is the same transaction id but cannot be indexed, so ordering by it
+ * scans and sorts the whole ledger whatever the cursor. The keyset walks
+ * `audit_event_xid`'s primary key and joins each event by `seq`, so a page
+ * reads the rows it returns. Unlike `xmin`, the stored id does not move when a
+ * requester purge rewrites a row, so a purged event is not delivered a second
+ * time; nothing the purge changes is in the projection anyway.
  *
  * **`ip`, `ua` and `actor_id` are absent from the projection, not from a later
  * serializer** (spec §7.2). The personal columns never leave Postgres, so a
@@ -146,11 +159,11 @@ const MAX_BIGINT = 2n ** 63n - 1n;
  */
 export async function readActivity(
 	db: Db,
-	input: { cursor: { xmin: bigint; seq: bigint } | null; action?: string; limit?: number }
+	input: { cursor: { xid: bigint; seq: bigint } | null; action?: string; limit?: number }
 ): Promise<ActivityPage> {
 	const limit = Math.min(Math.max(input.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
 	const horizon = await currentHorizon(db);
-	const cursor = input.cursor ?? { xmin: 0n, seq: 0n };
+	const cursor = input.cursor ?? { xid: 0n, seq: 0n };
 	// `%` and `_` are LIKE metacharacters and action names contain `_`
 	// (`api_token.created`). Escaped so the filter is the prefix match §7.1
 	// documents rather than a pattern the caller can widen — a `%` anywhere in
@@ -168,30 +181,33 @@ export async function readActivity(
 	// §4.1). This is the projection `auditsink/serialize.ts` reads the same
 	// column with, for the same reason.
 	const rows = (await db.execute(sql`
-		SELECT seq::text AS seq,
-		       xmin::text::bigint AS xmin,
-		       to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
-		       action,
-		       actor_type AS "actorType",
-		       subject_type AS "subjectType",
-		       subject_id AS "subjectId",
-		       request_id AS "requestId",
+		SELECT e.seq::text AS seq,
+		       x.xid::text AS xid,
+		       to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+		       e.action,
+		       e.actor_type AS "actorType",
+		       e.subject_type AS "subjectType",
+		       e.subject_id AS "subjectId",
+		       e.request_id AS "requestId",
 		       ${PUBLISHED_META} AS meta
-		FROM audit_event
-		WHERE xmin::text::bigint < ${horizon}
-		  AND (xmin::text::bigint, seq) > (${cursor.xmin}, ${cursor.seq})
-		  AND (${actionPrefix}::text IS NULL OR action LIKE ${actionPrefix})
-		-- Qualified: the projection aliases seq as text, and a bare name here
-		-- would sort by that output column ('1000' before '990') while the
-		-- keyset above compares the bigint, skipping rows for good.
-		ORDER BY xmin::text::bigint, audit_event.seq
+		FROM audit_event_xid x
+		JOIN audit_event e ON e.seq = x.seq
+		WHERE x.xid < ${horizon}
+		  AND (x.xid, x.seq) > (${cursor.xid}, ${cursor.seq})
+		  AND (${actionPrefix}::text IS NULL OR e.action LIKE ${actionPrefix})
+		-- Qualified: the projection aliases seq and xid as text, and a bare
+		-- name here would sort by that output column ('1000' before '990')
+		-- while the keyset above compares the bigint, skipping rows for good.
+		-- Ascending on both, which is the primary key's own order, so the index
+		-- delivers the rows sorted and LIMIT stops the walk.
+		ORDER BY x.xid, x.seq
 		LIMIT ${limit}
-	`)) as unknown as (ActivityRow & { xmin: string })[];
+	`)) as unknown as (ActivityRow & { xid: string })[];
 
 	const last = rows.at(-1);
 
 	return {
-		// `xmin` is the cursor's other half and is not part of the published
+		// `xid` is the cursor's other half and is not part of the published
 		// shape (spec §7.1.1), so it is dropped here rather than in the
 		// serializer: a caller cannot reconstruct a cursor from a page it was
 		// handed. Named fields rather than a rest-destructure because eslint's
@@ -206,6 +222,6 @@ export async function readActivity(
 			requestId: row.requestId,
 			meta: row.meta
 		})),
-		cursor: last ? encodeCursor({ xmin: BigInt(last.xmin), seq: BigInt(last.seq) }) : null
+		cursor: last ? encodeCursor({ xid: BigInt(last.xid), seq: BigInt(last.seq) }) : null
 	};
 }

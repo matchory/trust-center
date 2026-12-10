@@ -26,15 +26,16 @@ import type { Db } from '../../src/lib/server/db';
  * `consumeRateLimit`, `touchToken` (what `requireToken` does), then
  * `readActivity`, `recordRead` and `serializeActivityPage`.
  *
- * Measured at three ledger sizes, because `readActivity` orders by
- * `xmin::text::bigint`, a system column Postgres cannot index: the expectation
- * to check is that a page costs a scan of the whole ledger, whatever the
- * cursor.
+ * Measured at three ledger sizes. The expectation to check is that a page's
+ * cost does not grow with the ledger: `readActivity` walks `audit_event_xid`'s
+ * primary key rather than sorting by `xmin`, a system column Postgres cannot
+ * index, which cost a scan of the whole ledger whatever the cursor (backlog
+ * `ACTIVITY-SCAN`).
  */
 
 const LIMIT = 500;
 // Rows per INSERT. Each is its own transaction, so the ledger carries many
-// distinct `xmin`s, as a real one written event by event does, rather than one.
+// distinct transaction ids, as a real one written event by event does, rather than one.
 const BATCH = 10_000;
 const SIZES = [10_000, 100_000, 1_000_000];
 const CALLS = 40;
@@ -65,7 +66,7 @@ function percentile(sorted: number[], p: number): number {
 }
 
 /** The handler's sequence, minus HTTP. Returns the number of rows served. */
-async function request(target: Db, cursor: { xmin: bigint; seq: bigint } | null): Promise<number> {
+async function request(target: Db, cursor: { xid: bigint; seq: bigint } | null): Promise<number> {
 	const token = await resolveToken(target, presented);
 	if (!token) throw new Error('bench token did not resolve');
 	await consumeRateLimit(target, {
@@ -84,7 +85,7 @@ async function request(target: Db, cursor: { xmin: bigint; seq: bigint } | null)
 async function measure(
 	label: string,
 	ledger: number,
-	options: { concurrency: number; calls: number; cursor: { xmin: bigint; seq: bigint } | null }
+	options: { concurrency: number; calls: number; cursor: { xid: bigint; seq: bigint } | null }
 ): Promise<Sample> {
 	const client = postgres(url, { max: options.concurrency });
 	const target = drizzle(client, { schema }) as unknown as Db;
@@ -169,17 +170,17 @@ async function growTo(target: number): Promise<void> {
 	await db.execute(sql`VACUUM ANALYZE audit_event`);
 }
 
-/** The `(xmin, seq)` of the row at `fraction` of the ledger, as a cursor. */
-async function cursorAt(fraction: number): Promise<{ xmin: bigint; seq: bigint }> {
-	const [row] = await db.execute<{ xmin: string; seq: string }>(sql`
+/** The `(xid, seq)` of the row at `fraction` of the ledger, as a cursor. */
+async function cursorAt(fraction: number): Promise<{ xid: bigint; seq: bigint }> {
+	const [row] = await db.execute<{ xid: string; seq: string }>(sql`
 		-- Qualified: a bare seq in ORDER BY binds to the text alias of the same
 		-- name, which orders 10000 before 9999.
-		SELECT xmin::text AS xmin, seq::text AS seq FROM audit_event
-		ORDER BY xmin::text::bigint, audit_event.seq
-		OFFSET (SELECT least(floor(count(*) * ${fraction}::float8), count(*) - 1)::bigint FROM audit_event)
+		SELECT xid::text AS xid, seq::text AS seq FROM audit_event_xid
+		ORDER BY audit_event_xid.xid, audit_event_xid.seq
+		OFFSET (SELECT least(floor(count(*) * ${fraction}::float8), count(*) - 1)::bigint FROM audit_event_xid)
 		LIMIT 1
 	`);
-	return { xmin: BigInt(row!.xmin), seq: BigInt(row!.seq) };
+	return { xid: BigInt(row!.xid), seq: BigInt(row!.seq) };
 }
 
 beforeAll(async () => {
@@ -264,10 +265,11 @@ describe('/api/v1/activity cost at limit=500', () => {
 
 			const plan = await db.execute<{ 'QUERY PLAN': string }>(sql`
 				EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
-				SELECT seq FROM audit_event
-				WHERE xmin::text::bigint < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
-				  AND (xmin::text::bigint, seq) > (0, 0)
-				ORDER BY xmin::text::bigint, seq
+				SELECT e.seq FROM audit_event_xid x
+				JOIN audit_event e ON e.seq = x.seq
+				WHERE x.xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+				  AND (x.xid, x.seq) > (0, 0)
+				ORDER BY x.xid, x.seq
 				LIMIT ${LIMIT}
 			`);
 			console.log(plan.map((line) => `    ${line['QUERY PLAN']}`).join('\n'));

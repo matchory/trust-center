@@ -3,15 +3,22 @@ import { decodeCursor, encodeCursor } from '../../src/lib/server/api/activity';
 
 describe('activity cursor', () => {
 	it('round-trips a position', () => {
-		const position = { xmin: 123456789n, seq: 42n };
+		const position = { xid: 123456789n, seq: 42n };
 		expect(decodeCursor(encodeCursor(position))).toEqual(position);
 	});
 
 	it('round-trips values above 2^53', () => {
-		// xmin is epoch-extended xid8 and seq is bigserial: both outrun a JS
+		// xid is epoch-extended xid8 and seq is bigserial: both outrun a JS
 		// number, which is why they are bigint everywhere in this module.
-		const position = { xmin: 9007199254740993n, seq: 9007199254740995n };
+		const position = { xid: 9007199254740993n, seq: 9007199254740995n };
 		expect(decodeCursor(encodeCursor(position))).toEqual(position);
+	});
+
+	// A cursor keyed on `xmin` has the same format, and for the rows it can
+	// name the same numbers, as one keyed on `audit_event_xid` (backlog
+	// `ACTIVITY-SCAN`): the one the API reference shows must still decode.
+	it('reads a cursor keyed on xmin', () => {
+		expect(decodeCursor('MTQ3Mjo4MjEz')).toEqual({ xid: 1472n, seq: 8213n });
 	});
 
 	it('is null for a missing cursor, which is the first page', () => {

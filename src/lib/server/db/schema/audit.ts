@@ -1,10 +1,12 @@
 import { sql } from 'drizzle-orm';
 import {
+	bigint,
 	bigserial,
 	check,
 	index,
 	jsonb,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
 	uuid
@@ -80,4 +82,32 @@ export const auditEvent = pgTable(
 			sql`${table.actorType} IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system', 'api-token')`
 		)
 	]
+);
+
+/**
+ * The id of the transaction that inserted each audit event, which is what
+ * `xmin` is, kept where it can be indexed: `/api/v1/activity` pages on
+ * `(xid, seq)` for the reason it once paged on `(xmin, seq)` — `seq` is
+ * assigned at INSERT and a row becomes visible at COMMIT, so a consumer paging
+ * on `seq` alone skips a row that commits late (backlog `ACTIVITY-SCAN`).
+ *
+ * **A table of its own, not a column on `audit_event`,** because filling a
+ * column for the rows already written is an UPDATE, and an UPDATE gives every
+ * row a new `xmin`: the audit sink and egress fan-out, which still key on
+ * `xmin`, would ship and deliver the whole history again.
+ *
+ * Written only by a trigger on `audit_event` (drizzle/0042), with the inserting
+ * transaction's own id; a direct INSERT, UPDATE, DELETE or TRUNCATE is refused.
+ * Rows from before that migration carry the `xmin` they had then, so a cursor
+ * issued before it still names the same position.
+ */
+export const auditEventXid = pgTable(
+	'audit_event_xid',
+	{
+		xid: bigint('xid', { mode: 'bigint' }).notNull(),
+		seq: bigint('seq', { mode: 'bigint' })
+			.notNull()
+			.references(() => auditEvent.seq)
+	},
+	(table) => [primaryKey({ columns: [table.xid, table.seq] })]
 );
