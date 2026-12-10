@@ -140,6 +140,8 @@ test.describe('default theme', () => {
 		const pack = page.getByTestId('home-public-pack');
 		await expect(pack).toHaveText('Download all public documents');
 		await expect(pack).toHaveAttribute('href', '/en/documents/pack');
+		// Every fetch records downloads, so a crawler is asked not to follow it.
+		await expect(pack).toHaveAttribute('rel', 'nofollow');
 
 		const downloading = page.waitForEvent('download');
 		await pack.click();

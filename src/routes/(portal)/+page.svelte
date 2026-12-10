@@ -88,6 +88,7 @@
 						href={localizePath('/documents/pack', data.locale)}
 						variant="outline"
 						class="p-noprint"
+						rel="nofollow"
 						data-testid="home-public-pack"
 					>
 						<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}

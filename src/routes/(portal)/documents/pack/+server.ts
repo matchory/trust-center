@@ -1,11 +1,13 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import { getBranding } from '#lib/server/content/branding.ts';
 import { listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
+	archiveName,
 	bundlePublicDocuments,
-	claimBundleSlot,
+	claimPublicPackSlot,
 	publicPackFiles
 } from '#lib/server/delivery/bundle.ts';
 import { fileResponse } from '#lib/server/delivery/serve.ts';
@@ -25,30 +27,13 @@ export const GET: RequestHandler = async (event) => {
 	const { locals, request } = event;
 	const db = getDb();
 	const ip = clientIp(event);
-
-	// Reachable by anyone, and one request reads every public file into memory,
-	// so it is limited per address before any work, in its own bucket: the
-	// single download's allowance is not spent on it, and every file in it is
-	// still audited. A missing address shares a bucket rather than skipping the
-	// check.
-	const limited = await consumeRateLimit(db, {
-		key: rateLimitKey('public-pack:ip', ip ?? 'unknown'),
-		limit: 10,
-		windowSeconds: 3600
-	});
-	if (!limited.allowed) error(429, 'Too many requests');
-
-	const categories = await listPortalDocuments(db, {
-		locale: locals.locale,
-		defaultLocale: getConfig().defaultLocale
-	});
-	const fileIds = publicPackFiles(categories).map((file) => file.id);
-	if (fileIds.length === 0) error(404, 'Not found');
+	const fileIds = await packFileIds(event, ip);
 
 	// As for "Download all": claimed last, released once the archive is built,
 	// and a busy server sends the visitor back to the page that offered the
-	// link, which says what to do instead.
-	const release = claimBundleSlot();
+	// link, which says what to do instead. From the public pack's own pool, so
+	// anonymous traffic never takes a slot a requester's bundle needs.
+	const release = claimPublicPackSlot();
 	if (!release) redirect(303, `${localizePath('/', locals.locale)}?pack=busy`);
 
 	let bundle;
@@ -68,3 +53,51 @@ export const GET: RequestHandler = async (event) => {
 		{ body: bundle.bytes as Uint8Array<ArrayBuffer>, contentLength: bundle.bytes.byteLength }
 	);
 };
+
+/**
+ * Without this, SvelteKit answers HEAD with GET: the archive would be built and
+ * every file recorded as downloaded while no byte left. HEAD meets the same
+ * limit and the same 404 and states the download's headers, but builds and
+ * records nothing; the length is not known until the archive exists, so it is
+ * left out.
+ */
+export const HEAD: RequestHandler = async (event) => {
+	await packFileIds(event, clientIp(event));
+	const { organizationName } = await getBranding(getDb());
+
+	return new Response(null, {
+		headers: {
+			'content-type': 'application/zip',
+			'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(archiveName(organizationName, new Date()))}`,
+			'cache-control': 'no-store',
+			'x-content-type-options': 'nosniff'
+		}
+	});
+};
+
+/**
+ * The limit, then the files: shared by GET and HEAD so the two answer 429 and
+ * 404 alike.
+ *
+ * Reachable by anyone, and one request reads every public file into memory,
+ * so it is limited per address before any work, in its own bucket: the single
+ * download's allowance is not spent on it, and every file in it is still
+ * audited. A missing address shares a bucket rather than skipping the check.
+ */
+async function packFileIds(event: RequestEvent, ip: string | null): Promise<string[]> {
+	const db = getDb();
+	const limited = await consumeRateLimit(db, {
+		key: rateLimitKey('public-pack:ip', ip ?? 'unknown'),
+		limit: 10,
+		windowSeconds: 3600
+	});
+	if (!limited.allowed) error(429, 'Too many requests');
+
+	const categories = await listPortalDocuments(db, {
+		locale: event.locals.locale,
+		defaultLocale: getConfig().defaultLocale
+	});
+	const fileIds = publicPackFiles(categories).map((file) => file.id);
+	if (fileIds.length === 0) error(404, 'Not found');
+	return fileIds;
+}

@@ -767,10 +767,14 @@ The home page offers every public document in the visitor's language as one ZIP
 file, at `/{locale}/documents/pack`, whenever at least one public document has a
 file. No sign-in is needed. The files are the ones the single downloads serve,
 untouched, and each is recorded in the audit log as its own download, with no
-person attached. The same all-or-nothing rule, 200 MB ceiling and two-at-a-time
-limit apply, and the archive shares the two build slots with "Download all".
+person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
+container builds one public archive at a time, in a slot of its own, so visitors
+without an account can never keep a signed-in person's "Download all" waiting;
+with both kinds at their limit a container holds about 1.2 GB for archives.
 Each address may build ten an hour. The response is `no-store` and sets no
-cookie: every download is recorded, so no cache may answer in its place.
+cookie: every download is recorded, so no cache may answer in its place, and
+`robots.txt` keeps crawlers from fetching it. A `HEAD` request builds and
+records nothing.
 
 ## 8. Reverse proxy
 

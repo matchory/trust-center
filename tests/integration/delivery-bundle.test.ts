@@ -970,17 +970,92 @@ describe('GET /documents/pack', () => {
 		expect(other.status).not.toBe(429);
 	});
 
-	it('sends the visitor back to the home page while two bundles are being built', async () => {
-		const { BUNDLE_CONCURRENCY, claimBundleSlot } =
+	it('sends the visitor back to the home page while its own pool is full', async () => {
+		const { PUBLIC_PACK_CONCURRENCY, claimPublicPackSlot } =
 			await import('../../src/lib/server/delivery/bundle');
 		const file = await listedPublicFile(`pack-${randomUUID()}.pdf`);
 
-		const held = Array.from({ length: BUNDLE_CONCURRENCY }, () => claimBundleSlot());
+		const held = Array.from({ length: PUBLIC_PACK_CONCURRENCY }, () => claimPublicPackSlot());
 		try {
 			await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
 			expect(await downloadEvents([file.fileId])).toHaveLength(0);
 		} finally {
 			for (const release of held) release?.();
 		}
+	});
+	// Anonymous traffic must never make a requester's granted "Download all"
+	// answer busy: the public pack builds in a pool of its own.
+	it('leaves the gated bundle its slots while the public pool is full', async () => {
+		const { PUBLIC_PACK_CONCURRENCY, claimPublicPackSlot } =
+			await import('../../src/lib/server/delivery/bundle');
+		const { GET: all } = await import('../../src/routes/(portal)/access/documents/all/+server');
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		const held = Array.from({ length: PUBLIC_PACK_CONCURRENCY }, () => claimPublicPackSlot());
+		try {
+			expect(held.every(Boolean)).toBe(true);
+			const response = await all(
+				fakeRequestEvent({
+					params: {},
+					locals: { locale: 'de', requester: holder },
+					clientAddress: await address('download-all:ip')
+				}) as Parameters<typeof all>[0]
+			);
+			expect(response.status).toBe(200);
+		} finally {
+			for (const release of held) release?.();
+		}
+	});
+
+	// SvelteKit would answer HEAD with GET, building the archive and recording
+	// every file as downloaded though no byte leaves.
+	it('answers HEAD with the headers, building and recording nothing', async () => {
+		const { HEAD } = await import('../../src/routes/(portal)/documents/pack/+server');
+		const file = await listedPublicFile(`pack-${randomUUID()}.pdf`);
+
+		const response = await HEAD(
+			fakeRequestEvent({
+				params: {},
+				locals: { locale: 'de', requester: null },
+				clientAddress: await address('public-pack:ip')
+			}) as Parameters<typeof HEAD>[0]
+		);
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-type')).toBe('application/zip');
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('content-disposition')).toMatch(/^attachment; /);
+		expect(await downloadEvents([file.fileId])).toHaveLength(0);
+	});
+
+	it('answers HEAD with 429 once the address has spent its allowance', async () => {
+		const { HEAD } = await import('../../src/routes/(portal)/documents/pack/+server');
+		const ip = await address('public-pack:ip');
+		const head = async () =>
+			HEAD(
+				fakeRequestEvent({
+					params: {},
+					locals: { locale: 'de', requester: null },
+					clientAddress: ip
+				}) as Parameters<typeof HEAD>[0]
+			);
+		for (let attempt = 0; attempt < 10; attempt++) {
+			const outcome = await head().catch((cause: { status: number }) => cause);
+			expect(outcome.status).not.toBe(429);
+		}
+		await expect(head()).rejects.toMatchObject({ status: 429 });
+	});
+});
+
+// Every fetch of the pack builds an archive and records one download per file,
+// so a crawler following the home page's link must be told not to.
+describe('robots.txt', () => {
+	it('disallows the public pack in every locale', async () => {
+		const { GET } = await import('../../src/routes/robots.txt/+server');
+		const response = await GET({ setHeaders: () => {} } as unknown as Parameters<typeof GET>[0]);
+		const body = await response.text();
+		expect(body.split('\n')).toContain('Disallow: /*/documents/pack');
 	});
 });

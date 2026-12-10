@@ -16,31 +16,44 @@ export const BUNDLE_MAX_BYTES = 200 * 1024 * 1024;
 
 /**
  * How many bundles one process builds at once. A bundle peaks at roughly twice
- * `BUNDLE_MAX_BYTES` (the stamped files and the archive beside them), and the
- * hourly rate limits bound how many a person asks for, not how many arrive
- * together: ten at once held about 4 GB. Two bounds a replica at about 800 MB.
- * Per process rather than in Postgres because memory is per process, and a slot
- * held in the database would outlive a process that died holding it.
+ * `BUNDLE_MAX_BYTES` (the files and the archive beside them), and the hourly
+ * rate limits bound how many a person asks for, not how many arrive together:
+ * ten at once held about 4 GB. Per process rather than in Postgres because
+ * memory is per process, and a slot held in the database would outlive a
+ * process that died holding it.
+ *
+ * Two pools, not one. The public pack is reachable by anyone, and in a shared
+ * pool anonymous traffic could hold every slot and turn a requester's granted
+ * "Download all" into "busy". Two for "Download all" and one for the public
+ * pack bound a replica at about 1.2 GB.
  */
 export const BUNDLE_CONCURRENCY = 2;
+export const PUBLIC_PACK_CONCURRENCY = 1;
 
-let building = 0;
-
-/**
- * A slot to build one bundle in, or `null` while `BUNDLE_CONCURRENCY` are being
- * built. The returned release is idempotent, so a `finally` cannot free a slot
- * twice.
- */
-export function claimBundleSlot(): (() => void) | null {
-	if (building >= BUNDLE_CONCURRENCY) return null;
-	building += 1;
-	let released = false;
+/** A per-process counter of slots; each claim's release is idempotent. */
+function slotPool(size: number): () => (() => void) | null {
+	let building = 0;
 	return () => {
-		if (released) return;
-		released = true;
-		building -= 1;
+		if (building >= size) return null;
+		building += 1;
+		let released = false;
+		return () => {
+			if (released) return;
+			released = true;
+			building -= 1;
+		};
 	};
 }
+
+/**
+ * A slot to build one "Download all" bundle in, or `null` while
+ * `BUNDLE_CONCURRENCY` are being built. The returned release is idempotent, so
+ * a `finally` cannot free a slot twice.
+ */
+export const claimBundleSlot = slotPool(BUNDLE_CONCURRENCY);
+
+/** The public pack's own slot, from a pool the gated bundle never shares. */
+export const claimPublicPackSlot = slotPool(PUBLIC_PACK_CONCURRENCY);
 
 /**
  * "Download all" (spec §6.9): every ready document in one archive, each
