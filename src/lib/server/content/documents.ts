@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { DocumentStatus, DocumentTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
-import { recordEvent } from '../audit';
+import { recordEvent, type AuditActor } from '../audit';
 import type { Db } from '../db';
 import type { StorageAdapter } from '../storage';
 import {
@@ -398,34 +398,40 @@ export async function updateDocument(
 
 /**
  * Deletes a document, every stored object of its files, and records the
- * event, in one transaction. The objects are deleted before the commit, not
- * after it: a storage failure then rolls the rows back, so the action fails
- * visibly and a retry still finds every key. Deleting after the commit left an
- * object nothing named when the store failed, and the throw skipped the audit
- * event for a deletion that had happened. Repeating a delete is safe, because
- * a missing object counts as deleted.
+ * event, inside the caller's transaction: the operation that calls it already
+ * runs in one, and the objects are deleted before that commits, not after it.
+ * A storage failure then rolls the rows back, so the action fails visibly and
+ * a retry still finds every key. Deleting after the commit left an object
+ * nothing named when the store failed, and the throw skipped the audit event
+ * for a deletion that had happened. Repeating a delete is safe, because a
+ * missing object counts as deleted.
  */
 export async function deleteDocument(
 	db: Db,
-	input: { id: string; staffUserId: string; ip: string | undefined; storage: StorageAdapter }
+	input: {
+		id: string;
+		actor: AuditActor;
+		ip: string | undefined;
+		ua?: string;
+		storage: StorageAdapter;
+	}
 ): Promise<void> {
-	await db.transaction(async (tx) => {
-		const files = await tx
-			.select({ storageKey: documentFile.storageKey })
-			.from(documentFile)
-			.where(eq(documentFile.documentId, input.id));
+	const files = await db
+		.select({ storageKey: documentFile.storageKey })
+		.from(documentFile)
+		.where(eq(documentFile.documentId, input.id));
 
-		await tx.delete(document).where(eq(document.id, input.id));
-		for (const file of files) await input.storage.delete(file.storageKey);
+	await db.delete(document).where(eq(document.id, input.id));
+	for (const file of files) await input.storage.delete(file.storageKey);
 
-		await recordEvent(tx, {
-			action: 'document.deleted',
-			actor: { type: 'staff', id: input.staffUserId },
-			subjectType: 'document',
-			subjectId: input.id,
-			ip: input.ip,
-			meta: { files: files.length }
-		});
+	await recordEvent(db, {
+		action: 'document.deleted',
+		actor: input.actor,
+		subjectType: 'document',
+		subjectId: input.id,
+		ip: input.ip,
+		ua: input.ua,
+		meta: { files: files.length }
 	});
 }
 

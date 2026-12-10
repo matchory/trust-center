@@ -169,6 +169,9 @@
 		     because it is also the undo: re-publishing is how an unpublished
 		     document comes back. -->
 		<form method="POST" action="?/setStatus" use:enhance>
+			<!-- The version this page loaded: saving over a newer one is refused
+			     rather than silently overwriting it (operations spec §Operations). -->
+			<input type="hidden" name="expectedUpdatedAt" value={data.document.updatedAt.toISOString()} />
 			<input type="hidden" name="status" value="published" />
 			<Button variant="primary" data-testid="document-publish">
 				{m.admin_publish()}
@@ -176,6 +179,14 @@
 		</form>
 	{/snippet}
 </PageHeader>
+
+<!-- Any form refused because the document changed since this page loaded:
+     a person's edit, or their agent's, landed first. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
 
 <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
 	<div>
@@ -234,6 +245,9 @@
 			use:enhance
 			class="mb-8"
 		>
+			<!-- The version this page loaded: saving over a newer one is refused
+			     rather than silently overwriting it (operations spec §Operations). -->
+			<input type="hidden" name="expectedUpdatedAt" value={data.document.updatedAt.toISOString()} />
 			<Button variant="secondary" data-testid="translation-save">
 				{m.admin_save()}
 			</Button>
@@ -245,6 +259,9 @@
 		     fields have to be somewhere, and somewhere is after the two things the
 		     screen is actually opened for. -->
 		<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+			<!-- The version this page loaded: saving over a newer one is refused
+			     rather than silently overwriting it (operations spec §Operations). -->
+			<input type="hidden" name="expectedUpdatedAt" value={data.document.updatedAt.toISOString()} />
 			<Panel>
 				<div class="grid gap-3">
 					<Field label={m.admin_slug()}>
@@ -386,6 +403,13 @@
 					     it: spec §10 freezes test ids against renaming, not against an
 					     element moving to where its operation belongs. -->
 					<form method="POST" action="?/setStatus" use:enhance class="grid gap-3">
+						<!-- The version this page loaded: saving over a newer one is refused
+						     rather than silently overwriting it (operations spec §Operations). -->
+						<input
+							type="hidden"
+							name="expectedUpdatedAt"
+							value={data.document.updatedAt.toISOString()}
+						/>
 						<input type="hidden" name="status" value="archived" />
 						<Button variant="danger" data-testid="document-archive" class="justify-self-start">
 							{m.admin_document_unpublish()}

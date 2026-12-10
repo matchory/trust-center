@@ -236,6 +236,12 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
+		file: 'src/lib/server/ops/content/documents.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
 		file: 'src/routes/(admin)/admin/groups/+page.server.ts',
 		expr: 'parsed.data',
 		schema: { module: 'src/lib/server/access/groups.ts', name: 'groupSchema' },
@@ -824,10 +830,11 @@ describe('audit meta keys are frozen per action name', () => {
 		// A scan that finds nothing is a broken scan, not a clean tree.
 		expect(sites.length).toBeGreaterThan(40);
 		expect(sites.some((site) => site.keys.length > 0)).toBe(true);
-		// Five: controls, FAQ answers, certifications, subprocessors and posture
-		// statements moved onto operations (operations spec phases 1a and 1b),
-		// whose call sites check A reads directly. Phase 1b moves the rest, and this count falls with each.
-		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(5);
+		// Four: controls, FAQ answers, certifications, subprocessors, posture
+		// statements and documents moved onto operations (operations spec phases
+		// 1a and 1b), whose call sites check A reads directly. Phase 1b moves the
+		// rest, and this count falls with each.
+		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(4);
 		expect(editors.filter((editor) => editor.kind === 'translations').length).toBeGreaterThan(0);
 	});
 

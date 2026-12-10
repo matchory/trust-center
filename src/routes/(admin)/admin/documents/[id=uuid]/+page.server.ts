@@ -1,28 +1,29 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '#lib/content-types.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { documentGroupIds, listGroups, setDocumentGroups } from '#lib/server/access/groups.ts';
+import { documentGroupIds, listGroups } from '#lib/server/access/groups.ts';
 import { documentGrantCount } from '#lib/server/access/grants.ts';
-import { saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
 import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { queryEvents, recordEvent } from '#lib/server/audit/index.ts';
 import { auditHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import {
 	addDocumentFile,
-	deleteDocument,
 	deleteDocumentFile,
 	getDocumentForAdmin,
-	listCategories,
-	setDocumentTranslation,
-	updateDocument
+	listCategories
 } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	deleteDocumentOp,
+	setDocumentStatus,
+	setDocumentTranslations,
+	updateDocumentOp
+} from '#lib/server/ops/content/documents.ts';
 import { getStorage, newStorageKey } from '#lib/server/storage/index.ts';
 import { readPdfPageCount, readUpload, UploadRejected } from '#lib/server/upload.ts';
-import { slugField } from '#lib/server/slug.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const ALLOWED_UPLOAD_TYPES = ['application/pdf'] as const;
@@ -69,71 +70,40 @@ function optionalDate(value: FormDataEntryValue | null): Date | null {
 }
 
 export const actions: Actions = {
-	// No `isPublished` here: publication is `setStatus`'s business, and it
-	// already records document.published. Deriving it from this form as well
-	// would emit that event on an unrelated slug edit.
-	saveMeta: saveMetaAction({
-		type: 'document',
-		schema: z.object({
-			slug: slugField,
-			categoryId: z.string().uuid(),
-			tier: z.enum(DOCUMENT_TIERS),
-			position: z.coerce.number().int(),
-			groupIds: z.array(z.string().uuid()).default([])
-		}),
-		read: (form) => ({
+	// Every write but the files is an operation (operations spec §Transports):
+	// the checks, transaction and audit event are the ones an agent's MCP call
+	// runs. No `isPublished` on `saveMeta`: publication is `setStatus`'s
+	// business, and it already records document.published.
+	saveMeta: formAction(updateDocumentOp, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
 			slug: form.get('slug'),
 			categoryId: form.get('categoryId'),
 			tier: form.get('tier'),
-			position: form.get('position') ?? 0,
+			position: Number(form.get('position') ?? 0),
 			groupIds: form.getAll('groupIds').map(String).filter(Boolean)
 		}),
-		update: async (db, id, data) => {
-			const { groupIds, ...meta } = data;
-			if (!(await updateDocument(db, id, meta))) return false;
-			await setDocumentGroups(db, id, groupIds);
-			return true;
-		},
 		fallbackField: 'slug'
 	}),
 
-	saveTranslations: saveTranslationsAction({
-		touch: (db, id) => updateDocument(db, id, {}),
-		type: 'document',
-		required: ['title'],
-		optional: ['summary'],
-		set: (db, id, locale, values) =>
-			setDocumentTranslation(db, id, locale, {
-				title: values.title!,
-				summary: values.summary ?? null
-			})
+	saveTranslations: formAction(setDocumentTranslations, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			translations: translationsFromForm(form, getConfig().locales, ['title', 'summary'])
+		}),
+		fallbackField: 'title'
 	}),
 
-	setStatus: async (event) => {
-		const form = await event.request.formData();
-		const parsed = z.enum(DOCUMENT_STATUSES).safeParse(form.get('status'));
-		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'status' });
-
-		const db = getDb();
-		if (!(await updateDocument(db, event.params.id, { status: parsed.data }))) {
-			error(404, 'Document not found');
-		}
-
-		// Publication and archival get their own audit actions rather than
-		// hiding inside document.updated: they are the events an auditor asks
-		// about, and "when did this become public" must be answerable without
-		// reading a meta blob.
-		await recordEvent(db, {
-			action: parsed.data === 'published' ? 'document.published' : 'document.archived',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'document',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined,
-			meta: { status: parsed.data }
-		});
-
-		return { saved: true };
-	},
+	setStatus: formAction(setDocumentStatus, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			status: form.get('status')
+		}),
+		fallbackField: 'status'
+	}),
 
 	uploadFile: async (event) => {
 		const form = await event.request.formData();
@@ -215,28 +185,18 @@ export const actions: Actions = {
 		return { saved: true };
 	},
 
-	remove: async (event) => {
-		const db = getDb();
-
-		// The ladder `DOC-TAKEDOWN-IS-DELETE` put on this screen, enforced here
-		// rather than only in the markup: a published document must be taken down
-		// before it can be destroyed. The block hides the control, but a hidden
-		// control is not a refusal — this action deletes every stored file and
-		// leaves the audit trail with nothing left to name, so the one screen it
-		// is reachable from must not be the only thing standing in front of it.
-		const current = await getDocumentForAdmin(db, event.params.id);
-		if (!current) error(404, 'No such document.');
-		if (current.status === 'published') {
-			error(409, 'Unpublish this document before deleting it.');
-		}
-
-		await deleteDocument(db, {
-			id: event.params.id,
-			staffUserId: event.locals.staff!.id,
-			ip: clientIp(event) ?? undefined,
-			storage: getStorage()
-		});
-
-		redirect(303, localizePath('/admin/documents', event.locals.locale));
-	}
+	// The ladder `DOC-TAKEDOWN-IS-DELETE` put on this screen is the operation's
+	// precondition, so the one screen this is reachable from is not the only
+	// thing standing in front of it. The answers stay what they were: a
+	// refusal is the page's 409, not a form message.
+	remove: formAction(deleteDocumentOp, {
+		read: (_form, event) => ({ id: event.params.id }),
+		onSuccess: (_result, event) =>
+			redirect(303, localizePath('/admin/documents', event.locals.locale)),
+		onFailure: (cause) => {
+			if (cause.code === 'precondition') error(409, 'Unpublish this document before deleting it.');
+			if (cause.code === 'not_found') error(404, 'No such document.');
+		},
+		fallbackField: 'slug'
+	})
 };

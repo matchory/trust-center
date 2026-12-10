@@ -443,15 +443,21 @@ describe('deleting documents and their files', () => {
 	it('keeps a document, and records nothing, when one of its objects cannot be deleted', async () => {
 		const { documentId } = await seedPublishedDocument();
 		const { key } = await seedFile(documentId);
-		const input = { id: documentId, staffUserId, ip: undefined };
+		const input = {
+			id: documentId,
+			actor: { type: 'staff' as const, id: staffUserId },
+			ip: undefined
+		};
 
-		await expect(deleteDocument(db, { ...input, storage: failing })).rejects.toThrow(
-			'store unavailable'
-		);
+		// The caller's transaction is what makes a storage failure undo the rows.
+		const deleteIn = (store: StorageAdapter) =>
+			db.transaction((tx) => deleteDocument(tx as unknown as Db, { ...input, storage: store }));
+
+		await expect(deleteIn(failing)).rejects.toThrow('store unavailable');
 		expect(await getDocumentForAdmin(db, documentId)).not.toBeNull();
 		expect(await events('document.deleted', documentId)).toHaveLength(0);
 
-		await deleteDocument(db, { ...input, storage });
+		await deleteIn(storage);
 		expect(await getDocumentForAdmin(db, documentId)).toBeNull();
 		expect(await storage.stat(key)).toBeNull();
 		expect(await events('document.deleted', documentId)).toHaveLength(1);

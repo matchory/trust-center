@@ -177,10 +177,12 @@ export const META_KEYS: Record<string, readonly string[]> = {
 
 	// --- Documents -----------------------------------------------------------
 	'document.created': ['slug', 'tier'],
-	'document.updated': ['slug', 'categoryId', 'tier', 'position', 'groupIds'],
+	// `confirmedVia` when a person confirmed an agent's change of the tier of a
+	// published document, or its publication (operations spec §Agent modes).
+	'document.updated': ['slug', 'categoryId', 'tier', 'position', 'groupIds', 'confirmedVia'],
 	'document.translation.updated': ['locales'],
-	'document.published': ['status'],
-	'document.archived': ['status'],
+	'document.published': ['status', 'confirmedVia'],
+	'document.archived': ['status', 'confirmedVia'],
 	'document.deleted': ['files'],
 	'document.downloaded': ['documentId', 'locale', 'version', 'sha256', 'tier', 'watermarked'],
 	'document_file.uploaded': ['documentId', 'locale', 'sha256', 'filename'],
