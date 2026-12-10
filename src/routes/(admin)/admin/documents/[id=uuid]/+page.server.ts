@@ -144,7 +144,10 @@ export const actions: Actions = {
 				{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
 			);
 		} catch (cause) {
-			if (cause instanceof OpError && cause.code === 'invalid' && cause.field === 'contentBase64') {
+			// Any refusal of the input renders in the pane the person uploaded
+			// from: a filename too long or a date that is not one has no field
+			// of its own in the form.
+			if (cause instanceof OpError && cause.code === 'invalid') {
 				return rejected(cause.detail ?? '');
 			}
 			return formFailure(cause, 'file');

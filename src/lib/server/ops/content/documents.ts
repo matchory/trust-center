@@ -380,10 +380,9 @@ export const uploadDocumentFile = defineOperation({
 		const [owner] = await ctx.db
 			.select({ id: document.id })
 			.from(document)
-			.where(eq(document.id, input.documentId))
-			.for('update');
-		// Before anything is stored: a document that is not there must not
-		// leave an object behind for nothing to name.
+			.where(eq(document.id, input.documentId));
+		// Before anything is stored, and without a lock: a document that is not
+		// there must not leave an object behind for nothing to name.
 		if (!owner) throw new OpError('not_found');
 
 		const bytes = new Uint8Array(Buffer.from(input.contentBase64, 'base64'));
@@ -407,6 +406,14 @@ export const uploadDocumentFile = defineOperation({
 		const storage = getStorage();
 		const stored = await storage.put(newStorageKey(), bytes);
 		try {
+			// Locked only now, so a slow write to storage never holds the row. A
+			// document deleted since the check above is `not_found` all the same.
+			const [locked] = await ctx.db
+				.select({ id: document.id })
+				.from(document)
+				.where(eq(document.id, input.documentId))
+				.for('update');
+			if (!locked) throw new OpError('not_found');
 			const fileId = await addDocumentFile(ctx.db, {
 				documentId: input.documentId,
 				locale: input.locale,
@@ -442,7 +449,8 @@ export const uploadDocumentFile = defineOperation({
 		} catch (cause) {
 			// The row and its event roll back with the transaction; the object
 			// is outside it, and would otherwise sit in storage with nothing
-			// naming it.
+			// naming it. A failure at COMMIT, after this returns, still leaves
+			// the object unnamed: that window is not covered.
 			await storage.delete(stored.key).catch(() => {});
 			throw cause;
 		}
