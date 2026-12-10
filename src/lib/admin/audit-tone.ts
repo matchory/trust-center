@@ -48,6 +48,8 @@ export const AUDIT_VERB_TONE = {
 	deleted: 'danger',
 	denied: 'danger',
 	disabled: 'danger',
+	// An agent's pending action a person confirmed and that did not run.
+	failed: 'danger',
 	login_failed: 'danger',
 	purged: 'danger',
 	// An agent's pending action a person turned down, or that lapsed.

@@ -105,6 +105,7 @@ export const AUDIT_VERB_SENTENCE = {
 	disabled: m.audit_sentence_disabled,
 	downloaded: m.audit_sentence_downloaded,
 	enabled: m.audit_sentence_enabled,
+	failed: m.audit_sentence_failed,
 	generated: m.audit_sentence_generated,
 	info_requested: m.audit_sentence_info_requested,
 	invited: m.audit_sentence_invited,
@@ -499,6 +500,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'mcp.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
 	'api_v2.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
 	'pending_action.confirmed': { kind: 'pending_action', name: meta('operation') },
+	'pending_action.failed': { kind: 'pending_action', name: meta('operation') },
 	'pending_action.rejected': { kind: 'pending_action', name: meta('operation') },
 
 	// --- Access groups -------------------------------------------------------

@@ -790,6 +790,7 @@
 	"audit_sentence_disabled": "{actor} disabled {subject}",
 	"audit_sentence_downloaded": "{actor} downloaded {subject}",
 	"audit_sentence_enabled": "{actor} enabled {subject}",
+	"audit_sentence_failed": "{actor} confirmed {subject}, and it failed",
 	"audit_sentence_generated": "{actor} generated {subject}",
 	"audit_sentence_info_requested": "{actor} asked for more information on {subject}",
 	"audit_sentence_invited": "{actor} invited {subject}",
