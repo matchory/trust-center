@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { oauthClient, oauthGrant, oauthToken, staffUser, type OAuthTokenKind } from '../db/schema';
@@ -19,6 +19,20 @@ const CODE_TTL_MS = 60_000;
 const REFRESH_TTL_MS = 30 * 86_400_000;
 /** As API tokens coarsen `last_used_at`: a write per call would be a write per tool call. */
 const LAST_USED_GRANULARITY_MS = 5 * 60_000;
+/**
+ * How long a rotated refresh token may be presented again before it counts as
+ * a replay. A client that refreshes twice at once (two tool calls finding the
+ * access token expired together) sends the same token twice; without this,
+ * the second one revoked the grant the first had just renewed.
+ *
+ * The trade-off: within these seconds a re-presented token is issued a token
+ * set of its own, so a thief who replays a stolen token right after the client
+ * rotated it gets a working set and the grant is not revoked. Outside them,
+ * reuse still ends the grant. Returning the first refresh's own token set
+ * instead would need it kept recoverably, and tokens are stored only as
+ * digests; a few seconds of tolerance is the smaller exposure.
+ */
+export const REFRESH_REUSE_GRACE_MS = 10_000;
 
 const PREFIX: Record<OAuthTokenKind, string> = { code: 'tcc_', access: 'tca_', refresh: 'tcr_' };
 
@@ -189,7 +203,9 @@ export async function refresh(
 		});
 		return new OAuthError('invalid_grant', 'refresh token already used');
 	};
-	if (row.usedAt) throw await replayed();
+	if (row.usedAt && now.getTime() - row.usedAt.getTime() > REFRESH_REUSE_GRACE_MS) {
+		throw await replayed();
+	}
 
 	// Every refusal that is not a replay leaves the token unspent, so the same
 	// token works once the reason is gone: a person past the sign-in window
@@ -219,11 +235,42 @@ export async function refresh(
 		throw new OAuthError('invalid_grant', 'sign in again to reconnect this agent');
 	}
 
-	// Spent last, by a conditional update: of two refreshes racing with the same
-	// token, one wins and the other is the replay above.
-	if (!(await spend(db, row.id, now))) throw await replayed();
+	// Spent last, by a conditional update. One that finds it already spent is a
+	// refresh racing this one, or one moments ago: inside the grace period by
+	// the check above, so it is answered too rather than ending the grant.
+	await spend(db, row.id, now);
 
 	return tokenSet(db, row.grantId, now);
+}
+
+/**
+ * Deletes the token rows that can no longer matter, hourly with the session
+ * cleanup:
+ *
+ * - an access token once expired: nothing reads it again except to refuse it;
+ * - any token of a revoked grant: every one is refused for the revocation, so
+ *   reuse detection has nothing left to protect;
+ * - a code or refresh token expired longer ago than a refresh token lives.
+ *   Spent, it is kept so a replay is still recognised and ends the grant; but
+ *   everything it was exchanged for was issued before it expired and lives at
+ *   most `REFRESH_TTL_MS`, so by then all of that has lapsed too. A replay
+ *   after that reads as an unknown token, which is refused just the same.
+ *
+ * The grant rows stay: `audit_event.actor_grant_id` names them for good.
+ */
+export async function sweepOAuthTokens(db: Db, now: Date = new Date()): Promise<void> {
+	await db
+		.delete(oauthToken)
+		.where(
+			or(
+				and(eq(oauthToken.kind, 'access'), lte(oauthToken.expiresAt, now)),
+				lt(oauthToken.expiresAt, new Date(now.getTime() - REFRESH_TTL_MS)),
+				inArray(
+					oauthToken.grantId,
+					db.select({ id: oauthGrant.id }).from(oauthGrant).where(isNotNull(oauthGrant.revokedAt))
+				)
+			)
+		);
 }
 
 /**

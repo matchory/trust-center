@@ -16,6 +16,8 @@ import {
 	exchangeCode,
 	issueCode,
 	refresh,
+	REFRESH_REUSE_GRACE_MS,
+	sweepOAuthTokens,
 	verifyAccessToken
 } from '../../src/lib/server/oauth/tokens';
 import { seedStaff } from '../setup/fixtures';
@@ -229,13 +231,15 @@ describe('refresh tokens', () => {
 			resource: MCP
 		});
 
-		// Somebody replays the old one: whoever holds it, the grant is no longer safe.
+		// Somebody replays the old one after the grace period: whoever holds it,
+		// the grant is no longer safe.
 		expect(
 			await refusal(
 				refresh(db, {
 					refreshToken: first.refresh_token,
 					clientIdUrl: context.clientIdUrl,
-					resource: MCP
+					resource: MCP,
+					now: new Date(Date.now() + REFRESH_REUSE_GRACE_MS + 1000)
 				})
 			)
 		).toMatchObject({ code: 'invalid_grant' });
@@ -243,6 +247,29 @@ describe('refresh tokens', () => {
 		expect(await refusal(verifyAccessToken(db, second.access_token, MCP))).toMatchObject({
 			code: 'invalid_token'
 		});
+	});
+
+	// Two tool calls finding the access token expired together refresh at once
+	// with the same token; the second must not read as a replay.
+	it('two refreshes in parallel with one token both succeed and keep the grant', async () => {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const input = {
+			refreshToken: first.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: MCP
+		};
+
+		const [a, b] = await Promise.all([refresh(db, input), refresh(db, input)]);
+		// And once more within the grace period, as a client retrying would.
+		const c = await refresh(db, input);
+
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+		for (const set of [a, b, c]) {
+			expect(await verifyAccessToken(db, set.access_token, MCP)).toMatchObject({
+				grantId: context.grantId
+			});
+		}
 	});
 
 	it('refresh refused after sign-in window', async () => {
@@ -419,5 +446,62 @@ describe('grants', () => {
 		expect(events[0]).toMatchObject({ actorId: context.staffId });
 		const [pending] = await db.select().from(pendingAction).where(eq(pendingAction.id, pendingId));
 		expect(pending).toMatchObject({ outcome: 'rejected' });
+	});
+});
+
+describe('sweeping tokens', () => {
+	const DAY = 86_400_000;
+	const hashOf = (token: string) => createHash('sha256').update(token).digest('hex');
+	const exists = async (token: string) =>
+		(
+			await db
+				.select()
+				.from(oauthToken)
+				.where(eq(oauthToken.tokenHash, hashOf(token)))
+		).length > 0;
+	const expire = (token: string, at: Date) =>
+		db
+			.update(oauthToken)
+			.set({ expiresAt: at })
+			.where(eq(oauthToken.tokenHash, hashOf(token)));
+
+	it('keeps what reuse detection needs and deletes what can no longer matter', async () => {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const second = await refresh(db, {
+			refreshToken: first.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: MCP
+		});
+		// The spent refresh token lapsed a day ago: kept, its replay must still
+		// end the grant. The first access token lapsed: nothing needs it.
+		await expire(first.refresh_token, new Date(Date.now() - DAY));
+		await expire(first.access_token, new Date(Date.now() - 1000));
+
+		await sweepOAuthTokens(db);
+
+		expect(await exists(first.refresh_token)).toBe(true);
+		expect(await exists(first.access_token)).toBe(false);
+		expect(await exists(second.access_token)).toBe(true);
+		expect(await exists(second.refresh_token)).toBe(true);
+
+		// Past a refresh token's lifetime after it lapsed, its successors have
+		// lapsed too, and the row goes.
+		await expire(first.refresh_token, new Date(Date.now() - 31 * DAY));
+		await sweepOAuthTokens(db);
+		expect(await exists(first.refresh_token)).toBe(false);
+		expect(await exists(second.refresh_token)).toBe(true);
+	});
+
+	it('deletes every token of a revoked grant, and keeps the grant', async () => {
+		const context = await setup();
+		const tokens = await tokensFor(context);
+		await revokeGrant(db, { grantId: context.grantId, byStaffId: context.staffId });
+
+		await sweepOAuthTokens(db);
+
+		expect(await exists(tokens.access_token)).toBe(false);
+		expect(await exists(tokens.refresh_token)).toBe(false);
+		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
 	});
 });
