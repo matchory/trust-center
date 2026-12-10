@@ -2212,13 +2212,14 @@ includes setting its status and uploading and deleting its files.
     statement, and making an FAQ answer public or internal;
   - deleting a published control, certification, subprocessor or posture
     statement, or a public answer;
-  - moving a published document into or out of the public tier;
+  - changing a published document's tier, or the access groups of a published
+    document that is not public;
   - changing a document's status (publishing, archiving, returning it to draft),
     always;
-  - deleting a file of a published document.
+  - uploading or deleting a file of a published document.
 
-  A request to publish, withdraw or change a document's tier must change nothing
-  else, so what the person confirms is exactly what it says.
+  A request to publish or withdraw, or to change a document's tier or groups,
+  must change nothing else, so what the person confirms is exactly what it says.
 - **Some deletes are refused outright.** An agent cannot delete a published
   document: it first asks for the status change to be confirmed, then deletes.
   A control group that still holds controls and a document category that still

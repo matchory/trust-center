@@ -296,6 +296,75 @@ describe('document operations', () => {
 		).toMatchObject({ tier: 'public' });
 	});
 
+	// `nda` to `request` lets a requester read it without the agreement: not
+	// a public boundary, still the person's to confirm.
+	it('any tier change of a published document through an agent needs confirmation', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id), 'nda');
+		await run('documents.set_status', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			status: 'published'
+		});
+		const live = await get(agent, created.id);
+
+		const refusal = (await caught(
+			run('documents.update', agent, updateInput(live, { tier: 'request' }))
+		)) as { code: string; pendingActionId: string };
+		expect(refusal.code).toBe('confirmation_required');
+		const [pending] = await db
+			.select({ description: schema.pendingAction.description })
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(pending!.description).toBe(
+			`Move the published document ${live.slug} from the nda tier to request`
+		);
+		expect((await get(agent, created.id)).tier).toBe('nda');
+	});
+
+	// A group decides who may request the document, and may carry an NDA.
+	it('changing the access groups of a published gated document through an agent needs confirmation', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const [a, b] = [await newGroup(), await newGroup()];
+		const created = await newDocument(inConsole(id), 'nda');
+		await run('documents.update', inConsole(id), updateInput(created, { groupIds: [a] }));
+		await run('documents.set_status', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: (await get(agent, created.id)).updatedAt,
+			status: 'published'
+		});
+		const live = await get(agent, created.id);
+
+		const refusal = (await caught(
+			run('documents.update', agent, updateInput(live, { groupIds: [a, b] }))
+		)) as { code: string; pendingActionId: string };
+		expect(refusal.code).toBe('confirmation_required');
+		const [bSlug] = await db
+			.select({ slug: schema.accessGroup.slug })
+			.from(schema.accessGroup)
+			.where(eq(schema.accessGroup.id, b));
+		const [pending] = await db
+			.select({ description: schema.pendingAction.description })
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(pending!.description).toContain(bSlug!.slug);
+		expect(
+			await caught(
+				run('documents.update', agent, updateInput(live, { groupIds: [a, b], position: 7 }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'groupIds' });
+		expect((await get(agent, created.id)).groupIds).toEqual([a]);
+
+		// The same order, repeated: no change, so nothing to confirm.
+		expect(
+			await run('documents.update', agent, updateInput(live, { groupIds: [a, a] }))
+		).toMatchObject({ groupIds: [a] });
+	});
+
 	it('a confirm-mode tier change with duplicated groupIds that drops a group is invalid', async () => {
 		const id = await person();
 		const agent = await agentOf(id);
