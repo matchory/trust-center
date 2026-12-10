@@ -758,3 +758,229 @@ describe('GET /access/documents/all', () => {
 		}
 	});
 });
+
+/**
+ * The public pack (PORTAL-PUBLIC-PACK): the public-tier sibling of "Download
+ * all", with no session. The same all-or-nothing rule and ceiling, files
+ * untouched, one event per file with no requester.
+ */
+describe('bundlePublicDocuments', () => {
+	async function pack(fileIds: string[], maxBytes?: number) {
+		const { bundlePublicDocuments } = await import('../../src/lib/server/delivery/bundle');
+		return bundlePublicDocuments(await db(), {
+			fileIds,
+			ip: '203.0.113.9',
+			ua: 'pack-test',
+			maxBytes
+		});
+	}
+
+	it('zips every public file untouched, with one unwatermarked event each', async () => {
+		const { getStorage } = await import('../../src/lib/server/storage');
+		const first = await seedFile({ tier: 'public', filename: 'first.pdf' });
+		const second = await seedFile({ tier: 'public', filename: 'second.pdf' });
+
+		const result = await pack([first.fileId, second.fileId]);
+		expect(result).not.toBeNull();
+
+		const entries = unzipSync(result!.bytes);
+		expect(Object.keys(entries).sort()).toEqual(['first.pdf', 'second.pdf']);
+		const stored = new Uint8Array(
+			await new Response(await getStorage().stream(first.storageKey)).arrayBuffer()
+		);
+		expect(Buffer.from(entries['first.pdf']!).equals(Buffer.from(stored))).toBe(true);
+
+		const events = await downloadEvents([first.fileId, second.fileId]);
+		expect(events).toHaveLength(2);
+		for (const event of events) {
+			expect(event.actorType).toBe('requester');
+			expect(event.actorId).toBeNull();
+			expect(event.subjectType).toBe('document_file');
+			expect(event.meta).toMatchObject({ tier: 'public', watermarked: false });
+		}
+	});
+
+	it('records each file exactly as the single public download records it', async () => {
+		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
+		const single = await seedFile({ tier: 'public' });
+		const packed = await seedFile({ tier: 'public' });
+
+		const response = await serveDocumentFile(
+			fakeRequestEvent({
+				params: { fileId: single.fileId },
+				locals: { locale: 'de', requester: null },
+				clientAddress: await address('download:ip')
+			}),
+			{ tiers: ['public'], gated: false }
+		);
+		expect(response.status).toBe(200);
+		await response.arrayBuffer();
+		expect(await pack([packed.fileId])).not.toBeNull();
+
+		const [one] = await downloadEvents([single.fileId]);
+		const [two] = await downloadEvents([packed.fileId]);
+		const shape = (event: typeof one) => ({
+			actorType: event!.actorType,
+			actorId: event!.actorId,
+			action: event!.action,
+			subjectType: event!.subjectType,
+			metaKeys: Object.keys(event!.meta as object).sort(),
+			watermarked: (event!.meta as { watermarked: boolean }).watermarked
+		});
+		expect(shape(two)).toEqual(shape(one));
+	});
+
+	// A hand-built list meets the bundle's own checks: a gated or draft file is
+	// refused whole, never served without a session.
+	it.each([
+		['a request-tier file', { tier: 'request' }],
+		['an nda-tier file', { tier: 'nda' }],
+		['a draft public document', { tier: 'public', status: 'draft' }]
+	] as const)('refuses the whole pack for %s, recording nothing', async (_, shape) => {
+		const ready = await seedFile({ tier: 'public' });
+		const refused = await seedFile(shape);
+
+		expect(await pack([ready.fileId, refused.fileId])).toBeNull();
+		expect(await downloadEvents([ready.fileId, refused.fileId])).toHaveLength(0);
+	});
+
+	it('returns null and records nothing when one stored object is gone', async () => {
+		const { getStorage } = await import('../../src/lib/server/storage');
+		const first = await seedFile({ tier: 'public' });
+		const second = await seedFile({ tier: 'public' });
+		await getStorage().delete(second.storageKey);
+
+		expect(await pack([first.fileId, second.fileId])).toBeNull();
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+
+	it('returns null and records nothing when the files pass the size ceiling', async () => {
+		const { documentFile } = await import('../../src/lib/server/db/schema');
+		const first = await seedFile({ tier: 'public' });
+		const second = await seedFile({ tier: 'public' });
+		const [row] = await (
+			await db()
+		)
+			.select({ size: documentFile.sizeBytes })
+			.from(documentFile)
+			.where(eq(documentFile.id, first.fileId));
+
+		// Both files are the same blank PDF: the ceiling admits one and not two.
+		expect(await pack([first.fileId, second.fileId], Math.floor(row!.size * 1.5))).toBeNull();
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+
+	it('keeps no event when recording one of them fails', async () => {
+		const { recordDownload } = await vi.importActual<
+			typeof import('../../src/lib/server/delivery/serve')
+		>('../../src/lib/server/delivery/serve');
+		const first = await seedFile({ tier: 'public' });
+		const second = await seedFile({ tier: 'public' });
+
+		let calls = 0;
+		recordFault.current = async (handle, file, ctx) => {
+			if (++calls === 2) throw new Error('audit write failed');
+			await recordDownload(handle, file, ctx);
+		};
+		try {
+			await expect(pack([first.fileId, second.fileId])).rejects.toThrow('audit write failed');
+		} finally {
+			recordFault.current = null;
+		}
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+});
+
+describe('GET /documents/pack', () => {
+	/** A public document the documents page lists: it needs a title and a category name. */
+	async function listedPublicFile(filename: string) {
+		const { document, documentCategoryTranslation, documentTranslation } =
+			await import('../../src/lib/server/db/schema');
+		const handle = await db();
+		const file = await seedFile({ tier: 'public', filename });
+		const [row] = await handle
+			.select({ categoryId: document.categoryId })
+			.from(document)
+			.where(eq(document.id, file.documentId));
+		await handle
+			.insert(documentCategoryTranslation)
+			.values({ categoryId: row!.categoryId, locale: 'de', name: 'Paket' });
+		await handle
+			.insert(documentTranslation)
+			.values({ documentId: file.documentId, locale: 'de', title: filename });
+		return file;
+	}
+
+	async function get(clientAddress?: string) {
+		const { GET } = await import('../../src/routes/(portal)/documents/pack/+server');
+		return GET(
+			fakeRequestEvent({
+				params: {},
+				locals: { locale: 'de', requester: null },
+				clientAddress: clientAddress ?? (await address('public-pack:ip'))
+			}) as Parameters<typeof GET>[0]
+		);
+	}
+
+	it('serves every listed public file, not cacheable, and leaves gated ones out', async () => {
+		const first = await listedPublicFile(`pack-${randomUUID()}.pdf`);
+		const second = await listedPublicFile(`pack-${randomUUID()}.pdf`);
+		const gated = await seedFile({ tier: 'request', filename: `gated-${randomUUID()}.pdf` });
+
+		const response = await get();
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-type')).toBe('application/zip');
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('set-cookie')).toBeNull();
+		expect(response.headers.get('content-disposition')).toMatch(
+			/^attachment; filename\*=UTF-8''.+-documents-\d{4}-\d{2}-\d{2}\.zip$/
+		);
+		const body = new Uint8Array(await response.arrayBuffer());
+		expect(Number(response.headers.get('content-length'))).toBe(body.byteLength);
+
+		const names = Object.keys(unzipSync(body));
+		const { documentFile } = await import('../../src/lib/server/db/schema');
+		const files = await (
+			await db()
+		)
+			.select({ id: documentFile.id, filename: documentFile.filename })
+			.from(documentFile)
+			.where(inArray(documentFile.id, [first.fileId, second.fileId, gated.fileId]));
+		const nameOf = (id: string) => files.find((file) => file.id === id)!.filename;
+		expect(names).toContain(nameOf(first.fileId));
+		expect(names).toContain(nameOf(second.fileId));
+		expect(names).not.toContain(nameOf(gated.fileId));
+
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(2);
+		expect(await downloadEvents([gated.fileId])).toHaveLength(0);
+	});
+
+	// Ten an hour per address, and the eleventh refused before any work. The
+	// first ten build the archive or answer 404, whatever else is published.
+	it('refuses the eleventh pack in an hour from one address', async () => {
+		const ip = await address('public-pack:ip');
+		for (let attempt = 0; attempt < 10; attempt++) {
+			const outcome = await get(ip).catch((cause: { status: number }) => cause);
+			expect(outcome.status).not.toBe(429);
+		}
+		await expect(get(ip)).rejects.toMatchObject({ status: 429 });
+
+		// Another address still has its own allowance.
+		const other = await get().catch((cause: { status: number }) => cause);
+		expect(other.status).not.toBe(429);
+	});
+
+	it('sends the visitor back to the home page while two bundles are being built', async () => {
+		const { BUNDLE_CONCURRENCY, claimBundleSlot } =
+			await import('../../src/lib/server/delivery/bundle');
+		const file = await listedPublicFile(`pack-${randomUUID()}.pdf`);
+
+		const held = Array.from({ length: BUNDLE_CONCURRENCY }, () => claimBundleSlot());
+		try {
+			await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
+			expect(await downloadEvents([file.fileId])).toHaveLength(0);
+		} finally {
+			for (const release of held) release?.();
+		}
+	});
+});

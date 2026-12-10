@@ -1,6 +1,7 @@
 import { zipSync, type Zippable } from 'fflate';
 import { getBranding } from '../content/branding';
-import { deliverGatedFile, recordDownload, type DeliveredFile } from './serve';
+import { deliverGatedFile, deliverPublicFile, recordDownload, type DeliveredFile } from './serve';
+import type { PublicDocumentCategory, PublicDocumentFile } from '../content/documents';
 import type { DocumentTier } from '../../content-types';
 import type { Db } from '../db';
 
@@ -46,21 +47,11 @@ export function claimBundleSlot(): (() => void) | null {
  * delivered exactly as a single download is — the same checks, the same
  * watermark — and each recorded with the same `document.downloaded` event.
  *
- * All or nothing. Every file is delivered before any event is written; if one
- * cannot be (access lapsed, the file was unpublished, its object is gone, the
- * ceiling is passed), the answer is `null` and nothing is recorded, so the log
- * never shows a download nobody received and nobody receives part of a bundle.
- *
- * The events are written after the archive is built and before it is returned,
- * in one transaction: if writing any of them throws, none is kept, the error
- * propagates and the response fails — so the log never holds part of a bundle
- * either, and nothing is delivered unrecorded.
- *
  * `at` is stamped on every page and is the archive's modification time, so the
  * same input at the same `at` produces the same bytes. `maxBytes` exists for
  * tests: the route does not pass it.
  */
-export async function bundleReadyDocuments(
+export function bundleReadyDocuments(
 	db: Db,
 	input: {
 		requester: NonNullable<App.Locals['requester']>;
@@ -74,6 +65,88 @@ export async function bundleReadyDocuments(
 	}
 ): Promise<{ filename: string; bytes: Uint8Array } | null> {
 	const at = input.at ?? new Date();
+	return buildBundle(db, {
+		fileIds: input.fileIds,
+		deliver: (fileId) =>
+			deliverGatedFile(db, {
+				fileId,
+				requester: input.requester,
+				locale: input.locale,
+				tiers: input.tiers,
+				at
+			}),
+		record: {
+			requesterId: input.requester.id,
+			ip: input.ip,
+			ua: input.ua,
+			watermarked: true
+		},
+		at,
+		maxBytes: input.maxBytes
+	});
+}
+
+/**
+ * The public pack: every public document's current file for the locale in one
+ * archive, the public-tier sibling of "Download all". Untouched, as the single
+ * public download is, and recorded the same way: one `document.downloaded`
+ * event per file, with no requester. `fileIds` comes from `publicPackFiles`.
+ */
+export function bundlePublicDocuments(
+	db: Db,
+	input: { fileIds: string[]; ip: string | null; ua: string | null; at?: Date; maxBytes?: number }
+): Promise<{ filename: string; bytes: Uint8Array } | null> {
+	return buildBundle(db, {
+		fileIds: input.fileIds,
+		deliver: (fileId) => deliverPublicFile(db, fileId),
+		record: { requesterId: null, ip: input.ip, ua: input.ua, watermarked: false },
+		at: input.at ?? new Date(),
+		maxBytes: input.maxBytes
+	});
+}
+
+/**
+ * The files the public pack holds, from the documents page's own list (built on
+ * `portalDocument()`): each public document with a file for the locale, the
+ * same file its "Download PDF" link serves. The home page reads this to decide
+ * whether to offer the pack, and the route to build it, so the two agree.
+ */
+export function publicPackFiles(
+	categories: readonly PublicDocumentCategory[]
+): PublicDocumentFile[] {
+	return categories.flatMap((category) =>
+		category.documents.flatMap((item) => (item.tier === 'public' && item.file ? [item.file] : []))
+	);
+}
+
+/**
+ * Both bundles, all or nothing. Every file is delivered before any event is
+ * written; if one cannot be (access lapsed, the file was unpublished, its
+ * object is gone, the ceiling is passed), the answer is `null` and nothing is
+ * recorded, so the log never shows a download nobody received and nobody
+ * receives part of a bundle.
+ *
+ * The events are written after the archive is built and before it is returned,
+ * in one transaction: if writing any of them throws, none is kept, the error
+ * propagates and the response fails — so the log never holds part of a bundle
+ * either, and nothing is delivered unrecorded.
+ */
+async function buildBundle(
+	db: Db,
+	input: {
+		fileIds: string[];
+		deliver: (fileId: string) => Promise<DeliveredFile | null>;
+		record: {
+			requesterId: string | null;
+			ip: string | null;
+			ua: string | null;
+			watermarked: boolean;
+		};
+		at: Date;
+		maxBytes?: number;
+	}
+): Promise<{ filename: string; bytes: Uint8Array } | null> {
+	const { at } = input;
 	const maxBytes = input.maxBytes ?? BUNDLE_MAX_BYTES;
 	const delivered: DeliveredFile[] = [];
 	let total = 0;
@@ -81,13 +154,7 @@ export async function bundleReadyDocuments(
 	// One at a time, so a bundle that passes the ceiling stops holding files as
 	// soon as it does rather than after all of them are in memory.
 	for (const fileId of input.fileIds) {
-		const file = await deliverGatedFile(db, {
-			fileId,
-			requester: input.requester,
-			locale: input.locale,
-			tiers: input.tiers,
-			at
-		});
+		const file = await input.deliver(fileId);
 		if (!file) return null;
 
 		total += file.bytes.byteLength;
@@ -109,12 +176,7 @@ export async function bundleReadyDocuments(
 
 	await db.transaction(async (tx) => {
 		for (const file of delivered) {
-			await recordDownload(tx, file, {
-				requesterId: input.requester.id,
-				ip: input.ip,
-				ua: input.ua,
-				watermarked: true
-			});
+			await recordDownload(tx, file, input.record);
 		}
 	});
 

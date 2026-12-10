@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { Download } from '@lucide/svelte';
 	import { REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import AccessPill from '#lib/components/portal/AccessPill.svelte';
+	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import Band from '#lib/components/portal/Band.svelte';
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import HomeControls from '#lib/components/portal/HomeControls.svelte';
@@ -78,11 +80,33 @@
 				<SearchField action={localizePath('/search', data.locale)} />
 			</div>
 		{/if}
-		{#if data.hasRestricted}
-			<p class="mt-6">
-				<a data-testid="home-restricted" href={requestHref} class="p-link inline-block leading-6">
-					{m.portal_home_restricted_link()}
-				</a>
+		<!-- P1 draws the pack's button here, beside the restricted link. -->
+		{#if data.publicPack || data.hasRestricted}
+			<div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3">
+				{#if data.publicPack}
+					<ActionLink
+						href={localizePath('/documents/pack', data.locale)}
+						variant="outline"
+						class="p-noprint"
+						data-testid="home-public-pack"
+					>
+						<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}
+					</ActionLink>
+				{/if}
+				{#if data.hasRestricted}
+					<a data-testid="home-restricted" href={requestHref} class="p-link inline-block leading-6">
+						{m.portal_home_restricted_link()}
+					</a>
+				{/if}
+			</div>
+		{/if}
+		{#if data.publicPack && data.packBusy}
+			<p
+				role="status"
+				class="p-noprint mt-3 max-w-[46ch] p-small"
+				data-testid="home-public-pack-busy"
+			>
+				{m.portal_home_public_pack_busy()}
 			</p>
 		{/if}
 	</div>

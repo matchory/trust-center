@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { eq, inArray } from 'drizzle-orm';
+import { unzipSync } from 'fflate';
 import { expect, test } from './fixtures';
 import { UPDATE_KINDS } from '../../src/lib/content-types';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -129,6 +131,34 @@ test.describe('default theme', () => {
 
 		await expect(page.getByTestId('home-restricted')).toHaveAttribute('href', '/en/request');
 		await expect(page.getByTestId('home-restricted')).toHaveText('How restricted documents work');
+	});
+
+	// PORTAL-PUBLIC-PACK: where P1 draws it, the public documents in one ZIP,
+	// served on a public path that sets no cookie and is never cached.
+	test('offers the public documents in one ZIP, and only those', async ({ page }) => {
+		await page.goto('/en');
+		const pack = page.getByTestId('home-public-pack');
+		await expect(pack).toHaveText('Download all public documents');
+		await expect(pack).toHaveAttribute('href', '/en/documents/pack');
+
+		const downloading = page.waitForEvent('download');
+		await pack.click();
+		const download = await downloading;
+		expect(download.suggestedFilename()).toMatch(/-documents-\d{4}-\d{2}-\d{2}\.zip$/);
+		const names = Object.keys(unzipSync(new Uint8Array(await readFile(await download.path()))));
+		expect(names).toContain('iso-27001-certificate.pdf');
+		expect(names).not.toContain('penetration-test-2026.pdf');
+		expect(names).not.toContain('business-continuity-plan.pdf');
+
+		const response = await page.request.get('/en/documents/pack');
+		expect(response.status()).toBe(200);
+		expect(response.headers()['cache-control']).toBe('no-store');
+		expect(response.headers()['set-cookie']).toBeUndefined();
+
+		await page.goto('/de');
+		await expect(page.getByTestId('home-public-pack')).toHaveText(
+			'Alle öffentlichen Dokumente herunterladen'
+		);
 	});
 
 	test('summarises the controls per group and lists the latest three changes', async ({ page }) => {

@@ -1111,6 +1111,8 @@
 	"portal_home_download_pdf": "Download PDF",
 	"portal_home_last_updated": "Last updated",
 	"portal_home_lead": "Everything your security and procurement teams need for a vendor review, in one place. Where a statement has evidence, it links to it.",
+	"portal_home_public_pack": "Download all public documents",
+	"portal_home_public_pack_busy": "Several archives are being put together right now. Try again in a moment, or download the documents one by one from the documents page.",
 	"portal_home_restricted_link": "How restricted documents work",
 	"portal_home_stand_audited": "Audited by {issuer}.",
 	"portal_home_stand_learn_more": "Learn more",
