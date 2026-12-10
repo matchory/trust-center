@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '../../../content-types';
 import { translationAction } from '../../admin/actions';
@@ -16,7 +16,7 @@ import {
 	updateDocument
 } from '../../content/documents';
 import type { Db } from '../../db';
-import { document, documentFile } from '../../db/schema';
+import { accessGroup, document, documentFile } from '../../db/schema';
 import { slugField } from '../../slug';
 import { getStorage, newStorageKey } from '../../storage';
 import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '../../upload';
@@ -26,8 +26,8 @@ import {
 	expectedUpdatedAt,
 	lockCurrent,
 	optionalDate,
-	publishOnly,
 	readTranslationInput,
+	sameSet,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -170,13 +170,15 @@ const updateInput = z.object({
 export const updateDocumentOp = defineOperation({
 	name: 'documents.update',
 	summary:
-		"Change a document's slug, category, tier, position and access groups (the full list; one left out is removed). Status is documents.set_status. Moving a published document into or out of the public tier waits for your person to confirm it, and must change nothing else.",
+		"Change a document's slug, category, tier, position and access groups (the full list; one left out is removed). Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else.",
 	role: 'approver',
 	uniqueField: 'slug',
 	input: updateInput,
 	output: documentAdmin,
-	// Only a published document's tier is a change of what visitors can read
-	// without asking; a draft is edited freely.
+	// On a published document, the tier and the access groups decide who may
+	// read it and on what terms: `nda` to `request` drops the agreement, a
+	// group carries an NDA template. Each is the person's to confirm. A draft
+	// is edited freely, and a public document's groups gate nothing.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -189,24 +191,57 @@ export const updateDocumentOp = defineOperation({
 			.from(document)
 			.where(eq(document.id, input.id));
 		if (row?.status !== 'published') return null;
+		// The groups asked for by slug, so the person reads what they confirm.
+		const asked =
+			input.groupIds.length === 0
+				? []
+				: await ctx.db
+						.select({ slug: accessGroup.slug })
+						.from(accessGroup)
+						.where(inArray(accessGroup.id, input.groupIds));
 		return {
 			slug: row.slug,
 			categoryId: row.categoryId,
 			tier: row.tier,
 			position: row.position,
-			groupIds: await documentGroupIds(ctx.db, input.id)
+			groupIds: await documentGroupIds(ctx.db, input.id),
+			askedGroupSlugs: asked.map((group) => group.slug).sort()
 		};
 	},
-	agent: (input, current) =>
-		publishOnly(input, current, {
-			published: (row) => row.tier === 'public',
-			compare: ['slug', 'categoryId', 'position', 'groupIds'],
-			field: 'tier'
-		}),
-	describe: (input, current) =>
-		input.tier === 'public'
-			? `Make the published document ${current?.slug ?? input.slug} public`
-			: `Take the published document ${current?.slug ?? input.slug} out of the public tier, to ${input.tier}`,
+	agent: (input, current) => {
+		if (!current) return 'allowed';
+		const tierChanges = input.tier !== current.tier;
+		const groupsChange = current.tier !== 'public' && !sameSet(input.groupIds, current.groupIds);
+		if (!tierChanges && !groupsChange) return 'allowed';
+		// What the person confirms must be exactly what the description says,
+		// so the confirmed change travels alone (see publishOnly).
+		const field = tierChanges ? 'tier' : 'groupIds';
+		const unchanged =
+			input.slug === current.slug &&
+			input.categoryId === current.categoryId &&
+			input.position === current.position &&
+			(tierChanges ? sameSet(input.groupIds, current.groupIds) : true);
+		if (!unchanged) {
+			throw new OpError('invalid', {
+				field,
+				detail:
+					'a change of tier or access groups on a published document must change nothing else; save the other changes first, then ask for this one alone'
+			});
+		}
+		return 'confirm';
+	},
+	describe: (input, current) => {
+		const slug = current?.slug ?? input.slug;
+		if (current && input.tier !== current.tier) {
+			if (input.tier === 'public') return `Make the published document ${slug} public`;
+			if (current.tier === 'public') {
+				return `Take the published document ${slug} out of the public tier, to ${input.tier}`;
+			}
+			return `Move the published document ${slug} from the ${current.tier} tier to ${input.tier}`;
+		}
+		const groups = current?.askedGroupSlugs.join(', ') || 'none';
+		return `Set the access groups of the published document ${slug} to: ${groups}`;
+	},
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
 		const { slug, categoryId, tier, position, groupIds } = input;
@@ -352,12 +387,25 @@ export const deleteDocumentOp = defineOperation({
 export const uploadDocumentFile = defineOperation({
 	name: 'documents.upload_file',
 	summary:
-		"Upload a PDF as a document's next version in one locale, which becomes its current file. Send the bytes as base64 in contentBase64; the filename is display only. validFrom and validUntil are optional dates.",
+		"Upload a PDF as a document's next version in one locale, which becomes its current file. Send the bytes as base64 in contentBase64; the filename is display only. validFrom and validUntil are optional dates. On a published document it waits for your person to confirm it: visitors download the current file.",
 	role: 'approver',
-	// A new version of a published document is what visitors read from then
-	// on, which the console lets an approver do without a second person, and
-	// so does an agent: the file list and the audit log name every upload.
-	agent: 'allowed',
+	// A new version of a published document is what its readers download from
+	// then on, so an agent's waits for its person, as deleting one does. A
+	// draft's or an archived one's is uploaded freely.
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({ slug: document.slug, status: document.status })
+			.from(document)
+			.where(eq(document.id, input.documentId))
+			// Locked, as a delete's is: a publish must not slip in between the
+			// decision and the upload. Held through the storage write, which only
+			// an agent's call pays; the console decides no mode.
+			.for('update');
+		return row ?? null;
+	},
+	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
+	describe: (input, current) =>
+		`Upload ${baseName(input.filename)} as the new ${input.locale} file of the published document ${current?.slug ?? input.documentId}`,
 	input: z.object({
 		documentId: z.string().uuid(),
 		locale: z.string(),
@@ -438,7 +486,8 @@ export const uploadDocumentFile = defineOperation({
 					documentId: input.documentId,
 					locale: input.locale,
 					sha256: stored.sha256,
-					filename: file.filename
+					filename: file.filename,
+					...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
 				}
 			});
 			const [row] = await ctx.db

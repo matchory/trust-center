@@ -229,6 +229,64 @@ describe('document file operations', () => {
 		expect(second.version).toBe(2);
 	});
 
+	// A new current file is what a published document's readers download: an
+	// agent's waits for its person, and the pending action does not keep the
+	// file once it is decided.
+	it('an agent’s upload to a published document waits for confirmation, then runs as confirmed', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		await run('documents.set_status', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			status: 'published'
+		});
+
+		const before = await storedObjects();
+		const refusal = (await caught(
+			run('documents.upload_file', agent, {
+				documentId: created.id,
+				locale: 'en',
+				filename: 'report.pdf',
+				contentBase64: base64(await pdf()),
+				validFrom: null,
+				validUntil: null
+			})
+		)) as { code: string; pendingActionId: string };
+		expect(refusal.code).toBe('confirmation_required');
+		expect(await storedObjects()).toBe(before);
+		const [pending] = await db
+			.select({ description: schema.pendingAction.description })
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(pending!.description).toBe(
+			`Upload report.pdf as the new en file of the published document ${created.slug}`
+		);
+
+		const confirmed = await confirmPendingAction(db, {
+			id: refusal.pendingActionId,
+			staffId: id,
+			via: 'console'
+		});
+		expect(confirmed.outcome).toBe('confirmed');
+		expect(await storedObjects()).toBe(before + 1);
+		const [file] = await db
+			.select({ id: schema.documentFile.id })
+			.from(schema.documentFile)
+			.where(eq(schema.documentFile.documentId, created.id));
+		const [event] = await events('document_file.uploaded', file!.id);
+		expect(event).toMatchObject({
+			actorGrantId: agent.via.grantId,
+			meta: { confirmedVia: 'console' }
+		});
+		const [decided] = await db
+			.select({ input: schema.pendingAction.input })
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(decided!.input).toEqual({});
+	});
+
 	it('invalid base64, a non-PDF and a PDF over MAX_PDF_PAGES are invalid on contentBase64 and store nothing', async () => {
 		const id = await person();
 		const agent = await agentOf(id);

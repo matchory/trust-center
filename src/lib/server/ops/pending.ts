@@ -47,6 +47,13 @@ export interface PendingActionRow {
 	expiresAt: Date;
 }
 
+/**
+ * What a decided action's input becomes. The input is needed only to run it;
+ * the description and the audit events record what was asked and what came
+ * of it. Kept, an upload's would hold its whole file as base64 for good.
+ */
+const DECIDED = {};
+
 /** The grant behind a pending action, and whether `staffId` may decide it. */
 async function decidable(db: Db, id: string, staffId: string) {
 	const [row] = await db
@@ -118,14 +125,17 @@ export async function confirmPendingAction(
 		if (!op) throw new OpError('not_found', { detail: `no operation ${row.operation}` });
 		await runOperation(op, actor, row.input, { db, skipAgentMode: true, confirmedVia: input.via });
 	} catch (cause) {
-		await db.update(pendingAction).set({ outcome: 'failed' }).where(eq(pendingAction.id, input.id));
+		await db
+			.update(pendingAction)
+			.set({ outcome: 'failed', input: DECIDED })
+			.where(eq(pendingAction.id, input.id));
 		if (cause instanceof OpError) return { outcome: 'failed', error: cause };
 		throw cause;
 	}
 
 	await db
 		.update(pendingAction)
-		.set({ outcome: 'confirmed', confirmedVia: input.via })
+		.set({ outcome: 'confirmed', confirmedVia: input.via, input: DECIDED })
 		.where(eq(pendingAction.id, input.id));
 	await recordEvent(db, {
 		action: 'pending_action.confirmed',
@@ -144,7 +154,10 @@ export async function rejectPendingAction(
 	const now = input.now ?? new Date();
 	await decidable(db, input.id, input.staffId);
 	const row = await claim(db, input.id, now);
-	await db.update(pendingAction).set({ outcome: 'rejected' }).where(eq(pendingAction.id, input.id));
+	await db
+		.update(pendingAction)
+		.set({ outcome: 'rejected', input: DECIDED })
+		.where(eq(pendingAction.id, input.id));
 	await recordEvent(db, {
 		action: 'pending_action.rejected',
 		actor: { type: 'staff', id: input.staffId },
@@ -166,7 +179,7 @@ export async function rejectGrantPendingActions(
 	const now = input.now ?? new Date();
 	const rows = await db
 		.update(pendingAction)
-		.set({ decidedAt: now, outcome: 'rejected' })
+		.set({ decidedAt: now, outcome: 'rejected', input: DECIDED })
 		.where(and(eq(pendingAction.grantId, input.grantId), isNull(pendingAction.decidedAt)))
 		.returning({ id: pendingAction.id, operation: pendingAction.operation });
 	for (const row of rows) {
@@ -185,7 +198,7 @@ export async function rejectGrantPendingActions(
 export async function expirePendingActions(db: Db, now: Date): Promise<number> {
 	const rows = await db
 		.update(pendingAction)
-		.set({ decidedAt: now, outcome: 'expired' })
+		.set({ decidedAt: now, outcome: 'expired', input: DECIDED })
 		.where(and(isNull(pendingAction.decidedAt), lte(pendingAction.expiresAt, now)))
 		.returning({ id: pendingAction.id, operation: pendingAction.operation });
 	for (const row of rows) {
