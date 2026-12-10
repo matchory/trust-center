@@ -48,318 +48,8 @@ rests on argument rather than a run, it says so.
 
 ## Open
 
-### Correctness and exposure
-
-**`RATE-PREAUTH` — an unauthenticated `/api/v1` caller consumes no rate-limit slot.**
-Every other public surface takes an IP-keyed slot before doing any work; `requireToken` resolves the
-credential first, so a caller whose credential resolves to nothing is throttled by nothing.
-**Open deliberately, and the reasons are the item** — closing it would be a decision against two
-arguments, not a repair.
-
-1. **An IP-keyed limiter buys less here than on the other surfaces.** A malformed credential costs
-   nothing (`parseToken` returns before the query) and an unknown one costs a single indexed lookup
-   plus a SHA-256 — a plain hash, not a KDF, so there is no computational amplification to bound.
-   `consumeRateLimit` is itself an upsert on one row per key, so a pre-auth limiter adds a *write* to
-   bound a *read* of the same order. This is a proxy/WAF concern before it is an application one.
-2. **IP-keying this surface carries an availability hazard the others do not.** `ADDRESS_HEADER` is
-   optional and unset by default, so a deployment behind a proxy without it reports the proxy's
-   address for every caller — putting every machine integration into one bucket. At 5/hour on the
-   request form that throttles a rare human action; on an API at 120/min it would throttle a
-   customer's whole integration estate together.
-
-The third part of this finding was fixed on 2026-09-06: the slot is now consumed immediately after
-`resolveToken`, redefining the published budget from *accepted* to *authenticated* calls.
-`tests/integration/api-guard.test.ts` pins the order. **New evidence for argument 1**, from
-`RATE-GUESS`'s measurement: one key sustains 350–1,550 upserts/s and degrades on that single row's
-lock, so a pre-auth limiter keyed on a shared proxy address would serialise precisely where it is
-least affordable.
-
-**`WITHHOLD-MARKER` — a consumer is not told that a key was withheld.** From 2026-09-07's
-withholding work, recorded in the inbound-API spec §12.4. At the *write* the names of dropped keys are
-recorded on the event (`metaKeysDropped`); at the *read* nothing distinguishes "this event has no
-`errorDescription`" from "it has one you cannot see". Publishing the withheld *names* would be
-harmless, but no consumer has asked, and inventing the field before there is a reader is how a
-surface grows.
-
-**`OPS-1A-MINORS` — what phase 1a's final review left for later.** From #99's ledger, each
-judged too small to hold the phase back and none reachable without an agent connected
-(`MCP_ENABLED` is off by default):
-
-- A confirmation that fails writes no audit event; only the pending action's row records the outcome.
-- A crash between claiming a pending action and recording its outcome leaves it decided with no
-  outcome, and nothing retries or expires it.
-- Expired `oauth_token` rows are never deleted; no job sweeps them.
-- Two refreshes in parallel from one client revoke the grant, because a refresh token has no grace
-  period for its own reuse.
-- A consent form submitted twice creates two grants and two authorization codes.
-- With MCP turned off while actions are pending, the overview's attention item links to a 404 until
-  those actions expire, up to 24 hours.
-- `ops-pending.test.ts` calls `expirePendingActions` over the whole table rather than over the rows it
-  created, against "Prefer deletes scoped to rows the file created".
-
-### Product gaps
-
-**`OPS-DOC-DRAFT-ACTION` — `documents.set_status` to `draft` logs `document.archived`.** The console's
-`setStatus` always did, and the operation follows it one to one. Action names are permanent, so a fix
-is a decision about a new action name (and about how the archive's readers treat the old rows), not a
-correction.
-
-**`OPS-FK-MISS-FIELD` — a missing foreign-key target reads as a form-level error.** A 23503 from an
-operation maps to `invalid` with no `field`, so the console shows the message beside the form's
-fallback field instead of the one that named the missing row (posture `linkDocumentId`,
-certification `certificateDocumentId`). The fix belongs in `run.ts`'s mapping, which would need to
-know which column a constraint names.
-
-**`AGENT-ELICITATION` — confirming an agent's request in the client itself.** Phase 1a serves MCP
-statelessly, which has no session to route a client's elicitation answer back to, so every
-publish an agent asks for is confirmed in the console. The spec's elicitation path needs session
-state that survives across replicas (a sticky session or a shared store), and a decision about
-which.
-
-**`AGENT-ID-JAG` — enterprise-managed agent authorization.** Postponed in the spec: Entra does not
-issue ID-JAGs today. Token issuance is built so the `jwt-bearer` grant can create the same grant and
-tokens later.
-
-**`AGENT-DCR` — clients that need dynamic client registration.** By the spec, only Client ID
-Metadata Documents identify a client; `mcp-remote`-based clients and any other that requires RFC
-7591 cannot connect. Revisit if a client the owner wants needs it.
-
-**`INVITE-BULK` — invitation is single-recipient.** Decided on 2026-09-07: ship one at a time, with
-the primitive shaped so bulk is a loop over it (`inviteRequester` is one transaction per invitee, and
-its docstring says so). Design §9.4 says "bulk invitation covers the reverse direction", and the
-direction is now covered; the batch is not. What bulk adds is where the sharp edges are — partial
-failure, per-recipient audit events, and one paste mailing a document set to the wrong company.
-
-**`INVITE-WAIVERS` — "agreement already on file": staff cannot record that a company already has
-an NDA or contract in place.** From 2026-09-07; widened on 2026-12-03 into its own piece of work, the
-third of the three the portal design spec names (`specs/2026-12-02-portal-design-and-theme.md` §1,
-§13). Today an invitation records the full proposal as `required`, and the reasoning in the code holds:
-an approver waives because they weighed a request against a paper NDA already on file, and an
-invitation weighs nothing. The gap is that the product has nowhere to *say* a paper agreement is on
-file, so the people at a company that signed one on paper are asked to click-sign a second. The work
-is a record (company or domain, which agreement, from when, by whom, with an audit event), a console
-surface for it, and a rule for when that record satisfies an agreement requirement on a request, an
-invitation or an existing grant. It touches how access is decided, which the portal project
-deliberately did not, so it needs its own spec before code.
-
-**`TYPE-DESCRIPTION-WEIGHT` — A10's 300 weight for descriptions is specified and unimplemented.**
-Phase 1, 2026-09-08. `--text-base--font-weight: 300` was removed because the portal's body copy uses
-`text-base` and would have rendered public prose at weight 300 (a change phase 1 was not supposed to
-make). The console's descriptions are `text-sm` today — `PageHeader` at `size="md"`, which every admin
-call site uses, and `Panel` — so nothing carries the 300 now. Whoever moves descriptions to
-`text-base` in a later phase applies the weight at those call sites.
-
-**`REDESIGN-DEFERRED-SURFACES` — global search, the notification bell, staff last-sign-in, and
-requester withdrawal.** Phase 1, 2026-09-08. The mockups draw the first three in the console header
-and the fourth as a request status; none has any data model behind it, and all four were deliberately
-left out rather than stubbed, because an inert search box is a promise the console does not keep.
-Search needs a cross-entity keyset query with its own exposure question (an approver must not find
-what their role hides); the bell needs a per-staff read model and a decision about what is worth
-interrupting somebody for; last-sign-in is an audit-surface decision, not a column; withdrawal needs a
-migration, a public route and an audit action. Each is a phase of its own.
-
-**Re-read in phase 6, 2026-09-11, and left open unchanged.** §12 scheduled these four as entries for
-phase 6 to file; phase 1 had already filed them here, so phase 6 filed nothing and checked instead
-that the figures still show what this entry says they show. They do — A1 draws the search field, the
-bell and "Last sign-in 4 Sep, 16:20" in its top bar, and A2 draws a `Withdrawn` status. The fifth
-entry §12 named, the portal pass, was the one genuinely missing and is now `PORTAL-DESIGN-PASS`.
-
-**`PORTAL-HOME-COPY` — the home page's title and lead cannot be edited by the operator.** Portal
-design spec §13, 2026-12-03. The title is "How {organisation} protects your data" (or "How we protect
-your data" with the default name) and the lead is a fixed product sentence, because the figure's
-"supplier data" was Matchory's wording and a generic string had to work for every operator (§6.2).
-An editable pair needs two translatable fields in the branding setting (or a small content type),
-fallback to the product strings when empty, and the same length care the overflow sweep gives the
-organisation name (`tests/e2e/portal-overflow.serial.spec.ts`).
-
-**`PORTAL-PUBLIC-PACK` — no "Download the public pack".** Portal design spec §2 non-goal and §13,
-2026-12-03. P1 draws the button; it was not built. It would be the public-tier sibling of "Download
-all" (`src/lib/server/delivery/bundle.ts`): every public document's current file for the locale in
-one ZIP, one `document.downloaded` event per file, the same all-or-nothing rule and size ceiling, on
-the public `/api/documents/…` path rather than under `/access`. Decide first whether a pack is
-cacheable (public files are not watermarked) and how it is rate-limited, since it is reachable
-without a session.
-
-**`CONSOLE-GUIDED-FLOWS` — the admin forms reworked for non-technical staff.** The second of the
-three pieces of work the portal design spec names (§1), 2026-12-03. Not designed yet; it re-tunes the
-console screens and decides whether the console adopts the product typeface (§4.5 deferred that
-here). The task reviews of the portal project deferred these console-facing items to it:
-
-- Several settings hints run longer than the one sentence §9 asks for.
-- The typeface inputs carry no per-field line saying what a visitor sees.
-- Posture statements have a plain list and editor (§7.1); their guided treatment was left to this
-  project.
-
-**`PORTAL-DARK-ACCENT-HUE` — in dark mode the accent reads grey-blue rather than the brand's
-colour.** Findings S-2, 2026-12-03. The dark ramp lightens the accent for contrast against the dark
-canvas, and with the default `#1c6b80` the result is a desaturated blue-grey on links, the action
-button and the panel's top rule. Contrast holds (0 axe violations in 64 dark cases); the brand is
-what gets lost. The light ramp had the same problem for the accent surface and was fixed by deriving
-from a grey plus half the brand's offset (CLAUDE.md, Styling); the dark ramp needs the same kind of
-decision, pinned by the literals in `tests/unit/theme-tokens.test.ts`.
-
-**`PORTAL-NARROW-HEADER-HEIGHT` — at 390px the header takes three to four rows before the page
-title.** Findings S-3, 2026-12-03. Name, two rows of navigation, language and button: about 180px in
-English and 250px on the gated pages, where the signed-in address and "Sign out" add a row. Spec §6.1
-ruled out a menu button **(call)**, so the repair is a design decision: a horizontally scrolling
-navigation strip (the console's §7.4 pattern), moving the language switch into the footer at narrow
-widths, or accepting it.
-
-**`REDESIGN-ROW-AFFORDANCES` — the figures give every row an action and an identity; the console gives
-it a link.** Phase 6, 2026-09-11. Four findings that are one piece of work: A1's and A2's per-row
-`Review` button and `Open →` link (A1-10, A2-3), A4's per-row `…` overflow menu (A4-7), and the
-circular initials avatar every figure draws on a requester row (A1-11). Today the requester's email
-is the only link in the row and there is no action on it at all.
-
-Filed rather than fixed in phase 6 because it is a `DataTable` question before it is a screen
-question — a row action column that four screens share, with a decision about what it holds when a row
-has one affordance and what it holds when a row has four. Doing it per screen is how the four come to
-disagree.
-
-**`REDESIGN-STRUCTURAL-GAPS` — four readings a figure draws that the console has no mechanism for.**
-Phase 6, 2026-09-11. This entry was filed holding fourteen rows the screenshot pass verdicted FIX,
-on the argument that each was *a screen rebuilt rather than a defect repaired*. Ten of them were
-repaired in `1827475` — A5's row disclosure, header line and second search box; A1's embedded table
-header; A3's provenance sentence; A6's panel order; A7's two columns, field groups and logo control;
-and A9's narrow-width operator block. What is left is what needs something the build does not have:
-
-- **A1's page-header actions** — `Export audit` and a filled `Review 4 requests`, where the Overview
-  has none. The second is a primary action on a screen whose whole subject is a queue, so it is a
-  decision about what this page is *for* before it is a button; §11's one-filled-button rule then
-  decides what happens to the tile that currently carries that job.
-- **A1's "Portal & delivery" rows** — the figure draws four readings with status dots (Public portal
-  / Webhook / Syslog / Untranslated content) against the build's three without (Last published /
-  Audit delivery / Missing translations). The figure names each sink separately where the build
-  reports delivery once, and it gives every row a status dot, which is a per-row health state
-  nothing computes today.
-- **A3's "What was asked for" definition list**, including the annotation naming the closest rule a
-  domain did not match. That annotation is the piece with no mechanism: it needs a nearest-pattern
-  search over the rule set, which is a different question from "which rule matched".
-- **A6's editable visibility rail** — tier, groups and portal order as controls in the rail rather
-  than fields in the left-hand form. Two forms writing one document, or one form spanning two
-  columns; either is a decision about `saveMetaAction`'s shape, which is why phase 5 declined to
-  generalise it.
-
-The full comparison, row by row with verdicts, is in
-`docs/superpowers/plans/2026-09-11-admin-redesign-phase-6-findings.md`. A reader picking this up
-should start there rather than from this paragraph.
-
-**`REQUEST-INFO-BRANCH` — A3's third branch exists and sends nothing.** Phase 6, 2026-09-11.
-Under `OR ASK FOR MORE INFORMATION`, hinted *"Stays pending"*, A3 draws `Send a question` — a third
-submit beside Approve and Deny that **mails the requester** and leaves the request in the queue. The
-branch itself is built: `?/requestInfo` posts to the same form, `decideRequest` writes
-`info_requested` while deliberately leaving `decided_at` and `decided_by_staff_id` null, and
-`OPEN_REQUEST_STATUSES` counts the row as still waiting. What is missing is the mail —
-`decide()` says so in a comment of its own: *"`info_requested` is a question, not a decision, and this
-phase has no template for it — the operator follows up out of band."*
-
-So the work is a mail template, the question text the operator types reaching it, and a decision about
-what the requester's **reply** does — which is the part that makes it a phase rather than a button,
-because a reply has nowhere to land today. Until then the rail says so on the screen rather than
-implying a question was sent.
-
-**An earlier draft of this entry said the state was unreachable from the rail. It was wrong** — the
-submit was there all along, and the claim was written from the figure and the status vocabulary
-without opening `+page.server.ts`.
-
-### Performance, all on hot paths
-
-**`LABELS-FULL-SCAN` — `labelIdsForDomain` reads the whole `domain_label` table.** D2. On the
-verification path, deliberately: the wildcard rule lives once in `patternMatches`, and a `LIKE` in SQL
-would be a second implementation that drifts — which `TIER-WIDEN`'s closure makes more valuable, not
-less, since the engine now has one more property that a second implementation could fail to share.
-Bounded by the operator's label list times the domains a CRM has asserted, so it is a scaling
-question, not a bug.
-
-**`ACTIVITY-SCAN` — every `/api/v1/activity` page is a full scan of the ledger.** Measured by
-`ACTIVITY-COST`'s bench (#89): the keyset orders on `xmin`, which Postgres cannot index, so each
-page is a sequential scan plus a top-N sort whatever the cursor. At `limit=500` a first page costs
-17ms at 10k events, 46ms at 100k and 349ms at 1M; an empty tail poll 6, 22 and 70ms; eight
-concurrent callers at 1M manage about 6 requests a second. Catching up from the start is quadratic.
-Not broken at this product's volumes, but it is the surface's scaling limit, and the published rate
-limit is what bounds it today.
-
-### Test suite
-
-**`INT-SHUFFLE-ONE-OFF` — 31 integration tests failed once under shuffle, and it has not reproduced.**
-Phase 3, 2026-09-09. A backgrounded `pnpm test:integration --sequence.shuffle.files
---sequence.shuffle.tests --sequence.seed=7`, run immediately after a full e2e suite in the same
-shell, reported `7 failed | 51 passed` files and `31 failed | 536 passed` tests. **The failure text
-was lost** — that command piped through `grep`, so only the summary lines survive, which is the
-first thing to fix if it recurs.
-
-Probed rather than dismissed: five subsequent runs at the same seed are green, including one that
-reproduces the exact sequence (full e2e, then the same shuffled command). So the seed is not the
-variable, and this reads as contention rather than as an ordering bug — 31 failures across 7 files
-is the signature of connections or timeouts, not of 31 independent assertions. CI runs integration
-*before* e2e, so the order that produced it does not occur there.
-
-**This entry is a hypothesis and should read like one.** Nobody has seen the errors. If it recurs,
-capture the full output before anything else — **`pnpm test:integration:shuffle` now does that for
-you** (2026-09-11), writing `failureMessages` to `.test-logs/` through the json reporter whatever
-happens to stdout. Use it rather than piping the plain command through `grep`, which is how this
-entry lost its evidence in the first place.
-
-**`UNIT-FOUR-OFF` — four unit tests failed once, across four files, and the text was lost.**
-2026-09-11. A `pnpm lint && pnpm check && pnpm test:unit` chain reported `4 failed | 900 passed`
-across four files. **The failure text did not survive**: the command piped through `grep` for the
-summary line, which is the third time in one session that `INT-SHUFFLE-ONE-OFF`'s exact mistake has
-eaten the evidence, and the reason that entry's instruction is worth obeying literally.
-
-Probed rather than dismissed, per CLAUDE.md's closing paragraph: **five subsequent runs are green** —
-three standalone, and two through the same `pnpm check && pnpm test:unit` sequence, since `check`
-recompiles `src/lib/paraglide/` and rewriting a module four files import is the only shared-state
-hypothesis the shape suggests. Nothing else was running. So this is unexplained rather than
-unreproducible, which is the honest distinction and the one `EGRESS-FANOUT-FLAKE` already draws.
-
-**Four failures across four files is a shared-module signature, not four independent assertions** —
-the same reading that made `INT-SHUFFLE-ONE-OFF` look like contention. The unit suite has no database
-and no server, so the candidates are narrow: the compiled Paraglide output, or vitest's own module
-graph.
-
-**If it recurs, capture before anything else.** The json reporter works here exactly as it does for
-integration: `pnpm test:unit --reporter=default --reporter=json --outputFile=.test-logs/unit.json`
-writes `failureMessages` whatever happens to stdout. Do not pipe the plain command through `grep`.
-
-**`AUTH-FLAKE` — `auth.spec.ts:92` fails occasionally under full-suite load, undiagnosed.**
-Phase 4 §6.2 disproved the contention hypothesis and ruled out silent retries (`retries` is 0). It did
-not reproduce in three full runs or twenty single-worker repeats. The next attempt should capture the
-received URL from a real full-suite failure before changing anything. `--repeat-each` is not a valid
-stressor for this suite — workers collide on the shared `admin` fixture account. **Note for the next
-attempt:** the e2e servers now run `build/index.js` with `ORIGIN` set, and each test gets its own
-client address, so the environment this was last chased in no longer exists. Re-establish the failure
-before trusting any earlier reasoning about it. **`playwright.config.ts` now sets
-`trace: 'retain-on-failure'`** (2026-09-11), so the next real failure leaves a trace holding the URL
-this entry has been asking for — there was no trace configured at all through three attempts.
-
-**`TWO-SERVERS` — the e2e run starts two application servers against one database.** Open since
-Phase 2. The `origin` project's server exists only to prove canonical URLs come from `BASE_URL`, but
-it runs migrations and the full job runner too. Nothing has gone wrong because of it, and it is the
-first thing to suspect when something does.
-
-**`ACTOR-ID-UNTESTED` — the erasure test cannot isolate which mechanism removes a purged requester
-from a company.** From the analytics plan, 2026-09-07. `purgeRequester` blanks `requester.company_domain`
-to `''` and nulls the requester's past `audit_event.actor_id` rows in one transaction, and
-`tests/integration/analytics.test.ts`'s erasure case (rightly) calls only that one function — it is
-what a real purge does. But that means no test distinguishes the two guarantees spec §4.1 now names
-separately: the domain filter, which is what actually excludes the requester from `companyDetail`, and
-the `actor_id` nulling, which is independent defence-in-depth that currently does no work the domain
-filter is not already doing. Isolating the second guarantee would mean writing a case that nulls
-`actor_id` without also blanking `company_domain` — i.e. bypassing `purgeRequester` rather than calling
-it, which is exactly the shape of test that invents a state the real code path never produces.
-
-### Environment and tooling
-
-**`S3-VERIFY` — the audit sink's object-lock premises are unverified against real Amazon S3.**
-B1, and the oldest item here. **Parked by decision on 2026-09-07**, because it needs credentials this
-project does not have; the "not verified against Amazon" wording stays in the design's §16 and
-`self-hosting.md` §13 until it is done. Both premises hold against MinIO
-(`specs/2026-09-04-audit-sink-spike.md`) and both are what the S3 Object Lock documentation specifies,
-which is weaker than having run them. Against a bucket with object lock and a governance default: PUT
-an object; **PUT the same key again — it must add a version, not be refused**, because §5.2's
-deterministic key and the whole retry path depend on it; `list-object-versions` shows two; attempt a
-delete without `s3:BypassGovernanceRetention` (refused) and with it (succeeds). Minutes, once
-credentials exist.
+Nothing, as of the clear-out of 2026-12-10 (#103–#108). Everything that was open was either done,
+with its evidence under *Closed*, or moved to *Deferred by design* with the reason it waits.
 
 ---
 
@@ -406,6 +96,49 @@ argument in a spec.
   from a completed write — and `SYSLOG-RESET`'s closure on 2026-09-07 showed by mutation that this is
   the one flag the whole reason-mapping rests on.
 
+- **Moved here from Open on 2026-12-10, each with the reason it waits.** The full entries, with their
+  measurements and arguments, are in this file's git history before the clear-out.
+  - **`RATE-PREAUTH` — an unauthenticated `/api/v1` caller consumes no rate-limit slot.** Deliberate:
+    a bad credential costs one indexed lookup and a plain SHA-256, so a pre-auth limiter would add a
+    write to bound a read of the same order; and keyed on the address it would put every integration
+    behind a proxy without `ADDRESS_HEADER` into one bucket. `RATE-GUESS` measured a single key's
+    upsert at 350–1,550/s. A proxy or WAF concern first.
+  - **`WITHHOLD-MARKER` — a consumer is not told a key was withheld.** Inbound API spec §12.4. The
+    names are recorded at write (`metaKeysDropped`); no consumer has asked to read them, and a field
+    without a reader is how a surface grows.
+  - **`ACTOR-ID-UNTESTED` — the erasure test cannot isolate the `actor_id` nulling.** Isolating it
+    would mean a test that bypasses `purgeRequester` and invents a state the real path never produces.
+    The domain filter is what excludes a purged requester; the nulling stays as defence in depth.
+  - **`S3-VERIFY` — the audit sink's object-lock premises against real Amazon S3.** Needs AWS
+    credentials this project does not have. Both premises hold against MinIO and are what the S3
+    documentation specifies; the recipe is minutes once credentials exist (PUT, PUT the same key
+    again and expect a second version, then a governance delete without and with the bypass right).
+  - **`AGENT-ID-JAG` — enterprise-managed agent authorization.** Waits on Entra issuing ID-JAGs.
+    Token issuance is built so the `jwt-bearer` grant can create the same grant and tokens.
+  - **`AGENT-DCR` — clients that need dynamic client registration.** Ruled out by the operations
+    spec: only Client ID Metadata Documents identify a client. Revisit if a client the owner wants
+    needs RFC 7591.
+  - **`AGENT-ELICITATION` — confirming an agent's request inside its client.** MCP is served
+    statelessly, with no session to route an elicitation answer back to. Needs session state that
+    survives across replicas and a decision between sticky sessions and a shared store.
+  - **`INVITE-WAIVERS` — "agreement already on file".** A record of a company's paper agreement and
+    a rule for when it satisfies a requirement. It changes how access is decided, so it needs its own
+    spec (portal design spec §1, §13).
+  - **`CONSOLE-GUIDED-FLOWS` — the admin forms reworked for non-technical staff.** Not designed yet;
+    it also decides whether the console adopts the product typeface. Carries the portal reviews'
+    leftovers: over-long settings hints, no per-field "what a visitor sees" on the typeface inputs,
+    and posture statements' guided treatment.
+  - **`REDESIGN-DEFERRED-SURFACES` — global search, the notification bell, staff last-sign-in,
+    requester withdrawal.** Four phases, none with a data model; an inert search box would be a
+    promise the console does not keep.
+  - **`REDESIGN-STRUCTURAL-GAPS` — four readings a figure draws that the console has no mechanism
+    for.** A1's header actions and its per-sink status rows, A3's nearest-rule annotation, A6's
+    editable visibility rail. Each is a design decision first; start from
+    `plans/2026-09-11-admin-redesign-phase-6-findings.md`.
+  - **`TYPE-DESCRIPTION-WEIGHT` — A10's 300 weight for descriptions.** Applies only once a phase moves
+    the console's descriptions from `text-sm` to `text-base`; that phase applies it at those call
+    sites.
+
 ---
 
 ## Closed
@@ -414,6 +147,68 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-10
+
+**The clear-out (#103–#108).** Every entry that was open and could be done without a decision
+outside the project, closed with its evidence.
+
+- **`UNIT-FOUR-OFF`.** Reproduced: `rule-tier-monotonicity`'s exhaustive sweep took 3.6–5.4s under
+  load and timed out against vitest's 5s default in three of five `pnpm check && pnpm test:unit`
+  runs, with the failure text captured this time. The unit suite waits on nothing, so its duration
+  measures load; the timeout is 20s, and the same five runs under the same load pass.
+- **`INT-SHUFFLE-ONE-OFF`.** Not reproduced in three shuffled runs (seeds 7, 1234, 98765) with
+  failure capture on, while four other suites ran on the machine. With the five earlier probes, eight
+  green attempts; nothing to act on, and the capture script stays for a recurrence.
+- **`AUTH-FLAKE`.** Not reproduced in five full e2e runs under heavy load with traces retained.
+  Closed for the same reason; a recurrence now leaves a trace.
+- **`TWO-SERVERS`.** The `origin` project's server runs with `RUN_MIGRATIONS=false` and
+  `RUN_JOBS=false`: the database is migrated before either starts, and its job runner drained mail
+  and swept rows under the main server's specs.
+- **Two flakes found on the way and fixed.** `delivery-outcome-plan.test.ts` (and `queue-plan`'s
+  identical gap): `enable_sort = off` does not cover incremental sort, so the plan depended on the
+  run's statistics. And every `submitAndWait` on a versioned editor now waits for a successful save's
+  new `expectedUpdatedAt`: a second submit before the page reloaded was refused as stale, and the
+  first save's late result wiped what the second said (posture and `admin-requests` both failed so).
+  The audit paging case pages its own events under an action filter, out of reach of
+  `SEQ-ORDER-GAPS`' late commits.
+- **`OPS-1A-MINORS`.** A confirmation claims, runs and records in one transaction with the operation
+  as a savepoint, so a crash leaves it undecided, and a failure is audited as `pending_action.failed`.
+  The hourly cleanup sweeps `oauth_token` rows that can no longer matter, keeping the spent tokens of
+  live grants for reuse detection. A refresh token presented again within ten seconds gets one more
+  token set instead of revoking the grant. A consent submitted twice makes one grant, the overview
+  shows no agent item while MCP is off, and `ops-pending.test.ts` expires only its own rows.
+- **`OPS-FK-MISS-FIELD`.** Operations declare `foreignKeyFields` beside `uniqueField`; posture's link
+  document and a certification's certificate document fail on their own field.
+- **`OPS-DOC-DRAFT-ACTION`.** A return to draft logs `document.unpublished`, read as "returned … to
+  draft". Old `document.archived` rows with `status: draft` are left as written.
+- **`PORTAL-DARK-ACCENT-HUE`.** `withLuminance` lifts a colour onto a grey of the target luminance
+  plus its offset from grey instead of blending it toward white; contrast is unchanged and the default
+  teal's dark accent is `#2fa1c0` (was `#7f99a5`). Pinned in `theme-tokens.test.ts`.
+- **`PORTAL-HOME-COPY`.** An optional home heading and introduction per locale in the branding
+  setting, falling back to the product's text in that locale; audited by field name.
+- **`PORTAL-NARROW-HEADER-HEIGHT`.** Below 900px the header's navigation is one scrolling strip, and
+  Tab scrolls a partly hidden link fully into view, which Chromium does not do by itself.
+- **`PORTAL-PUBLIC-PACK`.** `/{locale}/documents/pack`: every public document's file for the locale in
+  one ZIP, sharing "Download all"'s all-or-nothing bundle code; public, no cookie, `no-store`, ten an
+  hour per address, out of crawlers' reach, with build slots of its own.
+- **`REQUEST-INFO-BRANCH`.** "Send a question" mails the requester the text, with the asking staff
+  member as Reply-To (else `STAFF_NOTIFICATION_EMAIL`, else none, and then the mail asks for no
+  reply). The first template to show a staff address to a requester, by the owner's decision. The
+  queued mail is the question's only copy, so a purge erases it; without a mail server the rail tells
+  the operator to contact the requester themselves.
+- **`INVITE-BULK`.** Up to 50 addresses, each invited or refused on its own with one grant, event and
+  mail apiece; the recipients' domains are shown before and after.
+- **`REDESIGN-ROW-AFFORDANCES`.** `DataTable` has one row-action column: one action drawn as itself,
+  several behind a `…` popover; Review/Open on the queues, Open/Revoke on grants, and A1-11's avatar.
+- **`LABELS-FULL-SCAN`.** `labelIdsForDomain` reads only the facts a domain can match, through the
+  existing pattern index, and still decides every match in `patternMatches`.
+- **`ACTIVITY-SCAN`.** `/api/v1/activity` pages on `audit_event_xid`, an append-only table a trigger
+  fills with each event's inserting transaction id, under the same horizon, so a late commit is still
+  delivered; a table rather than a column, because backfilling a column rewrites every row's `xmin`
+  and would re-ship the archive and egress. Old cursors stay valid. A first page at 1M events costs
+  about 8ms (756ms before, same machine). After a restore or a move to another server the stored ids
+  belong to the old one: `tools/rebuild-activity-ids.js` re-derives them, consumers start again
+  without a cursor, and `self-hosting.md` §6 gives the order, data-only restores included. CI runs it
+  and `tools/migrate.js` in the built image, which also caught that `migrate.js` never shipped.
 
 **`OPS-PHASE-1C` — the JSON API.** `POST /api/v2/<operation>` serves every registered operation
 through `runOperation`, for a bearer token issued for the resource `<BASE_URL>/api/v2`, with its
