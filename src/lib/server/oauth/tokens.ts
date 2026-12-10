@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { oauthClient, oauthGrant, oauthToken, staffUser, type OAuthTokenKind } from '../db/schema';
@@ -28,7 +29,9 @@ const LAST_USED_GRANULARITY_MS = 5 * 60_000;
  * Within these seconds a spent token is issued **one** more token set, claimed
  * by a conditional update on `reissued_at`; any further re-presentation is
  * refused. The trade-off: a thief who replays a stolen token right after the
- * client rotated it can win that one set, and the grant is not revoked.
+ * client rotated it can win that one set, and the grant is not revoked; the
+ * set is audited as `oauth_grant.refresh_reissued`, so that case can at least
+ * be found afterwards.
  * Outside the window, reuse still ends the grant. Returning the first
  * refresh's own set instead would need it kept recoverably, and tokens are
  * stored only as digests; one set for a few seconds is the smaller exposure.
@@ -269,11 +272,26 @@ export async function refresh(
 	// refresh racing this one, or one moments ago: it gets the token's one extra
 	// set if nobody has claimed it yet, and is refused otherwise.
 	if (!row.usedAt && (await spend(db, row.id))) return tokenSet(db, row.grantId, now);
-	if (!(await reissue(db, row.id))) {
-		throw new OAuthError('invalid_grant', 'refresh token already used');
-	}
 
-	return tokenSet(db, row.grantId, now);
+	// The extra set is recorded with the claim and the issue, in one
+	// transaction. If a thief's replay won it, the grant now has two live
+	// refresh chains that reuse detection can never tell apart; this row is the
+	// only trace of that, so it must exist exactly when the set does. The actor
+	// is the system, as for a revocation on reuse: nothing here says whether the
+	// real client or somebody else presented the token.
+	return db.transaction(async (tx) => {
+		if (!(await reissue(tx, row.id))) {
+			throw new OAuthError('invalid_grant', 'refresh token already used');
+		}
+		await recordEvent(tx, {
+			action: 'oauth_grant.refresh_reissued',
+			actor: { type: 'system', id: null },
+			subjectType: 'oauth_grant',
+			subjectId: row.grantId,
+			meta: { clientHost: row.clientHost }
+		});
+		return tokenSet(tx, row.grantId, now);
+	});
 }
 
 /**

@@ -131,6 +131,14 @@ async function spentAgo(token: string, ms: number) {
 		.where(eq(oauthToken.tokenHash, hashOf(token)));
 }
 
+const reissuedEvents = (grantId: string) =>
+	db
+		.select()
+		.from(auditEvent)
+		.where(
+			and(eq(auditEvent.action, 'oauth_grant.refresh_reissued'), eq(auditEvent.subjectId, grantId))
+		);
+
 async function grantRow(id: string) {
 	const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, id));
 	return row!;
@@ -304,6 +312,37 @@ describe('refresh tokens', () => {
 		}
 		// Refused, not revoked: a burst from one client is not a theft.
 		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+		// One event for the one extra set; the refusals issued nothing to record.
+		expect(await reissuedEvents(context.grantId)).toHaveLength(1);
+	});
+
+	// The extra set may have gone to a thief, and then the grant has two live
+	// refresh chains that reuse detection cannot tell apart: the audit row is the
+	// only trace, so it must arrive with the set and only with it.
+	it('the extra set inside the grace period is audited, once, as the system', async () => {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const input = {
+			refreshToken: first.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: MCP
+		};
+
+		await refresh(db, input);
+		expect(await reissuedEvents(context.grantId)).toHaveLength(0);
+
+		await refresh(db, input);
+		const events = await reissuedEvents(context.grantId);
+		expect(events).toHaveLength(1);
+		expect(events[0]).toMatchObject({
+			actorType: 'system',
+			actorId: null,
+			subjectType: 'oauth_grant',
+			meta: { clientHost: 'agent.example' }
+		});
+
+		expect(await refusal(refresh(db, input))).toMatchObject({ code: 'invalid_grant' });
+		expect(await reissuedEvents(context.grantId)).toHaveLength(1);
 	});
 
 	// Both sides of the comparison are the database's clock, so an application
@@ -660,15 +699,20 @@ describe('consent', () => {
 				and(eq(auditEvent.action, 'oauth_grant.created'), eq(auditEvent.subjectId, rows[0]!.id))
 			);
 		expect(created).toHaveLength(1);
-		const tokens = await exchangeCode(db, {
-			code: codes[0]!,
-			codeVerifier,
-			redirectUri: REDIRECT,
-			clientIdUrl
-		});
-		expect(await verifyAccessToken(db, tokens.access_token, MCP)).toMatchObject({
-			grantId: rows[0]!.id
-		});
+		// Each submission answered with its own code, and each exchanges: a code
+		// for the same grant is not a reused code, so none of them ends it.
+		for (const code of codes) {
+			const tokens = await exchangeCode(db, {
+				code,
+				codeVerifier,
+				redirectUri: REDIRECT,
+				clientIdUrl
+			});
+			expect(await verifyAccessToken(db, tokens.access_token, MCP)).toMatchObject({
+				grantId: rows[0]!.id
+			});
+		}
+		expect((await grantRow(rows[0]!.id)).revokedAt).toBeNull();
 	});
 
 	it('another request from the same client is another grant', async () => {

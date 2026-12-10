@@ -802,6 +802,7 @@
 	"audit_sentence_published": "{actor} veröffentlichte {subject}",
 	"audit_sentence_purged": "{actor} löschte {subject} unwiderruflich",
 	"audit_sentence_recorded": "{actor} erfasste {subject}",
+	"audit_sentence_refresh_reissued": "{actor} stellte für {subject} einen zweiten Token-Satz zu einem bereits verwendeten Refresh-Token aus",
 	"audit_sentence_rejected": "{actor} lehnte {subject} ab",
 	"audit_sentence_requested": "{actor} forderte {subject} an",
 	"audit_sentence_response_time_set": "{actor} änderte die übliche Antwortzeit",

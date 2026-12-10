@@ -72,6 +72,10 @@ export const AUDIT_VERB_TONE = {
 	logout: 'neutral',
 	pending: 'neutral',
 	personal_email_notice_set: 'neutral',
+	// The refresh grace period's one extra token set. Neutral, not danger: nearly
+	// every one is a client refreshing twice at once, and the row is there so a
+	// theft can be traced in hindsight, not to flag every burst as one.
+	refresh_reissued: 'neutral',
 	requested: 'neutral',
 	response_time_set: 'neutral',
 	sign_in_requested: 'neutral',

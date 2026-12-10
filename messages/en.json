@@ -802,6 +802,7 @@
 	"audit_sentence_published": "{actor} published {subject}",
 	"audit_sentence_purged": "{actor} erased {subject}",
 	"audit_sentence_recorded": "{actor} recorded {subject}",
+	"audit_sentence_refresh_reissued": "{actor} issued a second token set to {subject} for a refresh token already used",
 	"audit_sentence_rejected": "{actor} rejected {subject}",
 	"audit_sentence_requested": "{actor} requested {subject}",
 	"audit_sentence_response_time_set": "{actor} changed the typical response time",
