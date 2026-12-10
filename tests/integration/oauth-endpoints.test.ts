@@ -292,6 +292,32 @@ describe('/oauth/token', () => {
 		expect(status).toBe(200);
 	});
 
+	// The refresh path takes the same default, and a client that left it out of
+	// the exchange will leave it out here too.
+	it('a JSON API refresh token is redeemed without repeating its resource', async () => {
+		const first = await token({
+			grant_type: 'authorization_code',
+			code: await code(`${BASE}/api/v2`),
+			code_verifier: verifier,
+			redirect_uri: REDIRECT,
+			client_id: clientIdUrl
+		});
+		const { status, body } = await token({
+			grant_type: 'refresh_token',
+			refresh_token: (first.body as { refresh_token: string }).refresh_token,
+			client_id: clientIdUrl
+		});
+		expect(status).toBe(200);
+
+		const { db } = await modules();
+		const { verifyAccessToken } = await import('../../src/lib/server/oauth/tokens');
+		const { access_token } = body as { access_token: string };
+		await expect(verifyAccessToken(db, access_token, `${BASE}/api/v2`)).resolves.toBeDefined();
+		await expect(verifyAccessToken(db, access_token, `${BASE}/mcp`)).rejects.toMatchObject({
+			code: 'invalid_token'
+		});
+	});
+
 	it('a code is refused for a resource it was not issued for', async () => {
 		expect(
 			await token({
