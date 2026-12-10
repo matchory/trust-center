@@ -1,11 +1,13 @@
 <script lang="ts">
 	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import IdentityCell from '#lib/components/admin/IdentityCell.svelte';
 	import RequestStateBadge from '#lib/components/admin/RequestStateBadge.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import StatCard from '#lib/components/ui/StatCard.svelte';
 	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '#lib/admin-types.ts';
+	import { requestRowAction } from '#lib/admin/request-row.ts';
 	import { elapsedParts, formatDate } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
@@ -251,6 +253,7 @@
 			href: segmentHref(value)
 		}))}
 		activeSegment={data.segment}
+		actions={(row) => [requestRowAction(row, data.locale, 'overview-requests')]}
 	>
 		{#snippet aside()}
 			<!-- A1 puts the way out on the same line as the segments and the count,
@@ -266,8 +269,12 @@
 
 		{#snippet cell(row, key)}
 			{#if key === 'requester'}
-				<span class="font-medium">{row.email}</span>
-				<span class="ml-2 text-sm text-ink-muted">{row.company}</span>
+				<IdentityCell
+					primary={row.email}
+					secondary={row.company}
+					name={row.name}
+					href={localizePath(`/admin/requests/${row.id}`, data.locale)}
+				/>
 			{:else if key === 'status'}
 				<RequestStateBadge
 					status={row.status}

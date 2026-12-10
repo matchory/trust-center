@@ -26,6 +26,20 @@ export const ACCESS_REQUEST_STATUSES = [
 export type AccessRequestStatus = (typeof ACCESS_REQUEST_STATUSES)[number];
 
 /**
+ * The statuses that mean a request is waiting on a person.
+ *
+ * Exported because three surfaces read this: the sidebar's Requests badge,
+ * phase 3's "Waiting for a decision" tile (spec §8.1), and the request rows'
+ * `Review` action. A second definition would eventually disagree with the
+ * first, in public — a badge saying 3 above a tile saying 4.
+ *
+ * `unverified` is not here, for the reason `listRequestsForAdmin` leaves those
+ * rows out: nobody has proven they control that address, so it is waiting on
+ * the requester rather than on staff.
+ */
+export const OPEN_REQUEST_STATUSES = ['pending', 'info_requested'] as const;
+
+/**
  * Whether a rule decided this request rather than a person (spec §8.5.4).
  *
  * `verify.ts`'s rule path sets `decidedAt` and never `decidedByStaffId`; a staff

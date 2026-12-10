@@ -237,6 +237,33 @@ test('a question is mailed to the requester and the request stays open', async (
 	).toHaveLength(0);
 });
 
+test('a queue row says whether there is work behind it, and leads there', async ({ page }) => {
+	// `REDESIGN-ROW-AFFORDANCES`, A2: `Review` on a row waiting for a person,
+	// `Open →` on a decided one, and an initials avatar beside the requester.
+	const { requestId } = await pendingRequest();
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/requests');
+
+	const row = page.getByTestId(`request-${requestId}`);
+	// `E2E Person`, drawn as its initials and hidden from a screen reader.
+	await expect(row.locator('[aria-hidden="true"]', { hasText: /^\s*EP\s*$/ })).toBeVisible();
+
+	const review = page.getByTestId(`request-open-${requestId}`);
+	await expect(review).toHaveText(/^Prüfen/);
+	// Outlined, never filled: A10's one filled button per page.
+	await expect(review).toHaveAttribute('data-variant', 'secondary');
+
+	await review.click();
+	await expect(page).toHaveURL(new RegExp(`/de/admin/requests/${requestId}$`));
+
+	await page.getByTestId('decision-approve').click();
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Angenommen');
+
+	await gotoAdmin(page, '/de/admin/requests?segment=decided');
+	await expect(page.getByTestId(`request-open-${requestId}`)).toHaveText(/^Öffnen/);
+});
+
 test('a decided request offers no second decision', async ({ page }) => {
 	// decideRequest refuses one, so the form would only produce a 409 — and a
 	// second approval would mean a second grant.

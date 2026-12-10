@@ -26,6 +26,7 @@ import { decideFromRules, listRules } from './rules';
 import { honouredTiers, PHASE_TIERS, requestTiers, setRequestTiers } from './scope';
 import { z } from 'zod';
 import { MAX_BULK_INVITES } from '../../admin/invite-addresses';
+import { OPEN_REQUEST_STATUSES } from '../../access-types';
 import type { AccessRequestStatus, ScopeTier } from '../../access-types';
 import type { RequestSegment } from '../../admin-types';
 import type { AcceptanceScope } from '../../nda-types';
@@ -789,19 +790,9 @@ export interface AdminRequestRow {
 	decidedByStaffId: string | null;
 }
 
-/**
- * The statuses that mean a request is waiting on a person.
- *
- * Exported because two surfaces count this: the sidebar's Requests badge and
- * phase 3's "Waiting for a decision" tile (spec §8.1). A second definition
- * would eventually disagree with the first, in public — a badge saying 3 above
- * a tile saying 4.
- *
- * `unverified` is not here, for the reason `listRequestsForAdmin` leaves those
- * rows out: nobody has proven they control that address, so it is waiting on
- * the requester rather than on staff.
- */
-export const OPEN_REQUEST_STATUSES = ['pending', 'info_requested'] as const;
+// Re-exported where its server callers have always found it; defined beside the
+// status list so the console's row actions can read it too.
+export { OPEN_REQUEST_STATUSES };
 
 /**
  * The statuses that mean a request is done with. `unverified` is neither this

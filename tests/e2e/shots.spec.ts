@@ -326,6 +326,8 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 			.locator('[data-testid^="grant-revoke-"]');
 		const revokeId = await revoke.getAttribute('data-testid');
 		if (!revokeId) throw new Error('no revoke control on the grant just approved');
+		// Revoke sits behind the row's `…` menu.
+		await page.getByTestId(revokeId.replace('grant-revoke-', 'grant-actions-')).click();
 		await submitAndWait(page, revokeId, '?/revoke');
 
 		// Block the NDA-backed grant, last. §4: a grant cannot be born blocked,
