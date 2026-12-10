@@ -4,8 +4,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
 	InviteDeniedByRule,
 	inviteRequester,
+	inviteRequesters,
 	InviteRejected
 } from '../../src/lib/server/access/requests';
+import { MAX_BULK_INVITES } from '../../src/lib/admin/invite-addresses';
 import { createRule } from '../../src/lib/server/access/rules';
 import { grantState, mayDownload } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
@@ -575,5 +577,145 @@ describe('an invitation to a domain a deny rule covers', () => {
 
 		const input = invitation({ email: `invitee-${randomUUID().slice(0, 8)}@sub.${base}` });
 		await expect(inviteRequester(db, input)).resolves.toBeDefined();
+	});
+});
+
+describe('inviteRequesters', () => {
+	/**
+	 * `invitation()` as the shared half of a bulk invitation. Its address and
+	 * name are dead weight here — `inviteRequesters` sets both per address — so
+	 * its address is taken back off the cleanup list, as no row will carry it.
+	 */
+	function shared() {
+		const input = invitation();
+		emails.pop();
+		return input;
+	}
+
+	/** An address the cleanup knows about, at the given domain. */
+	function address(domain: string) {
+		const email = `bulk-${randomUUID().slice(0, 8)}@${domain}`;
+		emails.push(email);
+		return email;
+	}
+
+	async function invitedEvents(grantIds: string[]) {
+		return db
+			.select()
+			.from(auditEvent)
+			.where(
+				and(inArray(auditEvent.subjectId, grantIds), eq(auditEvent.action, 'access_grant.invited'))
+			);
+	}
+
+	it('invites each address on its own: a grant, an event and a mail apiece', async () => {
+		const stamp = randomUUID().slice(0, 8);
+		const first = address(`one-${stamp}.example`);
+		const second = address(`two-${stamp}.example`);
+
+		const outcomes = await inviteRequesters(db, [first, second], shared());
+
+		expect(outcomes).toEqual([
+			{ email: first, status: 'invited' },
+			{ email: second, status: 'invited' }
+		]);
+
+		const people = await db
+			.select({ id: requesterTable.id, email: requesterTable.email })
+			.from(requesterTable)
+			.where(inArray(requesterTable.email, [first, second]));
+		expect(people).toHaveLength(2);
+
+		const grants = await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(
+				inArray(
+					accessGrant.requesterId,
+					people.map((row) => row.id)
+				)
+			);
+		expect(grants).toHaveLength(2);
+
+		// Exactly what two single invitations would have written: one event per
+		// grant, each carrying its own domain and no address.
+		const events = await invitedEvents(grants.map((row) => row.id));
+		expect(events).toHaveLength(2);
+		expect(events.map((event) => (event.meta as { domain: string }).domain).sort()).toEqual(
+			[`one-${stamp}.example`, `two-${stamp}.example`].sort()
+		);
+
+		const mail = await db
+			.select({ to: outboundEmail.to, template: outboundEmail.template })
+			.from(outboundEmail)
+			.where(inArray(outboundEmail.to, [first, second]));
+		expect(mail.map((row) => row.template)).toEqual(['invite', 'invite']);
+	});
+
+	it('refuses one address and invites the rest', async () => {
+		const base = `bulk-denied-${randomUUID().slice(0, 8)}.example`;
+		ruleIds.push(
+			await createRule(db, {
+				pattern: `*.${base}`,
+				action: 'deny',
+				tiers: [],
+				priority: 10,
+				requiredLabelId: null,
+				note: null
+			})
+		);
+
+		const fine = address(`bulk-fine-${randomUUID().slice(0, 8)}.example`);
+		const denied = address(`sub.${base}`);
+
+		const outcomes = await inviteRequesters(db, ['not-an-address', denied, fine], shared());
+
+		// A deny rule is refused rather than confirmed past: one checkbox for a
+		// whole paste would be a confirmation nobody read. The pattern is named so
+		// the operator can find the rule, and the single form is where to confirm.
+		expect(outcomes).toEqual([
+			{ email: 'not-an-address', status: 'refused', reason: 'invalid' },
+			{ email: denied, status: 'refused', reason: 'deny', pattern: `*.${base}` },
+			{ email: fine, status: 'invited' }
+		]);
+
+		// The refusal rolled back only itself.
+		const people = await db
+			.select({ email: requesterTable.email })
+			.from(requesterTable)
+			.where(inArray(requesterTable.email, [denied, fine]));
+		expect(people.map((row) => row.email)).toEqual([fine]);
+
+		const queued = await db
+			.select({ to: outboundEmail.to })
+			.from(outboundEmail)
+			.where(inArray(outboundEmail.to, [denied, fine]));
+		expect(queued.map((row) => row.to)).toEqual([fine]);
+	});
+
+	it('reports a scope nobody can be given on every address, and invites nobody', async () => {
+		const only = address(`bulk-empty-${randomUUID().slice(0, 8)}.example`);
+
+		const outcomes = await inviteRequesters(db, [only], {
+			...shared(),
+			documentIds: [],
+			tiers: [],
+			groupIds: []
+		});
+
+		expect(outcomes).toEqual([{ email: only, status: 'refused', reason: 'scope' }]);
+	});
+
+	it(`refuses more than ${MAX_BULK_INVITES} addresses before inviting any`, async () => {
+		const domain = `bulk-many-${randomUUID().slice(0, 8)}.example`;
+		const many = Array.from({ length: MAX_BULK_INVITES + 1 }, () => address(domain));
+
+		await expect(inviteRequesters(db, many, shared())).rejects.toThrow(InviteRejected);
+
+		const people = await db
+			.select({ id: requesterTable.id })
+			.from(requesterTable)
+			.where(inArray(requesterTable.email, many));
+		expect(people).toHaveLength(0);
 	});
 });

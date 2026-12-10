@@ -4,9 +4,11 @@ import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { defaultGrantDays } from '#lib/server/access/grants.ts';
 import { listGroups } from '#lib/server/access/groups.ts';
+import { MAX_BULK_INVITES, parseInviteAddresses } from '#lib/admin/invite-addresses.ts';
 import {
 	InviteDeniedByRule,
 	inviteRequester,
+	inviteRequesters,
 	InviteRejected,
 	requestableDocuments
 } from '#lib/server/access/requests.ts';
@@ -59,7 +61,6 @@ type InviteFailure = AdminActionFailure & {
 };
 
 const schema = z.object({
-	email: z.string().trim().toLowerCase().email(),
 	// Optional, unlike the public request form: the operator is asserting
 	// somebody else's identity and may legitimately know only the address.
 	// Whatever they type is never allowed to overwrite what a returning prospect
@@ -69,6 +70,8 @@ const schema = z.object({
 	termDays: z.coerce.number().int().min(1).max(3650)
 });
 
+const address = z.string().email();
+
 export const actions: Actions = {
 	default: async (event) => {
 		const db = getDb();
@@ -77,8 +80,28 @@ export const actions: Actions = {
 		if (!staff) error(403, 'Forbidden');
 
 		const form = await event.request.formData();
+
+		// One field for one address or many (`INVITE-BULK`), parsed by the same
+		// function the form's domain preview runs, so what the operator was shown
+		// is what is sent.
+		const addresses = parseInviteAddresses(String(form.get('email') ?? ''));
+
+		// Refused before anything is sent, rather than inviting the first fifty
+		// and dropping the rest.
+		if (addresses.length > MAX_BULK_INVITES) {
+			return fail<InviteFailure>(400, { field: 'email', message: 'too_many' });
+		}
+
+		// One address is the single invitation exactly as before — its errors are
+		// the form's, and a `deny` rule asks to be confirmed. Only several take
+		// the bulk path, where each address is answered on its own line.
+		const bulk = addresses.length > 1;
+
+		if (!bulk && !address.safeParse(addresses[0] ?? '').success) {
+			return fail<InviteFailure>(400, { field: 'email' });
+		}
+
 		const parsed = schema.safeParse({
-			email: form.get('email'),
 			name: form.get('name') ?? '',
 			company: form.get('company') ?? '',
 			termDays: String(form.get('termDays') ?? '').trim() || undefined
@@ -88,8 +111,14 @@ export const actions: Actions = {
 		// action's union and drop `deny`, which the form reads.
 		if (!parsed.success) {
 			return fail<InviteFailure>(400, {
-				field: String(parsed.error.issues[0]?.path[0] ?? 'email')
+				field: String(parsed.error.issues[0]?.path[0] ?? 'termDays')
 			});
+		}
+
+		// A name is one person's. Applied to every address it would be wrong for
+		// all but one; dropped silently, the operator would believe it was kept.
+		if (bulk && parsed.data.name) {
+			return fail<InviteFailure>(400, { field: 'name', message: 'bulk' });
 		}
 
 		// The mail the invitee receives renders in it, so it is theirs rather than
@@ -99,30 +128,39 @@ export const actions: Actions = {
 		const requested = String(form.get('locale') ?? '');
 		const locale = config.locales.includes(requested) ? requested : config.defaultLocale;
 
+		// Everything but who: the same for every address of a bulk invitation.
+		const shared = {
+			company: parsed.data.company,
+			locale,
+			documentIds: form.getAll('documentIds').map(String).filter(Boolean),
+			tiers: form.getAll('tiers').map(String).filter(Boolean),
+			groupIds: form.getAll('groupIds').map(String).filter(Boolean),
+			termDays: parsed.data.termDays,
+			acceptanceDueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
+			staffUserId: staff.id,
+			locales: config.locales,
+			acceptanceScope: await acceptanceScope(db),
+			defaultTemplateId: await defaultTemplateId(db),
+			linkTtlMinutes: config.magicLinkTtlMinutes,
+			baseUrl: config.baseUrl,
+			organizationName: (await getBranding(db)).organizationName,
+			ip: clientIp(event),
+			ua: event.request.headers.get('user-agent')
+		};
+
+		// Not a redirect: the per-address result is the page's whole answer, and
+		// nothing else records which of the pasted addresses now hold access.
+		if (bulk) return { invited: await inviteRequesters(db, addresses, shared) };
+
 		try {
 			await inviteRequester(db, {
-				email: parsed.data.email,
+				...shared,
+				email: addresses[0]!,
 				name: parsed.data.name,
-				company: parsed.data.company,
-				locale,
-				documentIds: form.getAll('documentIds').map(String).filter(Boolean),
-				tiers: form.getAll('tiers').map(String).filter(Boolean),
-				groupIds: form.getAll('groupIds').map(String).filter(Boolean),
-				termDays: parsed.data.termDays,
-				acceptanceDueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
-				staffUserId: staff.id,
-				locales: config.locales,
-				acceptanceScope: await acceptanceScope(db),
-				defaultTemplateId: await defaultTemplateId(db),
-				linkTtlMinutes: config.magicLinkTtlMinutes,
-				baseUrl: config.baseUrl,
-				organizationName: (await getBranding(db)).organizationName,
 				// The checkbox only posts when it is ticked, and it carries the id of
 				// the rule the warning named — so an operator confirming a block they
 				// read cannot clear one written since.
-				confirmedDenyRuleId: String(form.get('confirmDenyRuleId') ?? '') || null,
-				ip: clientIp(event),
-				ua: event.request.headers.get('user-agent')
+				confirmedDenyRuleId: String(form.get('confirmDenyRuleId') ?? '') || null
 			});
 		} catch (cause) {
 			// A colleague's `deny` rule covers this address. Not a refusal: the

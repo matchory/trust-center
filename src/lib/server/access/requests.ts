@@ -13,12 +13,19 @@ import {
 import { issueMagicLink } from '../identity/magic-link';
 import { domainOf, findOrCreateInvitedRequester } from '../identity/requester';
 import { activateGrants } from '../nda/activation';
-import { proposeRequirements, recordRequirements } from '../nda/requirements';
+import {
+	DefaultTemplateMissing,
+	proposeRequirements,
+	recordRequirements,
+	RequirementNotRenderable
+} from '../nda/requirements';
 import { enqueueEmail } from '../mail/queue';
 import { countGrantDocuments, countGrantScope, createGrant } from './grants';
 import { labelIdsForDomain } from './labels';
 import { decideFromRules, listRules } from './rules';
 import { honouredTiers, PHASE_TIERS, requestTiers, setRequestTiers } from './scope';
+import { z } from 'zod';
+import { MAX_BULK_INVITES } from '../../admin/invite-addresses';
 import type { AccessRequestStatus, ScopeTier } from '../../access-types';
 import type { RequestSegment } from '../../admin-types';
 import type { AcceptanceScope } from '../../nda-types';
@@ -689,6 +696,76 @@ export async function inviteRequester(
 		inert: outcome.inert,
 		agreementCount: outcome.agreementCount
 	};
+}
+
+/** Why one address of a bulk invitation was not invited. */
+export type InviteRefusal = 'invalid' | 'deny' | 'scope' | 'no_default' | 'unrenderable' | 'failed';
+
+export type InviteOutcome =
+	| { email: string; status: 'invited' }
+	| { email: string; status: 'refused'; reason: InviteRefusal; pattern?: string };
+
+/**
+ * Bulk invitation (`INVITE-BULK`): the loop `inviteRequester`'s docstring
+ * promised, and nothing more. One call per address, so each address is its own
+ * transaction, its own grant, its own `access_grant.invited` event and its own
+ * mail — exactly what inviting them one at a time would have written. One that
+ * fails rolls back only itself.
+ *
+ * Every address gets an outcome, refused ones with the reason, because partial
+ * failure is the normal case here and an operator must be able to read off who
+ * now holds access. That is also why an unexpected error is a `failed` line and
+ * not a thrown one: thrown after twenty of fifty, it would hide the twenty that
+ * were invited, and resubmitting the form would invite them twice.
+ *
+ * Sequential, not concurrent: fifty parallel transactions would take the pool
+ * from every other request for a form an operator submits once, and the result
+ * reads in the order the addresses were pasted.
+ *
+ * A `deny` rule refuses the address rather than asking. Confirming past a
+ * colleague's block is a decision about one address, and a checkbox covering
+ * a whole paste would be a confirmation nobody read; the result names the rule,
+ * and the single form is where the block can be confirmed. No name is applied:
+ * a name belongs to one person.
+ */
+export async function inviteRequesters(
+	db: Db,
+	emails: readonly string[],
+	shared: Omit<InviteInput, 'email' | 'name' | 'confirmedDenyRuleId'>
+): Promise<InviteOutcome[]> {
+	if (emails.length > MAX_BULK_INVITES) {
+		throw new InviteRejected(`too many addresses: at most ${MAX_BULK_INVITES} at a time`);
+	}
+
+	const outcomes: InviteOutcome[] = [];
+
+	for (const email of emails) {
+		if (!z.string().email().safeParse(email).success) {
+			outcomes.push({ email, status: 'refused', reason: 'invalid' });
+			continue;
+		}
+
+		try {
+			await inviteRequester(db, { ...shared, email, name: '', confirmedDenyRuleId: null });
+			outcomes.push({ email, status: 'invited' });
+		} catch (cause) {
+			if (cause instanceof InviteDeniedByRule) {
+				outcomes.push({ email, status: 'refused', reason: 'deny', pattern: cause.rule.pattern });
+			} else if (cause instanceof InviteRejected) {
+				outcomes.push({ email, status: 'refused', reason: 'scope' });
+			} else if (cause instanceof DefaultTemplateMissing) {
+				outcomes.push({ email, status: 'refused', reason: 'no_default' });
+			} else if (cause instanceof RequirementNotRenderable) {
+				outcomes.push({ email, status: 'refused', reason: 'unrenderable' });
+			} else {
+				// Logged, so the cause is not lost with the line that replaced it.
+				console.error(cause);
+				outcomes.push({ email, status: 'refused', reason: 'failed' });
+			}
+		}
+	}
+
+	return outcomes;
 }
 
 export interface AdminRequestRow {
