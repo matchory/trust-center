@@ -281,7 +281,7 @@
 	"admin_decision_reason": "Reason for the requester",
 	"admin_decision_request_info": "Ask for more information",
 	"admin_decision_request_info_hint": "The request stays open",
-	"admin_decision_request_info_mail_off": "No mail server is configured (SMTP_URL), so the question is not emailed. The request is marked as waiting for information; contact the requester yourself.",
+	"admin_decision_request_info_mail_off": "No mail server is configured (SMTP_URL), so the question is not emailed now. It stays queued and goes out if a mail server is configured later; to reach the requester sooner, contact them yourself.",
 	"admin_decision_request_info_sends": "Emails your question to the requester. Their reply goes to {address}, not into this console.",
 	"admin_decision_request_info_sends_no_reply": "Emails your question to the requester. No reply address is configured, so the email does not ask them to reply.",
 	"admin_decision_send_question": "Send a question",
