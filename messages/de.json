@@ -31,6 +31,8 @@
 	"admin_agents_pending_from": "Angefragt von {host} am {date}",
 	"admin_agents_pending_none": "Nichts wartet auf Sie.",
 	"admin_agents_reject": "Ablehnen",
+	"admin_agents_resource_api": "JSON-API",
+	"admin_agents_resource_mcp": "MCP-Server",
 	"admin_agents_revoke": "Trennen",
 	"admin_agents_since": "verbunden am {date}",
 	"admin_agreement_blocked_locales": "Fehlt in: {locales}",

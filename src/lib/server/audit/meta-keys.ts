@@ -166,7 +166,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// The client's host and the resource, never a token. `reason` on a
 	// revocation the server made itself: `code_reused` or `refresh_reused`.
 	'oauth_grant.created': ['clientHost', 'resource'],
-	'oauth_grant.revoked': ['clientHost', 'reason'],
+	'oauth_grant.revoked': ['clientHost', 'resource', 'reason'],
 	// A spent refresh token's one extra set inside the grace period
 	// (src/lib/server/oauth/tokens.ts). The host only: which token is not
 	// published, and nobody can say from here whether the client or a thief

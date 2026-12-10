@@ -555,7 +555,10 @@ describe('grants', () => {
 				and(eq(auditEvent.action, 'oauth_grant.revoked'), eq(auditEvent.subjectId, context.grantId))
 			);
 		expect(events).toHaveLength(1);
-		expect(events[0]).toMatchObject({ actorId: context.staffId });
+		expect(events[0]).toMatchObject({
+			actorId: context.staffId,
+			meta: { clientHost: 'agent.example', resource: MCP }
+		});
 		const [pending] = await db.select().from(pendingAction).where(eq(pendingAction.id, pendingId));
 		expect(pending).toMatchObject({ outcome: 'rejected' });
 	});

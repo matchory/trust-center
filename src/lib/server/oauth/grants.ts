@@ -48,7 +48,7 @@ export async function revokeGrant(
 		.update(oauthGrant)
 		.set({ revokedAt: now })
 		.where(and(eq(oauthGrant.id, input.grantId), isNull(oauthGrant.revokedAt)))
-		.returning({ clientHost: oauthGrant.clientHost });
+		.returning({ clientHost: oauthGrant.clientHost, resource: oauthGrant.resource });
 	if (!row) return;
 
 	await rejectGrantPendingActions(db, { grantId: input.grantId, now });
@@ -59,6 +59,7 @@ export async function revokeGrant(
 		subjectId: input.grantId,
 		meta: {
 			clientHost: row.clientHost,
+			resource: row.resource,
 			...(input.reason !== undefined && { reason: input.reason })
 		}
 	});
@@ -69,6 +70,7 @@ export interface GrantRow {
 	staffUserId: string;
 	staffName: string;
 	clientHost: string;
+	resource: string;
 	createdAt: Date;
 	lastUsedAt: Date | null;
 }
@@ -81,6 +83,7 @@ export async function listGrants(db: Db, input: { staffId?: string } = {}): Prom
 			staffUserId: oauthGrant.staffUserId,
 			staffName: staffUser.name,
 			clientHost: oauthGrant.clientHost,
+			resource: oauthGrant.resource,
 			createdAt: oauthGrant.createdAt,
 			lastUsedAt: oauthGrant.lastUsedAt
 		})
