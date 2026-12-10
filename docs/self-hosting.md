@@ -654,7 +654,8 @@ setting.
 | Field | What a visitor sees | When you set nothing |
 | ----- | ------------------- | -------------------- |
 | Organisation name | In the header and footer when there is no logo, and in the home page title, "How {name} protects your data". Up to 120 characters. | "Trust Center", and the title reads "How we protect your data". |
-| Primary colour (the accent) | Links, the focus ring, the current navigation entry, status pills and the tinted bands. It is darkened automatically where needed so text and the focus ring stay readable. | A deep teal-blue, `#1c6b80`. |
+| Home page heading and introduction | The home page's main heading and the paragraph under it, which is also the page's description for search engines. Set per language; up to 120 and 400 characters. | The portal's own heading and paragraph in that language. |
+| Primary colour (the accent) | Links, the focus ring, the current navigation entry, status pills and the tinted bands. It is darkened automatically where needed so text and the focus ring stay readable, and lightened in dark mode, keeping its hue. | A deep teal-blue, `#1c6b80`. |
 | Main button colour | The background of the one main button on each screen, such as "Request access". It is never darkened; the text on it is your text colour or white, whichever reads better. | The primary colour. |
 | Background and text colour | The page ground and body text in the light colour scheme. The footer is drawn in your text colour. | White and near-black. |
 | Corners | Crisp (4 px) or soft (8 px) rounding on cards, buttons and fields. Status pills are always round. | Soft. |
@@ -759,6 +760,17 @@ the 200 MB ceiling. Each container builds at most two at a time, about 800 MB
 on top of its ordinary use; a third request in that moment is sent back to the
 page, which asks the person to try again shortly or download the files one by
 one.
+
+### "Download all public documents"
+
+The home page offers every public document in the visitor's language as one ZIP
+file, at `/{locale}/documents/pack`, whenever at least one public document has a
+file. No sign-in is needed. The files are the ones the single downloads serve,
+untouched, and each is recorded in the audit log as its own download, with no
+person attached. The same all-or-nothing rule, 200 MB ceiling and two-at-a-time
+limit apply, and the archive shares the two build slots with "Download all".
+Each address may build ten an hour. The response is `no-store` and sets no
+cookie: every download is recorded, so no cache may answer in its place.
 
 ## 8. Reverse proxy
 
