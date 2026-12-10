@@ -231,7 +231,7 @@ async function seedPlainDocument(page: Page): Promise<string> {
  */
 async function approveFromQueue(page: Page, email: string, termDays?: string): Promise<void> {
 	await gotoAdmin(page, '/de/admin/requests');
-	await page.getByRole('link', { name: email }).click();
+	await page.getByRole('link', { name: email, exact: true }).click();
 	await awaitHydration(page);
 	if (termDays) await page.getByTestId('decision-term-days').fill(termDays);
 	await submitAndWait(page, 'decision-approve', '?/approve');

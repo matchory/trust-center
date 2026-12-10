@@ -135,6 +135,11 @@ test('the grants list links each row to its detail view', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/grants');
 
-	await page.getByTestId(`grant-${grantId}`).getByRole('link', { name: email }).click();
+	// `exact`: the row's Open action is named "Öffnen: {email}", and a substring
+	// match would find both links.
+	await page
+		.getByTestId(`grant-${grantId}`)
+		.getByRole('link', { name: email, exact: true })
+		.click();
 	await expect(page).toHaveURL(new RegExp(`/de/admin/grants/${grantId}$`));
 });
