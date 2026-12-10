@@ -155,10 +155,13 @@ test.describe('default theme', () => {
 		expect(response.headers()['cache-control']).toBe('no-store');
 		expect(response.headers()['set-cookie']).toBeUndefined();
 
+		// The fixture's files are English only, and a locale falls back only to
+		// the default one, which here is German: the German page offers no public
+		// file, so it offers no pack. Asserted once the page has rendered the
+		// band the button belongs to, or the absence would hold before it had.
 		await page.goto('/de');
-		await expect(page.getByTestId('home-public-pack')).toHaveText(
-			'Alle öffentlichen Dokumente herunterladen'
-		);
+		await expect(page.getByTestId('home-restricted')).toBeVisible();
+		await expect(page.getByTestId('home-public-pack')).toHaveCount(0);
 	});
 
 	test('summarises the controls per group and lists the latest three changes', async ({ page }) => {

@@ -76,9 +76,13 @@
 		     link, so Tab reaches each and the browser scrolls it into view. The
 		     strip is padded and pulled out by the same 4px so the focus ring
 		     (2px, offset 2px) is not clipped by the scroll box, with the text
-		     still aligned to the name above it. -->
+		     still aligned to the name above it. Chromium does not scroll a
+		     focused link that is partly in view, so Tab could land on a link
+		     with a sliver showing: the focus handler brings it fully in. -->
 		<nav
 			aria-label={m.portal_nav_label()}
+			onfocusin={(event) =>
+				(event.target as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })}
 			class="portal-nav p-noprint -mx-1 w-[calc(100%+0.5rem)] overflow-x-auto p-1
 				min-[900px]:mx-0 min-[900px]:w-auto min-[900px]:overflow-visible min-[900px]:p-0"
 		>
