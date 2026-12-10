@@ -103,6 +103,24 @@ export const optionalDate = z.iso.date().nullable();
 export const optionalText = z.string().trim().min(1).nullable();
 
 /**
+ * A link the portal renders as an `href`, or null. Only `https:` and `http:`:
+ * an agent edits a published row's link without a person confirming, and a
+ * `javascript:` or `data:` address there runs on the public page. `http:` stays
+ * because the console's `type="url"` field has always accepted it.
+ */
+export const webAddress = optionalText.refine(
+	(value) => {
+		if (value === null) return true;
+		try {
+			return ['https:', 'http:'].includes(new URL(value).protocol);
+		} catch {
+			return false;
+		}
+	},
+	{ message: 'an http or https address' }
+);
+
+/**
  * Set equality over a list: order and repeats are no change. Length-plus-includes
  * is not that: `[a, a]` against `[a, b]` passes it, and a writer that dedupes
  * (`setDocumentGroups`) then drops `b` under a confirmation that never named it.

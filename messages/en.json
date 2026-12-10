@@ -322,6 +322,7 @@
 	"admin_document_visibility_unpublished": "Not on the portal. While it is unpublished nobody can reach it, whatever the scope below says.",
 	"admin_domain": "Domain",
 	"admin_dpa_url": "DPA link",
+	"admin_dpa_url_error": "Enter a web address starting with https:// or http://.",
 	"admin_egress_reason_destination_denied": "The host resolves to an address that may not be contacted.",
 	"admin_egress_reason_egress_disabled": "Nothing was sent: sending events is switched off (EVENT_EGRESS_ENABLED).",
 	"admin_egress_reason_http_status": "The receiver did not answer with a success status.",

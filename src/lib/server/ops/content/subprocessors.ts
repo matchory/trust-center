@@ -20,6 +20,7 @@ import {
 	lockCurrent,
 	optionalDate,
 	optionalText,
+	webAddress,
 	publishOnly,
 	readTranslationInput,
 	translationsInput,
@@ -158,7 +159,7 @@ export const updateSubprocessorOp = defineOperation({
 		position: z.number().int(),
 		published: z.boolean(),
 		hostingProvider: optionalText,
-		dpaUrl: optionalText,
+		dpaUrl: webAddress,
 		startedAt: optionalDate,
 		endedAt: optionalDate
 	}),
@@ -267,7 +268,10 @@ export const deleteSubprocessorOp = defineOperation({
 		const [row] = await ctx.db
 			.select({ slug: subprocessor.slug, published: subprocessor.published })
 			.from(subprocessor)
-			.where(eq(subprocessor.id, input.id));
+			.where(eq(subprocessor.id, input.id))
+			// Locked: the runner decides the mode from this in the delete's own
+			// transaction, so a publish cannot slip in between.
+			.for('update');
 		return row ?? null;
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
