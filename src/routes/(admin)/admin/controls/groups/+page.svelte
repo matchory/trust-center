@@ -50,6 +50,7 @@
 		<li class="p-4" data-testid="group-row-{group.slug}">
 			<form method="POST" action="?/update" use:enhance class="flex flex-wrap items-end gap-3">
 				<input type="hidden" name="id" value={group.id} />
+				<input type="hidden" name="expectedUpdatedAt" value={group.updatedAt.toISOString()} />
 				<span class="font-medium">{group.names[data.locale] ?? group.slug}</span>
 				<span class="font-mono text-sm text-ink-muted">{group.slug}</span>
 

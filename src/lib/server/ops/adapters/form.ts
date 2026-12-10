@@ -76,7 +76,11 @@ interface FormActionOptions {
 	read: (form: FormData, event: AdminEvent) => unknown;
 	/** After a success: a redirect, typically. Without one the action answers `{ saved: true }`. */
 	onSuccess?: (result: unknown, event: AdminEvent) => void;
-	/** A delete lands on the list whether or not the row was still there. */
+	/**
+	 * A delete lands on the list whether or not the row was still there. A hook
+	 * that returns instead of redirecting leaves the page where it is, as a
+	 * success: the row is gone, which is what the person asked for.
+	 */
 	onNotFound?: (event: AdminEvent) => void;
 	fallbackField: string;
 }
@@ -100,6 +104,7 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 		} catch (cause) {
 			if (opts.onNotFound && cause instanceof OpError && cause.code === 'not_found') {
 				opts.onNotFound(event);
+				return { saved: true };
 			}
 			return formFailure(cause, opts.fallbackField);
 		}
