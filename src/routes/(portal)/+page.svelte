@@ -20,11 +20,15 @@
 
 	const documentsId = $props.id();
 
+	// The operator's own words for this locale when they wrote them (settings,
+	// branding); otherwise the product's, which are true for every operator.
 	let title = $derived(
-		data.hasOrganizationName
-			? m.portal_home_title({ organisation: data.branding.organizationName })
-			: m.portal_home_title_we()
+		data.branding.homeTitle[data.locale] ??
+			(data.hasOrganizationName
+				? m.portal_home_title({ organisation: data.branding.organizationName })
+				: m.portal_home_title_we())
 	);
+	let lead = $derived(data.branding.homeLead[data.locale] ?? m.portal_home_lead());
 	let hasPanel = $derived(
 		data.certifications.length > 0 ||
 			data.posture.length > 0 ||
@@ -45,7 +49,7 @@
 <Seo
 	baseUrl={data.baseUrl}
 	{title}
-	description={m.portal_home_lead()}
+	description={lead}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -61,9 +65,12 @@
 		: ''}"
 >
 	<div>
-		<!-- The title carries the organisation's name, which can be one long word. -->
+		<!-- The title carries the organisation's name, or the operator's own title,
+		     either of which can be one long word; so can the operator's lead. -->
 		<h1 class="max-w-[15ch] p-title text-balance wrap-anywhere">{title}</h1>
-		<p class="mt-5 max-w-[46ch] p-lead text-ink-muted">{m.portal_home_lead()}</p>
+		<p class="mt-5 max-w-[46ch] p-lead text-ink-muted wrap-anywhere" data-testid="home-lead">
+			{lead}
+		</p>
 		<!-- Nothing to search on an empty portal, and a field that can only answer
 		     "nothing matches" would be a dead end. -->
 		{#if data.sections.length > 0}

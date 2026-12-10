@@ -18,6 +18,7 @@ import {
 	seedPostureStatements,
 	type PortalSeed
 } from '../helpers/portal';
+import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 import { applyFixtureTheme, FIXTURE_THEME, resetTheme, withBranding } from '../helpers/theme';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -342,6 +343,52 @@ test.describe('default theme', () => {
 			'So funktionieren geschützte Dokumente'
 		);
 		await expect(page.getByTestId('home-subscribe-send')).toHaveText('Abonnieren');
+	});
+});
+
+// PORTAL-HOME-COPY: the operator's own title and lead, per locale, from the
+// branding settings; an empty field shows the product's text again.
+test.describe('the operator’s title and lead', () => {
+	test('replace the product’s in the locale they were written for, and only there', async ({
+		page
+	}) => {
+		// `withBranding` with no patch: it puts back exactly what was stored,
+		// whatever the settings form saves in between.
+		await withBranding(db, {}, async () => {
+			await signInAsAdmin(page);
+			await gotoAdmin(page, '/en/admin/settings/branding');
+			await page.getByTestId('branding-home-title-en').fill('Security at Nordwind');
+			await page.getByTestId('branding-home-lead-en').fill('What our customers ask us first.');
+			await page.getByTestId('branding-save').click();
+			await expect(page.getByTestId('branding-saved')).toBeVisible();
+
+			await page.goto('/en');
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Security at Nordwind');
+			await expect(page.getByTestId('home-lead')).toHaveText('What our customers ask us first.');
+			await expect(page).toHaveTitle(/^Security at Nordwind · /);
+			await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+				'content',
+				'What our customers ask us first.'
+			);
+
+			// German was not written, so German keeps the product's own words.
+			await page.goto('/de');
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+				'So schützen wir Ihre Daten'
+			);
+
+			await gotoAdmin(page, '/en/admin/settings/branding');
+			await page.getByTestId('branding-home-title-en').fill('');
+			await page.getByTestId('branding-home-lead-en').fill('');
+			await page.getByTestId('branding-save').click();
+			await expect(page.getByTestId('branding-saved')).toBeVisible();
+
+			await page.goto('/en');
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText('How we protect your data');
+			await expect(page.getByTestId('home-lead')).toHaveText(
+				/^Everything your security and procurement teams need/
+			);
+		});
 	});
 });
 

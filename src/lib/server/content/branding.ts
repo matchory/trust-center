@@ -1,6 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { DEFAULT_ORGANIZATION_NAME, FONT_WEIGHTS, LOGO_CONTENT_TYPES } from '../../content-types';
+import {
+	DEFAULT_ORGANIZATION_NAME,
+	FONT_WEIGHTS,
+	HOME_LEAD_MAX,
+	HOME_TITLE_MAX,
+	LOGO_CONTENT_TYPES
+} from '../../content-types';
 import type { Db } from '../db';
 import { setting } from '../db/schema';
 
@@ -15,6 +21,11 @@ const fontFile = z.object({
 	contentType: z.string(),
 	sha256: z.string()
 });
+
+/* Keyed by locale. A locale with no entry shows the product's own string in
+   that locale, never another locale's text: a title is one line, and the
+   portal's fallback notice is for content, not for a heading. */
+const perLocale = (max: number) => z.record(z.string(), z.string().min(1).max(max)).default({});
 
 const schema = z.object({
 	organizationName: z.string().min(1).max(120).default(DEFAULT_ORGANIZATION_NAME),
@@ -37,6 +48,8 @@ const schema = z.object({
 	securityContactEmail: z.string().email().nullable().default(null),
 	vulnerabilityPolicyUrl: httpsUrl.nullable().default(null),
 	statusPageUrl: httpsUrl.nullable().default(null),
+	homeTitle: perLocale(HOME_TITLE_MAX),
+	homeLead: perLocale(HOME_LEAD_MAX),
 	// Stamped by setBranding on every save; the settings screen derives the
 	// security.txt expiry from it (a year on).
 	savedAt: z.string().datetime().nullable().default(null)
