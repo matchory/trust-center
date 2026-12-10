@@ -23,10 +23,14 @@ ALTER TABLE "audit_event_xid" ADD CONSTRAINT "audit_event_xid_seq_audit_event_se
 -- the readers rest on (a row whose id is below the horizon belongs to a
 -- transaction that has ended), and the top-level id is the one the horizon is
 -- measured in.
+--
+-- The table is schema-qualified because a trigger runs under the caller's
+-- search_path, and pg_dump's data-only output sets it to empty: unqualified,
+-- loading audit_event from such a dump fails inside this function.
 CREATE FUNCTION "audit_event_record_xid"() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-	INSERT INTO "audit_event_xid" ("xid", "seq")
+	INSERT INTO "public"."audit_event_xid" ("xid", "seq")
 	SELECT pg_current_xact_id()::text::bigint, "seq" FROM inserted;
 	RETURN NULL;
 END;

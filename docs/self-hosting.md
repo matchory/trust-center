@@ -324,6 +324,52 @@ docker run --rm \
 
 Restoring is the same in reverse, with the application stopped.
 
+### After a restore, or a move to another database server
+
+Whenever the app's database was loaded from a dump (`pg_dump`, then `psql` or
+`pg_restore`) or moved to another Postgres server by logical replication, run
+one more command before you start the app again:
+
+```bash
+docker compose run --rm app tools/rebuild-activity-ids.js
+```
+
+`/api/v1/activity` (§14) orders events by the number Postgres gave the
+transaction that wrote each one. Those numbers count up per database server, and
+a dump or a replicated copy keeps the old server's numbers while the new server
+counts on from its own. When the new server's count is lower, the API shows none
+of the restored events, and every new event is numbered below them. The command
+gives every event a number that fits this server, in the order the events were
+written, and changes nothing when the numbers already fit, so running it when it
+was not needed, or twice, is harmless. It prints which of the two it did. It
+needs only `DATABASE_URL`; from a checkout the same is
+`pnpm db:rebuild-activity-ids`.
+
+`pg_upgrade` and a physical backup (a copy of the data directory,
+`pg_basebackup`, a volume snapshot) keep the server's own count and need no
+rebuild. A dump taken before this version has no such numbers yet: the command
+says there is nothing to rebuild, and the migration that adds them derives them
+from the restored events when it runs.
+
+**Restoring data only, into a database the app has already set up.** Dump with
+`pg_dump --data-only --disable-triggers --exclude-schema=drizzle`, load it as a
+database superuser (the `trustcenter` user of the bundled `compose.yaml` is
+one), then run the command above. Left on, the triggers stop the load at
+`audit_event_xid` with `audit_event_xid is written only by the insert trigger on
+audit_event`: only the database itself writes that table, and it already did so
+while `audit_event` loaded. `--exclude-schema=drizzle` leaves out the record of
+applied migrations, which the database you load into already has.
+
+**What an API consumer must do.** After a restore from a backup, and after a
+move the command reports it rebuilt, every consumer of `/api/v1/activity` starts
+again without a cursor. A cursor names a position in the old numbering: kept, it
+either reads everything again or passes over new events until the new server's
+count overtakes it. A backup also lacks the events written after it was taken,
+and their `seq` numbers are given to new events again, so a consumer holding
+events from before a restore must not assume that an event with a `seq` it
+already holds is one it has seen. After a move the command reports as needing no
+rebuild, cursors stay valid.
+
 The audit log is append-only at the database level: `DELETE`, `TRUNCATE`, and
 any `UPDATE` other than clearing `ip`, `ua`, and `actor_id` are refused by
 triggers. A restore that expects to prune it will fail.
@@ -1500,6 +1546,10 @@ the restored cluster's current position. Until you do, the sink ships nothing
 and the admin panel's oldest-pending age grows, which is the intended behaviour
 — a loud stop is the point.
 
+The inbound API needs its own step after the same operations, and its consumers
+need to start over: see *After a restore, or a move to another database server*
+in §6.
+
 ### When a shipment fails
 
 There is no attempt ceiling and no auto-disable. A sink that cannot be reached
@@ -1822,6 +1872,8 @@ Three query parameters, all optional:
   400 rather than silently treated as "start from the beginning". A response
   whose `events` is empty carries `cursor: null` — keep using the last cursor
   you were given.
+  After the operator restores the database from a backup or moves it to
+  another server, start again without one: §6 says when, and why.
 - `action` — a prefix filter. `action=access_grant` matches
   `access_grant.created` and `access_grant.revoked`.
 - `limit` — 1 to 500, default 100. A value above the cap is clamped, not
