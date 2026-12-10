@@ -118,11 +118,6 @@ now-published row without confirmation (`documents.delete` is safe: it re-checks
 The fix is to decide the mode inside the transaction, with `current` read FOR UPDATE when the actor is
 OAuth. It applies to phase 1a's deletes too.
 
-**`OPS-PHASE-1C` — the JSON API.** `POST /api/v2/<operation>`, bearer tokens for the resource
-`<BASE_URL>/api/v2`, its protected-resource metadata, an OpenAPI document generated from the
-registry, `no-store`, a per-grant limit, and the consent page naming both resources when a client
-asks for both. The token endpoint defaults `resource` to `/mcp` today; a 1c client must send it.
-
 **`AGENT-ELICITATION` — confirming an agent's request in the client itself.** Phase 1a serves MCP
 statelessly, which has no session to route a client's elicitation answer back to, so every
 publish an agent asks for is confirmed in the console. The spec's elicitation path needs session
@@ -427,6 +422,15 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-10
+
+**`OPS-PHASE-1C` — the JSON API.** `POST /api/v2/<operation>` serves every registered operation
+through `runOperation`, for a bearer token issued for the resource `<BASE_URL>/api/v2`, with its
+protected-resource metadata, a generated OpenAPI 3.1 document at `/api/v2/openapi.json`, `no-store`
+answers, `MCP_RATE_LIMIT_PER_MINUTE` in a bucket of its own, and refusals audited as
+`api_v2.call_refused`. A grant stays one resource: asking for both is refused `invalid_target`, and
+the consent page names the one it opens. The token endpoint no longer defaults `resource` to `/mcp`:
+omitted, it is the code's or the grant's own (RFC 8707 §2.2). `ops-parity.test.ts` checks the OpenAPI
+document names exactly MCP's tools.
 
 **`OPS-PHASE-1B` — the remaining content types on operations.** Control groups, certifications,
 subprocessors, posture statements, document categories and documents (with `set_status`,

@@ -64,6 +64,26 @@ describe('operations parity', () => {
 		expect(await toolsFor('admin')).toEqual(expected('admin'));
 	});
 
+	// The JSON API serves every registered operation through one route, so
+	// what can drift is the document a client reads: it must name the tools.
+	it('the JSON API describes exactly the operations MCP offers, each with its role', async () => {
+		const { listOperations } = await import('../../src/lib/server/ops/index');
+		const { openApiDocument } = await import('../../src/lib/server/ops/openapi');
+		const operations = listOperations().filter((op) => !op.name.startsWith('test_'));
+		const { paths } = openApiDocument('https://trust.example.com', operations) as {
+			paths: Record<string, { post: { operationId: string; 'x-required-role': string } }>;
+		};
+
+		expect(
+			Object.values(paths)
+				.map(({ post }) => post.operationId)
+				.sort()
+		).toEqual(await toolsFor('admin'));
+		for (const op of operations.filter((candidate) => candidate.agent !== 'never')) {
+			expect(paths[`/${op.name}`]!.post['x-required-role']).toBe(op.role);
+		}
+	});
+
 	// A static check over the route modules, because what it guards is how
 	// the module is written: a write that calls a data function and
 	// `recordEvent` itself has its own checks, and is the drift this spec is

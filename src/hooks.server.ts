@@ -150,7 +150,10 @@ export const init: ServerInit = async () => {
  * Everything `handle` did before instrumentation, unchanged and at its original
  * indentation: the span belongs around this, not woven through it.
  */
-/** Every path agents use: the OAuth endpoints, their metadata, `/mcp`, and the consent page. */
+/**
+ * Every path agents use: the OAuth endpoints, their metadata, `/mcp`, the JSON
+ * API, and the consent page.
+ */
 function isAgentPath(path: string): boolean {
 	return (
 		path === '/oauth' ||
@@ -158,6 +161,8 @@ function isAgentPath(path: string): boolean {
 		path.startsWith('/.well-known/oauth-') ||
 		path === '/mcp' ||
 		path.startsWith('/mcp/') ||
+		path === '/api/v2' ||
+		path.startsWith('/api/v2/') ||
 		path.startsWith('/admin/oauth/') ||
 		path.startsWith('/admin/agents')
 	);

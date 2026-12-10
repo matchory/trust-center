@@ -115,9 +115,9 @@ refusal is recorded in the audit log.
 | `AUDIT_SINK_SYSLOG_FACILITY` | no | `local0` | Syslog facility the messages claim. One of `user`, `daemon`, `auth`, `syslog`, `authpriv`, `ftp`, `local0`–`local7`. See §13. |
 | `AUDIT_SINK_SYSLOG_MAX_MESSAGE_BYTES` | no | `8192` | Largest single framed message, matching rsyslog's default. A row above it fails the batch rather than being truncated. See §13. |
 | `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v1` calls one token may make per minute — per token, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
-| `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth and MCP (`/mcp`). Off, every OAuth and MCP path answers 404. See "Agents and MCP". |
+| `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth, to MCP (`/mcp`) and the JSON API (`/api/v2`). Off, every OAuth, MCP and `/api/v2` path answers 404. See "Agents and MCP". |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
-| `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | MCP calls one connected agent may make per minute. Between 1 and 60,000. |
+| `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute, through MCP or the JSON API. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
 | `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. |
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
@@ -2175,8 +2175,8 @@ that person's full role**, and the audit log names both.
 ### Turning it on
 
 Set `MCP_ENABLED=true`. While it is off, which is the default, `/mcp`,
-`/oauth/*`, `/.well-known/oauth-*` and the console's Agents page answer 404 and
-the Agents entry is not in the console's navigation.
+`/api/v2`, `/oauth/*`, `/.well-known/oauth-*` and the console's Agents page
+answer 404 and the Agents entry is not in the console's navigation.
 
 The MCP endpoint is `<BASE_URL>/mcp`. It must be reachable from wherever the
 agent runs: from the person's machine for a local client.
@@ -2232,6 +2232,27 @@ includes setting its status and uploading and deleting its files.
 - **No silent overwrites.** An agent sends the version it last read with every
   change; if somebody changed the record since, the change is refused.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute.
+
+### The JSON API
+
+The same operations are a plain HTTP API at `<BASE_URL>/api/v2`, for a script
+or a client that speaks HTTP rather than MCP. It is not `/api/v1`: that one
+serves integrations with API tokens (§15), and this one acts as a person.
+
+- **Connecting.** The same OAuth flow, with `resource=<BASE_URL>/api/v2`. A
+  connection is for one of the two: a client that wants MCP and the JSON API
+  connects twice, and the consent page says which one it opens. Requests
+  without a token answer 401 naming
+  `/.well-known/oauth-protected-resource/api/v2`.
+- **Calling.** `POST /api/v2/<operation>`, for example `/api/v2/controls.update`,
+  with `Authorization: Bearer <token>` and the operation's input as an
+  `application/json` body. The description of every operation and its input
+  is at `<BASE_URL>/api/v2/openapi.json`, which needs no token.
+- **Answers.** 200 with the result. A failure carries `{"code": …}` with the
+  field at fault where there is one: 400 `invalid`, 403 `forbidden`, 404
+  `not_found`, 409 `conflict` or `precondition`. A request that waits for its
+  person answers **202** `confirmation_required` with the pending action's id.
+  No answer is cached.
 
 ### How long a connection lasts, and ending one
 

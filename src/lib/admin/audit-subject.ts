@@ -497,6 +497,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'oauth_grant.created': { kind: 'oauth_grant', name: meta('clientHost') },
 	'oauth_grant.revoked': { kind: 'oauth_grant', name: meta('clientHost') },
 	'mcp.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
+	'api_v2.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
 	'pending_action.confirmed': { kind: 'pending_action', name: meta('operation') },
 	'pending_action.rejected': { kind: 'pending_action', name: meta('operation') },
 
