@@ -136,6 +136,15 @@
 			<dd>{data.request.reason}</dd>
 		{/if}
 
+		<!-- The confirmation a follow-up question otherwise lacks: the status
+		     already read "waiting for information" before it was sent. -->
+		{#if data.request.questionAskedAt}
+			<dt>{m.admin_request_question_asked_at()}</dt>
+			<dd data-testid="request-detail-question-asked">
+				{formatDateTime(data.request.questionAskedAt, data.locale)}
+			</dd>
+		{/if}
+
 		{#if data.request.decidedAt}
 			<dt>{m.admin_decided_at()}</dt>
 			<dd>{formatDate(data.request.decidedAt, data.locale)}</dd>
@@ -175,7 +184,9 @@
 			? m.admin_decision_question_required()
 			: form.message === 'unrenderable'
 				? m.admin_requirement_unrenderable()
-				: m.admin_decision_error()}
+				: form.message === 'question-not-current'
+					? m.admin_decision_question_not_current()
+					: m.admin_decision_error()}
 	</p>
 {/if}
 
@@ -355,6 +366,13 @@
 					<!-- Its own box, not the reason field beside the scope: that one is
 					     what a denial sends. Not `required` either — one form serves all
 					     three submits, and a required box here would block Approve. -->
+					<!-- What this page saw, so a second submit of it — a double click,
+					     or a tab opened before a colleague asked — sends nothing. -->
+					<input
+						type="hidden"
+						name="questionAskedAt"
+						value={data.request.questionAskedAt?.toISOString() ?? ''}
+					/>
 					<label class="block">
 						<span class="mb-1 block text-sm font-medium">{m.admin_decision_question()}</span>
 						<Textarea name="question" rows={3} class="w-full" data-testid="decision-question" />

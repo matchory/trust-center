@@ -6,6 +6,8 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
 	decideRequest,
+	getRequestForAdmin,
+	QuestionNotCurrent,
 	queueQuestion,
 	questionReplyTo,
 	submitRequest
@@ -14,7 +16,7 @@ import { verifyRequest } from '../../src/lib/server/access/verify';
 import { purgeRequester } from '../../src/lib/server/purge';
 import { seedStaff } from '../setup/fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { accessRequest, outboundEmail, staffUser } from '../../src/lib/server/db/schema';
+import { accessRequest, outboundEmail, requester, staffUser } from '../../src/lib/server/db/schema';
 import { drainOutbox } from '../../src/lib/server/mail/queue';
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import type { MailAdapter, OutgoingMail } from '../../src/lib/server/mail';
@@ -215,5 +217,88 @@ describe('a requester purge', () => {
 			)
 		);
 		await db.delete(staffUser).where(eq(staffUser.id, staffId));
+	});
+});
+
+describe('asking a question twice', () => {
+	// What the route passes for "Send a question", less the scope it ignores.
+	const ask = (requestId: string, staffUserId: string, questionAskedAt: Date | null) =>
+		decideRequest(db, {
+			requestId,
+			staffUserId,
+			decision: 'request_info',
+			documentIds: [],
+			tiers: [],
+			groupIds: [],
+			termDays: 30,
+			reason: null,
+			requirements: [],
+			acceptanceDueDays: 14,
+			locales: ['de', 'en'],
+			acceptanceScope: 'person',
+			questionAskedAt
+		});
+
+	it('asks once for two submits of one form, and again from the page as it now stands', async () => {
+		const email = `twice-${randomUUID()}@twice-${Date.now()}.example`;
+		const staffId = await seedStaff(db);
+		const { requestId, magicLinkToken } = await submitRequest(db, {
+			email,
+			name: 'Twice Asked',
+			company: 'Twice GmbH',
+			justification: null,
+			documentIds: [],
+			tiers: ['request'],
+			locale: 'en',
+			linkTtlMinutes: 60
+		});
+		const verified = await verifyRequest(db, {
+			token: magicLinkToken,
+			ip: null,
+			ua: null,
+			locale: 'en',
+			grantTtlDays: 30
+		});
+		if (!verified.ok || verified.status !== 'pending') {
+			throw new Error(`fixture request is not pending — got ${JSON.stringify(verified)}`);
+		}
+
+		try {
+			// Concurrent, as a double click on a native POST is: both carry what the
+			// page showed, which was no question yet.
+			const outcomes = await Promise.allSettled([
+				ask(requestId, staffId, null),
+				ask(requestId, staffId, null)
+			]);
+			const asked = outcomes.filter((outcome) => outcome.status === 'fulfilled');
+			const refused = outcomes.flatMap((outcome) =>
+				outcome.status === 'rejected' ? [outcome.reason] : []
+			);
+			expect(asked).toHaveLength(1);
+			expect(refused).toHaveLength(1);
+			expect(refused[0]).toBeInstanceOf(QuestionNotCurrent);
+
+			// The value the page now renders, round-tripped as the form does. A
+			// mismatch here — microseconds the form cannot carry — would refuse
+			// every follow-up question.
+			const shown = (await getRequestForAdmin(db, requestId))!.questionAskedAt;
+			expect(shown).toBeInstanceOf(Date);
+			const posted = new Date(shown!.toISOString());
+
+			// A colleague's tab from before the question still carries nothing.
+			await expect(ask(requestId, staffId, null)).rejects.toBeInstanceOf(QuestionNotCurrent);
+
+			// A follow-up from the page as it stands is a deliberate second question.
+			await expect(ask(requestId, staffId, posted)).resolves.toMatchObject({
+				status: 'info_requested'
+			});
+			const after = (await getRequestForAdmin(db, requestId))!.questionAskedAt;
+			expect(after!.getTime()).toBeGreaterThan(posted.getTime());
+			await expect(ask(requestId, staffId, posted)).rejects.toBeInstanceOf(QuestionNotCurrent);
+		} finally {
+			// The requester cascades to the request.
+			await db.delete(requester).where(eq(requester.email, email));
+			await db.delete(staffUser).where(eq(staffUser.id, staffId));
+		}
 	});
 });

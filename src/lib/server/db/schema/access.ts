@@ -75,6 +75,11 @@ export const accessRequest = pgTable(
 		}),
 		decidedAt: timestamp('decided_at', { withTimezone: true }),
 		reason: text('reason'),
+		// When "Send a question" was last asked — the time, never the text, whose
+		// only copy is its queued mail. The decision form carries the value it
+		// was rendered with, and `decideRequest` writes a question only while the
+		// column still holds it: two submits of one form ask once.
+		questionAskedAt: timestamp('question_asked_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [

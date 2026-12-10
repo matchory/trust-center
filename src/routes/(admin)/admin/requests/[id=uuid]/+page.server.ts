@@ -5,6 +5,7 @@ import {
 	decideRequest,
 	DecisionRejected,
 	getRequestForAdmin,
+	QuestionNotCurrent,
 	queueQuestion,
 	questionReplyTo,
 	requestableDocuments,
@@ -167,6 +168,14 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		return fail<AdminActionFailure>(400, { field: 'question' });
 	}
 
+	// When the page this form came from last saw a question asked; empty when it
+	// saw none. Malformed is not "none", which would let it pass as a first ask.
+	const askedRaw = String(form.get('questionAskedAt') ?? '');
+	const questionAskedAt = askedRaw ? new Date(askedRaw) : null;
+	if (questionAskedAt && Number.isNaN(questionAskedAt.getTime())) {
+		return fail<AdminActionFailure>(400, { field: 'decision' });
+	}
+
 	// A term in days, not an absolute date. In Phase 3b a grant's clock starts
 	// at acceptance rather than at approval, and a date chosen today would land
 	// wherever that happened to fall; days is also the unit the default setting
@@ -215,9 +224,15 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 			requirements,
 			acceptanceDueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
 			locales: config.locales,
-			acceptanceScope: await acceptanceScope(db)
+			acceptanceScope: await acceptanceScope(db),
+			questionAskedAt
 		});
 	} catch (cause) {
+		// Nothing was sent. The page renders the request as it now stands, whose
+		// last-asked time is the answer to "did my first click go through?".
+		if (cause instanceof QuestionNotCurrent) {
+			return fail<AdminActionFailure>(409, { field: 'decision', message: 'question-not-current' });
+		}
 		// A race with another approver, or a scope naming something out of
 		// bounds. Both are the operator's to see, unlike a submission rejection.
 		if (cause instanceof DecisionRejected)

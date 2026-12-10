@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import { localizePath } from '../../i18n/locale';
 import { recordEvent } from '../audit';
 import { groupByKey } from '../collections';
@@ -179,6 +179,14 @@ export type Decision = 'approve' | 'deny' | 'request_info';
 /** A decision the server will not apply. Surfaced to staff, unlike RequestRejected. */
 export class DecisionRejected extends Error {}
 
+/**
+ * "Send a question" from a form rendered before the request last changed: a
+ * double submit, or a colleague's older tab. Not a `DecisionRejected`, because
+ * the page answers it differently — nothing was sent, and the request as it now
+ * stands is what the operator should look at before asking again.
+ */
+export class QuestionNotCurrent extends Error {}
+
 export interface DecideRequestInput {
 	requestId: string;
 	staffUserId: string;
@@ -203,6 +211,12 @@ export interface DecideRequestInput {
 	 * here only for the fast path below; the route owns the lookup.
 	 */
 	acceptanceScope: AcceptanceScope;
+	/**
+	 * `request_info` only: the request's `questionAskedAt` as the form showed it,
+	 * null when it showed none. The question is written only while the request
+	 * still holds this value.
+	 */
+	questionAskedAt?: Date | null;
 }
 
 /**
@@ -241,10 +255,35 @@ export async function decideRequest(
 		if (input.decision === 'request_info') {
 			// Deliberately leaves decidedAt and decidedByStaffId null: asking a
 			// question is not a decision, and the request stays in the queue.
-			await tx
+			//
+			// One conditional statement, not the status check above: the form
+			// carries the `questionAskedAt` it was rendered with, so of two submits
+			// of one form only the first still matches, and the second — a double
+			// click, or a colleague's older tab — mails nobody. A later question
+			// from a freshly loaded page carries the new value and is asked.
+			//
+			// Truncated to milliseconds because that is what the value survives as
+			// in a JavaScript Date and in the form; at Postgres's microseconds the
+			// value a form posts back would never equal the one stored.
+			const asked = await tx
 				.update(accessRequest)
-				.set({ status: 'info_requested', reason: input.reason })
-				.where(eq(accessRequest.id, request.id));
+				.set({
+					status: 'info_requested',
+					reason: input.reason,
+					questionAskedAt: sql`date_trunc('milliseconds', now())`
+				})
+				.where(
+					and(
+						eq(accessRequest.id, request.id),
+						notInArray(accessRequest.status, ['approved', 'denied']),
+						input.questionAskedAt
+							? eq(accessRequest.questionAskedAt, input.questionAskedAt)
+							: isNull(accessRequest.questionAskedAt)
+					)
+				)
+				.returning({ id: accessRequest.id });
+
+			if (asked.length === 0) throw new QuestionNotCurrent();
 
 			return { status: 'info_requested', grantId: null, active: false };
 		}
@@ -1066,6 +1105,7 @@ export interface AdminRequestDetail extends AdminRequestRow {
 	reason: string | null;
 	requesterId: string;
 	requesterLocale: string;
+	questionAskedAt: Date | null;
 	/**
 	 * What the prospect asked for. The approver may narrow or widen it, so the
 	 * decision form pre-checks from these and posts whatever staff chose.
@@ -1084,6 +1124,7 @@ export async function getRequestForAdmin(db: Db, id: string): Promise<AdminReque
 			createdAt: accessRequest.createdAt,
 			decidedAt: accessRequest.decidedAt,
 			decidedByStaffId: accessRequest.decidedByStaffId,
+			questionAskedAt: accessRequest.questionAskedAt,
 			requesterId: requester.id,
 			email: requester.email,
 			name: requester.name,

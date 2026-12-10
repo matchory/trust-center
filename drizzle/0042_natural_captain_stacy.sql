@@ -1,0 +1,1 @@
+ALTER TABLE "access_request" ADD COLUMN "question_asked_at" timestamp with time zone;
