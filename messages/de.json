@@ -280,7 +280,7 @@
 	"admin_decision_reason": "Begründung für die anfragende Person",
 	"admin_decision_request_info": "Rückfrage stellen",
 	"admin_decision_request_info_hint": "Die Anfrage bleibt offen",
-	"admin_decision_request_info_mail_off": "Es ist kein Mailserver eingerichtet (SMTP_URL), daher wird die Frage nicht per E-Mail verschickt. Sie wird bei der Anfrage gespeichert.",
+	"admin_decision_request_info_mail_off": "Es ist kein Mailserver eingerichtet (SMTP_URL), daher wird die Frage nicht per E-Mail verschickt. Die Anfrage wird als Rückfrage markiert; wenden Sie sich selbst an die anfragende Person.",
 	"admin_decision_request_info_sends": "Schickt Ihre Frage per E-Mail an die anfragende Person. Die Antwort geht an {address}, nicht in diese Konsole.",
 	"admin_decision_request_info_sends_no_reply": "Schickt Ihre Frage per E-Mail an die anfragende Person. Es ist keine Antwortadresse eingerichtet, daher bittet die E-Mail nicht um eine Antwort.",
 	"admin_decision_send_question": "Frage senden",

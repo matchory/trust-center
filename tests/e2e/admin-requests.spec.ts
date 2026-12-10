@@ -217,13 +217,20 @@ test('a question is mailed to the requester and the request stays open', async (
 	await page.getByTestId('decision-request-info').click();
 
 	await expect(page.getByTestId('request-detail-status')).toHaveText('Rückfrage gestellt');
+	// Redirected back to the request, so the address bar holds no action and a
+	// reload is a GET rather than a second question.
+	await expect(page).toHaveURL(new RegExp(`/de/admin/requests/${requestId}$`));
 	// Still undecided, so the rail is still there for the decision itself.
 	await expect(page.getByTestId('decision-approve')).toBeVisible();
 
-	const [mail] = (await db.select().from(outboundEmail).where(eq(outboundEmail.to, email))).filter(
-		(row) => row.template === 'request_question'
-	);
-	expect(mail, 'no question was queued').toBeDefined();
+	await page.reload();
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Rückfrage gestellt');
+
+	const questions = (
+		await db.select().from(outboundEmail).where(eq(outboundEmail.to, email))
+	).filter((row) => row.template === 'request_question');
+	expect(questions, 'one question, however often the page is reloaded').toHaveLength(1);
+	const [mail] = questions;
 	const payload = mail!.payload as { question: string; replyTo?: string };
 	expect(payload.question).toBe(question);
 

@@ -132,13 +132,7 @@
 		{/if}
 
 		{#if data.request.reason}
-			<!-- On an `info_requested` request the stored text is the question that
-			     was sent, and calling it a reason would misdescribe it. -->
-			<dt>
-				{data.request.status === 'info_requested'
-					? m.admin_decision_question()
-					: m.admin_decision_reason()}
-			</dt>
+			<dt>{m.admin_decision_reason()}</dt>
 			<dd>{data.request.reason}</dd>
 		{/if}
 

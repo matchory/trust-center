@@ -2,11 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { queueQuestion, questionReplyTo } from '../../src/lib/server/access/requests';
+import {
+	decideRequest,
+	queueQuestion,
+	questionReplyTo,
+	submitRequest
+} from '../../src/lib/server/access/requests';
+import { verifyRequest } from '../../src/lib/server/access/verify';
+import { purgeRequester } from '../../src/lib/server/purge';
+import { seedStaff } from '../setup/fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { outboundEmail } from '../../src/lib/server/db/schema';
+import { accessRequest, outboundEmail, staffUser } from '../../src/lib/server/db/schema';
 import { drainOutbox } from '../../src/lib/server/mail/queue';
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import type { MailAdapter, OutgoingMail } from '../../src/lib/server/mail';
@@ -112,5 +120,100 @@ describe('a queued question', () => {
 
 		expect(mail!.subject).toBe('Eine Frage zu Ihrer Dokumentenanfrage');
 		expect(mail!.text).toContain('Bitte antworten Sie auf diese E-Mail.');
+	});
+});
+
+describe('a requester purge', () => {
+	it('leaves no copy of a question asked about their request', async () => {
+		// The question is staff-written text about this person's request, so it
+		// goes where their address goes. Its only copy is the queued mail's
+		// payload — not `access_request.reason`, which a purge leaves in place
+		// and egress ships, and not audit meta, which nothing can redact.
+		const question = `Which entity will sign? ${randomUUID()}`;
+		const email = `asked-${randomUUID()}@asked-${Date.now()}.example`;
+		const staffId = await seedStaff(db);
+
+		const { requestId, magicLinkToken } = await submitRequest(db, {
+			email,
+			name: 'Asked Person',
+			company: 'Asked GmbH',
+			justification: null,
+			documentIds: [],
+			tiers: ['request'],
+			locale: 'en',
+			linkTtlMinutes: 60
+		});
+		const verified = await verifyRequest(db, {
+			token: magicLinkToken,
+			ip: null,
+			ua: null,
+			locale: 'en',
+			grantTtlDays: 30
+		});
+		if (!verified.ok || verified.status !== 'pending') {
+			throw new Error(`fixture request is not pending — got ${JSON.stringify(verified)}`);
+		}
+
+		// What the route does on "Send a question": the reason field as posted
+		// (empty here), and the question to the queue.
+		await decideRequest(db, {
+			requestId,
+			staffUserId: staffId,
+			decision: 'request_info',
+			documentIds: [],
+			tiers: [],
+			groupIds: [],
+			termDays: 30,
+			reason: null,
+			requirements: [],
+			acceptanceDueDays: 14,
+			locales: ['de', 'en'],
+			acceptanceScope: 'person'
+		});
+		await queueQuestion(db, { to: email, locale: 'en', question, replyTo: null });
+
+		const copies = async () => {
+			const pattern = `%${question}%`;
+			const [row] = (await db.execute(sql`
+				SELECT
+					(SELECT count(*) FROM outbound_email WHERE payload::text LIKE ${pattern})::int AS mail,
+					(SELECT count(*) FROM access_request
+						WHERE reason LIKE ${pattern} OR justification LIKE ${pattern})::int AS request,
+					(SELECT count(*) FROM audit_event WHERE meta::text LIKE ${pattern})::int AS audit
+			`)) as unknown as { mail: number; request: number; audit: number }[];
+			return row!;
+		};
+
+		// Precondition: there is a copy to remove, or the assertion below could
+		// never fail.
+		expect(await copies()).toEqual({ mail: 1, request: 0, audit: 0 });
+
+		const [request] = await db
+			.select({ requesterId: accessRequest.requesterId })
+			.from(accessRequest)
+			.where(eq(accessRequest.id, requestId));
+		const queued = await db
+			.select({ id: outboundEmail.id })
+			.from(outboundEmail)
+			.where(eq(outboundEmail.to, email));
+
+		await purgeRequester(db, {
+			requesterId: request!.requesterId!,
+			staffUserId: staffId,
+			ip: null,
+			storage
+		});
+
+		expect(await copies()).toEqual({ mail: 0, request: 0, audit: 0 });
+
+		// The purge blanks `to`, so this file's address-based cleanup no longer
+		// finds these rows; they go by id.
+		await db.delete(outboundEmail).where(
+			inArray(
+				outboundEmail.id,
+				queued.map((row) => row.id)
+			)
+		);
+		await db.delete(staffUser).where(eq(staffUser.id, staffId));
 	});
 });

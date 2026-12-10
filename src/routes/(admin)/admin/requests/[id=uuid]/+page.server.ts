@@ -1,4 +1,4 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import {
@@ -207,9 +207,11 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 			tiers,
 			groupIds,
 			termDays,
-			// The question is what is kept with an `info_requested` request, so a
-			// deployment that cannot mail it still has it on the page.
-			reason: decision === 'request_info' ? question : reason,
+			// Not the question. `access_request.reason` outlives a requester purge
+			// and egress ships it; the question lives only in its queued mail,
+			// whose payload a purge blanks, as the retention sweep does once the
+			// mail has been sent.
+			reason,
 			requirements,
 			acceptanceDueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
 			locales: config.locales,
@@ -262,6 +264,11 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 			question,
 			replyTo: questionReplyTo(staff.email, config.mail.staffNotificationEmail)
 		});
+
+		// The decision form is a native POST, so without a redirect a reload
+		// re-sends it: another mail, another event. The status on the page it
+		// lands on is the confirmation.
+		redirect(303, localizePath(`/admin/requests/${request.id}`, event.locals.locale));
 	}
 
 	if (outcome.status === 'approved' || outcome.status === 'denied') {

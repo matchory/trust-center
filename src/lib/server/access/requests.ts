@@ -364,10 +364,12 @@ export function questionReplyTo(
  * so a deployment without `SMTP_URL` keeps it queued rather than failing the
  * decision.
  *
- * The question travels in the payload and not in `audit_event.meta`, which is
- * published permanently and never redacted; the payload is blanked by the
- * retention sweep and by `purgeRequester`. `replyTo` is omitted rather than
- * empty when there is none, so the drain and the template read one condition.
+ * The payload is the question's only copy: not `audit_event.meta`, which is
+ * published permanently and never redacted, and not `access_request.reason`,
+ * which a requester purge leaves in place and egress ships. `purgeRequester`
+ * blanks the payload, and the retention sweep does once the mail is settled.
+ * `replyTo` is omitted rather than empty when there is none, so the drain and
+ * the template read one condition.
  */
 export async function queueQuestion(
 	db: Db,
@@ -410,8 +412,6 @@ export class InviteDeniedByRule extends Error {
 	}
 }
 
-export interface InviteInput {
-	/** The address the operator asserts. Nobody has proven control of it yet. */
 /**
  * The invitation committed — grant, event and sign-in link — but its mail could
  * not be queued. Not a refusal: the address holds access, and an operator told
@@ -426,6 +426,8 @@ export class InviteMailNotQueued extends Error {
 	}
 }
 
+export interface InviteInput {
+	/** The address the operator asserts. Nobody has proven control of it yet. */
 	email: string;
 	name: string;
 	company: string;
@@ -748,12 +750,12 @@ export type InviteOutcome =
  * not a thrown one: thrown after twenty of fifty, it would hide the twenty that
  * were invited, and resubmitting the form would invite them twice.
  *
- * Sequential, not concurrent: fifty parallel transactions would take the pool
- * from every other request for a form an operator submits once, and the result
  * `failed` means nothing committed for that address. A failure after the commit
  * — the grant exists, the mail could not be queued — is `invited` with
  * `mailQueued: false`, because the address holds access whatever the mail did.
  *
+ * Sequential, not concurrent: fifty parallel transactions would take the pool
+ * from every other request for a form an operator submits once, and the result
  * reads in the order the addresses were pasted.
  *
  * A `deny` rule refuses the address rather than asking. Confirming past a
