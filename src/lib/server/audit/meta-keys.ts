@@ -188,6 +188,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'document.translation.updated': ['locales'],
 	'document.published': ['status', 'confirmedVia'],
 	'document.archived': ['status', 'confirmedVia'],
+	'document.unpublished': ['status', 'confirmedVia'],
 	'document.deleted': ['files'],
 	'document.downloaded': ['documentId', 'locale', 'version', 'sha256', 'tier', 'watermarked'],
 	'document_file.uploaded': ['documentId', 'locale', 'sha256', 'filename', 'confirmedVia'],

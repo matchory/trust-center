@@ -128,6 +128,7 @@ export const AUDIT_VERB_SENTENCE = {
 	submitted: m.audit_sentence_submitted,
 	succeeded: m.audit_sentence_succeeded,
 	topics_changed: m.audit_sentence_topics_changed,
+	unpublished: m.audit_sentence_unpublished,
 	unsubscribed: m.audit_sentence_unsubscribed,
 	updated: m.audit_sentence_updated,
 	uploaded: m.audit_sentence_uploaded
@@ -520,6 +521,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document.translation.updated': { kind: 'document', name: lookup, detail: 'locales' },
 	'document.published': { kind: 'document', name: lookup },
 	'document.archived': { kind: 'document', name: lookup },
+	'document.unpublished': { kind: 'document', name: lookup },
 	'document.deleted': { kind: 'document', name: none },
 	'document.downloaded': { kind: 'document_file', name: lookup, detail: 'version' },
 	'document_file.uploaded': { kind: 'document_file', name: lookup, detail: 'filename' },

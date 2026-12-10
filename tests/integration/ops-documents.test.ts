@@ -441,7 +441,7 @@ describe('document operations', () => {
 		});
 	});
 
-	it('set_status archived or draft logs document.archived', async () => {
+	it('set_status draft logs document.unpublished, archived logs document.archived', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id));
 		const published = (await run('documents.set_status', inConsole(id), {
@@ -449,14 +449,23 @@ describe('document operations', () => {
 			expectedUpdatedAt: created.updatedAt,
 			status: 'published'
 		})) as AdminDocument;
-		await run('documents.set_status', inConsole(id), {
+		const drafted = (await run('documents.set_status', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: published.updatedAt,
 			status: 'draft'
-		});
+		})) as AdminDocument;
 
-		const [event] = await events('document.archived', created.id);
-		expect(event).toMatchObject({ meta: { status: 'draft' } });
+		const [unpublished] = await events('document.unpublished', created.id);
+		expect(unpublished).toMatchObject({ meta: { status: 'draft' } });
+		expect(await events('document.archived', created.id)).toHaveLength(0);
+
+		await run('documents.set_status', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: drafted.updatedAt,
+			status: 'archived'
+		});
+		const [archived] = await events('document.archived', created.id);
+		expect(archived).toMatchObject({ meta: { status: 'archived' } });
 	});
 
 	it('a pending set_status confirmed after an edit fails as stale', async () => {

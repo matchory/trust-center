@@ -817,6 +817,7 @@
 	"audit_sentence_succeeded": "{actor} signed in",
 	"audit_sentence_topics_changed": "{actor} changed the topics on {subject}",
 	"audit_sentence_unknown": "{actor} · {action}",
+	"audit_sentence_unpublished": "{actor} returned {subject} to draft",
 	"audit_sentence_unsubscribed": "{actor} cancelled {subject}",
 	"audit_sentence_updated": "{actor} updated {subject}",
 	"audit_sentence_uploaded": "{actor} uploaded {subject}",

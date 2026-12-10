@@ -817,6 +817,7 @@
 	"audit_sentence_succeeded": "{actor} meldete sich an",
 	"audit_sentence_topics_changed": "{actor} änderte die Themen für {subject}",
 	"audit_sentence_unknown": "{actor} · {action}",
+	"audit_sentence_unpublished": "{actor} stellte {subject} auf Entwurf zurück",
 	"audit_sentence_unsubscribed": "{actor} bestellte {subject} ab",
 	"audit_sentence_updated": "{actor} änderte {subject}",
 	"audit_sentence_uploaded": "{actor} lud {subject} hoch",
