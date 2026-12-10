@@ -163,7 +163,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// The client's host and the resource, never a token. `reason` on a
 	// revocation the server made itself: `code_reused` or `refresh_reused`.
 	'oauth_grant.created': ['clientHost', 'resource'],
-	'oauth_grant.revoked': ['clientHost', 'reason'],
+	'oauth_grant.revoked': ['clientHost', 'resource', 'reason'],
 	// An agent's call to an operation its person's role or the operation's
 	// agent mode refuses (src/lib/server/mcp/server.ts).
 	'mcp.call_refused': ['operation', 'clientHost'],

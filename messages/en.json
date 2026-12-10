@@ -31,6 +31,8 @@
 	"admin_agents_pending_from": "Asked by {host} on {date}",
 	"admin_agents_pending_none": "Nothing is waiting for you.",
 	"admin_agents_reject": "Reject",
+	"admin_agents_resource_api": "JSON API",
+	"admin_agents_resource_mcp": "MCP server",
 	"admin_agents_revoke": "Disconnect",
 	"admin_agents_since": "connected {date}",
 	"admin_agreement_blocked_locales": "Missing in: {locales}",

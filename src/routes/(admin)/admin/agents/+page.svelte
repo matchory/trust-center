@@ -66,6 +66,14 @@
 						<span class="min-w-0 grow">
 							<span class="block font-medium">{grant.clientHost}</span>
 							<span class="block text-ink-muted">
+								<!-- A grant names one resource, so a client connected to both
+								     shows twice; this is what tells the two apart. -->
+								<span data-testid="agent-resource-{grant.id}">
+									{grant.resource.endsWith('/api/v2')
+										? m.admin_agents_resource_api()
+										: m.admin_agents_resource_mcp()}
+								</span>
+								·
 								{#if data.isAdmin}{grant.staffName} ·
 								{/if}{m.admin_agents_since({
 									date: formatDateTime(grant.createdAt, data.locale)
