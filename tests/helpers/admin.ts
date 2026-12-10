@@ -87,6 +87,22 @@ export async function submitAndWait(page: Page, testId: string, action: string) 
 }
 
 /**
+ * `submitAndWait` for a save on a document's page that the next step publishes
+ * after. The publish carries the version the page shows (`expectedUpdatedAt`),
+ * and the page shows the new one only once the enhanced form has reloaded its
+ * data, which is after the response: a publish clicked in between is refused
+ * as stale. So this waits for the publish form's version to move.
+ */
+export async function saveDocumentAndWait(page: Page, testId: string, action: string) {
+	const version = page
+		.locator('form[action="?/setStatus"] input[name="expectedUpdatedAt"]')
+		.first();
+	const before = await version.inputValue();
+	await submitAndWait(page, testId, action);
+	await expect(version).not.toHaveValue(before);
+}
+
+/**
  * Puts a PDF on a document through the form an operator would use, and waits
  * for the upload to land.
  *
@@ -191,7 +207,7 @@ export async function seedRequestForAgreement(
 
 	// Membership is edited from the document, per Phase 3a.
 	await page.getByTestId(`document-group-${groupSlug}`).check();
-	await submitAndWait(page, 'document-save', '?/saveMeta');
+	await saveDocumentAndWait(page, 'document-save', '?/saveMeta');
 	await submitAndWait(page, 'document-publish', '?/setStatus');
 
 	// 5. The prospect submits for that one document, on a domain no rule
