@@ -296,6 +296,53 @@ describe('document operations', () => {
 		).toMatchObject({ tier: 'public' });
 	});
 
+	it('a confirm-mode tier change with duplicated groupIds that drops a group is invalid', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const [a, b] = [await newGroup(), await newGroup()];
+		const created = await newDocument(inConsole(id), 'request');
+		await run('documents.update', inConsole(id), updateInput(created, { groupIds: [a, b] }));
+		await run('documents.set_status', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: (await get(agent, created.id)).updatedAt,
+			status: 'published'
+		});
+		const live = await get(agent, created.id);
+
+		expect(
+			await caught(
+				run('documents.update', agent, updateInput(live, { tier: 'public', groupIds: [a, a] }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'tier' });
+		expect((await get(agent, created.id)).groupIds.sort()).toEqual([a, b].sort());
+	});
+
+	it('the publish description says when it opens the document to every visitor', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		for (const [tier, text] of [
+			['public', 'to every visitor'],
+			['request', undefined]
+		] as const) {
+			const created = await newDocument(inConsole(id), tier);
+			await caught(
+				run('documents.set_status', agent, {
+					id: created.id,
+					expectedUpdatedAt: created.updatedAt,
+					status: 'published'
+				})
+			);
+			const rows = await db
+				.select()
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+			const description = rows.at(-1)!.description;
+			if (text) expect(description).toContain(text);
+			else expect(description).not.toContain('every visitor');
+		}
+	});
+
 	it('set_status through an agent needs confirmation; confirmed, it logs document.published with confirmedVia', async () => {
 		const { db, confirmPendingAction } = await modules();
 		const id = await person();

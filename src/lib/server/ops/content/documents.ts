@@ -264,15 +264,19 @@ export const setDocumentStatus = defineOperation({
 	agent: 'confirm',
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: document.slug })
+			.select({ slug: document.slug, tier: document.tier })
 			.from(document)
 			.where(eq(document.id, input.id));
 		return row ?? null;
 	},
 	describe: (input, current) => {
 		const slug = current?.slug ?? input.id;
+		// Publishing a public-tier document opens it to every visitor, which the
+		// person must be able to tell from the wording alone.
 		return input.status === 'published'
-			? `Publish the document ${slug}`
+			? current?.tier === 'public'
+				? `Publish the document ${slug} to every visitor`
+				: `Publish the document ${slug}`
 			: input.status === 'archived'
 				? `Archive the document ${slug}`
 				: `Return the document ${slug} to draft`;

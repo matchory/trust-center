@@ -102,10 +102,19 @@ export const optionalDate = z.iso.date().nullable();
 /** A text the record may lack. An empty string is not "none": the console's adapter maps it to null. */
 export const optionalText = z.string().trim().min(1).nullable();
 
+/**
+ * Set equality over a list: order and repeats are no change. Length-plus-includes
+ * is not that: `[a, a]` against `[a, b]` passes it, and a writer that dedupes
+ * (`setDocumentGroups`) then drops `b` under a confirmation that never named it.
+ */
+export function sameSet(a: readonly unknown[], b: readonly unknown[]): boolean {
+	const left = new Set(a);
+	const right = new Set(b);
+	return left.size === right.size && [...left].every((item) => right.has(item));
+}
+
 function sameValue(a: unknown, b: unknown): boolean {
-	if (Array.isArray(a) && Array.isArray(b)) {
-		return a.length === b.length && a.every((item) => b.includes(item));
-	}
+	if (Array.isArray(a) && Array.isArray(b)) return sameSet(a, b);
 	return a === b;
 }
 

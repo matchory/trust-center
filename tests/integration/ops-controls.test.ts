@@ -40,6 +40,7 @@ const grants: string[] = [];
 const clients: string[] = [];
 const controls: string[] = [];
 const groups: string[] = [];
+const categories: string[] = [];
 let groupId: string;
 
 beforeAll(async () => {
@@ -52,6 +53,10 @@ afterAll(async () => {
 	const { db, schema } = await modules();
 	if (controls.length > 0)
 		await db.delete(schema.control).where(inArray(schema.control.id, controls));
+	// Deleting the category cascades to its documents and their evidence links.
+	if (categories.length > 0) {
+		await db.delete(schema.documentCategory).where(inArray(schema.documentCategory.id, categories));
+	}
 	if (groups.length > 0) {
 		await db.delete(schema.controlGroup).where(inArray(schema.controlGroup.id, groups));
 	}
@@ -262,6 +267,44 @@ describe('control operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.grantId, agent.via.grantId));
 		expect(waiting).toEqual([]);
+	});
+
+	it('publishing with duplicated evidence that drops a document is invalid', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const [category] = await db
+			.insert(schema.documentCategory)
+			.values({ slug: `ops-controls-cat-${randomUUID().slice(0, 8)}` })
+			.returning({ id: schema.documentCategory.id });
+		categories.push(category!.id);
+		const docs: string[] = [];
+		for (const n of [1, 2]) {
+			const [row] = await db
+				.insert(schema.document)
+				.values({
+					slug: `ops-controls-doc-${n}-${randomUUID().slice(0, 8)}`,
+					categoryId: category!.id
+				})
+				.returning({ id: schema.document.id });
+			docs.push(row!.id);
+		}
+		const created = await newControl(inConsole(id));
+		const withEvidence = (await run(
+			'controls.update',
+			inConsole(id),
+			updateInput(created, { evidence: docs })
+		)) as AdminControl;
+
+		expect(
+			await caught(
+				run(
+					'controls.update',
+					agent,
+					updateInput(withEvidence, { published: true, evidence: [docs[0], docs[0]] })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'published' });
 	});
 
 	it('deleting a published control through an agent needs confirmation', async () => {

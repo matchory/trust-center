@@ -37,4 +37,13 @@ describe('publishOnly', () => {
 			OpError
 		);
 	});
+
+	it('compares as sets, so a duplicate entry cannot stand in for a missing one', () => {
+		expect(() =>
+			publishOnly({ ...current, published: true, ids: ['x', 'x'] }, current, opts)
+		).toThrow(OpError);
+		expect(publishOnly({ ...current, published: true, ids: ['x', 'y', 'x'] }, current, opts)).toBe(
+			'confirm'
+		);
+	});
 });

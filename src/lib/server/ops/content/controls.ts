@@ -21,6 +21,7 @@ import {
 	expectedUpdatedAt,
 	lockCurrent,
 	readTranslationInput,
+	sameSet,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -153,9 +154,7 @@ export const updateControlOp = defineOperation({
 	},
 	agent: (input, current) => {
 		if (!current || input.published === current.published) return 'allowed';
-		const sameEvidence =
-			input.evidence.length === current.evidence.length &&
-			input.evidence.every((documentId) => current.evidence.includes(documentId));
+		const sameEvidence = sameSet(input.evidence, current.evidence);
 		const onlyPublished =
 			input.slug === current.slug &&
 			input.groupId === current.groupId &&
