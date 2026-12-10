@@ -126,6 +126,7 @@ export const updatePostureOp = defineOperation({
 		"Change a posture statement's slug, status, position, published flag and link. linkKind names the one link field that is set (linkDocumentId, linkSection or an https linkUrl); the other two must be null, and all three are null for none.",
 	role: 'approver',
 	uniqueField: 'slug',
+	foreignKeyFields: { posture_statement_link_document_id_document_id_fk: 'linkDocumentId' },
 	input: z
 		.object({
 			id: z.string().uuid(),
