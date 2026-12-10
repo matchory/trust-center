@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -121,6 +121,16 @@ async function refusal(promise: Promise<unknown>) {
 	throw new Error('expected a refusal');
 }
 
+const hashOf = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/** Backdates a spent token's `used_at`, by the database's clock as `spend` writes it. */
+async function spentAgo(token: string, ms: number) {
+	await db
+		.update(oauthToken)
+		.set({ usedAt: sql`now() - make_interval(secs => ${ms / 1000})` })
+		.where(eq(oauthToken.tokenHash, hashOf(token)));
+}
+
 async function grantRow(id: string) {
 	const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, id));
 	return row!;
@@ -234,13 +244,13 @@ describe('refresh tokens', () => {
 
 		// Somebody replays the old one after the grace period: whoever holds it,
 		// the grant is no longer safe.
+		await spentAgo(first.refresh_token, REFRESH_REUSE_GRACE_MS + 1000);
 		expect(
 			await refusal(
 				refresh(db, {
 					refreshToken: first.refresh_token,
 					clientIdUrl: context.clientIdUrl,
-					resource: MCP,
-					now: new Date(Date.now() + REFRESH_REUSE_GRACE_MS + 1000)
+					resource: MCP
 				})
 			)
 		).toMatchObject({ code: 'invalid_grant' });
@@ -262,15 +272,77 @@ describe('refresh tokens', () => {
 		};
 
 		const [a, b] = await Promise.all([refresh(db, input), refresh(db, input)]);
-		// And once more within the grace period, as a client retrying would.
-		const c = await refresh(db, input);
 
 		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
-		for (const set of [a, b, c]) {
+		for (const set of [a, b]) {
 			expect(await verifyAccessToken(db, set.access_token, MCP)).toMatchObject({
 				grantId: context.grantId
 			});
 		}
+	});
+
+	// The grace period is one extra set per token, not a tap that pours sets for
+	// ten seconds: of several re-presentations at once, exactly one wins.
+	it('replays inside the grace period at once yield exactly one new set', async () => {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const input = {
+			refreshToken: first.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: MCP
+		};
+		await refresh(db, input);
+
+		const results = await Promise.allSettled(Array.from({ length: 5 }, () => refresh(db, input)));
+
+		const issued = results.filter((result) => result.status === 'fulfilled');
+		const refused = results.filter((result) => result.status === 'rejected');
+		expect(issued).toHaveLength(1);
+		expect(refused).toHaveLength(4);
+		for (const result of refused) {
+			expect((result as PromiseRejectedResult).reason).toMatchObject({ code: 'invalid_grant' });
+		}
+		// Refused, not revoked: a burst from one client is not a theft.
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+	});
+
+	// Both sides of the comparison are the database's clock, so an application
+	// clock that disagrees changes nothing.
+	it("the grace period is measured by the database clock, not the caller's", async () => {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const input = {
+			refreshToken: first.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: MCP
+		};
+		await refresh(db, input);
+
+		// Spent just now by the database: inside the window, though the caller
+		// believes a minute has passed.
+		const later = new Date(Date.now() + 60_000);
+		expect((await refresh(db, { ...input, now: later })).access_token).toMatch(/^tca_/);
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+
+		// Spent past the window by the database: a replay, though the caller
+		// believes it is a second after the rotation.
+		const second = await tokensFor(context);
+		await refresh(db, { ...input, refreshToken: second.refresh_token });
+		const [row] = await db
+			.update(oauthToken)
+			.set({ usedAt: sql`now() - interval '11 seconds'` })
+			.where(eq(oauthToken.tokenHash, hashOf(second.refresh_token)))
+			.returning({ usedAt: oauthToken.usedAt });
+		expect(
+			await refusal(
+				refresh(db, {
+					...input,
+					refreshToken: second.refresh_token,
+					now: new Date(row!.usedAt!.getTime() + 1000)
+				})
+			)
+		).toMatchObject({ code: 'invalid_grant' });
+		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
 	});
 
 	it('refresh refused after sign-in window', async () => {
@@ -452,7 +524,6 @@ describe('grants', () => {
 
 describe('sweeping tokens', () => {
 	const DAY = 86_400_000;
-	const hashOf = (token: string) => createHash('sha256').update(token).digest('hex');
 	const exists = async (token: string) =>
 		(
 			await db
@@ -466,7 +537,7 @@ describe('sweeping tokens', () => {
 			.set({ expiresAt: at })
 			.where(eq(oauthToken.tokenHash, hashOf(token)));
 
-	it('keeps what reuse detection needs and deletes what can no longer matter', async () => {
+	it('deletes expired tokens nobody spent, and keeps spent ones of a live grant', async () => {
 		const context = await setup();
 		const first = await tokensFor(context);
 		const second = await refresh(db, {
@@ -474,24 +545,46 @@ describe('sweeping tokens', () => {
 			clientIdUrl: context.clientIdUrl,
 			resource: MCP
 		});
-		// The spent refresh token lapsed a day ago: kept, its replay must still
-		// end the grant. The first access token lapsed: nothing needs it.
-		await expire(first.refresh_token, new Date(Date.now() - DAY));
+		const unspent = await tokensFor(context);
 		await expire(first.access_token, new Date(Date.now() - 1000));
+		await expire(unspent.refresh_token, new Date(Date.now() - 1000));
+
+		await sweepOAuthTokens(db);
+
+		expect(await exists(first.access_token)).toBe(false);
+		expect(await exists(unspent.refresh_token)).toBe(false);
+		expect(await exists(first.refresh_token)).toBe(true);
+		expect(await exists(second.access_token)).toBe(true);
+		expect(await exists(second.refresh_token)).toBe(true);
+	});
+
+	// A chain rotated from a stolen token renews itself every 30 days, so it
+	// outlives any fixed retention. The real client's old spent token must
+	// still end the grant however long ago it lapsed.
+	it('a spent refresh token of a live grant survives the sweep however old, and its replay still revokes', async () => {
+		const context = await setup();
+		const first = await tokensFor(context);
+		await refresh(db, {
+			refreshToken: first.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: MCP
+		});
+		await expire(first.refresh_token, new Date(Date.now() - 400 * DAY));
+		await spentAgo(first.refresh_token, 430 * DAY);
 
 		await sweepOAuthTokens(db);
 
 		expect(await exists(first.refresh_token)).toBe(true);
-		expect(await exists(first.access_token)).toBe(false);
-		expect(await exists(second.access_token)).toBe(true);
-		expect(await exists(second.refresh_token)).toBe(true);
-
-		// Past a refresh token's lifetime after it lapsed, its successors have
-		// lapsed too, and the row goes.
-		await expire(first.refresh_token, new Date(Date.now() - 31 * DAY));
-		await sweepOAuthTokens(db);
-		expect(await exists(first.refresh_token)).toBe(false);
-		expect(await exists(second.refresh_token)).toBe(true);
+		expect(
+			await refusal(
+				refresh(db, {
+					refreshToken: first.refresh_token,
+					clientIdUrl: context.clientIdUrl,
+					resource: MCP
+				})
+			)
+		).toMatchObject({ code: 'invalid_grant' });
+		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
 	});
 
 	it('deletes every token of a revoked grant, and keeps the grant', async () => {

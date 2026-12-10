@@ -65,6 +65,12 @@ export const oauthToken = pgTable(
 		redirectUri: text('redirect_uri'),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		usedAt: timestamp('used_at', { withTimezone: true }),
+		/**
+		 * Set when a spent refresh token, presented again within the grace
+		 * period, was issued its one extra token set; a second re-presentation
+		 * finds it set and is refused.
+		 */
+		reissuedAt: timestamp('reissued_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
