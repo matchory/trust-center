@@ -27,9 +27,12 @@
      implicit one, its invoker, rather than a named `anchor-name`: a name per
      instance would have to be an inline style, which the CSP refuses
      (`style-src 'self'`), and one shared name would resolve every menu to the
-     last button on the page. The items are ordinary links and form buttons, so
-     this is a disclosure, not an ARIA `menu`: a `role="menu"` would promise
-     arrow-key handling that nothing here implements. -->
+     last button on the page. Only where `position-area` is supported: elsewhere
+     clearing the popover's insets and margin would pin it to the window's
+     corner, so a browser without anchor positioning keeps its default centred
+     placement. The items are ordinary links and form buttons, so this is a
+     disclosure, not an ARIA `menu`: a `role="menu"` would promise arrow-key
+     handling that nothing here implements. -->
 <button
 	type="button"
 	popovertarget="{id}-menu"
@@ -43,10 +46,12 @@
 <div
 	id="{id}-menu"
 	popover="auto"
-	class="inset-auto m-0 mt-1 min-w-44 gap-0.5 rounded-lg border border-line bg-panel p-1 text-left
-		text-sm text-ink shadow-sm [position-area:bottom_span-left]
-		[position-try-fallbacks:flip-block] open:grid [&>*]:rounded-md [&>*]:px-3 [&>*]:py-2
-		[&>*:hover]:bg-panel-muted"
+	class="min-w-44 gap-0.5 rounded-lg border border-line bg-panel p-1 text-left text-sm text-ink
+		shadow-sm open:grid supports-[position-area:bottom]:inset-auto
+		supports-[position-area:bottom]:m-0 supports-[position-area:bottom]:mt-1
+		supports-[position-area:bottom]:[position-area:bottom_span-left]
+		supports-[position-area:bottom]:[position-try-fallbacks:flip-block]
+		[&>*]:rounded-md [&>*]:px-3 [&>*]:py-2 [&>*:hover]:bg-panel-muted"
 >
 	{@render children()}
 </div>
