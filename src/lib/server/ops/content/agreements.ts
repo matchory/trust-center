@@ -369,7 +369,7 @@ export const setAgreementBody = defineOperation({
 			: 'allowed';
 	},
 	describe: (_input, current) =>
-		`Change the text of version ${current!.version} of the agreement ${current!.slug}, which requesters are asked to sign`,
+		`Change the text of version ${current!.version} of the agreement ${current!.slug}, which requesters are, or may again be, asked to sign`,
 	// The version moves with its text, so a change confirmed after another
 	// one fails as stale rather than overwriting what the person never read.
 	pin: pinUpdatedAt,

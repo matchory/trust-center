@@ -328,7 +328,7 @@ describe('update operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		expect((await pending(refusal.pendingActionId)).description).toBe(
-			`Publish the update ${created.slug} on 2026-12-01 09:30 UTC; the portal shows it from then, and subscribers to advisory updates may be emailed about it`
+			`Publish the update ${created.slug} on 2026-12-01 09:30 UTC; from then it can appear on the portal, and subscribers to advisory updates may be emailed about it`
 		);
 		expect(await run('updates.get', agent, { id: created.id })).toMatchObject({
 			publishedAt: null
@@ -372,7 +372,7 @@ describe('update operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		expect((await pending(refusal.pendingActionId)).description).toBe(
-			`Publish the update ${created.slug} on 2030-01-01 06:00 UTC; the portal shows it from then, and subscribers to advisory updates may be emailed about it`
+			`Publish the update ${created.slug} on 2030-01-01 06:00 UTC; from then it can appear on the portal, and subscribers to advisory updates may be emailed about it`
 		);
 		await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' });
 

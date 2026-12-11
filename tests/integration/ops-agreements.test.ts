@@ -429,7 +429,7 @@ describe('agreement operations', () => {
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		const asked = await pending(refusal.pendingActionId);
 		expect(asked.description).toBe(
-			`Change the text of version 1 of the agreement ${template.slug}, which requesters are asked to sign`
+			`Change the text of version 1 of the agreement ${template.slug}, which requesters are, or may again be, asked to sign`
 		);
 		expect(asked.input).toMatchObject({ expectedUpdatedAt: version.updatedAt });
 		expect((await versionOf(template.id, version.id)).bodies.en).toEqual({ bodyMd: BODIES.en });
