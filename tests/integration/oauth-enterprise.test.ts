@@ -264,6 +264,13 @@ const createdEvents = (grantIds: string[]) =>
 			and(eq(auditEvent.action, 'oauth_grant.created'), inArray(auditEvent.subjectId, grantIds))
 		);
 
+const revokedEvents = (grantId: string) =>
+	db
+		.select()
+		.from(auditEvent)
+		.where(and(eq(auditEvent.action, 'oauth_grant.revoked'), eq(auditEvent.subjectId, grantId)))
+		.orderBy(auditEvent.seq);
+
 async function onlyGrant(staffId: string) {
 	const rows = await grantsOf(staffId);
 	expect(rows).toHaveLength(1);
@@ -967,14 +974,14 @@ describe('exchangeAssertion', () => {
 					code: 'access_denied',
 					description: REVOKED_DESCRIPTION
 				});
-				// One connection ended, once: the stamp is not a second revocation.
-				const revoked = await db
-					.select()
-					.from(auditEvent)
-					.where(
-						and(eq(auditEvent.action, 'oauth_grant.revoked'), eq(auditEvent.subjectId, grant.id))
-					);
-				expect(revoked).toHaveLength(1);
+				// The admin's act changed who may lift it, so the log has it too.
+				const revoked = await revokedEvents(grant.id);
+				expect(revoked).toHaveLength(2);
+				expect(revoked[1]).toMatchObject({
+					actorType: 'staff',
+					actorId: admin.id,
+					meta: { clientHost: 'claude.ai', resource: MCP }
+				});
 			});
 
 			it('SCIM revoking after the agent: the grant blocks', async () => {
@@ -1002,6 +1009,55 @@ describe('exchangeAssertion', () => {
 				await revokeGrant(db, { grantId: grant.id, byStaffId: admin.id });
 				await revokeGrant(db, { grantId: grant.id, byStaffId: id });
 				expect(await onlyGrant(id)).toMatchObject({ revokedByStaffId: admin.id });
+			});
+
+			it('a weaker or equal second revocation records nothing', async () => {
+				const { id, email } = await person();
+				const admin = await person({ role: 'admin' });
+				await exchange(await assertion(email));
+				const grant = await onlyGrant(id);
+				await revokeGrant(db, { grantId: grant.id, byStaffId: id });
+				await revokeGrant(db, { grantId: grant.id, byStaffId: id });
+				expect(await revokedEvents(grant.id)).toHaveLength(1);
+				await revokeGrant(db, { grantId: grant.id, byStaffId: admin.id });
+				await revokeGrant(db, { grantId: grant.id, byStaffId: admin.id });
+				await revokeGrant(db, { grantId: grant.id, byStaffId: id });
+				expect(await revokedEvents(grant.id)).toHaveLength(2);
+			});
+
+			// Already admin-only: a later admin does not take over SCIM's record.
+			it('an admin revoking after SCIM leaves the SCIM revocation as it was', async () => {
+				const { id, email } = await person();
+				const admin = await person({ role: 'admin' });
+				await exchange(await assertion(email));
+				const grant = await onlyGrant(id);
+				await revokeGrant(db, { grantId: grant.id, byStaffId: null, reason: 'scim_deactivated' });
+				await revokeGrant(db, { grantId: grant.id, byStaffId: admin.id });
+
+				expect(await onlyGrant(id)).toMatchObject({
+					revokedByStaffId: null,
+					revokedReason: 'scim_deactivated'
+				});
+				expect(await revokedEvents(grant.id)).toHaveLength(1);
+			});
+
+			// The agent ended G1, Claude came back as another subject with G2, and
+			// a stale tab then revoked G1 as an admin. G1 is not the newest grant,
+			// so it blocks nothing and is not listed; it must not pin either, or
+			// nothing on the page could lift the refusal.
+			it('a stale admin revocation of an agent-ended grant does not lock the person out', async () => {
+				const { id, email } = await person();
+				const admin = await person({ role: 'admin' });
+				const tokens = await exchange(await assertion(email, { sub: 'subject-one' }));
+				const first = await onlyGrant(id);
+				await revokeByToken(db, tokens.access_token);
+				await exchange(await assertion(email, { sub: 'subject-two' }));
+				await revokeGrant(db, { grantId: first.id, byStaffId: admin.id });
+				expect(await listBlockedIssuerGrants(db, { staffId: id })).toEqual([]);
+
+				const again = await exchange(await assertion(email, { sub: 'subject-two' }));
+				expect((await verifyAccessToken(db, again.access_token, MCP)).grantId).not.toBe(first.id);
+				await exchange(await assertion(email, { sub: 'subject-two', resource: API }));
 			});
 		});
 

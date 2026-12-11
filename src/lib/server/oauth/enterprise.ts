@@ -224,8 +224,6 @@ async function exchange(
 				issuer: oauthGrant.issuer,
 				resource: oauthGrant.resource,
 				revokedAt: oauthGrant.revokedAt,
-				reallowedAt: oauthGrant.reallowedAt,
-				revokedReason: oauthGrant.revokedReason,
 				subject: oauthGrant.subject
 			})
 			.from(oauthGrant)
@@ -258,16 +256,17 @@ async function exchange(
 		if (live && live.subject !== verified.subject) {
 			throw new OAuthError('access_denied', SUBJECT_DIFFERS);
 		}
-		// Nor make a connection of its own beside it, on the other resource.
-		// Every grant of this issuer pins its subject while it stands: live, or
-		// revoked and not lifted. One allowed again, or ended by the agent
-		// itself, pins nothing, so a fresh start can be a fresh subject.
+		// Nor make a connection of its own beside it, on the other resource: a
+		// live grant of this issuer pins its subject. Only a live one. A standing
+		// revocation that matters already refuses as revoked above, and one that
+		// does not (an older grant, ended and then revoked again) has nothing on
+		// the Agents page to lift it, so pinning on it would lock the person out.
 		const pinned = grants.some(
 			(grant) =>
 				grant.issuer === verified.issuer &&
 				grant.subject !== null &&
 				grant.subject !== verified.subject &&
-				(!grant.revokedAt || (!grant.reallowedAt && grant.revokedReason !== 'agent'))
+				!grant.revokedAt
 		);
 		if (pinned) throw new OAuthError('access_denied', SUBJECT_DIFFERS);
 		// Through Claude, so the log shows where the grant and the tokens came from.

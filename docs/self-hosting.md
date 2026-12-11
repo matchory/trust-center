@@ -2523,9 +2523,9 @@ lowercases to an ASCII one. An assertion whose issuer marks the address as
 not verified (`email_verified` false) is refused; one that says nothing about
 it is accepted. A connection belongs to the Claude identity (the assertion's
 subject) it was made for: while that person has a live connection from an
-issuer, or one revoked and not allowed again, an assertion from another Claude
-identity through the same issuer is refused, for either resource. "Allow
-again" lets the next connection start afresh. That person must have signed in
+issuer, an assertion from another Claude identity through the same issuer is
+refused, for either resource. Once no connection from that issuer is live,
+the next one starts afresh. That person must have signed in
 to the console within the
 last `AGENT_SIGNIN_MAX_AGE_DAYS` and not be disabled. Nobody is ever created
 by this path: someone who has never signed in is refused, as is an address

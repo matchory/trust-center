@@ -59,9 +59,14 @@ export async function createGrant(
 /**
  * Ends a grant: its tokens stop verifying (they are checked against the
  * grant), and its undecided pending actions are rejected, so nothing it asked
- * for can still run. Audited once; a second revocation changes nothing and
- * records nothing. `byStaffId` null means the server ended it (a replayed
+ * for can still run. `byStaffId` null means the server ended it (a replayed
  * refresh token).
+ *
+ * A second revocation changes nothing and records nothing, unless the first
+ * was the person's own or the agent's and the second is stronger (an admin,
+ * SCIM, a refused sign-in): then it takes the row over, so the person can no
+ * longer allow again what it meant to stop, and records `oauth_grant.revoked`
+ * as its own act. A double submit records nothing.
  *
  * The row keeps who ended it, for who may allow it again: the staff member
  * only for a revocation on the console, never for the agent's own (RFC 7009),
@@ -98,31 +103,37 @@ export async function revokeGrant(
 				.for('key share');
 		}
 		const revokedReason = input.throughAgent ? 'agent' : (input.reason ?? null);
+		const ended = { clientHost: oauthGrant.clientHost, resource: oauthGrant.resource };
 		const [row] = await tx
 			.update(oauthGrant)
 			.set({ revokedAt: now, revokedByStaffId, revokedReason })
 			.where(and(eq(oauthGrant.id, input.grantId), isNull(oauthGrant.revokedAt)))
-			.returning({ clientHost: oauthGrant.clientHost, resource: oauthGrant.resource });
-		if (!row) {
-			// Already ended. A stronger revoker still takes it over, or an owner
-			// who revoked first could allow again what an admin, SCIM or a refused
-			// sign-in meant to stop. Nothing is recorded: the connection ended once,
-			// and `oauth_grant.revoked` is the record of that.
-			await tx
-				.update(oauthGrant)
-				.set({ revokedByStaffId, revokedReason })
-				.where(
-					and(
-						eq(oauthGrant.id, input.grantId),
-						isNotNull(oauthGrant.revokedAt),
-						isNull(oauthGrant.reallowedAt),
-						sql`${revocationStrength(sql`${revokedByStaffId}::uuid`, sql`${revokedReason}::text`)} > ${revocationStrength(oauthGrant.revokedByStaffId, oauthGrant.revokedReason)}`
-					)
-				);
-			return;
-		}
+			.returning(ended);
+		if (row) await rejectGrantPendingActions(tx, { grantId: input.grantId, now });
 
-		await rejectGrantPendingActions(tx, { grantId: input.grantId, now });
+		// Already ended, by the person or by the agent: a stronger revoker takes
+		// it over, or the person could allow again what an admin, SCIM or a
+		// refused sign-in meant to stop. A revocation that is already admin-only
+		// is left as it was, so its record (SCIM's reason) stands. Its pending
+		// actions were rejected when it first ended.
+		const [restamped] = row
+			? []
+			: await tx
+					.update(oauthGrant)
+					.set({ revokedByStaffId, revokedReason })
+					.where(
+						and(
+							eq(oauthGrant.id, input.grantId),
+							isNotNull(oauthGrant.revokedAt),
+							isNull(oauthGrant.reallowedAt),
+							sql`${revocationStrength(oauthGrant.revokedByStaffId, oauthGrant.revokedReason)} <= 2`,
+							sql`${revocationStrength(sql`${revokedByStaffId}::uuid`, sql`${revokedReason}::text`)} > ${revocationStrength(oauthGrant.revokedByStaffId, oauthGrant.revokedReason)}`
+						)
+					)
+					.returning(ended);
+		const changed = row ?? restamped;
+		if (!changed) return;
+
 		await recordEvent(tx, {
 			action: 'oauth_grant.revoked',
 			// A client that revokes holds one of the grant's tokens and nothing
@@ -132,7 +143,7 @@ export async function revokeGrant(
 						type: 'staff',
 						id: input.byStaffId,
 						...(input.throughAgent && {
-							via: { grantId: input.grantId, clientHost: row.clientHost }
+							via: { grantId: input.grantId, clientHost: changed.clientHost }
 						})
 					}
 				: input.byTokenId
@@ -143,8 +154,8 @@ export async function revokeGrant(
 			ip: input.throughAgent?.ip,
 			ua: input.throughAgent?.ua,
 			meta: {
-				clientHost: row.clientHost,
-				resource: row.resource,
+				clientHost: changed.clientHost,
+				resource: changed.resource,
 				...(input.reason !== undefined && { reason: input.reason })
 			}
 		});
