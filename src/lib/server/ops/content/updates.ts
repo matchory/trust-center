@@ -191,11 +191,16 @@ export const updateUpdateOp = defineOperation({
 		}
 		return 'confirm';
 	},
+	// `notifySubscribers` mails only subscribers to the post's kind who have not
+	// yet been told of it, once it is live: "may be emailed" is what holds on
+	// every deployment, with or without a mail server.
 	describe: (input, current) => {
 		const slug = current?.slug ?? input.slug;
 		if (input.publishedAt === null) return `Withdraw the update ${slug} from the portal`;
-		if (current?.publishedAt) return `Move the update ${slug} to ${readable(input.publishedAt)}`;
-		return `Publish the update ${slug} on ${readable(input.publishedAt)}, which also queues it for every subscriber's email`;
+		if (current?.publishedAt) {
+			return `Move the update ${slug} to ${readable(input.publishedAt)}; subscribers to ${input.kind} updates may be emailed about it again`;
+		}
+		return `Publish the update ${slug} on ${readable(input.publishedAt)}; the portal shows it from then, and subscribers to ${input.kind} updates may be emailed about it`;
 	},
 	// An update's version moves with any edit, so a publish confirmed after the
 	// post changed fails as stale rather than publishing what nobody read.
