@@ -880,7 +880,9 @@ The container serves plain HTTP. Terminate TLS in front of it and forward both
 **Set `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH` to the number of proxies
 you trust.** Without them every audit event records the proxy's address instead
 of the visitor's, which makes the download trail worthless — and that trail is
-most of why this product exists.
+most of why this product exists. The portal's per-address rate limits read the
+same address, counting an IPv6 client by its /64 network and an IPv4 client by
+its address, so without the header every visitor shares the proxy's allowance.
 
 ### If you serve plain HTTP, set `ORIGIN`
 

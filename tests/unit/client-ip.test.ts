@@ -29,4 +29,10 @@ describe('limiterAddress', () => {
 	it('keeps whatever is not an address, so it still gets a bucket', () => {
 		expect(limiterAddress('unknown')).toBe('unknown');
 	});
+
+	// A misconfigured ADDRESS_HEADER leaves every client without one: they
+	// share a bucket rather than skipping the check.
+	it('gives a missing address one shared bucket', () => {
+		expect(limiterAddress(null)).toBe('unknown');
+	});
 });

@@ -26,10 +26,13 @@ export function clientIp(event: Pick<RequestEvent, 'getClientAddress'>): string 
  * reports for an IPv4 peer) is read as the IPv4 address it carries: reduced to
  * a /64 like the rest, every IPv4 visitor would share a single bucket.
  *
- * Not applied inside `rateLimitKey`: that would move every limiter's buckets,
- * and each of those is its own decision.
+ * Every limiter keyed on the client address takes its identifier from here,
+ * and none keyed on anything else does: applied inside `rateLimitKey`, an
+ * email, a token, a grant or a staff id would be read as an address. A missing
+ * address shares one bucket rather than skipping the check.
  */
-export function limiterAddress(ip: string): string {
+export function limiterAddress(ip: string | null): string {
+	if (ip === null) return 'unknown';
 	const address = ip.split('%')[0]!;
 	if (!isIPv6(address)) return ip;
 

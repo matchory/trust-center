@@ -95,7 +95,7 @@ async function packFileIds(event: RequestEvent, ip: string | null): Promise<stri
 
 	const db = getDb();
 	const limited = await consumeRateLimit(db, {
-		key: rateLimitKey('public-pack:ip', ip ? limiterAddress(ip) : 'unknown'),
+		key: rateLimitKey('public-pack:ip', limiterAddress(ip)),
 		limit: 10,
 		windowSeconds: 3600
 	});

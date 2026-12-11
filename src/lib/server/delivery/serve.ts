@@ -5,7 +5,7 @@ import { recordEvent } from '../audit';
 import { getDb } from '../db/instance';
 import { document, documentFile } from '../db/schema';
 import { getConfig } from '../config';
-import { clientIp } from '../http/client-ip';
+import { clientIp, limiterAddress } from '../http/client-ip';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { getStorage, StorageObjectNotFound } from '../storage';
 import { withSpan } from '../telemetry';
@@ -66,7 +66,7 @@ export async function serveDocumentFile(
 	// A missing client address falls back to a shared bucket rather than
 	// skipping the check.
 	const limited = await consumeRateLimit(db, {
-		key: rateLimitKey('download:ip', ip ?? 'unknown'),
+		key: rateLimitKey('download:ip', limiterAddress(ip)),
 		limit: 120,
 		windowSeconds: 3600
 	});

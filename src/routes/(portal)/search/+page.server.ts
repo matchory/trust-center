@@ -2,7 +2,7 @@ import { error } from '@sveltejs/kit';
 import { getConfig } from '#lib/server/config/index.ts';
 import { normaliseQuery, searchPortal } from '#lib/server/content/search.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { PageServerLoad } from './$types';
 
@@ -18,7 +18,7 @@ export const load: PageServerLoad = async (event) => {
 	// Only a query that costs a statement is counted: opening the page is free.
 	// A null address falls back to a shared bucket rather than skipping the check.
 	const limited = await consumeRateLimit(getDb(), {
-		key: rateLimitKey('search:ip', clientIp(event) ?? 'unknown'),
+		key: rateLimitKey('search:ip', limiterAddress(clientIp(event))),
 		limit: 60,
 		windowSeconds: 60
 	});

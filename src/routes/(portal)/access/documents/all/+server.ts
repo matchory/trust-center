@@ -5,7 +5,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { archiveBody, bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
 import { fileResponse, GATED_TIERS } from '#lib/server/delivery/serve.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
@@ -38,7 +38,7 @@ export const GET: RequestHandler = async (event) => {
 	// - Peak memory per request is roughly twice the bundle ceiling: the
 	//   stamped files and the archive built beside them.
 	const limited = await consumeRateLimit(db, {
-		key: rateLimitKey('download-all:ip', ip ?? 'unknown'),
+		key: rateLimitKey('download-all:ip', limiterAddress(ip)),
 		limit: 10,
 		windowSeconds: 3600
 	});
