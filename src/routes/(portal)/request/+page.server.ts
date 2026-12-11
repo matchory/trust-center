@@ -125,7 +125,10 @@ type ResumeFailure = { resumeField: string };
 const uuid = z.string().uuid();
 
 const schema = z.object({
-	email: z.string().trim().toLowerCase().email(),
+	// 254 is the longest address a mail server accepts in a path; nothing
+	// longer can receive the link, and the domain behind it is matched against
+	// rules and facts.
+	email: z.string().trim().toLowerCase().max(254).email(),
 	name: z.string().trim().min(1),
 	company: z.string().trim().min(1),
 	justification: z.string().trim().max(2000).optional()

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { uniqueViolationField } from '../admin/actions';
-import { pgErrorCode } from '../db/errors';
+import { pgConstraintName, pgErrorCode } from '../db/errors';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { getDb } from '../db/instance';
@@ -110,7 +110,9 @@ export async function runOperation(
 		// they made up, and a database message is no answer to give them.
 		const code = pgErrorCode(cause);
 		if (code === '23503' || code === '23001') {
+			const constraint = pgConstraintName(cause);
 			throw new OpError('invalid', {
+				field: code === '23503' && constraint ? op.foreignKeyFields?.[constraint] : undefined,
 				detail:
 					code === '23503'
 						? 'it refers to something that does not exist'

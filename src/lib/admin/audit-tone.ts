@@ -38,16 +38,18 @@ export const AUDIT_VERB_TONE = {
 	succeeded: 'ok',
 	uploaded: 'ok',
 
-	// Something was removed, refused, or failed. `archived` and `retired` are
-	// here with the deletions on purpose: both take something out of service,
-	// and A6 draws take-down as a danger block — one word, one tone, across two
-	// screens.
+	// Something was removed, refused, or failed. `archived`, `unpublished` and
+	// `retired` are here with the deletions on purpose: they take something out
+	// of service, and A6 draws take-down as a danger block — one word, one tone,
+	// across two screens.
 	archived: 'danger',
 	// An agent reached for what its person may not do.
 	call_refused: 'danger',
 	deleted: 'danger',
 	denied: 'danger',
 	disabled: 'danger',
+	// An agent's pending action a person confirmed and that did not run.
+	failed: 'danger',
 	login_failed: 'danger',
 	purged: 'danger',
 	// An agent's pending action a person turned down, or that lapsed.
@@ -55,6 +57,7 @@ export const AUDIT_VERB_TONE = {
 	retired: 'danger',
 	retracted: 'danger',
 	revoked: 'danger',
+	unpublished: 'danger',
 
 	// Data left the box as a file. Not an outcome and not a change — its own
 	// reading, because "who exported what" is the question these two rows exist

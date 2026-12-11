@@ -1,0 +1,1 @@
+ALTER TABLE "oauth_token" ADD COLUMN "reissued_at" timestamp with time zone;

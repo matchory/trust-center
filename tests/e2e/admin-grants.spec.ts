@@ -143,3 +143,16 @@ test('the grants list links each row to its detail view', async ({ page }) => {
 		.click();
 	await expect(page).toHaveURL(new RegExp(`/de/admin/grants/${grantId}$`));
 });
+
+test('an invitation to an address longer than a mail server accepts is refused', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants/new');
+
+	// Well formed, so length is the only thing refusing it.
+	await page.getByTestId('invite-email').fill(`long@${'a.'.repeat(300)}example`);
+	await page.getByTestId('invite-send').click();
+
+	await expect(page.getByTestId('invite-error')).toBeVisible();
+});

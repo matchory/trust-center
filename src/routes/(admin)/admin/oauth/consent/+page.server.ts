@@ -5,12 +5,11 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import {
+	approveAuthorization,
 	AuthorizeError,
 	redirectWith,
 	validateAuthorizeRequest
 } from '#lib/server/oauth/authorize.ts';
-import { createGrant } from '#lib/server/oauth/grants.ts';
-import { issueCode } from '#lib/server/oauth/tokens.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -92,18 +91,9 @@ export const actions: Actions = {
 		const result = await decide(event);
 		if ('location' in result) return { location: result.location };
 		const authorize = result.ok;
-		const db = getDb();
-		const grantId = await createGrant(db, {
+		const code = await approveAuthorization(getDb(), authorize, {
 			staffId: event.locals.staff!.id,
-			clientId: authorize.client.id,
-			clientHost: authorize.client.host,
-			resource: authorize.resource,
 			ip: clientIp(event) ?? undefined
-		});
-		const code = await issueCode(db, {
-			grantId,
-			codeChallenge: authorize.codeChallenge,
-			redirectUri: authorize.redirectUri
 		});
 		return { location: redirectWith(authorize.redirectUri, { code }, authorize.state) };
 	},

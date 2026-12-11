@@ -137,6 +137,9 @@ export const updateCertificationOp = defineOperation({
 		"Change a certification's slug, framework, issuer (null for none), position, published flag, certificate document and validity dates (YYYY-MM-DD, null for none).",
 	role: 'approver',
 	uniqueField: 'slug',
+	foreignKeyFields: {
+		certification_certificate_document_id_document_id_fk: 'certificateDocumentId'
+	},
 	input: z.object({
 		id: z.string().uuid(),
 		expectedUpdatedAt,

@@ -159,6 +159,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `expired` (left for 24 hours); the operation's own event, when it runs,
 	// carries `confirmedVia` itself.
 	'pending_action.confirmed': ['operation', 'confirmedVia'],
+	// Confirmed, and the operation refused or faulted. `error` is the refusal's
+	// code (`conflict`, `invalid`, ...) or `fault`, never its detail.
+	'pending_action.failed': ['operation', 'confirmedVia', 'error'],
 	// --- Agents' grants (src/lib/server/oauth/grants.ts) ---------------------
 	// The client's host and the resource, never a token. `reason` on a
 	// revocation the server made itself: `code_reused` or `refresh_reused`.
@@ -185,6 +188,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'document.translation.updated': ['locales'],
 	'document.published': ['status', 'confirmedVia'],
 	'document.archived': ['status', 'confirmedVia'],
+	'document.unpublished': ['status', 'confirmedVia'],
 	'document.deleted': ['files'],
 	'document.downloaded': ['documentId', 'locale', 'version', 'sha256', 'tier', 'watermarked'],
 	'document_file.uploaded': ['documentId', 'locale', 'sha256', 'filename', 'confirmedVia'],

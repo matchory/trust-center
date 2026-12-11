@@ -72,3 +72,14 @@ jobs:
           echo "health status: $status"
           docker logs tc-smoke
           exit 1
+      # The operator commands docs/self-hosting.md names, run the way it names
+      # them: the image's entrypoint is node and distroless has no shell, so a
+      # file missing from the runtime stage fails here and nowhere else. Against
+      # the database the smoke container just migrated, both are no-ops.
+      - name: Confirm the image's operator commands run
+        run: |
+          for tool in tools/migrate.js tools/rebuild-activity-ids.js; do
+            docker run --rm --network host \
+              -e DATABASE_URL=postgres://trustcenter:trustcenter@localhost:5432/trustcenter \
+              trust-center:ci "$tool"
+          done

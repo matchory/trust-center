@@ -217,6 +217,22 @@ describe('certification operations', () => {
 		expect(current.position).toBe(1);
 	});
 
+	// The console marks the field that named the missing row, not the form.
+	it('a certificate document that does not exist is invalid on certificateDocumentId', async () => {
+		const id = await person();
+		const created = await newCertification(inConsole(id));
+
+		expect(
+			await caught(
+				run(
+					'certifications.update',
+					inConsole(id),
+					updateInput(created, { certificateDocumentId: randomUUID() })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'certificateDocumentId' });
+	});
+
 	it('taken slug is a conflict on slug', async () => {
 		const id = await person();
 		const first = await newCertification(inConsole(id));

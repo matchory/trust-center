@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { oauthClient, oauthGrant, oauthToken, staffUser, type OAuthTokenKind } from '../db/schema';
@@ -19,6 +19,35 @@ const CODE_TTL_MS = 60_000;
 const REFRESH_TTL_MS = 30 * 86_400_000;
 /** As API tokens coarsen `last_used_at`: a write per call would be a write per tool call. */
 const LAST_USED_GRANULARITY_MS = 5 * 60_000;
+/**
+ * How long a rotated refresh token may be presented again before it counts as
+ * a replay. A client that refreshes twice at once (two tool calls finding the
+ * access token expired together) sends the same token twice; without this,
+ * the second one revoked the grant the first had just renewed.
+ *
+ * Within these seconds a spent token is issued **one** more token set, claimed
+ * by a conditional update on `reissued_at`; any further re-presentation is
+ * refused. The trade-off: a thief who replays a stolen token right after the
+ * client rotated it can win that one set, and the grant is not revoked.
+ * Outside the window, reuse still ends the grant. Returning the first
+ * refresh's own set instead would need it kept recoverably, and tokens are
+ * stored only as digests; one set for a few seconds is the smaller exposure.
+ *
+ * A re-presentation past the one extra set is refused without revoking. Three
+ * refreshes at once from one client is a burst, not a theft, and ending the
+ * grant would cut off the client holding the two sets that were issued; a
+ * thief gains nothing from the refusal, and a replay after the window still
+ * revokes.
+ *
+ * Measured in Postgres, on both sides: `used_at` and the comparison are both
+ * the database's `now()`, so replicas whose clocks disagree cannot stretch or
+ * shrink the window.
+ */
+export const REFRESH_REUSE_GRACE_MS = 10_000;
+
+/** Whether a spent token was spent within the grace period, by the database's clock. */
+const withinGrace = () =>
+	sql`${oauthToken.usedAt} > now() - make_interval(secs => ${REFRESH_REUSE_GRACE_MS / 1000})`;
 
 const PREFIX: Record<OAuthTokenKind, string> = { code: 'tcc_', access: 'tca_', refresh: 'tcr_' };
 
@@ -90,6 +119,7 @@ async function lookup(db: Db, token: string, kind: OAuthTokenKind) {
 			redirectUri: oauthToken.redirectUri,
 			expiresAt: oauthToken.expiresAt,
 			usedAt: oauthToken.usedAt,
+			withinGrace: sql<boolean>`coalesce(${withinGrace()}, false)`,
 			staffId: oauthGrant.staffUserId,
 			clientHost: oauthGrant.clientHost,
 			resource: oauthGrant.resource,
@@ -104,12 +134,28 @@ async function lookup(db: Db, token: string, kind: OAuthTokenKind) {
 	return row ?? null;
 }
 
-/** Marks a code or refresh token spent; false if somebody spent it first. */
-async function spend(db: Db, id: string, now: Date): Promise<boolean> {
+/**
+ * Marks a code or refresh token spent; false if somebody spent it first. The
+ * database's clock, which the grace period is measured against.
+ */
+async function spend(db: Db, id: string): Promise<boolean> {
 	const rows = await db
 		.update(oauthToken)
-		.set({ usedAt: now })
+		.set({ usedAt: sql`now()` })
 		.where(and(eq(oauthToken.id, id), isNull(oauthToken.usedAt)))
+		.returning({ id: oauthToken.id });
+	return rows.length > 0;
+}
+
+/**
+ * Claims a spent refresh token's one extra token set: only inside the grace
+ * period, and only once, so of several re-presentations exactly one wins.
+ */
+async function reissue(db: Db, id: string): Promise<boolean> {
+	const rows = await db
+		.update(oauthToken)
+		.set({ reissuedAt: sql`now()` })
+		.where(and(eq(oauthToken.id, id), isNull(oauthToken.reissuedAt), withinGrace()))
 		.returning({ id: oauthToken.id });
 	return rows.length > 0;
 }
@@ -157,7 +203,7 @@ export async function exchangeCode(
 	if (!pkceMatches(input.codeVerifier, row.codeChallenge)) {
 		throw new OAuthError('invalid_grant', 'code_verifier does not match');
 	}
-	if (!(await spend(db, row.id, now))) throw new OAuthError('invalid_grant', 'code already used');
+	if (!(await spend(db, row.id))) throw new OAuthError('invalid_grant', 'code already used');
 
 	return tokenSet(db, row.grantId, now);
 }
@@ -189,7 +235,7 @@ export async function refresh(
 		});
 		return new OAuthError('invalid_grant', 'refresh token already used');
 	};
-	if (row.usedAt) throw await replayed();
+	if (row.usedAt && !row.withinGrace) throw await replayed();
 
 	// Every refusal that is not a replay leaves the token unspent, so the same
 	// token works once the reason is gone: a person past the sign-in window
@@ -219,11 +265,48 @@ export async function refresh(
 		throw new OAuthError('invalid_grant', 'sign in again to reconnect this agent');
 	}
 
-	// Spent last, by a conditional update: of two refreshes racing with the same
-	// token, one wins and the other is the replay above.
-	if (!(await spend(db, row.id, now))) throw await replayed();
+	// Spent last, by a conditional update. One that finds it already spent is a
+	// refresh racing this one, or one moments ago: it gets the token's one extra
+	// set if nobody has claimed it yet, and is refused otherwise.
+	if (!row.usedAt && (await spend(db, row.id))) return tokenSet(db, row.grantId, now);
+	if (!(await reissue(db, row.id))) {
+		throw new OAuthError('invalid_grant', 'refresh token already used');
+	}
 
 	return tokenSet(db, row.grantId, now);
+}
+
+/**
+ * Deletes the token rows that can no longer matter, hourly with the session
+ * cleanup:
+ *
+ * - any token of a revoked grant: every one is refused for the revocation, so
+ *   reuse detection has nothing left to protect;
+ * - an expired token that was never spent (every access token, and a code or
+ *   refresh token nobody exchanged): nothing descends from it, so it can only
+ *   ever be refused.
+ *
+ * A spent code or refresh token of a live grant is kept however long ago it
+ * expired. Each refresh issues a fresh 30-day token, so a chain rotated from a
+ * stolen token can outlive any fixed retention; while the grant lives, the
+ * real client presenting its old spent token must still read as a replay and
+ * end the grant, not as an unknown token. The rows go when the grant is
+ * revoked.
+ *
+ * The grant rows stay: `audit_event.actor_grant_id` names them for good.
+ */
+export async function sweepOAuthTokens(db: Db, now: Date = new Date()): Promise<void> {
+	await db
+		.delete(oauthToken)
+		.where(
+			or(
+				and(isNull(oauthToken.usedAt), lte(oauthToken.expiresAt, now)),
+				inArray(
+					oauthToken.grantId,
+					db.select({ id: oauthGrant.id }).from(oauthGrant).where(isNotNull(oauthGrant.revokedAt))
+				)
+			)
+		);
 }
 
 /**

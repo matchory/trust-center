@@ -1,5 +1,5 @@
 {
-  "id": "5e926490-b027-484a-a51f-dd80dc5b4e6e",
+  "id": "8c568e6c-4afd-44a3-b044-1f27d0c95382",
   "prevId": "5619098c-4991-4b54-b126-df73ee3e373e",
   "version": "7",
   "dialect": "postgresql",
@@ -2962,12 +2962,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "question_asked_at": {
-          "name": "question_asked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5563,6 +5557,12 @@
         },
         "used_at": {
           "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reissued_at": {
+          "name": "reissued_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

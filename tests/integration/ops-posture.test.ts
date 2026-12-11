@@ -281,6 +281,22 @@ describe('posture statement operations', () => {
 		expect(current.position).toBe(1);
 	});
 
+	// The console marks the field that named the missing row, not the form.
+	it('a link document that does not exist is invalid on linkDocumentId', async () => {
+		const id = await person();
+		const created = await newStatement(inConsole(id));
+
+		expect(
+			await caught(
+				run(
+					'posture.update',
+					inConsole(id),
+					updateInput(created, { linkKind: 'document', linkDocumentId: randomUUID() })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'linkDocumentId' });
+	});
+
 	it('taken slug is a conflict on slug', async () => {
 		const id = await person();
 		const first = await newStatement(inConsole(id));
