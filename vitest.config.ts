@@ -9,12 +9,6 @@ export default defineConfig({
 	plugins: [svelte()],
 	test: {
 		environment: 'node',
-		include: ['tests/unit/**/*.test.ts'],
-		// Not the 5s default. Nothing in this suite waits on a network or a
-		// database, so a unit test's duration measures how busy the machine is:
-		// the exhaustive rule-tier sweep and a file's first, cold import took
-		// 3.6–5.4s with the integration suite running beside them, and timed out
-		// in three runs of five (UNIT-FOUR-OFF). A hang is still caught, later.
-		testTimeout: 20_000
+		include: ['tests/unit/**/*.test.ts']
 	}
 });
