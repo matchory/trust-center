@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { error, redirect } from '@sveltejs/kit';
+import { recordEvent } from '#lib/server/audit/index.ts';
 import { SESSION_COOKIE } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -124,6 +125,15 @@ export const actions: Actions = {
 	deny: async (event) => {
 		const result = await decide(event);
 		if ('location' in result) return { location: result.location };
+		// A refusal is a decision about who may act for this person, as much as
+		// the consent is: recorded as theirs, with no grant to point at.
+		await recordEvent(getDb(), {
+			action: 'oauth_grant.denied',
+			actor: { type: 'staff', id: event.locals.staff!.id },
+			subjectType: 'oauth_grant',
+			ip: clientIp(event) ?? undefined,
+			meta: { clientHost: result.ok.client.host, resource: result.ok.resource }
+		});
 		return {
 			location: redirectWith(
 				result.ok.redirectUri,

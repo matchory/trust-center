@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
-import { eq, inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, desc, eq, gt, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
 /**
@@ -294,6 +294,263 @@ describe('/oauth/revoke', () => {
 			);
 		expect((await call()).status).toBe(200);
 		expect((await call()).status).toBe(200);
+	});
+
+	it('a body that is not a form revokes nothing and is still a 200', async () => {
+		const { POST } = await import('../../src/routes/oauth/revoke/+server');
+		const { status } = await outcome(
+			POST(
+				event('/oauth/revoke', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: '{"token":"tcr_nothing"}'
+				})
+			)
+		);
+		expect(status).toBe(200);
+	});
+
+	// RFC 7009 §2.2.1: a 200 tells the client its token is gone and it may
+	// forget it. Said when the database could not be asked, that is a token
+	// still live that nobody will revoke again.
+	it('a fault is a 503, not a 200 that says the token is revoked', async () => {
+		const { db } = await modules();
+		const { POST } = await import('../../src/routes/oauth/revoke/+server');
+		const select = vi.spyOn(db, 'select').mockImplementationOnce(() => {
+			throw new Error('connection lost');
+		});
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const response = (await POST(
+				event('/oauth/revoke', {
+					method: 'POST',
+					headers: { 'content-type': 'application/x-www-form-urlencoded' },
+					body: new URLSearchParams({ token: 'tcr_nothing' }).toString()
+				})
+			)) as Response;
+
+			expect(select).toHaveBeenCalledOnce();
+			expect(response.status).toBe(503);
+			expect(response.headers.get('cache-control')).toBe('no-store');
+			expect(logged).toHaveBeenCalledOnce();
+		} finally {
+			select.mockRestore();
+			logged.mockRestore();
+		}
+	});
+});
+
+/**
+ * What the token and revocation endpoints leave in the audit log: a code
+ * exchanged, tokens renewed, either refused, and a connection its client ended,
+ * each with the address and client it came from. Refusals are recorded only
+ * for a code or token this server issued, and a bounded number per grant, so
+ * nobody without one can write to a log that cannot be pruned.
+ */
+describe('the audit trail of the token endpoints', () => {
+	const UA = 'agent-cli/1.0';
+
+	async function post(path: '/oauth/token' | '/oauth/revoke', form: Record<string, string>) {
+		const { POST } = await import(`../../src/routes${path}/+server`);
+		return outcome(
+			POST(
+				event(path, {
+					method: 'POST',
+					headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': UA },
+					body: new URLSearchParams(form).toString()
+				})
+			)
+		);
+	}
+
+	async function grantWithCode() {
+		const { db, schema } = await modules();
+		const { createGrant } = await import('../../src/lib/server/oauth/grants');
+		const { issueCode } = await import('../../src/lib/server/oauth/tokens');
+		const staffId = await seedStaff(db);
+		staff.push(staffId);
+		await db
+			.update(schema.staffUser)
+			.set({ lastLoginAt: new Date() })
+			.where(eq(schema.staffUser.id, staffId));
+		const grantId = await createGrant(db, {
+			staffId,
+			clientId: clientRowId,
+			clientHost: new URL(clientIdUrl).host,
+			resource: `${BASE}/mcp`
+		});
+		const code = await issueCode(db, { grantId, codeChallenge: challenge, redirectUri: REDIRECT });
+		return { staffId, grantId, code };
+	}
+
+	const exchange = (code: string, overrides: Record<string, string> = {}) =>
+		post('/oauth/token', {
+			grant_type: 'authorization_code',
+			code,
+			code_verifier: verifier,
+			redirect_uri: REDIRECT,
+			client_id: clientIdUrl,
+			resource: `${BASE}/mcp`,
+			...overrides
+		});
+
+	const renew = (refreshToken: string) =>
+		post('/oauth/token', {
+			grant_type: 'refresh_token',
+			refresh_token: refreshToken,
+			client_id: clientIdUrl
+		});
+
+	async function events(grantId: string, action: string) {
+		const { db, schema } = await modules();
+		return db
+			.select()
+			.from(schema.auditEvent)
+			.where(and(eq(schema.auditEvent.subjectId, grantId), eq(schema.auditEvent.action, action)));
+	}
+
+	it('records a code exchanged, as the person through their agent', async () => {
+		const { staffId, grantId, code } = await grantWithCode();
+
+		const { status, body } = await exchange(code);
+
+		expect(status).toBe(200);
+		const [recorded, ...rest] = await events(grantId, 'oauth_grant.code_exchanged');
+		expect(rest).toHaveLength(0);
+		expect(recorded).toMatchObject({
+			actorType: 'staff',
+			actorId: staffId,
+			actorGrantId: grantId,
+			actorClientHost: new URL(clientIdUrl).host,
+			subjectType: 'oauth_grant',
+			ip: '203.0.113.7',
+			ua: UA,
+			meta: { clientHost: new URL(clientIdUrl).host }
+		});
+		// Nothing a token could be read out of.
+		const tokens = body as { access_token: string; refresh_token: string };
+		const written = JSON.stringify({ ...recorded, seq: undefined });
+		for (const secret of [code, tokens.access_token, tokens.refresh_token, verifier]) {
+			expect(written).not.toContain(secret);
+		}
+	});
+
+	it.each([
+		['the wrong verifier', { code_verifier: 'wrong' }, 'wrong_verifier'],
+		['another client', { client_id: 'https://other.example/client.json' }, 'wrong_client'],
+		['another redirect', { redirect_uri: 'http://127.0.0.1:1/other' }, 'wrong_redirect']
+	])('records a code exchange refused for %s', async (_name, overrides, reason) => {
+		const { grantId, code } = await grantWithCode();
+
+		expect(await exchange(code, overrides)).toMatchObject({ status: 400 });
+
+		const recorded = await events(grantId, 'oauth_grant.code_exchange_refused');
+		expect(recorded).toHaveLength(1);
+		expect(recorded[0]).toMatchObject({
+			actorType: 'system',
+			actorId: null,
+			ip: '203.0.113.7',
+			ua: UA,
+			meta: { clientHost: new URL(clientIdUrl).host, reason }
+		});
+		expect(await events(grantId, 'oauth_grant.code_exchanged')).toHaveLength(0);
+	});
+
+	it('records a spent code presented again, beside the revocation it causes', async () => {
+		const { grantId, code } = await grantWithCode();
+		expect((await exchange(code)).status).toBe(200);
+
+		expect(await exchange(code)).toMatchObject({ status: 400 });
+
+		expect(await events(grantId, 'oauth_grant.code_exchange_refused')).toMatchObject([
+			{ meta: { reason: 'code_reused' } }
+		]);
+		expect(await events(grantId, 'oauth_grant.revoked')).toMatchObject([
+			{ actorType: 'system', meta: { reason: 'code_reused' } }
+		]);
+	});
+
+	it('records tokens renewed', async () => {
+		const { staffId, grantId, code } = await grantWithCode();
+		const first = (await exchange(code)).body as { refresh_token: string };
+
+		expect((await renew(first.refresh_token)).status).toBe(200);
+
+		expect(await events(grantId, 'oauth_grant.token_refreshed')).toMatchObject([
+			{ actorType: 'staff', actorId: staffId, actorGrantId: grantId, ip: '203.0.113.7', ua: UA }
+		]);
+	});
+
+	it.each([
+		['a disabled person', { disabledAt: new Date() }, 'person_disabled'],
+		[
+			'a sign-in too long ago',
+			{ lastLoginAt: new Date(Date.now() - 400 * 86_400_000) },
+			'sign_in_lapsed'
+		]
+	])('records a renewal refused for %s', async (_name, change, reason) => {
+		const { db, schema } = await modules();
+		const { staffId, grantId, code } = await grantWithCode();
+		const first = (await exchange(code)).body as { refresh_token: string };
+		await db.update(schema.staffUser).set(change).where(eq(schema.staffUser.id, staffId));
+
+		expect(await renew(first.refresh_token)).toMatchObject({ status: 400 });
+
+		expect(await events(grantId, 'oauth_grant.refresh_refused')).toMatchObject([
+			{ actorType: 'system', ip: '203.0.113.7', ua: UA, meta: { reason } }
+		]);
+		expect(await events(grantId, 'oauth_grant.token_refreshed')).toHaveLength(0);
+	});
+
+	// A client that keeps retrying a refusal it will always get must not fill a
+	// log that is never pruned.
+	it('stops recording a grant’s refusals past five in an hour', async () => {
+		const { grantId, code } = await grantWithCode();
+
+		for (let i = 0; i < 7; i++) {
+			expect(await exchange(code, { code_verifier: 'wrong' })).toMatchObject({ status: 400 });
+		}
+
+		expect(await events(grantId, 'oauth_grant.code_exchange_refused')).toHaveLength(5);
+	});
+
+	it('records nothing for a code this server never issued', async () => {
+		const { db, schema } = await modules();
+		const [before] = await db
+			.select({ seq: schema.auditEvent.seq })
+			.from(schema.auditEvent)
+			.orderBy(desc(schema.auditEvent.seq))
+			.limit(1);
+
+		expect(await exchange('tcc_never-issued')).toMatchObject({
+			status: 400,
+			body: { error: 'invalid_grant' }
+		});
+		expect(await renew('tcr_never-issued')).toMatchObject({ status: 400 });
+
+		const since = await db
+			.select({ action: schema.auditEvent.action })
+			.from(schema.auditEvent)
+			.where(gt(schema.auditEvent.seq, before!.seq));
+		expect(since.filter((row) => row.action.startsWith('oauth_grant.'))).toEqual([]);
+	});
+
+	it('records a connection ended by its client as the person through their agent', async () => {
+		const { staffId, grantId, code } = await grantWithCode();
+		const tokens = (await exchange(code)).body as { access_token: string };
+
+		expect((await post('/oauth/revoke', { token: tokens.access_token })).status).toBe(200);
+
+		expect(await events(grantId, 'oauth_grant.revoked')).toMatchObject([
+			{
+				actorType: 'staff',
+				actorId: staffId,
+				actorGrantId: grantId,
+				actorClientHost: new URL(clientIdUrl).host,
+				ip: '203.0.113.7',
+				ua: UA
+			}
+		]);
 	});
 });
 

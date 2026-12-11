@@ -118,6 +118,44 @@ describe('the consent page load', () => {
 		).toHaveLength(0);
 	});
 
+	it('records a denial as the person’s, naming the client and nothing else', async () => {
+		const { db, schema } = await modules();
+		const { actions } = await import('../../src/routes/(admin)/admin/oauth/consent/+page.server');
+		const staffId = randomUUID();
+		const token = createHmac('sha256', 'a-session')
+			.update(`oauth-consent:${query}`)
+			.digest('base64url');
+		const url = new URL(`${BASE}/de/admin/oauth/consent?${query}&/deny`);
+
+		const result = await actions.deny!({
+			url,
+			request: new Request(url, {
+				method: 'POST',
+				headers: { 'content-type': 'application/x-www-form-urlencoded' },
+				body: new URLSearchParams({ request: query, token }).toString()
+			}),
+			cookies: { get: () => 'a-session' },
+			locals: {
+				staff: { id: staffId, email: 'staff@fixture.example', name: 'Fixture Staff', role: 'admin' }
+			},
+			getClientAddress: () => '203.0.113.9'
+		} as never);
+
+		expect((result as { location: string }).location).toContain('error=access_denied');
+		const events = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(eq(schema.auditEvent.actorId, staffId));
+		expect(events).toHaveLength(1);
+		expect(events[0]).toMatchObject({
+			action: 'oauth_grant.denied',
+			actorType: 'staff',
+			subjectId: null,
+			ip: '203.0.113.9',
+			meta: { clientHost: new URL(clientIdUrl).host, resource: `${BASE}/mcp` }
+		});
+	});
+
 	// An action runs before any load, the layout's included, and the form's
 	// token is keyed by a cookie the caller chooses: without a session of its
 	// own to check, the action resolves the client for anyone.

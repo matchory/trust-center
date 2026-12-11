@@ -41,7 +41,14 @@ export async function createGrant(
  */
 export async function revokeGrant(
 	db: Db,
-	input: { grantId: string; byStaffId: string | null; reason?: string; now?: Date }
+	input: {
+		grantId: string;
+		byStaffId: string | null;
+		reason?: string;
+		/** Set when the grant's own client asked (RFC 7009), with where it asked from. */
+		throughAgent?: { ip?: string; ua?: string };
+		now?: Date;
+	}
 ): Promise<void> {
 	const now = input.now ?? new Date();
 	// One transaction: the log is the record of who ended a connection, so a
@@ -57,11 +64,21 @@ export async function revokeGrant(
 		await rejectGrantPendingActions(tx, { grantId: input.grantId, now });
 		await recordEvent(tx, {
 			action: 'oauth_grant.revoked',
+			// A client that revokes holds one of the grant's tokens and nothing
+			// else, so the person is the actor through that agent, not in person.
 			actor: input.byStaffId
-				? { type: 'staff', id: input.byStaffId }
+				? {
+						type: 'staff',
+						id: input.byStaffId,
+						...(input.throughAgent && {
+							via: { grantId: input.grantId, clientHost: row.clientHost }
+						})
+					}
 				: { type: 'system', id: null },
 			subjectType: 'oauth_grant',
 			subjectId: input.grantId,
+			ip: input.throughAgent?.ip,
+			ua: input.throughAgent?.ua,
 			meta: {
 				clientHost: row.clientHost,
 				...(input.reason !== undefined && { reason: input.reason })
