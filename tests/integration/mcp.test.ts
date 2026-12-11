@@ -215,11 +215,9 @@ describe('/mcp', () => {
 		const { db, schema } = await modules();
 		const agent = await connected();
 		await db
-			.update(schema.oauthToken)
-			.set({ expiresAt: new Date(Date.now() - 1000) })
-			.where(
-				and(eq(schema.oauthToken.grantId, agent.grantId), eq(schema.oauthToken.kind, 'access'))
-			);
+			.update(schema.oauthGrant)
+			.set({ revokedAt: new Date() })
+			.where(eq(schema.oauthGrant.id, agent.grantId));
 		const ua = `refused-${randomUUID()}`;
 		const call = (token: string) =>
 			route(
@@ -251,7 +249,7 @@ describe('/mcp', () => {
 				actorType: 'system',
 				subjectId: agent.grantId,
 				ip: '203.0.113.9',
-				meta: { clientHost: 'agent.example', reason: 'access_expired' }
+				meta: { clientHost: 'agent.example', reason: 'grant_revoked' }
 			}
 		]);
 	});

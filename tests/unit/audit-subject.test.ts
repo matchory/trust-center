@@ -375,13 +375,13 @@ describe('the audit sentence', () => {
 					actorType: 'system',
 					actorId: null,
 					subjectType: 'oauth_grant',
-					meta: { clientHost: 'agent.example', reason: 'access_expired' }
+					meta: { clientHost: 'agent.example', reason: 'grant_revoked' }
 				}),
 				{},
 				EN
 			)
 		).toMatch(
-			/refused an access token for the agent connection to agent\.example — the access token had expired \(access_expired\)$/
+			/refused an access token for the agent connection to agent\.example — the connection had been ended \(grant_revoked\)$/
 		);
 	});
 

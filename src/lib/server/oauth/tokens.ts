@@ -589,7 +589,6 @@ const REFUSAL_REASONS: Record<string, string> = {
 	'grant revoked': 'grant_revoked',
 	'code expired': 'code_expired',
 	'refresh token expired': 'refresh_expired',
-	'access token expired': 'access_expired',
 	'code issued to another client': 'wrong_client',
 	'refresh token issued to another client': 'wrong_client',
 	'redirect_uri differs from the authorization request': 'wrong_redirect',
@@ -619,9 +618,12 @@ const REFUSAL_ACTION = {
  * The endpoints are unauthenticated and the log is never pruned, so a caller
  * with nothing, or a client retrying a refusal it will always get, must not
  * be able to write to it without end. A bearer token's refusals draw on a
- * budget of their own: a client that calls with its expired access token
- * before renewing it is refused every quarter of an hour in ordinary use, and
- * must not use up the record of a refused renewal.
+ * budget of their own, so a client retrying with a revoked grant's token
+ * cannot use up the record of a refused renewal.
+ *
+ * An expired access token is not recorded at all: a client calls with one
+ * before renewing it every quarter of an hour in ordinary use, and the record
+ * is for what an auditor should look at.
  */
 export async function recordTokenRefusal(
 	db: Db,
@@ -632,6 +634,7 @@ export async function recordTokenRefusal(
 		caller?: TokenCaller;
 	}
 ): Promise<void> {
+	if (input.kind === 'access' && input.cause.description === 'access token expired') return;
 	const row = await lookup(db, input.token, input.kind);
 	if (!row) return;
 

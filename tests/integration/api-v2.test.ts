@@ -497,6 +497,13 @@ describe('a refused bearer token', () => {
 				)
 			);
 	}
+	async function revoke(grantId: string) {
+		const { db, schema } = await modules();
+		await db
+			.update(schema.oauthGrant)
+			.set({ revokedAt: new Date() })
+			.where(eq(schema.oauthGrant.id, grantId));
+	}
 	async function expire(grantId: string) {
 		const { db, schema } = await modules();
 		await db
@@ -505,8 +512,18 @@ describe('a refused bearer token', () => {
 			.where(and(eq(schema.oauthToken.grantId, grantId), eq(schema.oauthToken.kind, 'access')));
 	}
 
+	it('records nothing for an expired access token, which a client renews in ordinary use', async () => {
+		const agent = await connected();
+		await expire(agent.grantId);
+		const ua = `refused-${randomUUID()}`;
+
+		const { status } = await route('controls.list', { token: agent.token, body: {}, ua });
+
+		expect(status).toBe(401);
+		expect(await refusals(ua)).toEqual([]);
+	});
+
 	it.each([
-		['access_expired', async (agent: { grantId: string }) => expire(agent.grantId)],
 		[
 			'grant_revoked',
 			async (agent: { grantId: string }) => {
@@ -559,7 +576,7 @@ describe('a refused bearer token', () => {
 
 	it('records nothing for a string this server never issued', async () => {
 		const agent = await connected();
-		await expire(agent.grantId);
+		await revoke(agent.grantId);
 		const ua = `refused-${randomUUID()}`;
 
 		expect((await route('controls.list', { token: 'tca_forged', body: {}, ua })).status).toBe(401);
@@ -571,7 +588,7 @@ describe('a refused bearer token', () => {
 
 	it('records at most five an hour for one connection', async () => {
 		const agent = await connected();
-		await expire(agent.grantId);
+		await revoke(agent.grantId);
 		const ua = `refused-${randomUUID()}`;
 
 		for (let i = 0; i < 7; i++) {

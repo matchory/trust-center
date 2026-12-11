@@ -821,7 +821,6 @@
 		}
 	],
 	"audit_detail_version": "Version {version}",
-	"audit_reason_access_expired": "das Access-Token war abgelaufen",
 	"audit_reason_code_exchange_failed": "die Anmeldung beim Identitätsanbieter ließ sich nicht abschließen",
 	"audit_reason_code_expired": "der Code war abgelaufen",
 	"audit_reason_code_reused": "der Code war bereits verwendet worden",

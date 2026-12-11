@@ -466,7 +466,8 @@ Take a database backup before upgrading. Migrations are not reversible.
 ## 7a. Background jobs
 
 The server runs ten jobs in-process on a timer. There is nothing to install and
-no scheduler to configure.
+no scheduler to configure. Each runs first a minute after the server starts, or
+after its interval if that is shorter, and then on its interval.
 
 | Job | Every | What it does |
 |---|---|---|
@@ -2491,8 +2492,10 @@ connection, not of the person. The archive carries both as format version 2
 A credential this server issued that is turned away is recorded too, with the
 system as the actor, the reason, and the address it came from: a refused
 sign-in code or renewal at `/oauth/token`, and an access token refused at
-`/mcp` or `/api/v2` because it expired, its connection ended, it is for the
-other of the two, or its person is disabled. For one connection, at most five
+`/mcp` or `/api/v2` because its connection ended, it is for the other of the
+two, or its person is disabled. An access token refused only because it
+expired is not recorded: a client renews one every quarter of an hour, and
+calling with it first is ordinary. For one connection, at most five
 refusals an hour are recorded at the token endpoint and five at `/mcp` and
 `/api/v2`, so a client retrying cannot fill the log. A token this server never
 issued is answered the same way and recorded nowhere.

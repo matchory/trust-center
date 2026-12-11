@@ -386,7 +386,6 @@ const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale)
 	grant_revoked: m.audit_reason_grant_revoked,
 	code_expired: m.audit_reason_code_expired,
 	refresh_expired: m.audit_reason_refresh_expired,
-	access_expired: m.audit_reason_access_expired,
 	wrong_client: m.audit_reason_wrong_client,
 	wrong_redirect: m.audit_reason_wrong_redirect,
 	wrong_resource: m.audit_reason_wrong_resource,
