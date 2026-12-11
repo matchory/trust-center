@@ -230,7 +230,24 @@ describe('control operations', () => {
 					groupId: randomUUID()
 				})
 			)
-		).toMatchObject({ code: 'invalid' });
+		).toMatchObject({ code: 'invalid', field: 'groupId' });
+	});
+
+	// And on the field that named it, so a form marks that field.
+	it('an update naming a group or an evidence document that does not exist is invalid on that field', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		expect(
+			await caught(
+				run('controls.update', inConsole(id), updateInput(created, { groupId: randomUUID() }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'groupId' });
+		expect(
+			await caught(
+				run('controls.update', inConsole(id), updateInput(created, { evidence: [randomUUID()] }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'evidence' });
 	});
 
 	// What Postgres would refuse is refused before it is asked: a database

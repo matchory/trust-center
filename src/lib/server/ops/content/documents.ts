@@ -144,6 +144,7 @@ export const createDocumentOp = defineOperation({
 	// nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
+	foreignKeyFields: { document_category_id_document_category_id_fk: 'categoryId' },
 	input: z.object({
 		slug: slugField,
 		categoryId: z.string().uuid(),
@@ -177,6 +178,10 @@ export const updateDocumentOp = defineOperation({
 		"Change a document's slug, category, tier, position and access groups (the full list; one left out is removed). Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else.",
 	role: 'approver',
 	uniqueField: 'slug',
+	foreignKeyFields: {
+		document_category_id_document_category_id_fk: 'categoryId',
+		document_group_group_id_access_group_id_fk: 'groupIds'
+	},
 	input: updateInput,
 	output: documentAdmin,
 	// On a published document, the tier and the access groups decide who may

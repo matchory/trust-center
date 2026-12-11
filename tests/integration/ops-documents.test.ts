@@ -470,6 +470,33 @@ describe('document operations', () => {
 		expect(archived).toMatchObject({ meta: { status: 'archived' } });
 	});
 
+	// Agents send ids they made up. One that names nothing is the caller's
+	// mistake on the field that named it, not a database error.
+	it('a category or an access group that does not exist is invalid on that field', async () => {
+		const id = await person();
+		const created = await newDocument(inConsole(id), 'request');
+
+		expect(
+			await caught(
+				run('documents.create', inConsole(id), {
+					slug: `ops-doc-${randomUUID().slice(0, 8)}`,
+					categoryId: randomUUID(),
+					tier: 'public'
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'categoryId' });
+		expect(
+			await caught(
+				run('documents.update', inConsole(id), updateInput(created, { categoryId: randomUUID() }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'categoryId' });
+		expect(
+			await caught(
+				run('documents.update', inConsole(id), updateInput(created, { groupIds: [randomUUID()] }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'groupIds' });
+	});
+
 	// The log is append-only: "returned to draft" for a document that was a
 	// draft all along would stay in it for good.
 	it('set_status to the status a document already has writes nothing and records nothing', async () => {

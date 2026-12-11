@@ -104,6 +104,7 @@ export const createControlOp = defineOperation({
 	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
+	foreignKeyFields: { control_group_id_control_group_id_fk: 'groupId' },
 	input: z.object({
 		slug: slugField,
 		groupId: z.string().uuid(),
@@ -127,6 +128,10 @@ export const updateControlOp = defineOperation({
 		"Change a control's slug, group, status, position, published flag and evidence (the complete set of document ids). Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change.",
 	role: 'approver',
 	uniqueField: 'slug',
+	foreignKeyFields: {
+		control_group_id_control_group_id_fk: 'groupId',
+		control_evidence_document_id_document_id_fk: 'evidence'
+	},
 	input: z.object({
 		id: z.string().uuid(),
 		expectedUpdatedAt,

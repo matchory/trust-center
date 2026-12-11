@@ -268,7 +268,13 @@
 						<Input name="slug" value={data.document.slug} />
 					</Field>
 
-					<Field label={m.admin_category()}>
+					<!-- A category or a group fails one way: it was deleted after the
+					     page loaded, and the operation names the field
+					     (`foreignKeyFields`). -->
+					<Field
+						label={m.admin_category()}
+						error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}
+					>
 						<Select name="categoryId">
 							{#each data.categories as category (category.id)}
 								<option value={category.id} selected={category.id === data.document.categoryId}>
@@ -308,6 +314,9 @@
 						{/each}
 						{#if data.groups.length === 0}
 							<p class="text-sm text-ink-muted">{m.admin_no_entries()}</p>
+						{/if}
+						{#if form?.field === 'groupIds'}
+							<p class="text-sm text-danger">{m.admin_error_missing_group()}</p>
 						{/if}
 					</fieldset>
 
