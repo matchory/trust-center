@@ -140,12 +140,17 @@ export const GET: RequestHandler = async (event) => {
 		// writes it under: the IdP's verified subject, never the address, which
 		// the IdP may hand to somebody else. A person removed from every group
 		// has no role left to lend an agent, and `disabled_at`, the one thing a
-		// refresh and `/mcp` read, is not set by this refusal.
+		// refresh and `/mcp` read, is not set by this refusal. Their console
+		// sessions end too: one left open would consent a new agent with the role
+		// the row still holds.
 		const [known] = await db
 			.select({ id: staffUser.id })
 			.from(staffUser)
 			.where(eq(staffUser.oidcSub, sub));
-		if (known) await revokeStaffGrants(db, { staffId: known.id, reason: 'no_role' });
+		if (known) {
+			await revokeAllStaffSessions(db, known.id);
+			await revokeStaffGrants(db, { staffId: known.id, reason: 'no_role' });
+		}
 		error(403, 'Your account is not a member of a group authorised to use this trust center.');
 	}
 

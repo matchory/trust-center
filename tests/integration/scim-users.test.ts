@@ -138,7 +138,7 @@ async function connectAgent(staffId: string): Promise<string> {
 async function grantState(grantId: string) {
 	const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, grantId));
 	const events = await db
-		.select({ actorType: auditEvent.actorType, meta: auditEvent.meta })
+		.select({ actorType: auditEvent.actorType, actorId: auditEvent.actorId, meta: auditEvent.meta })
 		.from(auditEvent)
 		.where(and(eq(auditEvent.action, 'oauth_grant.revoked'), eq(auditEvent.subjectId, grantId)));
 	return { revokedAt: row!.revokedAt, events };
@@ -218,9 +218,12 @@ describe('deactivation', () => {
 
 		const ended = await grantState(grantId);
 		expect(ended.revokedAt).not.toBeNull();
+		// The token that deactivated the person ended their agents, as it is the
+		// actor of the `staff.disabled` event beside it.
 		expect(ended.events).toEqual([
 			{
-				actorType: 'system',
+				actorType: 'api-token',
+				actorId: actor.tokenId,
 				meta: {
 					clientHost: 'agent.example',
 					resource: 'https://trust.example.com/mcp',

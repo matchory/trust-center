@@ -1008,7 +1008,7 @@ describe('consent', () => {
 		// for the same grant is not a reused code, so none of them ends it.
 		for (const code of codes) {
 			const tokens = await exchangeCode(db, {
-				code,
+				code: code!,
 				codeVerifier,
 				redirectUri: REDIRECT,
 				clientIdUrl
@@ -1018,6 +1018,19 @@ describe('consent', () => {
 			});
 		}
 		expect((await grantRow(rows[0]!.id)).revokedAt).toBeNull();
+	});
+
+	it('a consent approved for a person disabled since the page was read creates nothing', async () => {
+		const { staffId, request, grantsOf } = await consentRequest();
+		await db.update(staffUser).set({ disabledAt: new Date() }).where(eq(staffUser.id, staffId));
+
+		// The approval locks the row and reads it, so a deactivation that won the
+		// race leaves nobody to lend an agent to.
+		expect(
+			await approveAuthorization(db, request(verifier()), { staffId, role: 'approver' })
+		).toBeNull();
+		expect(await grantsOf()).toHaveLength(0);
+		await db.update(staffUser).set({ disabledAt: null }).where(eq(staffUser.id, staffId));
 	});
 
 	// The consent token is not single-use and a spent code row is kept for the
@@ -1034,7 +1047,7 @@ describe('consent', () => {
 			db
 				.update(oauthToken)
 				.set({ expiresAt: new Date(Date.now() + ms) })
-				.where(eq(oauthToken.tokenHash, hashOf(first)));
+				.where(eq(oauthToken.tokenHash, hashOf(first!)));
 
 		// About to lapse, but not yet: still the same consent.
 		await lapse(5000);

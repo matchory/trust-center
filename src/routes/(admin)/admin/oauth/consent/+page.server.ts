@@ -129,6 +129,8 @@ export const actions: Actions = {
 			role: event.locals.staff!.role,
 			ip: clientIp(event) ?? undefined
 		});
+		// Disabled after this page's session was read: nobody left to act for.
+		if (code === null) error(403, 'Your account has been disabled.');
 		return { location: redirectWith(authorize.redirectUri, { code }, authorize.state) };
 	},
 

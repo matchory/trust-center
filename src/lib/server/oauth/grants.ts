@@ -55,6 +55,8 @@ export async function revokeGrant(
 	input: {
 		grantId: string;
 		byStaffId: string | null;
+		/** The inbound API token that ended it (SCIM), when no person did. */
+		byTokenId?: string;
 		reason?: string;
 		/** Set when the grant's own client asked (RFC 7009), with where it asked from. */
 		throughAgent?: { ip?: string; ua?: string };
@@ -85,7 +87,9 @@ export async function revokeGrant(
 							via: { grantId: input.grantId, clientHost: row.clientHost }
 						})
 					}
-				: { type: 'system', id: null },
+				: input.byTokenId
+					? { type: 'api-token', id: input.byTokenId }
+					: { type: 'system', id: null },
 			subjectType: 'oauth_grant',
 			subjectId: input.grantId,
 			ip: input.throughAgent?.ip,
@@ -105,14 +109,19 @@ export async function revokeGrant(
  */
 export async function revokeStaffGrants(
 	db: Db,
-	input: { staffId: string; reason: string }
+	input: { staffId: string; reason: string; byTokenId?: string }
 ): Promise<void> {
 	const live = await db
 		.select({ id: oauthGrant.id })
 		.from(oauthGrant)
 		.where(and(eq(oauthGrant.staffUserId, input.staffId), isNull(oauthGrant.revokedAt)));
 	for (const grant of live) {
-		await revokeGrant(db, { grantId: grant.id, byStaffId: null, reason: input.reason });
+		await revokeGrant(db, {
+			grantId: grant.id,
+			byStaffId: null,
+			byTokenId: input.byTokenId,
+			reason: input.reason
+		});
 	}
 }
 

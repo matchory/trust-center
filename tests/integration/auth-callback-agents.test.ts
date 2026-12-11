@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -231,6 +231,27 @@ describe('the sign-in callback and a person’s agents', () => {
 			meta: { clientHost: 'agent.example', reason: 'no_role' }
 		});
 		expect((await after(other)).revokedAt).toBeNull();
+	});
+
+	it('a sign-in refused for want of a role ends the person’s console sessions too', async () => {
+		const { db, schema } = await modules();
+		const { createStaffSession } = await import('../../src/lib/server/auth/session');
+		const who = await person();
+		const other = await person();
+		await createStaffSession(db, { staffUserId: who.id, ttlHours: 8 });
+		await createStaffSession(db, { staffUserId: other.id, ttlHours: 8 });
+
+		expect(await signIn(who, ['somewhere-else'])).toMatchObject({ status: 403 });
+
+		// A session left open would consent a new agent with the role the row
+		// still holds, so the refusal ends it with the grants.
+		const live = (id: string) =>
+			db
+				.select()
+				.from(schema.staffSession)
+				.where(and(eq(schema.staffSession.staffUserId, id), isNull(schema.staffSession.revokedAt)));
+		expect(await live(other.id)).toHaveLength(1);
+		expect(await live(who.id)).toHaveLength(0);
 	});
 
 	it('a sign-in refused for want of a role by someone never seen ends nothing', async () => {

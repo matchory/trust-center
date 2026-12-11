@@ -99,6 +99,14 @@ async function enforce(
 
 	for (const staff of await governedStaff(tx, row)) {
 		if (disabling) {
+			// The row first, as a consent's approval locks it: an approval already
+			// holding it commits its grant before this reads the live grants below,
+			// and one that comes after waits, then finds the row disabled.
+			await tx
+				.select({ id: staffUser.id })
+				.from(staffUser)
+				.where(eq(staffUser.id, staff.id))
+				.for('update');
 			// Unconditionally, even for a row already disabled: a session minted in
 			// a race with an earlier deactivation must not outlive this one.
 			await tx
@@ -108,7 +116,11 @@ async function enforce(
 			// Ended, not only refused while `disabled_at` is set: a reactivation
 			// lets the person back in, and must not bring their agents back with
 			// them. In this transaction, so a deactivation that rolls back ends none.
-			await revokeStaffGrants(tx as unknown as Db, { staffId: staff.id, reason });
+			await revokeStaffGrants(tx as unknown as Db, {
+				staffId: staff.id,
+				reason,
+				byTokenId: actor.tokenId
+			});
 
 			if (staff.disabledAt !== null) continue;
 		} else {

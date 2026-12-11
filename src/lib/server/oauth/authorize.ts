@@ -140,15 +140,19 @@ export async function approveAuthorization(
 	db: Db,
 	request: AuthorizeRequest,
 	input: { staffId: string; role: Role; ip?: string }
-): Promise<string> {
+): Promise<string | null> {
 	return db.transaction(async (raw) => {
 		// A transaction carries the same query API as `Db`, which is all these use.
 		const tx = raw as unknown as Db;
-		await tx
-			.select({ id: staffUser.id })
+		// Locked, so a deactivation in flight either sees this grant committed or
+		// waits for it; and checked under the lock, so one that committed first
+		// leaves nobody here to lend an agent to.
+		const [person] = await tx
+			.select({ disabledAt: staffUser.disabledAt })
 			.from(staffUser)
 			.where(eq(staffUser.id, input.staffId))
 			.for('update');
+		if (!person || person.disabledAt !== null) return null;
 		const [existing] = await tx
 			.select({ id: oauthGrant.id })
 			.from(oauthGrant)
