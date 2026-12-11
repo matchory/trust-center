@@ -249,6 +249,23 @@ test('a malformed email is rejected without claiming anything was sent', async (
 	await expect(page.getByTestId('request-submitted')).toHaveCount(0);
 });
 
+test('an address longer than a mail server accepts is refused on the field', async ({ page }) => {
+	await page.goto('/de/request');
+	await awaitHydration(page);
+
+	// Well formed, so length is the only thing refusing it: 300 one-letter
+	// labels are a domain no mailbox can live under.
+	await page.getByTestId('request-email').fill(`long@${'a.'.repeat(300)}example`);
+	await page.fill('input[name="name"]', 'E2E Person');
+	await page.fill('input[name="company"]', 'Acme');
+	await page.getByTestId('request-everything').check();
+	await page.getByTestId('request-submit').click();
+
+	await expect(page.getByTestId('request-email')).toHaveAccessibleDescription(
+		/gültige E-Mail-Adresse/
+	);
+});
+
 test('a submission queues exactly one verification mail, in the page locale', async ({ page }) => {
 	const email = `e2e-queue-${Date.now()}@acme.example`;
 	await fillAndSubmit(page, email);

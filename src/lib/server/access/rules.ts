@@ -31,6 +31,9 @@ export interface RuleForMatching {
 export const RULE_PATTERN =
 	/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
 
+/** The longest name DNS admits, and so the longest pattern a fact may carry. */
+export const MAX_DOMAIN_LENGTH = 253;
+
 /**
  * An exact domain, or one leading `*.` matching any non-empty subdomain prefix.
  * The bare domain does not match its own wildcard: an operator who wants both
@@ -63,10 +66,16 @@ export function patternMatches(pattern: string, domain: string): boolean {
  * Exact for stored patterns in normal form (trimmed, lowercase), which the only
  * writer of `domain_label` guarantees — `/api/v1/facts` lowercases and trims
  * before `RULE_PATTERN` sees the value.
+ *
+ * A domain longer than a DNS name has no candidates. The list is one entry per
+ * label, each a suffix of the domain, so it grows with the square of an address
+ * whose length no caller is obliged to cap; and `/api/v1/facts` stores no
+ * pattern longer than `MAX_DOMAIN_LENGTH`, so nothing such a domain could match
+ * is there to be found.
  */
 export function candidatePatterns(domain: string): string[] {
 	const d = domain.trim().toLowerCase();
-	if (!d) return [];
+	if (!d || d.length > MAX_DOMAIN_LENGTH) return [];
 
 	const candidates = [d];
 	for (let dot = d.indexOf('.', 1); dot !== -1; dot = d.indexOf('.', dot + 1)) {
