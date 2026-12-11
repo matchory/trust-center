@@ -4,7 +4,6 @@ import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { recordEvent, type AuditActor } from '../audit';
 import type { Db } from '../db';
-import type { StorageAdapter } from '../storage';
 import {
 	document,
 	documentCategory,
@@ -398,14 +397,13 @@ export async function updateDocument(
 }
 
 /**
- * Deletes a document, every stored object of its files, and records the
- * event, inside the caller's transaction: the operation that calls it already
- * runs in one, and the objects are deleted before that commits, not after it.
- * A storage failure then rolls the rows back, so the action fails visibly and
- * a retry still finds every key. Deleting after the commit left an object
- * nothing named when the store failed, and the throw skipped the audit event
- * for a deletion that had happened. Repeating a delete is safe, because a
- * missing object counts as deleted.
+ * Deletes a document with its files and records the event, inside the
+ * caller's transaction, and returns the storage keys of the files. Their
+ * objects are the caller's to delete once that transaction has committed:
+ * deleted inside it, a rollback after the delete (a later statement, the
+ * COMMIT, a confirmation around the operation) leaves rows naming objects
+ * that are gone. Deleted after it, a store that fails leaves an object no row
+ * names, which the storage sweep collects.
  */
 export async function deleteDocument(
 	db: Db,
@@ -414,16 +412,14 @@ export async function deleteDocument(
 		actor: AuditActor;
 		ip: string | undefined;
 		ua?: string;
-		storage: StorageAdapter;
 	}
-): Promise<void> {
+): Promise<string[]> {
 	const files = await db
 		.select({ storageKey: documentFile.storageKey })
 		.from(documentFile)
 		.where(eq(documentFile.documentId, input.id));
 
 	await db.delete(document).where(eq(document.id, input.id));
-	for (const file of files) await input.storage.delete(file.storageKey);
 
 	await recordEvent(db, {
 		action: 'document.deleted',
@@ -434,6 +430,7 @@ export async function deleteDocument(
 		ua: input.ua,
 		meta: { files: files.length }
 	});
+	return files.map((file) => file.storageKey);
 }
 
 export async function setDocumentTranslation(
@@ -531,10 +528,11 @@ async function touchDocument(db: Pick<Db, 'update'>, documentId: string): Promis
 }
 
 /**
- * Removes a file row and its stored object, and records the event, in one
- * transaction, for the reason `deleteDocument` gives. Returns whether the file
- * existed on that document; nothing is recorded when it did not, so a double
- * submit does not log a second deletion.
+ * Removes a file row and records the event, in one transaction, and returns
+ * the row's storage key, whose object is the caller's to delete once its
+ * transaction has committed, for the reason `deleteDocument` gives. Returns
+ * null when the file did not exist on that document, and records nothing then,
+ * so a double submit does not log a second deletion.
  */
 export async function deleteDocumentFile(
 	db: Db,
@@ -546,9 +544,8 @@ export async function deleteDocumentFile(
 		ua?: string;
 		/** Set when a person confirmed an agent's pending deletion. */
 		confirmedVia?: ConfirmedVia;
-		storage: StorageAdapter;
 	}
-): Promise<boolean> {
+): Promise<string | null> {
 	return db.transaction(async (tx) => {
 		const [row] = await tx
 			.delete(documentFile)
@@ -556,10 +553,9 @@ export async function deleteDocumentFile(
 			// document deletes nothing and records no event under the wrong one.
 			.where(and(eq(documentFile.id, input.fileId), eq(documentFile.documentId, input.documentId)))
 			.returning({ storageKey: documentFile.storageKey });
-		if (!row) return false;
+		if (!row) return null;
 
 		await touchDocument(tx, input.documentId);
-		await input.storage.delete(row.storageKey);
 		await recordEvent(tx, {
 			action: 'document_file.deleted',
 			actor: input.actor,
@@ -572,7 +568,7 @@ export async function deleteDocumentFile(
 				...(input.confirmedVia && { confirmedVia: input.confirmedVia })
 			}
 		});
-		return true;
+		return row.storageKey;
 	});
 }
 

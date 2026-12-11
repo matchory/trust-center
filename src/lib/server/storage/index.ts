@@ -74,4 +74,29 @@ export async function verifyStorage(storage: StorageAdapter, bucket: string): Pr
 	}
 }
 
+/**
+ * Deletes objects whose rows a committed transaction removed. Never throws:
+ * the rows are gone, so the deletion happened whatever the store answers,
+ * and an object left behind is one no row names, which the `storage:sweep`
+ * job collects. Logged by key alone, which is opaque.
+ */
+export async function discardObjects(
+	storage: StorageAdapter,
+	keys: readonly string[]
+): Promise<void> {
+	for (const key of keys) {
+		await storage.delete(key).catch((cause: unknown) => {
+			console.error(
+				JSON.stringify({
+					level: 'warn',
+					scope: 'storage',
+					message: 'object left for the sweep',
+					key,
+					error: cause instanceof Error ? cause.message : String(cause)
+				})
+			);
+		});
+	}
+}
+
 export { createLocalStorage, newStorageKey } from './local';

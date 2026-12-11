@@ -90,10 +90,10 @@ export function createS3Storage(
 	/**
 	 * Retries what a remote store does transiently: a timeout, a dropped
 	 * connection, a 5xx or a 429 (S3's SlowDown is a 503). Local disk almost
-	 * never failed, and callers were written against that: the purge and the
-	 * document delete remove objects after their database transaction has
-	 * committed, so one transient answer would leave an object nothing refers
-	 * to. Every operation here is safe to repeat, because a key is written once
+	 * never failed, and callers were written against that: a document's objects
+	 * are removed after the transaction that deleted their rows has committed,
+	 * so one transient answer would leave an object nothing refers to until the
+	 * storage sweep finds it. Every operation here is safe to repeat, because a key is written once
 	 * and never reused. A 4xx is an answer, not a hiccup, and is returned at once.
 	 */
 	async function send(
