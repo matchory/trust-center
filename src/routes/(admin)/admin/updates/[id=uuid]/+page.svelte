@@ -126,13 +126,20 @@
 						/>
 					</Field>
 
-					{#if (form?.field === 'title' || form?.field === 'body') && form?.locale === locale}
+					{#if (form?.field === 'title' || form?.field === 'body') && form?.locale === locale && form?.message !== 'too-long'}
 						<p class="text-sm text-danger">{m.admin_error_required()}</p>
 					{/if}
 				</div>
 			</Panel>
 		{/snippet}
 	</LocaleTabs>
+
+	<!-- Outside the tabs: the locale at fault may be one the operator never opened. -->
+	{#if form?.message === 'too-long'}
+		<p data-testid="translation-too-long" class="mt-3 text-sm text-danger">
+			{m.admin_translation_too_long({ locale: form.locale ?? '' })}
+		</p>
+	{/if}
 
 	<Button variant="primary" data-testid="translation-save" class="mt-3">
 		{m.admin_save()}

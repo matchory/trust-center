@@ -1,5 +1,6 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listSubprocessorOptions } from '#lib/server/content/subprocessors.ts';
 import { getUpdateForAdmin } from '#lib/server/content/updates.ts';
@@ -10,6 +11,8 @@ import {
 	setUpdateTranslations,
 	updateUpdateOp
 } from '#lib/server/ops/content/updates.ts';
+import { TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
+import type { OpError } from '#lib/server/ops/errors.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -37,6 +40,25 @@ function publishedAt(value: FormDataEntryValue | null): string | null {
 	return Number.isNaN(date.getTime()) ? raw : date.toISOString();
 }
 
+/**
+ * A text past `TRANSLATION_MAX`, which the input's schema refuses on
+ * `translations.<locale>.<field>`, as the page shows it: under the form,
+ * naming its locale, since it may sit in a tab the operator never opened. The
+ * console set no bound before the operation did, so a post may already hold
+ * one; the default mapping would answer `translations`, which the page shows
+ * nowhere.
+ */
+function asTheUpdatePageReadsIt(cause: OpError, _event: unknown, input: unknown) {
+	if (cause.code !== 'invalid' || !cause.field) return;
+	const [top, locale, field] = cause.field.split('.');
+	if (top !== 'translations' || !locale || !field) return;
+	const translations = (input as { translations?: Record<string, Record<string, string>> })
+		.translations;
+	if ((translations?.[locale]?.[field] ?? '').length > TRANSLATION_MAX) {
+		return fail<AdminActionFailure>(400, { field, locale, message: 'too-long' });
+	}
+}
+
 // Every write is an operation (operations spec §Transports): the checks,
 // transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
@@ -58,6 +80,7 @@ export const actions: Actions = {
 			expectedUpdatedAt: form.get('expectedUpdatedAt'),
 			translations: translationsFromForm(form, getConfig().locales, ['title', 'body'])
 		}),
+		onFailure: asTheUpdatePageReadsIt,
 		fallbackField: 'title'
 	}),
 

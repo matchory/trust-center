@@ -728,6 +728,7 @@
 	"admin_token_value": "Das neue Token",
 	"admin_tokens_empty": "Noch keine Tokens.",
 	"admin_tokens_intro": "Mit API-Tokens können externe Systeme das Audit-Log lesen, Merkmale zu Domains melden oder Teamkonten per SCIM verwalten – jeweils nur im Rahmen ihrer Berechtigungen. Ein Token wird nur einmal angezeigt: beim Anlegen.",
+	"admin_translation_too_long": "Der Text in {locale} ist zu lang. Kürzen Sie jedes Feld auf höchstens 20.000 Zeichen.",
 	"admin_upload": "Hochladen",
 	"admin_valid_from": "Gültig ab",
 	"admin_valid_until": "Gültig bis",
