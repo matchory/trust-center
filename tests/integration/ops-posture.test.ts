@@ -395,4 +395,60 @@ describe('posture statement operations', () => {
 		});
 		expect(await events('posture.deleted', draft.id)).toHaveLength(1);
 	});
+
+	it('a pending delete fails as stale once the statement changed, and deletes nothing', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newStatement(inConsole(id));
+		const published = (await run(
+			'posture.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminPosture;
+		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
+		const renamed = (await run(
+			'posture.update',
+			agent,
+			updateInput(published, { published: true, slug: junk })
+		)) as AdminPosture;
+
+		// A version the agent sends is not the one kept: the server's own read is.
+		const refusal = (await caught(
+			run('posture.delete', agent, {
+				id: created.id,
+				expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
+			})
+		)) as { code: string; pendingActionId: string };
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		const [waiting] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(waiting).toMatchObject({
+			description: `Delete the published posture statement ${junk}`,
+			input: { id: created.id, expectedUpdatedAt: renamed.updatedAt }
+		});
+
+		await run(
+			'posture.update',
+			agent,
+			updateInput(renamed, { published: true, slug: created.slug })
+		);
+
+		const result = await confirmPendingAction(db, {
+			id: waiting!.id,
+			staffId: id,
+			via: 'console'
+		});
+		expect(result).toMatchObject({
+			outcome: 'failed',
+			error: { code: 'conflict', field: 'expectedUpdatedAt' }
+		});
+		expect(await run('posture.get', agent, { id: created.id })).toMatchObject({
+			slug: created.slug,
+			published: true
+		});
+		expect(await events('posture.deleted', created.id)).toHaveLength(0);
+	});
 });

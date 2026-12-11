@@ -26,6 +26,7 @@ import {
 	expectedUpdatedAt,
 	lockCurrent,
 	optionalDate,
+	pinUpdatedAt,
 	readTranslationInput,
 	sameSet,
 	translationsInput,
@@ -517,6 +518,7 @@ export const deleteDocumentFileOp = defineOperation({
 			.select({
 				slug: document.slug,
 				status: document.status,
+				updatedAt: document.updatedAt,
 				locale: documentFile.locale,
 				version: documentFile.version,
 				isCurrent: documentFile.isCurrent
@@ -541,9 +543,19 @@ export const deleteDocumentFileOp = defineOperation({
 		current?.locale
 			? `Delete the ${current.isCurrent ? 'current ' : ''}${current.locale} file (version ${current.version}) of the published document ${current.slug}`
 			: `Delete a file of the published document ${current?.slug ?? input.documentId}`,
-	input: z.object({ documentId: z.string().uuid(), fileId: z.string().uuid() }),
+	// The document's version, not a file's: a file has none, and the slug the
+	// description names is the document's (see controls.delete).
+	pin: pinUpdatedAt,
+	input: z.object({
+		documentId: z.string().uuid(),
+		fileId: z.string().uuid(),
+		expectedUpdatedAt: expectedUpdatedAt.optional()
+	}),
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
+		if (input.expectedUpdatedAt) {
+			await lockCurrent(ctx.db, document, input.documentId, input.expectedUpdatedAt);
+		}
 		const existed = await deleteDocumentFile(ctx.db, {
 			fileId: input.fileId,
 			documentId: input.documentId,

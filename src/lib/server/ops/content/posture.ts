@@ -17,9 +17,11 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
 	optionalText,
+	pinUpdatedAt,
 	publishOnly,
 	readTranslationInput,
 	translationsInput,
@@ -258,7 +260,11 @@ export const deletePostureOp = defineOperation({
 	// visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: postureStatement.slug, published: postureStatement.published })
+			.select({
+				slug: postureStatement.slug,
+				published: postureStatement.published,
+				updatedAt: postureStatement.updatedAt
+			})
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id))
 			// Locked: the runner decides the mode from this in the delete's own
@@ -269,9 +275,13 @@ export const deletePostureOp = defineOperation({
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current) =>
 		`Delete the published posture statement ${current?.slug ?? input.id}`,
-	input: byId,
+	pin: pinUpdatedAt,
+	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
+		if (input.expectedUpdatedAt) {
+			await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
+		}
 		if (!(await deletePosture(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'posture.deleted',

@@ -473,6 +473,76 @@ describe('document file operations', () => {
 		expect(event!.meta).toMatchObject({ documentId: created.id, confirmedVia: 'console' });
 	});
 
+	// The description names the document by the slug read when the agent asked,
+	// so the document's version is pinned with it (see controls.delete).
+	it('a pending delete_file fails as stale once the document changed, and deletes nothing', async () => {
+		const { confirmPendingAction, db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const uploaded = (await run('documents.upload_file', inConsole(id), {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		})) as { fileId: string };
+		const current = (await run('documents.get', inConsole(id), {
+			id: created.id
+		})) as AdminDocument;
+		const published = (await run('documents.set_status', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: current.updatedAt,
+			status: 'published'
+		})) as AdminDocument & { categoryId: string };
+		const rename = (from: AdminDocument, slug: string) =>
+			run('documents.update', agent, {
+				id: created.id,
+				expectedUpdatedAt: from.updatedAt,
+				slug,
+				categoryId: published.categoryId,
+				tier: 'request',
+				position: 0,
+				groupIds: []
+			}) as Promise<AdminDocument>;
+		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
+		const renamed = await rename(published, junk);
+
+		// A version the agent sends is not the one kept: the server's own read is.
+		const refusal = (await caught(
+			run('documents.delete_file', agent, {
+				documentId: created.id,
+				fileId: uploaded.fileId,
+				expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
+			})
+		)) as { code: string; pendingActionId: string };
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		const [waiting] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(waiting).toMatchObject({
+			description: `Delete the current de file (version 1) of the published document ${junk}`,
+			input: { fileId: uploaded.fileId, expectedUpdatedAt: renamed.updatedAt }
+		});
+
+		await rename(renamed, created.slug);
+
+		const before = await storedObjects();
+		const result = await confirmPendingAction(db, {
+			id: waiting!.id,
+			staffId: id,
+			via: 'console'
+		});
+		expect(result).toMatchObject({
+			outcome: 'failed',
+			error: { code: 'conflict', field: 'expectedUpdatedAt' }
+		});
+		expect(await storedObjects()).toBe(before);
+		expect(await events('document_file.deleted', uploaded.fileId)).toHaveLength(0);
+	});
+
 	it('the console form deleting a file that is already gone answers saved, and records one event', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id));

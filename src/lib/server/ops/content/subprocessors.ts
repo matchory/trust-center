@@ -16,10 +16,12 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
 	optionalDate,
 	optionalText,
+	pinUpdatedAt,
 	webAddress,
 	publishOnly,
 	readTranslationInput,
@@ -266,7 +268,11 @@ export const deleteSubprocessorOp = defineOperation({
 	// what visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: subprocessor.slug, published: subprocessor.published })
+			.select({
+				slug: subprocessor.slug,
+				published: subprocessor.published,
+				updatedAt: subprocessor.updatedAt
+			})
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id))
 			// Locked: the runner decides the mode from this in the delete's own
@@ -276,9 +282,13 @@ export const deleteSubprocessorOp = defineOperation({
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current) => `Delete the published subprocessor ${current?.slug ?? input.id}`,
-	input: byId,
+	pin: pinUpdatedAt,
+	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
+		if (input.expectedUpdatedAt) {
+			await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+		}
 		if (!(await deleteSubprocessor(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'subprocessor.deleted',

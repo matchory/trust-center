@@ -361,4 +361,60 @@ describe('certification operations', () => {
 			meta: { confirmedVia: 'console' }
 		});
 	});
+
+	it('a pending delete fails as stale once the certification changed, and deletes nothing', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newCertification(inConsole(id));
+		const published = (await run(
+			'certifications.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminCertification;
+		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
+		const renamed = (await run(
+			'certifications.update',
+			agent,
+			updateInput(published, { published: true, slug: junk })
+		)) as AdminCertification;
+
+		// A version the agent sends is not the one kept: the server's own read is.
+		const refusal = (await caught(
+			run('certifications.delete', agent, {
+				id: created.id,
+				expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
+			})
+		)) as { code: string; pendingActionId: string };
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		const [waiting] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(waiting).toMatchObject({
+			description: `Delete the published certification ${junk}`,
+			input: { id: created.id, expectedUpdatedAt: renamed.updatedAt }
+		});
+
+		await run(
+			'certifications.update',
+			agent,
+			updateInput(renamed, { published: true, slug: created.slug })
+		);
+
+		const result = await confirmPendingAction(db, {
+			id: waiting!.id,
+			staffId: id,
+			via: 'console'
+		});
+		expect(result).toMatchObject({
+			outcome: 'failed',
+			error: { code: 'conflict', field: 'expectedUpdatedAt' }
+		});
+		expect(await run('certifications.get', agent, { id: created.id })).toMatchObject({
+			slug: created.slug,
+			published: true
+		});
+		expect(await events('certification.deleted', created.id)).toHaveLength(0);
+	});
 });
