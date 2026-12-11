@@ -808,6 +808,7 @@
 	"audit_reason_idp_error": "the identity provider reported an error",
 	"audit_reason_missing_claims": "the identity provider did not say who was signing in",
 	"audit_reason_missing_username": "the identity provider sent no sign-in name",
+	"audit_reason_no_role": "the person is no longer in a group authorised to use this trust center",
 	"audit_reason_person_disabled": "the person's account is disabled",
 	"audit_reason_refresh_expired": "the refresh token had expired",
 	"audit_reason_refresh_reused": "the refresh token had already been used",

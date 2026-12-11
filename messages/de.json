@@ -808,6 +808,7 @@
 	"audit_reason_idp_error": "der Identitätsanbieter hat einen Fehler gemeldet",
 	"audit_reason_missing_claims": "der Identitätsanbieter hat nicht übermittelt, wer sich anmelden wollte",
 	"audit_reason_missing_username": "der Identitätsanbieter hat keinen Anmeldenamen übermittelt",
+	"audit_reason_no_role": "die Person gehört keiner Gruppe mehr an, die dieses Trust Center nutzen darf",
 	"audit_reason_person_disabled": "das Konto der Person ist deaktiviert",
 	"audit_reason_refresh_expired": "das Refresh-Token war abgelaufen",
 	"audit_reason_refresh_reused": "das Refresh-Token war bereits verwendet worden",

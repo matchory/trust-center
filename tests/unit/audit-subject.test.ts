@@ -312,6 +312,28 @@ describe('the audit sentence', () => {
 		);
 	});
 
+	it('says why the server ended a connection when a sign-in found no role', () => {
+		expect(
+			auditSubjectSentence(
+				row({
+					action: 'oauth_grant.revoked',
+					actorType: 'system',
+					actorId: null,
+					subjectType: 'oauth_grant',
+					meta: {
+						clientHost: 'agent.example',
+						resource: 'https://t.example/mcp',
+						reason: 'no_role'
+					}
+				}),
+				{},
+				EN
+			)
+		).toMatch(
+			/ — the person is no longer in a group authorised to use this trust center \(no_role\)$/
+		);
+	});
+
 	it('reads the reasons the system writes in English in the reader’s language', () => {
 		const disabled = (reason: string) =>
 			auditSubjectSentence(

@@ -2389,8 +2389,10 @@ serves integrations with API tokens (§15), and this one acts as a person.
 A connected agent keeps working until its person's last sign-in is older than
 `AGENT_SIGNIN_MAX_AGE_DAYS` (seven by default); then the person signs in again
 and reconnects it. Signing in also re-reads their role from your identity
-provider, so a demotion reaches the agent at the latest by then. Disabling a
-person, through SCIM (§15) or otherwise, stops their agent on its next call.
+provider, so a demotion reaches the agent at the latest by then. Deactivating
+a person through SCIM (§15) ends their connections at once, and reactivating
+them later does not bring any back. A sign-in refused because the person is no
+longer in either group (§4) ends their connections too.
 
 **Disconnect** on the Agents page ends a connection at once, and rejects
 anything it was still waiting on. Each person sees and ends their own; an admin
