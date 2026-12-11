@@ -453,7 +453,7 @@ no scheduler to configure.
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions. |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
-| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
+| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
@@ -482,7 +482,7 @@ reply code where there was one, such as `recipient_rejected (550 5.1.1)`:
 
 A failed row with no `last_error` and no attempts is a question from "Send a
 question" that was withdrawn unsent, because its request was approved or denied
-first.
+first, or because it had waited seven days without being sent.
 
 The server's own sentence is never stored: a bounce names the recipient, and
 this column is outside what a purge erases. The database refuses any other

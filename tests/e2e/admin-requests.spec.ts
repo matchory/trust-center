@@ -215,7 +215,7 @@ test('a question is mailed to the requester and the request stays open', async (
 	// One of the two sentences the rail has for a staff member with an address:
 	// where the answer lands, or that the question waits for a mail server.
 	expect(hint.trim()).toMatch(
-		/^(Schickt Ihre Frage per E-Mail an die anfragende Person\. Die Antwort geht an \S+, nicht in diese Konsole\.|Es ist kein Mailserver eingerichtet \(SMTP_URL\), daher wird die Frage jetzt nicht per E-Mail verschickt\. Sie bleibt in der Warteschlange .+)$/
+		/^(Schickt Ihre Frage per E-Mail an die anfragende Person\. Die Antwort geht an \S+, nicht in diese Konsole\.|Es ist kein Mailserver eingerichtet \(SMTP_URL\), daher wird die Frage jetzt nicht per E-Mail verschickt\. Sie wartet sieben Tage .+)$/
 	);
 
 	await page.getByTestId('decision-question').fill(question);
