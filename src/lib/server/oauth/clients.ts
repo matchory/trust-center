@@ -1,4 +1,5 @@
-import { lookup } from 'node:dns/promises';
+import { Resolver } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db';
 import { oauthClient } from '../db/schema';
@@ -31,21 +32,44 @@ const MAX_CACHE_MS = 24 * 60 * 60_000;
 /** A resolver that answers slowly is refused like a slow document. */
 const LOOKUP_TIMEOUT_MS = 3000;
 
-async function resolveAll(host: string): Promise<string[]> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Every address of `host`, in both families. Asked of the nameservers directly
+ * rather than through `dns.lookup`: that call runs on libuv's four-thread pool
+ * and cannot be cancelled, so four slow lookups, which anyone can cause by
+ * naming a client_id on a slow nameserver, would hold up every file read and
+ * every other lookup in the process long after their own timeout. The price is
+ * that `/etc/hosts` is not read: a client's host must be in the DNS.
+ *
+ * `servers` exists for the tests, which run a nameserver of their own.
+ */
+export async function resolveAll(
+	host: string,
+	opts: { servers?: string[]; timeoutMs?: number } = {}
+): Promise<string[]> {
+	// A resolver looks an address up as if it were a name; `lookup` returned it.
+	if (isIP(host)) return [host];
+
+	const resolver = new Resolver({ timeout: 1000, tries: 2 });
+	if (opts.servers) resolver.setServers(opts.servers);
+	// One deadline for both questions and every retry: `cancel` rejects what is
+	// still outstanding.
+	const deadline = setTimeout(() => resolver.cancel(), opts.timeoutMs ?? LOOKUP_TIMEOUT_MS);
+	// A host with addresses in one family only is ordinary; any other failure
+	// of either question refuses the host, since the family that failed is the
+	// one whose addresses went unchecked.
+	const orNone = (cause: NodeJS.ErrnoException): string[] => {
+		if (cause.code === 'ENODATA') return [];
+		throw cause;
+	};
 	try {
-		const entries = await Promise.race([
-			lookup(host, { all: true }),
-			new Promise<never>((_, reject) => {
-				timer = setTimeout(
-					() => reject(new Error(`resolving ${host} took more than ${LOOKUP_TIMEOUT_MS} ms`)),
-					LOOKUP_TIMEOUT_MS
-				);
-			})
+		const [v4, v6] = await Promise.all([
+			resolver.resolve4(host).catch(orNone),
+			resolver.resolve6(host).catch(orNone)
 		]);
-		return entries.map((entry) => entry.address);
+		return [...v4, ...v6];
 	} finally {
-		clearTimeout(timer);
+		clearTimeout(deadline);
+		resolver.cancel();
 	}
 }
 
