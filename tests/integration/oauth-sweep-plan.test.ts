@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { schema, type Db } from '../../src/lib/server/db';
+import { createGrant } from '../../src/lib/server/oauth/grants';
 import { sweepOAuthTokens } from '../../src/lib/server/oauth/tokens';
+import { seedStaff } from '../setup/fixtures';
 
 /**
  * The hourly token sweep must not read the whole table. Spent refresh tokens
@@ -22,15 +26,41 @@ let db: Db;
 /** Every statement the query builder emitted, in order. */
 let logged: { query: string; params: unknown[] }[] = [];
 
-beforeAll(() => {
+/** The grant the planner's rows hang from, with what it needs to exist. */
+let fixture: { staffId: string; clientId: string; grantId: string };
+
+beforeAll(async () => {
 	sql = postgres(process.env.TEST_DATABASE_URL!, { max: 2 });
 	db = drizzle(sql, {
 		schema,
 		logger: { logQuery: (query, params) => logged.push({ query, params }) }
 	});
+
+	const staffId = await seedStaff(db);
+	const [client] = await db
+		.insert(schema.oauthClient)
+		.values({
+			clientIdUrl: `https://agent.example/oauth/client.json?${randomUUID()}`,
+			host: 'agent.example',
+			metadata: {},
+			fetchedAt: new Date(),
+			cacheUntil: new Date()
+		})
+		.returning();
+	const grantId = await createGrant(db, {
+		staffId,
+		clientId: client!.id,
+		clientHost: 'agent.example',
+		resource: 'https://trust.example.com/mcp'
+	});
+	fixture = { staffId, clientId: client!.id, grantId };
 });
 
 afterAll(async () => {
+	await db.delete(schema.oauthToken).where(eq(schema.oauthToken.grantId, fixture.grantId));
+	await db.delete(schema.oauthGrant).where(eq(schema.oauthGrant.id, fixture.grantId));
+	await db.delete(schema.oauthClient).where(eq(schema.oauthClient.id, fixture.clientId));
+	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, fixture.staffId));
 	await sql.end();
 });
 
@@ -47,6 +77,18 @@ async function sweepPlans(): Promise<string[]> {
 	if (statements.length === 0) throw new Error('sweepOAuthTokens emitted no statement');
 
 	return sql.begin(async (tx) => {
+		// The table as it is in use: a few thousand spent refresh tokens and next
+		// to nothing unspent. Without them every index is one page and the
+		// planner's pick between two that both avoid a scan is a coin toss, which
+		// the rows other files left behind then decide. Rolled back with the
+		// transaction, statistics included.
+		await tx.unsafe(
+			`INSERT INTO oauth_token (grant_id, kind, token_hash, expires_at, used_at)
+			 SELECT $1, 'refresh', 'plan-' || g || '-' || gen_random_uuid(), now() + interval '30 days', now()
+			 FROM generate_series(1, 5000) g`,
+			[fixture.grantId]
+		);
+		await tx.unsafe('ANALYZE oauth_token');
 		await tx.unsafe('SET LOCAL enable_seqscan = off');
 		const plans: string[] = [];
 		for (const statement of statements) {
