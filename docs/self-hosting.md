@@ -2404,7 +2404,10 @@ serves integrations with API tokens (§15), and this one acts as a person.
   field at fault where there is one: 400 `invalid`, 403 `forbidden`, 404
   `not_found`, 409 `conflict` or `precondition`. A request that waits for its
   person answers **202** `confirmation_required` with the pending action's id.
-  No answer is cached.
+  The route's own refusals carry `{"error": …}` instead: 401 without a token
+  this API accepts, 413 for a body over the limit, 415 for one that is not
+  `application/json`, and 429 past `MCP_RATE_LIMIT_PER_MINUTE`. An operation
+  that needs no input may be called with an empty body. No answer is cached.
 
 ### How long a connection lasts, and ending one
 

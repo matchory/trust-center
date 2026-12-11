@@ -440,6 +440,42 @@ describe('/api/v2/openapi.json', () => {
 		expect(Object.keys(document.paths).sort()).toEqual(expected);
 		expect(document.paths['/test_api.admin_only']!.post['x-required-role']).toBe('admin');
 	});
+
+	// What the document says must be what the route does: each answer a POST
+	// to an operation can get, an empty body where the route reads one as `{}`,
+	// and how to connect.
+	it('states the answers, the body and the connection as the route has them', async () => {
+		const { openApiDocument } = await import('../../src/lib/server/ops/openapi');
+		const { getOperation, listOperations } = await import('../../src/lib/server/ops/index');
+		const document = openApiDocument(BASE, listOperations()) as unknown as {
+			paths: Record<
+				string,
+				{ post: { requestBody: { required: boolean }; responses: Record<string, unknown> } }
+			>;
+			components: { securitySchemes: { oauth: { description: string } } };
+		};
+
+		for (const [path, { post }] of Object.entries(document.paths)) {
+			expect(Object.keys(post.responses).sort(), path).toEqual(
+				['200', '202', '400', '401', '403', '404', '409', '413', '415', '429'].sort()
+			);
+			const op = getOperation(path.slice(1))!;
+			expect(post.requestBody.required, path).toBe(!op.input.safeParse({}).success);
+		}
+		expect(document.paths['/test_api.admin_only']!.post.requestBody.required).toBe(false);
+		expect(document.paths['/controls.create']!.post.requestBody.required).toBe(true);
+
+		const { description } = document.components.securitySchemes.oauth;
+		expect(description).toContain(`exactly one \`resource\`, \`${BASE}/api/v2\``);
+		expect(description).toContain('Client ID Metadata Document');
+	});
+
+	// The route answers an empty body as `{}`; the document says it may be empty.
+	it('an operation that takes nothing is called with an empty body', async () => {
+		const { token } = await connected();
+		const { status } = await route('controls.list', { token });
+		expect(status).toBe(200);
+	});
 });
 
 /**
