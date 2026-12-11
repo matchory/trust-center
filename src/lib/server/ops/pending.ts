@@ -171,6 +171,16 @@ export async function confirmPendingAction(
 	const result = await db.transaction(async (raw) => {
 		// A transaction carries the same query API as `Db`, as in `runOperation`.
 		const tx = raw as unknown as Db;
+		// The person before the claim. What the operation writes can name them
+		// (a file's uploader), which takes this lock anyway, but only after the
+		// action is claimed; a refused sign-in or a SCIM deactivation locks the
+		// person and then waits on that claimed action. Taken first, the two
+		// lock in the same order and one simply waits for the other.
+		await tx
+			.select({ id: staffUser.id })
+			.from(staffUser)
+			.where(eq(staffUser.id, target.staffUserId))
+			.for('key share');
 		const row = await claim(tx, input.id, now);
 		const op = getOperation(row.operation);
 

@@ -333,6 +333,117 @@ describe('document file operations', () => {
 		expect(decided!.input).toEqual({});
 	});
 
+	// The file row names its uploader, so its insert takes a key-share lock on
+	// the person's row. A refused sign-in locks that row and then waits on the
+	// pending action this confirmation has claimed: the confirmation must hold
+	// the person first, or the two wait on each other.
+	it('confirming an upload while a refused sign-in ends the agent does not deadlock', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const { revokeStaffGrants } = await import('../../src/lib/server/oauth/grants');
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		await run('documents.set_status', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			status: 'published'
+		});
+		const { pendingActionId } = (await caught(
+			run('documents.upload_file', agent, {
+				documentId: created.id,
+				locale: 'en',
+				filename: 'report.pdf',
+				contentBase64: base64(await pdf()),
+				validFrom: null,
+				validUntil: null
+			})
+		)) as { pendingActionId: string };
+
+		// The confirmation, paused for a moment once it has claimed the action.
+		let claimed!: () => void;
+		const hasClaimed = new Promise<void>((resolve) => (claimed = resolve));
+		const pausing = new Proxy(db, {
+			get(inner, property) {
+				const value = Reflect.get(inner, property, inner);
+				if (property !== 'transaction') {
+					return typeof value === 'function' ? value.bind(inner) : value;
+				}
+				return (body: (tx: typeof db) => Promise<unknown>) =>
+					inner.transaction((tx) =>
+						body(
+							new Proxy(tx as unknown as typeof db, {
+								get(txInner, txProperty) {
+									const member = Reflect.get(txInner, txProperty, txInner);
+									if (txProperty !== 'update') {
+										return typeof member === 'function' ? member.bind(txInner) : member;
+									}
+									return (table: Parameters<typeof db.update>[0]) => {
+										const builder = txInner.update(table);
+										if (table !== schema.pendingAction) return builder;
+										const set = builder.set.bind(builder);
+										builder.set = ((values: never) => {
+											const where = set(values);
+											const run = where.where.bind(where);
+											where.where = ((condition: never) => {
+												const query = run(condition);
+												const returning = query.returning.bind(query);
+												query.returning = (() =>
+													returning().then(async (rows: unknown) => {
+														claimed();
+														await new Promise((resolve) => setTimeout(resolve, 400));
+														return rows;
+													})) as never;
+												return query;
+											}) as never;
+											return where;
+										}) as never;
+										return builder;
+									};
+								}
+							})
+						)
+					);
+			}
+		});
+
+		const confirming = confirmPendingAction(pausing, {
+			id: pendingActionId,
+			staffId: id,
+			via: 'console'
+		});
+		// Not awaited before the race: with the person held first, the claim may
+		// only come once the refusal below has committed, and then it finds the
+		// grant revoked.
+		await Promise.race([hasClaimed, new Promise((resolve) => setTimeout(resolve, 200))]);
+		// What a refused sign-in commits (the callback's `refuseAgents`).
+		const refusing = db.transaction(async (tx) => {
+			await tx
+				.select({ id: schema.staffUser.id })
+				.from(schema.staffUser)
+				.where(eq(schema.staffUser.id, id))
+				.for('update');
+			await tx
+				.update(schema.staffUser)
+				.set({ lastLoginAt: null })
+				.where(eq(schema.staffUser.id, id));
+			await revokeStaffGrants(tx as unknown as typeof db, { staffId: id, reason: 'no_role' });
+		});
+
+		const [confirmed, refused] = await Promise.allSettled([confirming, refusing]);
+		const deadlocked = (result: PromiseSettledResult<unknown>) =>
+			result.status === 'rejected' &&
+			/deadlock|40P01/.test(String((result.reason as Error).cause ?? result.reason));
+		expect(deadlocked(confirmed)).toBe(false);
+		expect(deadlocked(refused)).toBe(false);
+		expect(refused.status).toBe('fulfilled');
+		expect(confirmed).toMatchObject({ status: 'fulfilled', value: { outcome: 'confirmed' } });
+		const [grant] = await db
+			.select({ revokedAt: schema.oauthGrant.revokedAt })
+			.from(schema.oauthGrant)
+			.where(eq(schema.oauthGrant.id, agent.via.grantId));
+		expect(grant!.revokedAt).not.toBeNull();
+	});
+
 	it('invalid base64, a non-PDF and a PDF over MAX_PDF_PAGES are invalid on contentBase64 and store nothing', async () => {
 		const id = await person();
 		const agent = await agentOf(id);
