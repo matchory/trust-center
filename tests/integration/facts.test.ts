@@ -13,6 +13,7 @@ import {
 	readFacts,
 	UnknownLabel
 } from '../../src/lib/server/api/facts';
+import { rejectionCause } from '../helpers/db';
 import { seedStaff } from '../setup/fixtures';
 
 let db: Db;
@@ -206,4 +207,27 @@ describe('deleteFact', () => {
 		expect(await deleteFact(db, { id, staffId })).toBe(false);
 		expect(await queryEvents(db, { action: 'api.fact.deleted', subjectId: id })).toHaveLength(0);
 	});
+});
+
+// The lookup matches stored patterns by equality against lowercase candidates,
+// so a pattern written any other way would stop matching without a word. The
+// writer normalises; the database refuses whatever did not come through it.
+describe('domain_label.pattern', () => {
+	it.each(['Acme.example', ' acme.example', 'acme.example '])(
+		'refuses %j, which is not in normal form',
+		async (pattern) => {
+			const { tokenId } = await scopedToken(['normal']);
+			const [held] = await db
+				.select({ labelId: apiTokenLabel.labelId })
+				.from(apiTokenLabel)
+				.where(eq(apiTokenLabel.tokenId, tokenId));
+			const row = { labelId: held!.labelId, assertedBy: tokenId };
+
+			// The same fact in normal form is accepted, so the refusal is the spelling's.
+			await db.insert(domainLabel).values({ ...row, pattern: pattern.trim().toLowerCase() });
+			expect(await rejectionCause(db.insert(domainLabel).values({ ...row, pattern }))).toContain(
+				'domain_label_pattern_normal'
+			);
+		}
+	);
 });
