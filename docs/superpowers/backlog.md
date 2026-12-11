@@ -53,6 +53,18 @@ rests on argument rather than a run, it says so.
   was expected) and passed in the next full run. Not reproduced is not fixed. What to do: run it
   with `--sequence.shuffle.files --sequence.shuffle.tests` and in combination with the files that
   write audit-sink state, and find the leftover row.
+- **`FAQ-CATEGORY-LOCALE` — an FAQ category is one string, shown in every locale.**
+  `answer.category` is plain text, and the FAQ page renders it verbatim as the group heading
+  (`src/routes/(portal)/faq/+page.svelte`), so a German visitor reads the English heading. Found
+  in the first content import (12 Dec 2026): "Data protection", "Security", "AI" and "Contact"
+  have no German. What to do: decide between translatable FAQ categories (a table with a
+  translation per locale, like document categories) and a translation on the answer; either
+  needs a migration and a change to `answers.create`/`update`, whose `category` names a group.
+- **`POSTURE-LINK-CERTIFICATIONS` — a posture statement cannot point at the certifications.**
+  `PORTAL_SECTION_KEYS` has no certifications entry, because certifications have no page of
+  their own: they are a band on the portal's home page. The ISO/IEC 27001 statement was imported
+  with no link for that reason. What to do: decide whether a link may target a band on the home
+  page, or whether certifications get a section.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
