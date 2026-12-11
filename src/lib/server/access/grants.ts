@@ -548,13 +548,20 @@ export async function mayDownload(
 	return (await grantedDocuments(db, requesterId, { ...options, documentId })).length > 0;
 }
 
-export async function revokeGrant(db: Db, grantId: string, staffUserId: string): Promise<void> {
+/**
+ * Answers whether this call revoked the grant, so a caller records the event
+ * only then: a second submit, or an id naming no grant, revokes nothing.
+ */
+export async function revokeGrant(db: Db, grantId: string, staffUserId: string): Promise<boolean> {
 	// The `revoked_at IS NULL` predicate keeps a second revocation from moving
 	// the timestamp — the first one is when access actually ended.
-	await db
+	const revoked = await db
 		.update(accessGrant)
 		.set({ revokedAt: new Date(), revokedByStaffId: staffUserId })
-		.where(and(eq(accessGrant.id, grantId), isNull(accessGrant.revokedAt)));
+		.where(and(eq(accessGrant.id, grantId), isNull(accessGrant.revokedAt)))
+		.returning({ id: accessGrant.id });
+
+	return revoked.length > 0;
 }
 
 export interface AdminGrantRow {
