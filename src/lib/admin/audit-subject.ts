@@ -721,6 +721,21 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 };
 
 /**
+ * Events an agent makes with what its connection gives it, said as the
+ * agent's own: the actor already names the connection, so the subject the
+ * shared template would add ("the agent connection to …") says it twice.
+ * Only for an actor with an agent; the same action by the person in person
+ * (a revocation on the Agents page) takes the shared template.
+ */
+const AGENT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
+	'oauth_grant.code_exchanged': m.audit_sentence_agent_code_exchanged,
+	'oauth_grant.token_refreshed': m.audit_sentence_agent_token_refreshed,
+	'oauth_grant.revoked': m.audit_sentence_agent_revoked,
+	'mcp.call_refused': m.audit_sentence_agent_call_refused,
+	'api_v2.call_refused': m.audit_sentence_agent_call_refused
+};
+
+/**
  * A request an access rule decided at verification. `verify.ts` writes these
  * with the requester as actor, because the requester's click is what ran the
  * rule — so the shared template would read "anna@… approved the request from
@@ -769,6 +784,8 @@ export interface SentenceRow {
 	readonly actorId: string | null;
 	readonly subjectType: string | null;
 	readonly subjectId: string | null;
+	/** The agent's host when the person acted through one (`AuditActor`'s `via`). */
+	readonly actorClientHost?: string | null;
 	/**
 	 * `unknown`, not `Record<string, unknown>`. `meta` is jsonb: drizzle types it
 	 * as `{}` on the server and it crosses the load boundary as `unknown`, and
@@ -888,10 +905,16 @@ export function auditSubjectSentence(
 	names: AuditNames,
 	options?: MessageLocale
 ): string {
-	const actor = actorName(row, names, options);
+	// A person acting through an agent is not the person in person: the
+	// sentence names the agent, as the actor column does (operations spec
+	// §Audit attribution).
+	const agentHost = row.actorType === 'staff' ? row.actorClientHost : null;
+	const person = actorName(row, names, options);
+	const actor = agentHost ? m.audit_actor_agent_of({ person, host: agentHost }, options) : person;
 	const spec = AUDIT_SUBJECT[row.action];
 	const verb = row.action.slice(row.action.lastIndexOf('.') + 1);
 	const template =
+		(agentHost ? AGENT_ACTION_SENTENCE[row.action] : undefined) ??
 		(row.actorType === 'requester' ? RULE_DECISION_SENTENCE[row.action] : undefined) ??
 		AUDIT_ACTION_SENTENCE[row.action] ??
 		AUDIT_VERB_SENTENCE[verb as AuditVerb];

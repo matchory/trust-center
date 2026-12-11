@@ -312,6 +312,61 @@ describe('the audit sentence', () => {
 		);
 	});
 
+	describe('an event an agent made for its person', () => {
+		const agent = (action: string, over: Partial<SentenceRow> = {}) =>
+			row({
+				action,
+				actorClientHost: 'agent.example',
+				subjectType: 'oauth_grant',
+				meta: { clientHost: 'agent.example' },
+				...over
+			});
+
+		it.each([
+			[
+				'oauth_grant.code_exchanged',
+				'the agent of l.reiter (agent.example) collected its first tokens'
+			],
+			['oauth_grant.token_refreshed', 'the agent of l.reiter (agent.example) renewed its tokens'],
+			['oauth_grant.revoked', 'the agent of l.reiter (agent.example) ended its own connection'],
+			['mcp.call_refused', 'the agent of l.reiter (agent.example) made a call and was refused'],
+			['api_v2.call_refused', 'the agent of l.reiter (agent.example) made a call and was refused']
+		])('%s reads as the agent’s', (action, sentence) => {
+			expect(auditSubjectSentence(agent(action), STAFF, EN)).toBe(sentence);
+		});
+
+		it('an operation it ran reads as the agent’s, with its subject', () => {
+			expect(
+				auditSubjectSentence(
+					agent('control.updated', { subjectType: 'control', meta: { slug: 'mfa' } }),
+					STAFF,
+					EN
+				)
+			).toBe('the agent of l.reiter (agent.example) updated control mfa');
+		});
+
+		it('reads as the agent’s in German too', () => {
+			expect(auditSubjectSentence(agent('oauth_grant.token_refreshed'), STAFF, DE)).toBe(
+				'der Agent von l.reiter (agent.example) erneuerte seine Tokens'
+			);
+		});
+
+		// The person revoking in the console carries no agent: the person in person.
+		it('a revocation the person made reads as theirs', () => {
+			expect(
+				auditSubjectSentence(
+					row({
+						action: 'oauth_grant.revoked',
+						subjectType: 'oauth_grant',
+						meta: { clientHost: 'agent.example' }
+					}),
+					STAFF,
+					EN
+				)
+			).toBe('l.reiter revoked the agent connection to agent.example');
+		});
+	});
+
 	it('says why a bearer token was turned away', () => {
 		expect(
 			auditSubjectSentence(

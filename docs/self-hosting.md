@@ -2415,8 +2415,10 @@ the agent.
 
 ### In the audit log
 
-An event made through an agent reads as the person, followed by "through agent"
-and the client's host. Its IP address and browser are those of the agent's
+An event made through an agent names the person followed by "through agent"
+and the client's host, and its sentence is the agent's: "the agent of
+l.reiter (claude.ai) renewed its tokens", "the agent of l.reiter (claude.ai)
+updated control mfa". Its IP address and browser are those of the agent's
 connection, not of the person. The archive carries both as format version 2
 (§13).
 
