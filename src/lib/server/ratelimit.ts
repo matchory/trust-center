@@ -38,10 +38,9 @@ export async function consumeRateLimit(
 	input: { key: string; limit: number; windowSeconds: number; cost?: number }
 ): Promise<RateLimitResult> {
 	// What this call spends: one, unless one request carries several units of
-	// what the limit counts (a batch of MCP messages).
+	// what the limit counts (a batch of MCP messages, a list of invitations).
 	const cost = input.cost ?? 1;
 	const window = sql`make_interval(secs => ${input.windowSeconds})`;
-	const cost = input.cost ?? 1;
 
 	const rows = await db
 		.insert(rateLimit)
