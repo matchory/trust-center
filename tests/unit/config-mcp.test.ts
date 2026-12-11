@@ -21,7 +21,9 @@ describe('MCP settings', () => {
 		expect(parseConfig(valid, COMPILED).mcp).toEqual({
 			enabled: false,
 			agentSignInMaxAgeDays: 7,
-			rateLimitPerMinute: 120
+			rateLimitPerMinute: 120,
+			trustedIssuers: [],
+			emailDomains: []
 		});
 	});
 
@@ -36,7 +38,13 @@ describe('MCP settings', () => {
 				},
 				COMPILED
 			).mcp
-		).toEqual({ enabled: true, agentSignInMaxAgeDays: 3, rateLimitPerMinute: 30 });
+		).toEqual({
+			enabled: true,
+			agentSignInMaxAgeDays: 3,
+			rateLimitPerMinute: 30,
+			trustedIssuers: [],
+			emailDomains: []
+		});
 	});
 
 	it('refuses a sign-in window of zero days', () => {
@@ -44,4 +52,44 @@ describe('MCP settings', () => {
 			/AGENT_SIGNIN_MAX_AGE_DAYS/
 		);
 	});
+
+	it('reads issuers and domains, comma or whitespace separated', () => {
+		const mcp = parseConfig(
+			{
+				...valid,
+				AGENT_TRUSTED_ISSUERS:
+					'https://identity.anthropic.com/issuers/abc, https://identity.anthropic.com/issuers/def',
+				AGENT_EMAIL_DOMAINS: 'Matchory.com  example.org'
+			},
+			COMPILED
+		).mcp;
+
+		expect(mcp.trustedIssuers).toEqual([
+			'https://identity.anthropic.com/issuers/abc',
+			'https://identity.anthropic.com/issuers/def'
+		]);
+		expect(mcp.emailDomains).toEqual(['matchory.com', 'example.org']);
+	});
+
+	it.each([
+		'https://identity.anthropic.com/issuers/abc/',
+		'http://identity.anthropic.com/issuers/abc',
+		'https://identity.anthropic.com.evil.example/issuers/abc',
+		'https://identity.anthropic.com/issuers/',
+		'https://identity.anthropic.com/issuers/a/b',
+		'https://identity.anthropic.com/issuers/abc?x=1'
+	])('refuses a non-Claude or malformed issuer: %s', (issuer) => {
+		expect(() => parseConfig({ ...valid, AGENT_TRUSTED_ISSUERS: issuer }, COMPILED)).toThrow(
+			/AGENT_TRUSTED_ISSUERS/
+		);
+	});
+
+	it.each(['https://matchory.com', '@matchory.com'])(
+		'refuses a domain with a scheme or an @: %s',
+		(domain) => {
+			expect(() => parseConfig({ ...valid, AGENT_EMAIL_DOMAINS: domain }, COMPILED)).toThrow(
+				/AGENT_EMAIL_DOMAINS/
+			);
+		}
+	);
 });
