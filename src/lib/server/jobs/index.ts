@@ -13,6 +13,7 @@ import { getMailer, MailNotConfigured } from '../mail';
 import { drainOutbox } from '../mail/queue';
 import { redactDeliveredMail, sweepEventDeliveries, sweepRateLimits } from '../retention';
 import { getStorage } from '../storage';
+import { sweepStorage } from '../storage/sweep';
 import { sweepUnconfirmedSubscriptions } from '../subscriptions';
 import { notifySubscribers } from '../subscriptions/notify';
 import { runJob } from './runner';
@@ -179,6 +180,16 @@ export const JOBS: readonly Job[] = [
 			// Agents' clients that were asked about and never consented to, folded
 			// in likewise: with agents off the table is empty.
 			await sweepUnusedClients(db);
+		}
+	},
+	// Daily: an object no row names costs only space, and the sweep lists the
+	// whole store. Under the lock like the rest, so two replicas never list and
+	// delete at once; it deletes a bounded number per run.
+	{
+		name: 'storage:sweep',
+		everyMs: 24 * 60 * 60 * 1000,
+		run: async (db) => {
+			await sweepStorage(db, getStorage());
 		}
 	},
 	{

@@ -63,7 +63,7 @@ refusal is recorded in the audit log.
 | `STORAGE_DIR` | no | `/data/storage` | Where uploaded documents and branding assets are written when no bucket is configured. Must be a persistent volume. Nothing here is ever served directly; every read goes through the audited download endpoint. Ignored once `STORAGE_S3_BUCKET` is set. |
 | `STORAGE_S3_BUCKET` | no | — | An S3-compatible bucket for uploads, in place of `STORAGE_DIR`. Required together with `_REGION`, `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY`; setting some and not others refuses to boot. See §6. |
 | `STORAGE_S3_REGION` | with a bucket | — | Region for request signing. |
-| `STORAGE_S3_ACCESS_KEY_ID` | with a bucket | — | Access key. It needs get, put and delete on objects in the bucket, and should be allowed to list it — see §6 for why. |
+| `STORAGE_S3_ACCESS_KEY_ID` | with a bucket | — | Access key. It needs get, put and delete on objects in the bucket, and to list it — see §6 for why. |
 | `STORAGE_S3_SECRET_ACCESS_KEY` | with a bucket | — | Secret for the access key. |
 | `STORAGE_S3_ENDPOINT` | no | — | An `http://` or `https://` URL for a store other than AWS (MinIO, Cloudflare R2, Hetzner, Wasabi and the like), addressed path-style. Leave unset for AWS S3. |
 | `STORAGE_S3_PREFIX` | no | — | A path inside the bucket that every object is written under, for a bucket shared with something else. Segments of letters, digits, `.`, `_` and `-`, separated by `/`; leading and trailing slashes are ignored. This and `STORAGE_S3_ENDPOINT` refuse to boot without a bucket. |
@@ -278,12 +278,19 @@ so the container needs no volume and can be replaced or moved freely.
   watermark where the tier requires it, and write the audit event. A public
   bucket would let anyone who learns a key skip all three.
 - **Permissions:** the keys need get, put and delete on objects in the bucket
-  (on AWS, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject`), and should
-  also be allowed to list it (`s3:ListBucket` on the bucket itself). The app
-  never lists anything, but without that permission AWS answers a request for
-  a missing object with *access denied* instead of *not found*. A document
-  whose file has gone missing then fails with a server error rather than a
-  plain "not found", and the error looks the same as wrong credentials.
+  (on AWS, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject`), and to list
+  it (`s3:ListBucket` on the bucket itself). The daily `storage:sweep` job
+  (§7a) lists the bucket, under `STORAGE_S3_PREFIX` when one is set; without
+  the permission it fails and logs the error every day. Without it AWS also
+  answers a request for a missing object with *access denied* instead of
+  *not found*, so a document whose file has gone missing fails with a server
+  error rather than a plain "not found", and the error looks the same as wrong
+  credentials.
+- **One deployment per bucket or prefix.** The sweep deletes every object
+  older than a day that this deployment's database does not name. Two
+  deployments sharing a bucket under the same prefix delete each other's
+  files, and so does one started against an empty or a different database:
+  to it, every file is one no row names.
 - **Checked at startup.** The app writes a one-byte object and deletes it
   again before it serves anything. If either fails, it logs
   `Storage check failed for bucket "…"` with the HTTP status (or `timeout`,
@@ -455,6 +462,7 @@ no scheduler to configure.
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
+| `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. At most 1,000 per run, recorded in the audit log as one event with the count. It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
 than one replica is safe: a second instance whose tick overlaps skips that round

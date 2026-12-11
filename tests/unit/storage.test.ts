@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -32,6 +32,26 @@ describe('newStorageKey', () => {
 });
 
 storageContract('local storage', () => storage);
+
+describe('local storage listing', () => {
+	it('lists only what has the shape of a key, in key order', async () => {
+		// A file an operator left in the volume is not the store's to report,
+		// and so never the sweep's to delete.
+		const own = await mkdtemp(join(tmpdir(), 'tc-storage-list-'));
+		const local = createLocalStorage(own);
+		const keys = [newStorageKey(), newStorageKey(), newStorageKey()].sort();
+		for (const key of keys) await local.put(key, new Uint8Array([1]));
+		await writeFile(join(own, 'notes.txt'), 'x');
+		await mkdir(join(own, 'ab', 'cd'), { recursive: true });
+		await writeFile(join(own, 'ab', 'cd', 'not-a-key'), 'x');
+
+		const listed: string[] = [];
+		for await (const object of local.list()) listed.push(object.key);
+
+		expect(listed).toEqual(keys);
+		await rm(own, { recursive: true, force: true });
+	});
+});
 
 describe('discardObjects', () => {
 	it('tries every key, and a store that refuses fails nothing', async () => {

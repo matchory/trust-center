@@ -9,6 +9,12 @@ export interface StoredObject {
 	sha256: string;
 }
 
+/** An object as a listing reports it: its key and when it was written, nothing else. */
+export interface ListedObject {
+	key: string;
+	modifiedAt: Date;
+}
+
 /**
  * The storage boundary (spec §6.4). Keys are opaque and generated; no method
  * accepts a caller-supplied filename, and no implementation may expose a
@@ -20,6 +26,13 @@ export interface StorageAdapter {
 	stream(key: string): Promise<ReadableStream<Uint8Array>>;
 	stat(key: string): Promise<{ size: number } | null>;
 	delete(key: string): Promise<void>;
+	/**
+	 * Every object of this store, read lazily a page at a time, so a large
+	 * bucket is never held in memory. Only keys of `newStorageKey`'s shape are
+	 * reported: anything else under the directory or the prefix is not this
+	 * store's, and so never the storage sweep's to delete.
+	 */
+	list(): AsyncIterable<ListedObject>;
 }
 
 export class StorageObjectNotFound extends Error {
@@ -38,7 +51,7 @@ export class StorageObjectNotFound extends Error {
  */
 export class StorageError extends Error {
 	constructor(
-		readonly operation: 'put' | 'stream' | 'stat' | 'delete',
+		readonly operation: 'put' | 'stream' | 'stat' | 'delete' | 'list',
 		readonly status: number | 'timeout' | 'network',
 		/** For `network`: the system error code, such as `ENOTFOUND`, when there is one. */
 		readonly code?: string

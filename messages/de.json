@@ -764,6 +764,16 @@
 	],
 	"audit_detail_filename": "{filename}",
 	"audit_detail_locales": "{locales}",
+	"audit_detail_object_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Datei",
+				"countPlural=other": "{count} Dateien"
+			}
+		}
+	],
 	"audit_detail_pattern": "{pattern}",
 	"audit_detail_reason": "{reason}",
 	"audit_detail_reason_code": "{explanation} ({reason})",
@@ -928,6 +938,8 @@
 	"audit_subject_setting_named": "die Einstellungen „{name}“",
 	"audit_subject_staff": "ein Teammitglied",
 	"audit_subject_staff_named": "{name}",
+	"audit_subject_stored_object": "gespeicherte Dateien, auf die kein Datensatz verwies",
+	"audit_subject_stored_object_named": "gespeicherte Dateien, auf die kein Datensatz verwies",
 	"audit_subject_subprocessor": "einen Unterauftragsverarbeiter",
 	"audit_subject_subprocessor_named": "den Unterauftragsverarbeiter {name}",
 	"audit_subject_subscription": "ein Abonnement",
