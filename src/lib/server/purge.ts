@@ -142,6 +142,11 @@ export async function purgeRequester(
 			.set({ recordPdfKey: null })
 			.where(eq(ndaAcceptance.requesterId, input.requesterId));
 
+		// Inside the transaction, unlike every other delete (`OpContext.discard`):
+		// an erasure that fails here fails visibly and is run again, which both
+		// adapters allow, as a missing object counts as deleted. Deleted after the
+		// commit, a failure would leave a signed agreement, which names the
+		// person, in storage until `storage:sweep` found it a day later.
 		// `isNotNull` in the query above is what makes the `!` safe here.
 		for (const record of records) await input.storage.delete(record.key!);
 
