@@ -145,7 +145,7 @@ describe('operations parity', () => {
 			/\b(create|update|delete|set)(Control|Answer)(Translation|Evidence)?\b/
 		);
 		expect(source).not.toMatch(
-			/\b(create|update|delete|set)(Certification|Subprocessor|Posture|ControlGroup|Category|Document|DocumentFile|Update)(Translation)?\b|\b(addDocumentFile|setDocumentGroups|setUpdateSubprocessors)\b/
+			/\b(create|update|delete|set)(Certification|Subprocessor|Posture|ControlGroup|Category|Document|DocumentFile|Update)(Translation)?\b|\b(addDocumentFile|setDocumentGroups|setUpdateSubprocessors|setVersionBody|publishVersion|retireVersion)\b/
 		);
 		// Every exported action is a `formAction(…)`, with two exemptions. A
 		// multipart upload, which `formAction` cannot carry, is hand-written over
