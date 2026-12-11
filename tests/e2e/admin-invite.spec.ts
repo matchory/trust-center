@@ -76,7 +76,7 @@ test('several addresses are invited one by one, and the page says what happened 
 	expect(grants).toHaveLength(2);
 });
 
-test('the send button is disabled while an invitation is being sent', async ({ page }) => {
+test('the send button says it is busy while an invitation is being sent', async ({ page }) => {
 	// Fifty transactions take seconds, and a second click in that time would
 	// send every invitation again. The answer is held back here so the state in
 	// between can be looked at.
@@ -101,11 +101,15 @@ test('the send button is disabled while an invitation is being sent', async ({ p
 	await page.getByTestId('invite-tier-request').check();
 	const send = page.getByTestId('invite-send');
 	await send.click();
-	await expect(send).toBeDisabled();
+	// The pressed button is busy, not disabled: `disabled` would mute its fill
+	// for the length of every send, the flash the guard exists to avoid. A second
+	// click is refused by the guard, which is what the busy mark tells.
+	await expect(send).toHaveAttribute('aria-busy', 'true');
+	await expect(send).not.toHaveAttribute('disabled');
 
 	release();
 	await expect(page.getByTestId('invite-results')).toContainText('2 invited, 0 not invited');
-	await expect(send).toBeEnabled();
+	await expect(send).not.toHaveAttribute('aria-busy');
 
 	const people = await db
 		.select({ id: requester.id })

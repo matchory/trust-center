@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '#lib/access-types.ts';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -26,7 +27,7 @@
 	back={{ href: localizePath('/admin/rules', data.locale), label: m.nav_rules() }}
 />
 
-<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_rule_pattern()}>
@@ -112,7 +113,7 @@
 	</Panel>
 </form>
 
-<form method="POST" action="?/remove" use:enhance class="mt-10">
+<form method="POST" action="?/remove" use:enhance={guardSubmit} class="mt-10">
 	<Button
 		variant="danger"
 		data-testid="rule-delete"

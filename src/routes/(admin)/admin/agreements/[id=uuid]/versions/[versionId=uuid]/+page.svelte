@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import AgreementBody from '#lib/components/AgreementBody.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -54,7 +55,7 @@
 	</Panel>
 </section>
 
-<form method="POST" action="?/saveBody" use:enhance class="mb-6 grid gap-6">
+<form method="POST" action="?/saveBody" use:enhance={guardSubmit} class="mb-6 grid gap-6">
 	<Panel>
 		<div class="grid gap-6">
 			{#each data.locales as locale (locale)}
@@ -151,13 +152,13 @@
 		method="POST"
 		action="?/import"
 		enctype="multipart/form-data"
-		use:enhance
+		use:enhance={guardSubmit}
 	>
 		<input type="hidden" name="locale" value={locale} />
 	</form>
 {/each}
 
-<form method="POST" action="?/publish" use:enhance>
+<form method="POST" action="?/publish" use:enhance={guardSubmit}>
 	<Button variant="primary" data-testid="version-publish">
 		{m.admin_agreement_publish()}
 	</Button>
@@ -179,7 +180,7 @@
 	<section class="mt-8">
 		<Panel>
 			<p class="mb-3 text-sm text-ink-muted">{m.admin_agreement_version_retire_hint()}</p>
-			<form method="POST" action="?/retire" use:enhance>
+			<form method="POST" action="?/retire" use:enhance={guardSubmit}>
 				<Button
 					variant="danger"
 					data-testid="version-retire"

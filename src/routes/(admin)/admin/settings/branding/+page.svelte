@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import FileDropzone from '#lib/components/ui/FileDropzone.svelte';
@@ -83,7 +84,7 @@
 <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
 	<!-- No `max-w-lg`: the grid column is the measure now, and A7 draws these
 	     fields spanning their panel. -->
-	<form method="POST" enctype="multipart/form-data" use:enhance class="grid gap-4">
+	<form method="POST" enctype="multipart/form-data" use:enhance={guardSubmit} class="grid gap-4">
 		<!-- Two named panels, as A7 groups them. One unnamed panel made
 		     "organisation name" and "imprint URL" read as the same kind of
 		     setting; they are not, and only one of the two is a colour decision. -->

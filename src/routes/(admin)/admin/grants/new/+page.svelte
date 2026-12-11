@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -34,10 +35,6 @@
 			.filter(({ domain }) => domain)
 			.map(({ domain, count }) => `${domain} (${count})`)
 			.join(', ');
-
-	// Up to fifty transactions take seconds, and a second click in that time
-	// would send every invitation again: a grant, a link and a mail apiece.
-	let sending = $state(false);
 
 	let invited = $derived(
 		form?.invited?.filter((row) => row.status === 'invited').map((row) => row.email) ?? []
@@ -106,13 +103,7 @@
 
 <form
 	method="POST"
-	use:enhance={() => {
-		sending = true;
-		return async ({ update }) => {
-			await update();
-			sending = false;
-		};
-	}}
+	use:enhance={guardSubmit}
 	onreset={() => (emailText = '')}
 	class="grid max-w-2xl gap-4"
 >
@@ -278,12 +269,7 @@
 				</p>
 			{/if}
 
-			<Button
-				variant="primary"
-				disabled={sending}
-				data-testid="invite-send"
-				class="justify-self-start"
-			>
+			<Button variant="primary" data-testid="invite-send" class="justify-self-start">
 				{m.admin_invite_send()}
 			</Button>
 		</div>

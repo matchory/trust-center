@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
@@ -41,7 +42,7 @@
 	</DescriptionList>
 </div>
 
-<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_slug()}>
@@ -89,7 +90,7 @@
 	</Panel>
 </form>
 
-<form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
+<form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
 	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}
 			<Panel>
@@ -124,7 +125,7 @@
 	</Button>
 </form>
 
-<form method="POST" action="?/remove" use:enhance class="mt-10">
+<form method="POST" action="?/remove" use:enhance={guardSubmit} class="mt-10">
 	<Button
 		variant="danger"
 		data-testid="update-delete"

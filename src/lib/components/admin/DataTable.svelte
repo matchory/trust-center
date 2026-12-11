@@ -1,5 +1,6 @@
 <script lang="ts" generics="Row extends { id: string }">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { ArrowDown, ArrowUp, ArrowUpDown, ArrowRight, ChevronRight } from '@lucide/svelte';
 	import { createTable, type SortingState } from '@tanstack/svelte-table';
 	import {
@@ -251,7 +252,7 @@
 			</a>
 		{/if}
 	{:else}
-		<form method="POST" action={item.action} use:enhance class="inline">
+		<form method="POST" action={item.action} use:enhance={guardSubmit} class="inline">
 			{#each Object.entries(item.fields) as [name, value] (name)}
 				<input type="hidden" {name} {value} />
 			{/each}
@@ -273,7 +274,7 @@
 	{#if 'href' in item}
 		<a href={item.href} data-testid={item.testId} aria-label={named(item)}>{item.label}</a>
 	{:else}
-		<form method="POST" action={item.action} use:enhance class="!p-0">
+		<form method="POST" action={item.action} use:enhance={guardSubmit} class="!p-0">
 			{#each Object.entries(item.fields) as [name, value] (name)}
 				<input type="hidden" {name} {value} />
 			{/each}

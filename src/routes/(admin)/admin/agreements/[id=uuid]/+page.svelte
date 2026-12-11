@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -42,7 +43,7 @@
 	</Panel>
 </section>
 
-<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid gap-3">
+<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_agreement_slug()}>
@@ -53,7 +54,7 @@
 	</Panel>
 </form>
 
-<form method="POST" action="?/saveTranslations" use:enhance class="mb-8 grid gap-3">
+<form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8 grid gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			{#each data.locales as locale (locale)}
@@ -84,7 +85,7 @@
 <section class="mb-8">
 	<Panel title={m.admin_agreement_versions()}>
 		{#snippet actions()}
-			<form method="POST" action="?/createVersion" use:enhance>
+			<form method="POST" action="?/createVersion" use:enhance={guardSubmit}>
 				<Button data-testid="agreement-new-version">
 					{m.admin_agreement_new_version()}
 				</Button>
