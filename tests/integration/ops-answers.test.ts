@@ -233,6 +233,59 @@ describe('answer operations', () => {
 		});
 	});
 
+	// See the same case on controls: the description's slug is the one read
+	// when the agent asked.
+	it('a pending delete fails as stale once the answer changed, and deletes nothing', async () => {
+		const { db, schema } = await modules();
+		const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newAnswer(inConsole(id));
+		const published = (await run(
+			'answers.update',
+			inConsole(id),
+			updateInput(created, { visibility: 'public' })
+		)) as AdminAnswer;
+		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
+		const renamed = (await run(
+			'answers.update',
+			agent,
+			updateInput(published, { visibility: 'public', slug: junk })
+		)) as AdminAnswer;
+
+		const refusal = (await caught(run('answers.delete', agent, { id: created.id }))) as {
+			code: string;
+			pendingActionId: string;
+		};
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		const [waiting] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(waiting).toMatchObject({
+			description: `Delete the public FAQ answer ${junk}`,
+			input: { id: created.id, expectedUpdatedAt: renamed.updatedAt }
+		});
+
+		await run(
+			'answers.update',
+			agent,
+			updateInput(renamed, { visibility: 'public', slug: created.slug })
+		);
+
+		expect(
+			await confirmPendingAction(db, { id: waiting!.id, staffId: id, via: 'console' })
+		).toMatchObject({
+			outcome: 'failed',
+			error: { code: 'conflict', field: 'expectedUpdatedAt' }
+		});
+		expect(await run('answers.get', agent, { id: created.id })).toMatchObject({
+			slug: created.slug,
+			visibility: 'public'
+		});
+		expect(await events('answer.deleted', created.id)).toHaveLength(0);
+	});
+
 	it('set_translations refuses a half-filled locale', async () => {
 		const id = await person();
 		const created = await newAnswer(inConsole(id));

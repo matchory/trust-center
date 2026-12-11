@@ -18,8 +18,10 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
+	pinUpdatedAt,
 	readTranslationInput,
 	translationsInput,
 	withIsoUpdatedAt
@@ -257,16 +259,20 @@ export const deleteControlOp = defineOperation({
 	// visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: control.slug, published: control.published })
+			.select({ slug: control.slug, published: control.published, updatedAt: control.updatedAt })
 			.from(control)
 			.where(eq(control.id, input.id));
 		return row ?? null;
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current) => `Delete the published control ${current?.slug ?? input.id}`,
-	input: byId,
+	pin: pinUpdatedAt,
+	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
+		if (input.expectedUpdatedAt) {
+			await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
+		}
 		if (!(await deleteControl(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, { action: 'control.deleted', ...audited(ctx, input.id) });
 		return { deleted: true as const };

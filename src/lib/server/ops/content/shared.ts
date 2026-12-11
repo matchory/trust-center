@@ -38,6 +38,32 @@ export async function lockCurrent(
 	}
 }
 
+/**
+ * A delete's input. The version is optional because the console's delete form
+ * sends none; a delete that waits for confirmation always carries one, the
+ * server's own (`pinUpdatedAt`).
+ */
+export const deleteInput = z.object({
+	id: z.string().uuid(),
+	expectedUpdatedAt: expectedUpdatedAt.optional()
+});
+
+/**
+ * An operation's `pin` for a row under `expectedUpdatedAt`: the version read
+ * with the state the description was written from, over anything the agent
+ * sent. A pending delete names the row by a slug read when it was asked for,
+ * so without it an agent could rename a row for the asking, rename it back,
+ * and have its person confirm deleting something they never saw named. An
+ * agent's own value is not kept, or it could send the version it is about to
+ * produce.
+ */
+export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
+	input: I,
+	current: { updatedAt: Date } | null
+): I {
+	return current ? { ...input, expectedUpdatedAt: current.updatedAt.toISOString() } : input;
+}
+
 /** `{ locale: { field: value } }`, the JSON counterpart of the console's `field.locale` inputs. */
 export const translationsInput = z.record(z.string(), z.record(z.string(), z.string()));
 

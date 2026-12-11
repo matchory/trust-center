@@ -75,7 +75,7 @@ export async function runOperation(
 			const pendingActionId = await createPendingAction(db, {
 				grantId: actor.via.grantId,
 				operation: op.name,
-				input,
+				input: op.pin ? op.pin(input, current) : input,
 				description: op.describe?.(input, current) ?? op.summary
 			});
 			throw new OpError('confirmation_required', { pendingActionId });

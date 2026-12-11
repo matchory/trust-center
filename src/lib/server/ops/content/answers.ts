@@ -17,8 +17,10 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
+	pinUpdatedAt,
 	readTranslationInput,
 	translationsInput,
 	withIsoUpdatedAt
@@ -204,16 +206,20 @@ export const deleteAnswerOp = defineOperation({
 	// Deleting a public answer takes it off the portal (see controls.delete).
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: answer.slug, visibility: answer.visibility })
+			.select({ slug: answer.slug, visibility: answer.visibility, updatedAt: answer.updatedAt })
 			.from(answer)
 			.where(eq(answer.id, input.id));
 		return row ?? null;
 	},
 	agent: (_input, current) => (current?.visibility === 'public' ? 'confirm' : 'allowed'),
 	describe: (input, current) => `Delete the public FAQ answer ${current?.slug ?? input.id}`,
-	input: byId,
+	pin: pinUpdatedAt,
+	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
+		if (input.expectedUpdatedAt) {
+			await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
+		}
 		if (!(await deleteAnswer(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, { action: 'answer.deleted', ...audited(ctx, input.id) });
 		return { deleted: true as const };
