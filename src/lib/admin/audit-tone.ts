@@ -47,9 +47,11 @@ export const AUDIT_VERB_TONE = {
 	archived: 'danger',
 	// An agent reached for what its person may not do.
 	call_refused: 'danger',
-	// A code or a refresh token this server issued, presented and turned away.
+	// A code, a refresh token or an access token this server issued,
+	// presented and turned away.
 	code_exchange_refused: 'danger',
 	refresh_refused: 'danger',
+	access_token_refused: 'danger',
 	deleted: 'danger',
 	denied: 'danger',
 	disabled: 'danger',

@@ -312,6 +312,24 @@ describe('the audit sentence', () => {
 		);
 	});
 
+	it('says why a bearer token was turned away', () => {
+		expect(
+			auditSubjectSentence(
+				row({
+					action: 'oauth_grant.access_token_refused',
+					actorType: 'system',
+					actorId: null,
+					subjectType: 'oauth_grant',
+					meta: { clientHost: 'agent.example', reason: 'access_expired' }
+				}),
+				{},
+				EN
+			)
+		).toMatch(
+			/refused an access token for the agent connection to agent\.example — the access token had expired \(access_expired\)$/
+		);
+	});
+
 	it('says why the server ended a connection when a sign-in found no role', () => {
 		expect(
 			auditSubjectSentence(

@@ -99,9 +99,13 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	},
 	{
 		file: 'src/lib/server/oauth/tokens.ts',
-		expr: "input.kind === 'code' ? 'oauth_grant.code_exchange_refused' : 'oauth_grant.refresh_refused'",
-		actions: ['oauth_grant.code_exchange_refused', 'oauth_grant.refresh_refused'],
-		note: 'recordTokenRefusal: a refused code or a refused refresh token.'
+		expr: 'REFUSAL_ACTION[input.kind]',
+		actions: [
+			'oauth_grant.code_exchange_refused',
+			'oauth_grant.refresh_refused',
+			'oauth_grant.access_token_refused'
+		],
+		note: 'recordTokenRefusal: a refused code, refresh token or access token.'
 	},
 	{
 		file: 'src/lib/server/access/verify.ts',

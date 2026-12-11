@@ -801,6 +801,7 @@
 		}
 	],
 	"audit_detail_version": "Version {version}",
+	"audit_reason_access_expired": "das Access-Token war abgelaufen",
 	"audit_reason_code_exchange_failed": "die Anmeldung beim Identitätsanbieter ließ sich nicht abschließen",
 	"audit_reason_code_expired": "der Code war abgelaufen",
 	"audit_reason_code_reused": "der Code war bereits verwendet worden",
@@ -823,6 +824,7 @@
 	"audit_reason_wrong_redirect": "die Weiterleitungsadresse wich von der genehmigten ab",
 	"audit_reason_wrong_resource": "ausgestellt für eine andere Ressource",
 	"audit_reason_wrong_verifier": "der Nachweis, dass derselbe Client anfragt, stimmte nicht",
+	"audit_sentence_access_token_refused": "{actor} wies ein Access-Token für {subject} zurück",
 	"audit_sentence_action_access_grant_invited": "{actor} richtete {subject} per Einladung ein",
 	"audit_sentence_action_access_request_submitted": "{subject} ging ein",
 	"audit_sentence_action_nda_acceptance_recorded": "{actor} stimmte einer Vereinbarung zu",

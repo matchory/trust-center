@@ -209,6 +209,53 @@ describe('/mcp', () => {
 		expect(response.headers.get('www-authenticate')).toMatch(/error="invalid_token"/);
 	});
 
+	// As at the JSON API: a token this server issued is recorded when refused,
+	// a string it never issued is not.
+	it('a refused token this server issued is recorded, a forged one is not', async () => {
+		const { db, schema } = await modules();
+		const agent = await connected();
+		await db
+			.update(schema.oauthToken)
+			.set({ expiresAt: new Date(Date.now() - 1000) })
+			.where(
+				and(eq(schema.oauthToken.grantId, agent.grantId), eq(schema.oauthToken.kind, 'access'))
+			);
+		const ua = `refused-${randomUUID()}`;
+		const call = (token: string) =>
+			route(
+				new Request(`${BASE}/mcp`, {
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${token}`,
+						'content-type': 'application/json',
+						'user-agent': ua
+					},
+					body: '{}'
+				})
+			);
+
+		expect((await call('tca_forged')).status).toBe(401);
+		expect((await call(agent.token)).status).toBe(401);
+
+		const events = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'oauth_grant.access_token_refused'),
+					eq(schema.auditEvent.ua, ua)
+				)
+			);
+		expect(events).toMatchObject([
+			{
+				actorType: 'system',
+				subjectId: agent.grantId,
+				ip: '203.0.113.9',
+				meta: { clientHost: 'agent.example', reason: 'access_expired' }
+			}
+		]);
+	});
+
 	it('tools/list for an approver lists controls_* and answers_*', async () => {
 		const sdk = await client((await connected()).token);
 		const { tools } = await sdk.listTools();

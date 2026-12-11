@@ -94,6 +94,7 @@ export type SubjectKind = (typeof SUBJECT_KINDS)[number];
  * direction the type system cannot see.
  */
 export const AUDIT_VERB_SENTENCE = {
+	access_token_refused: m.audit_sentence_access_token_refused,
 	approved: m.audit_sentence_approved,
 	archived: m.audit_sentence_archived,
 	asserted: m.audit_sentence_asserted,
@@ -375,6 +376,7 @@ const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale)
 	grant_revoked: m.audit_reason_grant_revoked,
 	code_expired: m.audit_reason_code_expired,
 	refresh_expired: m.audit_reason_refresh_expired,
+	access_expired: m.audit_reason_access_expired,
 	wrong_client: m.audit_reason_wrong_client,
 	wrong_redirect: m.audit_reason_wrong_redirect,
 	wrong_resource: m.audit_reason_wrong_resource,
@@ -527,6 +529,11 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	},
 	'oauth_grant.token_refreshed': { kind: 'oauth_grant', name: meta('clientHost') },
 	'oauth_grant.refresh_refused': {
+		kind: 'oauth_grant',
+		name: meta('clientHost'),
+		detail: 'reason'
+	},
+	'oauth_grant.access_token_refused': {
 		kind: 'oauth_grant',
 		name: meta('clientHost'),
 		detail: 'reason'

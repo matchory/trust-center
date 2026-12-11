@@ -505,8 +505,13 @@ export async function verifyAccessToken(
 ): Promise<{ staffId: string; grantId: string; clientHost: string; consentedRole: Role }> {
 	const now = opts.now ?? new Date();
 	const row = await lookup(db, token, 'access');
-	if (!row || row.revokedAt || row.expiresAt <= now || row.resource !== resource) {
-		throw new OAuthError('invalid_token', 'the access token is not valid here');
+	// One answer for the client, `invalid_token`; the descriptions are for the
+	// record of the refusal (`recordTokenRefusal`), and are never sent.
+	if (!row) throw new OAuthError('invalid_token', 'unknown access token');
+	if (row.revokedAt) throw new OAuthError('invalid_token', 'grant revoked');
+	if (row.expiresAt <= now) throw new OAuthError('invalid_token', 'access token expired');
+	if (row.resource !== resource) {
+		throw new OAuthError('invalid_token', 'resource differs from the grant');
 	}
 
 	await db
@@ -584,6 +589,7 @@ const REFUSAL_REASONS: Record<string, string> = {
 	'grant revoked': 'grant_revoked',
 	'code expired': 'code_expired',
 	'refresh token expired': 'refresh_expired',
+	'access token expired': 'access_expired',
 	'code issued to another client': 'wrong_client',
 	'refresh token issued to another client': 'wrong_client',
 	'redirect_uri differs from the authorization request': 'wrong_redirect',
@@ -597,33 +603,50 @@ const REFUSAL_REASONS: Record<string, string> = {
 /** Refusals recorded for one grant in an hour; see `recordTokenRefusal`. */
 const REFUSALS_RECORDED_PER_HOUR = 5;
 
+const REFUSAL_ACTION = {
+	code: 'oauth_grant.code_exchange_refused',
+	refresh: 'oauth_grant.refresh_refused',
+	access: 'oauth_grant.access_token_refused'
+} as const;
+
 /**
  * Records a refused exchange or renewal, for the token endpoint to call with
- * the refusal it is about to answer. The server is the actor: it refused, and
- * whoever asked is known only by the address in the event.
+ * the refusal it is about to answer, or a refused bearer token, for `/mcp`
+ * and `/api/v2` to call. The server is the actor: it refused, and whoever
+ * asked is known only by the address in the event.
  *
  * Only for a code or token this server issued, and a few per grant per hour.
- * The endpoint is unauthenticated and the log is never pruned, so a caller
+ * The endpoints are unauthenticated and the log is never pruned, so a caller
  * with nothing, or a client retrying a refusal it will always get, must not
- * be able to write to it without end.
+ * be able to write to it without end. A bearer token's refusals draw on a
+ * budget of their own: a client that calls with its expired access token
+ * before renewing it is refused every quarter of an hour in ordinary use, and
+ * must not use up the record of a refused renewal.
  */
 export async function recordTokenRefusal(
 	db: Db,
-	input: { kind: 'code' | 'refresh'; token: string; cause: OAuthError; caller?: TokenCaller }
+	input: {
+		kind: 'code' | 'refresh' | 'access';
+		token: string;
+		cause: OAuthError;
+		caller?: TokenCaller;
+	}
 ): Promise<void> {
 	const row = await lookup(db, input.token, input.kind);
 	if (!row) return;
 
 	const budget = await consumeRateLimit(db, {
-		key: rateLimitKey('oauth-refusal:grant', row.grantId),
+		key: rateLimitKey(
+			input.kind === 'access' ? 'oauth-refusal:access' : 'oauth-refusal:grant',
+			row.grantId
+		),
 		limit: REFUSALS_RECORDED_PER_HOUR,
 		windowSeconds: 3600
 	});
 	if (!budget.allowed) return;
 
 	await recordEvent(db, {
-		action:
-			input.kind === 'code' ? 'oauth_grant.code_exchange_refused' : 'oauth_grant.refresh_refused',
+		action: REFUSAL_ACTION[input.kind],
 		actor: { type: 'system', id: null },
 		subjectType: 'oauth_grant',
 		subjectId: row.grantId,
