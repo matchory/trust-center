@@ -94,6 +94,13 @@ export const oauthToken = pgTable(
 		// A token's siblings are read on every refresh, and its children looked
 		// for by the foreign key on every delete.
 		index('oauth_token_parent_idx').on(table.parentId),
+		// For the sweep. Spent tokens are kept for the grant's life, so the table
+		// is mostly rows the sweep is not after; this holds only the rest. The
+		// predicate must stay the sweep's own, or the index is silently unused
+		// (`tests/integration/oauth-sweep-plan.test.ts`).
+		index('oauth_token_unspent_expires_idx')
+			.on(table.expiresAt)
+			.where(sql`${table.usedAt} IS NULL`),
 		check('oauth_token_kind_check', sql`${table.kind} IN ('code', 'access', 'refresh')`)
 	]
 );

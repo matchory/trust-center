@@ -458,31 +458,36 @@ export async function refresh(
  * The grant rows stay: `audit_event.actor_grant_id` names them for good.
  */
 export async function sweepOAuthTokens(db: Db, now: Date = new Date()): Promise<void> {
+	// Two statements, so that each is served by an index and neither reads the
+	// spent rows the table is mostly made of: as one, joined by OR, they were a
+	// scan of the whole table every hour.
 	const sibling = alias(oauthToken, 'sibling');
 	await db.delete(oauthToken).where(
-		or(
-			and(
-				isNull(oauthToken.usedAt),
-				lte(oauthToken.expiresAt, now),
-				notExists(
-					db
-						.select({ id: sibling.id })
-						.from(sibling)
-						.where(
-							and(
-								eq(sibling.parentId, oauthToken.parentId),
-								ne(sibling.id, oauthToken.id),
-								or(isNotNull(sibling.usedAt), gt(sibling.expiresAt, now))
-							)
+		and(
+			isNull(oauthToken.usedAt),
+			lte(oauthToken.expiresAt, now),
+			notExists(
+				db
+					.select({ id: sibling.id })
+					.from(sibling)
+					.where(
+						and(
+							eq(sibling.parentId, oauthToken.parentId),
+							ne(sibling.id, oauthToken.id),
+							or(isNotNull(sibling.usedAt), gt(sibling.expiresAt, now))
 						)
-				)
-			),
+					)
+			)
+		)
+	);
+	await db
+		.delete(oauthToken)
+		.where(
 			inArray(
 				oauthToken.grantId,
 				db.select({ id: oauthGrant.id }).from(oauthGrant).where(isNotNull(oauthGrant.revokedAt))
 			)
-		)
-	);
+		);
 }
 
 /**

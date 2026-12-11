@@ -5611,6 +5611,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "oauth_token_unspent_expires_idx": {
+          "name": "oauth_token_unspent_expires_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"oauth_token\".\"used_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
