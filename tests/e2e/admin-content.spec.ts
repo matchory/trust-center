@@ -262,6 +262,28 @@ test('an update reaches the feed only once it carries a publication date', async
 	);
 });
 
+// The console set no bound on an update's text before the operation did; a
+// refusal the page showed nowhere left the operator with nothing saved and
+// nothing said.
+test('an update text past the bound is refused with a message naming its locale', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+
+	await gotoAdmin(page, '/de/admin/updates/new');
+	await page.getByTestId('update-slug').fill(`upd-long-${suffix}`);
+	await page.getByTestId('update-kind').selectOption('advisory');
+	await page.getByTestId('update-create').click();
+	await expect(page).toHaveURL(/\/admin\/updates\/[0-9a-f-]{36}$/);
+
+	await page.getByTestId('translation-title-de').fill('Zu lang');
+	await page.getByTestId('translation-body-de').fill('x'.repeat(20_001));
+	await submitAndWait(page, 'translation-save', '?/saveTranslations');
+
+	await expect(page.getByTestId('translation-too-long')).toBeVisible();
+	await expect(page.getByTestId('translation-too-long')).toContainText('de');
+});
+
 test('an admin writes a posture statement and the audit log names it in words', async ({
 	page
 }) => {

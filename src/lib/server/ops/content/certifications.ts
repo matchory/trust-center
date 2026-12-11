@@ -78,6 +78,7 @@ const audited = (ctx: OpContext, id: string) => ({
 
 export const listCertifications = defineOperation({
 	name: 'certifications.list',
+	title: 'List certifications',
 	summary: 'List every certification, published or not, with its translations.',
 	role: 'approver',
 	readOnly: true,
@@ -94,6 +95,7 @@ export const listCertifications = defineOperation({
 
 export const getCertification = defineOperation({
 	name: 'certifications.get',
+	title: 'Get certification',
 	summary: 'Read one certification, including the updatedAt an update must send back.',
 	role: 'approver',
 	readOnly: true,
@@ -105,6 +107,7 @@ export const getCertification = defineOperation({
 
 export const createCertificationOp = defineOperation({
 	name: 'certifications.create',
+	title: 'Create certification',
 	summary:
 		'Create an unpublished certification. The issuer is optional. Give it a scope with certifications.set_translations.',
 	role: 'approver',
@@ -138,6 +141,7 @@ const toDate = (value: string | null) => (value ? new Date(value) : null);
 
 export const updateCertificationOp = defineOperation({
 	name: 'certifications.update',
+	title: 'Update certification',
 	summary:
 		"Change a certification's slug, framework, issuer (null for none), position, published flag, certificate document and validity dates (YYYY-MM-DD, null for none).",
 	role: 'approver',
@@ -168,7 +172,8 @@ export const updateCertificationOp = defineOperation({
 				published: certification.published,
 				certificateDocumentId: certification.certificateDocumentId,
 				validFrom: certification.validFrom,
-				validUntil: certification.validUntil
+				validUntil: certification.validUntil,
+				updatedAt: certification.updatedAt
 			})
 			.from(certification)
 			.where(eq(certification.id, input.id));
@@ -190,6 +195,9 @@ export const updateCertificationOp = defineOperation({
 		}),
 	describe: (input, current) =>
 		`${input.published ? 'Publish' : 'Withdraw'} the certification ${current?.slug ?? input.slug}`,
+	// A change that waits is pinned to the version it was described from, and a
+	// stale one is a conflict at once rather than a request that fails later.
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
 		const meta = {
@@ -214,6 +222,7 @@ export const updateCertificationOp = defineOperation({
 
 export const setCertificationTranslations = defineOperation({
 	name: 'certifications.set_translations',
+	title: 'Set certification translations',
 	summary: "Write a certification's scope (required) per locale. A locale left out is unchanged.",
 	role: 'approver',
 	agent: 'allowed',
@@ -237,6 +246,7 @@ export const setCertificationTranslations = defineOperation({
 
 export const deleteCertificationOp = defineOperation({
 	name: 'certifications.delete',
+	title: 'Delete certification',
 	summary:
 		'Delete a certification and its translations. Deleting a published one waits for your person to confirm it.',
 	role: 'approver',

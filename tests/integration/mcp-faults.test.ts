@@ -74,6 +74,7 @@ it('a database fault reaches the agent as an internal error and the operator as 
 	registerOperation(
 		defineOperation({
 			name: 'test_mcp_faults.divide',
+			title: 'Test divide',
 			summary: 'Fails in the database.',
 			role: 'approver',
 			agent: 'allowed',

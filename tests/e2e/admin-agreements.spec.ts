@@ -21,6 +21,22 @@ test('an operator creates an agreement and names it in both locales', async ({ p
 	await expect(page.getByText('Gegenseitige Geheimhaltung')).toBeVisible();
 });
 
+test('a description without its name is refused under the name, not dropped', async ({ page }) => {
+	await signInAsAdmin(page);
+
+	await gotoAdmin(page, '/admin/agreements/new');
+	await page.getByTestId('agreement-slug').fill(`nameless-${Date.now()}`);
+	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
+	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
+	await awaitHydration(page);
+
+	await page.getByTestId('agreement-name-de').fill('Geheimhaltung');
+	await page.getByTestId('agreement-description-en').fill('Both parties keep it secret.');
+	await submitAndWait(page, 'agreement-save-translations', '?/saveTranslations');
+
+	await expect(page.getByTestId('agreement-name-required-en')).toBeVisible();
+});
+
 test('a new agreement has no effective version', async ({ page }) => {
 	await signInAsAdmin(page);
 
@@ -112,6 +128,29 @@ test('a version cannot be published twice', async ({ page }) => {
 
 	await submitAndWait(page, 'version-publish', '?/publish');
 	await expect(page.getByTestId('version-already-published')).toBeVisible();
+});
+
+test('a publish from a page opened before another save is refused as stale', async ({ page }) => {
+	const url = await draftVersion(page);
+	await fillBody(page, 'de', '# Vertrag');
+	await fillBody(page, 'en', '# Agreement');
+	await submitAndWait(page, 'version-save', '?/saveBody');
+	await expect(page.getByTestId('agreement-body').getByText('Agreement')).toBeVisible();
+
+	// The same version saved again from a second tab moves it past what this
+	// page loaded.
+	const other = await page.context().newPage();
+	await other.goto(url);
+	await awaitHydration(other);
+	await fillBody(other, 'en', '# Agreement\n\nChanged elsewhere.');
+	await submitAndWait(other, 'version-save', '?/saveBody');
+	await expect(other.getByTestId('agreement-body').getByText('Changed elsewhere.')).toBeVisible();
+	await other.close();
+
+	await submitAndWait(page, 'version-publish', '?/publish');
+	await expect(page.getByTestId('stale-edit')).toBeVisible();
+	await gotoAdmin(page, url);
+	await expect(page.getByTestId('version-status')).toHaveText('Entwurf');
 });
 
 test('an invalid body in one locale does not persist a valid body written to another', async ({

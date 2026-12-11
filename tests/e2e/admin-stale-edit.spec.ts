@@ -3,8 +3,15 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createControl, createControlGroup } from '../../src/lib/server/content/controls';
 import { createCategory, createDocument } from '../../src/lib/server/content/documents';
+import { createUpdate } from '../../src/lib/server/content/updates';
 import { createDb } from '../../src/lib/server/db';
-import { control, controlGroup, document, documentCategory } from '../../src/lib/server/db/schema';
+import {
+	control,
+	controlGroup,
+	document,
+	documentCategory,
+	updatePost
+} from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 // Operations spec §Operations, concurrency: a page saved over a version that
@@ -43,6 +50,41 @@ test('saving a control that changed since the page loaded says so and writes not
 	} finally {
 		await db.delete(control).where(eq(control.id, controlId));
 		await db.delete(controlGroup).where(eq(controlGroup.id, groupId));
+		await close();
+	}
+});
+
+test('saving an update that changed since the page loaded says so and writes nothing', async ({
+	page
+}) => {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const { db, close } = createDb(databaseUrl);
+	const slug = `stale-upd-${randomUUID().slice(0, 8)}`;
+	const postId = await createUpdate(db, { slug, kind: 'advisory' });
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, `/en/admin/updates/${postId}`);
+
+		// Somebody else saves first.
+		await db
+			.update(updatePost)
+			.set({ kind: 'document', updatedAt: new Date(Date.now() + 60_000) })
+			.where(eq(updatePost.id, postId));
+
+		await page.locator('input[name="slug"]').fill(`${slug}-mine`);
+		await page.getByTestId('update-save-meta').click();
+
+		await expect(page.getByTestId('stale-edit')).toHaveText(
+			'Someone changed this since you opened it. Reload to see their version.'
+		);
+		const [row] = await db
+			.select({ slug: updatePost.slug, kind: updatePost.kind })
+			.from(updatePost)
+			.where(eq(updatePost.id, postId));
+		expect(row).toEqual({ slug, kind: 'document' });
+	} finally {
+		await db.delete(updatePost).where(eq(updatePost.id, postId));
 		await close();
 	}
 });

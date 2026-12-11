@@ -268,6 +268,33 @@ describe('subprocessor operations', () => {
 		).toMatchObject({ code: 'conflict', field: 'slug' });
 	});
 
+	// A change that waits, sent with a version the agent read before somebody
+	// else's edit, is a conflict at once: queued, it would take a pending slot
+	// and fail only when the person confirms it (`pinUpdatedAt`).
+	it('a stale publish through an agent is a conflict, and nothing waits', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newSubprocessor(agent);
+		expect(
+			await caught(
+				run(
+					'subprocessors.update',
+					agent,
+					updateInput(created, { published: true, expectedUpdatedAt: '2999-01-01T00:00:00.000Z' })
+				)
+			)
+		).toMatchObject({
+			code: 'conflict',
+			field: 'expectedUpdatedAt'
+		});
+		const waiting = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+		expect(waiting).toEqual([]);
+	});
+
 	it('publishing through an agent needs confirmation; with other changes it is invalid on published', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -490,13 +517,20 @@ describe('subprocessor operations', () => {
 			updateInput(published, { published: true, slug: junk })
 		)) as AdminSubprocessor;
 
-		// A version the agent sends is not the one kept: the server's own read is.
-		const refusal = (await caught(
-			run('subprocessors.delete', agent, {
-				id: created.id,
-				expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
-			})
-		)) as { code: string; pendingActionId: string };
+		// A version the agent sends must be the current one: a made-up one is a
+		// conflict, not a request. Sent none, the server's own read is pinned.
+		expect(
+			await caught(
+				run('subprocessors.delete', agent, {
+					id: created.id,
+					expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
+				})
+			)
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
+		const refusal = (await caught(run('subprocessors.delete', agent, { id: created.id }))) as {
+			code: string;
+			pendingActionId: string;
+		};
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		const [waiting] = await db
 			.select()

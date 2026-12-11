@@ -1,0 +1,596 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { seedStaff } from '../setup/fixtures';
+
+/**
+ * The update operations (operations phase 2 spec): the console's actions, one
+ * to one, so their audit events are the console's events, plus the concurrency
+ * check and the agent modes. Any change of a publication date waits for the
+ * person: setting one emails subscribers, and moving or clearing one changes
+ * what the portal shows.
+ */
+beforeAll(async () => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'ops-updates-'))
+	});
+});
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	const { getOperation } = await import('../../src/lib/server/ops/registry');
+	await import('../../src/lib/server/ops/index');
+	const { runOperation } = await import('../../src/lib/server/ops/run');
+	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
+	return { db: getDb(), schema, getOperation, runOperation, confirmPendingAction };
+}
+
+const staff: string[] = [];
+const grants: string[] = [];
+const clients: string[] = [];
+const posts: string[] = [];
+const subprocessors: string[] = [];
+
+afterAll(async () => {
+	const { db, schema } = await modules();
+	// Posts first: their subprocessor links cascade from either side, but the
+	// posts are this file's to remove.
+	if (posts.length > 0) {
+		await db.delete(schema.updatePost).where(inArray(schema.updatePost.id, posts));
+	}
+	if (subprocessors.length > 0) {
+		await db.delete(schema.subprocessor).where(inArray(schema.subprocessor.id, subprocessors));
+	}
+	if (grants.length > 0) {
+		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
+		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
+	}
+	if (clients.length > 0) {
+		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
+	}
+	if (staff.length > 0)
+		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+});
+
+async function person(): Promise<string> {
+	const { db } = await modules();
+	const id = await seedStaff(db);
+	staff.push(id);
+	return id;
+}
+
+async function agentOf(staffId: string) {
+	const { db, schema } = await modules();
+	const [client] = await db
+		.insert(schema.oauthClient)
+		.values({
+			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
+			host: 'agent.example',
+			metadata: {},
+			fetchedAt: new Date(),
+			cacheUntil: new Date()
+		})
+		.returning({ id: schema.oauthClient.id });
+	clients.push(client!.id);
+	const [grant] = await db
+		.insert(schema.oauthGrant)
+		.values({
+			staffUserId: staffId,
+			clientId: client!.id,
+			clientHost: 'agent.example',
+			resource: 'https://trust.example.com/mcp',
+			consentedRole: 'admin'
+		})
+		.returning({ id: schema.oauthGrant.id });
+	grants.push(grant!.id);
+	return {
+		staffId,
+		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
+	};
+}
+
+const inConsole = (staffId: string) => ({ staffId, via: { kind: 'console' as const } });
+type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
+
+async function run(name: string, actor: Actor, input: unknown) {
+	const { getOperation, runOperation } = await modules();
+	const op = getOperation(name);
+	if (!op) throw new Error(`no operation ${name}`);
+	return runOperation(op, actor, input, { locale: 'en' });
+}
+
+async function caught(promise: Promise<unknown>) {
+	try {
+		await promise;
+	} catch (error) {
+		return error;
+	}
+	throw new Error('expected a refusal');
+}
+
+type AdminUpdate = {
+	id: string;
+	slug: string;
+	kind: string;
+	publishedAt: string | null;
+	subprocessorIds: string[];
+	updatedAt: string;
+};
+
+async function newUpdate(actor: Actor): Promise<AdminUpdate> {
+	const created = (await run('updates.create', actor, {
+		slug: `ops-upd-${randomUUID().slice(0, 8)}`,
+		kind: 'advisory'
+	})) as AdminUpdate;
+	posts.push(created.id);
+	return created;
+}
+
+async function newSubprocessor(actor: Actor): Promise<string> {
+	const created = (await run('subprocessors.create', actor, {
+		slug: `ops-upd-sub-${randomUUID().slice(0, 8)}`,
+		name: 'Hetzner',
+		legalEntity: 'Hetzner Online GmbH',
+		country: 'DE',
+		region: 'Falkenstein'
+	})) as { id: string };
+	subprocessors.push(created.id);
+	return created.id;
+}
+
+async function events(action: string, subjectId: string) {
+	const { db, schema } = await modules();
+	return db
+		.select()
+		.from(schema.auditEvent)
+		.where(and(eq(schema.auditEvent.action, action), eq(schema.auditEvent.subjectId, subjectId)));
+}
+
+async function pending(id: string) {
+	const { db, schema } = await modules();
+	const [row] = await db.select().from(schema.pendingAction).where(eq(schema.pendingAction.id, id));
+	return row!;
+}
+
+function updateInput(current: AdminUpdate, overrides: Record<string, unknown> = {}) {
+	return {
+		id: current.id,
+		expectedUpdatedAt: current.updatedAt,
+		slug: current.slug,
+		kind: current.kind,
+		publishedAt: current.publishedAt,
+		subprocessorIds: current.subprocessorIds,
+		...overrides
+	};
+}
+
+const PAST = '2026-12-01T09:30:00.000Z';
+
+describe('update operations', () => {
+	it('create writes update.created with the console meta', async () => {
+		const id = await person();
+		const created = await newUpdate(inConsole(id));
+
+		expect(created).toMatchObject({ kind: 'advisory', publishedAt: null, subprocessorIds: [] });
+		expect(created.updatedAt).toEqual(expect.any(String));
+		const [event] = await events('update.created', created.id);
+		expect(event).toMatchObject({
+			actorId: id,
+			subjectType: 'update_post',
+			meta: { slug: created.slug, kind: 'advisory' }
+		});
+	});
+
+	it("update writes update.updated with the console's meta, and update.published for a live post", async () => {
+		const id = await person();
+		const created = await newUpdate(inConsole(id));
+		const linked = await newSubprocessor(inConsole(id));
+
+		const updated = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(created, { kind: 'subprocessor', subprocessorIds: [linked] })
+		)) as AdminUpdate;
+		expect(updated).toMatchObject({ kind: 'subprocessor', subprocessorIds: [linked] });
+		const [draft] = await events('update.updated', created.id);
+		expect(draft).toMatchObject({
+			actorId: id,
+			subjectType: 'update_post',
+			meta: {
+				slug: created.slug,
+				kind: 'subprocessor',
+				publishedAt: null,
+				subprocessorIds: [linked]
+			}
+		});
+
+		// An offset is the same instant; the meta spells it in UTC, as the console did.
+		const live = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(updated, { publishedAt: '2026-12-01T10:30:00+01:00' })
+		)) as AdminUpdate;
+		expect(live.publishedAt).toBe(PAST);
+		const [published] = await events('update.published', created.id);
+		expect(published).toMatchObject({
+			meta: {
+				slug: created.slug,
+				kind: 'subprocessor',
+				publishedAt: PAST,
+				subprocessorIds: [linked]
+			}
+		});
+		expect(published!.meta).not.toHaveProperty('confirmedVia');
+	});
+
+	it('an agent edits a post without asking while its date stays', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(inConsole(id));
+		const live = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(created, { publishedAt: PAST })
+		)) as AdminUpdate;
+
+		// The same instant written another way is no change of date.
+		const linked = await newSubprocessor(inConsole(id));
+		expect(
+			await run(
+				'updates.update',
+				agent,
+				updateInput(live, {
+					subprocessorIds: [linked],
+					publishedAt: '2026-12-01T10:30:00+01:00'
+				})
+			)
+		).toMatchObject({ subprocessorIds: [linked], publishedAt: PAST });
+	});
+
+	it('changing the kind of a dated post through an agent needs confirmation; with another change it is invalid on kind', async () => {
+		const { db, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(inConsole(id));
+		const live = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(created, { publishedAt: PAST })
+		)) as AdminUpdate;
+
+		const refusal = (await caught(
+			run('updates.update', agent, updateInput(live, { kind: 'document' }))
+		)) as { code: string; pendingActionId: string };
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		expect((await pending(refusal.pendingActionId)).description).toBe(
+			`Move the update ${created.slug} from advisory to document updates; subscribers to document updates may be emailed about it`
+		);
+		expect(await run('updates.get', agent, { id: created.id })).toMatchObject({
+			kind: 'advisory'
+		});
+
+		for (const other of [
+			{ slug: `ops-upd-${randomUUID().slice(0, 8)}` },
+			{ subprocessorIds: [await newSubprocessor(inConsole(id))] }
+		]) {
+			expect(
+				await caught(
+					run('updates.update', agent, updateInput(live, { kind: 'document', ...other }))
+				)
+			).toMatchObject({ code: 'invalid', field: 'kind' });
+		}
+		// A date change keeps its own rule, and its own field.
+		expect(
+			await caught(
+				run('updates.update', agent, updateInput(live, { kind: 'document', publishedAt: null }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'publishedAt' });
+
+		expect(
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+		).toEqual({ outcome: 'confirmed' });
+		const [moved] = await events('update.published', created.id).then((rows) =>
+			rows.filter((row) => (row.meta as { kind?: string }).kind === 'document')
+		);
+		expect(moved).toMatchObject({ meta: { kind: 'document', confirmedVia: 'console' } });
+	});
+
+	it('changing the kind of a draft through an agent is allowed', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(agent);
+
+		expect(
+			await run('updates.update', agent, updateInput(created, { kind: 'document' }))
+		).toMatchObject({ kind: 'document', publishedAt: null });
+	});
+
+	it('setting publishedAt through an agent needs confirmation; with another change it is invalid on publishedAt', async () => {
+		const { db, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(agent);
+
+		const refusal = (await caught(
+			run('updates.update', agent, updateInput(created, { publishedAt: PAST }))
+		)) as { code: string; pendingActionId: string };
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		expect((await pending(refusal.pendingActionId)).description).toBe(
+			`Publish the update ${created.slug} on 2026-12-01 09:30 UTC; from then it can appear on the portal, and subscribers to advisory updates may be emailed about it`
+		);
+		expect(await run('updates.get', agent, { id: created.id })).toMatchObject({
+			publishedAt: null
+		});
+
+		for (const other of [
+			{ kind: 'document' },
+			{ slug: `ops-upd-${randomUUID().slice(0, 8)}` },
+			{ subprocessorIds: [await newSubprocessor(inConsole(id))] }
+		]) {
+			expect(
+				await caught(
+					run('updates.update', agent, updateInput(created, { publishedAt: PAST, ...other }))
+				)
+			).toMatchObject({ code: 'invalid', field: 'publishedAt' });
+		}
+
+		expect(
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+		).toEqual({ outcome: 'confirmed' });
+		const [published] = await events('update.published', created.id);
+		expect(published).toMatchObject({
+			actorId: id,
+			actorGrantId: agent.via.grantId,
+			meta: { publishedAt: PAST, confirmedVia: 'console' }
+		});
+	});
+
+	it('a future publishedAt through an agent needs confirmation', async () => {
+		const { db, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(agent);
+
+		const refusal = (await caught(
+			run(
+				'updates.update',
+				agent,
+				updateInput(created, { publishedAt: '2030-01-01T08:00:00+02:00' })
+			)
+		)) as { code: string; pendingActionId: string };
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		expect((await pending(refusal.pendingActionId)).description).toBe(
+			`Publish the update ${created.slug} on 2030-01-01 06:00 UTC; from then it can appear on the portal, and subscribers to advisory updates may be emailed about it`
+		);
+		await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' });
+
+		// Scheduled, not live: the console's event for it is `update.updated`.
+		expect(await events('update.published', created.id)).toHaveLength(0);
+		const [scheduled] = await events('update.updated', created.id);
+		expect(scheduled).toMatchObject({
+			meta: { publishedAt: '2030-01-01T06:00:00.000Z', confirmedVia: 'console' }
+		});
+
+		// Moving a scheduled date is the same decision.
+		const current = (await run('updates.get', agent, { id: created.id })) as AdminUpdate;
+		const moved = (await caught(
+			run('updates.update', agent, updateInput(current, { publishedAt: '2030-02-01T06:00:00Z' }))
+		)) as { code: string; pendingActionId: string };
+		expect(moved).toMatchObject({ code: 'confirmation_required' });
+		expect((await pending(moved.pendingActionId)).description).toBe(
+			`Move the update ${created.slug} to 2030-02-01 06:00 UTC; subscribers to advisory updates may be emailed about it again`
+		);
+	});
+
+	it('clearing publishedAt through an agent needs confirmation, described as a withdrawal', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(inConsole(id));
+		const live = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(created, { publishedAt: PAST })
+		)) as AdminUpdate;
+
+		const refusal = (await caught(
+			run('updates.update', agent, updateInput(live, { publishedAt: null }))
+		)) as { code: string; pendingActionId: string };
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		expect((await pending(refusal.pendingActionId)).description).toBe(
+			`Withdraw the update ${created.slug} from the portal`
+		);
+		expect(await run('updates.get', agent, { id: created.id })).toMatchObject({
+			publishedAt: PAST
+		});
+	});
+
+	it('a pending publish confirmed after an edit fails as stale', async () => {
+		const { db, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(agent);
+
+		// A version the agent sends must be the current one: a made-up one is a
+		// conflict, not a request.
+		expect(
+			await caught(
+				run(
+					'updates.update',
+					agent,
+					updateInput(created, { publishedAt: PAST, expectedUpdatedAt: '2999-01-01T00:00:00.000Z' })
+				)
+			)
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
+		const refusal = (await caught(
+			run('updates.update', agent, updateInput(created, { publishedAt: PAST }))
+		)) as { code: string; pendingActionId: string };
+		expect((await pending(refusal.pendingActionId)).input).toMatchObject({
+			expectedUpdatedAt: created.updatedAt
+		});
+
+		await run('updates.update', agent, updateInput(created, { kind: 'document' }));
+
+		expect(
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+		).toMatchObject({ outcome: 'failed', error: { code: 'conflict', field: 'expectedUpdatedAt' } });
+		expect(await run('updates.get', agent, { id: created.id })).toMatchObject({
+			kind: 'document',
+			publishedAt: null
+		});
+		expect(await events('update.published', created.id)).toHaveLength(0);
+	});
+
+	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
+		const id = await person();
+		const created = await newUpdate(inConsole(id));
+		await run('updates.update', inConsole(id), updateInput(created, { kind: 'document' }));
+
+		expect(
+			await caught(
+				run('updates.update', inConsole(id), updateInput(created, { kind: 'certification' }))
+			)
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
+		expect(await events('update.updated', created.id)).toHaveLength(1);
+		expect(await run('updates.get', inConsole(id), { id: created.id })).toMatchObject({
+			kind: 'document'
+		});
+	});
+
+	it('taken slug is a conflict on slug', async () => {
+		const id = await person();
+		const first = await newUpdate(inConsole(id));
+		const second = await newUpdate(inConsole(id));
+
+		expect(
+			await caught(run('updates.update', inConsole(id), updateInput(second, { slug: first.slug })))
+		).toMatchObject({ code: 'conflict', field: 'slug' });
+		expect(
+			await caught(run('updates.create', inConsole(id), { slug: first.slug, kind: 'advisory' }))
+		).toMatchObject({ code: 'conflict', field: 'slug' });
+	});
+
+	it('a subprocessor that does not exist is invalid on subprocessorIds', async () => {
+		const id = await person();
+		const created = await newUpdate(inConsole(id));
+
+		expect(
+			await caught(
+				run(
+					'updates.update',
+					inConsole(id),
+					updateInput(created, { subprocessorIds: [randomUUID()] })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'subprocessorIds' });
+	});
+
+	it('set_translations refuses a half-filled locale', async () => {
+		const id = await person();
+		const created = await newUpdate(inConsole(id));
+
+		expect(
+			await caught(
+				run('updates.set_translations', inConsole(id), {
+					id: created.id,
+					expectedUpdatedAt: created.updatedAt,
+					translations: { en: { title: 'Incident' } }
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'body', locale: 'en' });
+
+		const result = (await run('updates.set_translations', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			translations: { en: { title: '', body: ' ' }, de: { title: 'Vorfall', body: 'Behoben.' } }
+		})) as { translations: unknown[]; updatedAt: string };
+		expect(result.translations).toEqual([{ locale: 'de', title: 'Vorfall', body: 'Behoben.' }]);
+		expect(result.updatedAt).not.toBe(created.updatedAt);
+		const [event] = await events('update.translation.updated', created.id);
+		expect(event).toMatchObject({ subjectType: 'update_post', meta: { locales: ['de'] } });
+	});
+
+	it('a pending delete confirmed after an edit fails as stale', async () => {
+		const { db, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(inConsole(id));
+		const dated = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(created, { publishedAt: PAST })
+		)) as AdminUpdate;
+
+		const refusal = (await caught(run('updates.delete', agent, { id: created.id }))) as {
+			code: string;
+			pendingActionId: string;
+		};
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		expect((await pending(refusal.pendingActionId)).input).toMatchObject({
+			expectedUpdatedAt: dated.updatedAt
+		});
+
+		// The post the person was asked about is not the post there now.
+		await run('updates.update', inConsole(id), updateInput(dated, { kind: 'document' }));
+
+		expect(
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+		).toMatchObject({ outcome: 'failed', error: { code: 'conflict', field: 'expectedUpdatedAt' } });
+		expect(await run('updates.get', inConsole(id), { id: created.id })).toMatchObject({
+			kind: 'document',
+			publishedAt: PAST
+		});
+		expect(await events('update.deleted', created.id)).toHaveLength(0);
+	});
+
+	it('deleting a draft through an agent is allowed; a published or scheduled one needs confirmation', async () => {
+		const { confirmPendingAction, db } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+
+		const draft = await newUpdate(inConsole(id));
+		expect(await run('updates.delete', agent, { id: draft.id })).toEqual({ deleted: true });
+		const [gone] = await events('update.deleted', draft.id);
+		expect(gone).toMatchObject({ actorId: id, subjectType: 'update_post', meta: null });
+
+		for (const publishedAt of [PAST, '2030-01-01T00:00:00.000Z']) {
+			const created = await newUpdate(inConsole(id));
+			await run('updates.update', inConsole(id), updateInput(created, { publishedAt }));
+
+			const refusal = (await caught(run('updates.delete', agent, { id: created.id }))) as {
+				code: string;
+				pendingActionId: string;
+			};
+			expect(refusal.code).toBe('confirmation_required');
+			expect((await pending(refusal.pendingActionId)).description).toBe(
+				`Delete the ${publishedAt === PAST ? 'published' : 'scheduled'} update ${created.slug}`
+			);
+			expect(await run('updates.get', agent, { id: created.id })).toMatchObject({ publishedAt });
+
+			expect(
+				await confirmPendingAction(db, {
+					id: refusal.pendingActionId,
+					staffId: id,
+					via: 'console'
+				})
+			).toEqual({ outcome: 'confirmed' });
+			const [deleted] = await events('update.deleted', created.id);
+			expect(deleted).toMatchObject({
+				actorId: id,
+				actorGrantId: agent.via.grantId,
+				meta: { confirmedVia: 'console' }
+			});
+		}
+	});
+});

@@ -92,6 +92,12 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'subprocessors.update, naming its event exactly as the console editor does.'
 	},
 	{
+		file: 'src/lib/server/ops/content/updates.ts',
+		expr: "resolveMetaAction( 'update', meta, (data) => data.publishedAt !== null && Date.parse(data.publishedAt) <= ctx.now.getTime() )",
+		actions: ['update.updated', 'update.published'],
+		note: 'updates.update, naming its event exactly as the console editor does: live when dated now or earlier.'
+	},
+	{
 		file: 'src/lib/server/oauth/tokens.ts',
 		expr: 'action',
 		actions: ['oauth_grant.code_exchanged', 'oauth_grant.token_refreshed'],
@@ -124,15 +130,6 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		expr: 'action',
 		actions: ['event_endpoint.created', 'event_endpoint.updated', 'event_endpoint.deleted'],
 		note: 'recordEndpointEvent’s `action` parameter, whose type annotation is these three.'
-	},
-	{
-		file: 'src/lib/server/admin/actions.ts',
-		expr: '`${opts.type}.deleted`',
-		actions: ['certification.deleted', 'posture.deleted', 'subprocessor.deleted', 'update.deleted'],
-		note:
-			'removeAction, from its four call sites: one per content type whose deletion reads ' +
-			'nothing first. Controls and FAQ answers delete through their operations now. A fifth ' +
-			'caller adds its name here, or check D reports the one it declared as dead.'
 	}
 ];
 
@@ -231,6 +228,18 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
+		file: 'src/lib/server/ops/content/updates.ts',
+		expr: 'meta',
+		keys: ['slug', 'kind', 'publishedAt', 'subprocessorIds'],
+		note: 'updates.update spells its meta out from its parsed input, the date as an ISO string.'
+	},
+	{
+		file: 'src/lib/server/ops/content/updates.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
 		file: 'src/lib/server/ops/content/posture.ts',
 		expr: 'meta',
 		keys: [
@@ -258,6 +267,12 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
+		file: 'src/lib/server/ops/content/agreements.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
 		file: 'src/lib/server/content/documents.ts',
 		expr: 'input.confirmedVia && { confirmedVia: input.confirmedVia }',
 		keys: ['confirmedVia'],
@@ -268,12 +283,6 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		expr: 'parsed.data',
 		schema: { module: 'src/lib/server/access/groups.ts', name: 'groupSchema' },
 		note: 'access_group.created spreads the parsed group form. Operator configuration.'
-	},
-	{
-		file: 'src/routes/(admin)/admin/agreements/new/+page.server.ts',
-		expr: 'parsed.data',
-		schema: { module: 'src/lib/server/nda/templates.ts', name: 'templateSchema' },
-		note: 'nda_template.created spreads the parsed template form. Operator configuration.'
 	},
 	{
 		file: 'src/routes/auth/callback/+server.ts',
@@ -855,12 +864,12 @@ describe('audit meta keys are frozen per action name', () => {
 		// A scan that finds nothing is a broken scan, not a clean tree.
 		expect(sites.length).toBeGreaterThan(40);
 		expect(sites.some((site) => site.keys.length > 0)).toBe(true);
-		// Four editors are still on saveMetaAction. Controls, FAQ answers,
-		// certifications, subprocessors, posture statements and documents moved
-		// onto operations (operations spec phases 1a and 1b), and their call
-		// sites check A reads directly. Phase 1b moves the rest, and this count
-		// falls with each.
-		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(4);
+		// Two editors are still on saveMetaAction. Controls, FAQ answers,
+		// certifications, subprocessors, posture statements, documents, updates
+		// and agreements moved onto operations (operations spec phases 1 and 2),
+		// and their call sites check A reads directly. This count falls with
+		// each that follows.
+		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(2);
 		expect(editors.filter((editor) => editor.kind === 'translations').length).toBeGreaterThan(0);
 	});
 

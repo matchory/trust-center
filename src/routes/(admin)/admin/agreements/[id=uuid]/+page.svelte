@@ -12,13 +12,21 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 </script>
 
 <PageHeader
 	title={data.template.names[data.locale] ?? data.template.slug}
 	back={{ href: localizePath('/admin/agreements', data.locale), label: m.nav_agreements() }}
 />
+
+<!-- Any of the page's forms refused because the agreement changed since this
+     page loaded: a person's edit, or their agent's, landed first. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
 
 <section class="mb-8">
 	<Panel>
@@ -44,6 +52,7 @@
 </section>
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid gap-3">
+	<input type="hidden" name="expectedUpdatedAt" value={data.template.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_agreement_slug()}>
@@ -55,6 +64,7 @@
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8 grid gap-3">
+	<input type="hidden" name="expectedUpdatedAt" value={data.template.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
 			{#each data.locales as locale (locale)}
@@ -66,6 +76,12 @@
 						placeholder={m.admin_not_translated()}
 					/>
 				</Field>
+				<!-- Under the name: a description needs one, so its locale is refused, not dropped. -->
+				{#if form?.field === 'name' && form?.locale === locale}
+					<p data-testid="agreement-name-required-{locale}" class="text-sm text-danger">
+						{m.admin_error_required()}
+					</p>
+				{/if}
 				<Field label={`${m.admin_agreement_description()} (${locale})`}>
 					<Textarea
 						data-testid="agreement-description-{locale}"

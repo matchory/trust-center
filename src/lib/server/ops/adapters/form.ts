@@ -72,8 +72,13 @@ export function translationsFromForm(
 type AdminEvent = Pick<RequestEvent, 'request' | 'locals' | 'getClientAddress' | 'params'>;
 
 interface FormActionOptions {
-	/** The operation's input, from the submitted form and the route. */
-	read: (form: FormData, event: AdminEvent) => unknown;
+	/**
+	 * The operation's input, from the submitted form and the route. It may
+	 * read, and refuse with `error()`, where the route asks something the
+	 * operation's input does not carry, such as whether a version is one of
+	 * the route's agreement.
+	 */
+	read: (form: FormData, event: AdminEvent) => unknown | Promise<unknown>;
 	/** After a success: a redirect, typically. Without one the action answers `{ saved: true }`. */
 	onSuccess?: (result: unknown, event: AdminEvent) => void;
 	/**
@@ -105,7 +110,7 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 	return async (event: AdminEvent) => {
 		const form = await event.request.formData();
 		let result: unknown;
-		const input = opts.read(form, event);
+		const input = await opts.read(form, event);
 		try {
 			result = await runOperation(
 				op,

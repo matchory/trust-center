@@ -53,6 +53,19 @@
 								{m.admin_agents_reject()}
 							</Button>
 						</form>
+						<!-- The text an agreement's version would get: what requesters sign,
+						     which its description does not say. The agent wrote it, so it is
+						     printed as text, never rendered as Markdown or HTML. -->
+						{#each action.bodies ?? [] as entry (entry.locale)}
+							<div class="basis-full">
+								<span class="block text-xs font-medium text-ink-muted">
+									{m.admin_agents_pending_body({ locale: entry.locale })}
+								</span>
+								<pre
+									data-testid="pending-body-{action.id}-{entry.locale}"
+									class="mt-1 max-h-64 overflow-auto rounded bg-panel-muted p-2 text-xs whitespace-pre-wrap">{entry.body}</pre>
+							</div>
+						{/each}
 					</li>
 				{/each}
 			</ul>

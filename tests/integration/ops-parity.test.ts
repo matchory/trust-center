@@ -30,7 +30,12 @@ beforeAll(async () => {
 
 	const { defineOperation } = await import('../../src/lib/server/ops/define');
 	const { registerOperation } = await import('../../src/lib/server/ops/registry');
-	const probe = { summary: 'A probe.', input: z.object({}), output: z.object({}) };
+	const probe = {
+		title: 'Probe operation',
+		summary: 'A probe.',
+		input: z.object({}),
+		output: z.object({})
+	};
 	const run = async () => ({});
 	for (const op of [
 		{ ...probe, name: 'test_parity.approver', role: 'approver', agent: 'allowed', run },
@@ -103,6 +108,9 @@ describe('operations parity', () => {
 	it('the routes on operations are found in the tree', () => {
 		expect(operationRoutes).toContain(join(ADMIN_ROUTES, 'controls/[id=uuid]/+page.server.ts'));
 		expect(operationRoutes).toContain(join(ADMIN_ROUTES, 'faq/new/+page.server.ts'));
+		expect(operationRoutes).toContain(
+			join(ADMIN_ROUTES, 'agreements/[id=uuid]/versions/[versionId=uuid]/+page.server.ts')
+		);
 	});
 
 	// The JSON API serves every registered operation through one route, so
@@ -142,19 +150,28 @@ describe('operations parity', () => {
 			/\b(create|update|delete|set)(Control|Answer)(Translation|Evidence)?\b/
 		);
 		expect(source).not.toMatch(
-			/\b(create|update|delete|set)(Certification|Subprocessor|Posture|ControlGroup|Category|Document|DocumentFile)(Translation)?\b|\b(addDocumentFile|setDocumentGroups)\b/
+			/\b(create|update|delete|set)(Certification|Subprocessor|Posture|ControlGroup|Category|Document|DocumentFile|Update)(Translation)?\b|\b(addDocumentFile|setDocumentGroups|setUpdateSubprocessors|setVersionBody|publishVersion|retireVersion)\b/
 		);
-		// Every exported action is a `formAction(…)`.
-		// The one exemption is a multipart upload, which `formAction` cannot
-		// carry; it is hand-written over `runOperation`, so it still goes
-		// through the same checks and the same audit.
-		const handWritten = file.includes('documents/[id=uuid]') ? ['uploadFile'] : [];
+		// The agreements' and updates' writers by name, the template's and the
+		// version's being outside the pattern above. Not followed by a colon:
+		// the template editor's form action is itself named `createVersion`.
+		expect(source).not.toMatch(
+			/\b(createTemplate|updateTemplate|setTemplateTranslation|createVersion|createUpdate|updateUpdate|deleteUpdate|setUpdateTranslation|setUpdateSubprocessors)\b(?!:)/
+		);
+		// Every exported action is a `formAction(…)`, with two exemptions. A
+		// multipart upload, which `formAction` cannot carry, is hand-written over
+		// `runOperation`, so it still goes through the same checks and the same
+		// audit. An agreement body's import writes nothing: it hands the text
+		// back for `saveBody` to write, so it has no operation to run.
+		const uploads = file.includes('documents/[id=uuid]') ? ['uploadFile'] : [];
+		const readOnly = file.includes('versions/[versionId=uuid]') ? ['import'] : [];
+		const handWritten = [...uploads, ...readOnly];
 		const names = [...actions.matchAll(/^\t(\w+): /gm)]
 			.map((match) => match[1])
 			.filter((name) => !handWritten.includes(name!));
 		const wrapped = [...actions.matchAll(/^\t(\w+): formAction\(/gm)].map((match) => match[1]);
 		expect(names.length).toBeGreaterThan(0);
 		expect(wrapped).toEqual(names);
-		if (handWritten.length > 0) expect(source).toMatch(/runOperation\(/);
+		if (uploads.length > 0) expect(source).toMatch(/runOperation\(/);
 	});
 });

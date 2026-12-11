@@ -630,7 +630,7 @@ describe('document file operations', () => {
 		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
 		const renamed = await rename(published, junk);
 
-		const refusal = (await caught(
+		const upload = async (expectedUpdatedAt: string) =>
 			run('documents.upload_file', agent, {
 				documentId: published.id,
 				locale: 'en',
@@ -638,10 +638,18 @@ describe('document file operations', () => {
 				contentBase64: base64(await pdf()),
 				validFrom: null,
 				validUntil: null,
-				// A version the agent sends is not the one kept: the server's own read is.
-				expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
-			})
-		)) as { code: string; pendingActionId: string };
+				expectedUpdatedAt
+			});
+		// A version the agent sends must be the current one: a made-up one is a
+		// conflict, not a request.
+		expect(await caught(upload('2999-01-01T00:00:00.000Z'))).toMatchObject({
+			code: 'conflict',
+			field: 'expectedUpdatedAt'
+		});
+		const refusal = (await caught(upload(renamed.updatedAt))) as {
+			code: string;
+			pendingActionId: string;
+		};
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		const [waiting] = await waitingFor(agent.via.grantId);
 		expect(waiting).toMatchObject({
@@ -781,13 +789,19 @@ describe('document file operations', () => {
 		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
 		const renamed = await rename(published, junk);
 
-		// A version the agent sends is not the one kept: the server's own read is.
+		// A version the agent sends must be the current one: a made-up one is a
+		// conflict, not a request. Sent none, the server's own read is pinned.
+		expect(
+			await caught(
+				run('documents.delete_file', agent, {
+					documentId: created.id,
+					fileId: uploaded.fileId,
+					expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
+				})
+			)
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
 		const refusal = (await caught(
-			run('documents.delete_file', agent, {
-				documentId: created.id,
-				fileId: uploaded.fileId,
-				expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
-			})
+			run('documents.delete_file', agent, { documentId: created.id, fileId: uploaded.fileId })
 		)) as { code: string; pendingActionId: string };
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		const [waiting] = await db

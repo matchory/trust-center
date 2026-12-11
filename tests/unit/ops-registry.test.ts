@@ -6,6 +6,7 @@ import { getOperation, registerOperation } from '../../src/lib/server/ops/regist
 const op = (name: string) =>
 	defineOperation({
 		name,
+		title: 'Run test operation',
 		summary: 'A test operation.',
 		role: 'approver',
 		agent: 'allowed',

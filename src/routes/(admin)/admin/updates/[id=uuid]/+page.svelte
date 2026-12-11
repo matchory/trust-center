@@ -33,6 +33,14 @@
 
 <PageHeader title={data.post.slug} />
 
+<!-- Any of the page's forms refused because the update changed since this
+     page loaded: a person's edit, or their agent's, landed first. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
+
 <div class="mb-8">
 	<DescriptionList>
 		<dt>{m.admin_kind()}</dt>
@@ -43,6 +51,9 @@
 </div>
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
+	<!-- The version this page loaded: saving over a newer one is refused
+	     rather than silently overwriting it (operations spec §Operations). -->
+	<input type="hidden" name="expectedUpdatedAt" value={data.post.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_slug()}>
@@ -91,6 +102,9 @@
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
+	<!-- The version this page loaded: saving over a newer one is refused
+	     rather than silently overwriting it (operations spec §Operations). -->
+	<input type="hidden" name="expectedUpdatedAt" value={data.post.updatedAt.toISOString()} />
 	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}
 			<Panel>
@@ -112,13 +126,20 @@
 						/>
 					</Field>
 
-					{#if (form?.field === 'title' || form?.field === 'body') && form?.locale === locale}
+					{#if (form?.field === 'title' || form?.field === 'body') && form?.locale === locale && form?.message !== 'too-long'}
 						<p class="text-sm text-danger">{m.admin_error_required()}</p>
 					{/if}
 				</div>
 			</Panel>
 		{/snippet}
 	</LocaleTabs>
+
+	<!-- Outside the tabs: the locale at fault may be one the operator never opened. -->
+	{#if form?.message === 'too-long'}
+		<p data-testid="translation-too-long" class="mt-3 text-sm text-danger">
+			{m.admin_translation_too_long({ locale: form.locale ?? '' })}
+		</p>
+	{/if}
 
 	<Button variant="primary" data-testid="translation-save" class="mt-3">
 		{m.admin_save()}

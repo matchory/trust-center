@@ -110,6 +110,7 @@ export interface AdminUpdate {
 	translations: { locale: string; title: string; body: string }[];
 	titles: Record<string, string>;
 	subprocessorIds: string[];
+	updatedAt: Date;
 }
 
 export async function listUpdatesForAdmin(db: Db): Promise<AdminUpdate[]> {
@@ -154,7 +155,8 @@ export async function listUpdatesForAdmin(db: Db): Promise<AdminUpdate[]> {
 			titles: Object.fromEntries(mine.map((item) => [item.locale, item.title])),
 			subprocessorIds: links
 				.filter((item) => item.postId === row.id)
-				.map((item) => item.subprocessorId)
+				.map((item) => item.subprocessorId),
+			updatedAt: row.updatedAt
 		};
 	});
 }

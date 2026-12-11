@@ -64,6 +64,7 @@ const audited = (ctx: OpContext, id: string) => ({
 
 export const listAnswers = defineOperation({
 	name: 'answers.list',
+	title: 'List answers',
 	summary: 'List every FAQ answer, public or internal, with its translations.',
 	role: 'approver',
 	readOnly: true,
@@ -75,6 +76,7 @@ export const listAnswers = defineOperation({
 
 export const getAnswer = defineOperation({
 	name: 'answers.get',
+	title: 'Get answer',
 	summary: 'Read one FAQ answer, including the updatedAt an update must send back.',
 	role: 'approver',
 	readOnly: true,
@@ -86,6 +88,7 @@ export const getAnswer = defineOperation({
 
 export const createAnswerOp = defineOperation({
 	name: 'answers.create',
+	title: 'Create answer',
 	summary:
 		'Create an internal FAQ answer in a category. Give it a question and answer with answers.set_translations.',
 	role: 'approver',
@@ -108,6 +111,7 @@ export const createAnswerOp = defineOperation({
 
 export const updateAnswerOp = defineOperation({
 	name: 'answers.update',
+	title: 'Update answer',
 	summary: "Change an FAQ answer's slug, category, visibility (public or internal) and position.",
 	role: 'approver',
 	uniqueField: 'slug',
@@ -129,7 +133,8 @@ export const updateAnswerOp = defineOperation({
 				slug: answer.slug,
 				category: answer.category,
 				visibility: answer.visibility,
-				position: answer.position
+				position: answer.position,
+				updatedAt: answer.updatedAt
 			})
 			.from(answer)
 			.where(eq(answer.id, input.id));
@@ -154,6 +159,9 @@ export const updateAnswerOp = defineOperation({
 	},
 	describe: (input, current) =>
 		`${input.visibility === 'public' ? 'Publish' : 'Withdraw'} the FAQ answer ${current?.slug ?? input.slug}`,
+	// A change that waits is pinned to the version it was described from, and a
+	// stale one is a conflict at once rather than a request that fails later.
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const { id } = input;
@@ -175,6 +183,7 @@ export const updateAnswerOp = defineOperation({
 
 export const setAnswerTranslations = defineOperation({
 	name: 'answers.set_translations',
+	title: 'Set answer translations',
 	summary:
 		"Write an FAQ answer's question and answer per locale; both are required in a locale you send.",
 	role: 'approver',
@@ -202,6 +211,7 @@ export const setAnswerTranslations = defineOperation({
 
 export const deleteAnswerOp = defineOperation({
 	name: 'answers.delete',
+	title: 'Delete answer',
 	summary:
 		'Delete an FAQ answer and its translations. Deleting a public one waits for your person to confirm it.',
 	role: 'approver',

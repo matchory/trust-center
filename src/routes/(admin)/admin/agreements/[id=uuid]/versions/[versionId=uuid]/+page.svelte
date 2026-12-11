@@ -36,6 +36,14 @@
 	}}
 />
 
+<!-- Any of the page's forms refused because the version changed since this
+     page loaded: a person's edit, or their agent's, landed first. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
+
 <section class="mb-6">
 	<Panel>
 		<div class="text-sm">
@@ -56,6 +64,7 @@
 </section>
 
 <form method="POST" action="?/saveBody" use:enhance={guardSubmit} class="mb-6 grid gap-6">
+	<input type="hidden" name="expectedUpdatedAt" value={data.version.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-6">
 			{#each data.locales as locale (locale)}
@@ -110,6 +119,10 @@
 			{#if form?.field === 'body'}
 				{#if form.message === 'immutable'}
 					<p class="text-sm text-warn">{m.admin_agreement_version_immutable()}</p>
+				{:else if form.message === 'too-long'}
+					<p data-testid="body-too-long" class="text-sm text-danger">
+						{m.admin_agreement_body_too_long({ locale: form.locale ?? '' })}
+					</p>
 				{:else}
 					<p data-testid="body-not-in-subset" class="text-sm text-danger">
 						{m.admin_agreement_body_not_in_subset({ nodeType: form.message ?? '' })}
@@ -159,6 +172,7 @@
 {/each}
 
 <form method="POST" action="?/publish" use:enhance={guardSubmit}>
+	<input type="hidden" name="expectedUpdatedAt" value={data.version.updatedAt.toISOString()} />
 	<Button variant="primary" data-testid="version-publish">
 		{m.admin_agreement_publish()}
 	</Button>
@@ -181,6 +195,11 @@
 		<Panel>
 			<p class="mb-3 text-sm text-ink-muted">{m.admin_agreement_version_retire_hint()}</p>
 			<form method="POST" action="?/retire" use:enhance={guardSubmit}>
+				<input
+					type="hidden"
+					name="expectedUpdatedAt"
+					value={data.version.updatedAt.toISOString()}
+				/>
 				<Button
 					variant="danger"
 					data-testid="version-retire"

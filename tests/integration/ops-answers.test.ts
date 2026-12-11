@@ -239,6 +239,37 @@ describe('answer operations', () => {
 		).toMatchObject({ code: 'conflict', field: 'slug' });
 	});
 
+	// A change that waits, sent with a version the agent read before somebody
+	// else's edit, is a conflict at once: queued, it would take a pending slot
+	// and fail only when the person confirms it (`pinUpdatedAt`).
+	it('making an answer public with a stale version is a conflict, and nothing waits', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newAnswer(agent);
+		expect(
+			await caught(
+				run(
+					'answers.update',
+					agent,
+					updateInput(created, {
+						visibility: 'public',
+						position: 0,
+						expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
+					})
+				)
+			)
+		).toMatchObject({
+			code: 'conflict',
+			field: 'expectedUpdatedAt'
+		});
+		const waiting = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+		expect(waiting).toEqual([]);
+	});
+
 	it('making an answer public through an agent needs confirmation; an internal edit runs', async () => {
 		const id = await person();
 		const agent = await agentOf(id);

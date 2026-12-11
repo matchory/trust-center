@@ -361,22 +361,27 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'subprocessor.deleted': ['confirmedVia'],
 
 	// --- Update posts --------------------------------------------------------
-	// The subject type is `update_post` while the action reads `update.*`; the
-	// editor's `meta` override replaces `subprocessorIds` with a count.
+	// The subject type is `update_post` while the action reads `update.*`.
+	// `confirmedVia` when a person confirmed an agent's change of the
+	// publication date, or its deletion of a dated post (operations spec
+	// §Agent modes).
 	'update.created': ['slug', 'kind'],
-	'update.updated': ['slug', 'kind', 'publishedAt', 'subprocessorIds'],
-	'update.published': ['slug', 'kind', 'publishedAt', 'subprocessorIds'],
+	'update.updated': ['slug', 'kind', 'publishedAt', 'subprocessorIds', 'confirmedVia'],
+	'update.published': ['slug', 'kind', 'publishedAt', 'subprocessorIds', 'confirmedVia'],
 	'update.translation.updated': ['locales'],
-	'update.deleted': [],
+	'update.deleted': ['confirmedVia'],
 
 	// --- NDA templates (schema: src/lib/server/nda/templates.ts) -------------
+	// `confirmedVia` when a person confirmed an agent's change of the text of a
+	// published version, or its publishing or retiring of one (operations spec
+	// §Agent modes).
 	'nda_template.created': ['slug'],
 	'nda_template.updated': ['slug'],
 	'nda_template.translation.updated': ['locales'],
 	'nda_template_version.created': ['version'],
-	'nda_template_version.updated': ['locales'],
-	'nda_template_version.published': [],
-	'nda_template_version.retired': ['version'],
+	'nda_template_version.updated': ['locales', 'confirmedVia'],
+	'nda_template_version.published': ['confirmedVia'],
+	'nda_template_version.retired': ['version', 'confirmedVia'],
 	'nda_acceptance.recorded': ['templateId', 'versionId'],
 	'nda_record.downloaded': ['slug', 'version'],
 

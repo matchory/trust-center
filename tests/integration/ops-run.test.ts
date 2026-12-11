@@ -116,6 +116,7 @@ describe('runOperation', () => {
 		const { db, schema, defineOperation, runOperation } = await modules();
 		const op = defineOperation({
 			name: 'test_ops.anything',
+			title: 'Test anything',
 			summary: 'Anything.',
 			role: 'approver',
 			agent: 'allowed',
@@ -136,6 +137,7 @@ describe('runOperation', () => {
 		const { db, schema, defineOperation, runOperation } = await modules();
 		const op = defineOperation({
 			name: 'test_ops.admin_only',
+			title: 'Test admin only',
 			summary: 'Admin only.',
 			role: 'admin',
 			agent: 'allowed',
@@ -154,6 +156,7 @@ describe('runOperation', () => {
 		const { defineOperation, runOperation } = await modules();
 		const op = defineOperation({
 			name: 'test_ops.with_slug',
+			title: 'Test with slug',
 			summary: 'With a slug.',
 			role: 'approver',
 			agent: 'allowed',
@@ -172,6 +175,7 @@ describe('runOperation', () => {
 		let ran = 0;
 		const op = defineOperation({
 			name: 'test_ops.publish',
+			title: 'Test publish',
 			summary: 'Publish something.',
 			role: 'approver',
 			agent: 'confirm',
@@ -213,6 +217,7 @@ describe('runOperation', () => {
 		const { defineOperation, runOperation } = await modules();
 		const op = defineOperation({
 			name: 'test_ops.conditional',
+			title: 'Test conditional',
 			summary: 'Conditional.',
 			role: 'approver',
 			agent: (input: { publish: boolean }) => (input.publish ? 'confirm' : 'allowed'),
@@ -232,6 +237,7 @@ describe('runOperation', () => {
 		const { defineOperation, runOperation } = await modules();
 		const op = defineOperation({
 			name: 'test_ops.never',
+			title: 'Test never',
 			summary: 'Never through an agent.',
 			role: 'approver',
 			agent: 'never',
@@ -251,6 +257,7 @@ describe('runOperation', () => {
 		const { defineOperation, runOperation } = await modules();
 		const op = defineOperation({
 			name: 'test_ops.console_publish',
+			title: 'Test console publish',
 			summary: 'Publish from the console.',
 			role: 'approver',
 			agent: 'confirm',
@@ -268,6 +275,7 @@ describe('runOperation', () => {
 		settingKeys.push(key);
 		const op = defineOperation({
 			name: 'test_ops.half_done',
+			title: 'Test half done',
 			summary: 'Writes, then fails.',
 			role: 'approver',
 			agent: 'allowed',
@@ -292,6 +300,7 @@ describe('runOperation', () => {
 		await db.insert(schema.setting).values({ key, value: {} });
 		const op = defineOperation({
 			name: 'test_ops.duplicate',
+			title: 'Test duplicate',
 			summary: 'Inserts a taken key.',
 			role: 'approver',
 			agent: 'allowed',
@@ -314,6 +323,7 @@ describe('runOperation', () => {
 		const { defineOperation, runOperation } = await modules();
 		const op = defineOperation({
 			name: 'test_ops.whoami',
+			title: 'Test whoami',
 			summary: 'Who am I.',
 			role: 'approver',
 			agent: 'allowed',

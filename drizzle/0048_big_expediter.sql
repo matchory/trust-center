@@ -1,0 +1,2 @@
+ALTER TABLE "nda_template" ADD COLUMN "updated_at" timestamp with time zone DEFAULT now() NOT NULL;--> statement-breakpoint
+ALTER TABLE "nda_template_version" ADD COLUMN "updated_at" timestamp with time zone DEFAULT now() NOT NULL;

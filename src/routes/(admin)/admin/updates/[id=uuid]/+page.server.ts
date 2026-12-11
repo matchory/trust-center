@@ -1,17 +1,18 @@
-import { error } from '@sveltejs/kit';
-import { z } from 'zod';
-import { UPDATE_KINDS } from '#lib/content-types.ts';
-import { removeAction, saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
+import { error, fail, redirect } from '@sveltejs/kit';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { getConfig } from '#lib/server/config/index.ts';
 import { listSubprocessorOptions } from '#lib/server/content/subprocessors.ts';
-import {
-	deleteUpdate,
-	getUpdateForAdmin,
-	setUpdateSubprocessors,
-	setUpdateTranslation,
-	updateUpdate
-} from '#lib/server/content/updates.ts';
+import { getUpdateForAdmin } from '#lib/server/content/updates.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { slugField } from '#lib/server/slug.ts';
+import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	deleteUpdateOp,
+	setUpdateTranslations,
+	updateUpdateOp
+} from '#lib/server/ops/content/updates.ts';
+import { TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
+import type { OpError } from '#lib/server/ops/errors.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -26,71 +27,70 @@ export const load: PageServerLoad = async ({ params }) => {
 	return { post: item, breadcrumb: item.slug, subprocessors };
 };
 
+/**
+ * An empty datetime-local means "not published", not an invalid date. A filled
+ * one is read as the console always read it and handed on as ISO; one that is
+ * no date at all goes through as typed, for the operation to refuse on
+ * `publishedAt`.
+ */
+function publishedAt(value: FormDataEntryValue | null): string | null {
+	const raw = String(value ?? '').trim();
+	if (!raw) return null;
+	const date = new Date(raw);
+	return Number.isNaN(date.getTime()) ? raw : date.toISOString();
+}
+
+/**
+ * A text past `TRANSLATION_MAX`, which the input's schema refuses on
+ * `translations.<locale>.<field>`, as the page shows it: under the form,
+ * naming its locale, since it may sit in a tab the operator never opened. The
+ * console set no bound before the operation did, so a post may already hold
+ * one; the default mapping would answer `translations`, which the page shows
+ * nowhere.
+ */
+function asTheUpdatePageReadsIt(cause: OpError, _event: unknown, input: unknown) {
+	if (cause.code !== 'invalid' || !cause.field) return;
+	const [top, locale, field] = cause.field.split('.');
+	if (top !== 'translations' || !locale || !field) return;
+	const translations = (input as { translations?: Record<string, Record<string, string>> })
+		.translations;
+	if ((translations?.[locale]?.[field] ?? '').length > TRANSLATION_MAX) {
+		return fail<AdminActionFailure>(400, { field, locale, message: 'too-long' });
+	}
+}
+
+// Every write is an operation (operations spec §Transports): the checks,
+// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
-	saveMeta: saveMetaAction({
-		type: 'update',
-		// The audit subject has always been `update_post` while the action reads
-		// `update.*`; keeping both preserves continuity with existing rows.
-		subjectType: 'update_post',
-		schema: z.object({
-			slug: slugField,
-			kind: z.enum(UPDATE_KINDS),
-			// An empty datetime-local means "not published", not an invalid date.
-			publishedAt: z
-				.string()
-				.trim()
-				.transform((raw) => (raw ? new Date(raw) : null))
-				.refine((date) => date === null || !Number.isNaN(date.getTime()), {
-					message: 'invalid date'
-				}),
-			subprocessorIds: z.array(z.string().uuid())
-		}),
-		read: (form) => ({
+	saveMeta: formAction(updateUpdateOp, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
 			slug: form.get('slug'),
 			kind: form.get('kind'),
-			publishedAt: form.get('publishedAt') ?? '',
+			publishedAt: publishedAt(form.get('publishedAt')),
 			subprocessorIds: form.getAll('subprocessorIds').map(String).filter(Boolean)
-		}),
-		update: async (db, id, data) => {
-			const { subprocessorIds, ...meta } = data;
-			if (!(await updateUpdate(db, id, meta))) return false;
-			// A set-valued field beside scalar metadata, exactly as the control
-			// editor's evidence set is. `update` receives `db` so a call site
-			// needing two statements does both here rather than forking the helper.
-			await setUpdateSubprocessors(db, id, subprocessorIds);
-			return true;
-		},
-		isPublished: (data) => data.publishedAt !== null && data.publishedAt.getTime() <= Date.now(),
-		// The id list, not a count of it (backlog META-ID-LISTS, decided
-		// 2026-09-08) — same reversal as the control editor, which this one
-		// followed into the count in the first place. Which subprocessors an
-		// update named is the fact worth keeping: a count cannot answer whether a
-		// particular processor was disclosed in a particular post, which is what
-		// a customer asking about their own data actually wants.
-		//
-		// The override stays for `publishedAt`, which is a `Date` the rest of the
-		// published shape spells as an ISO string.
-		meta: ({ subprocessorIds, ...rest }) => ({
-			slug: rest.slug,
-			kind: rest.kind,
-			publishedAt: rest.publishedAt?.toISOString() ?? null,
-			subprocessorIds
 		}),
 		fallbackField: 'slug'
 	}),
 
-	saveTranslations: saveTranslationsAction({
-		type: 'update',
-		subjectType: 'update_post',
-		required: ['title', 'body'],
-		set: (db, id, locale, values) =>
-			setUpdateTranslation(db, id, locale, { title: values.title!, body: values.body! })
+	saveTranslations: formAction(setUpdateTranslations, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			translations: translationsFromForm(form, getConfig().locales, ['title', 'body'])
+		}),
+		onFailure: asTheUpdatePageReadsIt,
+		fallbackField: 'title'
 	}),
 
-	remove: removeAction({
-		type: 'update',
-		subjectType: 'update_post',
-		remove: deleteUpdate,
-		redirectTo: '/admin/updates'
+	// Either way the operator lands on the list: a second click, or a tab left
+	// open after somebody else deleted the update, records nothing.
+	remove: formAction(deleteUpdateOp, {
+		read: (_form, event) => ({ id: event.params.id }),
+		onSuccess: (_result, event) =>
+			redirect(303, localizePath('/admin/updates', event.locals.locale)),
+		onNotFound: (event) => redirect(303, localizePath('/admin/updates', event.locals.locale)),
+		fallbackField: 'slug'
 	})
 };

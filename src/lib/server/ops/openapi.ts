@@ -20,7 +20,8 @@ export function openApiDocument(baseUrl: string, operations: AnyOperation[]) {
 		paths[`/${op.name}`] = {
 			post: {
 				operationId: op.name.replace('.', '_'),
-				summary: op.summary,
+				summary: op.title,
+				description: op.summary,
 				'x-required-role': op.role,
 				requestBody: {
 					// The route reads an empty body as `{}`, so one an operation

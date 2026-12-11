@@ -1,16 +1,13 @@
 import { error } from '@sveltejs/kit';
-import { saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { getTemplate } from '#lib/server/nda/templates.ts';
+import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
 import {
-	createVersion,
-	getTemplate,
-	setTemplateTranslation,
-	templateSchema,
-	updateTemplate
-} from '#lib/server/nda/templates.ts';
+	createAgreementVersion,
+	setAgreementTranslations,
+	updateAgreement
+} from '#lib/server/ops/content/agreements.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -23,39 +20,29 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
+// Every write is an operation (operations spec §Transports): the checks,
+// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
-	saveMeta: saveMetaAction({
-		type: 'nda_template',
-		schema: templateSchema,
-		read: (form) => ({ slug: form.get('slug') }),
-		update: (db, id, data) => updateTemplate(db, id, data),
+	saveMeta: formAction(updateAgreement, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			slug: form.get('slug')
+		}),
 		fallbackField: 'slug'
 	}),
 
-	saveTranslations: saveTranslationsAction({
-		type: 'nda_template',
-		required: ['name'],
-		optional: ['description'],
-		set: (db, id, locale, values) =>
-			setTemplateTranslation(db, id, locale, {
-				name: values.name!,
-				description: values.description ?? null
-			})
+	saveTranslations: formAction(setAgreementTranslations, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			translations: translationsFromForm(form, getConfig().locales, ['name', 'description'])
+		}),
+		fallbackField: 'name'
 	}),
 
-	createVersion: async (event) => {
-		const db = getDb();
-		const { versionId, version } = await createVersion(db, event.params.id);
-
-		await recordEvent(db, {
-			action: 'nda_template_version.created',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'nda_template_version',
-			subjectId: versionId,
-			ip: clientIp(event) ?? undefined,
-			meta: { version }
-		});
-
-		return { saved: true };
-	}
+	createVersion: formAction(createAgreementVersion, {
+		read: (_form, event) => ({ templateId: event.params.id }),
+		fallbackField: 'templateId'
+	})
 };

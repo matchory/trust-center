@@ -32,7 +32,8 @@ import { staffUser } from './staff';
 export const ndaTemplate = pgTable('nda_template', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	slug: text('slug').notNull().unique(),
-	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
 
 /**
@@ -74,7 +75,8 @@ export const ndaTemplateVersion = pgTable(
 		effectiveFrom: timestamp('effective_from', { withTimezone: true }),
 		firstAcceptedAt: timestamp('first_accepted_at', { withTimezone: true }),
 		retiredAt: timestamp('retired_at', { withTimezone: true }),
-		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
 		index('nda_template_version_template_idx').on(table.templateId, table.effectiveFrom),

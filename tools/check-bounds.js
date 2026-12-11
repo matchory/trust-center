@@ -15,6 +15,8 @@ import postgres from 'postgres';
 // and fails when a bounded field is missing below or checked under another bound.
 /** `TRANSLATION_MAX`: every translated field. */
 const TRANSLATION_MAX = 20_000;
+/** `AGREEMENT_BODY_MAX`: a version's text, which outgrows a translated field. */
+const AGREEMENT_BODY_MAX = 200_000;
 /** `SHORT_TEXT_MAX`: a label a list prints on one line. */
 const SHORT_TEXT_MAX = 200;
 /** `slugField`'s `.max(200)`. */
@@ -107,6 +109,18 @@ export const CHECKS = [
 		bound: SLUG_MAX,
 		fields: ['subprocessors.create:slug', 'subprocessors.update:slug']
 	},
+	{
+		table: 'update_post',
+		column: 'slug',
+		bound: SLUG_MAX,
+		fields: ['updates.create:slug', 'updates.update:slug']
+	},
+	{
+		table: 'nda_template',
+		column: 'slug',
+		bound: SLUG_MAX,
+		fields: ['agreements.create:slug', 'agreements.update:slug']
+	},
 
 	// --- Short text (SHORT_TEXT_MAX) -----------------------------------------
 	{
@@ -189,6 +203,13 @@ export const CHECKS = [
 		count: true,
 		fields: ['documents.update:groupIds']
 	},
+	{
+		table: 'update_post_subprocessor',
+		column: 'post_id',
+		bound: ID_LIST_MAX,
+		count: true,
+		fields: ['updates.update:subprocessorIds']
+	},
 
 	// --- Translations (TRANSLATION_MAX) --------------------------------------
 	...translations('answer', 'answer_id', ['question', 'answer']),
@@ -223,7 +244,36 @@ export const CHECKS = [
 	},
 	...translations('document', 'document_id', ['title', 'summary']),
 	...translations('posture_statement', 'statement_id', ['label', 'statement']),
-	...translations('subprocessor', 'subprocessor_id', ['purpose', 'data_categories'])
+	...translations('subprocessor', 'subprocessor_id', ['purpose', 'data_categories']),
+	// Not through `translations()`: the table is `update_post` while the
+	// operations read `updates.*`.
+	...['title', 'body'].map((column) => ({
+		table: 'update_post_translation',
+		column,
+		bound: TRANSLATION_MAX,
+		id: 'post_id',
+		locale: true,
+		fields: ['updates.set_translations:translations.*.*']
+	})),
+	// The table is `nda_template` while the operations read `agreements.*`.
+	...['name', 'description'].map((column) => ({
+		table: 'nda_template_translation',
+		column,
+		bound: TRANSLATION_MAX,
+		id: 'template_id',
+		locale: true,
+		fields: ['agreements.set_translations:translations.*.*']
+	})),
+	// A version's text, one row per locale, as `agreements.set_body` writes it,
+	// under its own bound.
+	{
+		table: 'nda_template_body',
+		column: 'body_md',
+		bound: AGREEMENT_BODY_MAX,
+		id: 'version_id',
+		locale: true,
+		fields: ['agreements.set_body:bodies.*']
+	}
 ];
 
 /**

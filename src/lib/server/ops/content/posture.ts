@@ -88,6 +88,7 @@ const isHttpsUrl = (raw: string) => {
 
 export const listPosture = defineOperation({
 	name: 'posture.list',
+	title: 'List posture statements',
 	summary: 'List every posture statement, published or not, with its translations.',
 	role: 'approver',
 	readOnly: true,
@@ -99,6 +100,7 @@ export const listPosture = defineOperation({
 
 export const getPosture = defineOperation({
 	name: 'posture.get',
+	title: 'Get posture statement',
 	summary: 'Read one posture statement, including the updatedAt an update must send back.',
 	role: 'approver',
 	readOnly: true,
@@ -110,6 +112,7 @@ export const getPosture = defineOperation({
 
 export const createPostureOp = defineOperation({
 	name: 'posture.create',
+	title: 'Create posture statement',
 	summary:
 		'Create an unpublished posture statement. Give it a label and a statement with posture.set_translations.',
 	role: 'approver',
@@ -132,6 +135,7 @@ export const createPostureOp = defineOperation({
 
 export const updatePostureOp = defineOperation({
 	name: 'posture.update',
+	title: 'Update posture statement',
 	summary:
 		"Change a posture statement's slug, status, position, published flag and link. linkKind names the one link field that is set (linkDocumentId, linkSection or an https linkUrl); the other two must be null, and all three are null for none. Publishing and withdrawing wait for your person and must be the only change; so does moving or renaming a published statement while more than six are published, because the portal shows six.",
 	role: 'approver',
@@ -186,7 +190,8 @@ export const updatePostureOp = defineOperation({
 				linkSection: postureStatement.linkSection,
 				linkUrl: postureStatement.linkUrl,
 				position: postureStatement.position,
-				published: postureStatement.published
+				published: postureStatement.published,
+				updatedAt: postureStatement.updatedAt
 			})
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id));
@@ -236,6 +241,9 @@ export const updatePostureOp = defineOperation({
 		const renamed = input.slug === current.slug ? '' : ` and rename it ${input.slug}`;
 		return `Move the published posture statement ${current.slug} to position ${input.position}${renamed}; more than ${MAX_PUBLIC_POSTURE_STATEMENTS} are published, so this can change which ${MAX_PUBLIC_POSTURE_STATEMENTS} the portal shows`;
 	},
+	// A change that waits is pinned to the version it was described from, and a
+	// stale one is a conflict at once rather than a request that fails later.
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
 		const meta = {
@@ -260,6 +268,7 @@ export const updatePostureOp = defineOperation({
 
 export const setPostureTranslations = defineOperation({
 	name: 'posture.set_translations',
+	title: 'Set posture statement translations',
 	summary:
 		"Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged.",
 	role: 'approver',
@@ -289,6 +298,7 @@ export const setPostureTranslations = defineOperation({
 
 export const deletePostureOp = defineOperation({
 	name: 'posture.delete',
+	title: 'Delete posture statement',
 	summary:
 		'Delete a posture statement and its translations. Deleting a published one waits for your person to confirm it.',
 	role: 'approver',

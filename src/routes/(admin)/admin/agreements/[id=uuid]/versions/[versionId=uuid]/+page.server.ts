@@ -1,22 +1,21 @@
 import { error, fail } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
-import { parseAgreementBody, MarkdownNotInSubset } from '#lib/markdown/subset.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
+import { parseAgreementBody } from '#lib/markdown/subset.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ndaTemplateBody, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
 import { IMPORT_TYPES, importAgreementBody } from '#lib/server/nda/import/index.ts';
 import { PdfHasNoText } from '#lib/server/nda/import/pdf.ts';
+import { getTemplate } from '#lib/server/nda/templates.ts';
+import { formAction } from '#lib/server/ops/adapters/form.ts';
 import {
-	getTemplate,
-	publishVersion,
-	retireVersion,
-	setVersionBody,
-	VersionImmutable,
-	VersionIncomplete
-} from '#lib/server/nda/templates.ts';
+	publishAgreementVersion,
+	retireAgreementVersion,
+	setAgreementBody
+} from '#lib/server/ops/content/agreements.ts';
+import { AGREEMENT_BODY_MAX } from '#lib/server/ops/content/shared.ts';
+import type { OpError } from '#lib/server/ops/errors.ts';
 import { readPdfPageCount, readUpload, UploadRejected } from '#lib/server/upload.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -42,56 +41,46 @@ export const load: PageServerLoad = async ({ params }) => {
 	return { template, version, bodies, locales: getConfig().locales };
 };
 
-export const actions: Actions = {
-	saveBody: async (event) => {
-		const db = getDb();
-		const form = await event.request.formData();
-
-		const submitted = getConfig()
-			.locales.map((locale) => ({
-				locale,
-				body: String(form.get(`body.${locale}`) ?? '').trim()
-			}))
-			.filter((entry) => entry.body.length > 0);
-
-		// Validated in memory before anything is written: `setVersionBody` opens
-		// its own transaction per locale, so a bad body in the second locale
-		// must not leave the first locale's — already-written — body sitting in
-		// the database with no audit event for it.
-		try {
-			for (const entry of submitted) parseAgreementBody(entry.body);
-		} catch (cause) {
-			if (cause instanceof MarkdownNotInSubset) {
-				return fail<AdminActionFailure>(400, { field: 'body', message: cause.nodeType });
-			}
-			throw cause;
+/**
+ * The version page's refusals as it has always read them: the reason in
+ * `message` (`immutable`, `incomplete`, a node type), where the default
+ * mapping says only `precondition`. The node type is the one `invalid` the
+ * page names, with a text past `AGREEMENT_BODY_MAX`, which the input's schema
+ * refuses on `bodies.<locale>` and the page shows under the body as
+ * `too-long`; any other is the default mapping's.
+ */
+function asTheVersionPageReadsIt(cause: OpError, _event: unknown, input: unknown) {
+	if (!cause.field) return;
+	const [field, locale] = cause.field.split('.');
+	if (cause.code === 'invalid' && field === 'bodies' && locale) {
+		const body = (input as { bodies?: Record<string, string> }).bodies?.[locale] ?? '';
+		if (body.length > AGREEMENT_BODY_MAX) {
+			return fail<AdminActionFailure>(400, { field: 'body', locale, message: 'too-long' });
 		}
-
-		const written: string[] = [];
-
-		try {
-			for (const entry of submitted) {
-				await setVersionBody(db, event.params.versionId, entry.locale, entry.body);
-				written.push(entry.locale);
-			}
-		} catch (cause) {
-			if (cause instanceof VersionImmutable) {
-				return fail<AdminActionFailure>(409, { field: 'body', message: 'immutable' });
-			}
-			throw cause;
-		}
-
-		await recordEvent(db, {
-			action: 'nda_template_version.updated',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'nda_template_version',
-			subjectId: event.params.versionId,
-			ip: clientIp(event) ?? undefined,
-			meta: { locales: written }
+	}
+	if (cause.code === 'precondition' || (cause.code === 'invalid' && cause.field === 'body')) {
+		return fail<AdminActionFailure>(cause.code === 'invalid' ? 400 : 409, {
+			field: cause.field,
+			message: cause.detail
 		});
+	}
+}
 
-		return { saved: true };
-	},
+// Every write is an operation (operations spec §Transports): the checks,
+// transaction and audit event are the ones an agent's MCP call runs. `import`
+// writes nothing, so it stays the route's own.
+export const actions: Actions = {
+	saveBody: formAction(setAgreementBody, {
+		read: (form, event) => ({
+			versionId: event.params.versionId,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			bodies: Object.fromEntries(
+				getConfig().locales.map((locale) => [locale, String(form.get(`body.${locale}`) ?? '')])
+			)
+		}),
+		onFailure: asTheVersionPageReadsIt,
+		fallbackField: 'body'
+	}),
 
 	/**
 	 * §5.5: extract and hand back, never write. `?/saveBody` stays the only
@@ -148,43 +137,17 @@ export const actions: Actions = {
 		}
 	},
 
-	publish: async (event) => {
-		const db = getDb();
-
-		// `publishVersion` has no guard of its own against a version that is
-		// already effective — a second call would only bump `effective_from` to
-		// a later timestamp and could reorder `effectiveVersion`'s
-		// desc(effectiveFrom) precedence. The route refuses it before calling in.
-		const [existing] = await db
-			.select({ effectiveFrom: ndaTemplateVersion.effectiveFrom })
-			.from(ndaTemplateVersion)
-			.where(eq(ndaTemplateVersion.id, event.params.versionId))
-			.limit(1);
-
-		if (existing?.effectiveFrom) {
-			return fail<AdminActionFailure>(409, { field: 'publish', message: 'already-published' });
-		}
-
-		try {
-			await publishVersion(db, event.params.versionId, getConfig().locales);
-		} catch (cause) {
-			if (cause instanceof VersionIncomplete) {
-				return fail<AdminActionFailure>(409, { field: 'publish', message: 'incomplete' });
-			}
-			throw cause;
-		}
-
-		await recordEvent(db, {
-			action: 'nda_template_version.published',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'nda_template_version',
-			subjectId: event.params.versionId,
-			ip: clientIp(event) ?? undefined,
-			meta: {}
-		});
-
-		return { saved: true };
-	},
+	// The version the page loaded, as the body's save sends it: publishing or
+	// retiring a version somebody changed since is refused as stale. A form
+	// without the field (an older tab) runs unchecked, as it always has.
+	publish: formAction(publishAgreementVersion, {
+		read: (form, event) => ({
+			versionId: event.params.versionId,
+			expectedUpdatedAt: form.get('expectedUpdatedAt') ?? undefined
+		}),
+		onFailure: asTheVersionPageReadsIt,
+		fallbackField: 'publish'
+	}),
 
 	/**
 	 * Sets `nda_template_version.retired_at`, the column `effectiveVersion` and
@@ -192,43 +155,26 @@ export const actions: Actions = {
 	 * the agreement-level one set a column neither consulted, so it changed
 	 * nothing about who was asked to accept the agreement, and it was removed.
 	 */
-	retire: async (event) => {
-		const db = getDb();
-
-		const [existing] = await db
-			.select({
-				version: ndaTemplateVersion.version,
-				effectiveFrom: ndaTemplateVersion.effectiveFrom
-			})
-			.from(ndaTemplateVersion)
-			.where(
-				and(
-					eq(ndaTemplateVersion.id, event.params.versionId),
-					eq(ndaTemplateVersion.templateId, event.params.id)
-				)
-			)
-			.limit(1);
-
-		if (!existing) error(404, 'Version not found');
-		if (!existing.effectiveFrom) {
-			return fail<AdminActionFailure>(409, { field: 'retire', message: 'not-published' });
-		}
-
-		// Already retired — a double submit, or a form from a stale tab. Nothing
-		// changed, so nothing is recorded.
-		if (!(await retireVersion(db, event.params.id, event.params.versionId))) {
-			return { saved: true };
-		}
-
-		await recordEvent(db, {
-			action: 'nda_template_version.retired',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'nda_template_version',
-			subjectId: event.params.versionId,
-			ip: clientIp(event) ?? undefined,
-			meta: { version: existing.version }
-		});
-
-		return { saved: true };
-	}
+	retire: formAction(retireAgreementVersion, {
+		// The operation finds the agreement from the version; the route also
+		// names one, and a version of another agreement is not on this page.
+		read: async (form, event) => {
+			const [version] = await getDb()
+				.select({ id: ndaTemplateVersion.id })
+				.from(ndaTemplateVersion)
+				.where(
+					and(
+						eq(ndaTemplateVersion.id, event.params.versionId!),
+						eq(ndaTemplateVersion.templateId, event.params.id!)
+					)
+				);
+			if (!version) error(404, 'Version not found');
+			return {
+				versionId: event.params.versionId,
+				expectedUpdatedAt: form.get('expectedUpdatedAt') ?? undefined
+			};
+		},
+		onFailure: asTheVersionPageReadsIt,
+		fallbackField: 'retire'
+	})
 };

@@ -75,6 +75,7 @@ const audited = (ctx: OpContext, id: string) => ({
 
 export const listControls = defineOperation({
 	name: 'controls.list',
+	title: 'List controls',
 	summary: 'List every control, published or not, with its translations and evidence.',
 	role: 'approver',
 	readOnly: true,
@@ -86,6 +87,7 @@ export const listControls = defineOperation({
 
 export const getControl = defineOperation({
 	name: 'controls.get',
+	title: 'Get control',
 	summary: 'Read one control, including the updatedAt an update must send back.',
 	role: 'approver',
 	readOnly: true,
@@ -97,6 +99,7 @@ export const getControl = defineOperation({
 
 export const createControlOp = defineOperation({
 	name: 'controls.create',
+	title: 'Create control',
 	summary:
 		'Create an unpublished control in a group. Give it a title with controls.set_translations.',
 	role: 'approver',
@@ -124,6 +127,7 @@ export const createControlOp = defineOperation({
 
 export const updateControlOp = defineOperation({
 	name: 'controls.update',
+	title: 'Update control',
 	summary:
 		"Change a control's slug, group, status, position, published flag and evidence (the complete set of document ids). Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change.",
 	role: 'approver',
@@ -157,7 +161,8 @@ export const updateControlOp = defineOperation({
 				groupId: control.groupId,
 				status: control.status,
 				position: control.position,
-				published: control.published
+				published: control.published,
+				updatedAt: control.updatedAt
 			})
 			.from(control)
 			.where(eq(control.id, input.id));
@@ -199,6 +204,9 @@ export const updateControlOp = defineOperation({
 			shownStatus(input.status) ? 'shows it on' : 'takes it off'
 		} the portal`;
 	},
+	// A change that waits is pinned to the version it was described from, and a
+	// stale one is a conflict at once rather than a request that fails later.
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
 		const { id, evidence } = input;
@@ -227,6 +235,7 @@ export const updateControlOp = defineOperation({
 
 export const setControlTranslations = defineOperation({
 	name: 'controls.set_translations',
+	title: 'Set control translations',
 	summary:
 		"Write a control's title (required) and description per locale. A locale left out is unchanged.",
 	role: 'approver',
@@ -257,6 +266,7 @@ export const setControlTranslations = defineOperation({
 
 export const deleteControlOp = defineOperation({
 	name: 'controls.delete',
+	title: 'Delete control',
 	summary:
 		'Delete a control and its translations and evidence links. Deleting a published one waits for your person to confirm it.',
 	role: 'approver',

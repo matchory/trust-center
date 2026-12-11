@@ -84,6 +84,7 @@ const names = { translations: translationsInput };
 
 export const listDocumentCategoriesOp = defineOperation({
 	name: 'document_categories.list',
+	title: 'List document categories',
 	summary: 'List every document category with its names per locale.',
 	role: 'approver',
 	readOnly: true,
@@ -95,6 +96,7 @@ export const listDocumentCategoriesOp = defineOperation({
 
 export const createDocumentCategoryOp = defineOperation({
 	name: 'document_categories.create',
+	title: 'Create document category',
 	summary:
 		'Create a document category. A name in the default locale is required; a locale with an empty name is skipped.',
 	role: 'approver',
@@ -116,6 +118,7 @@ export const createDocumentCategoryOp = defineOperation({
 
 export const updateDocumentCategoryOp = defineOperation({
 	name: 'document_categories.update',
+	title: 'Update document category',
 	summary:
 		"Change a document category's position and names. A name in the default locale is required; a locale with an empty name is skipped and a locale left out is unchanged.",
 	role: 'approver',
@@ -141,6 +144,7 @@ export const updateDocumentCategoryOp = defineOperation({
 
 export const deleteDocumentCategoryOp = defineOperation({
 	name: 'document_categories.delete',
+	title: 'Delete document category',
 	summary: 'Delete an empty document category. A category that still holds documents is refused.',
 	role: 'approver',
 	destructive: true,

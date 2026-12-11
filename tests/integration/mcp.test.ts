@@ -75,6 +75,7 @@ beforeAll(async () => {
 	registerOperation(
 		defineOperation({
 			name: 'test_mcp.admin_only',
+			title: 'Run admin only operation',
 			summary: 'Admins only.',
 			role: 'admin',
 			agent: 'allowed',
@@ -277,6 +278,57 @@ describe('/mcp', () => {
 		expect(byName.controls_get!.annotations).toMatchObject({ readOnlyHint: true });
 		expect(byName.controls_delete!.annotations).toMatchObject({ destructiveHint: true });
 		expect(byName.controls_update!.inputSchema.properties).toHaveProperty('expectedUpdatedAt');
+		await sdk.close();
+	});
+
+	it("every tool's annotations follow its operation", async () => {
+		// The expectation is by operation name, not from the definitions' own
+		// `readOnly` and `destructive`, which the server copies: a write whose
+		// definition said `readOnly: true` would otherwise pass. The destructive
+		// set is exactly the deletes and `agreements.retire_version`, which
+		// withdraws what requesters sign; there is no other exception.
+		const isRead = (name: string) => /\.(list|get)$/.test(name);
+		const isDestructive = (name: string) => /\.(delete|delete_file|retire_version)$/.test(name);
+
+		const { listOperations } = await import('../../src/lib/server/ops/index');
+		const { toolName } = await import('../../src/lib/server/mcp/server');
+		const callable = listOperations().filter((op) => op.agent !== 'never');
+		expect(callable.length).toBeGreaterThan(0);
+
+		// An admin sees every tool an agent may call.
+		const sdk = await client((await connected({ role: 'admin' })).token);
+		const { tools } = await sdk.listTools();
+		const byName = new Map(tools.map((tool) => [tool.name, tool]));
+
+		for (const op of callable) {
+			expect(op.readOnly === true, `${op.name} definition readOnly`).toBe(isRead(op.name));
+			expect(op.destructive === true, `${op.name} definition destructive`).toBe(
+				isDestructive(op.name)
+			);
+			const tool = byName.get(toolName(op));
+			expect(tool, op.name).toBeDefined();
+			expect(tool!.annotations, op.name).toEqual({
+				title: op.title,
+				readOnlyHint: isRead(op.name),
+				destructiveHint: isDestructive(op.name),
+				idempotentHint: isRead(op.name)
+			});
+		}
+		await sdk.close();
+	});
+
+	it("every tool carries its operation's title", async () => {
+		const { listOperations } = await import('../../src/lib/server/ops/index');
+		const { toolName } = await import('../../src/lib/server/mcp/server');
+		const sdk = await client((await connected({ role: 'admin' })).token);
+		const { tools } = await sdk.listTools();
+		const byName = new Map(tools.map((tool) => [tool.name, tool]));
+
+		for (const op of listOperations().filter((candidate) => candidate.agent !== 'never')) {
+			const tool = byName.get(toolName(op));
+			expect(tool?.title, op.name).toBe(op.title);
+			expect(tool?.annotations?.title, op.name).toBe(op.title);
+		}
 		await sdk.close();
 	});
 

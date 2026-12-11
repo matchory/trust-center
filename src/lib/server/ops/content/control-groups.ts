@@ -85,6 +85,7 @@ const names = { translations: translationsInput };
 
 export const listControlGroupsOp = defineOperation({
 	name: 'control_groups.list',
+	title: 'List control groups',
 	summary: 'List every control group with its names and descriptions per locale.',
 	role: 'approver',
 	readOnly: true,
@@ -96,6 +97,7 @@ export const listControlGroupsOp = defineOperation({
 
 export const createControlGroupOp = defineOperation({
 	name: 'control_groups.create',
+	title: 'Create control group',
 	summary:
 		'Create a control group. A locale with an empty name is skipped; a description needs a name.',
 	role: 'approver',
@@ -117,6 +119,7 @@ export const createControlGroupOp = defineOperation({
 
 export const updateControlGroupOp = defineOperation({
 	name: 'control_groups.update',
+	title: 'Update control group',
 	summary:
 		"Change a control group's position and names. A locale with an empty name is skipped; a locale left out is unchanged.",
 	role: 'approver',
@@ -142,6 +145,7 @@ export const updateControlGroupOp = defineOperation({
 
 export const deleteControlGroupOp = defineOperation({
 	name: 'control_groups.delete',
+	title: 'Delete control group',
 	summary: 'Delete an empty control group. A group that still holds controls is refused.',
 	role: 'approver',
 	destructive: true,

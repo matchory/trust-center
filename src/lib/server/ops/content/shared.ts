@@ -10,8 +10,11 @@ import {
 	controlGroup,
 	document,
 	documentCategory,
+	ndaTemplate,
+	ndaTemplateVersion,
 	postureStatement,
-	subprocessor
+	subprocessor,
+	updatePost
 } from '../../db/schema';
 import { OpError } from '../errors';
 
@@ -24,7 +27,10 @@ type Versioned =
 	| typeof certification
 	| typeof subprocessor
 	| typeof postureStatement
-	| typeof document;
+	| typeof document
+	| typeof updatePost
+	| typeof ndaTemplate
+	| typeof ndaTemplateVersion;
 
 /**
  * The `updated_at` the caller last saw, as the admin shape returns it. Every
@@ -67,18 +73,29 @@ export const deleteInput = z.object({
 
 /**
  * An operation's `pin` for a row under `expectedUpdatedAt`: the version read
- * with the state the description was written from, over anything the agent
- * sent. A pending delete names the row by a slug read when it was asked for,
- * so without it an agent could rename a row for the asking, rename it back,
- * and have its person confirm deleting something they never saw named. An
- * agent's own value is not kept, or it could send the version it is about to
- * produce.
+ * with the state the description was written from. A pending delete names the
+ * row by a slug read when it was asked for, so without it an agent could
+ * rename a row for the asking, rename it back, and have its person confirm
+ * deleting something they never saw named.
+ *
+ * A version the agent sent must be that one. It may not supply the version
+ * it is about to produce, and one it read before somebody else's edit is a
+ * conflict, not a request: replaced by the server's, the stale change would
+ * wait for a person and, confirmed, overwrite the edit it never saw. Only a
+ * call that sends none (a delete) has the server's pinned.
  */
 export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
 	input: I,
 	current: { updatedAt: Date } | null
 ): I {
-	return current ? { ...input, expectedUpdatedAt: current.updatedAt.toISOString() } : input;
+	if (!current) return input;
+	if (
+		input.expectedUpdatedAt !== undefined &&
+		Date.parse(input.expectedUpdatedAt) !== current.updatedAt.getTime()
+	) {
+		throw new OpError('conflict', { field: 'expectedUpdatedAt' });
+	}
+	return { ...input, expectedUpdatedAt: current.updatedAt.toISOString() };
 }
 
 /**
@@ -97,6 +114,12 @@ export const positionField = z.int32();
  * one line.
  */
 export const TRANSLATION_MAX = 20_000;
+/**
+ * A version's text per locale. A whole agreement runs past `TRANSLATION_MAX`,
+ * and the console has always accepted any length here, so the bound is set
+ * where no real agreement reaches it while an agent's text stays bounded.
+ */
+export const AGREEMENT_BODY_MAX = 200_000;
 export const SHORT_TEXT_MAX = 200;
 export const ID_LIST_MAX = 200;
 /** A link, which outgrows a label: 2,000 is what browsers and servers agree to carry. */
