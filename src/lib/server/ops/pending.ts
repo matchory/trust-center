@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import { oauthGrant, pendingAction, staffUser } from '../db/schema';
@@ -75,7 +75,11 @@ async function decidable(db: Db, id: string, staffId: string) {
 /**
  * Claims the row for a decision: the conditional update is the lock, so of
  * two confirmations (a double click, the client and the console at once)
- * exactly one finds it undecided and runs the operation.
+ * exactly one finds it undecided and runs the operation. The grant is part
+ * of the condition: revoking one rejects what it left waiting, but a call
+ * that verified its token just before can add a pending action just after,
+ * and a grant that no longer acts for its person must not act through a
+ * click either.
  */
 async function claim(db: Db, id: string, now: Date) {
 	const [row] = await db
@@ -85,11 +89,17 @@ async function claim(db: Db, id: string, now: Date) {
 			and(
 				eq(pendingAction.id, id),
 				isNull(pendingAction.decidedAt),
-				gt(pendingAction.expiresAt, now)
+				gt(pendingAction.expiresAt, now),
+				inArray(
+					pendingAction.grantId,
+					db.select({ id: oauthGrant.id }).from(oauthGrant).where(isNull(oauthGrant.revokedAt))
+				)
 			)
 		)
 		.returning();
-	if (!row) throw new OpError('conflict', { detail: 'already decided or expired' });
+	if (!row) {
+		throw new OpError('conflict', { detail: 'already decided, expired, or its grant revoked' });
+	}
 	return row;
 }
 
@@ -206,7 +216,12 @@ export async function listPendingActions(
 	input: { staffId?: string; now?: Date } = {}
 ): Promise<PendingActionRow[]> {
 	const now = input.now ?? new Date();
-	const conditions = [isNull(pendingAction.decidedAt), gt(pendingAction.expiresAt, now)];
+	const conditions = [
+		isNull(pendingAction.decidedAt),
+		gt(pendingAction.expiresAt, now),
+		// What `claim` would refuse is not offered for a decision.
+		isNull(oauthGrant.revokedAt)
+	];
 	if (input.staffId) conditions.push(eq(oauthGrant.staffUserId, input.staffId));
 	return db
 		.select({

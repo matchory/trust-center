@@ -38,8 +38,69 @@ export async function lockCurrent(
 	}
 }
 
+/**
+ * A delete's input. The version is optional because the console's delete form
+ * sends none; a delete that waits for confirmation always carries one, the
+ * server's own (`pinUpdatedAt`).
+ */
+export const deleteInput = z.object({
+	id: z.string().uuid(),
+	expectedUpdatedAt: expectedUpdatedAt.optional()
+});
+
+/**
+ * An operation's `pin` for a row under `expectedUpdatedAt`: the version read
+ * with the state the description was written from, over anything the agent
+ * sent. A pending delete names the row by a slug read when it was asked for,
+ * so without it an agent could rename a row for the asking, rename it back,
+ * and have its person confirm deleting something they never saw named. An
+ * agent's own value is not kept, or it could send the version it is about to
+ * produce.
+ */
+export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
+	input: I,
+	current: { updatedAt: Date } | null
+): I {
+	return current ? { ...input, expectedUpdatedAt: current.updatedAt.toISOString() } : input;
+}
+
+/**
+ * A `position` as its `integer` column holds it. An integer beyond int4 is a
+ * valid JSON number and a Postgres error (22003), which would reach the caller
+ * as a fault rather than as the field at fault.
+ */
+export const positionField = z.int32();
+
+/**
+ * The sizes an operation accepts. The console's forms and the `text` columns
+ * behind them set none, and a person pasting into a form is bounded by
+ * patience; an agent is not, and what it writes is rendered on a public page
+ * and read back by every `list`. A translated field is the long one (an FAQ
+ * answer, a control's description); a short one is a label a list prints on
+ * one line.
+ */
+export const TRANSLATION_MAX = 20_000;
+export const SHORT_TEXT_MAX = 200;
+export const ID_LIST_MAX = 200;
+
+/**
+ * Free text for a `text` column, up to `max` characters. No NUL, which the
+ * column cannot hold (22021): the same reasoning as `positionField`.
+ */
+export const textField = (max: number) =>
+	z
+		.string()
+		.max(max)
+		.refine((value) => !value.includes('\u0000'), 'must not contain a NUL character');
+
+/** A complete set of ids, as an editor submits its checkboxes. */
+export const idListField = z.array(z.string().uuid()).max(ID_LIST_MAX);
+
 /** `{ locale: { field: value } }`, the JSON counterpart of the console's `field.locale` inputs. */
-export const translationsInput = z.record(z.string(), z.record(z.string(), z.string()));
+export const translationsInput = z.record(
+	z.string(),
+	z.record(z.string(), textField(TRANSLATION_MAX))
+);
 
 /**
  * The console's translation rules over an operation's input: an empty locale

@@ -7,10 +7,12 @@ import {
 import { z } from 'zod';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
+import { pgErrorCode } from '../db/errors';
 import type { Actor, AnyOperation, Role } from '../ops/define';
 import { OpError } from '../ops/errors';
 import { listOperations } from '../ops/index';
 import { runOperation } from '../ops/run';
+import { activeTraceId } from '../telemetry';
 
 /**
  * What every MCP client is told before it reads a tool (operations spec
@@ -38,6 +40,28 @@ function result(value: unknown, isError = false): CallToolResult {
 }
 
 /**
+ * A fault's line in the operator's log, in the shape `handleError` writes for
+ * a page's, and the id the agent is given in its place. The SDK answers a
+ * thrown error with its message, and drizzle's message is the failed SQL and
+ * its parameters: an agent is told that something failed, never what. Like
+ * `handleError`, it does not log `error.cause`.
+ */
+function logFault(cause: unknown, operation?: string): string {
+	const id = activeTraceId() ?? crypto.randomUUID();
+	console.error(
+		JSON.stringify({
+			level: 'error',
+			id,
+			scope: 'mcp',
+			...(operation && { operation }),
+			code: pgErrorCode(cause),
+			message: cause instanceof Error ? cause.message : String(cause)
+		})
+	);
+	return id;
+}
+
+/**
  * One server per request, for one person and their agent: the tool list is
  * the operations their role allows and an agent may call, and every call goes
  * through `runOperation`, the runner the console uses (operations spec
@@ -55,6 +79,9 @@ export function buildMcpServer(input: {
 		{ capabilities: { tools: {} }, instructions: INSTRUCTIONS }
 	);
 	const { actor } = input;
+	// What the SDK cannot answer (a response that failed to send) has no
+	// caller left to tell, so the log is the only place it can go.
+	server.onerror = (error) => void logFault(error);
 
 	server.setRequestHandler(ListToolsRequestSchema, async () => ({
 		tools: listOperations()
@@ -74,12 +101,9 @@ export function buildMcpServer(input: {
 			}))
 	}));
 
-	server.setRequestHandler(CallToolRequestSchema, async (request) => {
-		const op = listOperations().find((candidate) => toolName(candidate) === request.params.name);
-		if (!op) return result(new OpError('not_found', { detail: 'no such tool' }).toJSON(), true);
-
+	const call = async (op: AnyOperation, args: unknown): Promise<CallToolResult> => {
 		try {
-			const output = await runOperation(op, actor, request.params.arguments ?? {}, {
+			const output = await runOperation(op, actor, args, {
 				db: input.db,
 				locale: input.locale,
 				ip: input.ip,
@@ -107,6 +131,19 @@ export function buildMcpServer(input: {
 				});
 			}
 			return result(cause.toJSON(), true);
+		}
+	};
+
+	server.setRequestHandler(CallToolRequestSchema, async (request) => {
+		const op = listOperations().find((candidate) => toolName(candidate) === request.params.name);
+		if (!op) return result(new OpError('not_found', { detail: 'no such tool' }).toJSON(), true);
+
+		// Around the whole call, the refusal's audit write included: a fault
+		// there is as much the database's message as one inside the operation.
+		try {
+			return await call(op, request.params.arguments ?? {});
+		} catch (cause) {
+			return result({ code: 'internal', id: logFault(cause, op.name) }, true);
 		}
 	});
 

@@ -332,6 +332,34 @@ describe('pending actions', () => {
 		expect(event).toMatchObject({ actorType: 'system', meta: { reason: 'revoked' } });
 	});
 
+	// A call that verified its token just before the revocation creates its
+	// pending action just after the revocation rejected the others: nothing
+	// sweeps that one, so the decision itself must refuse a revoked grant.
+	it('a pending action left on a revoked grant can be neither confirmed nor listed', async () => {
+		const { db, schema, pending } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const live = await pendingSet(await agentOf(id));
+		const { key, id: pendingId } = await pendingSet(agent);
+		await db
+			.update(schema.oauthGrant)
+			.set({ revokedAt: new Date() })
+			.where(eq(schema.oauthGrant.id, agent.via.grantId));
+		const before = runs;
+
+		expect(
+			await caught(pending.confirmPendingAction(db, { id: pendingId, staffId: id, via: 'console' }))
+		).toMatchObject({ code: 'conflict' });
+
+		expect(runs).toBe(before);
+		expect(await valueOf(key)).toBe('a');
+		expect(await rowOf(pendingId)).toMatchObject({ decidedAt: null, outcome: null });
+		// The person's other agent's request is listed; this one is not.
+		expect((await pending.listPendingActions(db, { staffId: id })).map((row) => row.id)).toEqual([
+			live.id
+		]);
+	});
+
 	it('expire marks actions older than 24 hours expired and audits them', async () => {
 		const { db, schema, pending } = await modules();
 		const id = await person();
