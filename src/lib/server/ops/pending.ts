@@ -221,23 +221,32 @@ export async function confirmPendingAction(
 	return result;
 }
 
+/**
+ * The claim, the outcome and the event are one transaction, as in a
+ * confirmation and for its reason: stopped between them, the action would be
+ * decided with no outcome and its input kept, and nothing retries or expires a
+ * decided action.
+ */
 export async function rejectPendingAction(
 	db: Db,
 	input: { id: string; staffId: string; now?: Date }
 ): Promise<void> {
 	const now = input.now ?? new Date();
 	await decidable(db, input.id, input.staffId);
-	const row = await claim(db, input.id, now);
-	await db
-		.update(pendingAction)
-		.set({ outcome: 'rejected', input: DECIDED })
-		.where(eq(pendingAction.id, input.id));
-	await recordEvent(db, {
-		action: 'pending_action.rejected',
-		actor: { type: 'staff', id: input.staffId },
-		subjectType: 'pending_action',
-		subjectId: input.id,
-		meta: { operation: row.operation, reason: 'rejected' }
+	await db.transaction(async (raw) => {
+		const tx = raw as unknown as Db;
+		const row = await claim(tx, input.id, now);
+		await tx
+			.update(pendingAction)
+			.set({ outcome: 'rejected', input: DECIDED })
+			.where(eq(pendingAction.id, input.id));
+		await recordEvent(tx, {
+			action: 'pending_action.rejected',
+			actor: { type: 'staff', id: input.staffId },
+			subjectType: 'pending_action',
+			subjectId: input.id,
+			meta: { operation: row.operation, reason: 'rejected' }
+		});
 	});
 }
 
@@ -245,60 +254,72 @@ export async function rejectPendingAction(
  * Rejects every undecided action of a grant, for its revocation: a grant that
  * no longer acts for its person leaves nothing behind that a click could still
  * run. Audited as `system`, the revocation itself names who revoked.
+ *
+ * One transaction, so every action rejected has its event. `db` may be the
+ * revocation's own transaction, in which this one is a savepoint of it.
  */
 export async function rejectGrantPendingActions(
 	db: Db,
 	input: { grantId: string; now?: Date }
 ): Promise<number> {
 	const now = input.now ?? new Date();
-	const rows = await db
-		.update(pendingAction)
-		.set({ decidedAt: now, outcome: 'rejected', input: DECIDED })
-		.where(and(eq(pendingAction.grantId, input.grantId), isNull(pendingAction.decidedAt)))
-		.returning({ id: pendingAction.id, operation: pendingAction.operation });
-	for (const row of rows) {
-		await recordEvent(db, {
-			action: 'pending_action.rejected',
-			actor: { type: 'system', id: null },
-			subjectType: 'pending_action',
-			subjectId: row.id,
-			meta: { operation: row.operation, reason: 'revoked' }
-		});
-	}
-	return rows.length;
+	return db.transaction(async (raw) => {
+		const tx = raw as unknown as Db;
+		const rows = await tx
+			.update(pendingAction)
+			.set({ decidedAt: now, outcome: 'rejected', input: DECIDED })
+			.where(and(eq(pendingAction.grantId, input.grantId), isNull(pendingAction.decidedAt)))
+			.returning({ id: pendingAction.id, operation: pendingAction.operation });
+		for (const row of rows) {
+			await recordEvent(tx, {
+				action: 'pending_action.rejected',
+				actor: { type: 'system', id: null },
+				subjectType: 'pending_action',
+				subjectId: row.id,
+				meta: { operation: row.operation, reason: 'revoked' }
+			});
+		}
+		return rows.length;
+	});
 }
 
 /**
  * Undecided actions past their 24 hours. Audited as rejected (spec §Agent
  * modes). `grantIds` narrows it to some grants' actions, for a test that must
  * leave every other file's rows alone; the job sweeps them all.
+ *
+ * One transaction: a sweep stopped part-way expires nothing, and the next one
+ * finds every lapsed action still undecided, with its event still to write.
  */
 export async function expirePendingActions(
 	db: Db,
 	now: Date,
 	scope: { grantIds?: readonly string[] } = {}
 ): Promise<number> {
-	const rows = await db
-		.update(pendingAction)
-		.set({ decidedAt: now, outcome: 'expired', input: DECIDED })
-		.where(
-			and(
-				isNull(pendingAction.decidedAt),
-				lte(pendingAction.expiresAt, now),
-				scope.grantIds ? inArray(pendingAction.grantId, [...scope.grantIds]) : undefined
+	return db.transaction(async (raw) => {
+		const tx = raw as unknown as Db;
+		const rows = await tx
+			.update(pendingAction)
+			.set({ decidedAt: now, outcome: 'expired', input: DECIDED })
+			.where(
+				and(
+					isNull(pendingAction.decidedAt),
+					lte(pendingAction.expiresAt, now),
+					scope.grantIds ? inArray(pendingAction.grantId, [...scope.grantIds]) : undefined
+				)
 			)
-		)
-		.returning({ id: pendingAction.id, operation: pendingAction.operation });
-	for (const row of rows) {
-		await recordEvent(db, {
-			action: 'pending_action.rejected',
-			actor: { type: 'system', id: null },
-			subjectType: 'pending_action',
-			subjectId: row.id,
-			meta: { operation: row.operation, reason: 'expired' }
-		});
-	}
-	return rows.length;
+			.returning({ id: pendingAction.id, operation: pendingAction.operation });
+		for (const row of rows) {
+			await recordEvent(tx, {
+				action: 'pending_action.rejected',
+				actor: { type: 'system', id: null },
+				subjectType: 'pending_action',
+				subjectId: row.id,
+				meta: { operation: row.operation, reason: 'expired' }
+			});
+		}
+		return rows.length;
+	});
 }
 
 /** Undecided, unexpired actions, a person's own or (no `staffId`) everyone's. */

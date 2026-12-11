@@ -208,6 +208,49 @@ async function caught(promise: Promise<unknown>) {
 	throw new Error('expected a refusal');
 }
 
+/**
+ * `db`, whose `nth` statement of `method` on `table` kills its own connection
+ * instead of running, as the process dying at that point would: nothing after
+ * it reaches the database, inside a transaction or out of one.
+ */
+async function crashingAt(method: 'update' | 'insert', table: unknown, nth: number) {
+	const { db } = await modules();
+	type Handle = typeof db;
+	let seen = 0;
+	const crash = (handle: Handle): unknown => {
+		const chain: unknown = new Proxy(() => {}, {
+			get: (_target, property) =>
+				property === 'then'
+					? (_resolve: unknown, reject: (cause: unknown) => void) =>
+							handle
+								.execute(sql`SELECT pg_terminate_backend(pg_backend_pid())`)
+								.then(() => reject(new Error('crashed')), reject)
+					: () => chain
+		});
+		return chain;
+	};
+	const wrap = <T extends object>(target: T): T =>
+		new Proxy(target, {
+			get(inner, property) {
+				const real = inner as unknown as Handle;
+				if (property === method) {
+					return (on: never) => {
+						if (on !== table) return real[method](on);
+						seen += 1;
+						return seen === nth ? crash(real) : real[method](on);
+					};
+				}
+				if (property === 'transaction') {
+					return (run: (tx: unknown) => unknown) =>
+						real.transaction((tx) => run(wrap(tx)) as Promise<unknown>);
+				}
+				const value = Reflect.get(inner, property, inner);
+				return typeof value === 'function' ? value.bind(inner) : value;
+			}
+		});
+	return wrap(db);
+}
+
 describe('pending actions', () => {
 	it('confirm runs the operation once as the person, with via and confirmedVia', async () => {
 		const { db, pending } = await modules();
@@ -309,6 +352,92 @@ describe('pending actions', () => {
 				.outcome
 		).toBe('confirmed');
 		expect(await valueOf(key)).toBe('b');
+	});
+
+	// A decision that is not a confirmation is the same three writes: the claim,
+	// the outcome, the event. Stopped between them, the action was decided with
+	// no outcome, its input kept, and nothing left to retry or expire it.
+	it('a crash while rejecting leaves the action undecided, and it can be rejected again', async () => {
+		const { db, schema, pending } = await modules();
+		const id = await person();
+		const { id: pendingId } = await pendingSet(await agentOf(id));
+
+		// The first update of the row is the claim; the second writes the outcome.
+		await expect(
+			pending.rejectPendingAction(await crashingAt('update', schema.pendingAction, 2), {
+				id: pendingId,
+				staffId: id
+			})
+		).rejects.toThrow();
+		expect(await rowOf(pendingId)).toMatchObject({ decidedAt: null, outcome: null });
+
+		// And between the outcome and its event.
+		await expect(
+			pending.rejectPendingAction(await crashingAt('insert', schema.auditEvent, 1), {
+				id: pendingId,
+				staffId: id
+			})
+		).rejects.toThrow();
+		expect(await rowOf(pendingId)).toMatchObject({ decidedAt: null, outcome: null });
+
+		await pending.rejectPendingAction(db, { id: pendingId, staffId: id });
+		expect(await rowOf(pendingId)).toMatchObject({ outcome: 'rejected', input: {} });
+		expect(await events('pending_action.rejected', pendingId)).toHaveLength(1);
+	});
+
+	it("a crash while rejecting a grant's actions leaves them all undecided", async () => {
+		const { db, schema, pending } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const first = await pendingSet(agent);
+		const second = await pendingSet(agent);
+
+		// After the first action's event, before the second's.
+		await expect(
+			pending.rejectGrantPendingActions(await crashingAt('insert', schema.auditEvent, 2), {
+				grantId: agent.via.grantId
+			})
+		).rejects.toThrow();
+		for (const action of [first, second]) {
+			expect(await rowOf(action.id)).toMatchObject({ decidedAt: null, outcome: null });
+			expect(await events('pending_action.rejected', action.id)).toHaveLength(0);
+		}
+
+		expect(await pending.rejectGrantPendingActions(db, { grantId: agent.via.grantId })).toBe(2);
+		for (const action of [first, second]) {
+			expect(await events('pending_action.rejected', action.id)).toHaveLength(1);
+		}
+	});
+
+	it('a crash while expiring leaves the lapsed actions for the next sweep', async () => {
+		const { db, schema, pending } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const first = await pendingSet(agent);
+		const second = await pendingSet(agent);
+		await db
+			.update(schema.pendingAction)
+			.set({ expiresAt: new Date(Date.now() - 1000) })
+			.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+		const scope = { grantIds: [agent.via.grantId] };
+
+		await expect(
+			pending.expirePendingActions(
+				await crashingAt('insert', schema.auditEvent, 2),
+				new Date(),
+				scope
+			)
+		).rejects.toThrow();
+		for (const action of [first, second]) {
+			expect(await rowOf(action.id)).toMatchObject({ decidedAt: null, outcome: null });
+			expect(await events('pending_action.rejected', action.id)).toHaveLength(0);
+		}
+
+		expect(await pending.expirePendingActions(db, new Date(), scope)).toBe(2);
+		for (const action of [first, second]) {
+			expect(await rowOf(action.id)).toMatchObject({ outcome: 'expired' });
+			expect(await events('pending_action.rejected', action.id)).toHaveLength(1);
+		}
 	});
 
 	it("only the grant's person or an admin may confirm", async () => {
