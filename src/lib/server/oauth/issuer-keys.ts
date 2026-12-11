@@ -19,9 +19,22 @@ const FORCE_REFRESH_MIN_MS = 60_000;
 
 const cache = new Map<string, { keys: JSONWebKeySet; fetchedAt: Date }>();
 
+/**
+ * When a fetch was last started, whatever came of it. The floor above is
+ * measured from here and not from `fetchedAt`: an issuer that is down never
+ * updates `fetchedAt`, and every assertion with an unknown `kid` would
+ * otherwise start a fresh pair of fetches.
+ */
+const lastAttempt = new Map<string, Date>();
+
+/** Fetches in progress, so a burst of callers shares one. */
+const inFlight = new Map<string, Promise<JSONWebKeySet>>();
+
 /** For tests. */
 export function clearIssuerKeyCache(): void {
 	cache.clear();
+	lastAttempt.clear();
+	inFlight.clear();
 }
 
 /**
@@ -42,6 +55,28 @@ export async function issuerKeySet(
 		if (age <= (opts.forceRefresh ? FORCE_REFRESH_MIN_MS : KEY_TTL_MS)) return cached.keys;
 	}
 
+	const pending = inFlight.get(issuer);
+	if (pending) return pending;
+
+	// Inside the window after any attempt, failed or not: serve what is held,
+	// or refuse, without asking the issuer again.
+	const attempted = lastAttempt.get(issuer);
+	if (attempted && now.getTime() - attempted.getTime() <= FORCE_REFRESH_MIN_MS) {
+		if (cached) return cached.keys;
+		throw new OAuthError('invalid_grant', 'issuer keys could not be fetched');
+	}
+
+	lastAttempt.set(issuer, now);
+	const fetching = fetchKeys(issuer, now, opts).finally(() => inFlight.delete(issuer));
+	inFlight.set(issuer, fetching);
+	return fetching;
+}
+
+async function fetchKeys(
+	issuer: string,
+	now: Date,
+	opts: IssuerKeyOptions
+): Promise<JSONWebKeySet> {
 	try {
 		const discovery = await getJson(new URL(`${issuer}/.well-known/openid-configuration`), opts);
 		const { issuer: claimed, jwks_uri: jwksUri } = discovery as {

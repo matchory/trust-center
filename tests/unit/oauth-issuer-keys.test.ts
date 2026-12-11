@@ -106,6 +106,30 @@ describe('issuerKeySet', () => {
 		expect(h.log).toHaveLength(4);
 	});
 
+	it('does not refetch within a minute of a failed forced refetch', async () => {
+		const answers = good();
+		const h = harness(answers);
+		await issuerKeySet(ISS, { ...h.opts, now });
+		delete answers[JWKS_URI];
+		await refusal(issuerKeySet(ISS, { ...h.opts, now: later(61_000), forceRefresh: true }));
+		const fetched = h.log.length;
+		expect(await issuerKeySet(ISS, { ...h.opts, now: later(70_000), forceRefresh: true })).toEqual(
+			KEYS
+		);
+		expect(h.log).toHaveLength(fetched);
+	});
+
+	it('shares one fetch between concurrent cold-cache calls', async () => {
+		const h = harness(good());
+		const results = await Promise.all([
+			issuerKeySet(ISS, { ...h.opts, now }),
+			issuerKeySet(ISS, { ...h.opts, now }),
+			issuerKeySet(ISS, { ...h.opts, now })
+		]);
+		expect(results.every((keys) => keys === results[0])).toBe(true);
+		expect(h.log).toHaveLength(2);
+	});
+
 	it('refuses a host that resolves to a private address, before any fetch', async () => {
 		const h = harness(good(), ['10.0.0.5']);
 		await refusal(issuerKeySet(ISS, { ...h.opts, now }));
