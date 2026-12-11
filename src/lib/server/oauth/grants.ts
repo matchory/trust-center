@@ -215,6 +215,9 @@ export async function listBlockedIssuerGrants(
 		.innerJoin(staffUser, eq(staffUser.id, oauthGrant.staffUserId))
 		.where(
 			and(
+				// A disabled person is refused for being disabled whatever the block says;
+				// theirs is listed again once they are re-enabled.
+				isNull(staffUser.disabledAt),
 				isNotNull(oauthGrant.issuer),
 				isNotNull(oauthGrant.revokedAt),
 				isNull(oauthGrant.reallowedAt),

@@ -54,7 +54,10 @@ export async function exchangeAssertion(
 				JSON.stringify({
 					level: 'warn',
 					scope: 'oauth',
-					issuer: claimedIssuer(input.assertion),
+					issuer: claimedIssuer(
+						input.assertion,
+						input.trustedIssuers ?? getConfig().mcp.trustedIssuers
+					),
 					message: error.description
 				})
 			);
@@ -63,13 +66,15 @@ export async function exchangeAssertion(
 	}
 }
 
-/** The `iss` an assertion claims, for the log; unverified, and absent if it does not decode. */
-function claimedIssuer(assertion: string): string | undefined {
+/** The `iss` an assertion claims, for the log; unverified, so only a trusted one is named. */
+function claimedIssuer(assertion: string, trusted: string[]): string {
 	try {
 		const { iss } = decodeJwt(assertion);
-		return typeof iss === 'string' ? iss : undefined;
+		// Unverified and unbounded (the endpoint has no rate limit and a large body
+		// limit), so only a trusted issuer is named; anything else is one word.
+		return typeof iss === 'string' && trusted.includes(iss) ? iss : 'untrusted';
 	} catch {
-		return undefined;
+		return 'untrusted';
 	}
 }
 
@@ -199,7 +204,10 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 			}
 		}
 		if ([...newest.values()].some((grant) => grant.revokedAt && !grant.reallowedAt)) {
-			throw new OAuthError('access_denied', 'revoked in the trust center');
+			throw new OAuthError(
+				'access_denied',
+				"revoked; allow it again on the trust center's Agents page"
+			);
 		}
 
 		// Reused and created per issuer, as the live-grant index keys them.
@@ -208,9 +216,6 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 
 		let grantId = live?.id;
 		if (!grantId) {
-			// Unreachable while the person's lock serialises exchanges, and only
-			// exchanges create issuer grants; the live-grant index is what holds
-			// if that ever stops being so.
 			const [created] = await tx
 				.insert(oauthGrant)
 				.values({
@@ -243,14 +248,20 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 					meta: { clientHost: client.host, resource: verified.resource, issuer: verified.issuer }
 				});
 			} else {
-				// The racing exchange's grant, committed by now.
+				// Unreachable while the person's lock serialises exchanges, and only
+				// exchanges create issuer grants; the live-grant index is what holds
+				// if that ever stops being so. The racing exchange's grant, committed by now.
 				const [raced] = await tx
 					.select({ id: oauthGrant.id })
 					.from(oauthGrant)
 					.where(and(identity, isNull(oauthGrant.revokedAt)))
 					.for('no key update');
 				// Revoked in the moment between its commit and this read.
-				if (!raced) throw new OAuthError('access_denied', 'revoked in the trust center');
+				if (!raced)
+					throw new OAuthError(
+						'access_denied',
+						"revoked; allow it again on the trust center's Agents page"
+					);
 				grantId = raced.id;
 			}
 		}

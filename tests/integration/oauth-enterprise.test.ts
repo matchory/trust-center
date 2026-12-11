@@ -429,13 +429,20 @@ describe('exchangeAssertion', () => {
 				await refusal(exchange(await assertion(email, { iss: OTHER_ISS }), { clientFetch }))
 			).toMatchObject({ code: 'invalid_grant' });
 			expect(calls).toEqual([]);
-			expect(JSON.parse(warn.mock.calls[0]![0] as string).issuer).toBe(OTHER_ISS);
+			expect(JSON.parse(warn.mock.calls[0]![0] as string).issuer).toBe('untrusted');
 		});
 
-		it('logs no issuer when the assertion is not a JWT', async () => {
+		it('names no issuer when the assertion is not a JWT', async () => {
 			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 			expect(await refusal(exchange('not-a-jwt'))).toMatchObject({ code: 'invalid_grant' });
-			expect(JSON.parse(warn.mock.calls[0]![0] as string).issuer).toBeUndefined();
+			expect(JSON.parse(warn.mock.calls[0]![0] as string).issuer).toBe('untrusted');
+		});
+
+		it('keeps the warning short however long the claimed issuer is', async () => {
+			const { email } = await person();
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+			await refusal(exchange(await assertion(email, { iss: 'x'.repeat(10_000) })));
+			expect((warn.mock.calls[0]![0] as string).length).toBeLessThan(500);
 		});
 	});
 
@@ -448,7 +455,7 @@ describe('exchangeAssertion', () => {
 
 			expect(await refusal(exchange(await assertion(email)))).toMatchObject({
 				code: 'access_denied',
-				description: 'revoked in the trust center'
+				description: "revoked; allow it again on the trust center's Agents page"
 			});
 			// Nothing was spent or created by the refusal.
 			await onlyGrant(id);
@@ -487,7 +494,7 @@ describe('exchangeAssertion', () => {
 
 			expect(await refusal(exchange(await assertion(email), {}, revokingFirst))).toMatchObject({
 				code: 'access_denied',
-				description: 'revoked in the trust center'
+				description: "revoked; allow it again on the trust center's Agents page"
 			});
 			await onlyGrant(id);
 		});
@@ -529,7 +536,10 @@ describe('exchangeAssertion', () => {
 
 			expect(
 				await refusal(exchange(await assertion(email, { iss: OTHER_ISS }), both))
-			).toMatchObject({ code: 'access_denied', description: 'revoked in the trust center' });
+			).toMatchObject({
+				code: 'access_denied',
+				description: "revoked; allow it again on the trust center's Agents page"
+			});
 			await onlyGrant(id);
 		});
 
@@ -556,7 +566,7 @@ describe('exchangeAssertion', () => {
 				for (const iss of [ISS, OTHER_ISS]) {
 					expect(await refusal(exchange(await assertion(email, { iss }), both))).toMatchObject({
 						code: 'access_denied',
-						description: 'revoked in the trust center'
+						description: "revoked; allow it again on the trust center's Agents page"
 					});
 				}
 				expect(await grantsOf(id)).toHaveLength(2);
@@ -568,7 +578,7 @@ describe('exchangeAssertion', () => {
 
 				expect(await refusal(exchange(await assertion(email), both))).toMatchObject({
 					code: 'access_denied',
-					description: 'revoked in the trust center'
+					description: "revoked; allow it again on the trust center's Agents page"
 				});
 			});
 
@@ -604,6 +614,22 @@ describe('exchangeAssertion', () => {
 				expect(await listBlockedIssuerGrants(db, { staffId: id })).toEqual([]);
 				await exchange(await assertion(email, { iss: OTHER_ISS }), both);
 				await exchange(await assertion(email), both);
+			});
+
+			it('a disabled person’s blocking grant is not listed, and is again once re-enabled', async () => {
+				const { id, a } = await connectedTwice();
+				await revokeGrant(db, { grantId: a.id, byStaffId: id });
+				expect((await listBlockedIssuerGrants(db, { staffId: id })).map((row) => row.id)).toEqual([
+					a.id
+				]);
+
+				await db.update(staffUser).set({ disabledAt: new Date() }).where(eq(staffUser.id, id));
+				expect(await listBlockedIssuerGrants(db, { staffId: id })).toEqual([]);
+
+				await db.update(staffUser).set({ disabledAt: null }).where(eq(staffUser.id, id));
+				expect((await listBlockedIssuerGrants(db, { staffId: id })).map((row) => row.id)).toEqual([
+					a.id
+				]);
 			});
 
 			it('a revocation landing after the person is locked is seen', async () => {
@@ -659,7 +685,10 @@ describe('exchangeAssertion', () => {
 				});
 
 				expect(await refusal(exchange(await assertion(email), both, revokingMidway))).toMatchObject(
-					{ code: 'access_denied', description: 'revoked in the trust center' }
+					{
+						code: 'access_denied',
+						description: "revoked; allow it again on the trust center's Agents page"
+					}
 				);
 				const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, a.id));
 				expect(row!.revokedAt).not.toBeNull();
@@ -676,7 +705,7 @@ describe('exchangeAssertion', () => {
 
 			expect(await refusal(exchange(await assertion(email)))).toMatchObject({
 				code: 'access_denied',
-				description: 'revoked in the trust center'
+				description: "revoked; allow it again on the trust center's Agents page"
 			});
 		});
 

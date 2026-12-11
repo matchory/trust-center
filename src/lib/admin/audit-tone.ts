@@ -35,6 +35,8 @@ export const AUDIT_VERB_TONE = {
 	enabled: 'ok',
 	invited: 'ok',
 	published: 'ok',
+	// A person allowed a revoked auto-connected agent to connect again.
+	reallowed: 'ok',
 	recorded: 'ok',
 	signed_in: 'ok',
 	succeeded: 'ok',

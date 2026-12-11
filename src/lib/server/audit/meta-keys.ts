@@ -170,6 +170,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `issuer` only on a grant an assertion created: the trusted issuer URL, not a person.
 	'oauth_grant.created': ['clientHost', 'resource', 'issuer'],
 	'oauth_grant.revoked': ['clientHost', 'resource', 'reason'],
+	// A person clearing the block a revoked issuer grant left (Agents page).
+	'oauth_grant.reallowed': ['clientHost', 'resource'],
 	// A spent refresh token's one extra set inside the grace period
 	// (src/lib/server/oauth/tokens.ts). The host only: which token is not
 	// published, and nobody can say from here whether the client or a thief

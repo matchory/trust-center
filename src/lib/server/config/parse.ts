@@ -45,13 +45,6 @@ function hasHost(value: string): boolean {
 }
 
 /**
- * `parseAllowList` reports a malformed entry by throwing, which is right for
- * its own callers but would escape zod as an unhandled error rather than
- * becoming the named boot-time refusal every other setting gets. Turned into
- * an issue here so `EVENT_EGRESS_ALLOW=10.1.0.0/40` fails the same way
- * `BASE_URL=nonsense` does.
- */
-/**
  * A list an operator writes as `a, b` or `a b`. Both separators, because an
  * env file is edited by hand and either habit is reasonable.
  */
@@ -77,6 +70,13 @@ function listOf(pattern: RegExp, what: string, lowercase: boolean) {
 	});
 }
 
+/**
+ * `parseAllowList` reports a malformed entry by throwing, which is right for
+ * its own callers but would escape zod as an unhandled error rather than
+ * becoming the named boot-time refusal every other setting gets. Turned into
+ * an issue here so `EVENT_EGRESS_ALLOW=10.1.0.0/40` fails the same way
+ * `BASE_URL=nonsense` does.
+ */
 function parseAllowListOrIssue(raw: string, ctx: z.RefinementCtx): AllowEntry[] | typeof z.NEVER {
 	try {
 		return parseAllowList(raw);
@@ -475,8 +475,8 @@ function buildSchema(compiledLocales: readonly string[]) {
 			MCP_RATE_LIMIT_PER_MINUTE: blankAsUndefined(
 				z.coerce.number().int().min(1).max(60_000)
 			).default(120),
-			// Claude auto-connect (enterprise-managed auth spec, Decision 3). Only
-			// read with MCP_ENABLED. An issuer is an exact string, never a pattern:
+			// Claude auto-connect (enterprise-managed auth spec, Decision 3). Validated
+			// always, but they take effect only with MCP_ENABLED. An issuer is an exact string, never a pattern:
 			// trusting one is trusting everything it signs for an allowed domain.
 			AGENT_TRUSTED_ISSUERS: blankAsUndefined(
 				listOf(ISSUER_PATTERN, 'not a Claude issuer URL', false)

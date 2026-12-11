@@ -2533,14 +2533,15 @@ minutes. To end them sooner, disconnect the connections on the Agents page.
 **A disconnection sticks.** When anyone disconnects an automatically
 connected connection, Claude does not simply make it again at its next
 assertion. While the most recent such connection of an issuer is
-disconnected, Claude is refused ("revoked in the trust center") for that
+disconnected, Claude is refused ("revoked; allow it again on the trust center's Agents page") for that
 person and resource through every trusted issuer, not only the one that was
 disconnected. The same holds when the system disconnected it, for example when
 SCIM deactivated the person (§15): reactivating them does not let Claude back
 in. The Agents page lists these under **Claude cannot reconnect**, to the
 person and to admins, each with **Allow again**. Clicking it, as the person or
-as an admin, lets Claude connect that person again at its next assertion, as
-a new connection; it records `oauth_grant.reallowed` with who allowed it. A
+as an admin, clears this block; Claude connects that person again, as a new
+connection, at its next assertion once nothing else refuses it (another block,
+a disabled person, or a sign-in outside the window). It records `oauth_grant.reallowed` with who allowed it. A
 connection the person made on the consent page is not affected: disconnecting
 one of those does not block Claude, and allowing again does not apply to it.
 
