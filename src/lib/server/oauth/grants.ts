@@ -64,6 +64,23 @@ export async function revokeGrant(
 	});
 }
 
+/**
+ * Ends every live grant of a person the server has just refused to sign in as
+ * gone, each as `revokeGrant` ends one: pending actions rejected, one event.
+ */
+export async function revokeStaffGrants(
+	db: Db,
+	input: { staffId: string; reason: string }
+): Promise<void> {
+	const live = await db
+		.select({ id: oauthGrant.id })
+		.from(oauthGrant)
+		.where(and(eq(oauthGrant.staffUserId, input.staffId), isNull(oauthGrant.revokedAt)));
+	for (const grant of live) {
+		await revokeGrant(db, { grantId: grant.id, byStaffId: null, reason: input.reason });
+	}
+}
+
 export interface GrantRow {
 	id: string;
 	staffUserId: string;
