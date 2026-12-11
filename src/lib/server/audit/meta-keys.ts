@@ -353,13 +353,15 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'subprocessor.deleted': ['confirmedVia'],
 
 	// --- Update posts --------------------------------------------------------
-	// The subject type is `update_post` while the action reads `update.*`; the
-	// editor's `meta` override replaces `subprocessorIds` with a count.
+	// The subject type is `update_post` while the action reads `update.*`.
+	// `confirmedVia` when a person confirmed an agent's change of the
+	// publication date, or its deletion of a dated post (operations spec
+	// §Agent modes).
 	'update.created': ['slug', 'kind'],
-	'update.updated': ['slug', 'kind', 'publishedAt', 'subprocessorIds'],
-	'update.published': ['slug', 'kind', 'publishedAt', 'subprocessorIds'],
+	'update.updated': ['slug', 'kind', 'publishedAt', 'subprocessorIds', 'confirmedVia'],
+	'update.published': ['slug', 'kind', 'publishedAt', 'subprocessorIds', 'confirmedVia'],
 	'update.translation.updated': ['locales'],
-	'update.deleted': [],
+	'update.deleted': ['confirmedVia'],
 
 	// --- NDA templates (schema: src/lib/server/nda/templates.ts) -------------
 	'nda_template.created': ['slug'],

@@ -107,6 +107,12 @@ export const CHECKS = [
 		bound: SLUG_MAX,
 		fields: ['subprocessors.create:slug', 'subprocessors.update:slug']
 	},
+	{
+		table: 'update_post',
+		column: 'slug',
+		bound: SLUG_MAX,
+		fields: ['updates.create:slug', 'updates.update:slug']
+	},
 
 	// --- Short text (SHORT_TEXT_MAX) -----------------------------------------
 	{
@@ -189,6 +195,13 @@ export const CHECKS = [
 		count: true,
 		fields: ['documents.update:groupIds']
 	},
+	{
+		table: 'update_post_subprocessor',
+		column: 'post_id',
+		bound: ID_LIST_MAX,
+		count: true,
+		fields: ['updates.update:subprocessorIds']
+	},
 
 	// --- Translations (TRANSLATION_MAX) --------------------------------------
 	...translations('answer', 'answer_id', ['question', 'answer']),
@@ -223,7 +236,17 @@ export const CHECKS = [
 	},
 	...translations('document', 'document_id', ['title', 'summary']),
 	...translations('posture_statement', 'statement_id', ['label', 'statement']),
-	...translations('subprocessor', 'subprocessor_id', ['purpose', 'data_categories'])
+	...translations('subprocessor', 'subprocessor_id', ['purpose', 'data_categories']),
+	// Not through `translations()`: the table is `update_post` while the
+	// operations read `updates.*`.
+	...['title', 'body'].map((column) => ({
+		table: 'update_post_translation',
+		column,
+		bound: TRANSLATION_MAX,
+		id: 'post_id',
+		locale: true,
+		fields: ['updates.set_translations:translations.*.*']
+	}))
 ];
 
 /**

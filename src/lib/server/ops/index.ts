@@ -6,6 +6,7 @@ import { DOCUMENT_CATEGORY_OPERATIONS } from './content/document-categories';
 import { DOCUMENT_OPERATIONS } from './content/documents';
 import { POSTURE_OPERATIONS } from './content/posture';
 import { SUBPROCESSOR_OPERATIONS } from './content/subprocessors';
+import { UPDATE_OPERATIONS } from './content/updates';
 import { listOperations, registerOperation } from './registry';
 
 /**
@@ -21,7 +22,8 @@ for (const op of [
 	...ANSWER_OPERATIONS,
 	...CERTIFICATION_OPERATIONS,
 	...SUBPROCESSOR_OPERATIONS,
-	...POSTURE_OPERATIONS
+	...POSTURE_OPERATIONS,
+	...UPDATE_OPERATIONS
 ])
 	registerOperation(op);
 
