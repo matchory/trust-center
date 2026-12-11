@@ -73,6 +73,23 @@ export function storageContract(name: string, make: () => StorageAdapter): void 
 			}
 		});
 
+		it('lists a stored object with the time it was written', async () => {
+			const storage = make();
+			const key = newStorageKey();
+			const before = Date.now();
+			await storage.put(key, new Uint8Array([1]));
+
+			let found: { key: string; modifiedAt: Date } | undefined;
+			for await (const object of storage.list()) {
+				if (object.key === key) found = object;
+			}
+
+			expect(found).toBeDefined();
+			// Seconds, not milliseconds: S3 reports whole seconds, a filesystem
+			// its own granularity.
+			expect(Math.abs(found!.modifiedAt.getTime() - before)).toBeLessThan(60_000);
+		});
+
 		it('reports a missing object as a typed error', async () => {
 			await expect(make().stream(newStorageKey())).rejects.toThrow(/not found/i);
 		});

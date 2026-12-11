@@ -3,6 +3,7 @@ import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import { oauthGrant, pendingAction, staffUser } from '../db/schema';
 import type { ConfirmedVia } from '../db/schema';
+import { discardObjects, getStorage } from '../storage';
 import { OpError } from './errors';
 // From the index, not the registry: importing it is what registers the
 // operations, and a confirmation can be the first thing a process does with
@@ -151,7 +152,8 @@ async function claim(db: Db, id: string, now: Date) {
  * nothing else written. A crash anywhere before the commit rolls back the
  * claim with everything else, so the action is left undecided, to be confirmed
  * again or to lapse, rather than decided with no outcome and nothing to retry
- * or expire it.
+ * or expire it. For the same reason a stored object the operation discarded is
+ * deleted after this transaction commits, not when the savepoint is released.
  */
 export async function confirmPendingAction(
 	db: Db,
@@ -164,6 +166,7 @@ export async function confirmPendingAction(
 		via: { kind: 'oauth' as const, grantId: target.grantId, clientHost: target.clientHost }
 	};
 	let fault: unknown;
+	const discarded: string[] = [];
 
 	const result = await db.transaction(async (raw) => {
 		// A transaction carries the same query API as `Db`, as in `runOperation`.
@@ -176,7 +179,10 @@ export async function confirmPendingAction(
 			await runOperation(op, actor, row.input, {
 				db: tx,
 				skipAgentMode: true,
-				confirmedVia: input.via
+				confirmedVia: input.via,
+				discard: (keys) => {
+					discarded.push(...keys);
+				}
 			});
 		} catch (cause) {
 			await tx
@@ -217,6 +223,7 @@ export async function confirmPendingAction(
 		return { outcome: 'confirmed' as const };
 	});
 
+	if (discarded.length > 0) await discardObjects(getStorage(), discarded);
 	if (fault !== undefined) throw fault;
 	return result;
 }

@@ -210,6 +210,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `confirmedVia` when a person confirmed an agent's deletion from a published
 	// document (operations spec §Agent modes).
 	'document_file.deleted': ['documentId', 'confirmedVia'],
+	// The storage sweep's run: how many objects no row named, never which.
+	'stored_object.deleted': ['objectCount'],
 	'document_category.created': ['slug'],
 	'document_category.updated': [],
 	'document_category.deleted': [],

@@ -74,6 +74,7 @@ export const SUBJECT_KINDS = [
 	'requester',
 	'setting',
 	'staff',
+	'stored_object',
 	'subprocessor',
 	'subscription',
 	'update_post'
@@ -228,6 +229,10 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 	requester: { named: m.audit_subject_requester_named, bare: m.audit_subject_requester },
 	setting: { named: m.audit_subject_setting_named, bare: m.audit_subject_setting },
 	staff: { named: m.audit_subject_staff_named, bare: m.audit_subject_staff },
+	stored_object: {
+		named: m.audit_subject_stored_object_named,
+		bare: m.audit_subject_stored_object
+	},
 	subprocessor: { named: m.audit_subject_subprocessor_named, bare: m.audit_subject_subprocessor },
 	subscription: { named: m.audit_subject_subscription_named, bare: m.audit_subject_subscription },
 	update_post: { named: m.audit_subject_update_post_named, bare: m.audit_subject_update_post }
@@ -271,6 +276,11 @@ export const DETAIL = {
 		metaKey: 'locales',
 		render: (value: unknown, options?: MessageLocale) =>
 			m.audit_detail_locales({ locales: listOf(value) }, options)
+	},
+	objectCount: {
+		metaKey: 'objectCount',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_object_count({ count: countOf(value) }, options)
 	},
 	pattern: {
 		metaKey: 'pattern',
@@ -558,6 +568,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document.downloaded': { kind: 'document_file', name: lookup, detail: 'version' },
 	'document_file.uploaded': { kind: 'document_file', name: lookup, detail: 'filename' },
 	'document_file.deleted': { kind: 'document_file', name: lookup },
+	// The storage sweep: no row named the objects, so there is nothing to name.
+	'stored_object.deleted': { kind: 'stored_object', name: none, detail: 'objectCount' },
 	'document_category.created': { kind: 'document_category', name: meta('slug') },
 	'document_category.updated': { kind: 'document_category', name: none },
 	'document_category.deleted': { kind: 'document_category', name: none },

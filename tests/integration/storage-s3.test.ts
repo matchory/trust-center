@@ -31,6 +31,20 @@ async function rawGet(path: string): Promise<Response> {
 	);
 }
 
+async function rawPut(path: string): Promise<void> {
+	const client = new AwsClient({
+		accessKeyId: process.env.TEST_S3_ACCESS_KEY!,
+		secretAccessKey: process.env.TEST_S3_SECRET_KEY!,
+		service: 's3',
+		region: process.env.TEST_S3_REGION!
+	});
+	const response = await client.fetch(
+		`${process.env.TEST_S3_ENDPOINT}/${process.env.TEST_S3_STORAGE_BUCKET}/${path}`,
+		{ method: 'PUT', body: 'x' }
+	);
+	if (!response.ok) throw new Error(`raw put failed: ${response.status}`);
+}
+
 function capturing(urls: string[]): typeof fetch {
 	return async (input) => {
 		urls.push(new Request(input).url);
@@ -49,6 +63,21 @@ describe('S3 storage specifics', () => {
 		expect(prefixed.status).toBe(200);
 		expect(new Uint8Array(await prefixed.arrayBuffer())).toEqual(new Uint8Array([7]));
 		expect((await rawGet(key)).status).toBe(404);
+	});
+
+	it('lists the keys under its prefix, page by page, and nothing else', async () => {
+		const prefix = `tc-list-${newStorageKey().slice(6, 14)}`;
+		const storage = createS3Storage(config({ prefix }), { listPageSize: 2 });
+		const keys = [newStorageKey(), newStorageKey(), newStorageKey()].sort();
+		for (const key of keys) await storage.put(key, new Uint8Array([1]));
+		// Neither is this store's: one outside the prefix, one with no key's shape.
+		await createS3Storage(config()).put(newStorageKey(), new Uint8Array([1]));
+		await rawPut(`${prefix}/notes.txt`);
+
+		const listed: string[] = [];
+		for await (const object of storage.list()) listed.push(object.key);
+
+		expect(listed).toEqual(keys);
 	});
 
 	it('signs the same URL whether or not the endpoint ends in a slash', async () => {

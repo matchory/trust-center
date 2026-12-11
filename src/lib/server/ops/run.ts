@@ -6,6 +6,7 @@ import type { Db } from '../db';
 import { getDb } from '../db/instance';
 import { staffUser } from '../db/schema';
 import type { ConfirmedVia } from '../db/schema';
+import { discardObjects, getStorage } from '../storage';
 import type { Actor, AnyOperation, OpContext, Role } from './define';
 import { OpError } from './errors';
 import { createPendingAction } from './pending';
@@ -17,6 +18,12 @@ export interface RunOptions {
 	/** For a confirmed pending action: the person already decided. */
 	skipAgentMode?: boolean;
 	confirmedVia?: ConfirmedVia;
+	/**
+	 * Given when `db` is a transaction this call does not own (a confirmation's):
+	 * the keys the operation discarded go to the owner, to be deleted after its
+	 * own commit, since this call's commit is only a savepoint's release.
+	 */
+	discard?: (keys: readonly string[]) => void;
 	locale?: string;
 	ip?: string;
 	ua?: string;
@@ -56,6 +63,9 @@ export async function runOperation(
 	}
 	const input = parsed.data;
 
+	// Collected per call and dropped with a transaction that fails, so an object
+	// is deleted only once nothing can roll its row back.
+	const discarded: string[] = [];
 	const ctx: OpContext = {
 		db,
 		actor: { ...actor, role },
@@ -63,7 +73,10 @@ export async function runOperation(
 		locale: opts.locale ?? getConfig().defaultLocale,
 		confirmedVia: opts.confirmedVia,
 		ip: opts.ip,
-		ua: opts.ua
+		ua: opts.ua,
+		discard: (keys) => {
+			discarded.push(...keys);
+		}
 	};
 
 	// The console is the person acting; only an agent's call has a mode. It is
@@ -100,6 +113,8 @@ export async function runOperation(
 			return op.run(txCtx, input);
 		});
 		if (pending) throw new OpError('confirmation_required', { pendingActionId: pending.id });
+		if (opts.discard) opts.discard(discarded);
+		else if (discarded.length > 0) await discardObjects(getStorage(), discarded);
 		return output;
 	} catch (cause) {
 		if (op.uniqueField && uniqueViolationField(cause, op.uniqueField)) {

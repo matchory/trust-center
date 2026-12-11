@@ -31,6 +31,12 @@ export interface OpContext {
 	 */
 	ip?: string;
 	ua?: string;
+	/**
+	 * Hands over the storage keys of rows the operation removed. Their objects
+	 * are deleted once the outermost transaction has committed, never inside
+	 * it: a failure after an object is gone would leave its row naming nothing.
+	 */
+	discard: (keys: readonly string[]) => void;
 }
 
 export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C> {

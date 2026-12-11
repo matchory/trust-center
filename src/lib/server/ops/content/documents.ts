@@ -398,13 +398,14 @@ export const deleteDocumentOp = defineOperation({
 			throw new OpError('precondition', { detail: 'unpublish first' });
 		}
 
-		await deleteDocument(ctx.db, {
-			id: input.id,
-			actor: actorToAudit(ctx.actor),
-			ip: ctx.ip,
-			ua: ctx.ua,
-			storage: getStorage()
-		});
+		ctx.discard(
+			await deleteDocument(ctx.db, {
+				id: input.id,
+				actor: actorToAudit(ctx.actor),
+				ip: ctx.ip,
+				ua: ctx.ua
+			})
+		);
 		return { deleted: true as const };
 	}
 });
@@ -566,8 +567,9 @@ export const uploadDocumentFile = defineOperation({
 		} catch (cause) {
 			// The row and its event roll back with the transaction; the object
 			// is outside it, and would otherwise sit in storage with nothing
-			// naming it. A failure at COMMIT, after this returns, still leaves
-			// the object unnamed: that window is not covered.
+			// naming it. A failure at COMMIT, after this returns, or of a
+			// confirmation around this operation, leaves it unnamed all the
+			// same: the storage sweep collects it once it is a day old.
 			await storage.delete(stored.key).catch(() => {});
 			throw cause;
 		}
@@ -623,16 +625,16 @@ export const deleteDocumentFileOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, document, input.documentId, input.expectedUpdatedAt);
 		}
-		const existed = await deleteDocumentFile(ctx.db, {
+		const key = await deleteDocumentFile(ctx.db, {
 			fileId: input.fileId,
 			documentId: input.documentId,
 			actor: actorToAudit(ctx.actor),
 			ip: ctx.ip,
 			ua: ctx.ua,
-			confirmedVia: ctx.confirmedVia,
-			storage: getStorage()
+			confirmedVia: ctx.confirmedVia
 		});
-		if (!existed) throw new OpError('not_found');
+		if (key === null) throw new OpError('not_found');
+		ctx.discard([key]);
 		return { deleted: true as const };
 	}
 });

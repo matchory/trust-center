@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readdir } from 'node:fs/promises';
+import { mkdtemp, readdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
@@ -163,6 +163,51 @@ async function pdf(pages = 1): Promise<Uint8Array> {
 }
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
+
+/** Whether the object under `key` is still in STORAGE_DIR. */
+async function stored(key: string): Promise<boolean> {
+	return stat(join(storageDir, key)).then(
+		() => true,
+		() => false
+	);
+}
+
+async function storageKeyOf(fileId: string): Promise<string> {
+	const { db, schema } = await modules();
+	const [row] = await db
+		.select({ key: schema.documentFile.storageKey })
+		.from(schema.documentFile)
+		.where(eq(schema.documentFile.id, fileId));
+	return row!.key;
+}
+
+/**
+ * Runs `body` while deleting the row of `table` whose id is `id` fails at
+ * COMMIT: a deferred constraint trigger, so every statement of the
+ * transaction, the audit event included, has run when it refuses.
+ */
+async function failingCommit(
+	table: 'document' | 'document_file',
+	id: string,
+	body: () => Promise<unknown>
+) {
+	const { db } = await modules();
+	const name = `refuse_commit_${randomUUID().replaceAll('-', '')}`;
+	await db.execute(
+		sql.raw(`
+			CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS
+			$$ BEGIN RAISE EXCEPTION 'commit refused'; END $$;
+			CREATE CONSTRAINT TRIGGER ${name} AFTER DELETE ON ${table}
+			DEFERRABLE INITIALLY DEFERRED
+			FOR EACH ROW WHEN (OLD.id = '${id}') EXECUTE FUNCTION ${name}()
+		`)
+	);
+	try {
+		return await caught(body());
+	} finally {
+		await db.execute(sql.raw(`DROP TRIGGER ${name} ON ${table}; DROP FUNCTION ${name}()`));
+	}
+}
 
 describe('document file operations', () => {
 	it('upload_file stores the bytes and logs document_file.uploaded naming the agent', async () => {
@@ -776,5 +821,112 @@ describe('document file operations', () => {
 		expect(await submit()).toEqual({ saved: true });
 		expect(await submit()).toEqual({ saved: true });
 		expect(await events('document_file.deleted', uploaded.fileId)).toHaveLength(1);
+	});
+
+	it('a delete_file whose transaction fails at commit keeps the row and the object', async () => {
+		const id = await person();
+		const created = await newDocument(inConsole(id));
+		const uploaded = (await run('documents.upload_file', inConsole(id), {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		})) as { fileId: string };
+		const key = await storageKeyOf(uploaded.fileId);
+
+		const refusal = await failingCommit('document_file', uploaded.fileId, () =>
+			run('documents.delete_file', inConsole(id), {
+				documentId: created.id,
+				fileId: uploaded.fileId
+			})
+		);
+		expect(String(refusal)).toMatch(/commit refused|Failed query/);
+		expect(await storageKeyOf(uploaded.fileId)).toBe(key);
+		expect(await stored(key)).toBe(true);
+		expect(await events('document_file.deleted', uploaded.fileId)).toHaveLength(0);
+
+		// The retry finds both, and this time the object goes with the row.
+		expect(
+			await run('documents.delete_file', inConsole(id), {
+				documentId: created.id,
+				fileId: uploaded.fileId
+			})
+		).toEqual({ deleted: true });
+		expect(await stored(key)).toBe(false);
+	});
+
+	it('a document delete whose transaction fails at commit keeps the document and its objects', async () => {
+		const id = await person();
+		const created = await newDocument(inConsole(id));
+		const uploaded = (await run('documents.upload_file', inConsole(id), {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		})) as { fileId: string };
+		const key = await storageKeyOf(uploaded.fileId);
+
+		const refusal = await failingCommit('document', created.id, () =>
+			run('documents.delete', inConsole(id), { id: created.id })
+		);
+		expect(String(refusal)).toMatch(/commit refused|Failed query/);
+		expect(await storageKeyOf(uploaded.fileId)).toBe(key);
+		expect(await stored(key)).toBe(true);
+
+		expect(await run('documents.delete', inConsole(id), { id: created.id })).toEqual({
+			deleted: true
+		});
+		expect(await stored(key)).toBe(false);
+	});
+
+	it('a confirmed delete_file whose confirmation fails at commit keeps the row and the object', async () => {
+		const { confirmPendingAction, db } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const uploaded = (await run('documents.upload_file', inConsole(id), {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		})) as { fileId: string };
+		const read = (await run('documents.get', agent, { id: created.id })) as AdminDocument;
+		await run('documents.set_status', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: read.updatedAt,
+			status: 'published'
+		});
+		const key = await storageKeyOf(uploaded.fileId);
+		const { pendingActionId } = (await caught(
+			run('documents.delete_file', agent, { documentId: created.id, fileId: uploaded.fileId })
+		)) as { pendingActionId: string };
+
+		// The operation's savepoint is released; the confirmation around it is
+		// what fails.
+		const refusal = await failingCommit('document_file', uploaded.fileId, () =>
+			confirmPendingAction(db, {
+				id: pendingActionId,
+				staffId: id,
+				via: 'console'
+			})
+		);
+		expect(String(refusal)).toMatch(/commit refused|Failed query/);
+		expect(await storageKeyOf(uploaded.fileId)).toBe(key);
+		expect(await stored(key)).toBe(true);
+
+		expect(
+			await confirmPendingAction(db, {
+				id: pendingActionId,
+				staffId: id,
+				via: 'console'
+			})
+		).toEqual({ outcome: 'confirmed' });
+		expect(await stored(key)).toBe(false);
 	});
 });

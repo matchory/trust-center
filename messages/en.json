@@ -768,6 +768,16 @@
 	],
 	"audit_detail_filename": "{filename}",
 	"audit_detail_locales": "{locales}",
+	"audit_detail_object_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} file",
+				"countPlural=other": "{count} files"
+			}
+		}
+	],
 	"audit_detail_pattern": "{pattern}",
 	"audit_detail_reason": "{reason}",
 	"audit_detail_reason_code": "{explanation} ({reason})",
@@ -932,6 +942,8 @@
 	"audit_subject_setting_named": "the {name} settings",
 	"audit_subject_staff": "a staff member",
 	"audit_subject_staff_named": "{name}",
+	"audit_subject_stored_object": "stored files no record named",
+	"audit_subject_stored_object_named": "stored files no record named",
 	"audit_subject_subprocessor": "a subprocessor",
 	"audit_subject_subprocessor_named": "subprocessor {name}",
 	"audit_subject_subscription": "a subscription",

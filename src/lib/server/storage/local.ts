@@ -1,9 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
-import { StorageObjectNotFound, type StorageAdapter, type StoredObject } from './index';
+import {
+	StorageObjectNotFound,
+	type ListedObject,
+	type StorageAdapter,
+	type StoredObject
+} from './index';
+
+const SHARD = /^[0-9a-f]{2}$/;
 
 const KEY_PATTERN =
 	/^[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -19,8 +26,12 @@ export function newStorageKey(): string {
 	return `${id.slice(0, 2)}/${id.slice(2, 4)}/${id}`;
 }
 
+export function isStorageKey(key: string): boolean {
+	return KEY_PATTERN.test(key);
+}
+
 export function assertKey(key: string): void {
-	if (!KEY_PATTERN.test(key)) {
+	if (!isStorageKey(key)) {
 		throw new Error(`Invalid storage key: ${JSON.stringify(key)}`);
 	}
 }
@@ -64,6 +75,30 @@ export function createLocalStorage(rootDir: string): StorageAdapter {
 		async delete(key: string): Promise<void> {
 			assertKey(key);
 			await rm(pathFor(key), { force: true });
+		},
+
+		/** One shard directory at a time, in key order. */
+		async *list(): AsyncIterable<ListedObject> {
+			for (const first of await shards(root)) {
+				for (const second of await shards(join(root, first))) {
+					const names = await readdir(join(root, first, second)).catch(() => []);
+					for (const name of names.sort()) {
+						const key = `${first}/${second}/${name}`;
+						if (!KEY_PATTERN.test(key)) continue;
+						const info = await stat(pathFor(key)).catch(() => null);
+						if (info?.isFile()) yield { key, modifiedAt: info.mtime };
+					}
+				}
+			}
 		}
 	};
+}
+
+/** The two-hex-digit directories under `dir`, sorted; none when it is missing. */
+async function shards(dir: string): Promise<string[]> {
+	const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+	return entries
+		.filter((entry) => entry.isDirectory() && SHARD.test(entry.name))
+		.map((entry) => entry.name)
+		.sort();
 }
