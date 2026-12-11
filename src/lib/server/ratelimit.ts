@@ -136,3 +136,23 @@ export async function consumeRateLimitIfItFits(
 		retryAfterSeconds: Number(row.retryAfter)
 	};
 }
+
+/**
+ * Gives back what `consumeRateLimitIfItFits` charged for work that was then
+ * not done: an invitation an address was refused, after the submit's whole
+ * cost had been counted up front. One statement, never below zero, and only
+ * inside the window the charge was made in: a window that has since rolled
+ * over owes nothing.
+ */
+export async function refundRateLimit(
+	db: Db,
+	input: { key: string; windowSeconds: number; cost: number }
+): Promise<void> {
+	if (input.cost <= 0) return;
+	await db.execute(sql`
+		UPDATE rate_limit
+		SET count = GREATEST(0, count - ${input.cost}::int)
+		WHERE key = ${input.key}
+			AND window_start + make_interval(secs => ${input.windowSeconds}) > now()
+	`);
+}

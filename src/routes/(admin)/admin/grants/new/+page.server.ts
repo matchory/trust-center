@@ -30,7 +30,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getBranding } from '#lib/server/content/branding.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
-import { consumeRateLimitIfItFits, rateLimitKey } from '#lib/server/ratelimit.ts';
+import { consumeRateLimitIfItFits, rateLimitKey, refundRateLimit } from '#lib/server/ratelimit.ts';
 import { DefaultTemplateMissing, RequirementNotRenderable } from '#lib/server/nda/requirements.ts';
 import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/server/nda/settings.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -150,6 +150,15 @@ export const actions: Actions = {
 			return refuse(400, { field: 'name', message: 'bulk' });
 		}
 
+		// Nothing to grant is refused here, before the token and the hour's limit
+		// are spent on a submit that could send nothing to anyone.
+		const documentIds = form.getAll('documentIds').map(String).filter(Boolean);
+		const tiers = form.getAll('tiers').map(String).filter(Boolean);
+		const groupIds = form.getAll('groupIds').map(String).filter(Boolean);
+		if (documentIds.length === 0 && tiers.length === 0 && groupIds.length === 0) {
+			return refuse(400, { field: 'scope' });
+		}
+
 		// A token minted for this staff member's session within the hour. Checked
 		// after the fields, so a mistyped address is answered as one, and spent
 		// only here, once nothing but sending is left: a refusal above sent
@@ -178,11 +187,14 @@ export const actions: Actions = {
 		// left this hour can still be sent: inviting the first few of a paste
 		// would leave the operator working out which.
 		const cost = addresses.length - skipped.size;
+		const limit = { key: rateLimitKey('invite', staff.id), windowSeconds: 60 * 60 };
+		// An address refused or found already holding access once its turn came
+		// was counted above and sent nothing, so it is given back.
+		const giveBack = (count: number) => refundRateLimit(db, { ...limit, cost: count });
 		if (cost > 0) {
 			const budget = await consumeRateLimitIfItFits(db, {
-				key: rateLimitKey('invite', staff.id),
+				...limit,
 				limit: MAX_INVITES_PER_HOUR,
-				windowSeconds: 60 * 60,
 				cost
 			});
 			if (!budget.allowed) {
@@ -201,9 +213,9 @@ export const actions: Actions = {
 		const shared = {
 			company: parsed.data.company,
 			locale,
-			documentIds: form.getAll('documentIds').map(String).filter(Boolean),
-			tiers: form.getAll('tiers').map(String).filter(Boolean),
-			groupIds: form.getAll('groupIds').map(String).filter(Boolean),
+			documentIds,
+			tiers,
+			groupIds,
 			termDays: parsed.data.termDays,
 			acceptanceDueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
 			staffUserId: staff.id,
@@ -219,7 +231,12 @@ export const actions: Actions = {
 
 		// Not a redirect: the per-address result is the page's whole answer, and
 		// nothing else records which of the pasted addresses now hold access.
-		if (bulk) return { invited: await inviteRequesters(db, addresses, shared, skipped) };
+		if (bulk) {
+			const invited = await inviteRequesters(db, addresses, shared, skipped);
+			const tried = invited.filter((outcome) => !skipped.has(outcome.email));
+			await giveBack(tried.filter((outcome) => outcome.status !== 'invited').length);
+			return { invited };
+		}
 
 		// Answered on the result list, like a bulk line: the form shows which of
 		// the two it was, and there is nothing to correct.
@@ -238,6 +255,7 @@ export const actions: Actions = {
 				confirmedDenyRuleId: String(form.get('confirmDenyRuleId') ?? '') || null
 			});
 		} catch (cause) {
+			await giveBack(1);
 			if (cause instanceof InviteSkipped) {
 				return single({ email: addresses[0]!, status: 'skipped', reason: cause.reason });
 			}

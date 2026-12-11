@@ -9,9 +9,11 @@ import { seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
 
 /**
  * The invitation form's action, called as the route calls it: what it refuses
- * before `inviteRequester` is reached. Every submit here names an empty scope,
- * so one that passes those checks is answered with a scope refusal and invites
- * nobody — which is what lets this file leave no requester behind.
+ * before `inviteRequester` is reached. Every submit here names a document
+ * that does not exist, so one that passes those checks is refused, address by
+ * address, for its scope and invites nobody — which is what lets this file
+ * leave no requester behind. A count the limit has to start from is written
+ * into its row (`charge`) rather than earned by inviting.
  */
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -67,12 +69,16 @@ async function token(staffId: string, options: { session?: string; issuedAt?: nu
 	return mintInviteToken(options.session ?? SESSION, staffId, options.issuedAt);
 }
 
-/** Posts the form with these addresses and nothing in scope. */
-async function invite(staffId: string, email: string, formToken?: string) {
+/**
+ * Posts the form with these addresses and, unless `empty`, a scope naming a
+ * document that does not exist: past every form-level check, refused per address.
+ */
+async function invite(staffId: string, email: string, formToken?: string, empty = false) {
 	const { actions } = await import('../../src/routes/(admin)/admin/grants/new/+page.server');
 	const form = new FormData();
 	form.set('email', email);
 	form.set('termDays', '30');
+	if (!empty) form.set('documentIds', randomUUID());
 	form.set('token', formToken ?? (await token(staffId)));
 
 	const event = fakeRequestEvent({
@@ -95,6 +101,19 @@ async function counted(staffId: string): Promise<number> {
 	return row?.count ?? 0;
 }
 
+/** Sets the hourly count, as earlier invitations this hour would have left it. */
+async function charge(staffId: string, count: number): Promise<void> {
+	const { db, schema } = await modules();
+	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+	await db
+		.insert(schema.rateLimit)
+		.values({ key: rateLimitKey('invite', staffId), windowStart: new Date(), count })
+		.onConflictDoUpdate({
+			target: schema.rateLimit.key,
+			set: { count, windowStart: new Date() }
+		});
+}
+
 const addresses = (count: number) =>
 	Array.from({ length: count }, () => `a-${randomUUID()}@invite-action.example`).join('\n');
 
@@ -113,42 +132,29 @@ describe('the invitation form', () => {
 	});
 
 	it('limits how many addresses one staff member invites in an hour', async () => {
-		const { MAX_INVITES_PER_HOUR, MAX_BULK_INVITES } =
-			await import('../../src/lib/admin/invite-addresses');
+		const { MAX_INVITES_PER_HOUR } = await import('../../src/lib/admin/invite-addresses');
 		const staffId = await staffMember();
+		await charge(staffId, MAX_INVITES_PER_HOUR - 1);
 
-		// Counted in addresses, not in submits: full pastes up to the limit pass,
-		// each answered per address.
-		for (let sent = 0; sent < MAX_INVITES_PER_HOUR; sent += MAX_BULK_INVITES) {
-			const answered = (await invite(staffId, addresses(MAX_BULK_INVITES))) as {
-				invited: unknown[];
-			};
-			expect(answered.invited).toHaveLength(MAX_BULK_INVITES);
-		}
-
-		// One more address is past it, and the refusal is the whole answer.
-		const refused = (await invite(staffId, addresses(1))) as Failure;
+		// Counted in addresses, not in submits: two do not fit where one does.
+		const refused = (await invite(staffId, addresses(2))) as Failure;
 		expect(refused).toMatchObject({
 			status: 429,
-			data: { field: 'email', message: 'throttled', remaining: 0 }
+			data: { field: 'email', message: 'throttled', remaining: 1 }
 		});
+		const one = (await invite(staffId, addresses(1))) as Failure;
+		expect(one).toMatchObject({ status: 400, data: { field: 'scope' } });
 
 		// A colleague's invitations are their own.
-		const colleague = (await invite(await staffMember(), addresses(1))) as Failure;
-		expect(colleague).toMatchObject({ status: 400, data: { field: 'scope' } });
+		const colleague = (await invite(await staffMember(), addresses(2))) as { invited: unknown[] };
+		expect(colleague.invited).toHaveLength(2);
 	});
 
 	it('does not count a submit it refuses for the hourly limit', async () => {
 		const { MAX_INVITES_PER_HOUR, MAX_BULK_INVITES } =
 			await import('../../src/lib/admin/invite-addresses');
 		const staffId = await staffMember();
-
-		// Ten short of the limit.
-		for (let sent = 0; sent < MAX_INVITES_PER_HOUR - 10; sent += MAX_BULK_INVITES) {
-			const size = Math.min(MAX_BULK_INVITES, MAX_INVITES_PER_HOUR - 10 - sent);
-			await invite(staffId, addresses(size));
-		}
-		expect(await counted(staffId)).toBe(MAX_INVITES_PER_HOUR - 10);
+		await charge(staffId, MAX_INVITES_PER_HOUR - 10);
 
 		// A full paste does not fit; the answer says how many still do, and the
 		// count is where it was.
@@ -162,22 +168,51 @@ describe('the invitation form', () => {
 		// So the ten that remain can still be sent.
 		const fits = (await invite(staffId, addresses(10))) as { invited: unknown[] };
 		expect(fits.invited).toHaveLength(10);
-		expect(await counted(staffId)).toBe(MAX_INVITES_PER_HOUR);
 	});
 
 	it('does not count an address it skips as already holding access', async () => {
+		const { MAX_INVITES_PER_HOUR } = await import('../../src/lib/admin/invite-addresses');
 		const { db } = await modules();
 		const staffId = await staffMember();
 		const held = `held-${randomUUID()}@invite-action.example`;
 		const requesterId = await seedRequester(db, { email: held });
 		requesterIds.push(requesterId);
 		await seedGrant(db, { requesterId });
+		await charge(staffId, MAX_INVITES_PER_HOUR - 2);
 
+		// Three addresses, two counted: they fit only because the held one is not.
 		const answered = (await invite(staffId, `${held}\n${addresses(2)}`)) as {
 			invited: { status: string }[];
 		};
 		expect(answered.invited.map((row) => row.status)).toEqual(['skipped', 'refused', 'refused']);
-		expect(await counted(staffId)).toBe(2);
+	});
+
+	it('gives back what it counted for an address it then refused', async () => {
+		const { MAX_INVITES_PER_HOUR } = await import('../../src/lib/admin/invite-addresses');
+		const staffId = await staffMember();
+		await charge(staffId, MAX_INVITES_PER_HOUR - 2);
+
+		// Both refused for their scope, so nothing was sent and nothing is owed:
+		// the same two fit again.
+		const first = (await invite(staffId, addresses(2))) as { invited: { status: string }[] };
+		expect(first.invited.map((row) => row.status)).toEqual(['refused', 'refused']);
+		expect(await counted(staffId)).toBe(MAX_INVITES_PER_HOUR - 2);
+		const single = (await invite(staffId, addresses(1))) as Failure;
+		expect(single).toMatchObject({ status: 400, data: { field: 'scope' } });
+		expect(await counted(staffId)).toBe(MAX_INVITES_PER_HOUR - 2);
+	});
+
+	it('refuses a form with nothing in scope before spending its token or the limit', async () => {
+		const staffId = await staffMember();
+		const once = await token(staffId);
+
+		const empty = (await invite(staffId, addresses(2), once, true)) as Failure;
+		expect(empty).toMatchObject({ status: 400, data: { field: 'scope' } });
+		expect(await counted(staffId)).toBe(0);
+
+		// The same form, corrected, is not "already sent".
+		const corrected = (await invite(staffId, addresses(2), once)) as { invited: unknown[] };
+		expect(corrected.invited).toHaveLength(2);
 	});
 
 	it('sends nothing for a form that has already been sent', async () => {
