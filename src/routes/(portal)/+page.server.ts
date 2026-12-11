@@ -70,7 +70,7 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 		// sizes stand in for the archive's, and past the ceiling the route would
 		// refuse, so no link is better than one that answers 404.
 		publicPack: packFiles.length > 0 && packBytes <= BUNDLE_MAX_BYTES,
-		// Set by the pack's route when it is already building as many as it may.
+		// Set by the pack's route when its one slot is taken.
 		// The same for everyone who follows that redirect, so the page stays
 		// cacheable per URL.
 		packBusy: url.searchParams.get('pack') === 'busy',

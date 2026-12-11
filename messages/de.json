@@ -1112,7 +1112,7 @@
 	"portal_home_last_updated": "Zuletzt aktualisiert am",
 	"portal_home_lead": "Alles, was Ihre Sicherheits- und Einkaufsteams für eine Lieferantenprüfung brauchen, an einem Ort. Wo es einen Beleg gibt, verweist die Aussage darauf.",
 	"portal_home_public_pack": "Alle öffentlichen Dokumente herunterladen",
-	"portal_home_public_pack_busy": "Gerade werden mehrere Archive erstellt. Versuchen Sie es gleich noch einmal, oder laden Sie die Dokumente einzeln auf der Dokumentenseite herunter.",
+	"portal_home_public_pack_busy": "Das Archiv konnte gerade nicht erstellt werden. Versuchen Sie es gleich noch einmal, oder laden Sie die Dokumente einzeln auf der Dokumentenseite herunter.",
 	"portal_home_restricted_link": "So funktionieren geschützte Dokumente",
 	"portal_home_stand_audited": "Geprüft von {issuer}.",
 	"portal_home_stand_learn_more": "Mehr erfahren",

@@ -156,6 +156,14 @@ test.describe('default theme', () => {
 		expect(response.status()).toBe(200);
 		expect(response.headers()['cache-control']).toBe('no-store');
 		expect(response.headers()['set-cookie']).toBeUndefined();
+		// What the route's busy redirect lands on. Concurrency is one and the
+		// address can be opened from a bookmark, so the sentence claims neither
+		// that several are being built nor that one is.
+		await page.goto('/en?pack=busy');
+		await expect(page.getByTestId('home-public-pack-busy')).toHaveText(
+			'The archive could not be put together just now. Try again in a moment, or download the documents one by one from the documents page.'
+		);
+
 		// Only under a locale: the unprefixed path is outside what robots.txt
 		// disallows, and the hooks would otherwise negotiate it a language.
 		expect((await page.request.get('/documents/pack')).status()).toBe(404);
