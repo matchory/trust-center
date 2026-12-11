@@ -397,4 +397,33 @@ describe('pending actions', () => {
 			})
 		]);
 	});
+
+	// A pending action stores an input (a whole file, for an upload) until it
+	// is decided, so what one grant may leave waiting is bounded.
+	it('a grant with too many undecided actions is refused another until one is decided', async () => {
+		const { db, pending } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const other = await agentOf(id);
+		const waiting: string[] = [];
+		for (let index = 0; index < pending.PENDING_ACTIONS_PER_GRANT; index += 1) {
+			waiting.push((await pendingSet(agent)).id);
+		}
+
+		expect(await caught(pendingSet(agent))).toMatchObject({
+			code: 'precondition',
+			detail: expect.stringContaining(`${pending.PENDING_ACTIONS_PER_GRANT} `)
+		});
+		expect(
+			(await pending.listPendingActions(db, { staffId: id })).filter(
+				(row) => row.grantId === agent.via.grantId
+			)
+		).toHaveLength(pending.PENDING_ACTIONS_PER_GRANT);
+
+		// The bound is the grant's, not the person's.
+		await pendingSet(other);
+
+		await pending.rejectPendingAction(db, { id: waiting[0]!, staffId: id });
+		await pendingSet(agent);
+	});
 });

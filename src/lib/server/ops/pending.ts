@@ -14,6 +14,15 @@ import { runOperation } from './run';
 export const PENDING_ACTION_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * How many actions one grant may leave undecided. Each keeps its input until
+ * it is decided, and an upload's input is its whole file, so without a bound
+ * a leaked token fills the table with whatever it sends. A person asked to
+ * decide fifty things has stopped reading them; an agent that got there is
+ * told to have some decided first.
+ */
+export const PENDING_ACTIONS_PER_GRANT = 50;
+
+/**
  * Records what an agent asked for and must not do alone. The input is the
  * parsed input, so confirming it later runs exactly what was described.
  */
@@ -22,6 +31,27 @@ export async function createPendingAction(
 	input: { grantId: string; operation: string; input: unknown; description: string; now?: Date }
 ): Promise<string> {
 	const now = input.now ?? new Date();
+
+	// The grant's row is the lock the count is taken under, held to the end of
+	// the caller's transaction: two calls at once would otherwise both count
+	// forty-nine. `no key update`, so it does not wait on the key-share lock an
+	// insert of another row referring to the grant holds. An expired action
+	// counts until the sweep has emptied its input, which is what is bounded.
+	await db
+		.select({ id: oauthGrant.id })
+		.from(oauthGrant)
+		.where(eq(oauthGrant.id, input.grantId))
+		.for('no key update');
+	const undecided = await db.$count(
+		pendingAction,
+		and(eq(pendingAction.grantId, input.grantId), isNull(pendingAction.decidedAt))
+	);
+	if (undecided >= PENDING_ACTIONS_PER_GRANT) {
+		throw new OpError('precondition', {
+			detail: `${PENDING_ACTIONS_PER_GRANT} requests of yours are already waiting for your person; ask them to confirm or reject some before asking for more`
+		});
+	}
+
 	const [row] = await db
 		.insert(pendingAction)
 		.values({
