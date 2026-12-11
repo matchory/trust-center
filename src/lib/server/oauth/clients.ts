@@ -108,18 +108,26 @@ export async function resolveClient(
 		.where(eq(oauthClient.clientIdUrl, clientIdUrl));
 	if (cached && cached.cacheUntil > now) return fromRow(cached.id, clientIdUrl, cached);
 
+	// One answer for every way of not reaching the document. This runs for
+	// anyone who names a client_id, and a resolver's or a socket's own words
+	// (which name resolves, to what, which port refuses) would let them map
+	// whatever this server can see. The difference goes to the log.
+	const unreachable = (detail: string): OAuthError => {
+		console.warn(
+			JSON.stringify({ level: 'warn', scope: 'oauth', host: url.hostname, message: detail })
+		);
+		return new OAuthError('invalid_client', 'client metadata document could not be fetched');
+	};
+
 	let addresses: string[];
 	try {
 		addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
 	} catch (cause) {
 		// A host that does not resolve is the client's problem, said as one, not a 500.
-		throw new OAuthError(
-			'invalid_client',
-			`client_id's host could not be resolved: ${(cause as Error).message}`
-		);
+		throw unreachable(`host could not be resolved: ${(cause as Error).message}`);
 	}
 	if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
-		throw new OAuthError('invalid_client', 'client_id does not resolve to public addresses only');
+		throw unreachable(`host does not resolve to public addresses only: ${addresses.join(', ')}`);
 	}
 
 	let response: DocumentResponse;
@@ -129,14 +137,9 @@ export async function resolveClient(
 			addresses[0]!
 		);
 	} catch (cause) {
-		throw new OAuthError(
-			'invalid_client',
-			`client metadata document could not be fetched: ${(cause as Error).message}`
-		);
+		throw unreachable(`document could not be fetched: ${(cause as Error).message}`);
 	}
-	if (response.status !== 200) {
-		throw new OAuthError('invalid_client', `client metadata document answered ${response.status}`);
-	}
+	if (response.status !== 200) throw unreachable(`document answered ${response.status}`);
 
 	const metadata = parseDocument(response.body, clientIdUrl);
 	const cacheUntil = new Date(now.getTime() + cacheLifetime(response.cacheControl));

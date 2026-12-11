@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { oauthClient } from '../../src/lib/server/db/schema';
 import {
@@ -168,6 +168,60 @@ describe('resolveClient', () => {
 				})
 			)
 		).toMatchObject({ code: 'invalid_client' });
+	});
+
+	// The endpoint is unauthenticated, so what a refusal says is what a stranger
+	// learns about this server's network: whether a name resolves, where to,
+	// whether a port answers and with what. One sentence for all of it; the
+	// difference goes to the log.
+	it('says the same thing however reaching the document failed', async () => {
+		const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const failing = (opts: Parameters<typeof resolveClient>[2]) => {
+			const url = clientUrl();
+			return refusal(resolveClient(db, url, opts)).then((error) => ({
+				code: error.code,
+				description: (error as unknown as { description: string }).description
+			}));
+		};
+		try {
+			const { fetchDocument } = serving({});
+			const answers = [
+				await failing({
+					fetchDocument,
+					resolveHost: async () => {
+						throw Object.assign(new Error('queryA ENOTFOUND intranet.corp'), { code: 'ENOTFOUND' });
+					}
+				}),
+				await failing({ fetchDocument, resolveHost: async () => [] }),
+				await failing({ fetchDocument, resolveHost: async () => ['10.0.0.5'] }),
+				await failing({
+					resolveHost: async () => [PUBLIC],
+					fetchDocument: async () => {
+						throw new Error('connect ECONNREFUSED 93.184.216.34:443');
+					}
+				}),
+				await failing({
+					resolveHost: async () => [PUBLIC],
+					fetchDocument: serving({}, { status: 503 }).fetchDocument
+				})
+			];
+
+			expect(answers[0]).toEqual({
+				code: 'invalid_client',
+				description: 'client metadata document could not be fetched'
+			});
+			for (const answer of answers) expect(answer).toEqual(answers[0]);
+
+			// What was withheld is in the log, once per refusal.
+			const lines = logged.mock.calls.map(([line]) => String(line));
+			expect(lines).toHaveLength(answers.length);
+			expect(lines[0]).toContain('ENOTFOUND');
+			expect(lines[2]).toContain('10.0.0.5');
+			expect(lines[3]).toContain('ECONNREFUSED');
+			expect(lines[4]).toContain('503');
+		} finally {
+			logged.mockRestore();
+		}
 	});
 
 	it('refuses a redirect or an error status', async () => {
