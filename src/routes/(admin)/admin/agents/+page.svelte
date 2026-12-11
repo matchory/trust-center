@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -37,13 +38,13 @@
 								})}
 							</span>
 						</span>
-						<form method="POST" action="?/confirm" use:enhance>
+						<form method="POST" action="?/confirm" use:enhance={guardSubmit}>
 							<input type="hidden" name="pendingId" value={action.id} />
 							<Button size="sm" variant="primary" data-testid="pending-confirm-{action.id}">
 								{m.admin_agents_confirm()}
 							</Button>
 						</form>
-						<form method="POST" action="?/reject" use:enhance>
+						<form method="POST" action="?/reject" use:enhance={guardSubmit}>
 							<input type="hidden" name="pendingId" value={action.id} />
 							<Button size="sm" data-testid="pending-reject-{action.id}">
 								{m.admin_agents_reject()}
@@ -89,7 +90,7 @@
 									: m.admin_agents_never_used()}
 							</span>
 						</span>
-						<form method="POST" action="?/revoke" use:enhance>
+						<form method="POST" action="?/revoke" use:enhance={guardSubmit}>
 							<input type="hidden" name="grantId" value={grant.id} />
 							<Button size="sm" variant="danger" data-testid="agent-revoke-{grant.id}">
 								{m.admin_agents_revoke()}
