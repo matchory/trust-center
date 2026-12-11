@@ -391,7 +391,7 @@ export const deleteDocumentOp = defineOperation({
 export const uploadDocumentFile = defineOperation({
 	name: 'documents.upload_file',
 	summary:
-		"Upload a PDF as a document's next version in one locale, which becomes its current file. Send the bytes as base64 in contentBase64; the filename is display only. validFrom and validUntil are optional dates. On a published document it waits for your person to confirm it: visitors download the current file.",
+		"Upload a PDF as a document's next version in one locale, which becomes its current file. Send the bytes as base64 in contentBase64; the filename is display only. validFrom and validUntil are optional dates. On a published document it waits for your person to confirm it: visitors download the current file. It changes the document's updatedAt, so read the document again before you update it.",
 	role: 'approver',
 	// A new version of a published document is what its readers download from
 	// then on, so an agent's waits for its person, as deleting one does. A
@@ -513,7 +513,7 @@ export const uploadDocumentFile = defineOperation({
 export const deleteDocumentFileOp = defineOperation({
 	name: 'documents.delete_file',
 	summary:
-		'Delete one stored file of a document. On a published document it waits for your person to confirm it: visitors may be reading that file.',
+		"Delete one stored file of a document. On a published document it waits for your person to confirm it: visitors may be reading that file. It changes the document's updatedAt, so read the document again before you update it.",
 	role: 'approver',
 	destructive: true,
 	current: async (ctx, input) => {

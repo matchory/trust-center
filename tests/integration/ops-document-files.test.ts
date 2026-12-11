@@ -442,9 +442,11 @@ describe('document file operations', () => {
 			validFrom: null,
 			validUntil: null
 		})) as { fileId: string };
+		// The upload moved the document's version.
+		const read = (await run('documents.get', agent, { id: created.id })) as AdminDocument;
 		await run('documents.set_status', inConsole(id), {
 			id: created.id,
-			expectedUpdatedAt: created.updatedAt,
+			expectedUpdatedAt: read.updatedAt,
 			status: 'published'
 		});
 
@@ -541,6 +543,94 @@ describe('document file operations', () => {
 		});
 		expect(await storedObjects()).toBe(before);
 		expect(await events('document_file.deleted', uploaded.fileId)).toHaveLength(0);
+	});
+
+	// A person confirming a publish has read the draft's files. The version the
+	// pending publish carries is the document's, so a file added or removed
+	// after the asking has to move it, or what goes live is not what was read.
+	it('a pending publish fails as stale once a file was uploaded, and the document stays a draft', async () => {
+		const { confirmPendingAction, db } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const upload = async (filename: string) =>
+			run('documents.upload_file', agent, {
+				documentId: created.id,
+				locale: 'de',
+				filename,
+				contentBase64: base64(await pdf()),
+				validFrom: null,
+				validUntil: null
+			});
+		await upload('v1.pdf');
+		const read = (await run('documents.get', agent, { id: created.id })) as AdminDocument;
+		const refusal = (await caught(
+			run('documents.set_status', agent, {
+				id: created.id,
+				expectedUpdatedAt: read.updatedAt,
+				status: 'published'
+			})
+		)) as { code: string; pendingActionId: string };
+		expect(refusal.code).toBe('confirmation_required');
+
+		// A draft's file needs nobody, which is what the swap relies on.
+		await upload('v2.pdf');
+
+		const result = await confirmPendingAction(db, {
+			id: refusal.pendingActionId,
+			staffId: id,
+			via: 'console'
+		});
+		expect(result).toMatchObject({
+			outcome: 'failed',
+			error: { code: 'conflict', field: 'expectedUpdatedAt' }
+		});
+		expect(await run('documents.get', agent, { id: created.id })).toMatchObject({
+			status: 'draft'
+		});
+		expect(await events('document.published', created.id)).toHaveLength(0);
+	});
+
+	it('a pending publish fails as stale once a file was deleted, and the document stays a draft', async () => {
+		const { confirmPendingAction, db } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const uploaded = (await run('documents.upload_file', agent, {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'v1.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		})) as { fileId: string };
+		const read = (await run('documents.get', agent, { id: created.id })) as AdminDocument;
+		const refusal = (await caught(
+			run('documents.set_status', agent, {
+				id: created.id,
+				expectedUpdatedAt: read.updatedAt,
+				status: 'published'
+			})
+		)) as { code: string; pendingActionId: string };
+		expect(refusal.code).toBe('confirmation_required');
+
+		expect(
+			await run('documents.delete_file', agent, { documentId: created.id, fileId: uploaded.fileId })
+		).toEqual({ deleted: true });
+
+		const result = await confirmPendingAction(db, {
+			id: refusal.pendingActionId,
+			staffId: id,
+			via: 'console'
+		});
+		expect(result).toMatchObject({
+			outcome: 'failed',
+			error: { code: 'conflict', field: 'expectedUpdatedAt' }
+		});
+		expect(await run('documents.get', agent, { id: created.id })).toMatchObject({
+			status: 'draft'
+		});
+		expect(await events('document.published', created.id)).toHaveLength(0);
 	});
 
 	it('the console form deleting a file that is already gone answers saved, and records one event', async () => {
