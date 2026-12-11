@@ -6,6 +6,16 @@
 export const MAX_BULK_INVITES = 50;
 
 /**
+ * The most addresses one staff member invites in an hour, across submits. Every
+ * invitation is a mail to an address the operator typed, so without a bound a
+ * staff session is a way to send mail in this organisation's name to anybody,
+ * in a loop. Four full forms an hour is more than onboarding a customer's whole
+ * review team takes, and far below what would make the sending domain a source
+ * of bulk mail.
+ */
+export const MAX_INVITES_PER_HOUR = 200;
+
+/**
  * The addresses an operator pasted, in the order they pasted them, lowercased,
  * with repeats dropped so one person pasted twice is invited once.
  *

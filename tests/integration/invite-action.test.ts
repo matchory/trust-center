@@ -44,7 +44,11 @@ async function staffMember(): Promise<string> {
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	for (const id of staffIds) await db.delete(schema.staffUser).where(eq(schema.staffUser.id, id));
+	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+	for (const id of staffIds) {
+		await db.delete(schema.rateLimit).where(eq(schema.rateLimit.key, rateLimitKey('invite', id)));
+		await db.delete(schema.staffUser).where(eq(schema.staffUser.id, id));
+	}
 });
 
 type Failure = { status: number; data: Record<string, unknown> };
@@ -79,5 +83,28 @@ describe('the invitation form', () => {
 		// address check apart from everything after it.
 		const fine = (await invite(staffId, addresses(1))) as Failure;
 		expect(fine).toMatchObject({ status: 400, data: { field: 'scope' } });
+	});
+
+	it('limits how many addresses one staff member invites in an hour', async () => {
+		const { MAX_INVITES_PER_HOUR, MAX_BULK_INVITES } =
+			await import('../../src/lib/admin/invite-addresses');
+		const staffId = await staffMember();
+
+		// Counted in addresses, not in submits: full pastes up to the limit pass,
+		// each answered per address.
+		for (let sent = 0; sent < MAX_INVITES_PER_HOUR; sent += MAX_BULK_INVITES) {
+			const answered = (await invite(staffId, addresses(MAX_BULK_INVITES))) as {
+				invited: unknown[];
+			};
+			expect(answered.invited).toHaveLength(MAX_BULK_INVITES);
+		}
+
+		// One more address is past it, and the refusal is the whole answer.
+		const refused = (await invite(staffId, addresses(1))) as Failure;
+		expect(refused).toMatchObject({ status: 429, data: { field: 'email', message: 'throttled' } });
+
+		// A colleague's invitations are their own.
+		const colleague = (await invite(await staffMember(), addresses(1))) as Failure;
+		expect(colleague).toMatchObject({ status: 400, data: { field: 'scope' } });
 	});
 });

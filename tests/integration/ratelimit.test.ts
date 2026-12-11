@@ -29,6 +29,17 @@ describe('consumeRateLimit', () => {
 		expect(refused.retryAfterSeconds).toBeLessThanOrEqual(60);
 	});
 
+	it('counts a cost as that many attempts', async () => {
+		// A limit on how much one caller sends, rather than on how often it asks.
+		const key = randomUUID();
+		const spend = (cost: number) =>
+			consumeRateLimit(db, { key, limit: 100, windowSeconds: 60, cost });
+
+		expect((await spend(60)).allowed).toBe(true);
+		expect((await spend(40)).allowed).toBe(true);
+		expect((await spend(1)).allowed).toBe(false);
+	});
+
 	it('keeps separate keys separate', async () => {
 		const a = randomUUID();
 		const b = randomUUID();

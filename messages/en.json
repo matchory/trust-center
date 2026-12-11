@@ -455,6 +455,7 @@
 	"admin_invite_error_email": "Enter a valid email address.",
 	"admin_invite_error_name_bulk": "A name can only be given when you invite one person. Leave it empty to invite several.",
 	"admin_invite_error_scope": "Choose at least one document or document group. Every document must be published and not public.",
+	"admin_invite_error_throttled": "That would go past the limit of {max} invited addresses per hour, so nobody was invited. Try again later.",
 	"admin_invite_error_too_many": "At most {max} addresses at a time.",
 	"admin_invite_identity_hint": "Optional. If this person has asked before, what they entered themselves is kept.",
 	"admin_invite_intro": "Give someone access without waiting for a request. They receive a sign-in link, and nothing opens until they use it.",

@@ -455,6 +455,7 @@
 	"admin_invite_error_email": "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
 	"admin_invite_error_name_bulk": "Einen Namen können Sie nur angeben, wenn Sie eine Person einladen. Lassen Sie das Feld leer, um mehrere einzuladen.",
 	"admin_invite_error_scope": "Wählen Sie mindestens ein Dokument oder eine Dokumentgruppe. Jedes Dokument muss veröffentlicht und darf nicht öffentlich sein.",
+	"admin_invite_error_throttled": "Damit würde die Grenze von {max} eingeladenen Adressen pro Stunde überschritten, daher wurde niemand eingeladen. Versuchen Sie es später erneut.",
 	"admin_invite_error_too_many": "Höchstens {max} Adressen auf einmal.",
 	"admin_invite_identity_hint": "Optional. Hat die Person schon einmal angefragt, bleiben ihre eigenen Angaben erhalten.",
 	"admin_invite_intro": "Geben Sie jemandem Zugang, ohne auf eine Anfrage zu warten. Die Person erhält einen Anmeldelink; erst über diesen Link gelangt sie zu den Dokumenten.",

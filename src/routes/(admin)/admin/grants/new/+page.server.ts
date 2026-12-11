@@ -4,7 +4,11 @@ import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { defaultGrantDays } from '#lib/server/access/grants.ts';
 import { listGroups } from '#lib/server/access/groups.ts';
-import { MAX_BULK_INVITES, parseInviteAddresses } from '#lib/admin/invite-addresses.ts';
+import {
+	MAX_BULK_INVITES,
+	MAX_INVITES_PER_HOUR,
+	parseInviteAddresses
+} from '#lib/admin/invite-addresses.ts';
 import {
 	InviteDeniedByRule,
 	inviteRequester,
@@ -17,6 +21,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getBranding } from '#lib/server/content/branding.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { DefaultTemplateMissing, RequirementNotRenderable } from '#lib/server/nda/requirements.ts';
 import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/server/nda/settings.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -121,6 +126,20 @@ export const actions: Actions = {
 		// all but one; dropped silently, the operator would believe it was kept.
 		if (bulk && parsed.data.name) {
 			return fail<InviteFailure>(400, { field: 'name', message: 'bulk' });
+		}
+
+		// Counted in addresses rather than submits, per staff member, and after
+		// the checks above so a form that sends nothing spends nothing. The whole
+		// submit is refused: inviting the first few of a paste would leave the
+		// operator working out which.
+		const budget = await consumeRateLimit(db, {
+			key: rateLimitKey('invite', staff.id),
+			limit: MAX_INVITES_PER_HOUR,
+			windowSeconds: 60 * 60,
+			cost: addresses.length
+		});
+		if (!budget.allowed) {
+			return fail<InviteFailure>(429, { field: 'email', message: 'throttled' });
 		}
 
 		// The mail the invitee receives renders in it, so it is theirs rather than

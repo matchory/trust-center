@@ -10,6 +10,7 @@
 	import {
 		domainCounts,
 		MAX_BULK_INVITES,
+		MAX_INVITES_PER_HOUR,
 		parseInviteAddresses
 	} from '#lib/admin/invite-addresses.ts';
 	import { endonym, localizePath } from '#lib/i18n/locale.ts';
@@ -236,7 +237,13 @@
 				</div>
 			{/if}
 
-			{#if form?.field === 'email'}
+			{#if form?.field === 'email' && form.message === 'throttled'}
+				<!-- Its own test id: nothing else on the page tells this refusal from
+				     a mistyped address. -->
+				<p data-testid="invite-throttled" class="text-sm text-danger">
+					{m.admin_invite_error_throttled({ max: MAX_INVITES_PER_HOUR })}
+				</p>
+			{:else if form?.field === 'email'}
 				<p data-testid="invite-error" class="text-sm text-danger">
 					{form.message === 'too_many'
 						? m.admin_invite_error_too_many({ max: MAX_BULK_INVITES })
