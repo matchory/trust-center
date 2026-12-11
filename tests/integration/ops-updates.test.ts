@@ -521,6 +521,39 @@ describe('update operations', () => {
 		expect(event).toMatchObject({ subjectType: 'update_post', meta: { locales: ['de'] } });
 	});
 
+	it('a pending delete confirmed after an edit fails as stale', async () => {
+		const { db, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(inConsole(id));
+		const dated = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(created, { publishedAt: PAST })
+		)) as AdminUpdate;
+
+		const refusal = (await caught(run('updates.delete', agent, { id: created.id }))) as {
+			code: string;
+			pendingActionId: string;
+		};
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		expect((await pending(refusal.pendingActionId)).input).toMatchObject({
+			expectedUpdatedAt: dated.updatedAt
+		});
+
+		// The post the person was asked about is not the post there now.
+		await run('updates.update', inConsole(id), updateInput(dated, { kind: 'document' }));
+
+		expect(
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+		).toMatchObject({ outcome: 'failed', error: { code: 'conflict', field: 'expectedUpdatedAt' } });
+		expect(await run('updates.get', inConsole(id), { id: created.id })).toMatchObject({
+			kind: 'document',
+			publishedAt: PAST
+		});
+		expect(await events('update.deleted', created.id)).toHaveLength(0);
+	});
+
 	it('deleting a draft through an agent is allowed; a published or scheduled one needs confirmation', async () => {
 		const { confirmPendingAction, db } = await modules();
 		const id = await person();

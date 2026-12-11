@@ -659,6 +659,39 @@ describe('agreement operations', () => {
 		expect(await events('nda_template_version.published', version.id)).toHaveLength(0);
 	});
 
+	it('a pending publish confirmed after the draft text changed fails as stale', async () => {
+		const { db, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const { template, version } = await newDraft(inConsole(id));
+		const written = (await run('agreements.set_body', inConsole(id), {
+			versionId: version.id,
+			expectedUpdatedAt: version.updatedAt,
+			bodies: BODIES
+		})) as Version;
+
+		const refusal = (await caught(
+			run('agreements.publish_version', agent, { versionId: version.id })
+		)) as { code: string; pendingActionId: string };
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+
+		// The person confirms a publish of the text they read, not of this one.
+		const changed = '# Mutual NDA\n\nKeep it secret, mostly.';
+		await run('agreements.set_body', inConsole(id), {
+			versionId: version.id,
+			expectedUpdatedAt: written.updatedAt,
+			bodies: { en: changed }
+		});
+
+		expect(
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+		).toMatchObject({ outcome: 'failed', error: { code: 'conflict', field: 'expectedUpdatedAt' } });
+		const after = await versionOf(template.id, version.id);
+		expect(after.effectiveFrom).toBeNull();
+		expect(after.bodies.en).toEqual({ bodyMd: changed });
+		expect(await events('nda_template_version.published', version.id)).toHaveLength(0);
+	});
+
 	it('publishing a published version is a precondition', async () => {
 		const id = await person();
 		const agent = await agentOf(id);
