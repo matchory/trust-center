@@ -131,7 +131,7 @@ export const createUpdateOp = defineOperation({
 export const updateUpdateOp = defineOperation({
 	name: 'updates.update',
 	summary:
-		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors (the complete set of ids). Setting, moving or clearing the publication date waits for your person and must be the only change.",
+		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors (the complete set of ids). Setting, moving or clearing the publication date, and changing the kind of a dated update, each wait for your person and must be the only change.",
 	role: 'approver',
 	uniqueField: 'slug',
 	foreignKeyFields: {
@@ -173,20 +173,26 @@ export const updateUpdateOp = defineOperation({
 	// A publication date is a person's decision (spec §The table): setting one
 	// puts the post on the portal and in front of its subscribers, a future one
 	// does so later by itself with nobody asked again, and moving or clearing
-	// one changes what the portal shows. What the person confirms must be
-	// exactly what the description says, so the date must be the only change,
-	// as in `controls.update`.
+	// one changes what the portal shows. Subscribers follow a kind
+	// (`notifySubscribers`), so on a dated post a new kind can mail a new set
+	// of them, and is decided the same way. What the person confirms must be
+	// exactly what the description says, so either must be the only change, as
+	// in `controls.update`; a date change keeps its own rule and field.
 	agent: (input, current) => {
-		if (!current || sameInstant(input.publishedAt, current.publishedAt)) return 'allowed';
+		if (!current) return 'allowed';
+		const dating = !sameInstant(input.publishedAt, current.publishedAt);
+		const rekinding = current.publishedAt !== null && input.kind !== current.kind;
+		if (!dating && !rekinding) return 'allowed';
 		const nothingElse =
 			input.slug === current.slug &&
-			input.kind === current.kind &&
+			(!dating || input.kind === current.kind) &&
 			sameSet(input.subprocessorIds, current.subprocessorIds);
 		if (!nothingElse) {
 			throw new OpError('invalid', {
-				field: 'publishedAt',
-				detail:
-					'a publication date must change nothing else; save the other changes first, then ask for the date alone'
+				field: dating ? 'publishedAt' : 'kind',
+				detail: dating
+					? 'a publication date must change nothing else; save the other changes first, then ask for the date alone'
+					: 'the kind of a dated update must change nothing else; save the other changes first, then ask for the kind alone'
 			});
 		}
 		return 'confirm';
@@ -196,6 +202,9 @@ export const updateUpdateOp = defineOperation({
 	// every deployment, with or without a mail server.
 	describe: (input, current) => {
 		const slug = current?.slug ?? input.slug;
+		if (current && sameInstant(input.publishedAt, current.publishedAt)) {
+			return `Move the update ${slug} from ${current.kind} to ${input.kind} updates; subscribers to ${input.kind} updates may be emailed about it`;
+		}
 		if (input.publishedAt === null) return `Withdraw the update ${slug} from the portal`;
 		if (current?.publishedAt) {
 			return `Move the update ${slug} to ${readable(input.publishedAt)}; subscribers to ${input.kind} updates may be emailed about it again`;

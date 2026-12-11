@@ -246,13 +246,75 @@ describe('update operations', () => {
 		)) as AdminUpdate;
 
 		// The same instant written another way is no change of date.
+		const linked = await newSubprocessor(inConsole(id));
 		expect(
 			await run(
 				'updates.update',
 				agent,
-				updateInput(live, { kind: 'document', publishedAt: '2026-12-01T10:30:00+01:00' })
+				updateInput(live, {
+					subprocessorIds: [linked],
+					publishedAt: '2026-12-01T10:30:00+01:00'
+				})
 			)
-		).toMatchObject({ kind: 'document', publishedAt: PAST });
+		).toMatchObject({ subprocessorIds: [linked], publishedAt: PAST });
+	});
+
+	it('changing the kind of a dated post through an agent needs confirmation; with another change it is invalid on kind', async () => {
+		const { db, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(inConsole(id));
+		const live = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(created, { publishedAt: PAST })
+		)) as AdminUpdate;
+
+		const refusal = (await caught(
+			run('updates.update', agent, updateInput(live, { kind: 'document' }))
+		)) as { code: string; pendingActionId: string };
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		expect((await pending(refusal.pendingActionId)).description).toBe(
+			`Move the update ${created.slug} from advisory to document updates; subscribers to document updates may be emailed about it`
+		);
+		expect(await run('updates.get', agent, { id: created.id })).toMatchObject({
+			kind: 'advisory'
+		});
+
+		for (const other of [
+			{ slug: `ops-upd-${randomUUID().slice(0, 8)}` },
+			{ subprocessorIds: [await newSubprocessor(inConsole(id))] }
+		]) {
+			expect(
+				await caught(
+					run('updates.update', agent, updateInput(live, { kind: 'document', ...other }))
+				)
+			).toMatchObject({ code: 'invalid', field: 'kind' });
+		}
+		// A date change keeps its own rule, and its own field.
+		expect(
+			await caught(
+				run('updates.update', agent, updateInput(live, { kind: 'document', publishedAt: null }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'publishedAt' });
+
+		expect(
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+		).toEqual({ outcome: 'confirmed' });
+		const [moved] = await events('update.published', created.id).then((rows) =>
+			rows.filter((row) => (row.meta as { kind?: string }).kind === 'document')
+		);
+		expect(moved).toMatchObject({ meta: { kind: 'document', confirmedVia: 'console' } });
+	});
+
+	it('changing the kind of a draft through an agent is allowed', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(agent);
+
+		expect(
+			await run('updates.update', agent, updateInput(created, { kind: 'document' }))
+		).toMatchObject({ kind: 'document', publishedAt: null });
 	});
 
 	it('setting publishedAt through an agent needs confirmation; with another change it is invalid on publishedAt', async () => {
