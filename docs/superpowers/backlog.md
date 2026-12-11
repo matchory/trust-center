@@ -119,6 +119,17 @@ The specs they cite are not in the repository; the entry is the record.
     credentials this project does not have. Both premises hold against MinIO and are what the S3
     documentation specifies; the recipe is minutes once credentials exist (PUT, PUT the same key
     again and expect a second version, then a governance delete without and with the bypass right).
+  - **`LOGIN-SCIM-LOCK-ORDER` — a deadlock older than auto-connect.** `reconcileLogin` takes the
+    person (`NO KEY UPDATE`) and then the SCIM record (`FOR UPDATE`); SCIM `enforce` takes the record
+    and then the person. Found by the auto-connect security review (#114), outside its diff.
+  - **`AGENT-BLOCK-CONSENT` — an admin's block covers auto-connect only.** After an admin revokes
+    a person's auto-connected grant, that person can still connect Claude through the consent page
+    while signed in. Left as is because consent is the person's own act; decide whether an admin's
+    block should also refuse consent for the same client.
+  - **`NO-ROLE-NEW-SUBJECT` — a refused sign-in under a new IdP subject finds no row.** When the
+    IdP issues a new `sub` for the same address, the `no_role` refusal looks the row up by subject,
+    finds nothing, and leaves `last_login_at` set: Claude can auto-connect the old row until the
+    sign-in window lapses.
   - **`AGENT-DCR` — clients that need dynamic client registration.** Ruled out by the operations
     spec: only Client ID Metadata Documents identify a client. Revisit if a client the owner wants
     needs RFC 7591.
