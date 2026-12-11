@@ -381,6 +381,7 @@
 							name="question"
 							rows={3}
 							maxlength={2000}
+							value={form?.question ?? ''}
 							class="w-full"
 							data-testid="decision-question"
 						/>

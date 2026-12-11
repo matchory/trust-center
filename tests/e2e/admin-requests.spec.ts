@@ -297,8 +297,9 @@ test('two submits of one question form send it once, and a later question is sti
 	await expect(page.getByTestId('request-detail-question-asked')).toBeVisible();
 	expect(await counts()).toEqual({ mails: 1, events: 1 });
 
-	// Asked again from that page, it is deliberate, and it is sent.
-	await page.getByTestId('decision-question').fill('Zweite Frage?');
+	// Asked again from that page, it is deliberate, and it is sent — with the
+	// text the refusal handed back, which nobody should have to type twice.
+	await expect(page.getByTestId('decision-question')).toHaveValue('Zweite Frage?');
 	await page.getByTestId('decision-request-info').click();
 	await expect(page).toHaveURL(new RegExp(`/de/admin/requests/${requestId}$`));
 	expect(await counts()).toEqual({ mails: 2, events: 2 });

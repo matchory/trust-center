@@ -246,4 +246,33 @@ describe('send a question', () => {
 		expect(full).toMatchObject({ kind: 'redirect', status: 303 });
 		expect(await questionMails(email)).toHaveLength(1);
 	});
+
+	it('hands a refused question back, so the page can show what was typed', async () => {
+		const { requestId, email } = await pendingRequest();
+		const typed = 'Which entity signs,\nand who countersigns?';
+
+		expect(
+			await submit('requestInfo', requestId, { question: 'First.', questionAskedAt: '' })
+		).toMatchObject({ kind: 'redirect' });
+
+		// A colleague's tab from before that question: refused, and the text
+		// somebody wrote in it is not thrown away with the refusal.
+		const stale = await submit('requestInfo', requestId, { question: typed, questionAskedAt: '' });
+		expect(stale).toEqual({
+			kind: 'failure',
+			status: 409,
+			data: { field: 'decision', message: 'question-not-current', question: typed }
+		});
+		expect(await questionMails(email)).toHaveLength(1);
+
+		const tooLong = await submit('requestInfo', requestId, {
+			question: 'x'.repeat(2001),
+			questionAskedAt: ''
+		});
+		expect(tooLong).toMatchObject({
+			kind: 'failure',
+			status: 400,
+			data: { question: 'x'.repeat(2001) }
+		});
+	});
 });

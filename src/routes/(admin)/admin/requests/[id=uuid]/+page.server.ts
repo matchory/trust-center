@@ -147,6 +147,13 @@ async function notifyRequester(
 	});
 }
 
+/**
+ * Every refusal carries the question as typed. The form is a native POST, so
+ * the page that answers a refusal is rendered from scratch, and a question
+ * somebody wrote would otherwise be gone with the tab's state.
+ */
+type DecisionFailure = AdminActionFailure & { question: string };
+
 async function decide(event: Parameters<Actions[string]>[0], decision: Decision) {
 	const db = getDb();
 	const config = getConfig();
@@ -165,17 +172,19 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 	const question = String(form.get('question') ?? '')
 		.replace(/\r\n/g, '\n')
 		.trim();
+	const refuse = (status: number, failure: AdminActionFailure) =>
+		fail<DecisionFailure>(status, { ...failure, question });
 
 	// A question nobody wrote would mail the requester an empty paragraph and
 	// park the request in `info_requested` for nothing.
 	if (decision === 'request_info' && !question) {
-		return fail<AdminActionFailure>(400, { field: 'question' });
+		return refuse(400, { field: 'question' });
 	}
 
 	// What a mail body should carry, and the bound the public form's free text
 	// has. The textarea enforces it; this is for a client that does not.
 	if (question.length > 2000) {
-		return fail<AdminActionFailure>(400, { field: 'question', message: 'too-long' });
+		return refuse(400, { field: 'question', message: 'too-long' });
 	}
 
 	// When the page this form came from last saw a question asked; empty when it
@@ -183,7 +192,7 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 	const askedRaw = String(form.get('questionAskedAt') ?? '');
 	const questionAskedAt = askedRaw ? new Date(askedRaw) : null;
 	if (questionAskedAt && Number.isNaN(questionAskedAt.getTime())) {
-		return fail<AdminActionFailure>(400, { field: 'decision' });
+		return refuse(400, { field: 'decision' });
 	}
 
 	// A term in days, not an absolute date. In Phase 3b a grant's clock starts
@@ -196,7 +205,7 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		: await defaultGrantDays(db, config.accessGrantDefaultDays);
 
 	if (!Number.isInteger(termDays) || termDays < 1 || termDays > 3650) {
-		return fail<AdminActionFailure>(400, { field: 'termDays' });
+		return refuse(400, { field: 'termDays' });
 	}
 
 	const documentIds = form.getAll('documentIds').map(String).filter(Boolean);
@@ -287,16 +296,15 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		// Nothing was sent. The page renders the request as it now stands, whose
 		// last-asked time is the answer to "did my first click go through?".
 		if (cause instanceof QuestionNotCurrent) {
-			return fail<AdminActionFailure>(409, { field: 'decision', message: 'question-not-current' });
+			return refuse(409, { field: 'decision', message: 'question-not-current' });
 		}
 		// A race with another approver, or a scope naming something out of
 		// bounds. Both are the operator's to see, unlike a submission rejection.
-		if (cause instanceof DecisionRejected)
-			return fail<AdminActionFailure>(409, { field: 'decision' });
+		if (cause instanceof DecisionRejected) return refuse(409, { field: 'decision' });
 		// An agreement nobody could be shown. §5.2: the failure lands here, where
 		// a person is present, rather than at the click-through where one is not.
 		if (cause instanceof RequirementNotRenderable) {
-			return fail<AdminActionFailure>(409, { field: 'decision', message: 'unrenderable' });
+			return refuse(409, { field: 'decision', message: 'unrenderable' });
 		}
 		throw cause;
 	}
