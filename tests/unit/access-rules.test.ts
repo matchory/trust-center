@@ -61,6 +61,18 @@ describe('candidatePatterns', () => {
 		expect(candidatePatterns('')).toEqual([]);
 	});
 
+	// Three levels would pass a matcher that stopped climbing after two
+	// wildcards; a fact asserted high in a deep tree is the case that loses.
+	it('climbs every level of a deep domain', () => {
+		expect(candidatePatterns('a.b.c.acme.example')).toEqual([
+			'a.b.c.acme.example',
+			'*.b.c.acme.example',
+			'*.c.acme.example',
+			'*.acme.example',
+			'*.example'
+		]);
+	});
+
 	// The list is one bound parameter per label, each a suffix of the domain,
 	// so its size is quadratic in an address nobody capped. 253 is the longest
 	// name DNS admits and the longest pattern `/api/v1/facts` stores.
