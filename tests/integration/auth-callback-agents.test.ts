@@ -1,0 +1,203 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+/**
+ * What a sign-in means for a person's agents (operations spec §Identity and
+ * OAuth): an agent outlives its person's last sign-in by a set number of days,
+ * so only a sign-in that was let through may count as one, and a sign-in
+ * refused because the person is gone ends what acts for them.
+ *
+ * The identity provider is the one thing replaced: `completeLogin` answers
+ * with the claims each case sets.
+ */
+const BASE = 'https://trust.example.com';
+let claims: Record<string, unknown> = {};
+
+vi.mock('../../src/lib/server/auth/oidc', async (original) => ({
+	...(await original<typeof import('../../src/lib/server/auth/oidc')>()),
+	completeLogin: async () => claims
+}));
+
+beforeAll(() => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: BASE,
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		MCP_ENABLED: 'true'
+	});
+});
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	return { db: getDb(), schema };
+}
+
+const staff: string[] = [];
+const clients: string[] = [];
+const LAST_WEEK = new Date(Date.now() - 6 * 86_400_000);
+
+afterAll(async () => {
+	const { db, schema } = await modules();
+	if (staff.length === 0) return;
+	const grants = (
+		await db
+			.select({ id: schema.oauthGrant.id })
+			.from(schema.oauthGrant)
+			.where(inArray(schema.oauthGrant.staffUserId, staff))
+	).map((grant) => grant.id);
+	if (grants.length > 0) {
+		await db.delete(schema.oauthToken).where(inArray(schema.oauthToken.grantId, grants));
+		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
+	}
+	await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
+	await db.delete(schema.scimUser).where(inArray(schema.scimUser.staffUserId, staff));
+	await db.delete(schema.staffSession).where(inArray(schema.staffSession.staffUserId, staff));
+	await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+});
+
+/** A person who signed in six days ago and connected an agent. */
+async function person(overrides: { disabledAt?: Date } = {}) {
+	const { db, schema } = await modules();
+	const { createGrant } = await import('../../src/lib/server/oauth/grants');
+	const sub = `sub-${randomUUID()}`;
+	const username = `user-${randomUUID().slice(0, 8)}`;
+	const [row] = await db
+		.insert(schema.staffUser)
+		.values({
+			oidcSub: sub,
+			email: `${username}@fixture.example`,
+			name: 'A Person',
+			role: 'admin',
+			lastLoginAt: LAST_WEEK,
+			...overrides
+		})
+		.returning();
+	staff.push(row!.id);
+	const [client] = await db
+		.insert(schema.oauthClient)
+		.values({
+			clientIdUrl: `https://agent.example/client.json?${randomUUID()}`,
+			host: 'agent.example',
+			metadata: {},
+			fetchedAt: new Date(),
+			cacheUntil: new Date()
+		})
+		.returning();
+	clients.push(client!.id);
+	const grantId = await createGrant(db, {
+		staffId: row!.id,
+		clientId: client!.id,
+		clientHost: 'agent.example',
+		resource: `${BASE}/mcp`
+	});
+	return { id: row!.id, sub, username, email: row!.email, grantId };
+}
+
+async function signIn(who: { sub: string; username: string; email: string }) {
+	claims = {
+		sub: who.sub,
+		email: who.email,
+		name: 'A Person',
+		groups: ['trust-center-admins'],
+		preferred_username: who.username
+	};
+	const { GET } = await import('../../src/routes/auth/callback/+server');
+	const url = new URL(`${BASE}/auth/callback?code=x&state=s`);
+	const set: string[] = [];
+	try {
+		await GET({
+			url,
+			request: new Request(url),
+			cookies: { get: () => 'present', set: (name: string) => set.push(name), delete: () => {} },
+			locals: { locale: 'de' },
+			getClientAddress: () => '203.0.113.7'
+		} as never);
+		throw new Error('the callback answers by redirecting or refusing');
+	} catch (thrown) {
+		return { ...(thrown as { status: number; location?: string }), set };
+	}
+}
+
+async function after(who: { id: string; grantId: string }) {
+	const { db, schema } = await modules();
+	const [user] = await db.select().from(schema.staffUser).where(eq(schema.staffUser.id, who.id));
+	const [grant] = await db
+		.select()
+		.from(schema.oauthGrant)
+		.where(eq(schema.oauthGrant.id, who.grantId));
+	return { lastLoginAt: user!.lastLoginAt!, revokedAt: grant!.revokedAt };
+}
+
+describe('the sign-in callback and a person’s agents', () => {
+	it('a sign-in that is let through counts, and leaves the agent connected', async () => {
+		const who = await person();
+
+		const answer = await signIn(who);
+
+		expect(answer).toMatchObject({ status: 303, location: '/de/admin' });
+		const state = await after(who);
+		expect(state.lastLoginAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+		expect(state.revokedAt).toBeNull();
+	});
+
+	it('a sign-in refused for a disabled person does not count as one', async () => {
+		const who = await person({ disabledAt: new Date() });
+
+		expect(await signIn(who)).toMatchObject({ status: 403 });
+
+		expect((await after(who)).lastLoginAt).toEqual(LAST_WEEK);
+	});
+
+	it('a sign-in refused for want of a sign-in name does not count as one', async () => {
+		const { db, schema } = await modules();
+		const who = await person();
+		// Any SCIM record makes a sign-in name required.
+		const [record] = await db
+			.insert(schema.scimUser)
+			.values({ userName: `someone-${randomUUID()}` })
+			.returning();
+		try {
+			const answer = await signIn({ ...who, username: '' });
+
+			expect(answer).toMatchObject({ status: 403 });
+			expect((await after(who)).lastLoginAt).toEqual(LAST_WEEK);
+		} finally {
+			await db.delete(schema.scimUser).where(eq(schema.scimUser.id, record!.id));
+		}
+	});
+
+	// The row was never linked to its SCIM record, so the deactivation could not
+	// disable it, and `disabled_at` is all a refresh and `/mcp` look at.
+	it('a sign-in refused as deactivated ends the person’s agents, and does not count', async () => {
+		const { db, schema } = await modules();
+		const who = await person();
+		await db.insert(schema.scimUser).values({ userName: who.username, active: false });
+
+		expect(await signIn(who)).toMatchObject({ status: 403 });
+
+		const state = await after(who);
+		expect(state.lastLoginAt).toEqual(LAST_WEEK);
+		expect(state.revokedAt).not.toBeNull();
+		const events = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'oauth_grant.revoked'),
+					eq(schema.auditEvent.subjectId, who.grantId)
+				)
+			);
+		expect(events).toHaveLength(1);
+		expect(events[0]).toMatchObject({
+			actorType: 'system',
+			meta: { clientHost: 'agent.example', reason: 'scim_inactive' }
+		});
+	});
+});

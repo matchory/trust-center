@@ -8,7 +8,14 @@ import type { RequestHandler } from './$types';
  * it before it holds a token. Only on a deployment with agents turned on,
  * as every agent path is.
  */
-export const GET: RequestHandler = () =>
-	Response.json(openApiDocument(getConfig().baseUrl, listOperations()), {
-		headers: { 'cache-control': 'public, max-age=300' }
+// Built once: the document depends on the registry and the configured origin
+// alone, and the route answers anyone, so it must not cost a schema
+// conversion per operation on every request.
+let body: string | undefined;
+
+export const GET: RequestHandler = () => {
+	body ??= JSON.stringify(openApiDocument(getConfig().baseUrl, listOperations()));
+	return new Response(body, {
+		headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' }
 	});
+};

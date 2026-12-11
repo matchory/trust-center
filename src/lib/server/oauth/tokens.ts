@@ -1,8 +1,10 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, eq, isNull, lt, or } from 'drizzle-orm';
+import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { oauthClient, oauthGrant, oauthToken, staffUser, type OAuthTokenKind } from '../db/schema';
+import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { OAuthError } from './errors';
 import { revokeGrant } from './grants';
 
@@ -21,6 +23,12 @@ const REFRESH_TTL_MS = 30 * 86_400_000;
 const LAST_USED_GRANULARITY_MS = 5 * 60_000;
 
 const PREFIX: Record<OAuthTokenKind, string> = { code: 'tcc_', access: 'tca_', refresh: 'tcr_' };
+
+/** Where a request to the token or revocation endpoint came from, for its event. */
+export interface TokenCaller {
+	ip?: string;
+	ua?: string;
+}
 
 export interface TokenSet {
 	access_token: string;
@@ -130,6 +138,7 @@ export async function exchangeCode(
 		clientIdUrl: string;
 		/** Optional (RFC 8707 §2.2): when absent, the code's own resource. */
 		resource?: string;
+		caller?: TokenCaller;
 		now?: Date;
 	}
 ): Promise<TokenSet> {
@@ -157,9 +166,16 @@ export async function exchangeCode(
 	if (!pkceMatches(input.codeVerifier, row.codeChallenge)) {
 		throw new OAuthError('invalid_grant', 'code_verifier does not match');
 	}
-	if (!(await spend(db, row.id, now))) throw new OAuthError('invalid_grant', 'code already used');
+	// One transaction: a fault after the code is spent would otherwise leave the
+	// client with a burnt code and no tokens, and its retry is a second
+	// presentation of the code, which ends the grant.
+	return db.transaction(async (tx) => {
+		if (!(await spend(tx, row.id, now))) throw new OAuthError('invalid_grant', 'code already used');
 
-	return tokenSet(db, row.grantId, now);
+		const tokens = await tokenSet(tx, row.grantId, now);
+		await recordIssued(tx, 'oauth_grant.code_exchanged', row, input.caller);
+		return tokens;
+	});
 }
 
 export async function refresh(
@@ -170,6 +186,7 @@ export async function refresh(
 		/** Optional (RFC 8707 §2.2): when absent, the grant's own resource. */
 		resource?: string;
 		agentSignInMaxAgeDays?: number;
+		caller?: TokenCaller;
 		now?: Date;
 	}
 ): Promise<TokenSet> {
@@ -221,9 +238,17 @@ export async function refresh(
 
 	// Spent last, by a conditional update: of two refreshes racing with the same
 	// token, one wins and the other is the replay above.
-	if (!(await spend(db, row.id, now))) throw await replayed();
+	// With the new tokens in one transaction, for the reason `exchangeCode`
+	// gives. The replay's revocation is made outside it, or it would be undone.
+	const tokens = await db.transaction(async (tx) => {
+		if (!(await spend(tx, row.id, now))) return null;
+		const issued = await tokenSet(tx, row.grantId, now);
+		await recordIssued(tx, 'oauth_grant.token_refreshed', row, input.caller);
+		return issued;
+	});
+	if (!tokens) throw await replayed();
 
-	return tokenSet(db, row.grantId, now);
+	return tokens;
 }
 
 /**
@@ -260,13 +285,104 @@ export async function verifyAccessToken(
 
 /**
  * RFC 7009: the grant a token of any kind belongs to ends, recorded as the
- * person's act through their client. Unknown tokens change nothing.
+ * person's act through their client, from the address that asked. Unknown
+ * tokens change nothing.
  */
-export async function revokeByToken(db: Db, token: string): Promise<void> {
+export async function revokeByToken(db: Db, token: string, caller?: TokenCaller): Promise<void> {
 	const [row] = await db
 		.select({ grantId: oauthToken.grantId, staffId: oauthGrant.staffUserId })
 		.from(oauthToken)
 		.innerJoin(oauthGrant, eq(oauthGrant.id, oauthToken.grantId))
 		.where(eq(oauthToken.tokenHash, digest(token)));
-	if (row) await revokeGrant(db, { grantId: row.grantId, byStaffId: row.staffId });
+	if (row) {
+		await revokeGrant(db, { grantId: row.grantId, byStaffId: row.staffId, throughAgent: caller });
+	}
+}
+
+/**
+ * Tokens issued, in the transaction that issued them. The actor is the person
+ * through their agent, as for everything the agent does with what it is given
+ * here. No token, code or verifier is written: the grant says which connection.
+ */
+async function recordIssued(
+	db: Db,
+	action: 'oauth_grant.code_exchanged' | 'oauth_grant.token_refreshed',
+	row: { grantId: string; staffId: string; clientHost: string },
+	caller: TokenCaller = {}
+): Promise<void> {
+	await recordEvent(db, {
+		action,
+		actor: {
+			type: 'staff',
+			id: row.staffId,
+			via: { grantId: row.grantId, clientHost: row.clientHost }
+		},
+		subjectType: 'oauth_grant',
+		subjectId: row.grantId,
+		ip: caller.ip,
+		ua: caller.ua,
+		meta: { clientHost: row.clientHost }
+	});
+}
+
+/**
+ * The refusals above as the codes an auditor reads, keyed by what each says to
+ * the client. A refusal not listed is recorded under its OAuth error code.
+ */
+const REFUSAL_REASONS: Record<string, string> = {
+	'code already used': 'code_reused',
+	'refresh token already used': 'refresh_reused',
+	'grant revoked': 'grant_revoked',
+	'code expired': 'code_expired',
+	'refresh token expired': 'refresh_expired',
+	'code issued to another client': 'wrong_client',
+	'refresh token issued to another client': 'wrong_client',
+	'redirect_uri differs from the authorization request': 'wrong_redirect',
+	'resource differs from the authorization request': 'wrong_resource',
+	'resource differs from the grant': 'wrong_resource',
+	'code_verifier does not match': 'wrong_verifier',
+	'person disabled': 'person_disabled',
+	'sign in again to reconnect this agent': 'sign_in_lapsed'
+};
+
+/** Refusals recorded for one grant in an hour; see `recordTokenRefusal`. */
+const REFUSALS_RECORDED_PER_HOUR = 5;
+
+/**
+ * Records a refused exchange or renewal, for the token endpoint to call with
+ * the refusal it is about to answer. The server is the actor: it refused, and
+ * whoever asked is known only by the address in the event.
+ *
+ * Only for a code or token this server issued, and a few per grant per hour.
+ * The endpoint is unauthenticated and the log is never pruned, so a caller
+ * with nothing, or a client retrying a refusal it will always get, must not
+ * be able to write to it without end.
+ */
+export async function recordTokenRefusal(
+	db: Db,
+	input: { kind: 'code' | 'refresh'; token: string; cause: OAuthError; caller?: TokenCaller }
+): Promise<void> {
+	const row = await lookup(db, input.token, input.kind);
+	if (!row) return;
+
+	const budget = await consumeRateLimit(db, {
+		key: rateLimitKey('oauth-refusal:grant', row.grantId),
+		limit: REFUSALS_RECORDED_PER_HOUR,
+		windowSeconds: 3600
+	});
+	if (!budget.allowed) return;
+
+	await recordEvent(db, {
+		action:
+			input.kind === 'code' ? 'oauth_grant.code_exchange_refused' : 'oauth_grant.refresh_refused',
+		actor: { type: 'system', id: null },
+		subjectType: 'oauth_grant',
+		subjectId: row.grantId,
+		ip: input.caller?.ip,
+		ua: input.caller?.ua,
+		meta: {
+			clientHost: row.clientHost,
+			reason: REFUSAL_REASONS[input.cause.description] ?? input.cause.code
+		}
+	});
 }

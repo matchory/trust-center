@@ -294,6 +294,24 @@ describe('the audit sentence', () => {
 		).toContain('— the account is deactivated in the identity provider (scim_inactive)');
 	});
 
+	it('says why the token endpoint turned a code away', () => {
+		expect(
+			auditSubjectSentence(
+				row({
+					action: 'oauth_grant.code_exchange_refused',
+					actorType: 'system',
+					actorId: null,
+					subjectType: 'oauth_grant',
+					meta: { clientHost: 'agent.example', reason: 'wrong_verifier' }
+				}),
+				{},
+				EN
+			)
+		).toMatch(
+			/refused to issue tokens for the agent connection to agent\.example — the proof that the same client was asking did not match \(wrong_verifier\)$/
+		);
+	});
+
 	it('reads the reasons the system writes in English in the reader’s language', () => {
 		const disabled = (reason: string) =>
 			auditSubjectSentence(
