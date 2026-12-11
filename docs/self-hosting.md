@@ -756,10 +756,13 @@ Each address and each person may build ten archives an hour.
 
 **Size memory for two archives at once.** An archive is built in memory, with
 the watermarked files and the ZIP side by side, so one peaks at roughly twice
-the 200 MB ceiling. Each container builds at most two at a time, about 800 MB
-on top of its ordinary use; a third request in that moment is sent back to the
-page, which asks the person to try again shortly or download the files one by
-one.
+the 200 MB ceiling, and it stays in memory until the download has finished.
+Each container holds at most two at a time, being built or being sent, about
+800 MB on top of its ordinary use; a third request in that moment is sent back
+to the page, which asks the person to try again shortly or download the files
+one by one. A download that is not read gives its place up after the time a
+1 Mbit/s line needs for it plus half a minute, about 28 minutes at 200 MB, and
+is cut off.
 
 ### "Download all public documents"
 
@@ -768,13 +771,16 @@ file, at `/{locale}/documents/pack`, whenever at least one public document has a
 file. No sign-in is needed. The files are the ones the single downloads serve,
 untouched, and each is recorded in the audit log as its own download, with no
 person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
-container builds one public archive at a time, in a slot of its own, so visitors
-without an account can never keep a signed-in person's "Download all" waiting;
-with both kinds at their limit a container holds about 1.2 GB for archives.
-Each address may build ten an hour. The response is `no-store` and sets no
-cookie: every download is recorded, so no cache may answer in its place, and
-`robots.txt` keeps crawlers from fetching it. A `HEAD` request builds and
-records nothing.
+container holds one public archive at a time, in a slot of its own, from the
+moment it is built until its download has finished or run out of the same time
+limit; a visitor who asks meanwhile is sent back to the home page and asked to
+try again shortly. Visitors without an account can therefore never keep a
+signed-in person's "Download all" waiting, and with both kinds at their limit a
+container holds about 1.2 GB for archives. Each address may build ten an hour;
+an IPv6 address is counted by its /64 network. The response is `no-store` and
+sets no cookie: every download is recorded, so no cache may answer in its
+place, and `robots.txt` keeps crawlers from fetching it. A `HEAD` request
+builds and records nothing.
 
 ## 8. Reverse proxy
 

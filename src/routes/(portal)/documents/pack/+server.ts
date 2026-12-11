@@ -5,13 +5,14 @@ import { getBranding } from '#lib/server/content/branding.ts';
 import { listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
+	archiveBody,
 	archiveName,
 	bundlePublicDocuments,
 	claimPublicPackSlot,
 	publicPackFiles
 } from '#lib/server/delivery/bundle.ts';
 import { fileResponse } from '#lib/server/delivery/serve.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
@@ -29,13 +30,16 @@ export const GET: RequestHandler = async (event) => {
 	const ip = clientIp(event);
 	const fileIds = await packFileIds(event, ip);
 
-	// As for "Download all": claimed last, released once the archive is built,
-	// and a busy server sends the visitor back to the page that offered the
-	// link, which says what to do instead. From the public pack's own pool, so
-	// anonymous traffic never takes a slot a requester's bundle needs.
+	// As for "Download all": claimed last, and a busy server sends the visitor
+	// back to the page that offered the link, which says what to do instead.
+	// From the public pack's own pool, so anonymous traffic never takes a slot a
+	// requester's bundle needs.
 	const release = claimPublicPackSlot();
 	if (!release) redirect(303, `${localizePath('/', locals.locale)}?pack=busy`);
 
+	// The slot goes back here only when there is no archive to send. One that
+	// was built keeps it until the response has been read or given up, inside
+	// `archiveBody`: anyone can ask for the pack and not read the answer.
 	let bundle;
 	try {
 		bundle = await bundlePublicDocuments(db, {
@@ -44,13 +48,13 @@ export const GET: RequestHandler = async (event) => {
 			ua: request.headers.get('user-agent')
 		});
 	} finally {
-		release();
+		if (!bundle) release();
 	}
 	if (!bundle) error(404, 'Not found');
 
 	return fileResponse(
 		{ contentType: 'application/zip', filename: bundle.filename },
-		{ body: bundle.bytes as Uint8Array<ArrayBuffer>, contentLength: bundle.bytes.byteLength }
+		{ body: archiveBody(bundle.bytes, release), contentLength: bundle.bytes.byteLength }
 	);
 };
 
@@ -82,12 +86,14 @@ export const HEAD: RequestHandler = async (event) => {
  * Reachable by anyone, and one request reads every public file into memory,
  * so it is limited per address before any work, in its own bucket: the single
  * download's allowance is not spent on it, and every file in it is still
- * audited. A missing address shares a bucket rather than skipping the check.
+ * audited. A missing address shares a bucket rather than skipping the check,
+ * and an IPv6 address is counted by its /64: keyed on the exact address, one
+ * subscriber has as many allowances as addresses.
  */
 async function packFileIds(event: RequestEvent, ip: string | null): Promise<string[]> {
 	const db = getDb();
 	const limited = await consumeRateLimit(db, {
-		key: rateLimitKey('public-pack:ip', ip ?? 'unknown'),
+		key: rateLimitKey('public-pack:ip', ip ? limiterAddress(ip) : 'unknown'),
 		limit: 10,
 		windowSeconds: 3600
 	});

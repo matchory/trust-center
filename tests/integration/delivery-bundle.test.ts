@@ -535,6 +535,68 @@ describe('bundleReadyDocuments', () => {
 	});
 });
 
+/**
+ * The body both archive routes answer with. The slot it is given is what
+ * bounds how many archives a process holds, so what is pinned is when the slot
+ * goes back: once, when the last byte has been handed over, when the reader
+ * gives up, or when the deadline passes with the archive still unread.
+ */
+describe('archiveBody', () => {
+	const bytes = Uint8Array.from({ length: 200 * 1024 }, (_, index) => index % 251);
+
+	it('hands the archive out a piece at a time and frees the slot with the last', async () => {
+		const { archiveBody } = await import('../../src/lib/server/delivery/bundle');
+		const release = vi.fn();
+		const reader = archiveBody(bytes, release).getReader();
+
+		const first = await reader.read();
+		expect(first.value!.byteLength).toBe(64 * 1024);
+		// Nothing is produced ahead of the reader, and the slot is still held.
+		expect(release).not.toHaveBeenCalled();
+
+		const pieces = [first.value!];
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			pieces.push(value);
+		}
+		expect(Buffer.concat(pieces).equals(Buffer.from(bytes))).toBe(true);
+		expect(release).toHaveBeenCalledTimes(1);
+	});
+
+	it('frees the slot when the reader gives up', async () => {
+		const { archiveBody } = await import('../../src/lib/server/delivery/bundle');
+		const release = vi.fn();
+		const reader = archiveBody(bytes, release).getReader();
+		await reader.read();
+		expect(release).not.toHaveBeenCalled();
+
+		await reader.cancel();
+		expect(release).toHaveBeenCalledTimes(1);
+	});
+
+	it('fails the download and frees the slot when the deadline passes unread', async () => {
+		const { archiveBody } = await import('../../src/lib/server/delivery/bundle');
+		const release = vi.fn();
+		const reader = archiveBody(bytes, release, 20).getReader();
+		await reader.read();
+		expect(release).not.toHaveBeenCalled();
+
+		await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+		await expect(reader.read()).rejects.toThrow('not read in time');
+		await reader.cancel().catch(() => {});
+		expect(release).toHaveBeenCalledTimes(1);
+	});
+
+	it('allows a slow line the time the ceiling needs, and a small archive far less', async () => {
+		const { BUNDLE_MAX_BYTES, sendDeadlineMs } =
+			await import('../../src/lib/server/delivery/bundle');
+		// 1 Mbit/s plus half a minute: about 28 minutes at the ceiling.
+		expect(sendDeadlineMs(BUNDLE_MAX_BYTES)).toBe(30_000 + (BUNDLE_MAX_BYTES / 125_000) * 1000);
+		expect(sendDeadlineMs(5 * 1024 * 1024)).toBeLessThan(75_000);
+	});
+});
+
 describe('entryNames', () => {
 	it('keeps the last segment, drops control characters and leading dots, never empty', async () => {
 		const { entryNames } = await import('../../src/lib/server/delivery/bundle');
@@ -750,7 +812,37 @@ describe('GET /access/documents/all', () => {
 			for (const release of held) release?.();
 		}
 
-		expect((await get(holder)).status).toBe(200);
+		const response = await get(holder);
+		expect(response.status).toBe(200);
+		await response.body!.cancel();
+	});
+
+	// The archive stays in memory until the last byte has left, so the slot
+	// that bounds memory is held for as long: a client that asks and never
+	// reads keeps a slot, not an archive beside everyone else's.
+	it('keeps its slot until the archive has been read', async () => {
+		const { BUNDLE_CONCURRENCY, claimBundleSlot } =
+			await import('../../src/lib/server/delivery/bundle');
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		const unread = [];
+		for (let slot = 0; slot < BUNDLE_CONCURRENCY; slot++) unread.push(await get(holder));
+		expect(unread.map((response) => response.status)).toEqual(unread.map(() => 200));
+		await expect(get(holder)).rejects.toMatchObject({
+			status: 303,
+			location: '/de/access?bundle=busy'
+		});
+
+		for (const response of unread) await response.arrayBuffer();
+		const held = Array.from({ length: BUNDLE_CONCURRENCY }, () => claimBundleSlot());
+		try {
+			expect(held.every(Boolean)).toBe(true);
+		} finally {
+			for (const release of held) release?.();
+		}
 	});
 
 	it('frees its slot whether the bundle was served or refused', async () => {
@@ -767,7 +859,9 @@ describe('GET /access/documents/all', () => {
 		await grant(refused, [c.documentId, d.documentId]);
 		await getStorage().delete(d.storageKey);
 
-		expect((await get(served)).status).toBe(200);
+		const response = await get(served);
+		expect(response.status).toBe(200);
+		await response.arrayBuffer();
 		await expect(get(refused)).rejects.toMatchObject({ status: 404 });
 
 		// Every slot is free again: a leak in either path would leave one short.
@@ -951,6 +1045,13 @@ describe('GET /documents/pack', () => {
 		);
 	}
 
+	/** The outcome's status; a served archive is abandoned, which frees its slot. */
+	async function statusOf(outcome: Promise<Response>): Promise<number> {
+		const settled = await outcome.catch((cause: { status: number }) => cause);
+		if (settled instanceof Response) await settled.body?.cancel();
+		return settled.status;
+	}
+
 	it('serves every listed public file, not cacheable, and leaves gated ones out', async () => {
 		const first = await listedFile(`pack-${randomUUID()}.pdf`);
 		const second = await listedFile(`pack-${randomUUID()}.pdf`);
@@ -1012,14 +1113,65 @@ describe('GET /documents/pack', () => {
 	it('refuses the eleventh pack in an hour from one address', async () => {
 		const ip = await address('public-pack:ip');
 		for (let attempt = 0; attempt < 10; attempt++) {
-			const outcome = await get(ip).catch((cause: { status: number }) => cause);
-			expect(outcome.status).not.toBe(429);
+			expect(await statusOf(get(ip))).not.toBe(429);
 		}
 		await expect(get(ip)).rejects.toMatchObject({ status: 429 });
 
 		// Another address still has its own allowance.
-		const other = await get().catch((cause: { status: number }) => cause);
-		expect(other.status).not.toBe(429);
+		expect(await statusOf(get())).not.toBe(429);
+	});
+
+	// An IPv6 customer is handed a /64, so the exact address is 2^64 buckets
+	// for one subscriber: the allowance belongs to the /64.
+	it('counts two addresses in one IPv6 /64 as one', async () => {
+		const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+		const network = `2001:db8:${randomUUID().slice(0, 4)}:${randomUUID().slice(0, 4)}`;
+		const neighbour = `2001:db8:${randomUUID().slice(0, 4)}:${randomUUID().slice(0, 4)}`;
+		for (const prefix of [network, neighbour]) {
+			const groups = prefix.split(':').map((group) => parseInt(group, 16).toString(16));
+			rateLimitKeys.push(rateLimitKey('public-pack:ip', `${groups.join(':')}::/64`));
+		}
+
+		for (let attempt = 0; attempt < 10; attempt++) {
+			expect(await statusOf(get(`${network}::${attempt + 1}`))).not.toBe(429);
+		}
+		await expect(get(`${network}:ffff:ffff:ffff:ffff`)).rejects.toMatchObject({ status: 429 });
+
+		// The next /64 is somebody else.
+		expect(await statusOf(get(`${neighbour}::1`))).not.toBe(429);
+	});
+
+	// The archive stays in memory until the last byte has left, so the one slot
+	// that bounds the pack's memory is held for as long. Released when the
+	// archive was built, every request that never read its answer kept an
+	// archive of its own.
+	it('holds its slot while the archive is unread, and answers busy meanwhile', async () => {
+		const { claimPublicPackSlot } = await import('../../src/lib/server/delivery/bundle');
+		const file = await listedFile(`pack-${randomUUID()}.pdf`);
+
+		const unread = await get();
+		expect(unread.status).toBe(200);
+		await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
+		// The refused one recorded nothing: one event, the first request's.
+		expect(await downloadEvents([file.fileId])).toHaveLength(1);
+
+		await unread.arrayBuffer();
+		const release = claimPublicPackSlot();
+		expect(release).not.toBeNull();
+		release?.();
+	});
+
+	it('frees its slot when the download is abandoned', async () => {
+		await listedFile(`pack-${randomUUID()}.pdf`);
+
+		const abandoned = await get();
+		expect(abandoned.status).toBe(200);
+		await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
+
+		await abandoned.body!.cancel();
+		const next = await get();
+		expect(next.status).toBe(200);
+		await next.body!.cancel();
 	});
 
 	it('sends the visitor back to the home page while its own pool is full', async () => {
@@ -1057,6 +1209,7 @@ describe('GET /documents/pack', () => {
 				}) as Parameters<typeof all>[0]
 			);
 			expect(response.status).toBe(200);
+			await response.body!.cancel();
 		} finally {
 			for (const release of held) release?.();
 		}
