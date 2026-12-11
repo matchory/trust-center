@@ -4,8 +4,10 @@ import {
 	index,
 	jsonb,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
+	uniqueIndex,
 	uuid,
 	type AnyPgColumn
 } from 'drizzle-orm/pg-core';
@@ -55,10 +57,27 @@ export const oauthGrant = pgTable(
 		 * demotion with the person's next sign-in, which is what writes their
 		 * role. No default: a grant states what was consented to.
 		 */
-		consentedRole: text('consented_role').notNull()
+		consentedRole: text('consented_role').notNull(),
+		/**
+		 * The trusted issuer an assertion grant was minted for; null for a grant a
+		 * person consented to on the consent page. Part of the grant's identity, so
+		 * one person has at most one live grant per issuer.
+		 */
+		issuer: text('issuer'),
+		/**
+		 * Set when a person who revoked an issuer grant allowed it again, so the
+		 * grant's history shows the reversal rather than a fresh row.
+		 */
+		reallowedAt: timestamp('reallowed_at', { withTimezone: true })
 	},
 	(table) => [
 		index('oauth_grant_staff_user_idx').on(table.staffUserId),
+		// An assertion can arrive twice at once; this is what makes the second
+		// find the first one's grant instead of minting a duplicate. Consent
+		// grants (null issuer) are outside it, as they always were.
+		uniqueIndex('oauth_grant_live_issuer_uq')
+			.on(table.staffUserId, table.clientId, table.resource, table.issuer)
+			.where(sql`${table.issuer} IS NOT NULL AND ${table.revokedAt} IS NULL`),
 		check('oauth_grant_consented_role_check', sql`${table.consentedRole} IN ('admin', 'approver')`)
 	]
 );
@@ -152,5 +171,24 @@ export const pendingAction = pgTable(
 			'pending_action_confirmed_via_check',
 			sql`${table.confirmedVia} IN ('elicitation', 'console')`
 		)
+	]
+);
+
+/**
+ * Assertion ids already spent, per issuer, so a replayed assertion is refused.
+ * Unique per issuer rather than globally: two issuers choose their own ids.
+ * `expires_at` is the assertion's own expiry, after which the row is only
+ * clutter and the sweep may drop it.
+ */
+export const oauthAssertionJti = pgTable(
+	'oauth_assertion_jti',
+	{
+		issuer: text('issuer').notNull(),
+		jti: text('jti').notNull(),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull()
+	},
+	(table) => [
+		primaryKey({ columns: [table.issuer, table.jti] }),
+		index('oauth_assertion_jti_expires_idx').on(table.expiresAt)
 	]
 );
