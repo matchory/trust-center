@@ -160,6 +160,27 @@ test('a certificate document that no longer exists is refused beside its field',
 	).toBeVisible();
 });
 
+// The same for a control's group: refused beside the group, where it used to
+// read as a malformed slug.
+test('a control group that no longer exists is refused beside its field', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/controls/new');
+	await page.getByTestId('control-slug').fill(`control-missing-${suffix}`);
+	await page.getByTestId('control-group').evaluate((select) => {
+		const option = document.createElement('option');
+		option.value = '00000000-0000-4000-8000-000000000000';
+		select.append(option);
+		(select as HTMLSelectElement).value = option.value;
+	});
+	await page.getByTestId('control-create').click();
+
+	await expect(
+		page
+			.locator('label', { has: page.getByTestId('control-group') })
+			.getByText('Diese Gruppe gibt es nicht mehr. Wählen Sie eine andere.')
+	).toBeVisible();
+});
+
 test('an admin can publish a subprocessor and see it on the portal', async ({ page }) => {
 	await signInAsAdmin(page);
 

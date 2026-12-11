@@ -68,10 +68,14 @@ async function signedIn(page: import('@playwright/test').Page, role: 'admin' | '
 }
 
 /** An agent of `staffId`'s, connected under a host unique to this test. */
-async function grantFor(staffId: string, host = `agent-${randomUUID().slice(0, 8)}.example`) {
+async function grantFor(
+	staffId: string,
+	host = `agent-${randomUUID().slice(0, 8)}.example`,
+	resource = 'x/mcp'
+) {
 	const [row] = await db
 		.insert(oauthGrant)
-		.values({ staffUserId: staffId, clientId, clientHost: host, resource: 'x/mcp' })
+		.values({ staffUserId: staffId, clientId, clientHost: host, resource })
 		.returning();
 	grants.push(row!.id);
 	return { id: row!.id, host };
@@ -124,6 +128,19 @@ test('a person sees their grants (host, since, last used) and revokes one', asyn
 	await expect(page.getByTestId(`agent-grant-${grant.id}`)).toHaveCount(0);
 	const [after] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, grant.id));
 	expect(after!.revokedAt).not.toBeNull();
+});
+
+// A grant names one resource, so one client connected to both is two rows
+// with the same host; only the resource tells the person which to end.
+test('a client connected to both resources shows which row is which', async ({ page }) => {
+	const me = await signedIn(page, 'approver');
+	const host = `agent-${randomUUID().slice(0, 8)}.example`;
+	const mcp = await grantFor(me, host, 'x/mcp');
+	const api = await grantFor(me, host, 'x/api/v2');
+	await gotoAdmin(page, '/en/admin/agents');
+
+	await expect(page.getByTestId(`agent-resource-${mcp.id}`)).toHaveText('MCP server');
+	await expect(page.getByTestId(`agent-resource-${api.id}`)).toHaveText('JSON API');
 });
 
 test("an admin sees every person's grants", async ({ page }) => {

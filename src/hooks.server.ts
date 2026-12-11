@@ -16,6 +16,7 @@ import {
 } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { isCrossSiteFormRequest } from '#lib/server/http/csrf.ts';
 import { waitForDatabase } from '#lib/server/db/wait.ts';
 import {
 	REQUESTER_SESSION_COOKIE,
@@ -188,7 +189,47 @@ function isAgentPath(path: string): boolean {
 	);
 }
 
+/**
+ * The same surface by the route the router matched. The router decodes a
+ * percent-escape before it matches, so `/%6Dcp` is not an agent path as written
+ * and is the `/mcp` route all the same: the path alone cannot be the gate.
+ */
+function isAgentRoute(routeId: string | null): boolean {
+	return (
+		routeId !== null &&
+		(routeId.startsWith('/oauth/') ||
+			routeId.startsWith('/.well-known/oauth-') ||
+			routeId === '/mcp' ||
+			routeId.startsWith('/api/v2/') ||
+			routeId.startsWith('/(admin)/admin/oauth/') ||
+			routeId.startsWith('/(admin)/admin/agents'))
+	);
+}
+
 async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise<Response> {
+	// The framework's cross-site form check, which vite.config.ts turns off so
+	// that the token endpoint can be posted to from a terminal. First, ahead of
+	// every return below and of any session or database work, so that no route
+	// answers a forged form: the agent gate's 404 included, which would
+	// otherwise tell a foreign page whether agents are on. Against
+	// `event.url.origin`, the origin the framework compared with: adapter-node
+	// builds the request URL from ORIGIN, or from the protocol and host headers
+	// an operator named. Applied under `vite dev` too, where the framework's
+	// was not: the dev server builds the URL from the Host a browser sent.
+	if (
+		isCrossSiteFormRequest({
+			method: event.request.method,
+			headers: event.request.headers,
+			selfOrigin: event.url.origin,
+			routeId: event.route.id
+		})
+	) {
+		const message = `Cross-site ${event.request.method} form submissions are forbidden`;
+		return event.request.headers.get('accept') === 'application/json'
+			? Response.json({ message }, { status: 403 })
+			: new Response(message, { status: 403 });
+	}
+
 	const { locales, defaultLocale } = getConfig();
 	const route = classifyPath(event.url.pathname, COMPILED_LOCALES, locales);
 
@@ -203,7 +244,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	// §Identity and OAuth): then every path they use answers as if it did not
 	// exist, before any session or database work, and a deployment that never
 	// connects one carries none of the surface.
-	if (isAgentPath(route.path) && !getConfig().mcp.enabled) {
+	if ((isAgentPath(route.path) || isAgentRoute(event.route.id)) && !getConfig().mcp.enabled) {
 		return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 	}
 
@@ -304,6 +345,14 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		// Scoped to `/api/v1`: the portal's HTML is deliberately cacheable, and
 		// so is `/api/branding/logo`. See `isApiV1Path` for what it excludes.
 		if (isApiV1Path(event.url.pathname)) applyApiHeaders(response.headers);
+
+		// The JSON API's own answers each say `no-store`; the ones the framework
+		// writes for it do not: a method it has no handler for, a body over the
+		// limit, a fault. By the matched route, as the agent gate is. The OpenAPI
+		// document sets its own directive and keeps it.
+		if (event.route.id?.startsWith('/api/v2/') && !response.headers.has('cache-control')) {
+			response.headers.set('cache-control', 'no-store');
+		}
 
 		// A 404 is never stored. Without a directive a shared cache may keep one
 		// by heuristic (RFC 9111 §4.2.2), so a section that answered 404 while
