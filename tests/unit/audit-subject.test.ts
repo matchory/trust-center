@@ -328,6 +328,10 @@ describe('the audit sentence', () => {
 				'the agent of l.reiter (agent.example) collected its first tokens'
 			],
 			['oauth_grant.token_refreshed', 'the agent of l.reiter (agent.example) renewed its tokens'],
+			[
+				'oauth_grant.assertion_exchanged',
+				'the agent of l.reiter (agent.example) exchanged an identity assertion for an access token'
+			],
 			['oauth_grant.revoked', 'the agent of l.reiter (agent.example) ended its own connection'],
 			['mcp.call_refused', 'the agent of l.reiter (agent.example) made a call and was refused'],
 			['api_v2.call_refused', 'the agent of l.reiter (agent.example) made a call and was refused']

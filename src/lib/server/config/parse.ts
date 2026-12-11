@@ -44,6 +44,30 @@ function hasHost(value: string): boolean {
 	}
 }
 
+// The id is word characters and a hyphen only: a dot, a percent-escape, an `@`
+// or a colon could each make the discovery URL built from it point elsewhere.
+const ISSUER_PATTERN = /^https:\/\/identity\.anthropic\.com\/issuers\/[A-Za-z0-9_-]+$/;
+const EMAIL_DOMAIN_PATTERN = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
+
+/**
+ * A list an operator writes as `a, b` or `a b`. Both separators, because an
+ * env file is edited by hand and either habit is reasonable.
+ */
+function listOf(pattern: RegExp, what: string) {
+	return z.string().transform((raw, ctx) => {
+		const items = raw.split(/[\s,]+/).filter((item) => item !== '');
+
+		for (const item of items) {
+			if (!pattern.test(item)) {
+				ctx.addIssue({ code: 'custom', message: `${what}: ${item}` });
+				return z.NEVER;
+			}
+		}
+
+		return items;
+	});
+}
+
 /**
  * `parseAllowList` reports a malformed entry by throwing, which is right for
  * its own callers but would escape zod as an unhandled error rather than
@@ -160,6 +184,10 @@ export interface AppConfig {
 		agentSignInMaxAgeDays: number;
 		/** MCP calls one grant may make per minute. */
 		rateLimitPerMinute: number;
+		/** Claude assertion issuers the operator trusts, exactly as written. */
+		trustedIssuers: string[];
+		/** Email domains (lowercased) a trusted issuer's assertion may name. */
+		emailDomains: string[];
 	};
 	mail: {
 		smtpUrl: string | undefined;
@@ -444,7 +472,19 @@ function buildSchema(compiledLocales: readonly string[]) {
 			),
 			MCP_RATE_LIMIT_PER_MINUTE: blankAsUndefined(
 				z.coerce.number().int().min(1).max(60_000)
-			).default(120)
+			).default(120),
+			// Claude auto-connect (enterprise-managed auth spec, Decision 3). Validated
+			// always, but they take effect only with MCP_ENABLED. An issuer is an exact string, never a pattern:
+			// trusting one is trusting everything it signs for an allowed domain.
+			AGENT_TRUSTED_ISSUERS: blankAsUndefined(
+				listOf(ISSUER_PATTERN, 'not a Claude issuer URL')
+			).default([]),
+			// Lowercased here so the later comparison never has to remember to.
+			AGENT_EMAIL_DOMAINS: blankAsUndefined(
+				listOf(EMAIL_DOMAIN_PATTERN, 'not a bare domain').transform((domains) =>
+					domains.map((domain) => domain.toLowerCase())
+				)
+			).default([])
 		})
 		.superRefine((value, ctx) => {
 			const unsupported = value.LOCALES.filter((locale) => !compiledLocales.includes(locale));
@@ -466,6 +506,19 @@ function buildSchema(compiledLocales: readonly string[]) {
 					code: 'custom',
 					path: ['DEFAULT_LOCALE'],
 					message: `"${value.DEFAULT_LOCALE}" is not one of LOCALES (${value.LOCALES.join(', ')})`
+				});
+			}
+
+			// A trusted issuer vouches for everyone in its Claude organisation,
+			// guests and contractors included; the domain list is the only thing
+			// that narrows that to colleagues, so trusting one without it is refused.
+			if (value.AGENT_TRUSTED_ISSUERS.length > 0 && value.AGENT_EMAIL_DOMAINS.length === 0) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['AGENT_EMAIL_DOMAINS'],
+					message:
+						'must name at least one email domain while AGENT_TRUSTED_ISSUERS is set: ' +
+						'without it, every address a trusted issuer vouches for would be accepted'
 				});
 			}
 
@@ -647,7 +700,9 @@ export function parseConfig(
 		mcp: {
 			enabled: parsed.MCP_ENABLED,
 			agentSignInMaxAgeDays: parsed.AGENT_SIGNIN_MAX_AGE_DAYS,
-			rateLimitPerMinute: parsed.MCP_RATE_LIMIT_PER_MINUTE
+			rateLimitPerMinute: parsed.MCP_RATE_LIMIT_PER_MINUTE,
+			trustedIssuers: parsed.AGENT_TRUSTED_ISSUERS,
+			emailDomains: parsed.AGENT_EMAIL_DOMAINS
 		},
 		mail: {
 			smtpUrl: parsed.SMTP_URL,

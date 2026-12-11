@@ -99,6 +99,7 @@ export const AUDIT_VERB_SENTENCE = {
 	approved: m.audit_sentence_approved,
 	archived: m.audit_sentence_archived,
 	asserted: m.audit_sentence_asserted,
+	assertion_exchanged: m.audit_sentence_assertion_exchanged,
 	call_refused: m.audit_sentence_call_refused,
 	code_exchange_refused: m.audit_sentence_code_exchange_refused,
 	code_exchanged: m.audit_sentence_code_exchanged,
@@ -119,6 +120,7 @@ export const AUDIT_VERB_SENTENCE = {
 	personal_email_notice_set: m.audit_sentence_personal_email_notice_set,
 	published: m.audit_sentence_published,
 	purged: m.audit_sentence_purged,
+	reallowed: m.audit_sentence_reallowed,
 	recorded: m.audit_sentence_recorded,
 	refresh_reissued: m.audit_sentence_refresh_reissued,
 	refresh_refused: m.audit_sentence_refresh_refused,
@@ -528,6 +530,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'api_token.revoked': { kind: 'api_token', name: lookup },
 	'oauth_grant.created': { kind: 'oauth_grant', name: meta('clientHost') },
 	'oauth_grant.revoked': { kind: 'oauth_grant', name: meta('clientHost'), detail: 'reason' },
+	'oauth_grant.reallowed': { kind: 'oauth_grant', name: meta('clientHost') },
+	'oauth_grant.assertion_exchanged': { kind: 'oauth_grant', name: meta('clientHost') },
 	'oauth_grant.refresh_reissued': { kind: 'oauth_grant', name: meta('clientHost') },
 	'oauth_grant.denied': { kind: 'oauth_grant', name: meta('clientHost') },
 	'oauth_grant.code_exchanged': { kind: 'oauth_grant', name: meta('clientHost') },
@@ -741,6 +745,7 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 const AGENT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'oauth_grant.code_exchanged': m.audit_sentence_agent_code_exchanged,
 	'oauth_grant.token_refreshed': m.audit_sentence_agent_token_refreshed,
+	'oauth_grant.assertion_exchanged': m.audit_sentence_agent_assertion_exchanged,
 	'oauth_grant.revoked': m.audit_sentence_agent_revoked,
 	'mcp.call_refused': m.audit_sentence_agent_call_refused,
 	'api_v2.call_refused': m.audit_sentence_agent_call_refused

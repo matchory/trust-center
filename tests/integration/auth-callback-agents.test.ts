@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -42,6 +43,61 @@ async function modules() {
 const staff: string[] = [];
 const clients: string[] = [];
 const LAST_WEEK = new Date(Date.now() - 6 * 86_400_000);
+const ISS = `https://identity.anthropic.com/issuers/callback-${randomUUID()}`;
+
+let key: { privateKey: CryptoKey; jwk: JWK };
+beforeAll(async () => {
+	const { privateKey, publicKey } = await generateKeyPair('ES256', { extractable: true });
+	key = { privateKey, jwk: { ...(await exportJWK(publicKey)), kid: 'callback', alg: 'ES256' } };
+});
+
+/** What Claude would get for this person now: an assertion exchanged at the token endpoint. */
+async function claudeExchange(email: string) {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const { exchangeAssertion } = await import('../../src/lib/server/oauth/enterprise');
+	const { CLAUDE_CLIENT_ID } = await import('../../src/lib/server/oauth/assertion');
+	const now = Math.floor(Date.now() / 1000);
+	const assertion = await new SignJWT({
+		iss: ISS,
+		sub: 'callback-subject',
+		aud: BASE,
+		client_id: CLAUDE_CLIENT_ID,
+		email,
+		resource: `${BASE}/mcp`,
+		iat: now,
+		exp: now + 300,
+		jti: randomUUID()
+	})
+		.setProtectedHeader({ alg: 'ES256', kid: 'callback', typ: 'oauth-id-jag+jwt' })
+		.sign(key.privateKey);
+	const claudeDocument = JSON.stringify({
+		client_id: CLAUDE_CLIENT_ID,
+		client_name: 'Claude',
+		redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+		token_endpoint_auth_method: 'none'
+	});
+	try {
+		await exchangeAssertion(getDb(), {
+			assertion,
+			clientIdUrl: CLAUDE_CLIENT_ID,
+			keys: async () => ({ keys: [key.jwk] }),
+			clientFetch: {
+				fetchDocument: async () => ({
+					status: 200,
+					cacheControl: 'max-age=600',
+					body: claudeDocument
+				}),
+				resolveHost: async () => ['160.79.104.10']
+			},
+			trustedIssuers: [ISS],
+			emailDomains: ['fixture.example'],
+			agentSignInMaxAgeDays: 7
+		});
+		return 'connected';
+	} catch (error) {
+		return error as { code: string; description: string };
+	}
+}
 
 afterAll(async () => {
 	const { db, schema } = await modules();
@@ -57,6 +113,7 @@ afterAll(async () => {
 		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
 	}
 	await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
+	await db.delete(schema.oauthAssertionJti).where(eq(schema.oauthAssertionJti.issuer, ISS));
 	await db.delete(schema.scimUser).where(inArray(schema.scimUser.staffUserId, staff));
 	await db.delete(schema.staffSession).where(inArray(schema.staffSession.staffUserId, staff));
 	await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
@@ -136,7 +193,7 @@ async function after(who: { id: string; grantId: string }) {
 		.select()
 		.from(schema.oauthGrant)
 		.where(eq(schema.oauthGrant.id, who.grantId));
-	return { lastLoginAt: user!.lastLoginAt!, revokedAt: grant!.revokedAt };
+	return { lastLoginAt: user!.lastLoginAt, revokedAt: grant!.revokedAt };
 }
 
 describe('the sign-in callback and a person’s agents', () => {
@@ -147,7 +204,7 @@ describe('the sign-in callback and a person’s agents', () => {
 
 		expect(answer).toMatchObject({ status: 303, location: '/de/admin' });
 		const state = await after(who);
-		expect(state.lastLoginAt.getTime()).toBeGreaterThan(Date.now() - 60_000);
+		expect(state.lastLoginAt!.getTime()).toBeGreaterThan(Date.now() - 60_000);
 		expect(state.revokedAt).toBeNull();
 	});
 
@@ -187,7 +244,9 @@ describe('the sign-in callback and a person’s agents', () => {
 		expect(await signIn(who)).toMatchObject({ status: 403 });
 
 		const state = await after(who);
-		expect(state.lastLoginAt).toEqual(LAST_WEEK);
+		// Cleared, not kept: the sign-in window is what an assertion exchange
+		// reads, and the last good sign-in must not keep it open.
+		expect(state.lastLoginAt).toBeNull();
 		expect(state.revokedAt).not.toBeNull();
 		const events = await db
 			.select()
@@ -252,6 +311,31 @@ describe('the sign-in callback and a person’s agents', () => {
 				.where(and(eq(schema.staffSession.staffUserId, id), isNull(schema.staffSession.revokedAt)));
 		expect(await live(other.id)).toHaveLength(1);
 		expect(await live(who.id)).toHaveLength(0);
+	});
+
+	// `disabled_at` is not set by either refusal, so the sign-in window is the
+	// only thing the exchange can find: it must be closed by the refusal.
+	it('after a refusal for want of a role, Claude cannot connect the person', async () => {
+		const who = await person();
+		expect(await signIn(who, ['somewhere-else'])).toMatchObject({ status: 403 });
+
+		expect((await after(who)).lastLoginAt).toBeNull();
+		expect(await claudeExchange(who.email)).toMatchObject({
+			code: 'access_denied',
+			description: 'sign in to the trust center to connect agents'
+		});
+	});
+
+	it('after a refusal as deactivated, Claude cannot connect the person', async () => {
+		const { db, schema } = await modules();
+		const who = await person();
+		await db.insert(schema.scimUser).values({ userName: who.username, active: false });
+		expect(await signIn(who)).toMatchObject({ status: 403 });
+
+		expect(await claudeExchange(who.email)).toMatchObject({
+			code: 'access_denied',
+			description: 'sign in to the trust center to connect agents'
+		});
 	});
 
 	it('a sign-in refused for want of a role by someone never seen ends nothing', async () => {

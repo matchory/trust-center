@@ -119,8 +119,17 @@ The specs they cite are not in the repository; the entry is the record.
     credentials this project does not have. Both premises hold against MinIO and are what the S3
     documentation specifies; the recipe is minutes once credentials exist (PUT, PUT the same key
     again and expect a second version, then a governance delete without and with the bypass right).
-  - **`AGENT-ID-JAG` — enterprise-managed agent authorization.** Waits on Entra issuing ID-JAGs.
-    Token issuance is built so the `jwt-bearer` grant can create the same grant and tokens.
+  - **`LOGIN-SCIM-LOCK-ORDER` — a deadlock older than auto-connect.** `reconcileLogin` takes the
+    person (`NO KEY UPDATE`) and then the SCIM record (`FOR UPDATE`); SCIM `enforce` takes the record
+    and then the person. Found by the auto-connect security review (#114), outside its diff.
+  - **`AGENT-BLOCK-CONSENT` — an admin's block covers auto-connect only.** After an admin revokes
+    a person's auto-connected grant, that person can still connect Claude through the consent page
+    while signed in. Left as is because consent is the person's own act; decide whether an admin's
+    block should also refuse consent for the same client.
+  - **`NO-ROLE-NEW-SUBJECT` — a refused sign-in under a new IdP subject finds no row.** When the
+    IdP issues a new `sub` for the same address, the `no_role` refusal looks the row up by subject,
+    finds nothing, and leaves `last_login_at` set: Claude can auto-connect the old row until the
+    sign-in window lapses.
   - **`AGENT-DCR` — clients that need dynamic client registration.** Ruled out by the operations
     spec: only Client ID Metadata Documents identify a client. Revisit if a client the owner wants
     needs RFC 7591.
@@ -154,6 +163,17 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-11
+
+**`REVOKE-STAFF-GRANTS-LOCK` — `revokeStaffGrants` read the live grants without a lock.** It now
+locks the person's row first, in its own transaction or the caller's, so no caller can miss a grant
+created concurrently. A sign-in refused for want of a role or as deactivated calls it inside one
+transaction that locks the person and clears `last_login_at`, so Claude cannot reconnect through
+the sign-in window either.
+
+**`AGENT-ID-JAG` — enterprise-managed agent authorization.** No longer waited on Entra: Claude
+issues the assertion itself (auto-connect). The token endpoint takes the `jwt-bearer` grant from
+the issuers in `AGENT_TRUSTED_ISSUERS`, finds the person by email, and a revoked auto-connected
+grant blocks until "Allow again" (`self-hosting.md` §16).
 
 **The review of #99–#109.** Ten reviews of the series, then the fixes, each on the branch of the
 pull request that introduced the defect, each with a test seen failing first. The decisions the

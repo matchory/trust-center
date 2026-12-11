@@ -17,7 +17,14 @@ import { alias } from 'drizzle-orm/pg-core';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import type { Db } from '../db';
-import { oauthClient, oauthGrant, oauthToken, staffUser, type OAuthTokenKind } from '../db/schema';
+import {
+	oauthAssertionJti,
+	oauthClient,
+	oauthGrant,
+	oauthToken,
+	staffUser,
+	type OAuthTokenKind
+} from '../db/schema';
 import type { Role } from '../ops/define';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { OAuthError } from './errors';
@@ -77,6 +84,9 @@ const LAST_USED_GRANULARITY_MS = 5 * 60_000;
  */
 export const REFRESH_REUSE_GRACE_MS = 10_000;
 
+/** How long past its expiry a spent assertion id is kept, against clock skew between replicas. */
+const JTI_SWEEP_GRACE_MS = 5 * 60_000;
+
 /** Whether a spent token was spent within the grace period, by the database's clock. */
 const withinGrace = () =>
 	sql`${oauthToken.usedAt} > now() - make_interval(secs => ${REFRESH_REUSE_GRACE_MS / 1000})`;
@@ -89,10 +99,13 @@ export interface TokenCaller {
 	ua?: string;
 }
 
-export interface TokenSet {
+export interface AccessTokenResponse {
 	access_token: string;
 	token_type: 'Bearer';
 	expires_in: number;
+}
+
+export interface TokenSet extends AccessTokenResponse {
 	refresh_token: string;
 }
 
@@ -126,14 +139,28 @@ async function issue(
 }
 
 /**
+ * An access token alone. An assertion exchange issues nothing else: a new
+ * assertion costs its client nothing, so it has no use for a refresh token.
+ */
+export async function issueAccessToken(
+	db: Db,
+	grantId: string,
+	now: Date
+): Promise<AccessTokenResponse> {
+	return {
+		access_token: await issue(db, { grantId, kind: 'access', ttlMs: ACCESS_TTL_MS, now }),
+		token_type: 'Bearer',
+		expires_in: ACCESS_TTL_MS / 1000
+	};
+}
+
+/**
  * An access token and a refresh token. `parentId` is the refresh token they
  * were issued for, recorded on the new refresh token; a code's have none.
  */
 async function tokenSet(db: Db, grantId: string, now: Date, parentId?: string): Promise<TokenSet> {
 	return {
-		access_token: await issue(db, { grantId, kind: 'access', ttlMs: ACCESS_TTL_MS, now }),
-		token_type: 'Bearer',
-		expires_in: ACCESS_TTL_MS / 1000,
+		...(await issueAccessToken(db, grantId, now)),
 		refresh_token: await issue(db, {
 			grantId,
 			kind: 'refresh',
@@ -292,6 +319,43 @@ export async function exchangeCode(
 	});
 }
 
+/**
+ * Why a person's agent may not be issued a token now, or null if it may. The
+ * sign-in window: an agent outlives its person's last sign-in by this long, so
+ * a demotion or removal at the IdP reaches it even without SCIM. One rule for
+ * a refresh and an assertion exchange; each says it in its own words.
+ */
+export async function agentSignInRefusal(
+	db: Db,
+	staffId: string,
+	now: Date,
+	maxAgeDays: number
+): Promise<SignInRefusal> {
+	const [person] = await db
+		.select({ lastLoginAt: staffUser.lastLoginAt, disabledAt: staffUser.disabledAt })
+		.from(staffUser)
+		.where(eq(staffUser.id, staffId));
+	return signInRefusal(person, now, maxAgeDays);
+}
+
+export type SignInRefusal = 'disabled' | 'signin' | null;
+
+/** The rule alone, for a caller that has already read the person's row. */
+export function signInRefusal(
+	person: { lastLoginAt: Date | null; disabledAt: Date | null } | undefined,
+	now: Date,
+	maxAgeDays: number
+): SignInRefusal {
+	if (!person || person.disabledAt) return 'disabled';
+	if (
+		!person.lastLoginAt ||
+		now.getTime() - person.lastLoginAt.getTime() > maxAgeDays * 86_400_000
+	) {
+		return 'signin';
+	}
+	return null;
+}
+
 export async function refresh(
 	db: Db,
 	input: {
@@ -352,18 +416,14 @@ export async function refresh(
 		throw new OAuthError('invalid_grant', 'resource differs from the grant');
 	}
 
-	// The sign-in window: an agent outlives its person's last sign-in by this
-	// long, so a demotion or removal at the IdP reaches it even without SCIM.
-	const maxAgeDays = input.agentSignInMaxAgeDays ?? getConfig().mcp.agentSignInMaxAgeDays;
-	const [person] = await db
-		.select({ lastLoginAt: staffUser.lastLoginAt, disabledAt: staffUser.disabledAt })
-		.from(staffUser)
-		.where(eq(staffUser.id, row.staffId));
-	if (!person || person.disabledAt) throw new OAuthError('invalid_grant', 'person disabled');
-	if (
-		!person.lastLoginAt ||
-		now.getTime() - person.lastLoginAt.getTime() > maxAgeDays * 86_400_000
-	) {
+	const refusal = await agentSignInRefusal(
+		db,
+		row.staffId,
+		now,
+		input.agentSignInMaxAgeDays ?? getConfig().mcp.agentSignInMaxAgeDays
+	);
+	if (refusal === 'disabled') throw new OAuthError('invalid_grant', 'person disabled');
+	if (refusal === 'signin') {
 		throw new OAuthError('invalid_grant', 'sign in again to reconnect this agent');
 	}
 
@@ -490,6 +550,14 @@ export async function sweepOAuthTokens(db: Db, now: Date = new Date()): Promise<
 				db.select({ id: oauthGrant.id }).from(oauthGrant).where(isNotNull(oauthGrant.revokedAt))
 			)
 		);
+	// A spent assertion id past its assertion's expiry: the assertion is refused
+	// as expired before its id is looked at, so the row protects nothing. Five
+	// minutes late, because "expired" is this replica's clock and the replica
+	// checking the assertion may run behind it: swept on time here, the id
+	// would be free again there while its assertion still verified.
+	await db
+		.delete(oauthAssertionJti)
+		.where(lt(oauthAssertionJti.expiresAt, new Date(now.getTime() - JTI_SWEEP_GRACE_MS)));
 }
 
 /**
@@ -547,7 +615,13 @@ export async function revokeByToken(db: Db, token: string, caller?: TokenCaller)
 		.innerJoin(oauthGrant, eq(oauthGrant.id, oauthToken.grantId))
 		.where(eq(oauthToken.tokenHash, digest(token)));
 	if (row) {
-		await revokeGrant(db, { grantId: row.grantId, byStaffId: row.staffId, throughAgent: caller });
+		// Always through the agent, whatever is known of where it asked from:
+		// only a client holding the grant's token reaches this.
+		await revokeGrant(db, {
+			grantId: row.grantId,
+			byStaffId: row.staffId,
+			throughAgent: caller ?? {}
+		});
 	}
 }
 
