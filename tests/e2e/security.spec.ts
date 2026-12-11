@@ -348,6 +348,55 @@ test('the token and revocation endpoints take a form with no Origin', async ({ r
 	expect(revoke.status()).toBe(200);
 });
 
+// The agent surface answers any origin, without credentials, and nothing a
+// cookie authenticates does: driven over HTTP, because only the real router
+// matches the route the policy is keyed on.
+test('the agent surface answers a cross-origin client, and nothing else does', async ({
+	request
+}) => {
+	const origin = 'https://agent-ui.example';
+	const preflight = (path: string) =>
+		request.fetch(path, {
+			method: 'OPTIONS',
+			headers: {
+				origin,
+				'access-control-request-method': 'POST',
+				'access-control-request-headers': 'authorization, content-type, mcp-protocol-version'
+			},
+			maxRedirects: 0
+		});
+
+	const mcp = await preflight('/mcp');
+	expect(mcp.status()).toBe(204);
+	expect(mcp.headers()['access-control-allow-origin']).toBe('*');
+	expect(mcp.headers()['access-control-allow-headers']).toContain('mcp-protocol-version');
+	expect(mcp.headers()['access-control-allow-credentials']).toBeUndefined();
+
+	// A browser's JSON call from another origin passes the cross-site check and
+	// can read the challenge it is answered with.
+	const call = await request.post('/mcp', {
+		headers: { origin, 'content-type': 'application/json' },
+		data: {}
+	});
+	expect(call.status()).toBe(401);
+	expect(call.headers()['access-control-allow-origin']).toBe('*');
+	expect(call.headers()['access-control-expose-headers']).toContain('www-authenticate');
+
+	const metadata = await request.get('/.well-known/oauth-authorization-server', {
+		headers: { origin }
+	});
+	expect(metadata.status()).toBe(200);
+	expect(metadata.headers()['access-control-allow-origin']).toBe('*');
+
+	for (const path of ['/de', '/de/admin', '/oauth/authorize', '/de/admin/oauth/consent']) {
+		const page = await request.get(path, { headers: { origin }, maxRedirects: 0 });
+		expect(page.status(), path).toBeLessThan(500);
+		expect(page.headers()['access-control-allow-origin'], path).toBeUndefined();
+		const asked = await preflight(path);
+		expect(asked.headers()['access-control-allow-origin'], path).toBeUndefined();
+	}
+});
+
 test('an answer the framework writes under the JSON API is never stored', async ({ request }) => {
 	// The route has no PUT, so this 405 is the framework's and carries no
 	// directive of its own; the hook's floor is what makes it `no-store`.

@@ -16,6 +16,7 @@ import {
 } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/http/cors.ts';
 import { isCrossSiteFormRequest } from '#lib/server/http/csrf.ts';
 import { waitForDatabase } from '#lib/server/db/wait.ts';
 import {
@@ -248,6 +249,12 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 	}
 
+	// Past the gate, so a deployment with agents off answers a preflight as it
+	// answers everything else there; before any session work, which a
+	// preflight carries nothing for. See `cors.ts` for why these routes only.
+	const corsMethods = agentCorsMethods(event.route.id);
+	if (corsMethods && event.request.method === 'OPTIONS') return agentPreflight(corsMethods);
+
 	event.locals.pathLocale = route.kind === 'localized' ? route.locale : null;
 	event.locals.locale =
 		route.kind === 'localized'
@@ -367,6 +374,10 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		if (event.route.id?.startsWith('/api/v2/') && !response.headers.has('cache-control')) {
 			response.headers.set('cache-control', 'no-store');
 		}
+
+		// On every answer of an agent route, the framework's own included, so a
+		// browser client can read a 405 or a 413 as well as a route's answers.
+		if (corsMethods) applyAgentCors(response.headers);
 
 		// A 404 is never stored. Without a directive a shared cache may keep one
 		// by heuristic (RFC 9111 §4.2.2), so a section that answered 404 while

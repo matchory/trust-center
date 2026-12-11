@@ -2321,6 +2321,19 @@ itself, only from public addresses, with a 16 KiB and three-second limit, and
 caches it for between five minutes and a day. There is no dynamic client
 registration, so a client that needs one cannot connect.
 
+### Clients in a browser
+
+A client that runs in a web page on another origin can connect too. The
+discovery documents (`/.well-known/oauth-authorization-server` and
+`/.well-known/oauth-protected-resource/*`), `/oauth/token`, `/oauth/revoke`,
+`/mcp` and `/api/v2` (its OpenAPI document included) answer any origin
+(`Access-Control-Allow-Origin: *`) and answer its preflight. None of them reads
+a cookie, and none ever allows credentials, so a page gains nothing from its
+visitor being signed in to the console. The authorization endpoint, the
+consent page and every console and portal page send no CORS header at all. If
+your reverse proxy (§8) adds or strips CORS headers, leave these paths to the
+application.
+
 ### What an agent can do
 
 List, read, create, edit and translate every content type the console

@@ -18,7 +18,8 @@ const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  * What a browser sends cross-site without a CORS preflight: the three form
  * encodings, the framework's own binary form type, and `text/ping` from
  * `<a ping>`. A request with any other type was preflighted, and this app
- * answers no preflight.
+ * answers a preflight only on the bearer-only agent routes (`cors.ts`), which
+ * read no cookie and so give a forging page nothing to borrow.
  */
 const UNPREFLIGHTED_TYPES = new Set([
 	'application/x-www-form-urlencoded',
