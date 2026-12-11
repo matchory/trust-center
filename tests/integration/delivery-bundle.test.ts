@@ -18,6 +18,27 @@ import type { recordDownload as RecordDownload } from '../../src/lib/server/deli
  */
 const recordFault = vi.hoisted(() => ({ current: null as typeof RecordDownload | null }));
 
+/**
+ * The public pack's route packs every listed document in the database, and one
+ * whose stored object is missing refuses the whole pack. Other files leave such
+ * rows in the shared database, so while a case sets `packListing.categories`
+ * the list is the real one cut down to those categories: every predicate still
+ * runs, and nothing this file did not seed can decide the outcome.
+ */
+const packListing = vi.hoisted(() => ({ categories: null as readonly string[] | null }));
+
+vi.mock('../../src/lib/server/content/documents', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../src/lib/server/content/documents')>();
+	return {
+		...actual,
+		listPortalDocuments: async (...args: Parameters<typeof actual.listPortalDocuments>) => {
+			const listed = await actual.listPortalDocuments(...args);
+			const own = packListing.categories;
+			return own ? listed.filter((category) => own.includes(category.id)) : listed;
+		}
+	};
+});
+
 vi.mock('../../src/lib/server/delivery/serve', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../src/lib/server/delivery/serve')>();
 	return {
@@ -892,12 +913,20 @@ describe('bundlePublicDocuments', () => {
 });
 
 describe('GET /documents/pack', () => {
-	/** A public document the documents page lists: it needs a title and a category name. */
-	async function listedPublicFile(filename: string) {
+	// `seeded.categories` itself, not a copy: it grows as the cases seed.
+	beforeAll(() => {
+		packListing.categories = seeded.categories;
+	});
+	afterAll(() => {
+		packListing.categories = null;
+	});
+
+	/** A document the documents page lists: it needs a title and a category name. */
+	async function listedFile(filename: string, tier: 'public' | 'request' = 'public') {
 		const { document, documentCategoryTranslation, documentTranslation } =
 			await import('../../src/lib/server/db/schema');
 		const handle = await db();
-		const file = await seedFile({ tier: 'public', filename });
+		const file = await seedFile({ tier, filename });
 		const [row] = await handle
 			.select({ categoryId: document.categoryId })
 			.from(document)
@@ -923,9 +952,10 @@ describe('GET /documents/pack', () => {
 	}
 
 	it('serves every listed public file, not cacheable, and leaves gated ones out', async () => {
-		const first = await listedPublicFile(`pack-${randomUUID()}.pdf`);
-		const second = await listedPublicFile(`pack-${randomUUID()}.pdf`);
-		const gated = await seedFile({ tier: 'request', filename: `gated-${randomUUID()}.pdf` });
+		const first = await listedFile(`pack-${randomUUID()}.pdf`);
+		const second = await listedFile(`pack-${randomUUID()}.pdf`);
+		// Listed exactly as the public ones are, so the tier alone keeps it out.
+		const gated = await listedFile(`gated-${randomUUID()}.pdf`, 'request');
 
 		const response = await get();
 		expect(response.status).toBe(200);
@@ -955,6 +985,28 @@ describe('GET /documents/pack', () => {
 		expect(await downloadEvents([gated.fileId])).toHaveLength(0);
 	});
 
+	// The list never loads a gated document's file, so through the route the
+	// function's own tier clause is not what keeps one out. Handed a gated row
+	// that does carry a file, as a list that changed would hand it, it still
+	// leaves the file out.
+	it('takes no file from a gated row, even one that carries a file', async () => {
+		const { publicPackFiles } = await import('../../src/lib/server/delivery/bundle');
+		type Categories = Parameters<typeof publicPackFiles>[0];
+		const file = (id: string) => ({ id, filename: `${id}.pdf` });
+		const categories = [
+			{
+				documents: [
+					{ tier: 'public', file: file('open') },
+					{ tier: 'request', file: file('on-request') },
+					{ tier: 'nda', file: file('after-nda') },
+					{ tier: 'public', file: null }
+				]
+			}
+		] as unknown as Categories;
+
+		expect(publicPackFiles(categories).map((entry) => entry.id)).toEqual(['open']);
+	});
+
 	// Ten an hour per address, and the eleventh refused before any work. The
 	// first ten build the archive or answer 404, whatever else is published.
 	it('refuses the eleventh pack in an hour from one address', async () => {
@@ -973,7 +1025,7 @@ describe('GET /documents/pack', () => {
 	it('sends the visitor back to the home page while its own pool is full', async () => {
 		const { PUBLIC_PACK_CONCURRENCY, claimPublicPackSlot } =
 			await import('../../src/lib/server/delivery/bundle');
-		const file = await listedPublicFile(`pack-${randomUUID()}.pdf`);
+		const file = await listedFile(`pack-${randomUUID()}.pdf`);
 
 		const held = Array.from({ length: PUBLIC_PACK_CONCURRENCY }, () => claimPublicPackSlot());
 		try {
@@ -1014,7 +1066,7 @@ describe('GET /documents/pack', () => {
 	// every file as downloaded though no byte leaves.
 	it('answers HEAD with the headers, building and recording nothing', async () => {
 		const { HEAD } = await import('../../src/routes/(portal)/documents/pack/+server');
-		const file = await listedPublicFile(`pack-${randomUUID()}.pdf`);
+		const file = await listedFile(`pack-${randomUUID()}.pdf`);
 
 		const response = await HEAD(
 			fakeRequestEvent({
