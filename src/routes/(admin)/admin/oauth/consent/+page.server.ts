@@ -47,7 +47,21 @@ async function validated(
 	}
 }
 
+/**
+ * The layout's guard, repeated here because it does not cover this file: a
+ * page's load runs beside its layout's, not after it, and an action runs
+ * before either. Without it a caller with no session has this server look a
+ * host up, fetch its document and store a client, as often as they ask.
+ */
+function requireStaff(locals: App.Locals, url: URL): NonNullable<App.Locals['staff']> {
+	if (!locals.staff) {
+		redirect(303, `/auth/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
+	}
+	return locals.staff;
+}
+
 export const load: PageServerLoad = async ({ url, cookies, locals }) => {
+	const staff = requireStaff(locals, url);
 	// The action URL repeats the request (`?<request>&/approve`), so the page a
 	// POST renders still has it; SvelteKit's `/approve` key is not part of it.
 	const params = new URLSearchParams(url.search);
@@ -61,7 +75,7 @@ export const load: PageServerLoad = async ({ url, cookies, locals }) => {
 	return {
 		clientHost: authorize.client.host,
 		clientName: authorize.client.name,
-		role: locals.staff!.role,
+		role: staff.role,
 		// The consent says when the connection ends, and the sign-in window is one way.
 		signInDays: getConfig().mcp.agentSignInMaxAgeDays,
 		request,
@@ -70,6 +84,7 @@ export const load: PageServerLoad = async ({ url, cookies, locals }) => {
 };
 
 async function decide(event: Parameters<Actions[string]>[0]) {
+	requireStaff(event.locals, event.url);
 	const form = await event.request.formData();
 	const request = String(form.get('request') ?? '');
 	if (!tokenMatches(event.cookies.get(SESSION_COOKIE), request, String(form.get('token') ?? ''))) {
