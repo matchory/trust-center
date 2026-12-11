@@ -222,15 +222,25 @@ export const JOBS: readonly Job[] = [
 const timers: NodeJS.Timeout[] = [];
 
 /**
- * One `setInterval` per job, each tick guarded by the advisory lock so more
- * than one replica is safe. `unref()` keeps these timers from holding the
- * process open, which otherwise makes a container refuse to stop.
+ * The longest a job waits for its first tick. Without it a job's first run is
+ * one whole interval after start, so a deployment restarted more often than
+ * daily would never run `storage:sweep`. Every job is safe to run early and
+ * twice: each is idempotent, and the advisory lock keeps replicas apart.
+ */
+const FIRST_TICK_MAX_MS = 60_000;
+
+/**
+ * One timer per job, each tick guarded by the advisory lock so more than one
+ * replica is safe. The first tick comes after the job's interval or a minute,
+ * whichever is shorter, and the interval starts from it, so a short job keeps
+ * its schedule. `unref()` keeps these timers from holding the process open,
+ * which otherwise makes a container refuse to stop.
  */
 export function startJobRunner(): void {
 	if (timers.length > 0) return;
 
 	for (const job of JOBS) {
-		const timer = setInterval(() => {
+		const tick = () => {
 			void runJob(getDb(), job.name, () => job.run(getDb()))
 				.then((result) => (result.ran && job.afterLock ? job.afterLock(getDb()) : undefined))
 				.catch((cause) => {
@@ -242,10 +252,20 @@ export function startJobRunner(): void {
 						})
 					);
 				});
-		}, job.everyMs);
+		};
 
-		timer.unref();
-		timers.push(timer);
+		const first = setTimeout(
+			() => {
+				tick();
+				const timer = setInterval(tick, job.everyMs);
+				timer.unref();
+				timers.push(timer);
+			},
+			Math.min(job.everyMs, FIRST_TICK_MAX_MS)
+		);
+
+		first.unref();
+		timers.push(first);
 	}
 }
 
