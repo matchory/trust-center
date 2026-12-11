@@ -48,37 +48,7 @@ rests on argument rather than a run, it says so.
 
 ## Open
 
-The review of 2026-12-11 refilled this list with decisions; the owner took them the same day and the
-follow-up round implemented them (*Closed 2026-12-11*, "The decisions"). What is here is what that round
-turned up.
-
-- **`QUESTION-MAIL-EXACT` — a withdrawn question can still go out up to six hours late.**
-  `retention:sweep` withdraws a question seven days after it was queued, but it runs every six hours,
-  so the rail says "waits seven days … and is then withdrawn" rather than "up to seven days". Making
-  it exact means the mail drain refusing a question older than seven days as well.
-- **`PURGE-AFTER-COMMIT` — `purgeRequester` still deletes the signed agreement PDFs inside its
-  transaction.** Every other delete now happens after commit. For an erasure the trade-off differs:
-  after commit, a failed delete leaves a personal-data PDF in storage for up to a day until
-  `storage:sweep` collects it; inside, the purge fails visibly and is retried.
-- **`SWEEP-EMPTY-DATABASE` — `storage:sweep` deletes everything over a day old that its own database
-  does not name.** A deployment pointed at an empty or different database, or two sharing a bucket
-  and prefix, would delete each other's files. `self-hosting.md` §6 says one deployment per bucket or
-  prefix. Open: whether the sweep should refuse to run when no row names any object at all.
-- **`JOBS-FIRST-TICK` — no job runs at boot.** Each first runs one interval after start, so a
-  deployment that restarts more often than daily never runs `storage:sweep`. Tick once at start, or
-  run the sweep more often.
-- **`GRANT-ROLE-BACKFILL` — existing grants were backfilled as `approver`.** An admin's agent connected
-  before 0045 loses admin-only operations until it is connected again (`self-hosting.md` §16 says so).
-  Backfilling from the person's current role would avoid that and is not the conservative choice.
-- **`REFUSAL-EXPIRED-NOISE` — `access_expired` is recorded as a refused bearer.** A client that calls
-  with a lapsed token before refreshing, as ordinary clients do, writes up to five
-  `oauth_grant.access_token_refused` events an hour per grant. Keep the reason, or leave it out.
-- **`CONSENT-LABELS` — the consent page's buttons are now Approve and Cancel**, after Sentry's screen,
-  where they were Allow and Deny. Cancel still records `oauth_grant.denied`.
-- **`ACTIVITY-REBUILD-ORDER` — `activity-rebuild.test.ts` depends on the order of its own tests.**
-  Under `--sequence.shuffle.tests` (seeds 4711, 1, 2) one to three of its cases fail; "lets a cursor
-  without a generation resume until the first rebuild" finds a generation stored by an earlier case.
-  The same on #109's tip, before the follow-ups.
+Empty. The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
 ---
 
@@ -270,6 +240,37 @@ implemented them, each with a test seen failing first unless noted.
 - **#105's choices to check** (the pack's button label, its route, the colour lift's two light-theme
   hovers): accepted as built.
 - `self-hosting.md` §7a listed seven of ten jobs; it lists all ten.
+
+**What the follow-up round asked, and the review of #112.** Each decided conservatively and closed
+the same day; each fix with a test seen failing first.
+
+- **`QUESTION-MAIL-EXACT`**: the drain no longer claims a question older than seven days, so none goes
+  out late while the six-hourly sweep has yet to withdraw it.
+- **`PURGE-AFTER-COMMIT`**: kept inside the transaction, and the reason is at the call. A failed
+  erasure fails visibly and is run again (a missing object counts as deleted in both adapters); after
+  the commit a failure would leave a signed agreement, which names the person, in storage for a day.
+- **`SWEEP-EMPTY-DATABASE`**: the sweep checks the whole store before deleting anything, and deletes
+  nothing, logging an error, when the database names none of the old objects or leaves more than 100
+  unnamed. §6 says what it can and cannot tell apart.
+- **`JOBS-FIRST-TICK`**: every job first runs after its interval or a minute, whichever is shorter.
+- **`GRANT-ROLE-BACKFILL`**: kept as `approver`. No release holds an agent grant (agents arrive with
+  #99), so the backfill reaches development databases only.
+- **`REFUSAL-EXPIRED-NOISE`**: an access token refused only because it expired is not recorded.
+- **`CONSENT-LABELS`**: Approve and Cancel, as on the screen the owner pointed at.
+- **`ACTIVITY-REBUILD-ORDER`**: both suites of `activity-rebuild.test.ts` sit in one unshuffled suite;
+  seven seeds over files and tests pass.
+- **Review of #112, agents half.** A sign-in refused for want of a role left the person's console
+  sessions alive, so one left open could consent a new agent with the old role; they end too. A
+  SCIM deactivation locks the staff row before reading the live grants, and approving a consent reads
+  `disabled_at` under the lock it takes, so the two cannot leave a live grant between them. A SCIM
+  revocation names the token as its actor. A client's name loses every control and format character
+  and both separators, and sits in `<bdi>`; its homepage shows only on its own host or a subdomain.
+  §16, `run.ts` and the schema said a demotion reaches an agent at once; it reaches it at the next
+  sign-in, and the consent sentence now says an agent may do less if the role is lowered.
+- **Review of #112, the other half.** An invitation with nothing in scope is refused before its token
+  and the hour's limit are spent, and an address refused once its turn came is given back
+  (`refundRateLimit`). The Agents page's three forms are guarded. The storage check's comment no
+  longer says the adapter needs no listing.
 
 ### Closed 2026-12-10
 
