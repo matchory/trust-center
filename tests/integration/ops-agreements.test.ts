@@ -630,8 +630,8 @@ describe('agreement operations', () => {
 		expect(fromConsole).toMatchObject({ actorId: id, actorGrantId: null, meta: {} });
 	});
 
-	it("publishing without every locale's body is a precondition and records nothing", async () => {
-		const { db, confirmPendingAction } = await modules();
+	it("publishing without every locale's body is a precondition at once and records nothing", async () => {
+		const { db, schema } = await modules();
 		const id = await person();
 		const agent = await agentOf(id);
 		const { template, version } = await newDraft(inConsole(id));
@@ -641,19 +641,19 @@ describe('agreement operations', () => {
 			bodies: { en: BODIES.en }
 		});
 
+		// Refused for the agent as for the console, not put to a person who
+		// could only confirm a refusal.
+		for (const actor of [inConsole(id), agent]) {
+			expect(
+				await caught(run('agreements.publish_version', actor, { versionId: version.id }))
+			).toMatchObject({ code: 'precondition', field: 'publish', detail: 'incomplete' });
+		}
 		expect(
-			await caught(run('agreements.publish_version', inConsole(id), { versionId: version.id }))
-		).toMatchObject({ code: 'precondition', field: 'publish', detail: 'incomplete' });
-
-		const refusal = (await caught(
-			run('agreements.publish_version', agent, { versionId: version.id })
-		)) as { code: string; pendingActionId: string };
-		expect(
-			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
-		).toMatchObject({
-			outcome: 'failed',
-			error: { code: 'precondition', field: 'publish', detail: 'incomplete' }
-		});
+			await db
+				.select()
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+		).toEqual([]);
 
 		expect((await versionOf(template.id, version.id)).effectiveFrom).toBeNull();
 		expect(await events('nda_template_version.published', version.id)).toHaveLength(0);

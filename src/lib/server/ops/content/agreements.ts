@@ -414,12 +414,22 @@ export const publishAgreementVersion = defineOperation({
 	role: 'approver',
 	input: versionInput,
 	output: versionAdmin,
-	current: (ctx, input) => lockedVersion(ctx.db, input.versionId),
+	current: async (ctx, input) => {
+		const row = await lockedVersion(ctx.db, input.versionId);
+		if (!row) return null;
+		const bodies = await ctx.db
+			.select({ locale: ndaTemplateBody.locale })
+			.from(ndaTemplateBody)
+			.where(eq(ndaTemplateBody.versionId, input.versionId));
+		const have = new Set(bodies.map((body) => body.locale));
+		return { ...row, complete: getConfig().locales.every((locale) => have.has(locale)) };
+	},
 	// Publishing decides what every requester from now on signs (spec §The
-	// table). A version that is missing or already published is refused by
-	// `run` for everyone, so there is nothing to put to a person.
-	agent: (_input, current: LockedVersion) =>
-		current && !current.effectiveFrom ? 'confirm' : 'allowed',
+	// table). A version that is missing, already published, or without a text
+	// in an enabled locale is refused by `run` for everyone, so there is
+	// nothing to put to a person.
+	agent: (_input, current) =>
+		current && !current.effectiveFrom && current.complete ? 'confirm' : 'allowed',
 	describe: (_input, current) =>
 		`Publish version ${current!.version} of the agreement ${current!.slug}: requesters are asked to sign it from now on`,
 	// The text confirmed is the text published: a body changed in between
