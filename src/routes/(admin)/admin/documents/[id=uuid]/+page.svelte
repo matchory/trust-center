@@ -17,6 +17,7 @@
 	import { formatBytes, formatDate, formatDateTime } from '#lib/format.ts';
 	import { DOCUMENT_STATUS_TONE, documentStatusLabel } from '#lib/admin/words.ts';
 	import { tierLabel } from '#lib/portal/words.ts';
+	import { guardSubmit, submitGuard } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -99,9 +100,13 @@
 					{/if}
 					{#if file.isCurrent}<Badge tone="ok">{m.documents_status_current()}</Badge>{/if}
 
-					<form method="POST" action="?/deleteFile" use:enhance class="ml-auto">
+					<form method="POST" action="?/deleteFile" use:enhance={guardSubmit} class="ml-auto">
 						<input type="hidden" name="fileId" value={file.id} />
-						<button class="text-danger underline">{m.admin_delete()}</button>
+						<!-- Not a `Button`, so it reads the guard itself: deleting a file
+						     moves the document's version like every other form here. -->
+						<button class="text-danger underline" disabled={submitGuard.busy}>
+							{m.admin_delete()}
+						</button>
 					</form>
 				</li>
 			{:else}
@@ -113,7 +118,7 @@
 			method="POST"
 			action="?/uploadFile"
 			enctype="multipart/form-data"
-			use:enhance
+			use:enhance={guardSubmit}
 			class="grid gap-3 sm:grid-cols-4 sm:items-end"
 		>
 			<input type="hidden" name="locale" value={locale} />
@@ -168,7 +173,7 @@
 		     also unpublishes is the same write under two words. This button stays
 		     because it is also the undo: re-publishing is how an unpublished
 		     document comes back. -->
-		<form method="POST" action="?/setStatus" use:enhance>
+		<form method="POST" action="?/setStatus" use:enhance={guardSubmit}>
 			<!-- The version this page loaded: saving over a newer one is refused
 			     rather than silently overwriting it (operations spec §Operations). -->
 			<input type="hidden" name="expectedUpdatedAt" value={data.document.updatedAt.toISOString()} />
@@ -242,7 +247,7 @@
 			id="document-translations"
 			method="POST"
 			action="?/saveTranslations"
-			use:enhance
+			use:enhance={guardSubmit}
 			class="mb-8"
 		>
 			<!-- The version this page loaded: saving over a newer one is refused
@@ -258,7 +263,12 @@
 		     files rather than rebuilds (`REDESIGN-STRUCTURAL-GAPS`). Until then the
 		     fields have to be somewhere, and somewhere is after the two things the
 		     screen is actually opened for. -->
-		<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+		<form
+			method="POST"
+			action="?/saveMeta"
+			use:enhance={guardSubmit}
+			class="mb-8 grid max-w-lg gap-3"
+		>
 			<!-- The version this page loaded: saving over a newer one is refused
 			     rather than silently overwriting it (operations spec §Operations). -->
 			<input type="hidden" name="expectedUpdatedAt" value={data.document.updatedAt.toISOString()} />
@@ -402,7 +412,7 @@
 					     not what this block offered. `document-archive` moves here with
 					     it: spec §10 freezes test ids against renaming, not against an
 					     element moving to where its operation belongs. -->
-					<form method="POST" action="?/setStatus" use:enhance class="grid gap-3">
+					<form method="POST" action="?/setStatus" use:enhance={guardSubmit} class="grid gap-3">
 						<!-- The version this page loaded: saving over a newer one is refused
 						     rather than silently overwriting it (operations spec §Operations). -->
 						<input
@@ -424,7 +434,7 @@
 						{m.admin_document_takedown_body()}
 					</Notice>
 
-					<form method="POST" action="?/remove" use:enhance class="grid gap-3">
+					<form method="POST" action="?/remove" use:enhance={guardSubmit} class="grid gap-3">
 						<label class="flex items-start gap-2 text-sm">
 							<input
 								type="checkbox"

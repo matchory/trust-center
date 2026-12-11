@@ -12,6 +12,7 @@
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import { CONTROL_STATUSES } from '#lib/content-types.ts';
 	import { CONTROL_STATUS_TONE, controlStatusLabel } from '#lib/admin/words.ts';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -56,7 +57,7 @@
 	</DescriptionList>
 </div>
 
-<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
 	<!-- The version this page loaded: saving over a newer one is refused
 	     rather than silently overwriting it (operations spec §Operations). -->
 	<input type="hidden" name="expectedUpdatedAt" value={data.control.updatedAt.toISOString()} />
@@ -117,7 +118,7 @@
 	</Panel>
 </form>
 
-<form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
+<form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
 	<!-- The version this page loaded: saving over a newer one is refused
 	     rather than silently overwriting it (operations spec §Operations). -->
 	<input type="hidden" name="expectedUpdatedAt" value={data.control.updatedAt.toISOString()} />
@@ -155,7 +156,7 @@
 	</Button>
 </form>
 
-<form method="POST" action="?/remove" use:enhance class="mt-10">
+<form method="POST" action="?/remove" use:enhance={guardSubmit} class="mt-10">
 	<Button
 		variant="danger"
 		data-testid="control-delete"
