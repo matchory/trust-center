@@ -238,6 +238,27 @@ test('rejecting a pending action leaves the control unpublished', async ({ page 
 	expect(row!.outcome).toBe('rejected');
 });
 
+// What requesters would sign is the text, which the description does not
+// carry. The agent wrote it, so it arrives as the characters it sent.
+test('a pending change to an agreement text shows the text, as text', async ({ page }) => {
+	const me = await signedIn(page, 'approver');
+	const grant = await grantFor(me);
+	const text = '# NDA\n\n<b>Keep it</b> secret.';
+	const pendingId = await createPendingAction(db, {
+		grantId: grant.id,
+		operation: 'agreements.set_body',
+		input: {
+			versionId: randomUUID(),
+			expectedUpdatedAt: new Date().toISOString(),
+			bodies: { en: text }
+		},
+		description: 'Change the text of version 2 of the agreement nda'
+	});
+	await gotoAdmin(page, '/en/admin/agents');
+
+	await expect(page.getByTestId(`pending-body-${pendingId}-en`)).toHaveText(text);
+});
+
 test('the console names the agents page in its navigation', async ({ page }) => {
 	await signedIn(page, 'approver');
 	await gotoAdmin(page, '/en/admin');

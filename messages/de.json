@@ -28,6 +28,7 @@
 	"admin_agents_never_used": "Noch nie genutzt",
 	"admin_agents_none": "Es sind keine Agenten verbunden.",
 	"admin_agents_pending": "Wartet auf Sie",
+	"admin_agents_pending_body": "Vorgeschlagener Text ({locale})",
 	"admin_agents_pending_failed": "Das ließ sich nicht ausführen ({reason}). Es wurde als fehlgeschlagen vermerkt; bitten Sie Ihren Agenten, es erneut zu versuchen.",
 	"admin_agents_pending_from": "Angefragt von {host} am {date}",
 	"admin_agents_pending_none": "Nichts wartet auf Sie.",

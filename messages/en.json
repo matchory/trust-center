@@ -28,6 +28,7 @@
 	"admin_agents_never_used": "Never used",
 	"admin_agents_none": "No agents are connected.",
 	"admin_agents_pending": "Waiting for you",
+	"admin_agents_pending_body": "Proposed text ({locale})",
 	"admin_agents_pending_failed": "That could not be done ({reason}). It was recorded as failed; ask your agent to try again.",
 	"admin_agents_pending_from": "Asked by {host} on {date}",
 	"admin_agents_pending_none": "Nothing is waiting for you.",
