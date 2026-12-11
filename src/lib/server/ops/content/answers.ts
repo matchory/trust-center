@@ -133,7 +133,8 @@ export const updateAnswerOp = defineOperation({
 				slug: answer.slug,
 				category: answer.category,
 				visibility: answer.visibility,
-				position: answer.position
+				position: answer.position,
+				updatedAt: answer.updatedAt
 			})
 			.from(answer)
 			.where(eq(answer.id, input.id));
@@ -158,6 +159,9 @@ export const updateAnswerOp = defineOperation({
 	},
 	describe: (input, current) =>
 		`${input.visibility === 'public' ? 'Publish' : 'Withdraw'} the FAQ answer ${current?.slug ?? input.slug}`,
+	// A change that waits is pinned to the version it was described from, and a
+	// stale one is a conflict at once rather than a request that fails later.
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const { id } = input;

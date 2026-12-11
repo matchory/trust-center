@@ -199,7 +199,8 @@ export const updateDocumentOp = defineOperation({
 				categoryId: document.categoryId,
 				tier: document.tier,
 				position: document.position,
-				status: document.status
+				status: document.status,
+				updatedAt: document.updatedAt
 			})
 			.from(document)
 			.where(eq(document.id, input.id));
@@ -217,6 +218,7 @@ export const updateDocumentOp = defineOperation({
 			categoryId: row.categoryId,
 			tier: row.tier,
 			position: row.position,
+			updatedAt: row.updatedAt,
 			groupIds: await documentGroupIds(ctx.db, input.id),
 			askedGroupSlugs: asked.map((group) => group.slug).sort()
 		};
@@ -255,6 +257,9 @@ export const updateDocumentOp = defineOperation({
 		const groups = current?.askedGroupSlugs.join(', ') || 'none';
 		return `Set the access groups of the published document ${slug} to: ${groups}`;
 	},
+	// A change that waits is pinned to the version it was described from, and a
+	// stale one is a conflict at once rather than a request that fails later.
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
 		const { slug, categoryId, tier, position, groupIds } = input;
@@ -317,7 +322,12 @@ export const setDocumentStatus = defineOperation({
 	role: 'approver',
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: document.slug, tier: document.tier, status: document.status })
+			.select({
+				slug: document.slug,
+				tier: document.tier,
+				status: document.status,
+				updatedAt: document.updatedAt
+			})
 			.from(document)
 			.where(eq(document.id, input.id))
 			// Locked, as an upload's is: "nothing changes" must still hold when
@@ -347,6 +357,9 @@ export const setDocumentStatus = defineOperation({
 		status: z.enum(DOCUMENT_STATUSES)
 	}),
 	output: documentAdmin,
+	// A change that waits is pinned to the version it was described from, and a
+	// stale one is a conflict at once rather than a request that fails later.
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
 		const [row] = await ctx.db

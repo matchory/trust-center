@@ -161,7 +161,8 @@ export const updateControlOp = defineOperation({
 				groupId: control.groupId,
 				status: control.status,
 				position: control.position,
-				published: control.published
+				published: control.published,
+				updatedAt: control.updatedAt
 			})
 			.from(control)
 			.where(eq(control.id, input.id));
@@ -203,6 +204,9 @@ export const updateControlOp = defineOperation({
 			shownStatus(input.status) ? 'shows it on' : 'takes it off'
 		} the portal`;
 	},
+	// A change that waits is pinned to the version it was described from, and a
+	// stale one is a conflict at once rather than a request that fails later.
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
 		const { id, evidence } = input;

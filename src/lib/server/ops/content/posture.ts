@@ -190,7 +190,8 @@ export const updatePostureOp = defineOperation({
 				linkSection: postureStatement.linkSection,
 				linkUrl: postureStatement.linkUrl,
 				position: postureStatement.position,
-				published: postureStatement.published
+				published: postureStatement.published,
+				updatedAt: postureStatement.updatedAt
 			})
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id));
@@ -240,6 +241,9 @@ export const updatePostureOp = defineOperation({
 		const renamed = input.slug === current.slug ? '' : ` and rename it ${input.slug}`;
 		return `Move the published posture statement ${current.slug} to position ${input.position}${renamed}; more than ${MAX_PUBLIC_POSTURE_STATEMENTS} are published, so this can change which ${MAX_PUBLIC_POSTURE_STATEMENTS} the portal shows`;
 	},
+	// A change that waits is pinned to the version it was described from, and a
+	// stale one is a conflict at once rather than a request that fails later.
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
 		const meta = {

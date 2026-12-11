@@ -315,6 +315,37 @@ describe('control operations', () => {
 		).toMatchObject({ code: 'conflict', field: 'slug' });
 	});
 
+	// A change that waits, sent with a version the agent read before somebody
+	// else's edit, is a conflict at once: queued, it would take a pending slot
+	// and fail only when the person confirms it (`pinUpdatedAt`).
+	it('a stale publish through an agent is a conflict, and nothing waits', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newControl(agent);
+		expect(
+			await caught(
+				run(
+					'controls.update',
+					agent,
+					updateInput(created, {
+						published: true,
+						position: 0,
+						expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
+					})
+				)
+			)
+		).toMatchObject({
+			code: 'conflict',
+			field: 'expectedUpdatedAt'
+		});
+		const waiting = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+		expect(waiting).toEqual([]);
+	});
+
 	it('publishing through an agent needs confirmation', async () => {
 		const id = await person();
 		const agent = await agentOf(id);

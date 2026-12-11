@@ -415,6 +415,66 @@ describe('document operations', () => {
 		}
 	});
 
+	// A change that waits, sent with a version the agent read before somebody
+	// else's edit, is a conflict at once: queued, it would take a pending slot
+	// and fail only when the person confirms it (`pinUpdatedAt`).
+	it('a stale tier change through an agent is a conflict, and nothing waits', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const published = await newDocument(inConsole(id), 'request');
+		await run('documents.set_status', inConsole(id), {
+			id: published.id,
+			expectedUpdatedAt: published.updatedAt,
+			status: 'published'
+		});
+		const live = await get(agent, published.id);
+		expect(
+			await caught(
+				run(
+					'documents.update',
+					agent,
+					updateInput(live, { tier: 'public', expectedUpdatedAt: '2999-01-01T00:00:00.000Z' })
+				)
+			)
+		).toMatchObject({
+			code: 'conflict',
+			field: 'expectedUpdatedAt'
+		});
+		const waiting = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+		expect(waiting).toEqual([]);
+	});
+
+	// A change that waits, sent with a version the agent read before somebody
+	// else's edit, is a conflict at once: queued, it would take a pending slot
+	// and fail only when the person confirms it (`pinUpdatedAt`).
+	it('a stale set_status through an agent is a conflict, and nothing waits', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		expect(
+			await caught(
+				run('documents.set_status', agent, {
+					id: created.id,
+					expectedUpdatedAt: '2999-01-01T00:00:00.000Z',
+					status: 'published'
+				})
+			)
+		).toMatchObject({
+			code: 'conflict',
+			field: 'expectedUpdatedAt'
+		});
+		const waiting = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+		expect(waiting).toEqual([]);
+	});
+
 	it('set_status through an agent needs confirmation; confirmed, it logs document.published with confirmedVia', async () => {
 		const { db, confirmPendingAction } = await modules();
 		const id = await person();

@@ -199,7 +199,8 @@ export const updateSubprocessorOp = defineOperation({
 				hostingProvider: subprocessor.hostingProvider,
 				dpaUrl: subprocessor.dpaUrl,
 				startedAt: subprocessor.startedAt,
-				endedAt: subprocessor.endedAt
+				endedAt: subprocessor.endedAt,
+				updatedAt: subprocessor.updatedAt
 			})
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id));
@@ -236,6 +237,9 @@ export const updateSubprocessorOp = defineOperation({
 			? `End the published subprocessor ${slug} on ${input.endedAt}: from that day the portal lists it under former subprocessors`
 			: `Remove the end date of the published subprocessor ${slug}: the portal lists it under current subprocessors, with no end date`;
 	},
+	// A change that waits is pinned to the version it was described from, and a
+	// stale one is a conflict at once rather than a request that fails later.
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
 		const meta = {

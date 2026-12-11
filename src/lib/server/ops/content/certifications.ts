@@ -172,7 +172,8 @@ export const updateCertificationOp = defineOperation({
 				published: certification.published,
 				certificateDocumentId: certification.certificateDocumentId,
 				validFrom: certification.validFrom,
-				validUntil: certification.validUntil
+				validUntil: certification.validUntil,
+				updatedAt: certification.updatedAt
 			})
 			.from(certification)
 			.where(eq(certification.id, input.id));
@@ -194,6 +195,9 @@ export const updateCertificationOp = defineOperation({
 		}),
 	describe: (input, current) =>
 		`${input.published ? 'Publish' : 'Withdraw'} the certification ${current?.slug ?? input.slug}`,
+	// A change that waits is pinned to the version it was described from, and a
+	// stale one is a conflict at once rather than a request that fails later.
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
 		const meta = {
