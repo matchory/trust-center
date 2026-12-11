@@ -147,6 +147,12 @@ describe('operations parity', () => {
 		expect(source).not.toMatch(
 			/\b(create|update|delete|set)(Certification|Subprocessor|Posture|ControlGroup|Category|Document|DocumentFile|Update)(Translation)?\b|\b(addDocumentFile|setDocumentGroups|setUpdateSubprocessors|setVersionBody|publishVersion|retireVersion)\b/
 		);
+		// The agreements' and updates' writers by name, the template's and the
+		// version's being outside the pattern above. Not followed by a colon:
+		// the template editor's form action is itself named `createVersion`.
+		expect(source).not.toMatch(
+			/\b(createTemplate|updateTemplate|setTemplateTranslation|createVersion|createUpdate|updateUpdate|deleteUpdate|setUpdateTranslation|setUpdateSubprocessors)\b(?!:)/
+		);
 		// Every exported action is a `formAction(…)`, with two exemptions. A
 		// multipart upload, which `formAction` cannot carry, is hand-written over
 		// `runOperation`, so it still goes through the same checks and the same
