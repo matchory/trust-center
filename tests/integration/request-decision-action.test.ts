@@ -1,0 +1,203 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fakeRequestEvent } from '../helpers/request-event';
+import { seedStaff } from '../setup/fixtures';
+
+/**
+ * The request detail page's decision actions, called as the route calls them.
+ * What is at stake is that the request, the audit log and the mail queue agree
+ * about a question: asked, recorded and queued, or none of the three.
+ */
+beforeAll(async () => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'request-decision-'))
+	});
+});
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	return { db: getDb(), schema };
+}
+
+const STAFF_EMAIL = 'asker@matchory.example';
+let staffId: string;
+/** Every requester this file created; the request cascades from it. */
+const emails: string[] = [];
+
+beforeAll(async () => {
+	const { db } = await modules();
+	staffId = await seedStaff(db);
+});
+
+afterAll(async () => {
+	// `audit_event` is append-only and is deliberately not swept.
+	const { db, schema } = await modules();
+	if (emails.length > 0) {
+		await db.delete(schema.outboundEmail).where(inArray(schema.outboundEmail.to, emails));
+		await db.delete(schema.requester).where(inArray(schema.requester.email, emails));
+	}
+	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
+});
+
+/** A verified request no rule decided, waiting on staff. */
+async function pendingRequest(): Promise<{ requestId: string; email: string }> {
+	const { db } = await modules();
+	const { submitRequest } = await import('../../src/lib/server/access/requests');
+	const { verifyRequest } = await import('../../src/lib/server/access/verify');
+
+	const email = `decided-${randomUUID()}@decided-${randomUUID().slice(0, 8)}.example`;
+	emails.push(email);
+
+	const { requestId, magicLinkToken } = await submitRequest(db, {
+		email,
+		name: 'Asked Person',
+		company: 'Asked GmbH',
+		justification: null,
+		documentIds: [],
+		tiers: ['request'],
+		locale: 'en',
+		linkTtlMinutes: 60
+	});
+	const verified = await verifyRequest(db, {
+		token: magicLinkToken,
+		ip: null,
+		ua: null,
+		locale: 'en',
+		grantTtlDays: 30
+	});
+	if (!verified.ok || verified.status !== 'pending') {
+		throw new Error(`fixture request is not pending — got ${JSON.stringify(verified)}`);
+	}
+
+	return { requestId, email };
+}
+
+type Outcome =
+	| { kind: 'redirect'; status: number; location: string }
+	| { kind: 'failure'; status: number; data: Record<string, unknown> }
+	| { kind: 'done' };
+
+/** Posts the decision form to one of its three actions. */
+async function submit(
+	action: 'approve' | 'deny' | 'requestInfo',
+	requestId: string,
+	fields: Record<string, string>
+): Promise<Outcome> {
+	const { actions } =
+		await import('../../src/routes/(admin)/admin/requests/[id=uuid]/+page.server');
+	const form = new FormData();
+	for (const [name, value] of Object.entries(fields)) form.set(name, value);
+
+	const event = fakeRequestEvent({
+		params: { id: requestId },
+		locals: { locale: 'en', staff: { id: staffId, email: STAFF_EMAIL } } as never
+	});
+	const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+
+	try {
+		const result = (await (actions[action] as (event: unknown) => Promise<unknown>)({
+			...event,
+			request
+		})) as { status: number; data: Record<string, unknown> } | undefined;
+		return result
+			? { kind: 'failure', status: result.status, data: result.data }
+			: { kind: 'done' };
+	} catch (thrown) {
+		// SvelteKit's `redirect` throws; anything else is the action failing.
+		const redirect = thrown as { status?: number; location?: string };
+		if (typeof redirect.location !== 'string') throw thrown;
+		return { kind: 'redirect', status: redirect.status!, location: redirect.location };
+	}
+}
+
+async function requestRow(requestId: string) {
+	const { db, schema } = await modules();
+	const [row] = await db
+		.select()
+		.from(schema.accessRequest)
+		.where(eq(schema.accessRequest.id, requestId));
+	return row!;
+}
+
+async function questionEvents(requestId: string) {
+	const { db, schema } = await modules();
+	return db
+		.select({ id: schema.auditEvent.id })
+		.from(schema.auditEvent)
+		.where(
+			and(
+				eq(schema.auditEvent.subjectId, requestId),
+				eq(schema.auditEvent.action, 'access_request.info_requested')
+			)
+		);
+}
+
+async function questionMails(email: string) {
+	const { db, schema } = await modules();
+	return db
+		.select()
+		.from(schema.outboundEmail)
+		.where(
+			and(eq(schema.outboundEmail.to, email), eq(schema.outboundEmail.template, 'request_question'))
+		);
+}
+
+describe('send a question', () => {
+	it('asks, records and queues together, or does none of the three', async () => {
+		const { db } = await modules();
+		const { requestId, email } = await pendingRequest();
+
+		// The queue refuses this one address, in the database, so the failure is
+		// the real statement's and reaches the action however it holds its handle.
+		const name = `refuse_question_${randomUUID().replaceAll('-', '')}`;
+		await db.execute(
+			sql.raw(`
+				CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS
+				$$ BEGIN RAISE EXCEPTION 'queue unavailable'; END $$;
+				CREATE TRIGGER ${name} BEFORE INSERT ON outbound_email
+				FOR EACH ROW WHEN (NEW."to" = '${email}') EXECUTE FUNCTION ${name}()
+			`)
+		);
+
+		try {
+			await expect(
+				submit('requestInfo', requestId, { question: 'Which entity signs?', questionAskedAt: '' })
+			).rejects.toThrow(/queue unavailable|Failed query/);
+		} finally {
+			await db.execute(sql.raw(`DROP TRIGGER ${name} ON outbound_email; DROP FUNCTION ${name}()`));
+		}
+
+		// Nothing went out, so nothing may say a question was asked: a marked
+		// request would refuse the operator's retry as "already asked".
+		const untouched = await requestRow(requestId);
+		expect(untouched.status).toBe('pending');
+		expect(untouched.questionAskedAt).toBeNull();
+		expect(await questionEvents(requestId)).toHaveLength(0);
+
+		// The retry of the same form, as a reload re-sends it.
+		const retried = await submit('requestInfo', requestId, {
+			question: 'Which entity signs?',
+			questionAskedAt: ''
+		});
+		expect(retried).toMatchObject({ kind: 'redirect', status: 303 });
+
+		const asked = await requestRow(requestId);
+		expect(asked.status).toBe('info_requested');
+		expect(asked.questionAskedAt).toBeInstanceOf(Date);
+		expect(await questionEvents(requestId)).toHaveLength(1);
+		expect(await questionMails(email)).toHaveLength(1);
+	});
+});

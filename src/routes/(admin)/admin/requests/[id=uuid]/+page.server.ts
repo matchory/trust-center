@@ -206,26 +206,72 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		reason: String(form.get(`reason.${templateId}`) ?? '').trim() || null
 	}));
 
+	const outstanding = requirements.filter((entry) => entry.disposition === 'required');
+	const dueDays = await acceptanceDueDays(db, config.ndaAcceptanceDueDays);
+	const scope = await acceptanceScope(db);
+
 	let outcome;
 	try {
-		outcome = await decideRequest(db, {
-			requestId: request.id,
-			staffUserId: staff.id,
-			decision,
-			documentIds,
-			tiers,
-			groupIds,
-			termDays,
-			// Not the question. `access_request.reason` outlives a requester purge
-			// and egress ships it; the question lives only in its queued mail,
-			// whose payload a purge blanks, as the retention sweep does once the
-			// mail has been sent.
-			reason,
-			requirements,
-			acceptanceDueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
-			locales: config.locales,
-			acceptanceScope: await acceptanceScope(db),
-			questionAskedAt
+		// One transaction around the decision, its event and — for a question —
+		// its mail. A request marked as asked with no mail queued refuses the
+		// operator's retry as "already asked"; an event without its decision is a
+		// line in an append-only log about something that never happened.
+		outcome = await db.transaction(async (tx) => {
+			const decided = await decideRequest(tx, {
+				requestId: request.id,
+				staffUserId: staff.id,
+				decision,
+				documentIds,
+				tiers,
+				groupIds,
+				termDays,
+				// Not the question. `access_request.reason` outlives a requester purge
+				// and egress ships it; the question lives only in its queued mail,
+				// whose payload a purge blanks, as the retention sweep does once the
+				// mail has been sent.
+				reason,
+				requirements,
+				acceptanceDueDays: dueDays,
+				locales: config.locales,
+				acceptanceScope: scope,
+				questionAskedAt
+			});
+
+			await recordEvent(tx, {
+				action: `access_request.${decided.status}`,
+				actor: { type: 'staff', id: staff.id },
+				subjectType: 'access_request',
+				subjectId: request.id,
+				ip: clientIp(event) ?? undefined,
+				ua: event.request.headers.get('user-agent') ?? undefined,
+				// No email, name, or company: spec §10 keeps requester personal data out
+				// of meta. The domain is the company's, and it is what rules match on.
+				meta: {
+					domain: request.companyDomain,
+					grantId: decided.grantId,
+					tiers,
+					groupIds,
+					termDays,
+					documentCount: documentIds.length,
+					// Which agreements were required and which excused is the part of a
+					// decision an auditor asks about. Template ids are the company's own
+					// objects, not the requester's data.
+					requirements: requirements.map((entry) => `${entry.templateId}:${entry.disposition}`)
+				}
+			});
+
+			// Not a decision, so no sign-in link: there is nothing new to open. The
+			// answer comes back by email to a person, never into the app.
+			if (decided.status === 'info_requested') {
+				await queueQuestion(tx, {
+					to: request.email,
+					locale: request.requesterLocale,
+					question,
+					replyTo: questionReplyTo(staff.email, config.mail.staffNotificationEmail)
+				});
+			}
+
+			return decided;
 		});
 	} catch (cause) {
 		// Nothing was sent. The page renders the request as it now stands, whose
@@ -245,41 +291,7 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		throw cause;
 	}
 
-	const outstanding = requirements.filter((entry) => entry.disposition === 'required');
-
-	await recordEvent(db, {
-		action: `access_request.${outcome.status}`,
-		actor: { type: 'staff', id: staff.id },
-		subjectType: 'access_request',
-		subjectId: request.id,
-		ip: clientIp(event) ?? undefined,
-		ua: event.request.headers.get('user-agent') ?? undefined,
-		// No email, name, or company: spec §10 keeps requester personal data out
-		// of meta. The domain is the company's, and it is what rules match on.
-		meta: {
-			domain: request.companyDomain,
-			grantId: outcome.grantId,
-			tiers,
-			groupIds,
-			termDays,
-			documentCount: documentIds.length,
-			// Which agreements were required and which excused is the part of a
-			// decision an auditor asks about. Template ids are the company's own
-			// objects, not the requester's data.
-			requirements: requirements.map((entry) => `${entry.templateId}:${entry.disposition}`)
-		}
-	});
-
-	// Not a decision, so no sign-in link: there is nothing new to open. The
-	// answer comes back by email to a person, never into the app.
 	if (outcome.status === 'info_requested') {
-		await queueQuestion(db, {
-			to: request.email,
-			locale: request.requesterLocale,
-			question,
-			replyTo: questionReplyTo(staff.email, config.mail.staffNotificationEmail)
-		});
-
 		// The decision form is a native POST, so without a redirect a reload
 		// re-sends it: another mail, another event. The status on the page it
 		// lands on is the confirmation.
