@@ -405,7 +405,9 @@ describe('document operations', () => {
 			const rows = await db
 				.select()
 				.from(schema.pendingAction)
-				.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+				// Without an order the newest row is wherever the heap had room.
+				.orderBy(schema.pendingAction.createdAt);
 			const description = rows.at(-1)!.description;
 			if (text) expect(description).toContain(text);
 			else expect(description).not.toContain('every visitor');
