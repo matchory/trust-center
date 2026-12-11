@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createControl, createControlGroup } from '../../src/lib/server/content/controls';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	auditEvent,
 	control,
 	controlGroup,
 	oauthClient,
@@ -71,11 +72,19 @@ async function signedIn(page: import('@playwright/test').Page, role: 'admin' | '
 async function grantFor(
 	staffId: string,
 	host = `agent-${randomUUID().slice(0, 8)}.example`,
-	resource = 'x/mcp'
+	resource = 'x/mcp',
+	extra: Partial<typeof oauthGrant.$inferInsert> = {}
 ) {
 	const [row] = await db
 		.insert(oauthGrant)
-		.values({ staffUserId: staffId, clientId, clientHost: host, resource, consentedRole: 'admin' })
+		.values({
+			staffUserId: staffId,
+			clientId,
+			clientHost: host,
+			resource,
+			consentedRole: 'admin',
+			...extra
+		})
 		.returning();
 	grants.push(row!.id);
 	return { id: row!.id, host };
@@ -245,4 +254,45 @@ test('the console names the agents page in its navigation', async ({ page }) => 
 		'href',
 		'/en/admin/agents'
 	);
+});
+
+const ISSUER = 'https://identity.anthropic.com/issuers/e2e-workspace';
+
+test('an automatically connected grant says so, and a revoked one can be allowed again', async ({
+	page
+}) => {
+	const me = await signedIn(page, 'approver');
+	const live = await grantFor(me, undefined, 'x/mcp', { issuer: ISSUER });
+	const blocked = await grantFor(me, undefined, 'x/api/v2', {
+		issuer: ISSUER,
+		revokedAt: new Date()
+	});
+	await gotoAdmin(page, '/en/admin/agents');
+
+	await expect(page.getByTestId(`agent-issuer-${live.id}`)).toContainText(
+		"Connected automatically by your organisation's Claude workspace"
+	);
+	await expect(page.getByTestId(`agent-issuer-${live.id}`)).toContainText('e2e-workspace');
+	// Not connected by anyone's consent, and not listed as a live connection.
+	await expect(page.getByTestId(`agent-grant-${blocked.id}`)).toHaveCount(0);
+
+	const row = page.getByTestId(`agent-blocked-${blocked.id}`);
+	await expect(row).toContainText(blocked.host);
+	await row.getByTestId(`agent-reallow-${blocked.id}`).click();
+	// The write landing is what is waited for; the row's absence alone would
+	// hold before the response had.
+	await expect
+		.poll(async () => {
+			const [after] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, blocked.id));
+			return after!.reallowedAt !== null;
+		})
+		.toBe(true);
+	await expect(page.getByTestId(`agent-blocked-${blocked.id}`)).toHaveCount(0);
+	const events = await db
+		.select()
+		.from(auditEvent)
+		.where(
+			and(eq(auditEvent.action, 'oauth_grant.reallowed'), eq(auditEvent.subjectId, blocked.id))
+		);
+	expect(events).toHaveLength(1);
 });

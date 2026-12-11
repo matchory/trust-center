@@ -10,6 +10,9 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	/** The issuer's own id, the last segment of its URL, which tells two workspaces apart. */
+	const issuerId = (issuer: string) => issuer.slice(issuer.lastIndexOf('/') + 1);
 </script>
 
 <PageHeader title={m.nav_agents()} />
@@ -90,6 +93,11 @@
 										: m.admin_agents_never_used()
 								].join(' · ')}
 							</span>
+							{#if grant.issuer}
+								<span class="block text-ink-muted" data-testid="agent-issuer-{grant.id}">
+									{m.admin_agents_issuer({ issuer: issuerId(grant.issuer) })}
+								</span>
+							{/if}
 						</span>
 						<form method="POST" action="?/revoke" use:enhance={guardSubmit}>
 							<input type="hidden" name="grantId" value={grant.id} />
@@ -103,3 +111,38 @@
 		{/if}
 	</Panel>
 </section>
+
+{#if data.blocked.length > 0}
+	<section class="mt-8" data-testid="agents-blocked">
+		<Panel title={m.admin_agents_blocked()}>
+			<p class="mb-3 max-w-2xl text-sm text-ink-muted">{m.admin_agents_blocked_intro()}</p>
+			<ul class="divide-y text-sm">
+				{#each data.blocked as grant (grant.id)}
+					<li class="flex flex-wrap items-center gap-3 py-2" data-testid="agent-blocked-{grant.id}">
+						<span class="min-w-0 grow">
+							<span class="block font-medium">{grant.clientHost}</span>
+							<span class="block text-ink-muted">
+								{grant.resource.endsWith('/api/v2')
+									? m.admin_agents_resource_api()
+									: m.admin_agents_resource_mcp()}
+								·
+								{[
+									...(data.isAdmin ? [grant.staffName] : []),
+									m.admin_agents_blocked_since({
+										date: formatDateTime(grant.revokedAt, data.locale)
+									})
+								].join(' · ')}
+							</span>
+						</span>
+						<form method="POST" action="?/reallow" use:enhance={guardSubmit}>
+							<input type="hidden" name="grantId" value={grant.id} />
+							<Button size="sm" data-testid="agent-reallow-{grant.id}">
+								{m.admin_agents_reallow()}
+							</Button>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		</Panel>
+	</section>
+{/if}

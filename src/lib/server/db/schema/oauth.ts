@@ -65,7 +65,7 @@ export const oauthGrant = pgTable(
 		 */
 		issuer: text('issuer'),
 		/**
-		 * Set when a person who revoked an issuer grant allowed it again, so the
+		 * Set when the person, or an admin, allowed a revoked issuer grant again, so the
 		 * grant's history shows the reversal rather than a fresh row.
 		 */
 		reallowedAt: timestamp('reallowed_at', { withTimezone: true })

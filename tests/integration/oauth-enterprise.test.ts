@@ -15,7 +15,13 @@ import { lowerRole } from '../../src/lib/server/ops/run';
 import { CLAUDE_CLIENT_ID } from '../../src/lib/server/oauth/assertion';
 import type { DocumentResponse } from '../../src/lib/server/oauth/clients';
 import { exchangeAssertion } from '../../src/lib/server/oauth/enterprise';
-import { createGrant, revokeGrant, revokeStaffGrants } from '../../src/lib/server/oauth/grants';
+import {
+	createGrant,
+	listBlockedIssuerGrants,
+	reallowGrant,
+	revokeGrant,
+	revokeStaffGrants
+} from '../../src/lib/server/oauth/grants';
 import { sweepOAuthTokens, verifyAccessToken } from '../../src/lib/server/oauth/tokens';
 
 /**
@@ -578,6 +584,26 @@ describe('exchangeAssertion', () => {
 				const tokens = await exchange(await assertion(email, { iss: OTHER_ISS }), both);
 				expect((await verifyAccessToken(db, tokens.access_token, MCP)).grantId).not.toBe(a.id);
 				expect(await grantsOf(id)).toHaveLength(3);
+			});
+
+			it('the grant listed as blocking is the one whose re-allowing lets an exchange through', async () => {
+				// The older ISS grant is the one revoked, with a newer OTHER_ISS grant
+				// live: the revocation blocks every issuer all the same.
+				const { id, email, a, b } = await connectedTwice();
+				await revokeGrant(db, { grantId: a.id, byStaffId: id });
+
+				const blocked = (await listBlockedIssuerGrants(db, { staffId: id })).map((row) => row.id);
+				expect(blocked).toEqual([a.id]);
+				await refusal(exchange(await assertion(email, { iss: OTHER_ISS }), both));
+
+				// Re-allowing a grant that is not listed changes nothing.
+				expect(await reallowGrant(db, { grantId: b.id, byStaffId: id })).toBe(false);
+				await refusal(exchange(await assertion(email), both));
+
+				expect(await reallowGrant(db, { grantId: blocked[0]!, byStaffId: id })).toBe(true);
+				expect(await listBlockedIssuerGrants(db, { staffId: id })).toEqual([]);
+				await exchange(await assertion(email, { iss: OTHER_ISS }), both);
+				await exchange(await assertion(email), both);
 			});
 
 			it('a revocation landing after the person is locked is seen', async () => {

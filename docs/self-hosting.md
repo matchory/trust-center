@@ -2480,6 +2480,70 @@ parties hold the connection, and it ends then. Either way the audit log records
 the connection ended by the system, with the reason, and the person reconnects
 the agent.
 
+### Connecting Claude automatically
+
+An organisation that uses Claude for work can have its Claude workspace
+connect its members to this deployment with no consent page: Claude vouches
+for the member with a signed identity assertion and exchanges it at
+`/oauth/token` for an access token. It is off until you trust an issuer, and
+it works only with `MCP_ENABLED=true`; without that, both settings below are
+read and ignored and every agent path answers 404.
+
+- **`AGENT_TRUSTED_ISSUERS`**: the Claude issuers you trust, separated by
+  whitespace or commas. Each is exactly
+  `https://identity.anthropic.com/issuers/<id>`, with one path segment, and is
+  compared as written, so no trailing slash or other spelling matches. Take it
+  from your Claude organisation's admin settings for enterprise-managed
+  authorization of connectors (Anthropic's connector documentation, "Enterprise-managed
+  auth", describes it). A value of any other shape stops the process at start.
+  While it is empty, the token endpoint does not offer this grant type at all.
+- **`AGENT_EMAIL_DOMAINS`**: the email domains an assertion may name, such as
+  `example.com`, separated by whitespace or commas. A domain matches exactly
+  and ignoring case; `example.com` does not cover `eu.example.com`. **Set it.**
+  Left empty, every address an issuer vouches for is accepted. The list is
+  what guards against a member of your Claude organisation whose address is
+  not a colleague's, such as a guest or a contractor.
+
+**What trusting an issuer means.** You decide, for everyone in that Claude
+organisation, that Claude may act as them here with their full role, and no
+one is asked. The agent acts with the person's current role, so a promotion
+reaches it on its next call. Trust only an organisation you control, and keep
+`AGENT_EMAIL_DOMAINS` narrow.
+
+**Who it connects.** The assertion's email address must match, in full and
+ignoring case, exactly one staff member's address; a plus tag or a dot makes
+another address. That person must have signed in to the console within the
+last `AGENT_SIGNIN_MAX_AGE_DAYS` and not be disabled. Nobody is ever created
+by this path: someone who has never signed in is refused, as is an address
+two staff records share. Claude must ask for `<BASE_URL>/mcp` or
+`<BASE_URL>/api/v2`. A refused exchange is not in the audit log, because most
+refusals have no grant to attach to; each writes one warning line to the
+server log with the issuer and the reason, never the email address.
+
+**What it makes.** One connection per person, resource and issuer, shown on
+the Agents page as "Connected automatically by your organisation's Claude
+workspace" with the issuer's id, and audited as `oauth_grant.created` with the
+issuer. The access token lasts 15 minutes and there is no refresh token:
+Claude sends a new assertion when it lapses, and each assertion works once.
+
+**Removing an issuer** from `AGENT_TRUSTED_ISSUERS` stops new exchanges for
+everyone at the next start. Tokens already issued keep working for up to 15
+minutes. To end them sooner, disconnect the connections on the Agents page.
+
+**A disconnection sticks.** When anyone disconnects an automatically
+connected connection, Claude does not simply make it again at its next
+assertion. While the most recent such connection of an issuer is
+disconnected, Claude is refused ("revoked in the trust center") for that
+person and resource through every trusted issuer, not only the one that was
+disconnected. The same holds when the system disconnected it, for example when
+SCIM deactivated the person (§15): reactivating them does not let Claude back
+in. The Agents page lists these under **Claude cannot reconnect**, to the
+person and to admins, each with **Allow again**. Clicking it, as the person or
+as an admin, lets Claude connect that person again at its next assertion, as
+a new connection; it records `oauth_grant.reallowed` with who allowed it. A
+connection the person made on the consent page is not affected: disconnecting
+one of those does not block Claude, and allowing again does not apply to it.
+
 ### In the audit log
 
 An event made through an agent names the person followed by "through agent"

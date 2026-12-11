@@ -1,4 +1,5 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, notExists, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import { oauthGrant, staffUser } from '../db/schema';
@@ -131,6 +132,8 @@ export interface GrantRow {
 	staffName: string;
 	clientHost: string;
 	resource: string;
+	/** The trusted issuer that connected it automatically; null for a grant the person consented to. */
+	issuer: string | null;
 	/** What the agent acts with now: the lower of the consented role and the person's. */
 	role: Role;
 	createdAt: Date;
@@ -146,6 +149,7 @@ export async function listGrants(db: Db, input: { staffId?: string } = {}): Prom
 			staffName: staffUser.name,
 			clientHost: oauthGrant.clientHost,
 			resource: oauthGrant.resource,
+			issuer: oauthGrant.issuer,
 			consentedRole: oauthGrant.consentedRole,
 			staffRole: staffUser.role,
 			createdAt: oauthGrant.createdAt,
@@ -173,4 +177,101 @@ export async function grantOwner(db: Db, grantId: string): Promise<string | null
 		.from(oauthGrant)
 		.where(eq(oauthGrant.id, grantId));
 	return row?.staffUserId ?? null;
+}
+
+export interface BlockedGrantRow {
+	id: string;
+	staffUserId: string;
+	staffName: string;
+	clientHost: string;
+	resource: string;
+	issuer: string;
+	revokedAt: Date;
+}
+
+/**
+ * Revoked issuer grants still blocking their tuple: the latest of its own
+ * issuer for the person, client and resource, and not allowed again. This is
+ * the exchange's own test (`enterprise.ts`, "Revocation sticks"), so what is
+ * listed here is exactly what "Allow again" has to clear for Claude to
+ * reconnect.
+ */
+export async function listBlockedIssuerGrants(
+	db: Db,
+	input: { staffId?: string } = {}
+): Promise<BlockedGrantRow[]> {
+	const newer = alias(oauthGrant, 'newer');
+	const rows = await db
+		.select({
+			id: oauthGrant.id,
+			staffUserId: oauthGrant.staffUserId,
+			staffName: staffUser.name,
+			clientHost: oauthGrant.clientHost,
+			resource: oauthGrant.resource,
+			issuer: oauthGrant.issuer,
+			revokedAt: oauthGrant.revokedAt
+		})
+		.from(oauthGrant)
+		.innerJoin(staffUser, eq(staffUser.id, oauthGrant.staffUserId))
+		.where(
+			and(
+				isNotNull(oauthGrant.issuer),
+				isNotNull(oauthGrant.revokedAt),
+				isNull(oauthGrant.reallowedAt),
+				input.staffId ? eq(oauthGrant.staffUserId, input.staffId) : undefined,
+				notExists(
+					db
+						.select({ one: sql`1` })
+						.from(newer)
+						.where(
+							and(
+								eq(newer.staffUserId, oauthGrant.staffUserId),
+								eq(newer.clientId, oauthGrant.clientId),
+								eq(newer.resource, oauthGrant.resource),
+								eq(newer.issuer, oauthGrant.issuer),
+								or(
+									gt(newer.createdAt, oauthGrant.createdAt),
+									and(eq(newer.createdAt, oauthGrant.createdAt), gt(newer.id, oauthGrant.id))
+								)
+							)
+						)
+				)
+			)
+		)
+		.orderBy(desc(oauthGrant.revokedAt));
+	return rows.map((row) => ({ ...row, issuer: row.issuer!, revokedAt: row.revokedAt! }));
+}
+
+/**
+ * Lets Claude reconnect after a revocation. Conditional, so the event is
+ * recorded only when the row changed: a double submit or a stale tab records
+ * nothing (the log is append-only).
+ */
+export async function reallowGrant(
+	db: Db,
+	input: { grantId: string; byStaffId: string }
+): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const [row] = await tx
+			.update(oauthGrant)
+			.set({ reallowedAt: new Date() })
+			.where(
+				and(
+					eq(oauthGrant.id, input.grantId),
+					isNotNull(oauthGrant.issuer),
+					isNotNull(oauthGrant.revokedAt),
+					isNull(oauthGrant.reallowedAt)
+				)
+			)
+			.returning({ clientHost: oauthGrant.clientHost, resource: oauthGrant.resource });
+		if (!row) return false;
+		await recordEvent(tx, {
+			action: 'oauth_grant.reallowed',
+			actor: { type: 'staff', id: input.byStaffId },
+			subjectType: 'oauth_grant',
+			subjectId: input.grantId,
+			meta: { clientHost: row.clientHost, resource: row.resource }
+		});
+		return true;
+	});
 }

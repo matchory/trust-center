@@ -1,7 +1,13 @@
 import { error, fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { getDb } from '#lib/server/db/instance.ts';
-import { grantOwner, listGrants, revokeGrant } from '#lib/server/oauth/grants.ts';
+import {
+	grantOwner,
+	listBlockedIssuerGrants,
+	listGrants,
+	reallowGrant,
+	revokeGrant
+} from '#lib/server/oauth/grants.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
 import {
 	confirmPendingAction,
@@ -19,11 +25,12 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals }) => {
 	const db = getDb();
 	const scope = locals.staff!.role === 'admin' ? {} : { staffId: locals.staff!.id };
-	const [grants, pending] = await Promise.all([
+	const [grants, blocked, pending] = await Promise.all([
 		listGrants(db, scope),
+		listBlockedIssuerGrants(db, scope),
 		listPendingActions(db, scope)
 	]);
-	return { grants, pending, isAdmin: locals.staff!.role === 'admin' };
+	return { grants, blocked, pending, isAdmin: locals.staff!.role === 'admin' };
 };
 
 const id = z.string().uuid();
@@ -45,6 +52,19 @@ export const actions: Actions = {
 		if (!owner) error(404, 'Not found');
 		if (owner !== locals.staff!.id && locals.staff!.role !== 'admin') error(403, 'Forbidden');
 		await revokeGrant(db, { grantId: grantId.data, byStaffId: locals.staff!.id });
+		return { saved: true };
+	},
+
+	// The owner or an admin, as for revoking: whoever may end a connection may
+	// let Claude make it again.
+	reallow: async ({ request, locals }) => {
+		const grantId = id.safeParse((await request.formData()).get('grantId'));
+		if (!grantId.success) error(404, 'Not found');
+		const db = getDb();
+		const owner = await grantOwner(db, grantId.data);
+		if (!owner) error(404, 'Not found');
+		if (owner !== locals.staff!.id && locals.staff!.role !== 'admin') error(403, 'Forbidden');
+		await reallowGrant(db, { grantId: grantId.data, byStaffId: locals.staff!.id });
 		return { saved: true };
 	},
 
