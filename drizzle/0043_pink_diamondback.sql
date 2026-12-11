@@ -4,7 +4,6 @@ CREATE TABLE "audit_event_xid" (
 	CONSTRAINT "audit_event_xid_xid_seq_pk" PRIMARY KEY("xid","seq")
 );
 --> statement-breakpoint
-ALTER TABLE "audit_event_xid" ADD CONSTRAINT "audit_event_xid_seq_audit_event_seq_fk" FOREIGN KEY ("seq") REFERENCES "public"."audit_event"("seq") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 
 -- Hand-written (backlog ACTIVITY-SCAN). `audit_event_xid` holds, for every
 -- audit event, the id of the transaction that inserted it, so
@@ -14,9 +13,11 @@ ALTER TABLE "audit_event_xid" ADD CONSTRAINT "audit_event_xid_seq_audit_event_se
 -- UPDATE every row, and the new `xmin` that gives them would make the audit
 -- sink and egress fan-out ship the whole history again.
 --
--- The trigger comes before the backfill, and the FK above has already taken
--- a SHARE ROW EXCLUSIVE lock on audit_event: no insert can land between the
--- two and be missed by both.
+-- The trigger comes before the backfill, under a lock that keeps inserts out
+-- of audit_event from here to the end of the migration: no insert can land
+-- between the two and be missed by both. The lock is the one CREATE TRIGGER
+-- and the foreign key below take anyway, taken by name so that the order of
+-- the statements after it carries no part of that guarantee.
 --
 -- `pg_current_xact_id()` is the top-level transaction's id, epoch-extended. A
 -- row's `xmin` can be a subtransaction's instead; either keeps the guarantee
@@ -27,6 +28,8 @@ ALTER TABLE "audit_event_xid" ADD CONSTRAINT "audit_event_xid_seq_audit_event_se
 -- The table is schema-qualified because a trigger runs under the caller's
 -- search_path, and pg_dump's data-only output sets it to empty: unqualified,
 -- loading audit_event from such a dump fails inside this function.
+LOCK TABLE "audit_event" IN SHARE ROW EXCLUSIVE MODE;--> statement-breakpoint
+
 CREATE FUNCTION "audit_event_record_xid"() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -50,6 +53,11 @@ CREATE TRIGGER "audit_event_record_xid"
 -- so no row's `xmin` moves.
 INSERT INTO "audit_event_xid" ("xid", "seq")
 SELECT xmin::text::bigint, "seq" FROM "audit_event";--> statement-breakpoint
+
+-- After the backfill, so the rows above are checked against audit_event once,
+-- together, rather than one lookup and one row lock each while the lock above
+-- holds every audit write back.
+ALTER TABLE "audit_event_xid" ADD CONSTRAINT "audit_event_xid_seq_audit_event_seq_fk" FOREIGN KEY ("seq") REFERENCES "public"."audit_event"("seq") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 
 -- Append-only like audit_event itself (drizzle/0003, 0004), and stricter: a
 -- row is written only by the trigger above, at depth 2, so no caller can file
