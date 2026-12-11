@@ -14,6 +14,15 @@ import { runOperation } from './run';
 export const PENDING_ACTION_TTL_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * How many actions one grant may leave undecided. Each keeps its input until
+ * it is decided, and an upload's input is its whole file, so without a bound
+ * a leaked token fills the table with whatever it sends. A person asked to
+ * decide fifty things has stopped reading them; an agent that got there is
+ * told to have some decided first.
+ */
+export const PENDING_ACTIONS_PER_GRANT = 50;
+
+/**
  * Records what an agent asked for and must not do alone. The input is the
  * parsed input, so confirming it later runs exactly what was described.
  */
@@ -22,6 +31,27 @@ export async function createPendingAction(
 	input: { grantId: string; operation: string; input: unknown; description: string; now?: Date }
 ): Promise<string> {
 	const now = input.now ?? new Date();
+
+	// The grant's row is the lock the count is taken under, held to the end of
+	// the caller's transaction: two calls at once would otherwise both count
+	// forty-nine. `no key update`, so it does not wait on the key-share lock an
+	// insert of another row referring to the grant holds. An expired action
+	// counts until the sweep has emptied its input, which is what is bounded.
+	await db
+		.select({ id: oauthGrant.id })
+		.from(oauthGrant)
+		.where(eq(oauthGrant.id, input.grantId))
+		.for('no key update');
+	const undecided = await db.$count(
+		pendingAction,
+		and(eq(pendingAction.grantId, input.grantId), isNull(pendingAction.decidedAt))
+	);
+	if (undecided >= PENDING_ACTIONS_PER_GRANT) {
+		throw new OpError('precondition', {
+			detail: `${PENDING_ACTIONS_PER_GRANT} requests of yours are already waiting for your person; ask them to confirm or reject some before asking for more`
+		});
+	}
+
 	const [row] = await db
 		.insert(pendingAction)
 		.values({
@@ -82,7 +112,11 @@ async function decidable(db: Db, id: string, staffId: string) {
 /**
  * Claims the row for a decision: the conditional update is the lock, so of
  * two confirmations (a double click, the client and the console at once)
- * exactly one finds it undecided and runs the operation.
+ * exactly one finds it undecided and runs the operation. The grant is part
+ * of the condition: revoking one rejects what it left waiting, but a call
+ * that verified its token just before can add a pending action just after,
+ * and a grant that no longer acts for its person must not act through a
+ * click either.
  */
 async function claim(db: Db, id: string, now: Date) {
 	const [row] = await db
@@ -92,11 +126,17 @@ async function claim(db: Db, id: string, now: Date) {
 			and(
 				eq(pendingAction.id, id),
 				isNull(pendingAction.decidedAt),
-				gt(pendingAction.expiresAt, now)
+				gt(pendingAction.expiresAt, now),
+				inArray(
+					pendingAction.grantId,
+					db.select({ id: oauthGrant.id }).from(oauthGrant).where(isNull(oauthGrant.revokedAt))
+				)
 			)
 		)
 		.returning();
-	if (!row) throw new OpError('conflict', { detail: 'already decided or expired' });
+	if (!row) {
+		throw new OpError('conflict', { detail: 'already decided, expired, or its grant revoked' });
+	}
 	return row;
 }
 
@@ -267,7 +307,12 @@ export async function listPendingActions(
 	input: { staffId?: string; now?: Date } = {}
 ): Promise<PendingActionRow[]> {
 	const now = input.now ?? new Date();
-	const conditions = [isNull(pendingAction.decidedAt), gt(pendingAction.expiresAt, now)];
+	const conditions = [
+		isNull(pendingAction.decidedAt),
+		gt(pendingAction.expiresAt, now),
+		// What `claim` would refuse is not offered for a decision.
+		isNull(oauthGrant.revokedAt)
+	];
 	if (input.staffId) conditions.push(eq(oauthGrant.staffUserId, input.staffId));
 	return db
 		.select({

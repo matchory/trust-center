@@ -411,4 +411,161 @@ describe('posture statement operations', () => {
 		});
 		expect(await events('posture.deleted', draft.id)).toHaveLength(1);
 	});
+
+	it('a pending delete fails as stale once the statement changed, and deletes nothing', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newStatement(inConsole(id));
+		const published = (await run(
+			'posture.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminPosture;
+		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
+		const renamed = (await run(
+			'posture.update',
+			agent,
+			updateInput(published, { published: true, slug: junk })
+		)) as AdminPosture;
+
+		// A version the agent sends is not the one kept: the server's own read is.
+		const refusal = (await caught(
+			run('posture.delete', agent, {
+				id: created.id,
+				expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
+			})
+		)) as { code: string; pendingActionId: string };
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		const [waiting] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(waiting).toMatchObject({
+			description: `Delete the published posture statement ${junk}`,
+			input: { id: created.id, expectedUpdatedAt: renamed.updatedAt }
+		});
+
+		await run(
+			'posture.update',
+			agent,
+			updateInput(renamed, { published: true, slug: created.slug })
+		);
+
+		const result = await confirmPendingAction(db, {
+			id: waiting!.id,
+			staffId: id,
+			via: 'console'
+		});
+		expect(result).toMatchObject({
+			outcome: 'failed',
+			error: { code: 'conflict', field: 'expectedUpdatedAt' }
+		});
+		expect(await run('posture.get', agent, { id: created.id })).toMatchObject({
+			slug: created.slug,
+			published: true
+		});
+		expect(await events('posture.deleted', created.id)).toHaveLength(0);
+	});
+
+	// What Postgres would refuse, or store without limit, is refused before it
+	// is asked (see controls.update).
+	it('a position and a link address beyond their bounds are invalid', async () => {
+		const id = await person();
+		const created = await newStatement(inConsole(id));
+		const refused = async (overrides: Record<string, unknown>) =>
+			caught(run('posture.update', inConsole(id), updateInput(created, overrides)));
+
+		expect(await refused({ position: 3_000_000_000 })).toMatchObject({
+			code: 'invalid',
+			field: 'position'
+		});
+		expect(
+			await refused({ linkKind: 'url', linkUrl: `https://example.com/${'x'.repeat(2_000)}` })
+		).toMatchObject({ code: 'invalid', field: 'linkUrl' });
+	});
+
+	// The portal shows the first six published statements in order
+	// (`listPublicPostureStatements`), so past six an order change decides which
+	// ones visitors see, as the published flag does.
+	it('reordering a published statement while more than six are published waits for confirmation', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const published: AdminPosture[] = [];
+		for (let index = 0; index < 7; index += 1) {
+			const created = await newStatement(inConsole(id));
+			published.push(
+				(await run(
+					'posture.update',
+					inConsole(id),
+					updateInput(created, { published: true })
+				)) as AdminPosture
+			);
+		}
+		const moved = published[6]!;
+
+		try {
+			const refusal = (await caught(
+				run('posture.update', agent, updateInput(moved, { published: true, position: -5 }))
+			)) as { code: string; pendingActionId: string };
+			expect(refusal).toMatchObject({ code: 'confirmation_required' });
+			const [waiting] = await db
+				.select()
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+			expect(waiting!.description).toBe(
+				`Move the published posture statement ${moved.slug} to position -5; more than 6 are published, so this can change which 6 the portal shows`
+			);
+			expect(await run('posture.get', agent, { id: moved.id })).toMatchObject({ position: 0 });
+
+			// What the person confirms is the move and nothing beside it.
+			expect(
+				await caught(
+					run(
+						'posture.update',
+						agent,
+						updateInput(moved, { published: true, position: -5, status: 'current' })
+					)
+				)
+			).toMatchObject({ code: 'invalid', field: 'position' });
+
+			// A change that orders nothing still needs nobody.
+			const edited = (await run(
+				'posture.update',
+				agent,
+				updateInput(moved, { published: true, status: 'current' })
+			)) as AdminPosture;
+			expect(edited.status).toBe('current');
+
+			// The edit moved the version, so the move asked for before it is stale.
+			expect(
+				await confirmPendingAction(db, { id: waiting!.id, staffId: id, via: 'console' })
+			).toMatchObject({ outcome: 'failed', error: { code: 'conflict' } });
+
+			const again = (await caught(
+				run(
+					'posture.update',
+					agent,
+					updateInput(edited, { published: true, status: 'current', position: -5 })
+				)
+			)) as { pendingActionId: string };
+			expect(
+				await confirmPendingAction(db, { id: again.pendingActionId, staffId: id, via: 'console' })
+			).toMatchObject({ outcome: 'confirmed' });
+			expect(await run('posture.get', agent, { id: moved.id })).toMatchObject({ position: -5 });
+		} finally {
+			// The count is the table's: left published, these would put every later
+			// reorder in this database past the limit.
+			await db
+				.update(schema.postureStatement)
+				.set({ published: false })
+				.where(
+					inArray(
+						schema.postureStatement.id,
+						published.map((row) => row.id)
+					)
+				);
+		}
+	});
 });
