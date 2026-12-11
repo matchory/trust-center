@@ -76,6 +76,54 @@ test('several addresses are invited one by one, and the page says what happened 
 	expect(grants).toHaveLength(2);
 });
 
+test('the send button is disabled while an invitation is being sent', async ({ page }) => {
+	// Fifty transactions take seconds, and a second click in that time would
+	// send every invitation again. The answer is held back here so the state in
+	// between can be looked at.
+	const stamp = randomUUID().slice(0, 8);
+	const addresses = [
+		`slow-a-${stamp}@slow-${stamp}.example`,
+		`slow-b-${stamp}@slow-${stamp}.example`
+	];
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants/new');
+
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/admin/grants/new', async (route) => {
+		if (route.request().method() !== 'POST') return route.continue();
+		await held;
+		await route.continue();
+	});
+
+	await page.getByTestId('invite-email').fill(addresses.join('\n'));
+	await page.getByTestId('invite-tier-request').check();
+	const send = page.getByTestId('invite-send');
+	await send.click();
+	await expect(send).toBeDisabled();
+
+	release();
+	await expect(page.getByTestId('invite-results')).toContainText('2 invited, 0 not invited');
+	await expect(send).toBeEnabled();
+
+	const people = await db
+		.select({ id: requester.id })
+		.from(requester)
+		.where(inArray(requester.email, addresses));
+	expect(
+		await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(
+				inArray(
+					accessGrant.requesterId,
+					people.map((row) => row.id)
+				)
+			)
+	).toHaveLength(2);
+});
+
 test('more addresses than one form may send are refused before any is invited', async ({
 	page
 }) => {

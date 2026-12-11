@@ -35,6 +35,10 @@
 			.map(({ domain, count }) => `${domain} (${count})`)
 			.join(', ');
 
+	// Up to fifty transactions take seconds, and a second click in that time
+	// would send every invitation again: a grant, a link and a mail apiece.
+	let sending = $state(false);
+
 	let invited = $derived(
 		form?.invited?.filter((row) => row.status === 'invited').map((row) => row.email) ?? []
 	);
@@ -100,7 +104,18 @@
 	</div>
 {/if}
 
-<form method="POST" use:enhance onreset={() => (emailText = '')} class="grid max-w-2xl gap-4">
+<form
+	method="POST"
+	use:enhance={() => {
+		sending = true;
+		return async ({ update }) => {
+			await update();
+			sending = false;
+		};
+	}}
+	onreset={() => (emailText = '')}
+	class="grid max-w-2xl gap-4"
+>
 	<Panel>
 		<div class="grid gap-4">
 			<!-- One field for one address or many: one is the single invitation as
@@ -263,7 +278,12 @@
 				</p>
 			{/if}
 
-			<Button variant="primary" data-testid="invite-send" class="justify-self-start">
+			<Button
+				variant="primary"
+				disabled={sending}
+				data-testid="invite-send"
+				class="justify-self-start"
+			>
 				{m.admin_invite_send()}
 			</Button>
 		</div>
