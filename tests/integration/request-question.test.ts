@@ -156,8 +156,8 @@ describe('a requester purge', () => {
 			throw new Error(`fixture request is not pending — got ${JSON.stringify(verified)}`);
 		}
 
-		// What the route does on "Send a question": the reason field as posted
-		// (empty here), and the question to the queue.
+		// What the route does on "Send a question": the status, and the question
+		// to the queue.
 		await decideRequest(db, {
 			requestId,
 			staffUserId: staffId,
@@ -216,6 +216,10 @@ describe('a requester purge', () => {
 				queued.map((row) => row.id)
 			)
 		);
+		// The purged requester, by id — its address is blanked too — and the
+		// request and its links cascade from it. What it wrote to `audit_event`
+		// stays: the log is append-only and refuses the delete.
+		await db.delete(requester).where(eq(requester.id, request!.requesterId!));
 		await db.delete(staffUser).where(eq(staffUser.id, staffId));
 	});
 });
@@ -287,6 +291,12 @@ describe('asking a question twice', () => {
 
 			// A colleague's tab from before the question still carries nothing.
 			await expect(ask(requestId, staffId, null)).rejects.toBeInstanceOf(QuestionNotCurrent);
+
+			// Two milliseconds of the database's own clock, so the follow-up's
+			// `now()` cannot truncate to the millisecond the first question holds.
+			// In that one case the comparison below fails, and so does the last
+			// refusal: a form carrying the old value would still match.
+			await db.execute(sql`SELECT pg_sleep(0.002)`);
 
 			// A follow-up from the page as it stands is a deliberate second question.
 			await expect(ask(requestId, staffId, posted)).resolves.toMatchObject({

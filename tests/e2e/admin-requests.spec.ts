@@ -212,7 +212,11 @@ test('a question is mailed to the requester and the request stays open', async (
 	await expect(page.getByTestId('request-detail-status')).not.toHaveText('Rückfrage gestellt');
 
 	const hint = (await page.getByTestId('decision-question-hint').textContent()) ?? '';
-	expect(hint).not.toContain('keine E-Mail versendet');
+	// One of the two sentences the rail has for a staff member with an address:
+	// where the answer lands, or that the question waits for a mail server.
+	expect(hint.trim()).toMatch(
+		/^(Schickt Ihre Frage per E-Mail an die anfragende Person\. Die Antwort geht an \S+, nicht in diese Konsole\.|Es ist kein Mailserver eingerichtet \(SMTP_URL\), daher wird die Frage jetzt nicht per E-Mail verschickt\. Sie bleibt in der Warteschlange .+)$/
+	);
 
 	await page.getByTestId('decision-question').fill(question);
 	await page.getByTestId('decision-request-info').click();
