@@ -2522,8 +2522,11 @@ address, and so does a letter outside ASCII, even one that looks like or
 lowercases to an ASCII one. An assertion whose issuer marks the address as
 not verified (`email_verified` false) is refused; one that says nothing about
 it is accepted. A connection belongs to the Claude identity (the assertion's
-subject) it was made for: while it is live, an assertion from another Claude
-identity for the same person, resource and issuer is refused. That person must have signed in to the console within the
+subject) it was made for: while that person has a live connection from an
+issuer, or one revoked and not allowed again, an assertion from another Claude
+identity through the same issuer is refused, for either resource. "Allow
+again" lets the next connection start afresh. That person must have signed in
+to the console within the
 last `AGENT_SIGNIN_MAX_AGE_DAYS` and not be disabled. Nobody is ever created
 by this path: someone who has never signed in is refused, as is an address
 two staff records share. Claude must ask for `<BASE_URL>/mcp` or
