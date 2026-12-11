@@ -265,11 +265,14 @@ export async function decideRequest(
 			// Truncated to milliseconds because that is what the value survives as
 			// in a JavaScript Date and in the form; at Postgres's microseconds the
 			// value a form posts back would never equal the one stored.
+			//
+			// `reason` is not written: it is what a denial sends, and one form posts
+			// every field, so writing it here would store a drafted reason nobody
+			// was sent, or blank a stored one.
 			const asked = await tx
 				.update(accessRequest)
 				.set({
 					status: 'info_requested',
-					reason: input.reason,
 					questionAskedAt: sql`date_trunc('milliseconds', now())`
 				})
 				.where(

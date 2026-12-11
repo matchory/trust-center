@@ -200,4 +200,26 @@ describe('send a question', () => {
 		expect(await questionEvents(requestId)).toHaveLength(1);
 		expect(await questionMails(email)).toHaveLength(1);
 	});
+
+	it('leaves the reason for the requester alone', async () => {
+		const { db, schema } = await modules();
+		const { requestId } = await pendingRequest();
+		await db
+			.update(schema.accessRequest)
+			.set({ reason: 'stored before' })
+			.where(eq(schema.accessRequest.id, requestId));
+
+		// One form posts every field, so a denial reason drafted beside the scope
+		// arrives with the question. Nothing sent it to anybody.
+		const asked = await submit('requestInfo', requestId, {
+			question: 'Which entity signs?',
+			questionAskedAt: '',
+			reason: 'a denial somebody was drafting'
+		});
+		expect(asked).toMatchObject({ kind: 'redirect', status: 303 });
+
+		const row = await requestRow(requestId);
+		expect(row.status).toBe('info_requested');
+		expect(row.reason).toBe('stored before');
+	});
 });
