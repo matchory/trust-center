@@ -351,7 +351,8 @@ fit, it logs an error naming this command, and the endpoint answers `503` with
 the same explanation instead of a log with the restored events missing from it.
 Everything else keeps working. Run the command and the endpoint serves again; no
 restart is needed. With `RUN_MIGRATIONS=false` there is no check at start, only
-the one on first use.
+the one on first use. A feed that answers but stops advancing is a different
+matter, usually a transaction left open elsewhere on the Postgres server (§14).
 
 **Run it with the app stopped.** The command locks the audit log while it works.
 If the app is running and another transaction holds the log, it waits five
@@ -401,8 +402,8 @@ a message saying to start again without a cursor, and the consumer does that.
 A backup also lacks the events written after it was taken, and their `seq`
 numbers are given to new events again, so a consumer holding events from before
 a restore must not assume that an event with a `seq` it already holds is one it
-has seen. After a move the command reports as needing no rebuild, nothing was
-lost and cursors stay valid.
+has seen. After a move that the command reports as needing no rebuild, nothing
+was lost and cursors stay valid.
 
 The audit log is append-only at the database level: `DELETE`, `TRUNCATE`, and
 any `UPDATE` other than clearing `ip`, `ua`, and `actor_id` are refused by
@@ -1958,6 +1959,21 @@ exceeds its per-minute budget — `API_RATE_LIMIT_PER_MINUTE`, 120 by default; s
 database has been restored or moved and the operator has not yet run the
 command in §6: nothing is wrong with the request, and it succeeds unchanged once
 they have. Responses are `no-store` and set no cookie.
+
+**An event is served once every transaction older than it has ended, on the
+whole Postgres server.** The feed serves only events written by transactions
+older than the oldest one still running, which the app reads as
+`pg_snapshot_xmin(pg_current_snapshot())`: that counts every database on the
+server, not only this one. On a server shared with other databases, a
+transaction anywhere that has written something and stays open (a long batch
+job, a session left idle in a transaction, a prepared transaction nobody
+committed) holds delivery back until it ends; read-only transactions and
+replication slots do not. Nothing is lost: the events are served, in order,
+once it ends. It shows as a feed that stops advancing while the app keeps
+writing, and event egress (§12) and the audit sink (§13) wait the same way.
+`SELECT datname, pid, state, xact_start, backend_xid FROM pg_stat_activity
+WHERE backend_xid IS NOT NULL ORDER BY xact_start` names the oldest such
+transaction first, and `pg_prepared_xacts` lists prepared ones.
 
 **The contract is additive.** New action names appear whenever this product
 grows a feature, without a `/v2` and without warning. A consumer must ignore
