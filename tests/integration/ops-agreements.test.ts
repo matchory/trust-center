@@ -422,8 +422,7 @@ describe('agreement operations', () => {
 		const refusal = (await caught(
 			run('agreements.set_body', agent, {
 				versionId: version.id,
-				// The version kept is the server's own read, not one the agent sent.
-				expectedUpdatedAt: '2999-01-01T00:00:00.000Z',
+				expectedUpdatedAt: version.updatedAt,
 				bodies: { en: changed }
 			})
 		)) as { code: string; pendingActionId: string };
@@ -445,6 +444,40 @@ describe('agreement operations', () => {
 			actorGrantId: agent.via.grantId,
 			meta: { locales: ['en'], confirmedVia: 'console' }
 		});
+	});
+
+	it('a stale set_body on a published version is a conflict, not a request', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const { template, version } = await newPublished(inConsole(id));
+		// A person's edit lands after the agent read the version.
+		const edited = (await run('agreements.set_body', inConsole(id), {
+			versionId: version.id,
+			expectedUpdatedAt: version.updatedAt,
+			bodies: { en: '# Mutual NDA\n\nThe person’s text.' }
+		})) as Version;
+
+		// Queued, the stale request would carry the server's newer version and,
+		// confirmed, overwrite the person's edit with text written before it.
+		for (const stale of [version.updatedAt, '2999-01-01T00:00:00.000Z']) {
+			expect(
+				await caught(
+					run('agreements.set_body', agent, {
+						versionId: version.id,
+						expectedUpdatedAt: stale,
+						bodies: { en: '# Mutual NDA\n\nThe agent’s text.' }
+					})
+				)
+			).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
+		}
+		expect(
+			await db
+				.select()
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+		).toEqual([]);
+		expect((await versionOf(template.id, version.id)).bodies.en).toEqual(edited.bodies.en);
 	});
 
 	it('a pending set_body confirmed after the version was accepted is refused', async () => {

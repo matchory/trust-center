@@ -73,18 +73,29 @@ export const deleteInput = z.object({
 
 /**
  * An operation's `pin` for a row under `expectedUpdatedAt`: the version read
- * with the state the description was written from, over anything the agent
- * sent. A pending delete names the row by a slug read when it was asked for,
- * so without it an agent could rename a row for the asking, rename it back,
- * and have its person confirm deleting something they never saw named. An
- * agent's own value is not kept, or it could send the version it is about to
- * produce.
+ * with the state the description was written from. A pending delete names the
+ * row by a slug read when it was asked for, so without it an agent could
+ * rename a row for the asking, rename it back, and have its person confirm
+ * deleting something they never saw named.
+ *
+ * A version the agent sent must be that one. It may not supply the version
+ * it is about to produce, and one it read before somebody else's edit is a
+ * conflict, not a request: replaced by the server's, the stale change would
+ * wait for a person and, confirmed, overwrite the edit it never saw. Only a
+ * call that sends none (a delete) has the server's pinned.
  */
 export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
 	input: I,
 	current: { updatedAt: Date } | null
 ): I {
-	return current ? { ...input, expectedUpdatedAt: current.updatedAt.toISOString() } : input;
+	if (!current) return input;
+	if (
+		input.expectedUpdatedAt !== undefined &&
+		Date.parse(input.expectedUpdatedAt) !== current.updatedAt.getTime()
+	) {
+		throw new OpError('conflict', { field: 'expectedUpdatedAt' });
+	}
+	return { ...input, expectedUpdatedAt: current.updatedAt.toISOString() };
 }
 
 /**

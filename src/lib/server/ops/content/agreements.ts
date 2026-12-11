@@ -286,8 +286,9 @@ type LockedVersion = Awaited<ReturnType<typeof lockedVersion>>;
 
 /**
  * The version a publish or retire runs on, checked against what the caller
- * saw when it sent one. Either is optional: the console's buttons send none,
- * and a pending action always carries the server's own (`pinUpdatedAt`).
+ * saw when it sent one. It is optional: the console's buttons send none, and
+ * a pending action always carries the one its description was read with
+ * (`pinUpdatedAt`).
  */
 async function versionFor(
 	ctx: OpContext,

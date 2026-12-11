@@ -396,13 +396,20 @@ describe('certification operations', () => {
 			updateInput(published, { published: true, slug: junk })
 		)) as AdminCertification;
 
-		// A version the agent sends is not the one kept: the server's own read is.
-		const refusal = (await caught(
-			run('certifications.delete', agent, {
-				id: created.id,
-				expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
-			})
-		)) as { code: string; pendingActionId: string };
+		// A version the agent sends must be the current one: a made-up one is a
+		// conflict, not a request. Sent none, the server's own read is pinned.
+		expect(
+			await caught(
+				run('certifications.delete', agent, {
+					id: created.id,
+					expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
+				})
+			)
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
+		const refusal = (await caught(run('certifications.delete', agent, { id: created.id }))) as {
+			code: string;
+			pendingActionId: string;
+		};
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		const [waiting] = await db
 			.select()

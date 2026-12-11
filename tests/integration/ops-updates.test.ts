@@ -422,13 +422,19 @@ describe('update operations', () => {
 		const agent = await agentOf(id);
 		const created = await newUpdate(agent);
 
-		// The version kept is the server's own read, not one the agent sent.
-		const refusal = (await caught(
-			run(
-				'updates.update',
-				agent,
-				updateInput(created, { publishedAt: PAST, expectedUpdatedAt: '2999-01-01T00:00:00.000Z' })
+		// A version the agent sends must be the current one: a made-up one is a
+		// conflict, not a request.
+		expect(
+			await caught(
+				run(
+					'updates.update',
+					agent,
+					updateInput(created, { publishedAt: PAST, expectedUpdatedAt: '2999-01-01T00:00:00.000Z' })
+				)
 			)
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
+		const refusal = (await caught(
+			run('updates.update', agent, updateInput(created, { publishedAt: PAST }))
 		)) as { code: string; pendingActionId: string };
 		expect((await pending(refusal.pendingActionId)).input).toMatchObject({
 			expectedUpdatedAt: created.updatedAt
