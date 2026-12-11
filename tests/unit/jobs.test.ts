@@ -131,3 +131,22 @@ describe('startJobRunner', () => {
 		errors.mockRestore();
 	});
 });
+
+describe('the first tick', () => {
+	it('comes a minute after start for a job whose interval is longer, then on its interval', async () => {
+		vi.useFakeTimers();
+		runJob.mockResolvedValue({ ran: false });
+		const sweeps = () => runJob.mock.calls.filter(([, name]) => name === 'storage:sweep').length;
+
+		startJobRunner();
+		await vi.advanceTimersByTimeAsync(59_000);
+		expect(sweeps()).toBe(0);
+
+		// A deployment restarted more often than daily would otherwise never sweep.
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(sweeps()).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+		expect(sweeps()).toBe(2);
+	});
+});

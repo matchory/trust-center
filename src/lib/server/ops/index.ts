@@ -1,0 +1,29 @@
+import { ANSWER_OPERATIONS } from './content/answers';
+import { CERTIFICATION_OPERATIONS } from './content/certifications';
+import { CONTROL_GROUP_OPERATIONS } from './content/control-groups';
+import { CONTROL_OPERATIONS } from './content/controls';
+import { DOCUMENT_CATEGORY_OPERATIONS } from './content/document-categories';
+import { DOCUMENT_OPERATIONS } from './content/documents';
+import { POSTURE_OPERATIONS } from './content/posture';
+import { SUBPROCESSOR_OPERATIONS } from './content/subprocessors';
+import { listOperations, registerOperation } from './registry';
+
+/**
+ * Every operation the product exposes, registered once on first import
+ * (operations spec §Operations). The console, MCP and later the JSON API read
+ * the same registry, so an operation exists in all of them or in none.
+ */
+for (const op of [
+	...CONTROL_OPERATIONS,
+	...CONTROL_GROUP_OPERATIONS,
+	...DOCUMENT_CATEGORY_OPERATIONS,
+	...DOCUMENT_OPERATIONS,
+	...ANSWER_OPERATIONS,
+	...CERTIFICATION_OPERATIONS,
+	...SUBPROCESSOR_OPERATIONS,
+	...POSTURE_OPERATIONS
+])
+	registerOperation(op);
+
+export { getOperation, listOperations } from './registry';
+export { listOperations as operations };

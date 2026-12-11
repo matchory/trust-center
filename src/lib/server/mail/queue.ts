@@ -69,6 +69,10 @@ export async function drainOutbox(
 			SELECT id, "to", template, locale, payload, attempts
 			FROM outbound_email
 			WHERE status = 'pending' AND next_attempt_at <= now()
+				-- A question waits seven days for a mail server, then is withdrawn
+				-- (expireUnsentQuestions). That sweep runs every six hours, so the
+				-- drain is what keeps the console's "seven days" exact.
+				AND NOT (template = 'request_question' AND created_at < now() - interval '7 days')
 			ORDER BY next_attempt_at
 			LIMIT ${options.limit}
 			FOR UPDATE SKIP LOCKED
@@ -108,6 +112,10 @@ export async function drainOutbox(
 					mailer.send({
 						to: row.to,
 						from,
+						// From the payload, like the attachments: the template reads the same
+						// value to decide whether its copy may say "reply to this email", so
+						// the header and the sentence cannot disagree.
+						replyTo: typeof row.payload.replyTo === 'string' ? row.payload.replyTo : undefined,
 						subject: rendered.subject,
 						text: rendered.text,
 						attachments

@@ -2,15 +2,15 @@ import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { DocumentStatus, DocumentTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
-import { recordEvent } from '../audit';
+import { recordEvent, type AuditActor } from '../audit';
 import type { Db } from '../db';
-import type { StorageAdapter } from '../storage';
 import {
 	document,
 	documentCategory,
 	documentCategoryTranslation,
 	documentFile,
-	documentTranslation
+	documentTranslation,
+	type ConfirmedVia
 } from '../db/schema';
 
 export type { DocumentStatus, DocumentTier } from '../../content-types';
@@ -40,9 +40,9 @@ export interface PublicDocument {
 	isFileFallback: boolean;
 	/**
 	 * The later of the document's last edit and its newest current file. An
-	 * upload never touches the document row, yet a new version is the change a
-	 * reviewer most wants dated. Carried for gated rows too: a date is not a
-	 * download URL.
+	 * upload stamps the document row too (`addDocumentFile`), but a file row
+	 * written any other way does not, and a new version is the change a reviewer
+	 * most wants dated. Carried for gated rows too: a date is not a download URL.
 	 */
 	updatedAt: Date;
 }
@@ -397,36 +397,40 @@ export async function updateDocument(
 }
 
 /**
- * Deletes a document, every stored object of its files, and records the
- * event, in one transaction. The objects are deleted before the commit, not
- * after it: a storage failure then rolls the rows back, so the action fails
- * visibly and a retry still finds every key. Deleting after the commit left an
- * object nothing named when the store failed, and the throw skipped the audit
- * event for a deletion that had happened. Repeating a delete is safe, because
- * a missing object counts as deleted.
+ * Deletes a document with its files and records the event, inside the
+ * caller's transaction, and returns the storage keys of the files. Their
+ * objects are the caller's to delete once that transaction has committed:
+ * deleted inside it, a rollback after the delete (a later statement, the
+ * COMMIT, a confirmation around the operation) leaves rows naming objects
+ * that are gone. Deleted after it, a store that fails leaves an object no row
+ * names, which the storage sweep collects.
  */
 export async function deleteDocument(
 	db: Db,
-	input: { id: string; staffUserId: string; ip: string | undefined; storage: StorageAdapter }
-): Promise<void> {
-	await db.transaction(async (tx) => {
-		const files = await tx
-			.select({ storageKey: documentFile.storageKey })
-			.from(documentFile)
-			.where(eq(documentFile.documentId, input.id));
+	input: {
+		id: string;
+		actor: AuditActor;
+		ip: string | undefined;
+		ua?: string;
+	}
+): Promise<string[]> {
+	const files = await db
+		.select({ storageKey: documentFile.storageKey })
+		.from(documentFile)
+		.where(eq(documentFile.documentId, input.id));
 
-		await tx.delete(document).where(eq(document.id, input.id));
-		for (const file of files) await input.storage.delete(file.storageKey);
+	await db.delete(document).where(eq(document.id, input.id));
 
-		await recordEvent(tx, {
-			action: 'document.deleted',
-			actor: { type: 'staff', id: input.staffUserId },
-			subjectType: 'document',
-			subjectId: input.id,
-			ip: input.ip,
-			meta: { files: files.length }
-		});
+	await recordEvent(db, {
+		action: 'document.deleted',
+		actor: input.actor,
+		subjectType: 'document',
+		subjectId: input.id,
+		ip: input.ip,
+		ua: input.ua,
+		meta: { files: files.length }
 	});
+	return files.map((file) => file.storageKey);
 }
 
 export async function setDocumentTranslation(
@@ -472,7 +476,8 @@ export interface NewDocumentFile {
 }
 
 /**
- * Adds the next version for a (document, locale) and makes it current.
+ * Adds the next version for a (document, locale), makes it current, and moves
+ * the document's version (`touchDocument`).
  *
  * The order inside the transaction matters: the previous current row is
  * cleared *before* the new one is inserted, because the partial unique index
@@ -506,26 +511,41 @@ export async function addDocumentFile(db: Db, input: NewDocumentFile): Promise<s
 			.returning({ id: documentFile.id });
 
 		if (!row) throw new Error('failed to insert document file');
+		await touchDocument(tx, input.documentId);
 		return row.id;
 	});
 }
 
 /**
- * Removes a file row and its stored object, and records the event, in one
- * transaction, for the reason `deleteDocument` gives. Returns whether the file
- * existed on that document; nothing is recorded when it did not, so a double
- * submit does not log a second deletion.
+ * A document's files are part of what its version stands for: a person
+ * confirming a pending publish has read the draft's files, and the publish is
+ * checked against the version it was asked under. A file added or removed
+ * without moving that version would go live, or be missing, under a
+ * confirmation given for something else.
+ */
+async function touchDocument(db: Pick<Db, 'update'>, documentId: string): Promise<void> {
+	await db.update(document).set({ updatedAt: new Date() }).where(eq(document.id, documentId));
+}
+
+/**
+ * Removes a file row and records the event, in one transaction, and returns
+ * the row's storage key, whose object is the caller's to delete once its
+ * transaction has committed, for the reason `deleteDocument` gives. Returns
+ * null when the file did not exist on that document, and records nothing then,
+ * so a double submit does not log a second deletion.
  */
 export async function deleteDocumentFile(
 	db: Db,
 	input: {
 		fileId: string;
 		documentId: string;
-		staffUserId: string;
+		actor: AuditActor;
 		ip: string | undefined;
-		storage: StorageAdapter;
+		ua?: string;
+		/** Set when a person confirmed an agent's pending deletion. */
+		confirmedVia?: ConfirmedVia;
 	}
-): Promise<boolean> {
+): Promise<string | null> {
 	return db.transaction(async (tx) => {
 		const [row] = await tx
 			.delete(documentFile)
@@ -533,18 +553,22 @@ export async function deleteDocumentFile(
 			// document deletes nothing and records no event under the wrong one.
 			.where(and(eq(documentFile.id, input.fileId), eq(documentFile.documentId, input.documentId)))
 			.returning({ storageKey: documentFile.storageKey });
-		if (!row) return false;
+		if (!row) return null;
 
-		await input.storage.delete(row.storageKey);
+		await touchDocument(tx, input.documentId);
 		await recordEvent(tx, {
 			action: 'document_file.deleted',
-			actor: { type: 'staff', id: input.staffUserId },
+			actor: input.actor,
 			subjectType: 'document_file',
 			subjectId: input.fileId,
 			ip: input.ip,
-			meta: { documentId: input.documentId }
+			ua: input.ua,
+			meta: {
+				documentId: input.documentId,
+				...(input.confirmedVia && { confirmedVia: input.confirmedVia })
+			}
 		});
-		return true;
+		return row.storageKey;
 	});
 }
 
@@ -552,6 +576,7 @@ export interface AdminCategory {
 	id: string;
 	slug: string;
 	position: number;
+	updatedAt: Date;
 	names: Record<string, string>;
 }
 
@@ -569,6 +594,7 @@ export async function listCategories(db: Db): Promise<AdminCategory[]> {
 		id: row.id,
 		slug: row.slug,
 		position: row.position,
+		updatedAt: row.updatedAt,
 		names: Object.fromEntries((byCategory.get(row.id) ?? []).map((n) => [n.locale, n.name]))
 	}));
 }
@@ -593,7 +619,7 @@ export async function updateCategory(
 ): Promise<boolean> {
 	const changed = await db
 		.update(documentCategory)
-		.set(input)
+		.set({ ...input, updatedAt: new Date() })
 		.where(eq(documentCategory.id, id))
 		.returning({ id: documentCategory.id });
 	return changed.length > 0;
@@ -605,13 +631,20 @@ export async function setCategoryTranslation(
 	locale: string,
 	values: { name: string }
 ): Promise<void> {
-	await db
-		.insert(documentCategoryTranslation)
-		.values({ categoryId, locale, ...values })
-		.onConflictDoUpdate({
-			target: [documentCategoryTranslation.categoryId, documentCategoryTranslation.locale],
-			set: values
-		});
+	await db.transaction(async (tx) => {
+		await tx
+			.insert(documentCategoryTranslation)
+			.values({ categoryId, locale, ...values })
+			.onConflictDoUpdate({
+				target: [documentCategoryTranslation.categoryId, documentCategoryTranslation.locale],
+				set: values
+			});
+		// A translation edit is an edit of the category: the version a caller saw is stale after it.
+		await tx
+			.update(documentCategory)
+			.set({ updatedAt: new Date() })
+			.where(eq(documentCategory.id, categoryId));
+	});
 }
 
 export async function deleteCategory(db: Db, id: string): Promise<boolean> {

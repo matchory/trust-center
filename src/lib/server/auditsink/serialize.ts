@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 /** Bumped when AUDIT_COLUMNS changes, so historical objects stay unambiguous. */
-export const SERIALIZATION_VERSION = 1;
+export const SERIALIZATION_VERSION = 2;
 
 /**
  * Every column of audit_event, in the order the wire format emits them.
@@ -24,7 +24,11 @@ export const AUDIT_COLUMNS = [
 	'ip',
 	'ua',
 	'request_id',
-	'meta'
+	'meta',
+	// Version 2: who acted through which agent (operations spec §Audit
+	// attribution). Appended, so a version 1 reader's keys keep their order.
+	'actor_grant_id',
+	'actor_client_host'
 ] as const;
 
 /**
@@ -38,7 +42,8 @@ export const AUDIT_SELECT = `
 	seq::text AS seq,
 	to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
 	actor_type, actor_id, action, subject_type, subject_id, ip, ua, request_id,
-	meta::text AS meta
+	meta::text AS meta,
+	actor_grant_id::text AS actor_grant_id, actor_client_host
 `;
 
 export interface AuditRowText {
@@ -54,6 +59,8 @@ export interface AuditRowText {
 	ua: string | null;
 	request_id: string | null;
 	meta: string | null;
+	actor_grant_id: string | null;
+	actor_client_host: string | null;
 }
 
 /**

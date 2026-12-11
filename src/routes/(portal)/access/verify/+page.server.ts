@@ -4,7 +4,7 @@ import { defaultGrantDays } from '#lib/server/access/grants.ts';
 import { consumeSignInLink, verifyRequest } from '#lib/server/access/verify.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import {
 	createRequesterSession,
 	REQUESTER_SESSION_COOKIE,
@@ -36,7 +36,7 @@ export const actions: Actions = {
 		// A missing client address falls back to a shared bucket rather than
 		// skipping the check — the same choice the request form makes.
 		const limited = await consumeRateLimit(db, {
-			key: rateLimitKey('verify:ip', ip ?? 'unknown'),
+			key: rateLimitKey('verify:ip', limiterAddress(ip)),
 			limit: 20,
 			windowSeconds: 3600
 		});

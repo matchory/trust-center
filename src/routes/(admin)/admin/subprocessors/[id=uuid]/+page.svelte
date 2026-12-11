@@ -7,6 +7,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -27,9 +28,20 @@
 
 <PageHeader title={data.subprocessor.name} />
 
+<!-- Either form refused because the record changed since this page loaded:
+     a person's edit, or their agent's, landed first. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
+
 <p class="mb-8 font-mono text-sm text-ink-muted">{data.subprocessor.slug}</p>
 
-<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
+	<!-- The version this page loaded: saving over a newer one is refused
+	     rather than silently overwriting it (operations spec §Operations). -->
+	<input type="hidden" name="expectedUpdatedAt" value={data.subprocessor.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_slug()}>
@@ -56,8 +68,16 @@
 				<Input name="hostingProvider" value={data.subprocessor.hostingProvider ?? ''} />
 			</Field>
 
-			<Field label={m.admin_dpa_url()}>
-				<Input name="dpaUrl" type="url" value={data.subprocessor.dpaUrl ?? ''} />
+			<Field
+				label={m.admin_dpa_url()}
+				error={form?.field === 'dpaUrl' ? m.admin_dpa_url_error() : null}
+			>
+				<Input
+					name="dpaUrl"
+					type="url"
+					invalid={form?.field === 'dpaUrl'}
+					value={data.subprocessor.dpaUrl ?? ''}
+				/>
 			</Field>
 
 			<Field label={m.admin_started_at()}>
@@ -94,7 +114,10 @@
 	</Panel>
 </form>
 
-<form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
+<form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
+	<!-- The version this page loaded: saving over a newer one is refused
+	     rather than silently overwriting it (operations spec §Operations). -->
+	<input type="hidden" name="expectedUpdatedAt" value={data.subprocessor.updatedAt.toISOString()} />
 	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}
 			<Panel>
@@ -130,7 +153,7 @@
 	</Button>
 </form>
 
-<form method="POST" action="?/remove" use:enhance class="mt-10">
+<form method="POST" action="?/remove" use:enhance={guardSubmit} class="mt-10">
 	<Button
 		variant="danger"
 		data-testid="subprocessor-delete"

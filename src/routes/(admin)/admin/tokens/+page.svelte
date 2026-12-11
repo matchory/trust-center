@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -141,7 +142,7 @@
 
 {#snippet revokeCell(row: Row)}
 	{#if !row.revokedAt}
-		<form method="POST" action="?/revoke" use:enhance>
+		<form method="POST" action="?/revoke" use:enhance={guardSubmit}>
 			<input type="hidden" name="id" value={row.id} />
 			<Button size="sm" data-testid="token-revoke-{row.id}">{m.admin_revoke()}</Button>
 		</form>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Download } from '@lucide/svelte';
 	import { REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import AccessPill from '#lib/components/portal/AccessPill.svelte';
 	import Band from '#lib/components/portal/Band.svelte';
@@ -9,6 +10,7 @@
 	import SearchField from '#lib/components/portal/SearchField.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StandPanel from '#lib/components/portal/StandPanel.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -20,11 +22,15 @@
 
 	const documentsId = $props.id();
 
+	// The operator's own words for this locale when they wrote them (settings,
+	// branding); otherwise the product's, which are true for every operator.
 	let title = $derived(
-		data.hasOrganizationName
-			? m.portal_home_title({ organisation: data.branding.organizationName })
-			: m.portal_home_title_we()
+		data.branding.homeTitle[data.locale] ??
+			(data.hasOrganizationName
+				? m.portal_home_title({ organisation: data.branding.organizationName })
+				: m.portal_home_title_we())
 	);
+	let lead = $derived(data.branding.homeLead[data.locale] ?? m.portal_home_lead());
 	let hasPanel = $derived(
 		data.certifications.length > 0 ||
 			data.posture.length > 0 ||
@@ -45,7 +51,7 @@
 <Seo
 	baseUrl={data.baseUrl}
 	{title}
-	description={m.portal_home_lead()}
+	description={lead}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -61,9 +67,12 @@
 		: ''}"
 >
 	<div>
-		<!-- The title carries the organisation's name, which can be one long word. -->
+		<!-- The title carries the organisation's name, or the operator's own title,
+		     either of which can be one long word; so can the operator's lead. -->
 		<h1 class="max-w-[15ch] p-title text-balance wrap-anywhere">{title}</h1>
-		<p class="mt-5 max-w-[46ch] p-lead text-ink-muted">{m.portal_home_lead()}</p>
+		<p class="mt-5 max-w-[46ch] p-lead text-ink-muted wrap-anywhere" data-testid="home-lead">
+			{lead}
+		</p>
 		<!-- Nothing to search on an empty portal, and a field that can only answer
 		     "nothing matches" would be a dead end. -->
 		{#if data.sections.length > 0}
@@ -71,11 +80,38 @@
 				<SearchField action={localizePath('/search', data.locale)} />
 			</div>
 		{/if}
-		{#if data.hasRestricted}
-			<p class="mt-6">
-				<a data-testid="home-restricted" href={requestHref} class="p-link inline-block leading-6">
-					{m.portal_home_restricted_link()}
-				</a>
+		<!-- P1 draws the pack's button here, beside the restricted link. -->
+		{#if data.publicPack || data.hasRestricted}
+			<div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3">
+				{#if data.publicPack}
+					<!-- A plain native POST, never `use:enhance`: the answer is the archive
+					     as a download, and it works without JavaScript. POST so nothing
+					     that follows links builds one; no token in the form, so the page
+					     stays the same for every visitor (the route says why). -->
+					<form
+						method="POST"
+						action={localizePath('/documents/pack', data.locale)}
+						class="p-noprint"
+					>
+						<Button type="submit" variant="secondary" data-testid="home-public-pack">
+							<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}
+						</Button>
+					</form>
+				{/if}
+				{#if data.hasRestricted}
+					<a data-testid="home-restricted" href={requestHref} class="p-link inline-block leading-6">
+						{m.portal_home_restricted_link()}
+					</a>
+				{/if}
+			</div>
+		{/if}
+		{#if data.publicPack && data.packBusy}
+			<p
+				role="status"
+				class="p-noprint mt-3 max-w-[46ch] p-small"
+				data-testid="home-public-pack-busy"
+			>
+				{m.portal_home_public_pack_busy()}
 			</p>
 		{/if}
 	</div>

@@ -135,6 +135,24 @@ test('the grants list links each row to its detail view', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/grants');
 
-	await page.getByTestId(`grant-${grantId}`).getByRole('link', { name: email }).click();
+	// `exact`: the row's Open action is named "Öffnen: {email}", and a substring
+	// match would find both links.
+	await page
+		.getByTestId(`grant-${grantId}`)
+		.getByRole('link', { name: email, exact: true })
+		.click();
 	await expect(page).toHaveURL(new RegExp(`/de/admin/grants/${grantId}$`));
+});
+
+test('an invitation to an address longer than a mail server accepts is refused', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants/new');
+
+	// Well formed, so length is the only thing refusing it.
+	await page.getByTestId('invite-email').fill(`long@${'a.'.repeat(300)}example`);
+	await page.getByTestId('invite-send').click();
+
+	await expect(page.getByTestId('invite-error')).toBeVisible();
 });

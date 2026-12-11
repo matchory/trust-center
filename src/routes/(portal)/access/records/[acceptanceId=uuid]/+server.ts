@@ -3,7 +3,7 @@ import { and, eq, isNotNull } from 'drizzle-orm';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ndaAcceptance, ndaTemplate, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { getStorage, StorageObjectNotFound } from '#lib/server/storage/index.ts';
 import type { RequestHandler } from './$types';
@@ -25,7 +25,7 @@ export const GET: RequestHandler = async (event) => {
 	const ip = clientIp(event);
 
 	const limited = await consumeRateLimit(db, {
-		key: rateLimitKey('download:ip', ip ?? 'unknown'),
+		key: rateLimitKey('download:ip', limiterAddress(ip)),
 		limit: 120,
 		windowSeconds: 3600
 	});

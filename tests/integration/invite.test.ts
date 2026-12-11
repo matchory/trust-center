@@ -4,8 +4,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
 	InviteDeniedByRule,
 	inviteRequester,
-	InviteRejected
+	inviteRequesters,
+	InviteRejected,
+	InviteSkipped,
+	skippedInvitations
 } from '../../src/lib/server/access/requests';
+import { MAX_BULK_INVITES } from '../../src/lib/admin/invite-addresses';
 import { createRule } from '../../src/lib/server/access/rules';
 import { grantState, mayDownload } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
@@ -13,6 +17,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
 	accessGroup,
+	accessRequest,
 	accessRule,
 	auditEvent,
 	document as documentTable,
@@ -33,7 +38,7 @@ import {
 } from '../../src/lib/server/identity/requester';
 import { activateGrants } from '../../src/lib/server/nda/activation';
 import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
-import { seedAgreement, seedDocument, seedStaff } from '../setup/fixtures';
+import { seedAgreement, seedDocument, seedRequest, seedStaff } from '../setup/fixtures';
 
 const LOCALES = ['de', 'en'];
 const BASE_URL = 'https://trust.example';
@@ -162,6 +167,7 @@ afterAll(async () => {
 
 	if (requesterIds.length > 0) {
 		await db.delete(accessGrant).where(inArray(accessGrant.requesterId, requesterIds));
+		await db.delete(accessRequest).where(inArray(accessRequest.requesterId, requesterIds));
 		await db.delete(ndaAcceptance).where(inArray(ndaAcceptance.requesterId, requesterIds));
 		await db.delete(requesterSession).where(inArray(requesterSession.requesterId, requesterIds));
 		await db.delete(magicLink).where(inArray(magicLink.requesterId, requesterIds));
@@ -302,12 +308,15 @@ describe('inviteRequester', () => {
 
 	it('keeps what a returning prospect declared themselves', async () => {
 		const input = invitation();
-		const { requesterId } = await inviteRequester(db, input);
+		const { requesterId, grantId } = await inviteRequester(db, input);
 
 		await db
 			.update(requesterTable)
 			.set({ name: 'Self Declared', company: 'Self GmbH' })
 			.where(eq(requesterTable.id, requesterId));
+		// Revoked, or the second invitation would be skipped as one the person
+		// already holds.
+		await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
 
 		// A second invitation to the same address must not overwrite the identity
 		// the person gave at their own verification with what an operator typed.
@@ -415,7 +424,14 @@ describe('an invitation whose scope carries an agreement', () => {
 		// §9.9's return-visit fast path, reached from the invite side: the
 		// acceptance already exists, so the grant has nothing to wait on.
 		const first = invitation({ documentIds: [], groupIds: [gatedGroup] });
-		const { requesterId } = await inviteRequester(db, first);
+		const { requesterId, grantId: firstGrant } = await inviteRequester(db, first);
+		// The first invitation is waiting on this acceptance, so it is live and a
+		// second would be skipped; a person returning after it was revoked is the
+		// case the fast path serves.
+		await db
+			.update(accessGrant)
+			.set({ revokedAt: new Date() })
+			.where(eq(accessGrant.id, firstGrant));
 
 		await recordAcceptance(db, {
 			requesterId,
@@ -575,5 +591,312 @@ describe('an invitation to a domain a deny rule covers', () => {
 
 		const input = invitation({ email: `invitee-${randomUUID().slice(0, 8)}@sub.${base}` });
 		await expect(inviteRequester(db, input)).resolves.toBeDefined();
+	});
+});
+
+describe('inviteRequesters', () => {
+	/**
+	 * `invitation()` as the shared half of a bulk invitation. Its address and
+	 * name are dead weight here — `inviteRequesters` sets both per address — so
+	 * its address is taken back off the cleanup list, as no row will carry it.
+	 */
+	function shared() {
+		const input = invitation();
+		emails.pop();
+		return input;
+	}
+
+	/** An address the cleanup knows about, at the given domain. */
+	function address(domain: string) {
+		const email = `bulk-${randomUUID().slice(0, 8)}@${domain}`;
+		emails.push(email);
+		return email;
+	}
+
+	async function invitedEvents(grantIds: string[]) {
+		return db
+			.select()
+			.from(auditEvent)
+			.where(
+				and(inArray(auditEvent.subjectId, grantIds), eq(auditEvent.action, 'access_grant.invited'))
+			);
+	}
+
+	it('invites each address on its own: a grant, an event and a mail apiece', async () => {
+		const stamp = randomUUID().slice(0, 8);
+		const first = address(`one-${stamp}.example`);
+		const second = address(`two-${stamp}.example`);
+
+		const outcomes = await inviteRequesters(db, [first, second], shared());
+
+		expect(outcomes).toEqual([
+			{ email: first, status: 'invited', mailQueued: true },
+			{ email: second, status: 'invited', mailQueued: true }
+		]);
+
+		const people = await db
+			.select({ id: requesterTable.id, email: requesterTable.email })
+			.from(requesterTable)
+			.where(inArray(requesterTable.email, [first, second]));
+		expect(people).toHaveLength(2);
+
+		const grants = await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(
+				inArray(
+					accessGrant.requesterId,
+					people.map((row) => row.id)
+				)
+			);
+		expect(grants).toHaveLength(2);
+
+		// Exactly what two single invitations would have written: one event per
+		// grant, each carrying its own domain and no address.
+		const events = await invitedEvents(grants.map((row) => row.id));
+		expect(events).toHaveLength(2);
+		expect(events.map((event) => (event.meta as { domain: string }).domain).sort()).toEqual(
+			[`one-${stamp}.example`, `two-${stamp}.example`].sort()
+		);
+
+		const mail = await db
+			.select({ to: outboundEmail.to, template: outboundEmail.template })
+			.from(outboundEmail)
+			.where(inArray(outboundEmail.to, [first, second]));
+		expect(mail.map((row) => row.template)).toEqual(['invite', 'invite']);
+	});
+
+	it('refuses one address and invites the rest', async () => {
+		const base = `bulk-denied-${randomUUID().slice(0, 8)}.example`;
+		ruleIds.push(
+			await createRule(db, {
+				pattern: `*.${base}`,
+				action: 'deny',
+				tiers: [],
+				priority: 10,
+				requiredLabelId: null,
+				note: null
+			})
+		);
+
+		const fine = address(`bulk-fine-${randomUUID().slice(0, 8)}.example`);
+		const denied = address(`sub.${base}`);
+
+		const outcomes = await inviteRequesters(db, ['not-an-address', denied, fine], shared());
+
+		// A deny rule is refused rather than confirmed past: one checkbox for a
+		// whole paste would be a confirmation nobody read. The pattern is named so
+		// the operator can find the rule, and the single form is where to confirm.
+		expect(outcomes).toEqual([
+			{ email: 'not-an-address', status: 'refused', reason: 'invalid' },
+			{ email: denied, status: 'refused', reason: 'deny', pattern: `*.${base}` },
+			{ email: fine, status: 'invited', mailQueued: true }
+		]);
+
+		// The refusal rolled back only itself.
+		const people = await db
+			.select({ email: requesterTable.email })
+			.from(requesterTable)
+			.where(inArray(requesterTable.email, [denied, fine]));
+		expect(people.map((row) => row.email)).toEqual([fine]);
+
+		const queued = await db
+			.select({ to: outboundEmail.to })
+			.from(outboundEmail)
+			.where(inArray(outboundEmail.to, [denied, fine]));
+		expect(queued.map((row) => row.to)).toEqual([fine]);
+	});
+
+	it('reports a scope nobody can be given on every address, and invites nobody', async () => {
+		const only = address(`bulk-empty-${randomUUID().slice(0, 8)}.example`);
+
+		const outcomes = await inviteRequesters(db, [only], {
+			...shared(),
+			documentIds: [],
+			tiers: [],
+			groupIds: []
+		});
+
+		expect(outcomes).toEqual([{ email: only, status: 'refused', reason: 'scope' }]);
+	});
+
+	it('reports an address whose mail could not be queued as invited, not refused', async () => {
+		const target = address(`bulk-nomail-${randomUUID().slice(0, 8)}.example`);
+
+		// The queue insert fails after the invitation's transaction committed.
+		// Only the outer handle's `insert` into `outbound_email` is refused: the
+		// transaction runs on its own handle, so the grant, its event and the
+		// link are written as usual.
+		const failingQueue = new Proxy(db, {
+			get(target, property, receiver) {
+				const value = Reflect.get(target, property, receiver);
+				if (property !== 'insert') return value;
+				return (table: unknown) => {
+					if (table === outboundEmail) throw new Error('queue unavailable');
+					return (value as (table: unknown) => unknown).call(target, table);
+				};
+			}
+		}) as Db;
+
+		const outcomes = await inviteRequesters(failingQueue, [target], shared());
+
+		expect(outcomes).toEqual([{ email: target, status: 'invited', mailQueued: false }]);
+
+		const [person] = await db
+			.select({ id: requesterTable.id })
+			.from(requesterTable)
+			.where(eq(requesterTable.email, target));
+		const grants = await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(eq(accessGrant.requesterId, person!.id));
+		expect(grants).toHaveLength(1);
+		expect(await invitedEvents(grants.map((row) => row.id))).toHaveLength(1);
+		expect(await db.select().from(outboundEmail).where(eq(outboundEmail.to, target))).toHaveLength(
+			0
+		);
+	});
+
+	it('refuses an address longer than an address can be', async () => {
+		// 254 characters is the longest address a mailbox can have. The bound
+		// also keeps anything that walks a domain label by label from being handed
+		// an arbitrarily long one.
+		const domain = `${Array.from({ length: 120 }, () => 'a').join('.')}.bulk-long.example`;
+		const tooLong = `someone@${domain}`.padStart(255, 'x');
+		const fine = address(`bulk-short-${randomUUID().slice(0, 8)}.example`);
+
+		const outcomes = await inviteRequesters(db, [tooLong, fine], {
+			...shared(),
+			documentIds: [],
+			tiers: [],
+			groupIds: []
+		});
+
+		// The empty scope is what the address that passed is refused for, so the
+		// two reasons tell the length check apart from everything after it.
+		expect(outcomes).toEqual([
+			{ email: tooLong, status: 'refused', reason: 'invalid' },
+			{ email: fine, status: 'refused', reason: 'scope' }
+		]);
+	});
+
+	it(`refuses more than ${MAX_BULK_INVITES} addresses before inviting any`, async () => {
+		const domain = `bulk-many-${randomUUID().slice(0, 8)}.example`;
+		const many = Array.from({ length: MAX_BULK_INVITES + 1 }, () => address(domain));
+
+		await expect(inviteRequesters(db, many, shared())).rejects.toThrow(InviteRejected);
+
+		const people = await db
+			.select({ id: requesterTable.id })
+			.from(requesterTable)
+			.where(inArray(requesterTable.email, many));
+		expect(people).toHaveLength(0);
+	});
+});
+
+describe('an address that already holds access or has asked for it', () => {
+	/** What an invitation writes, counted for one requester and one address. */
+	async function written(requesterId: string, email: string) {
+		const grants = await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(eq(accessGrant.requesterId, requesterId));
+		const mail = await db.select().from(outboundEmail).where(eq(outboundEmail.to, email));
+		const events = await db
+			.select()
+			.from(auditEvent)
+			.where(
+				and(
+					inArray(auditEvent.subjectId, grants.length > 0 ? grants.map((row) => row.id) : ['']),
+					eq(auditEvent.action, 'access_grant.invited')
+				)
+			);
+		return { grants: grants.length, mail: mail.length, events: events.length };
+	}
+
+	it('skips an address holding a live grant, and writes nothing for it', async () => {
+		const input = invitation();
+		const { requesterId } = await inviteRequester(db, input);
+		const before = await written(requesterId, input.email);
+		expect(before).toEqual({ grants: 1, mail: 1, events: 1 });
+
+		await expect(inviteRequester(db, input)).rejects.toThrow(InviteSkipped);
+		await expect(inviteRequester(db, input)).rejects.toMatchObject({ reason: 'holds_grant' });
+
+		const outcomes = await inviteRequesters(db, [input.email], input);
+		expect(outcomes).toEqual([{ email: input.email, status: 'skipped', reason: 'holds_grant' }]);
+
+		expect(await written(requesterId, input.email)).toEqual(before);
+	});
+
+	it('counts a grant still waiting on its agreement as held', async () => {
+		const input = invitation({ documentIds: [], groupIds: [gatedGroup] });
+		const { inert } = await inviteRequester(db, input);
+		expect(inert).toBe(true);
+
+		await expect(inviteRequester(db, input)).rejects.toMatchObject({ reason: 'holds_grant' });
+	});
+
+	it('skips an address with a request waiting for a decision', async () => {
+		const input = invitation();
+		const [person] = await db
+			.insert(requesterTable)
+			.values({
+				email: input.email,
+				name: 'Asked Already',
+				company: 'Asked GmbH',
+				companyDomain: input.email.split('@')[1]!,
+				locale: 'de'
+			})
+			.returning({ id: requesterTable.id });
+
+		for (const status of ['pending', 'info_requested']) {
+			const requestId = await seedRequest(db, { requesterId: person!.id, status });
+
+			const outcomes = await inviteRequesters(db, [input.email], input);
+			expect(outcomes).toEqual([{ email: input.email, status: 'skipped', reason: 'open_request' }]);
+
+			await db.delete(accessRequest).where(eq(accessRequest.id, requestId));
+		}
+
+		expect(await written(person!.id, input.email)).toEqual({ grants: 0, mail: 0, events: 0 });
+	});
+
+	it('invites again once the earlier grant is revoked or the request decided', async () => {
+		const input = invitation();
+		const { requesterId, grantId } = await inviteRequester(db, input);
+		await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
+		await seedRequest(db, { requesterId, status: 'denied' });
+
+		const outcomes = await inviteRequesters(db, [input.email], input);
+		expect(outcomes).toEqual([{ email: input.email, status: 'invited', mailQueued: true }]);
+	});
+
+	it('lets only one of two concurrent invitations to the same address through', async () => {
+		const input = invitation();
+
+		const settled = await Promise.allSettled([
+			inviteRequester(db, input),
+			inviteRequester(db, input)
+		]);
+
+		expect(settled.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+		const refused = settled.find((result) => result.status === 'rejected');
+		expect((refused as PromiseRejectedResult).reason).toBeInstanceOf(InviteSkipped);
+
+		const [person] = await db
+			.select({ id: requesterTable.id })
+			.from(requesterTable)
+			.where(eq(requesterTable.email, input.email));
+		expect((await written(person!.id, input.email)).grants).toBe(1);
+	});
+
+	it('answers which of several addresses would be skipped, for the hourly count', async () => {
+		const held = invitation();
+		await inviteRequester(db, held);
+		const fresh = invitation().email;
+
+		const skipped = await skippedInvitations(db, [held.email.toUpperCase(), fresh]);
+		expect(skipped).toEqual(new Map([[held.email.toUpperCase(), 'holds_grant']]));
 	});
 });

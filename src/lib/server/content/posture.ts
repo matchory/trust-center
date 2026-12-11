@@ -158,6 +158,7 @@ export interface AdminPosture {
 	linkUrl: string | null;
 	published: boolean;
 	position: number;
+	updatedAt: Date;
 	translations: { locale: string; label: string; statement: string }[];
 }
 

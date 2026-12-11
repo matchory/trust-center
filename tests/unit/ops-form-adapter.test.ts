@@ -1,0 +1,132 @@
+import { fail, isHttpError } from '@sveltejs/kit';
+import type { AdminActionFailure } from '../../src/lib/server/admin/actions';
+import { describe, expect, it, vi } from 'vitest';
+import {
+	formAction,
+	formFailure,
+	translationsFromForm
+} from '../../src/lib/server/ops/adapters/form';
+import { OpError } from '../../src/lib/server/ops/errors';
+
+// The runner needs a database; the adapter's own mapping of what it throws does not.
+const refusal = vi.hoisted(() => ({ cause: undefined as unknown }));
+vi.mock('../../src/lib/server/ops/run', () => ({
+	runOperation: async () => {
+		throw refusal.cause;
+	}
+}));
+
+function thrown(fn: () => unknown): unknown {
+	try {
+		fn();
+	} catch (error) {
+		return error;
+	}
+	throw new Error('expected a throw');
+}
+
+// The console keeps its failure shapes when its actions move onto operations
+// (operations spec §Transports): pages read `form.field`, `form.locale` and
+// `form.message`, and nothing about them may change.
+describe('formFailure maps each OpError code to the console’s failure shape', () => {
+	it('invalid → 400 naming the top-level field, and the locale for a translation', () => {
+		expect(formFailure(new OpError('invalid', { field: 'evidence.0' }), 'slug')).toMatchObject({
+			status: 400,
+			data: { field: 'evidence' }
+		});
+		expect(
+			formFailure(new OpError('invalid', { field: 'title', locale: 'de' }), 'slug')
+		).toMatchObject({ status: 400, data: { field: 'title', locale: 'de' } });
+		expect(formFailure(new OpError('invalid'), 'slug')).toMatchObject({
+			status: 400,
+			data: { field: 'slug' }
+		});
+	});
+
+	it('conflict on a value → 409 duplicate; on expectedUpdatedAt → 409 stale', () => {
+		expect(formFailure(new OpError('conflict', { field: 'slug' }), 'slug')).toMatchObject({
+			status: 409,
+			data: { field: 'slug', message: 'duplicate' }
+		});
+		expect(
+			formFailure(new OpError('conflict', { field: 'expectedUpdatedAt' }), 'slug')
+		).toMatchObject({ status: 409, data: { field: 'expectedUpdatedAt', message: 'stale' } });
+	});
+
+	it('not_found → 404 and forbidden → 403, as errors', () => {
+		const missing = thrown(() => formFailure(new OpError('not_found'), 'slug'));
+		expect(isHttpError(missing) && missing.status).toBe(404);
+		const refused = thrown(() => formFailure(new OpError('forbidden'), 'slug'));
+		expect(isHttpError(refused) && refused.status).toBe(403);
+	});
+
+	it('precondition → 409 naming it', () => {
+		expect(formFailure(new OpError('precondition', { field: 'status' }), 'slug')).toMatchObject({
+			status: 409,
+			data: { field: 'status', message: 'precondition' }
+		});
+	});
+
+	it('anything that is not an OpError is rethrown untouched', () => {
+		const fault = new Error('connection refused');
+		expect(thrown(() => formFailure(fault, 'slug'))).toBe(fault);
+	});
+});
+
+describe('translationsFromForm', () => {
+	it('reads field.locale inputs for the given locales into the operation’s shape', () => {
+		const form = new FormData();
+		form.set('title.de', 'Verschlüsselung');
+		form.set('description.de', '');
+		form.set('title.en', 'Encryption');
+		form.set('title.fr', 'Chiffrement');
+
+		expect(translationsFromForm(form, ['de', 'en'], ['title', 'description'])).toEqual({
+			de: { title: 'Verschlüsselung', description: '' },
+			en: { title: 'Encryption' }
+		});
+	});
+});
+
+describe('formAction onFailure', () => {
+	const request = () => new Request('http://localhost/', { method: 'POST', body: new FormData() });
+	const event = () =>
+		({
+			request: request(),
+			locals: { staff: { id: 'staff' }, locale: 'en' },
+			getClientAddress: () => '127.0.0.1',
+			params: {}
+		}) as never;
+
+	it('onFailure’s failure replaces the default mapping', async () => {
+		refusal.cause = new OpError('invalid', { field: 'name', locale: 'de' });
+		const action = formAction({} as never, {
+			read: () => ({ id: 'row' }),
+			fallbackField: 'id',
+			onFailure: (cause, _event, input) =>
+				cause.field === 'name'
+					? fail<AdminActionFailure>(400, {
+							field: `name.${(input as { id: string }).id}`,
+							locale: cause.locale
+						})
+					: undefined
+		});
+		expect(await action(event())).toMatchObject({
+			status: 400,
+			data: { field: 'name.row', locale: 'de' }
+		});
+	});
+
+	it('a hook that returns nothing leaves the default mapping', async () => {
+		refusal.cause = new OpError('conflict', { field: 'slug' });
+		const action = formAction({} as never, {
+			read: () => ({}),
+			fallbackField: 'id',
+			onFailure: () => {}
+		});
+		expect(await action(event())).toMatchObject({
+			status: 409,
+			data: { field: 'slug', message: 'duplicate' }
+		});
+	});
+});

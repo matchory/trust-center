@@ -73,6 +73,22 @@ export async function gotoAdmin(page: Page, path: string) {
  * click can outrun the action. Wait for the POST to come back before asserting
  * on anything the action wrote.
  *
+ * The response is not the end of a submit either. The enhanced form then
+ * reloads the page's data and applies the result, and until it has, the page
+ * shows what it showed before: on a versioned editor a second submit in between
+ * carries the old `expectedUpdatedAt` and is refused as stale. Every enhanced
+ * console form goes through `guardSubmit`, which marks the root element
+ * `data-submitting` from the submit to the end of that reload, so this also
+ * waits for the mark to go. It is set before the request leaves, so it cannot
+ * be missed by looking after the response.
+ *
+ * A form outside the guard never sets the mark, and for one this returns on
+ * the response. Three call sites post one: the token mint (`token-create`) and
+ * the request decision (`decision-approve`) are native POSTs, and the portal's
+ * agreement acceptance (`agreement-accept`) is enhanced but a portal form, which
+ * the guard does not touch. Assert on what the action wrote, as a locator that
+ * arrives, before acting on the page again.
+ *
  * Here rather than in a spec for the same reason as `signInAs`: Playwright
  * refuses to let one test file import another, so each spec that needed this
  * was inlining its own copy.
@@ -84,6 +100,7 @@ export async function submitAndWait(page: Page, testId: string, action: string) 
 		),
 		page.getByTestId(testId).click()
 	]);
+	await page.waitForFunction(() => !('submitting' in document.documentElement.dataset));
 }
 
 /**

@@ -122,7 +122,8 @@ export const nullStorage: StorageAdapter = {
 	async stat() {
 		return null;
 	},
-	async delete() {}
+	async delete() {},
+	async *list() {}
 };
 
 /**

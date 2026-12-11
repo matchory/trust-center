@@ -8,6 +8,7 @@
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -28,9 +29,24 @@
 
 <PageHeader title={data.certification.framework} />
 
+<!-- Either form refused because the record changed since this page loaded:
+     a person's edit, or their agent's, landed first. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
+
 <p class="mb-8 font-mono text-sm text-ink-muted">{data.certification.slug}</p>
 
-<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
+	<!-- The version this page loaded: saving over a newer one is refused
+	     rather than silently overwriting it (operations spec §Operations). -->
+	<input
+		type="hidden"
+		name="expectedUpdatedAt"
+		value={data.certification.updatedAt.toISOString()}
+	/>
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_slug()}>
@@ -42,7 +58,7 @@
 			</Field>
 
 			<Field label={m.admin_issuer()}>
-				<Input name="issuer" value={data.certification.issuer} />
+				<Input name="issuer" value={data.certification.issuer ?? ''} />
 			</Field>
 
 			<Field label={m.admin_valid_from()}>
@@ -53,7 +69,12 @@
 				<Input type="date" name="validUntil" value={dateValue(data.certification.validUntil)} />
 			</Field>
 
-			<Field label={m.admin_certificate()}>
+			<!-- The one way this field fails: the document was deleted after the page
+			     loaded, and the operation names the field (`foreignKeyFields`). -->
+			<Field
+				label={m.admin_certificate()}
+				error={form?.field === 'certificateDocumentId' ? m.admin_error_missing_document() : null}
+			>
 				<Select name="certificateDocumentId" data-testid="certification-document">
 					<option value="">—</option>
 					{#each data.documents as doc (doc.id)}
@@ -85,7 +106,14 @@
 	</Panel>
 </form>
 
-<form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
+<form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
+	<!-- The version this page loaded: saving over a newer one is refused
+	     rather than silently overwriting it (operations spec §Operations). -->
+	<input
+		type="hidden"
+		name="expectedUpdatedAt"
+		value={data.certification.updatedAt.toISOString()}
+	/>
 	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}
 			<Panel>
@@ -112,7 +140,7 @@
 	</Button>
 </form>
 
-<form method="POST" action="?/remove" use:enhance class="mt-10">
+<form method="POST" action="?/remove" use:enhance={guardSubmit} class="mt-10">
 	<Button
 		variant="danger"
 		data-testid="certification-delete"

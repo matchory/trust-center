@@ -6,6 +6,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -17,7 +18,15 @@
 
 <PageHeader title={m.admin_groups()} />
 
-<form method="POST" action="?/create" use:enhance class="mb-8 grid gap-3">
+<!-- A row refused because it changed since this page loaded: one notice for
+     the list, whichever row was saved. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
+
+<form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_slug()}>
@@ -48,8 +57,14 @@
 <ul class="divide-y rounded border border-line bg-panel">
 	{#each data.groups as group (group.id)}
 		<li class="p-4" data-testid="group-row-{group.slug}">
-			<form method="POST" action="?/update" use:enhance class="flex flex-wrap items-end gap-3">
+			<form
+				method="POST"
+				action="?/update"
+				use:enhance={guardSubmit}
+				class="flex flex-wrap items-end gap-3"
+			>
 				<input type="hidden" name="id" value={group.id} />
+				<input type="hidden" name="expectedUpdatedAt" value={group.updatedAt.toISOString()} />
 				<span class="font-medium">{group.names[data.locale] ?? group.slug}</span>
 				<span class="font-mono text-sm text-ink-muted">{group.slug}</span>
 

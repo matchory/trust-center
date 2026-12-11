@@ -154,6 +154,13 @@ export interface AppConfig {
 	 * (inbound API spec §3.6).
 	 */
 	apiRateLimitPerMinute: number;
+	/** Agents through OAuth and MCP; `enabled` gates every endpoint they use. */
+	mcp: {
+		enabled: boolean;
+		agentSignInMaxAgeDays: number;
+		/** MCP calls one grant may make per minute. */
+		rateLimitPerMinute: number;
+	};
 	mail: {
 		smtpUrl: string | undefined;
 		from: string;
@@ -424,6 +431,19 @@ function buildSchema(compiledLocales: readonly string[]) {
 			// misconfiguration that takes the API down silently.
 			API_RATE_LIMIT_PER_MINUTE: blankAsUndefined(
 				z.coerce.number().int().min(1).max(60_000)
+			).default(120),
+			// Agents through OAuth and MCP (operations spec §Identity and OAuth).
+			// Off by default: a deployment that never connects an agent serves no
+			// OAuth endpoint at all.
+			MCP_ENABLED: booleanFlag,
+			// How long an agent outlives its person's last sign-in. A refresh past
+			// it is refused, so a demotion or removal at the IdP reaches the agent
+			// within this window even without SCIM.
+			AGENT_SIGNIN_MAX_AGE_DAYS: blankAsUndefined(z.coerce.number().int().min(1).max(90)).default(
+				7
+			),
+			MCP_RATE_LIMIT_PER_MINUTE: blankAsUndefined(
+				z.coerce.number().int().min(1).max(60_000)
 			).default(120)
 		})
 		.superRefine((value, ctx) => {
@@ -624,6 +644,11 @@ export function parseConfig(
 		ndaAcceptanceDueDays: parsed.NDA_ACCEPTANCE_DUE_DAYS,
 		ndaFontDir: parsed.NDA_FONT_DIR,
 		apiRateLimitPerMinute: parsed.API_RATE_LIMIT_PER_MINUTE,
+		mcp: {
+			enabled: parsed.MCP_ENABLED,
+			agentSignInMaxAgeDays: parsed.AGENT_SIGNIN_MAX_AGE_DAYS,
+			rateLimitPerMinute: parsed.MCP_RATE_LIMIT_PER_MINUTE
+		},
 		mail: {
 			smtpUrl: parsed.SMTP_URL,
 			from: parsed.MAIL_FROM,

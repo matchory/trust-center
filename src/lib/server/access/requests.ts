@@ -1,24 +1,35 @@
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import { localizePath } from '../../i18n/locale';
 import { recordEvent } from '../audit';
 import { groupByKey } from '../collections';
 import {
+	accessGrant,
 	accessRequest,
 	accessRequestDocument,
 	accessRequestTier,
 	document,
 	documentTranslation,
+	outboundEmail,
 	requester
 } from '../db/schema';
 import { issueMagicLink } from '../identity/magic-link';
 import { domainOf, findOrCreateInvitedRequester } from '../identity/requester';
 import { activateGrants } from '../nda/activation';
-import { proposeRequirements, recordRequirements } from '../nda/requirements';
+import {
+	DefaultTemplateMissing,
+	proposeRequirements,
+	recordRequirements,
+	RequirementNotRenderable
+} from '../nda/requirements';
+import { replyToAddress } from '../mail/address';
 import { enqueueEmail } from '../mail/queue';
-import { countGrantDocuments, countGrantScope, createGrant } from './grants';
+import { countGrantDocuments, countGrantScope, createGrant, grantIsLive } from './grants';
 import { labelIdsForDomain } from './labels';
 import { decideFromRules, listRules } from './rules';
 import { honouredTiers, PHASE_TIERS, requestTiers, setRequestTiers } from './scope';
+import { z } from 'zod';
+import { MAX_BULK_INVITES } from '../../admin/invite-addresses';
+import { OPEN_REQUEST_STATUSES } from '../../access-types';
 import type { AccessRequestStatus, ScopeTier } from '../../access-types';
 import type { RequestSegment } from '../../admin-types';
 import type { AcceptanceScope } from '../../nda-types';
@@ -171,6 +182,14 @@ export type Decision = 'approve' | 'deny' | 'request_info';
 /** A decision the server will not apply. Surfaced to staff, unlike RequestRejected. */
 export class DecisionRejected extends Error {}
 
+/**
+ * "Send a question" from a form rendered before the request last changed: a
+ * double submit, or a colleague's older tab. Not a `DecisionRejected`, because
+ * the page answers it differently — nothing was sent, and the request as it now
+ * stands is what the operator should look at before asking again.
+ */
+export class QuestionNotCurrent extends Error {}
+
 export interface DecideRequestInput {
 	requestId: string;
 	staffUserId: string;
@@ -195,6 +214,12 @@ export interface DecideRequestInput {
 	 * here only for the fast path below; the route owns the lookup.
 	 */
 	acceptanceScope: AcceptanceScope;
+	/**
+	 * `request_info` only: the request's `questionAskedAt` as the form showed it,
+	 * null when it showed none. The question is written only while the request
+	 * still holds this value.
+	 */
+	questionAskedAt?: Date | null;
 }
 
 /**
@@ -233,13 +258,43 @@ export async function decideRequest(
 		if (input.decision === 'request_info') {
 			// Deliberately leaves decidedAt and decidedByStaffId null: asking a
 			// question is not a decision, and the request stays in the queue.
-			await tx
+			//
+			// One conditional statement, not the status check above: the form
+			// carries the `questionAskedAt` it was rendered with, so of two submits
+			// of one form only the first still matches, and the second — a double
+			// click, or a colleague's older tab — mails nobody. A later question
+			// from a freshly loaded page carries the new value and is asked.
+			//
+			// Truncated to milliseconds because that is what the value survives as
+			// in a JavaScript Date and in the form; at Postgres's microseconds the
+			// value a form posts back would never equal the one stored.
+			//
+			// `reason` is not written: it is what a denial sends, and one form posts
+			// every field, so writing it here would store a drafted reason nobody
+			// was sent, or blank a stored one.
+			const asked = await tx
 				.update(accessRequest)
-				.set({ status: 'info_requested', reason: input.reason })
-				.where(eq(accessRequest.id, request.id));
+				.set({
+					status: 'info_requested',
+					questionAskedAt: sql`date_trunc('milliseconds', now())`
+				})
+				.where(
+					and(
+						eq(accessRequest.id, request.id),
+						notInArray(accessRequest.status, ['approved', 'denied']),
+						input.questionAskedAt
+							? eq(accessRequest.questionAskedAt, input.questionAskedAt)
+							: isNull(accessRequest.questionAskedAt)
+					)
+				)
+				.returning({ id: accessRequest.id });
+
+			if (asked.length === 0) throw new QuestionNotCurrent();
 
 			return { status: 'info_requested', grantId: null, active: false };
 		}
+
+		await withdrawPendingQuestions(tx, request.id);
 
 		if (input.decision === 'deny') {
 			await tx
@@ -332,6 +387,86 @@ export async function decideRequest(
 	});
 }
 
+/**
+ * Settles every question about this request that is still waiting to be sent,
+ * the way `purgeRequester` settles a pending row: out of the drain's reach, and
+ * the payload — the question's only copy — gone with it.
+ *
+ * A deployment without `SMTP_URL` keeps a question queued indefinitely, and one
+ * that configures a mail server later drains everything still pending. Without
+ * this, a requester approved or denied months ago would then be asked a
+ * question about that request. In the decision's transaction, so a decision
+ * that rolls back withdraws nothing.
+ *
+ * `last_error` stays empty. The column's CHECK admits a closed set of send
+ * failures and the purge's marker, and this is neither: no send was attempted.
+ */
+async function withdrawPendingQuestions(tx: Db, requestId: string): Promise<void> {
+	await tx
+		.update(outboundEmail)
+		.set({ status: 'failed', payload: {} })
+		.where(
+			and(
+				eq(outboundEmail.template, 'request_question'),
+				eq(outboundEmail.status, 'pending'),
+				sql`${outboundEmail.payload}->>'requestId' = ${requestId}`
+			)
+		);
+}
+
+/**
+ * Where the requester's answer to a question goes: the staff member who asked,
+ * else the deployment's staff notification address, else nowhere.
+ *
+ * The asker first because the question is theirs and so is the follow-up. This
+ * is the one mail that names a staff member to a requester — every other
+ * template deliberately does not — and it does so only in a header the
+ * requester needs in order to answer at all. Nothing comes back into the app,
+ * so without an address the mail must not ask for a reply: a reply to the
+ * sending address may reach nobody. `null` is what tells the template so.
+ */
+export function questionReplyTo(
+	staffEmail: string | null | undefined,
+	staffNotificationEmail: string | null | undefined
+): string | null {
+	// Validated here, where it becomes a header, because nothing before here
+	// does: an asker address that is not exactly one address is passed over as
+	// a missing one is. The rail's hint reads this function too, so it names
+	// the address the mail will really carry.
+	return replyToAddress(staffEmail) ?? (staffNotificationEmail?.trim() || null);
+}
+
+/**
+ * Queues "Send a question": the text the staff member typed, to the requester,
+ * in the requester's locale. Through the queue like every other request mail,
+ * so a deployment without `SMTP_URL` keeps it queued rather than failing the
+ * decision.
+ *
+ * The payload is the question's only copy: not `audit_event.meta`, which is
+ * published permanently and never redacted, and not `access_request.reason`,
+ * which a requester purge leaves in place and egress ships. `purgeRequester`
+ * blanks the payload, and the retention sweep does once the mail is settled.
+ * `replyTo` is omitted rather than empty when there is none, so the drain and
+ * the template read one condition. `requestId` is what a decision finds the
+ * mail by, to withdraw it if it has not gone out — an address would also match
+ * a question about the same person's other request.
+ */
+export async function queueQuestion(
+	db: Db,
+	input: { requestId: string; to: string; locale: string; question: string; replyTo: string | null }
+): Promise<void> {
+	await enqueueEmail(db, {
+		to: input.to,
+		template: 'request_question',
+		locale: input.locale,
+		payload: {
+			requestId: input.requestId,
+			question: input.question,
+			...(input.replyTo ? { replyTo: input.replyTo } : {})
+		}
+	});
+}
+
 /** An invitation the server will not send. Surfaced to staff, like DecisionRejected. */
 export class InviteRejected extends Error {}
 
@@ -356,6 +491,123 @@ export class InviteDeniedByRule extends Error {
 	constructor(readonly rule: { id: string; pattern: string; note: string | null }) {
 		super(`invitation to a domain denied by access rule ${rule.id}`);
 	}
+}
+
+/**
+ * The invitation committed — grant, event and sign-in link — but its mail could
+ * not be queued. Not a refusal: the address holds access, and an operator told
+ * otherwise would invite it a second time.
+ */
+export class InviteMailNotQueued extends Error {
+	constructor(
+		readonly grantId: string,
+		cause: unknown
+	) {
+		super(`invitation ${grantId} committed, but its mail was not queued`, { cause });
+	}
+}
+
+/**
+ * Why an address is not invited again: it already holds a live grant (running,
+ * or waiting on an agreement), or it has a request waiting for a decision.
+ */
+export type InviteSkip = 'holds_grant' | 'open_request';
+
+/**
+ * The address already has access or has asked for it, so an invitation would
+ * be a second grant and a second mail for one person. Not a refusal: nothing is
+ * wrong with what the operator sent, and the per-address result says which of
+ * the two it was. Thrown inside the invitation's transaction, so nothing is
+ * created, mailed or recorded for it.
+ */
+export class InviteSkipped extends Error {
+	constructor(readonly reason: InviteSkip) {
+		super(`invitation skipped: ${reason}`);
+	}
+}
+
+/**
+ * Which of these addresses an invitation would skip, by the requester each
+ * resolves to; an address no requester has is not in the map. A read, outside
+ * any invitation's transaction: the route counts the hourly limit by it, and
+ * `inviteRequester` decides again under a lock, which is the decision that
+ * holds.
+ */
+export async function skippedInvitations(
+	db: Db,
+	emails: readonly string[]
+): Promise<Map<string, InviteSkip>> {
+	const byAddress = new Map(emails.map((email) => [email.trim().toLowerCase(), email]));
+	if (byAddress.size === 0) return new Map();
+
+	const people = await db
+		.select({ id: requester.id, email: requester.email })
+		.from(requester)
+		.where(inArray(requester.email, [...byAddress.keys()]));
+	if (people.length === 0) return new Map();
+	const ids = people.map((person) => person.id);
+
+	const [grants, requests] = await Promise.all([
+		db
+			.select({ requesterId: accessGrant.requesterId })
+			.from(accessGrant)
+			.where(and(inArray(accessGrant.requesterId, ids), grantIsLive(new Date()))),
+		db
+			.select({ requesterId: accessRequest.requesterId })
+			.from(accessRequest)
+			.where(
+				and(
+					inArray(accessRequest.requesterId, ids),
+					inArray(accessRequest.status, [...OPEN_REQUEST_STATUSES])
+				)
+			)
+	]);
+	const holding = new Set(grants.map((row) => row.requesterId));
+	const asking = new Set(requests.map((row) => row.requesterId));
+
+	const skipped = new Map<string, InviteSkip>();
+	for (const person of people) {
+		const reason = holding.has(person.id)
+			? 'holds_grant'
+			: asking.has(person.id)
+				? 'open_request'
+				: null;
+		if (reason) skipped.set(byAddress.get(person.email)!, reason);
+	}
+	return skipped;
+}
+
+/**
+ * The same question for one requester, inside an invitation's transaction and
+ * after locking the requester's row: a second invitation to the same person
+ * waits for the first to commit, then sees its grant. Without the lock two
+ * submits would both find nothing and both invite.
+ */
+async function invitationSkip(tx: Db, requesterId: string): Promise<InviteSkip | null> {
+	await tx
+		.select({ id: requester.id })
+		.from(requester)
+		.where(eq(requester.id, requesterId))
+		.for('update');
+
+	const [grant] = await tx
+		.select({ id: accessGrant.id })
+		.from(accessGrant)
+		.where(and(eq(accessGrant.requesterId, requesterId), grantIsLive(new Date())))
+		.limit(1);
+	if (grant) return 'holds_grant';
+
+	const [request] = await tx
+		.select({ id: accessRequest.id })
+		.from(accessRequest)
+		.where(
+			and(
+				eq(accessRequest.requesterId, requesterId),
+				inArray(accessRequest.status, [...OPEN_REQUEST_STATUSES])
+			)
+		)
+		.limit(1);
+	return request ? 'open_request' : null;
 }
 
 export interface InviteInput {
@@ -429,6 +681,11 @@ export interface InviteInput {
  * authority but must not pass it unknowingly. `confirmedDenyRuleId` is how they
  * say they have seen it, and the confirmation is recorded on the grant's event.
  *
+ * An address whose requester already holds a live grant, or has a request
+ * waiting for a decision, is not invited again (`InviteSkipped`): a second
+ * grant and a second mail for one person is what a resent form or a paste
+ * repeating last week's would otherwise produce.
+ *
  * The identity this creates is **unverified** — a staff member asserted the
  * address — and the magic link is what still proves control of the mailbox.
  * `findOrCreateInvitedRequester` records why that is safe: no requester session
@@ -453,6 +710,20 @@ export async function inviteRequester(
 	}
 
 	const outcome = await db.transaction(async (tx) => {
+		// First, so an address that already has access is reported as such rather
+		// than warned about a rule. Resolving the address inserts a requester only
+		// for an address nobody holds, which cannot be one to skip, and a skip
+		// rolls the transaction back either way.
+		const person = await findOrCreateInvitedRequester(tx, {
+			email: input.email,
+			name: input.name,
+			company: input.company,
+			locale: input.locale
+		});
+
+		const skip = await invitationSkip(tx, person.id);
+		if (skip) throw new InviteSkipped(skip);
+
 		// Inside the transaction, like the document re-check below: a rule written
 		// while the form was open is a rule that exists, and evaluating against a
 		// snapshot taken before it would confirm past nothing.
@@ -482,13 +753,6 @@ export async function inviteRequester(
 				note: deniedBy.note
 			});
 		}
-
-		const person = await findOrCreateInvitedRequester(tx, {
-			email: input.email,
-			name: input.name,
-			company: input.company,
-			locale: input.locale
-		});
 
 		if (documentIds.length > 0) {
 			// The same re-check `decideRequest` performs, inside the transaction: a
@@ -601,43 +865,53 @@ export async function inviteRequester(
 		};
 	});
 
-	// What the invitation actually covers, asked of the grant rather than counted
-	// from the form — the same choice the decision route makes, and for the same
-	// reason: explicit documents are one of three scope sources, so an operator
-	// who invited a tier or a group named no documents at all and would be
-	// telling the invitee they have nothing.
-	//
-	// An inert grant confers nothing yet (`countGrantDocuments` filters on a
-	// started clock), so it is asked what its scope names instead. Not the
-	// form's `documentIds`: a tier or a group names none, and the mail would
-	// offer "0 documents".
-	const documentCount = outcome.inert
-		? await countGrantScope(db, outcome.grantId)
-		: await countGrantDocuments(db, outcome.grantId, { locales: input.locales });
+	// Everything below runs after the commit, so a failure here is not a
+	// refusal: the grant, its event and the link exist. It is thrown as
+	// `InviteMailNotQueued`, carrying the grant, so a caller that reports per
+	// address (`inviteRequesters`) can say "invited, mail not queued" rather
+	// than "refused" about somebody who now holds access. The single form does
+	// not catch it: its 500 is about the one address on the page.
+	try {
+		// What the invitation actually covers, asked of the grant rather than counted
+		// from the form — the same choice the decision route makes, and for the same
+		// reason: explicit documents are one of three scope sources, so an operator
+		// who invited a tier or a group named no documents at all and would be
+		// telling the invitee they have nothing.
+		//
+		// An inert grant confers nothing yet (`countGrantDocuments` filters on a
+		// started clock), so it is asked what its scope names instead. Not the
+		// form's `documentIds`: a tier or a group names none, and the mail would
+		// offer "0 documents".
+		const documentCount = outcome.inert
+			? await countGrantScope(db, outcome.grantId)
+			: await countGrantDocuments(db, outcome.grantId, { locales: input.locales });
 
-	// After the commit, for the reason `verifyRequest` queues its notification
-	// there: a mail enqueued inside a transaction that rolls back is an
-	// invitation to access that does not exist.
-	//
-	// `invite`, not `sign_in`. A bare link from an organisation the reader never
-	// contacted is indistinguishable from phishing, and this is the first contact
-	// a prospect has with the trust centre — so the mail names the sender, what
-	// it opens, that an agreement may still be in the way, and how long the link
-	// lasts. Not who sent it: the operator is internal.
-	await enqueueEmail(db, {
-		to: input.email.trim().toLowerCase(),
-		template: 'invite',
-		locale: input.locale,
-		payload: {
-			url: `${input.baseUrl}${localizePath(
-				`/access/verify?token=${encodeURIComponent(outcome.token)}`,
-				input.locale
-			)}`,
-			organization: input.organizationName,
-			documentCount,
-			linkTtlMinutes: input.linkTtlMinutes
-		}
-	});
+		// After the commit, for the reason `verifyRequest` queues its notification
+		// there: a mail enqueued inside a transaction that rolls back is an
+		// invitation to access that does not exist.
+		//
+		// `invite`, not `sign_in`. A bare link from an organisation the reader never
+		// contacted is indistinguishable from phishing, and this is the first contact
+		// a prospect has with the trust centre — so the mail names the sender, what
+		// it opens, that an agreement may still be in the way, and how long the link
+		// lasts. Not who sent it: the operator is internal.
+		await enqueueEmail(db, {
+			to: input.email.trim().toLowerCase(),
+			template: 'invite',
+			locale: input.locale,
+			payload: {
+				url: `${input.baseUrl}${localizePath(
+					`/access/verify?token=${encodeURIComponent(outcome.token)}`,
+					input.locale
+				)}`,
+				organization: input.organizationName,
+				documentCount,
+				linkTtlMinutes: input.linkTtlMinutes
+			}
+		});
+	} catch (cause) {
+		throw new InviteMailNotQueued(outcome.grantId, cause);
+	}
 
 	return {
 		requesterId: outcome.requesterId,
@@ -645,6 +919,104 @@ export async function inviteRequester(
 		inert: outcome.inert,
 		agreementCount: outcome.agreementCount
 	};
+}
+
+/** Why one address of a bulk invitation was not invited. */
+export type InviteRefusal = 'invalid' | 'deny' | 'scope' | 'no_default' | 'unrenderable' | 'failed';
+
+export type InviteOutcome =
+	| {
+			email: string;
+			status: 'invited';
+			/** False when the grant committed and its mail could not be queued. */
+			mailQueued: boolean;
+	  }
+	| { email: string; status: 'refused'; reason: InviteRefusal; pattern?: string }
+	| { email: string; status: 'skipped'; reason: InviteSkip };
+
+/**
+ * Bulk invitation (`INVITE-BULK`): the loop `inviteRequester`'s docstring
+ * promised, and nothing more. One call per address, so each address is its own
+ * transaction, its own grant, its own `access_grant.invited` event and its own
+ * mail — exactly what inviting them one at a time would have written. One that
+ * fails rolls back only itself.
+ *
+ * Every address gets an outcome, refused ones with the reason, because partial
+ * failure is the normal case here and an operator must be able to read off who
+ * now holds access. That is also why an unexpected error is a `failed` line and
+ * not a thrown one: thrown after twenty of fifty, it would hide the twenty that
+ * were invited.
+ *
+ * `failed` means nothing committed for that address. A failure after the commit
+ * — the grant exists, the mail could not be queued — is `invited` with
+ * `mailQueued: false`, because the address holds access whatever the mail did.
+ *
+ * Sequential, not concurrent: fifty parallel transactions would take the pool
+ * from every other request for a form an operator submits once, and the result
+ * reads in the order the addresses were pasted.
+ *
+ * A `deny` rule refuses the address rather than asking. Confirming past a
+ * colleague's block is a decision about one address, and a checkbox covering
+ * a whole paste would be a confirmation nobody read; the result names the rule,
+ * and the single form is where the block can be confirmed. No name is applied:
+ * a name belongs to one person.
+ */
+export async function inviteRequesters(
+	db: Db,
+	emails: readonly string[],
+	shared: Omit<InviteInput, 'email' | 'name' | 'confirmedDenyRuleId'>,
+	/**
+	 * What the route already found skipped (`skippedInvitations`) and so did not
+	 * count against the hourly limit: reported as skipped without being tried,
+	 * so an address the limit did not count can never be invited.
+	 */
+	skipped: ReadonlyMap<string, InviteSkip> = new Map()
+): Promise<InviteOutcome[]> {
+	if (emails.length > MAX_BULK_INVITES) {
+		throw new InviteRejected(`too many addresses: at most ${MAX_BULK_INVITES} at a time`);
+	}
+
+	const outcomes: InviteOutcome[] = [];
+
+	for (const email of emails) {
+		// 254 is the longest address a mailbox can have, as on the single form.
+		if (!z.string().email().max(254).safeParse(email).success) {
+			outcomes.push({ email, status: 'refused', reason: 'invalid' });
+			continue;
+		}
+
+		const known = skipped.get(email);
+		if (known) {
+			outcomes.push({ email, status: 'skipped', reason: known });
+			continue;
+		}
+
+		try {
+			await inviteRequester(db, { ...shared, email, name: '', confirmedDenyRuleId: null });
+			outcomes.push({ email, status: 'invited', mailQueued: true });
+		} catch (cause) {
+			if (cause instanceof InviteSkipped) {
+				outcomes.push({ email, status: 'skipped', reason: cause.reason });
+			} else if (cause instanceof InviteMailNotQueued) {
+				console.error(cause);
+				outcomes.push({ email, status: 'invited', mailQueued: false });
+			} else if (cause instanceof InviteDeniedByRule) {
+				outcomes.push({ email, status: 'refused', reason: 'deny', pattern: cause.rule.pattern });
+			} else if (cause instanceof InviteRejected) {
+				outcomes.push({ email, status: 'refused', reason: 'scope' });
+			} else if (cause instanceof DefaultTemplateMissing) {
+				outcomes.push({ email, status: 'refused', reason: 'no_default' });
+			} else if (cause instanceof RequirementNotRenderable) {
+				outcomes.push({ email, status: 'refused', reason: 'unrenderable' });
+			} else {
+				// Logged, so the cause is not lost with the line that replaced it.
+				console.error(cause);
+				outcomes.push({ email, status: 'refused', reason: 'failed' });
+			}
+		}
+	}
+
+	return outcomes;
 }
 
 export interface AdminRequestRow {
@@ -668,19 +1040,9 @@ export interface AdminRequestRow {
 	decidedByStaffId: string | null;
 }
 
-/**
- * The statuses that mean a request is waiting on a person.
- *
- * Exported because two surfaces count this: the sidebar's Requests badge and
- * phase 3's "Waiting for a decision" tile (spec §8.1). A second definition
- * would eventually disagree with the first, in public — a badge saying 3 above
- * a tile saying 4.
- *
- * `unverified` is not here, for the reason `listRequestsForAdmin` leaves those
- * rows out: nobody has proven they control that address, so it is waiting on
- * the requester rather than on staff.
- */
-export const OPEN_REQUEST_STATUSES = ['pending', 'info_requested'] as const;
+// Re-exported where its server callers have always found it; defined beside the
+// status list so the console's row actions can read it too.
+export { OPEN_REQUEST_STATUSES };
 
 /**
  * The statuses that mean a request is done with. `unverified` is neither this
@@ -916,6 +1278,7 @@ export interface AdminRequestDetail extends AdminRequestRow {
 	reason: string | null;
 	requesterId: string;
 	requesterLocale: string;
+	questionAskedAt: Date | null;
 	/**
 	 * What the prospect asked for. The approver may narrow or widen it, so the
 	 * decision form pre-checks from these and posts whatever staff chose.
@@ -934,6 +1297,7 @@ export async function getRequestForAdmin(db: Db, id: string): Promise<AdminReque
 			createdAt: accessRequest.createdAt,
 			decidedAt: accessRequest.decidedAt,
 			decidedByStaffId: accessRequest.decidedByStaffId,
+			questionAskedAt: accessRequest.questionAskedAt,
 			requesterId: requester.id,
 			email: requester.email,
 			name: requester.name,

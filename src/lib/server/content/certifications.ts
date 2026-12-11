@@ -98,12 +98,13 @@ export interface AdminCertification {
 	id: string;
 	slug: string;
 	framework: string;
-	issuer: string;
+	issuer: string | null;
 	validFrom: Date | null;
 	validUntil: Date | null;
 	certificateDocumentId: string | null;
 	published: boolean;
 	position: number;
+	updatedAt: Date;
 	translations: { locale: string; scope: string }[];
 }
 
@@ -144,7 +145,7 @@ export async function createCertification(
 	input: {
 		slug: string;
 		framework: string;
-		issuer: string;
+		issuer: string | null;
 		validFrom: Date | null;
 		validUntil: Date | null;
 		certificateDocumentId: string | null;
@@ -166,7 +167,7 @@ export async function updateCertification(
 	input: Partial<{
 		slug: string;
 		framework: string;
-		issuer: string;
+		issuer: string | null;
 		validFrom: Date | null;
 		validUntil: Date | null;
 		certificateDocumentId: string | null;

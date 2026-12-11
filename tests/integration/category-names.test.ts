@@ -86,13 +86,22 @@ it('creates a category named in the default locale', async () => {
 });
 
 it('refuses an update that leaves the default-locale name empty, naming the row', async () => {
-	const { db, documents } = await modules();
+	const { db, schema, documents } = await modules();
 	const id = await documents.createCategory(db, { slug: `legacy-${randomUUID().slice(0, 8)}` });
 	seeded.categories.push(id);
 
 	// The shape a category saved before this refusal existed can have: no name
 	// anywhere. Saving it again must give it one.
-	const result = await submit('update', { id, position: '0', 'name.en': 'Reports' });
+	const [category0] = await db
+		.select({ updatedAt: schema.documentCategory.updatedAt })
+		.from(schema.documentCategory)
+		.where(eq(schema.documentCategory.id, id));
+	const result = await submit('update', {
+		id,
+		expectedUpdatedAt: category0!.updatedAt.toISOString(),
+		position: '0',
+		'name.en': 'Reports'
+	});
 
 	expect(result).toMatchObject({ status: 400, data: { field: `name.${id}`, locale: 'de' } });
 	const [category] = (await documents.listCategories(db)).filter((row) => row.id === id);

@@ -1,0 +1,105 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import { staffRoleLabel } from '#lib/admin/words.ts';
+	import { formatDateTime } from '#lib/format.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+</script>
+
+<PageHeader title={m.nav_agents()} />
+
+<p class="mb-6 max-w-2xl text-sm text-ink-muted">{m.admin_agents_intro()}</p>
+
+<section class="mb-8">
+	<Panel title={m.admin_agents_pending()}>
+		{#if form?.message}
+			<p role="alert" class="mb-3 text-sm text-danger" data-testid="pending-failed">
+				{m.admin_agents_pending_failed({ reason: form.message })}
+			</p>
+		{/if}
+		{#if data.pending.length === 0}
+			<p class="text-sm text-ink-muted">{m.admin_agents_pending_none()}</p>
+		{:else}
+			<ul class="divide-y text-sm">
+				{#each data.pending as action (action.id)}
+					<li class="flex flex-wrap items-center gap-3 py-2" data-testid="pending-{action.id}">
+						<span class="min-w-0 grow">
+							<span class="block font-medium">{action.description}</span>
+							<span class="block text-ink-muted">
+								{m.admin_agents_pending_from({
+									host: action.clientHost,
+									date: formatDateTime(action.createdAt, data.locale)
+								})}
+							</span>
+						</span>
+						<form method="POST" action="?/confirm" use:enhance={guardSubmit}>
+							<input type="hidden" name="pendingId" value={action.id} />
+							<Button size="sm" variant="primary" data-testid="pending-confirm-{action.id}">
+								{m.admin_agents_confirm()}
+							</Button>
+						</form>
+						<form method="POST" action="?/reject" use:enhance={guardSubmit}>
+							<input type="hidden" name="pendingId" value={action.id} />
+							<Button size="sm" data-testid="pending-reject-{action.id}">
+								{m.admin_agents_reject()}
+							</Button>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</Panel>
+</section>
+
+<section>
+	<Panel title={m.admin_agents_connected()}>
+		{#if data.grants.length === 0}
+			<p class="text-sm text-ink-muted">{m.admin_agents_none()}</p>
+		{:else}
+			<ul class="divide-y text-sm">
+				{#each data.grants as grant (grant.id)}
+					<li class="flex flex-wrap items-center gap-3 py-2" data-testid="agent-grant-{grant.id}">
+						<span class="min-w-0 grow">
+							<span class="block font-medium">{grant.clientHost}</span>
+							<span class="block text-ink-muted">
+								<!-- A grant names one resource, so a client connected to both
+								     shows twice; this is what tells the two apart. -->
+								<span data-testid="agent-resource-{grant.id}">
+									{grant.resource.endsWith('/api/v2')
+										? m.admin_agents_resource_api()
+										: m.admin_agents_resource_mcp()}
+								</span>
+								·
+								<span data-testid="agent-role-{grant.id}">
+									{m.admin_agents_acts_as({ role: staffRoleLabel(grant.role) })}
+								</span>
+								·
+								{[
+									...(data.isAdmin ? [grant.staffName] : []),
+									m.admin_agents_since({ date: formatDateTime(grant.createdAt, data.locale) }),
+									grant.lastUsedAt
+										? m.admin_agents_last_used({
+												date: formatDateTime(grant.lastUsedAt, data.locale)
+											})
+										: m.admin_agents_never_used()
+								].join(' · ')}
+							</span>
+						</span>
+						<form method="POST" action="?/revoke" use:enhance={guardSubmit}>
+							<input type="hidden" name="grantId" value={grant.id} />
+							<Button size="sm" variant="danger" data-testid="agent-revoke-{grant.id}">
+								{m.admin_agents_revoke()}
+							</Button>
+						</form>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</Panel>
+</section>

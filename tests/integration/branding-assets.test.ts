@@ -544,6 +544,56 @@ describe('branding action: fonts and dark logo', () => {
 		expect(saved.fonts['400']?.contentType).toBe('font/ttf');
 	});
 
+	// The home page's title and lead (PORTAL-HOME-COPY): per enabled locale, an
+	// emptied field removes the entry so the portal falls back to its own text,
+	// and a form that omits the fields leaves them as they were.
+	it('saves the home title and lead per locale, and an emptied field falls back', async () => {
+		await setBrandingTo({ homeTitle: { en: 'Old title' }, homeLead: { de: 'Alter Absatz' } });
+		const { db, branding, schema } = await modules();
+
+		expect(
+			await submit({
+				'homeTitle.de': '  Sicherheit bei Acme  ',
+				'homeTitle.en': '',
+				'homeLead.de': 'Alles für Ihre Prüfung.'
+			})
+		).toEqual({ saved: true });
+
+		let saved = await branding.getBranding(db);
+		expect(saved.homeTitle).toEqual({ de: 'Sicherheit bei Acme' });
+		expect(saved.homeLead).toEqual({ de: 'Alles für Ihre Prüfung.' });
+
+		const [event] = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'settings.branding.updated'),
+					eq(schema.auditEvent.actorId, staffId)
+				)
+			)
+			.orderBy(desc(schema.auditEvent.seq))
+			.limit(1);
+		const meta = event!.meta as { changed: string[] };
+		expect([...meta.changed].sort()).toEqual(['homeLead', 'homeTitle']);
+		expect(JSON.stringify(meta)).not.toContain('Acme');
+
+		expect(await submit({})).toEqual({ saved: true });
+		saved = await branding.getBranding(db);
+		expect(saved.homeTitle).toEqual({ de: 'Sicherheit bei Acme' });
+		expect(saved.homeLead).toEqual({ de: 'Alles für Ihre Prüfung.' });
+	});
+
+	it('refuses a home title past its limit and saves nothing', async () => {
+		await setBrandingTo({});
+		const { db, branding } = await modules();
+
+		const result = await submit({ 'homeTitle.en': 'x'.repeat(121) });
+
+		expect(result).toMatchObject({ status: 400, data: { field: 'homeTitle' } });
+		expect((await branding.getBranding(db)).homeTitle).toEqual({});
+	});
+
 	it('records the changed field names and whether the logo moved, never the values', async () => {
 		await setBrandingTo({ contactEmail: 'old@acme.example' });
 		const { db, schema } = await modules();

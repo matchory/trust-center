@@ -11,6 +11,9 @@ export const MAIL_TEMPLATES = [
 	// reader in different places — the documents, or the agreement.
 	'request_acceptance_required',
 	'request_denied',
+	// "Send a question" on the decision rail. Not a decision: the request stays
+	// open, and the answer goes to a person by email rather than into the app.
+	'request_question',
 	'sign_in',
 	// Split from `sign_in` for the reason `request_acceptance_required` was
 	// split from `request_approved`, only sharper: this is the one mail that
@@ -120,6 +123,20 @@ export function renderTemplate(
 			return {
 				subject: m.mail_request_denied_subject({}, options),
 				text: m.mail_request_denied_body({ reason: String(payload.reason ?? '') }, options)
+			};
+		case 'request_question':
+			// Two bodies rather than one with a clause: without a reply address a
+			// reply goes to the sending address, which may be one nobody reads, so
+			// the mail must not ask for one. `replyTo` is the same value the drain
+			// puts in the header, so the sentence and the header agree.
+			return {
+				subject: m.mail_request_question_subject({}, options),
+				text: payload.replyTo
+					? m.mail_request_question_body({ question: String(payload.question ?? '') }, options)
+					: m.mail_request_question_body_no_reply(
+							{ question: String(payload.question ?? '') },
+							options
+						)
 			};
 		case 'sign_in':
 			return {

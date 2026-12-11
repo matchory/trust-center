@@ -18,6 +18,27 @@ import type { recordDownload as RecordDownload } from '../../src/lib/server/deli
  */
 const recordFault = vi.hoisted(() => ({ current: null as typeof RecordDownload | null }));
 
+/**
+ * The public pack's route packs every listed document in the database, and one
+ * whose stored object is missing refuses the whole pack. Other files leave such
+ * rows in the shared database, so while a case sets `packListing.categories`
+ * the list is the real one cut down to those categories: every predicate still
+ * runs, and nothing this file did not seed can decide the outcome.
+ */
+const packListing = vi.hoisted(() => ({ categories: null as readonly string[] | null }));
+
+vi.mock('../../src/lib/server/content/documents', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../src/lib/server/content/documents')>();
+	return {
+		...actual,
+		listPortalDocuments: async (...args: Parameters<typeof actual.listPortalDocuments>) => {
+			const listed = await actual.listPortalDocuments(...args);
+			const own = packListing.categories;
+			return own ? listed.filter((category) => own.includes(category.id)) : listed;
+		}
+	};
+});
+
 vi.mock('../../src/lib/server/delivery/serve', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../src/lib/server/delivery/serve')>();
 	return {
@@ -514,6 +535,68 @@ describe('bundleReadyDocuments', () => {
 	});
 });
 
+/**
+ * The body both archive routes answer with. The slot it is given is what
+ * bounds how many archives a process holds, so what is pinned is when the slot
+ * goes back: once, when the last byte has been handed over, when the reader
+ * gives up, or when the deadline passes with the archive still unread.
+ */
+describe('archiveBody', () => {
+	const bytes = Uint8Array.from({ length: 200 * 1024 }, (_, index) => index % 251);
+
+	it('hands the archive out a piece at a time and frees the slot with the last', async () => {
+		const { archiveBody } = await import('../../src/lib/server/delivery/bundle');
+		const release = vi.fn();
+		const reader = archiveBody(bytes, release).getReader();
+
+		const first = await reader.read();
+		expect(first.value!.byteLength).toBe(64 * 1024);
+		// Nothing is produced ahead of the reader, and the slot is still held.
+		expect(release).not.toHaveBeenCalled();
+
+		const pieces = [first.value!];
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			pieces.push(value);
+		}
+		expect(Buffer.concat(pieces).equals(Buffer.from(bytes))).toBe(true);
+		expect(release).toHaveBeenCalledTimes(1);
+	});
+
+	it('frees the slot when the reader gives up', async () => {
+		const { archiveBody } = await import('../../src/lib/server/delivery/bundle');
+		const release = vi.fn();
+		const reader = archiveBody(bytes, release).getReader();
+		await reader.read();
+		expect(release).not.toHaveBeenCalled();
+
+		await reader.cancel();
+		expect(release).toHaveBeenCalledTimes(1);
+	});
+
+	it('fails the download and frees the slot when the deadline passes unread', async () => {
+		const { archiveBody } = await import('../../src/lib/server/delivery/bundle');
+		const release = vi.fn();
+		const reader = archiveBody(bytes, release, 20).getReader();
+		await reader.read();
+		expect(release).not.toHaveBeenCalled();
+
+		await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+		await expect(reader.read()).rejects.toThrow('not read in time');
+		await reader.cancel().catch(() => {});
+		expect(release).toHaveBeenCalledTimes(1);
+	});
+
+	it('allows a slow line the time the ceiling needs, and a small archive far less', async () => {
+		const { BUNDLE_MAX_BYTES, sendDeadlineMs } =
+			await import('../../src/lib/server/delivery/bundle');
+		// 1 Mbit/s plus half a minute: about 28 minutes at the ceiling.
+		expect(sendDeadlineMs(BUNDLE_MAX_BYTES)).toBe(30_000 + (BUNDLE_MAX_BYTES / 125_000) * 1000);
+		expect(sendDeadlineMs(5 * 1024 * 1024)).toBeLessThan(75_000);
+	});
+});
+
 describe('entryNames', () => {
 	it('keeps the last segment, drops control characters and leading dots, never empty', async () => {
 		const { entryNames } = await import('../../src/lib/server/delivery/bundle');
@@ -729,7 +812,37 @@ describe('GET /access/documents/all', () => {
 			for (const release of held) release?.();
 		}
 
-		expect((await get(holder)).status).toBe(200);
+		const response = await get(holder);
+		expect(response.status).toBe(200);
+		await response.body!.cancel();
+	});
+
+	// The archive stays in memory until the last byte has left, so the slot
+	// that bounds memory is held for as long: a client that asks and never
+	// reads keeps a slot, not an archive beside everyone else's.
+	it('keeps its slot until the archive has been read', async () => {
+		const { BUNDLE_CONCURRENCY, claimBundleSlot } =
+			await import('../../src/lib/server/delivery/bundle');
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		const unread = [];
+		for (let slot = 0; slot < BUNDLE_CONCURRENCY; slot++) unread.push(await get(holder));
+		expect(unread.map((response) => response.status)).toEqual(unread.map(() => 200));
+		await expect(get(holder)).rejects.toMatchObject({
+			status: 303,
+			location: '/de/access?bundle=busy'
+		});
+
+		for (const response of unread) await response.arrayBuffer();
+		const held = Array.from({ length: BUNDLE_CONCURRENCY }, () => claimBundleSlot());
+		try {
+			expect(held.every(Boolean)).toBe(true);
+		} finally {
+			for (const release of held) release?.();
+		}
 	});
 
 	it('frees its slot whether the bundle was served or refused', async () => {
@@ -746,7 +859,9 @@ describe('GET /access/documents/all', () => {
 		await grant(refused, [c.documentId, d.documentId]);
 		await getStorage().delete(d.storageKey);
 
-		expect((await get(served)).status).toBe(200);
+		const response = await get(served);
+		expect(response.status).toBe(200);
+		await response.arrayBuffer();
 		await expect(get(refused)).rejects.toMatchObject({ status: 404 });
 
 		// Every slot is free again: a leak in either path would leave one short.
@@ -756,5 +871,416 @@ describe('GET /access/documents/all', () => {
 		} finally {
 			for (const release of held) release?.();
 		}
+	});
+});
+
+/**
+ * The public pack (PORTAL-PUBLIC-PACK): the public-tier sibling of "Download
+ * all", with no session. The same all-or-nothing rule and ceiling, files
+ * untouched, one event per file with no requester.
+ */
+describe('bundlePublicDocuments', () => {
+	async function pack(fileIds: string[], maxBytes?: number) {
+		const { bundlePublicDocuments } = await import('../../src/lib/server/delivery/bundle');
+		return bundlePublicDocuments(await db(), {
+			fileIds,
+			ip: '203.0.113.9',
+			ua: 'pack-test',
+			maxBytes
+		});
+	}
+
+	it('zips every public file untouched, with one unwatermarked event each', async () => {
+		const { getStorage } = await import('../../src/lib/server/storage');
+		const first = await seedFile({ tier: 'public', filename: 'first.pdf' });
+		const second = await seedFile({ tier: 'public', filename: 'second.pdf' });
+
+		const result = await pack([first.fileId, second.fileId]);
+		expect(result).not.toBeNull();
+
+		const entries = unzipSync(result!.bytes);
+		expect(Object.keys(entries).sort()).toEqual(['first.pdf', 'second.pdf']);
+		const stored = new Uint8Array(
+			await new Response(await getStorage().stream(first.storageKey)).arrayBuffer()
+		);
+		expect(Buffer.from(entries['first.pdf']!).equals(Buffer.from(stored))).toBe(true);
+
+		const events = await downloadEvents([first.fileId, second.fileId]);
+		expect(events).toHaveLength(2);
+		for (const event of events) {
+			expect(event.actorType).toBe('requester');
+			expect(event.actorId).toBeNull();
+			expect(event.subjectType).toBe('document_file');
+			expect(event.meta).toMatchObject({ tier: 'public', watermarked: false });
+		}
+	});
+
+	it('records each file exactly as the single public download records it', async () => {
+		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
+		const single = await seedFile({ tier: 'public' });
+		const packed = await seedFile({ tier: 'public' });
+
+		const response = await serveDocumentFile(
+			fakeRequestEvent({
+				params: { fileId: single.fileId },
+				locals: { locale: 'de', requester: null },
+				clientAddress: await address('download:ip')
+			}),
+			{ tiers: ['public'], gated: false }
+		);
+		expect(response.status).toBe(200);
+		await response.arrayBuffer();
+		expect(await pack([packed.fileId])).not.toBeNull();
+
+		const [one] = await downloadEvents([single.fileId]);
+		const [two] = await downloadEvents([packed.fileId]);
+		const shape = (event: typeof one) => ({
+			actorType: event!.actorType,
+			actorId: event!.actorId,
+			action: event!.action,
+			subjectType: event!.subjectType,
+			metaKeys: Object.keys(event!.meta as object).sort(),
+			watermarked: (event!.meta as { watermarked: boolean }).watermarked
+		});
+		expect(shape(two)).toEqual(shape(one));
+	});
+
+	// A hand-built list meets the bundle's own checks: a gated or draft file is
+	// refused whole, never served without a session.
+	it.each([
+		['a request-tier file', { tier: 'request' }],
+		['an nda-tier file', { tier: 'nda' }],
+		['a draft public document', { tier: 'public', status: 'draft' }]
+	] as const)('refuses the whole pack for %s, recording nothing', async (_, shape) => {
+		const ready = await seedFile({ tier: 'public' });
+		const refused = await seedFile(shape);
+
+		expect(await pack([ready.fileId, refused.fileId])).toBeNull();
+		expect(await downloadEvents([ready.fileId, refused.fileId])).toHaveLength(0);
+	});
+
+	it('returns null and records nothing when one stored object is gone', async () => {
+		const { getStorage } = await import('../../src/lib/server/storage');
+		const first = await seedFile({ tier: 'public' });
+		const second = await seedFile({ tier: 'public' });
+		await getStorage().delete(second.storageKey);
+
+		expect(await pack([first.fileId, second.fileId])).toBeNull();
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+
+	it('returns null and records nothing when the files pass the size ceiling', async () => {
+		const { documentFile } = await import('../../src/lib/server/db/schema');
+		const first = await seedFile({ tier: 'public' });
+		const second = await seedFile({ tier: 'public' });
+		const [row] = await (
+			await db()
+		)
+			.select({ size: documentFile.sizeBytes })
+			.from(documentFile)
+			.where(eq(documentFile.id, first.fileId));
+
+		// Both files are the same blank PDF: the ceiling admits one and not two.
+		expect(await pack([first.fileId, second.fileId], Math.floor(row!.size * 1.5))).toBeNull();
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+
+	it('keeps no event when recording one of them fails', async () => {
+		const { recordDownload } = await vi.importActual<
+			typeof import('../../src/lib/server/delivery/serve')
+		>('../../src/lib/server/delivery/serve');
+		const first = await seedFile({ tier: 'public' });
+		const second = await seedFile({ tier: 'public' });
+
+		let calls = 0;
+		recordFault.current = async (handle, file, ctx) => {
+			if (++calls === 2) throw new Error('audit write failed');
+			await recordDownload(handle, file, ctx);
+		};
+		try {
+			await expect(pack([first.fileId, second.fileId])).rejects.toThrow('audit write failed');
+		} finally {
+			recordFault.current = null;
+		}
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+});
+
+describe('POST /documents/pack', () => {
+	// `seeded.categories` itself, not a copy: it grows as the cases seed.
+	beforeAll(() => {
+		packListing.categories = seeded.categories;
+	});
+	afterAll(() => {
+		packListing.categories = null;
+	});
+
+	/** A document the documents page lists: it needs a title and a category name. */
+	async function listedFile(filename: string, tier: 'public' | 'request' = 'public') {
+		const { document, documentCategoryTranslation, documentTranslation } =
+			await import('../../src/lib/server/db/schema');
+		const handle = await db();
+		const file = await seedFile({ tier, filename });
+		const [row] = await handle
+			.select({ categoryId: document.categoryId })
+			.from(document)
+			.where(eq(document.id, file.documentId));
+		await handle
+			.insert(documentCategoryTranslation)
+			.values({ categoryId: row!.categoryId, locale: 'de', name: 'Paket' });
+		await handle
+			.insert(documentTranslation)
+			.values({ documentId: file.documentId, locale: 'de', title: filename });
+		return file;
+	}
+
+	async function get(clientAddress?: string) {
+		const { POST } = await import('../../src/routes/(portal)/documents/pack/+server');
+		return POST(
+			fakeRequestEvent({
+				params: {},
+				locals: { locale: 'de', pathLocale: 'de', requester: null },
+				clientAddress: clientAddress ?? (await address('public-pack:ip'))
+			}) as Parameters<typeof POST>[0]
+		);
+	}
+
+	/** The outcome's status; a served archive is abandoned, which frees its slot. */
+	async function statusOf(outcome: Response | Promise<Response>): Promise<number> {
+		const settled = await Promise.resolve(outcome).catch((cause: { status: number }) => cause);
+		if (settled instanceof Response) await settled.body?.cancel();
+		return settled.status;
+	}
+
+	it('serves every listed public file, not cacheable, and leaves gated ones out', async () => {
+		const first = await listedFile(`pack-${randomUUID()}.pdf`);
+		const second = await listedFile(`pack-${randomUUID()}.pdf`);
+		// Listed exactly as the public ones are, so the tier alone keeps it out.
+		const gated = await listedFile(`gated-${randomUUID()}.pdf`, 'request');
+
+		const response = await get();
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-type')).toBe('application/zip');
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('set-cookie')).toBeNull();
+		expect(response.headers.get('content-disposition')).toMatch(
+			/^attachment; filename\*=UTF-8''.+-documents-\d{4}-\d{2}-\d{2}\.zip$/
+		);
+		const body = new Uint8Array(await response.arrayBuffer());
+		expect(Number(response.headers.get('content-length'))).toBe(body.byteLength);
+
+		const names = Object.keys(unzipSync(body));
+		const { documentFile } = await import('../../src/lib/server/db/schema');
+		const files = await (
+			await db()
+		)
+			.select({ id: documentFile.id, filename: documentFile.filename })
+			.from(documentFile)
+			.where(inArray(documentFile.id, [first.fileId, second.fileId, gated.fileId]));
+		const nameOf = (id: string) => files.find((file) => file.id === id)!.filename;
+		expect(names).toContain(nameOf(first.fileId));
+		expect(names).toContain(nameOf(second.fileId));
+		expect(names).not.toContain(nameOf(gated.fileId));
+
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(2);
+		expect(await downloadEvents([gated.fileId])).toHaveLength(0);
+	});
+
+	// The list never loads a gated document's file, so through the route the
+	// function's own tier clause is not what keeps one out. Handed a gated row
+	// that does carry a file, as a list that changed would hand it, it still
+	// leaves the file out.
+	it('takes no file from a gated row, even one that carries a file', async () => {
+		const { publicPackFiles } = await import('../../src/lib/server/delivery/bundle');
+		type Categories = Parameters<typeof publicPackFiles>[0];
+		const file = (id: string) => ({ id, filename: `${id}.pdf` });
+		const categories = [
+			{
+				documents: [
+					{ tier: 'public', file: file('open') },
+					{ tier: 'request', file: file('on-request') },
+					{ tier: 'nda', file: file('after-nda') },
+					{ tier: 'public', file: null }
+				]
+			}
+		] as unknown as Categories;
+
+		expect(publicPackFiles(categories).map((entry) => entry.id)).toEqual(['open']);
+	});
+
+	// Ten an hour per address, and the eleventh refused before any work. The
+	// first ten build the archive or answer 404, whatever else is published.
+	it('refuses the eleventh pack in an hour from one address', async () => {
+		const ip = await address('public-pack:ip');
+		for (let attempt = 0; attempt < 10; attempt++) {
+			expect(await statusOf(get(ip))).not.toBe(429);
+		}
+		await expect(get(ip)).rejects.toMatchObject({ status: 429 });
+
+		// Another address still has its own allowance.
+		expect(await statusOf(get())).not.toBe(429);
+	});
+
+	// An IPv6 customer is handed a /64, so the exact address is 2^64 buckets
+	// for one subscriber: the allowance belongs to the /64.
+	it('counts two addresses in one IPv6 /64 as one', async () => {
+		const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+		const network = `2001:db8:${randomUUID().slice(0, 4)}:${randomUUID().slice(0, 4)}`;
+		const neighbour = `2001:db8:${randomUUID().slice(0, 4)}:${randomUUID().slice(0, 4)}`;
+		for (const prefix of [network, neighbour]) {
+			const groups = prefix.split(':').map((group) => parseInt(group, 16).toString(16));
+			rateLimitKeys.push(rateLimitKey('public-pack:ip', `${groups.join(':')}::/64`));
+		}
+
+		for (let attempt = 0; attempt < 10; attempt++) {
+			expect(await statusOf(get(`${network}::${attempt + 1}`))).not.toBe(429);
+		}
+		await expect(get(`${network}:ffff:ffff:ffff:ffff`)).rejects.toMatchObject({ status: 429 });
+
+		// The next /64 is somebody else.
+		expect(await statusOf(get(`${neighbour}::1`))).not.toBe(429);
+	});
+
+	// The archive stays in memory until the last byte has left, so the one slot
+	// that bounds the pack's memory is held for as long. Released when the
+	// archive was built, every request that never read its answer kept an
+	// archive of its own.
+	it('holds its slot while the archive is unread, and answers busy meanwhile', async () => {
+		const { claimPublicPackSlot } = await import('../../src/lib/server/delivery/bundle');
+		const file = await listedFile(`pack-${randomUUID()}.pdf`);
+
+		const unread = await get();
+		expect(unread.status).toBe(200);
+		await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
+		// The refused one recorded nothing: one event, the first request's.
+		expect(await downloadEvents([file.fileId])).toHaveLength(1);
+
+		await unread.arrayBuffer();
+		const release = claimPublicPackSlot();
+		expect(release).not.toBeNull();
+		release?.();
+	});
+
+	it('frees its slot when the download is abandoned', async () => {
+		await listedFile(`pack-${randomUUID()}.pdf`);
+
+		const abandoned = await get();
+		expect(abandoned.status).toBe(200);
+		await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
+
+		await abandoned.body!.cancel();
+		const next = await get();
+		expect(next.status).toBe(200);
+		await next.body!.cancel();
+	});
+
+	it('sends the visitor back to the home page while its own pool is full', async () => {
+		const { PUBLIC_PACK_CONCURRENCY, claimPublicPackSlot } =
+			await import('../../src/lib/server/delivery/bundle');
+		const file = await listedFile(`pack-${randomUUID()}.pdf`);
+
+		const held = Array.from({ length: PUBLIC_PACK_CONCURRENCY }, () => claimPublicPackSlot());
+		try {
+			await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
+			expect(await downloadEvents([file.fileId])).toHaveLength(0);
+		} finally {
+			for (const release of held) release?.();
+		}
+	});
+	// Anonymous traffic must never make a requester's granted "Download all"
+	// answer busy: the public pack builds in a pool of its own.
+	it('leaves the gated bundle its slots while the public pool is full', async () => {
+		const { PUBLIC_PACK_CONCURRENCY, claimPublicPackSlot } =
+			await import('../../src/lib/server/delivery/bundle');
+		const { GET: all } = await import('../../src/routes/(portal)/access/documents/all/+server');
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		const held = Array.from({ length: PUBLIC_PACK_CONCURRENCY }, () => claimPublicPackSlot());
+		try {
+			expect(held.every(Boolean)).toBe(true);
+			const response = await all(
+				fakeRequestEvent({
+					params: {},
+					locals: { locale: 'de', requester: holder },
+					clientAddress: await address('download-all:ip')
+				}) as Parameters<typeof all>[0]
+			);
+			expect(response.status).toBe(200);
+			await response.body!.cancel();
+		} finally {
+			for (const release of held) release?.();
+		}
+	});
+
+	// Every page URL carries its locale, and the hooks give an unprefixed path a
+	// negotiated one: without a refusal here `/documents/pack` would build the
+	// pack too, outside the path `robots.txt` disallows and varying by
+	// `Accept-Language` with nothing saying so.
+	it('answers 404 without a locale in the path', async () => {
+		const { POST } = await import('../../src/routes/(portal)/documents/pack/+server');
+		const file = await listedFile(`pack-${randomUUID()}.pdf`);
+		const unprefixed = async () =>
+			fakeRequestEvent({
+				params: {},
+				locals: { locale: 'de', pathLocale: null, requester: null },
+				clientAddress: await address('public-pack:ip')
+			}) as Parameters<typeof POST>[0];
+
+		// The same file is served under its locale, so the 404 is the path's.
+		expect(await statusOf(get())).toBe(200);
+		expect(await statusOf(POST(await unprefixed()))).toBe(404);
+		expect(await downloadEvents([file.fileId])).toHaveLength(1);
+	});
+
+	// A scanner, a link preview or a prefetch follows links and sends GET, and
+	// SvelteKit answers HEAD with GET: either would build an archive and record
+	// every file as downloaded. Only the home page's form sends POST.
+	it.each(['GET', 'HEAD'] as const)(
+		'answers %s with 405, building, recording and counting nothing',
+		async (method) => {
+			const route = await import('../../src/routes/(portal)/documents/pack/+server');
+			const { rateLimit } = await import('../../src/lib/server/db/schema');
+			const file = await listedFile(`pack-${randomUUID()}.pdf`);
+			const ip = await address('public-pack:ip');
+
+			const response = await route[method](
+				fakeRequestEvent({
+					params: {},
+					locals: { locale: 'de', pathLocale: 'de', requester: null },
+					clientAddress: ip
+				}) as Parameters<(typeof route)[typeof method]>[0]
+			);
+			expect(response.status).toBe(405);
+			expect(response.headers.get('allow')).toBe('POST');
+			expect(response.headers.get('set-cookie')).toBeNull();
+
+			// The same file and address are served by POST, so what was refused was
+			// the method: one event, and the limiter row holds that one request.
+			expect(await statusOf(get(ip))).toBe(200);
+			expect(await downloadEvents([file.fileId])).toHaveLength(1);
+			const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+			const { limiterAddress } = await import('../../src/lib/server/http/client-ip');
+			const [row] = await (
+				await db()
+			)
+				.select({ count: rateLimit.count })
+				.from(rateLimit)
+				.where(eq(rateLimit.key, rateLimitKey('public-pack:ip', limiterAddress(ip))));
+			expect(row?.count).toBe(1);
+		}
+	);
+});
+
+// Only a POST builds the pack; the Disallow line is kept as a second fence, so a
+// crawler does not even queue the path.
+describe('robots.txt', () => {
+	it('disallows the public pack in every locale', async () => {
+		const { GET } = await import('../../src/routes/robots.txt/+server');
+		const response = await GET({ setHeaders: () => {} } as unknown as Parameters<typeof GET>[0]);
+		const body = await response.text();
+		expect(body.split('\n')).toContain('Disallow: /*/documents/pack');
 	});
 });

@@ -14,10 +14,11 @@ export interface UploadLimits {
 }
 
 /**
- * Validates one multipart field into bytes. Type and size are checked before
- * anything is read into memory beyond what the platform already buffered, and
- * the filename is reduced to its basename — it is display metadata and a
- * Content-Disposition value, never a path.
+ * Validates one multipart field into bytes. The platform has already buffered
+ * the file by the time a form is parsed, so reading it adds no exposure; type
+ * and size are checked by `checkUploadBytes`, and the filename is reduced to
+ * its basename — it is display metadata and a Content-Disposition value, never
+ * a path.
  */
 export async function readUpload(
 	form: FormData,
@@ -26,27 +27,43 @@ export async function readUpload(
 ): Promise<UploadedFile> {
 	const value = form.get(field);
 
-	if (!(value instanceof File) || value.size === 0) {
-		throw new UploadRejected('No file was uploaded.');
-	}
+	if (!(value instanceof File)) throw new UploadRejected('No file was uploaded.');
 
-	if (value.size > limits.maxBytes) {
-		throw new UploadRejected(
-			`File is too large: ${value.size} bytes, limit ${limits.maxBytes} bytes.`
-		);
-	}
-
-	if (!limits.allowedTypes.includes(value.type)) {
-		throw new UploadRejected(
-			`Unsupported file type "${value.type}". Allowed: ${limits.allowedTypes.join(', ')}.`
-		);
-	}
-
-	return {
-		filename: value.name.split(/[\\/]/).pop() || 'file',
+	const file = {
+		filename: baseName(value.name),
 		contentType: value.type,
 		bytes: new Uint8Array(await value.arrayBuffer())
 	};
+	checkUploadBytes(file, limits);
+	return file;
+}
+
+/** A client-supplied filename reduced to its last path segment. */
+export function baseName(name: string): string {
+	return name.split(/[\\/]/).pop() || 'file';
+}
+
+/**
+ * The size and type rules of an upload, on bytes already in hand. The console
+ * reads a multipart file and an agent decodes base64; both are judged by this
+ * one function, so the wording an operator sees is the wording an agent gets.
+ */
+export function checkUploadBytes(file: UploadedFile, limits: UploadLimits): void {
+	if (file.bytes.length === 0) {
+		throw new UploadRejected('No file was uploaded.');
+	}
+
+	if (file.bytes.length > limits.maxBytes) {
+		throw new UploadRejected(
+			`File is too large: ${file.bytes.length} bytes, limit ${limits.maxBytes} bytes.`
+		);
+	}
+
+	if (!limits.allowedTypes.includes(file.contentType)) {
+		throw new UploadRejected(
+			`Unsupported file type "${file.contentType}". Allowed: ${limits.allowedTypes.join(', ')}.`
+		);
+	}
 }
 
 /**

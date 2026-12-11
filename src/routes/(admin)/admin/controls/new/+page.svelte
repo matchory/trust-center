@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -16,14 +17,19 @@
 
 <form
 	method="POST"
-	use:enhance
+	use:enhance={guardSubmit}
 	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
 >
 	<Field label={m.admin_slug()}>
 		<Input data-testid="control-slug" name="slug" required />
 	</Field>
 
-	<Field label={m.admin_group()}>
+	<!-- The one way this field fails: the group was deleted after the page
+	     loaded, and the operation names the field (`foreignKeyFields`). -->
+	<Field
+		label={m.admin_group()}
+		error={form?.field === 'groupId' ? m.admin_error_missing_group() : null}
+	>
 		<Select data-testid="control-group" name="groupId" required>
 			{#each data.groups as group (group.id)}
 				<option value={group.id}>{group.names[data.locale] ?? group.slug}</option>

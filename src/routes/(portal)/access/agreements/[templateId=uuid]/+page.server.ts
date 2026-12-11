@@ -6,7 +6,7 @@ import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ndaTemplate, ndaTemplateTranslation } from '#lib/server/db/schema/index.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import { recordAcceptance, VersionMoved } from '#lib/server/nda/acceptance.ts';
 import { activateGrants } from '#lib/server/nda/activation.ts';
@@ -80,7 +80,7 @@ export const actions: Actions = {
 		// skipping the check — the same choice every other requester-facing
 		// endpoint makes.
 		const limited = await consumeRateLimit(db, {
-			key: rateLimitKey('accept:ip', ip ?? 'unknown'),
+			key: rateLimitKey('accept:ip', limiterAddress(ip)),
 			limit: 20,
 			windowSeconds: 3600
 		});

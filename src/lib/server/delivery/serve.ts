@@ -5,7 +5,7 @@ import { recordEvent } from '../audit';
 import { getDb } from '../db/instance';
 import { document, documentFile } from '../db/schema';
 import { getConfig } from '../config';
-import { clientIp } from '../http/client-ip';
+import { clientIp, limiterAddress } from '../http/client-ip';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { getStorage, StorageObjectNotFound } from '../storage';
 import { withSpan } from '../telemetry';
@@ -66,7 +66,7 @@ export async function serveDocumentFile(
 	// A missing client address falls back to a shared bucket rather than
 	// skipping the check.
 	const limited = await consumeRateLimit(db, {
-		key: rateLimitKey('download:ip', ip ?? 'unknown'),
+		key: rateLimitKey('download:ip', limiterAddress(ip)),
 		limit: 120,
 		windowSeconds: 3600
 	});
@@ -299,6 +299,54 @@ export async function deliverGatedFile(
 			sha256: row.sha256,
 			// The column is text; the query admitted only a member of `tiers`.
 			tier: row.tier as DocumentTier
+		}
+	};
+}
+
+/**
+ * One published public-tier file, read whole and untouched, not yet recorded:
+ * the public pack's counterpart of `deliverGatedFile`. The tier is fixed here
+ * rather than taken from the caller, because there is exactly one tier a
+ * request without a session may be handed. `null` wherever the public route
+ * answers 404.
+ */
+export async function deliverPublicFile(db: Db, fileId: string): Promise<DeliveredFile | null> {
+	if (!isUuid(fileId)) return null;
+
+	const row = await findFile(db, fileId, ['public']);
+	if (!row) return null;
+
+	let bytes: Uint8Array;
+
+	try {
+		// The same span as the single public download, buffered here because a
+		// file has to be whole before it goes into the archive.
+		bytes = await withSpan(
+			'document deliver',
+			{
+				'document.tier': row.tier,
+				'document.watermarked': false,
+				'document.size_bytes': row.sizeBytes
+			},
+			async (): Promise<Uint8Array> =>
+				new Uint8Array(await new Response(await getStorage().stream(row.storageKey)).arrayBuffer())
+		);
+	} catch (cause) {
+		if (cause instanceof StorageObjectNotFound) return null;
+		throw cause;
+	}
+
+	return {
+		fileId: row.fileId,
+		documentId: row.documentId,
+		filename: row.filename,
+		contentType: row.contentType,
+		bytes,
+		audit: {
+			locale: row.locale,
+			version: row.version,
+			sha256: row.sha256,
+			tier: 'public'
 		}
 	};
 }

@@ -1,7 +1,7 @@
 import { eq, like } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { auditEvent, postureStatement } from '../../src/lib/server/db/schema';
+import { auditEvent, certification, postureStatement } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const suffix = Date.now().toString(36);
@@ -22,6 +22,7 @@ test.afterAll(async () => {
 	// The posture test deletes its own row through the console; this is the
 	// backstop for a run that failed before it got there.
 	await db.delete(postureStatement).where(like(postureStatement.slug, `post-${suffix}%`));
+	await db.delete(certification).where(eq(certification.slug, `cert-missing-${suffix}`));
 	await closeDb();
 });
 
@@ -129,6 +130,55 @@ test('an admin can publish a certification and see its badge on the landing page
 	await expect(page.getByTestId(`certification-cert-${suffix}`)).toContainText(
 		'Geprüft von TÜV Süd.'
 	);
+});
+
+// A document deleted after the page loaded: the save is refused beside the
+// field that named it, not as a form-level error (`OPS-FK-MISS-FIELD`).
+test('a certificate document that no longer exists is refused beside its field', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/certifications/new');
+	await page.getByTestId('certification-slug').fill(`cert-missing-${suffix}`);
+	await page.getByTestId('certification-framework').fill('SOC 2');
+	await page.getByTestId('certification-create').click();
+	await expect(page).toHaveURL(/\/admin\/certifications\/[0-9a-f-]{36}$/);
+
+	// The option a page loaded before its document was deleted.
+	await page.getByTestId('certification-document').evaluate((select) => {
+		const option = document.createElement('option');
+		option.value = '00000000-0000-4000-8000-000000000000';
+		select.append(option);
+		(select as HTMLSelectElement).value = option.value;
+	});
+	await submitAndWait(page, 'certification-save-meta', '?/saveMeta');
+
+	await expect(
+		page
+			.locator('label', { has: page.getByTestId('certification-document') })
+			.getByText('Dieses Dokument gibt es nicht mehr. Wählen Sie ein anderes.')
+	).toBeVisible();
+});
+
+// The same for a control's group: refused beside the group, where it used to
+// read as a malformed slug.
+test('a control group that no longer exists is refused beside its field', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/controls/new');
+	await page.getByTestId('control-slug').fill(`control-missing-${suffix}`);
+	await page.getByTestId('control-group').evaluate((select) => {
+		const option = document.createElement('option');
+		option.value = '00000000-0000-4000-8000-000000000000';
+		select.append(option);
+		(select as HTMLSelectElement).value = option.value;
+	});
+	await page.getByTestId('control-create').click();
+
+	await expect(
+		page
+			.locator('label', { has: page.getByTestId('control-group') })
+			.getByText('Diese Gruppe gibt es nicht mehr. Wählen Sie eine andere.')
+	).toBeVisible();
 });
 
 test('an admin can publish a subprocessor and see it on the portal', async ({ page }) => {

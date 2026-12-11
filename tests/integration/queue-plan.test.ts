@@ -89,6 +89,10 @@ async function queuePlan(): Promise<string> {
 		await tx.unsafe('ANALYZE access_request');
 		await tx.unsafe('ANALYZE requester');
 		await tx.unsafe('SET LOCAL enable_sort = off');
+		// A separate switch: with only `enable_sort` off, the planner may still
+		// pick another index plus an Incremental Sort when the statistics favour
+		// it, and the test then fails on whichever plan won that run.
+		await tx.unsafe('SET LOCAL enable_incremental_sort = off');
 		const rows = await tx.unsafe(`EXPLAIN ${statement.query}`, statement.params as never[]);
 		return rows.map((row) => row['QUERY PLAN']).join('\n');
 	});

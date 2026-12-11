@@ -3,9 +3,9 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import { grantedDocumentList, readyFileIds } from '#lib/server/access/your-documents.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
+import { archiveBody, bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
 import { fileResponse, GATED_TIERS } from '#lib/server/delivery/serve.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
@@ -38,7 +38,7 @@ export const GET: RequestHandler = async (event) => {
 	// - Peak memory per request is roughly twice the bundle ceiling: the
 	//   stamped files and the archive built beside them.
 	const limited = await consumeRateLimit(db, {
-		key: rateLimitKey('download-all:ip', ip ?? 'unknown'),
+		key: rateLimitKey('download-all:ip', limiterAddress(ip)),
 		limit: 10,
 		windowSeconds: 3600
 	});
@@ -67,11 +67,12 @@ export const GET: RequestHandler = async (event) => {
 	// The page offers this only from two; one file is the single download.
 	if (fileIds.length < 2) error(404, 'Not found');
 
-	// Claimed last, so nothing that answers 404 holds a slot, and released once
-	// the archive is built: the peak is the build, with the files and the
-	// archive side by side. Busy is a redirect back to the page rather than a
-	// 503, because the link is a plain navigation and a status page would leave
-	// the person on a screen that cannot say what to do next; the page can.
+	// Claimed last, so nothing that answers 404 holds a slot, and kept until
+	// the response has been read or given up (`archiveBody`): the archive is in
+	// memory for that long, and the slot is what bounds how many are. Busy is a
+	// redirect back to the page rather than a 503, because the link is a plain
+	// navigation and a status page would leave the person on a screen that
+	// cannot say what to do next; the page can.
 	const release = claimBundleSlot();
 	if (!release) redirect(303, `${localizePath('/access', locals.locale)}?bundle=busy`);
 
@@ -86,12 +87,12 @@ export const GET: RequestHandler = async (event) => {
 			ua: request.headers.get('user-agent')
 		});
 	} finally {
-		release();
+		if (!bundle) release();
 	}
 	if (!bundle) error(404, 'Not found');
 
 	return fileResponse(
 		{ contentType: 'application/zip', filename: bundle.filename },
-		{ body: bundle.bytes as Uint8Array<ArrayBuffer>, contentLength: bundle.bytes.byteLength }
+		{ body: archiveBody(bundle.bytes, release), contentLength: bundle.bytes.byteLength }
 	);
 };

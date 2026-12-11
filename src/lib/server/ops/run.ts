@@ -1,0 +1,159 @@
+import { eq } from 'drizzle-orm';
+import { uniqueViolationField } from '../admin/actions';
+import { pgConstraintName, pgErrorCode } from '../db/errors';
+import { getConfig } from '../config';
+import type { Db } from '../db';
+import { getDb } from '../db/instance';
+import { oauthGrant, staffUser } from '../db/schema';
+import type { ConfirmedVia } from '../db/schema';
+import { discardObjects, getStorage } from '../storage';
+import type { Actor, AnyOperation, OpContext, Role } from './define';
+import { OpError } from './errors';
+import { createPendingAction } from './pending';
+
+const RANK: Record<Role, number> = { approver: 0, admin: 1 };
+
+/**
+ * The role an agent acts with: the lower of the one its person consented to
+ * and the one they hold now. A promotion therefore reaches an existing agent
+ * only through a new consent, and a demotion as soon as the person's row has
+ * it, which is at their next sign-in (the only writer of `staff_user.role`).
+ */
+export function lowerRole(a: Role, b: Role): Role {
+	return RANK[a] <= RANK[b] ? a : b;
+}
+
+export interface RunOptions {
+	db?: Db;
+	/** For a confirmed pending action: the person already decided. */
+	skipAgentMode?: boolean;
+	confirmedVia?: ConfirmedVia;
+	/**
+	 * Given when `db` is a transaction this call does not own (a confirmation's):
+	 * the keys the operation discarded go to the owner, to be deleted after its
+	 * own commit, since this call's commit is only a savepoint's release.
+	 */
+	discard?: (keys: readonly string[]) => void;
+	locale?: string;
+	ip?: string;
+	ua?: string;
+}
+
+/**
+ * Every call of every operation, from every transport, goes through here and
+ * in this order (operations spec §Operations): the person is read fresh, the
+ * role checked, the input parsed, the agent mode applied, and the work done in
+ * one transaction. A check added here is a check every entry point has.
+ */
+export async function runOperation(
+	op: AnyOperation,
+	actor: Actor,
+	rawInput: unknown,
+	opts: RunOptions = {}
+): Promise<unknown> {
+	const db = opts.db ?? getDb();
+
+	// Read per call, never carried by the token or the session: a person
+	// disabled through SCIM or demoted at sign-in is refused on the next call.
+	const [person] = await db
+		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
+		.from(staffUser)
+		.where(eq(staffUser.id, actor.staffId));
+	if (!person || person.disabledAt) throw new OpError('forbidden');
+	let role = person.role as Role;
+	// Read per call as the person is, from the grant the agent acts through, so
+	// every transport and a confirmed pending action are capped alike.
+	if (actor.via.kind === 'oauth') {
+		const [grant] = await db
+			.select({ consentedRole: oauthGrant.consentedRole })
+			.from(oauthGrant)
+			.where(eq(oauthGrant.id, actor.via.grantId));
+		if (!grant) throw new OpError('forbidden');
+		role = lowerRole(role, grant.consentedRole as Role);
+	}
+	if (RANK[role] < RANK[op.role]) throw new OpError('forbidden');
+
+	const parsed = op.input.safeParse(rawInput);
+	if (!parsed.success) {
+		const issue = parsed.error.issues[0];
+		throw new OpError('invalid', {
+			field: issue?.path.join('.') || undefined,
+			detail: issue?.message
+		});
+	}
+	const input = parsed.data;
+
+	// Collected per call and dropped with a transaction that fails, so an object
+	// is deleted only once nothing can roll its row back.
+	const discarded: string[] = [];
+	const ctx: OpContext = {
+		db,
+		actor: { ...actor, role },
+		now: new Date(),
+		locale: opts.locale ?? getConfig().defaultLocale,
+		confirmedVia: opts.confirmedVia,
+		ip: opts.ip,
+		ua: opts.ua,
+		discard: (keys) => {
+			discarded.push(...keys);
+		}
+	};
+
+	// The console is the person acting; only an agent's call has a mode. It is
+	// decided in the operation's own transaction, from a `current` that locks
+	// what it reads, so a row published between the decision and the write
+	// cannot be deleted under an `allowed` the decision no longer holds for.
+	const grantId = actor.via.kind === 'oauth' && !opts.skipAgentMode ? actor.via.grantId : undefined;
+	let pending: { id: string } | undefined;
+
+	try {
+		// A transaction is not typed as `Db`, but it carries the same query API
+		// every data function uses, which is all an operation is handed.
+		const output = await db.transaction(async (raw) => {
+			const tx = raw as unknown as Db;
+			const txCtx = { ...ctx, db: tx };
+			if (grantId) {
+				const current = op.current ? await op.current(txCtx, input) : undefined;
+				const mode = typeof op.agent === 'function' ? op.agent(input, current) : op.agent;
+				if (mode === 'never') throw new OpError('forbidden');
+				if (mode === 'confirm') {
+					// Committed with the transaction, and the error thrown after it:
+					// thrown here, it would roll the pending action back.
+					pending = {
+						id: await createPendingAction(tx, {
+							grantId,
+							operation: op.name,
+							input: op.pin ? op.pin(input, current) : input,
+							description: op.describe?.(input, current) ?? op.summary
+						})
+					};
+					return undefined;
+				}
+			}
+			return op.run(txCtx, input);
+		});
+		if (pending) throw new OpError('confirmation_required', { pendingActionId: pending.id });
+		if (opts.discard) opts.discard(discarded);
+		else if (discarded.length > 0) await discardObjects(getStorage(), discarded);
+		return output;
+	} catch (cause) {
+		if (op.uniqueField && uniqueViolationField(cause, op.uniqueField)) {
+			throw new OpError('conflict', { field: op.uniqueField });
+		}
+		// An id that names nothing (23503) or a row still referenced (23001, an
+		// explicit RESTRICT): the caller's mistake, said as one. Agents send ids
+		// they made up, and a database message is no answer to give them.
+		const code = pgErrorCode(cause);
+		if (code === '23503' || code === '23001') {
+			const constraint = pgConstraintName(cause);
+			throw new OpError('invalid', {
+				field: code === '23503' && constraint ? op.foreignKeyFields?.[constraint] : undefined,
+				detail:
+					code === '23503'
+						? 'it refers to something that does not exist'
+						: 'something else still refers to it'
+			});
+		}
+		throw cause;
+	}
+}

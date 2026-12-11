@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
@@ -15,7 +16,7 @@
 
 <PageHeader title={data.group.names[data.locale] ?? data.group.slug} />
 
-<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid gap-3">
+<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_slug()}>
@@ -41,7 +42,7 @@
 	</Panel>
 </form>
 
-<form method="POST" action="?/saveTranslations" use:enhance class="mb-8 grid gap-3">
+<form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8 grid gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			{#each data.locales as locale (locale)}
@@ -77,7 +78,7 @@
 	</Panel>
 </section>
 
-<form method="POST" action="?/remove" use:enhance>
+<form method="POST" action="?/remove" use:enhance={guardSubmit}>
 	{#if form?.message === 'in_use'}
 		<p data-testid="group-in-use" class="mb-2 text-sm text-danger">{m.admin_group_in_use()}</p>
 	{/if}

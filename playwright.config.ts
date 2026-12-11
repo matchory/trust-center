@@ -89,7 +89,7 @@ export default defineConfig({
 			// PROTOCOL_HEADER is set — which is right behind a TLS-terminating
 			// proxy and wrong here, and would 403 every form POST as a CSRF
 			// mismatch against the browser's `http://localhost` Origin.
-			// BODY_SIZE_LIMIT mirrors the Dockerfile's 32M rather than taking the
+			// BODY_SIZE_LIMIT mirrors the Dockerfile's 40M rather than taking the
 			// adapter's 512K default: the over-size upload case posts more than
 			// half a megabyte on purpose, and must reach the route's own refusal
 			// rather than the adapter's.
@@ -97,12 +97,16 @@ export default defineConfig({
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: PREVIEW,
 				PORT: '4173',
-				BODY_SIZE_LIMIT: '32M',
+				BODY_SIZE_LIMIT: '40M',
 				BASE_URL: PREVIEW,
 				DATABASE_URL: databaseUrl,
 				MAX_PDF_PAGES: '5',
 				MAX_UPLOAD_MB: '1',
-				EVENT_SIGNING_KEY: 'e2e-signing-key-'.padEnd(32, 'x')
+				EVENT_SIGNING_KEY: 'e2e-signing-key-'.padEnd(32, 'x'),
+				// Agents on, so the consent page and the OAuth endpoints are
+				// reachable; nothing here makes an outbound request, because the
+				// e2e specs seed the client's metadata document as already cached.
+				MCP_ENABLED: 'true'
 			}
 		},
 		{
@@ -114,12 +118,18 @@ export default defineConfig({
 			// between the two projects does not quietly change which bucket it
 			// spends. ORIGIN is where this server is really reached — the whole
 			// point of the project is that BASE_URL disagrees with it.
+			// RUN_MIGRATIONS and RUN_JOBS off: this server only renders canonical
+			// URLs. The database is migrated before either server starts, and a
+			// second job runner on the same database would drain mail and sweep
+			// rows under the other server's specs.
 			env: {
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: ORIGIN_PREVIEW,
 				PORT: '4174',
 				BASE_URL: CONFIGURED_ORIGIN,
-				DATABASE_URL: databaseUrl
+				DATABASE_URL: databaseUrl,
+				RUN_MIGRATIONS: 'false',
+				RUN_JOBS: 'false'
 			}
 		}
 	]

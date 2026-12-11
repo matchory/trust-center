@@ -195,7 +195,12 @@ describe('spec §6.5 — the monotonicity property, by exhaustion', () => {
 	// reduction for no loss: a rule set is a multiset, `decideFromRules` is
 	// order-independent, and that is pinned separately above and in
 	// `access-rules.test.ts`.
-	it('never grants more under a smaller label set (three rules)', () => {
+	//
+	// Its own budget, not the suite's: this is pure computation, so its duration
+	// measures how busy the machine is. It took 3.2 to 5.4s with other suites
+	// running beside it, which straddles the 5s default. One test's allowance
+	// rather than a longer default, so a hang anywhere else is still caught at 5s.
+	it('never grants more under a smaller label set (three rules)', { timeout: 20_000 }, () => {
 		const patterns = ['*.acme.example', 'eu.acme.example', 'other.example'];
 		const tierSets: ScopeTier[][] = [[], ['request'], [...SCOPE_TIERS]];
 		const universe = variants('r', patterns, tierSets);

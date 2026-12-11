@@ -14,7 +14,11 @@ import { applyMetaFreeze, reportUndeclaredMetaKeys } from './meta-keys';
  * staff_user ids.
  */
 export type AuditActor =
-	| { type: 'staff'; id: string }
+	// `via` when the person acted through an agent (operations spec §Audit
+	// attribution): the person stays the actor, and the grant and the client's
+	// host say which agent. The host is the client's metadata document's, never
+	// a name the client chose.
+	| { type: 'staff'; id: string; via?: { grantId: string; clientHost: string } }
 	| { type: 'staff-unresolved'; id: null }
 	| { type: 'requester'; id: string | null }
 	// A person confirming a subscription is not staff and not a requester, and
@@ -121,7 +125,9 @@ export async function recordEvent(db: Db, input: AuditEventInput): Promise<void>
 		// request slow" become the same query. An explicit value still wins, and
 		// with tracing off this stays null rather than becoming a constant.
 		requestId: input.requestId ?? activeTraceId() ?? null,
-		meta: frozen.meta
+		meta: frozen.meta,
+		actorGrantId: input.actor.type === 'staff' ? (input.actor.via?.grantId ?? null) : null,
+		actorClientHost: input.actor.type === 'staff' ? (input.actor.via?.clientHost ?? null) : null
 	});
 
 	// After the insert, not before: in development this throws, and the row a

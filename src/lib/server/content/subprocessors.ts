@@ -116,6 +116,7 @@ export interface AdminSubprocessor extends Omit<NewSubprocessor, 'position'> {
 	id: string;
 	published: boolean;
 	position: number;
+	updatedAt: Date;
 	translations: { locale: string; purpose: string; dataCategories: string }[];
 	coverage: NoticeCoverage;
 }
@@ -214,6 +215,7 @@ export async function listSubprocessorsForAdmin(db: Db): Promise<AdminSubprocess
 		endedAt: row.endedAt,
 		published: row.published,
 		position: row.position,
+		updatedAt: row.updatedAt,
 		translations: translations
 			.filter((item) => item.subprocessorId === row.id)
 			.map((item) => ({

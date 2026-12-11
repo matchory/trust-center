@@ -231,7 +231,7 @@ async function seedPlainDocument(page: Page): Promise<string> {
  */
 async function approveFromQueue(page: Page, email: string, termDays?: string): Promise<void> {
 	await gotoAdmin(page, '/de/admin/requests');
-	await page.getByRole('link', { name: email }).click();
+	await page.getByRole('link', { name: email, exact: true }).click();
 	await awaitHydration(page);
 	if (termDays) await page.getByTestId('decision-term-days').fill(termDays);
 	await submitAndWait(page, 'decision-approve', '?/approve');
@@ -326,6 +326,8 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 			.locator('[data-testid^="grant-revoke-"]');
 		const revokeId = await revoke.getAttribute('data-testid');
 		if (!revokeId) throw new Error('no revoke control on the grant just approved');
+		// Revoke sits behind the row's `…` menu.
+		await page.getByTestId(revokeId.replace('grant-revoke-', 'grant-actions-')).click();
 		await submitAndWait(page, revokeId, '?/revoke');
 
 		// Block the NDA-backed grant, last. §4: a grant cannot be born blocked,

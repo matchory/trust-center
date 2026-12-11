@@ -370,11 +370,12 @@ test.describe('your documents (P4)', () => {
 		}
 
 		// Where the archive route sends a person while it is already building as
-		// many as it may: the page says why and what to do instead.
+		// many as it may. The address can be opened from a bookmark, so the
+		// sentence does not claim that anything is being built.
 		await expect(page.getByTestId('access-bundle-busy')).toHaveCount(0);
 		await page.goto('/en/access?bundle=busy');
 		await expect(page.getByTestId('access-bundle-busy')).toHaveText(
-			'Several archives are being put together right now. Try again in a moment, or download the documents one by one below.'
+			'The archive could not be put together just now. Try again in a moment, or download the documents one by one below.'
 		);
 		await page.goto('/en/access');
 

@@ -1,5 +1,10 @@
+import { randomUUID } from 'node:crypto';
+import { desc, eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { gotoAdmin, signInAsAdmin, signInAsApprover } from '../helpers/admin';
+import { recordEvent } from '../../src/lib/server/audit';
+import { createDb } from '../../src/lib/server/db';
+import { auditEvent } from '../../src/lib/server/db/schema';
 
 test('an admin reads the audit log and narrows it by action', async ({ page }) => {
 	// Signing in is itself an audited event, so the log is never empty here and
@@ -40,38 +45,61 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 });
 
 test('the log pages forward again, and the newest page offers no Newer', async ({ page }) => {
-	await signInAsAdmin(page);
-
-	// The page renders no `seq`, so the cursors come from the export, which
-	// carries it as its first column. Only rows below a cursor are asserted on:
-	// other workers append to this log while the test runs, and they can only
-	// append above.
-	const csv = await (await page.request.get('/de/admin/audit/export')).text();
-	const seqs = csv
-		.trim()
-		.split('\r\n')
-		.slice(1)
-		.map((line) => line.slice(1, line.indexOf('"', 1)));
-	expect(seqs.length).toBeGreaterThanOrEqual(3);
+	// Three events of this test's own, paged under an action filter: other
+	// workers append to the log while this runs, and an event takes its `seq`
+	// at insert but is seen only at commit, so one committing late can land
+	// between any two cursors read from the whole log (SEQ-ORDER-GAPS). Under
+	// the filter nothing else can.
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const action = `test.paging-${randomUUID().slice(0, 8)}`;
+	const { db, close } = createDb(databaseUrl);
+	let seqs: string[];
+	try {
+		for (let index = 0; index < 3; index += 1) {
+			await recordEvent(db, {
+				action,
+				actor: { type: 'system', id: null },
+				subjectType: 'test',
+				subjectId: `paging-${index}`
+			});
+		}
+		const rows = await db
+			.select({ seq: auditEvent.seq })
+			.from(auditEvent)
+			.where(eq(auditEvent.action, action))
+			.orderBy(desc(auditEvent.seq));
+		seqs = rows.map((row) => row.seq.toString());
+	} finally {
+		await close();
+	}
+	expect(seqs).toHaveLength(3);
 	const [, second, third] = seqs;
 
-	// Below the second-newest event, so the first row on screen is the third.
+	await signInAsAdmin(page);
+
+	// Below the second-newest event, so the only row on screen is the third.
 	// Newer points just above that row and drops `before`, and the page it leads
-	// to ends at the second, which is what its own Older link points below.
-	await gotoAdmin(page, `/de/admin/audit?before=${second}`);
+	// to starts at the second, which is what its own Older link points below.
+	await gotoAdmin(page, `/de/admin/audit?action=${action}&before=${second}`);
+	await expect(page.getByTestId(/^audit-[0-9a-f-]{36}$/)).toHaveCount(1);
 	const newer = page.getByTestId('audit-newer');
 	await expect(newer).toHaveText('Neuere Ereignisse');
-	await expect(newer).toHaveAttribute('href', `?after=${third}`);
+	await expect(newer).toHaveAttribute('href', `?action=${action}&after=${third}`);
 
 	await newer.click();
 	await expect(page).toHaveURL(new RegExp(`[?&]after=${third}$`));
-	await expect(page.getByTestId('audit-older')).toHaveAttribute('href', `?before=${second}`);
+	await expect(page.getByTestId(/^audit-[0-9a-f-]{36}$/)).toHaveCount(2);
+	await expect(page.getByTestId('audit-older')).toHaveAttribute(
+		'href',
+		`?action=${action}&before=${second}`
+	);
 
 	// A cursor is not proof there is anything newer: a `before` above every
 	// event is the newest page. The rows have to arrive before the absence of
 	// Newer means anything.
-	await gotoAdmin(page, '/de/admin/audit?before=9223372036854775807');
-	await expect(page.getByTestId(/^audit-[0-9a-f-]{36}$/).first()).toBeVisible();
+	await gotoAdmin(page, `/de/admin/audit?action=${action}&before=9223372036854775807`);
+	await expect(page.getByTestId(/^audit-[0-9a-f-]{36}$/)).toHaveCount(3);
 	await expect(page.getByTestId('audit-newer')).toHaveCount(0);
 });
 
@@ -238,4 +266,40 @@ test('the subject column reads as a sentence, in single-line rows', async ({ pag
 	const row = page.locator('tbody tr').first();
 	const box = await row.boundingBox();
 	expect(box!.height).toBeLessThan(40);
+});
+
+// Operations spec §Audit attribution: an event a person made through an agent
+// names the agent's host beside the person, and says that its address and
+// browser are the agent's connection, not the person's.
+test('an event made through an agent names the agent beside the person', async ({ page }) => {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const action = `test.through-agent-${randomUUID().slice(0, 8)}`;
+	const { db, close } = createDb(databaseUrl);
+	try {
+		await recordEvent(db, {
+			action,
+			actor: {
+				type: 'staff',
+				id: randomUUID(),
+				via: { grantId: randomUUID(), clientHost: 'claude.ai' }
+			},
+			subjectType: 'test',
+			subjectId: 'through-agent'
+		});
+	} finally {
+		await close();
+	}
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/en/admin/audit?action=${action}`);
+	const row = page.locator('tbody tr').first();
+	await expect(row).toContainText('through agent claude.ai');
+	// The sentence names the agent, not the person in person.
+	await expect(row.getByTestId(/^audit-subject-/)).toContainText('(claude.ai)');
+	await expect(row.getByTestId(/^audit-subject-/)).toContainText('the agent of');
+	await page.locator('[data-testid^="audit-details-"]').first().locator('summary').click();
+	await expect(page.locator('[data-testid$="-expanded"]').first()).toContainText(
+		"the IP address and browser are those of the agent's connection"
+	);
 });

@@ -1,10 +1,13 @@
 import { sql } from 'drizzle-orm';
 import {
+	bigint,
 	bigserial,
+	boolean,
 	check,
 	index,
 	jsonb,
 	pgTable,
+	primaryKey,
 	text,
 	timestamp,
 	uuid
@@ -29,7 +32,13 @@ export const auditEvent = pgTable(
 		ip: text('ip'),
 		ua: text('ua'),
 		requestId: text('request_id'),
-		meta: jsonb('meta')
+		meta: jsonb('meta'),
+		// Who acted through which agent (operations spec §Audit attribution):
+		// the person stays the actor, these name the grant and the client's host.
+		// No foreign key, so OAuth rows can be cleaned up without touching the
+		// log; immutable under the append-only trigger, like `action`.
+		actorGrantId: uuid('actor_grant_id'),
+		actorClientHost: text('actor_client_host')
 	},
 	(table) => [
 		index('audit_event_subject_idx').on(table.subjectType, table.subjectId),
@@ -74,4 +83,57 @@ export const auditEvent = pgTable(
 			sql`${table.actorType} IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system', 'api-token')`
 		)
 	]
+);
+
+/**
+ * The id of the transaction that inserted each audit event, which is what
+ * `xmin` is, kept where it can be indexed: `/api/v1/activity` pages on
+ * `(xid, seq)` for the reason it once paged on `(xmin, seq)` — `seq` is
+ * assigned at INSERT and a row becomes visible at COMMIT, so a consumer paging
+ * on `seq` alone skips a row that commits late (backlog `ACTIVITY-SCAN`).
+ *
+ * **A table of its own, not a column on `audit_event`,** because filling a
+ * column for the rows already written is an UPDATE, and an UPDATE gives every
+ * row a new `xmin`: the audit sink and egress fan-out, which still key on
+ * `xmin`, would ship and deliver the whole history again.
+ *
+ * Written only by a trigger on `audit_event` (drizzle/0043), with the inserting
+ * transaction's own id; a direct INSERT, UPDATE, DELETE or TRUNCATE is refused.
+ * Rows from before that migration carry the `xmin` they had then, so a cursor
+ * issued before it still names the same position.
+ */
+export const auditEventXid = pgTable(
+	'audit_event_xid',
+	{
+		xid: bigint('xid', { mode: 'bigint' }).notNull(),
+		seq: bigint('seq', { mode: 'bigint' })
+			.notNull()
+			.references(() => auditEvent.seq)
+	},
+	(table) => [primaryKey({ columns: [table.xid, table.seq] })]
+);
+
+/**
+ * Which numbering `audit_event_xid` holds. An `/api/v1/activity` cursor names a
+ * position in one numbering, and the rebuild after a restore or a move
+ * (tools/rebuild-activity-ids.js) replaces every id: a cursor kept across it
+ * would pass over events or read them twice with nothing saying so. The
+ * rebuild writes a new value here in the same transaction, every cursor carries
+ * the value it was issued under, and one that carries another is refused.
+ *
+ * No row until the first rebuild, which reads as generation zero: the value a
+ * cursor without a generation is taken to carry, so those stay good exactly as
+ * long as the ids they were issued on do.
+ *
+ * A random number rather than a count. A count restored from a backup taken
+ * before a rebuild would be given out a second time by the next one, and a
+ * cursor from the lost numbering would pass as current.
+ */
+export const auditEventXidGeneration = pgTable(
+	'audit_event_xid_generation',
+	{
+		id: boolean('id').primaryKey().default(true),
+		generation: bigint('generation', { mode: 'bigint' }).notNull()
+	},
+	(table) => [check('audit_event_xid_generation_one_row', sql`${table.id}`)]
 );

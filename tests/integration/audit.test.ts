@@ -149,6 +149,74 @@ describe('audit log', () => {
 		).toMatch(/append-only/);
 	});
 
+	// The agent columns (operations spec §Audit attribution) say who acted
+	// through which agent. Neither holds requester data, so neither is on the
+	// erasure list: both are as immutable as `action`.
+	it('recordEvent stores via in actor_grant_id and actor_client_host', async () => {
+		const grantId = crypto.randomUUID();
+		await recordEvent(db, {
+			action: 'test.via-agent',
+			actor: { type: 'staff', id: crypto.randomUUID(), via: { grantId, clientHost: 'claude.ai' } },
+			subjectType: 'test',
+			subjectId: 'via-agent'
+		});
+
+		const [row] = await db
+			.select({ grantId: auditEvent.actorGrantId, host: auditEvent.actorClientHost })
+			.from(auditEvent)
+			.where(eq(auditEvent.subjectId, 'via-agent'));
+		expect(row).toEqual({ grantId, host: 'claude.ai' });
+	});
+
+	it('recordEvent without via leaves both null', async () => {
+		await recordEvent(db, {
+			action: 'test.no-agent',
+			actor: { type: 'staff', id: crypto.randomUUID() },
+			subjectType: 'test',
+			subjectId: 'no-agent'
+		});
+
+		const [row] = await db
+			.select({ grantId: auditEvent.actorGrantId, host: auditEvent.actorClientHost })
+			.from(auditEvent)
+			.where(eq(auditEvent.subjectId, 'no-agent'));
+		expect(row).toEqual({ grantId: null, host: null });
+	});
+
+	it('rejects an UPDATE of actor_grant_id', async () => {
+		await recordEvent(db, {
+			action: 'test.grant-immutable',
+			actor: { type: 'system', id: null },
+			subjectType: 'test',
+			subjectId: 'grant-immutable'
+		});
+
+		expect(
+			await rejectionCause(
+				db.execute(
+					sql`UPDATE audit_event SET actor_grant_id = gen_random_uuid() WHERE subject_id = 'grant-immutable'`
+				)
+			)
+		).toMatch(/append-only/);
+	});
+
+	it('rejects an UPDATE of actor_client_host', async () => {
+		await recordEvent(db, {
+			action: 'test.client-host-immutable',
+			actor: { type: 'system', id: null },
+			subjectType: 'test',
+			subjectId: 'client-host-immutable'
+		});
+
+		expect(
+			await rejectionCause(
+				db.execute(
+					sql`UPDATE audit_event SET actor_client_host = 'claude.ai' WHERE subject_id = 'client-host-immutable'`
+				)
+			)
+		).toMatch(/append-only/);
+	});
+
 	it('rejects redacting meta, which must never hold requester personal data', async () => {
 		await recordEvent(db, {
 			action: 'test.meta-immutable',
@@ -166,8 +234,10 @@ describe('audit log', () => {
 	});
 
 	it('rejects truncation, which row-level delete triggers do not catch', async () => {
-		expect(await rejectionCause(db.execute(sql`TRUNCATE TABLE "audit_event"`))).toMatch(
-			/cannot be truncated/
+		// CASCADE, or the foreign key from `audit_event_xid` refuses first and the
+		// trigger this test is about never runs.
+		expect(await rejectionCause(db.execute(sql`TRUNCATE TABLE "audit_event" CASCADE`))).toMatch(
+			/audit_event is append-only: the table cannot be truncated/
 		);
 	});
 

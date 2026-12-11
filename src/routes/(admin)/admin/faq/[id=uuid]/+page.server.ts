@@ -1,15 +1,14 @@
-import { error } from '@sveltejs/kit';
-import { z } from 'zod';
-import { ANSWER_VISIBILITIES } from '#lib/content-types.ts';
-import { removeAction, saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
-import {
-	deleteAnswer,
-	getAnswerForAdmin,
-	setAnswerTranslation,
-	updateAnswer
-} from '#lib/server/content/answers.ts';
+import { error, redirect } from '@sveltejs/kit';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getAnswerForAdmin } from '#lib/server/content/answers.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { slugField } from '#lib/server/slug.ts';
+import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	deleteAnswerOp,
+	setAnswerTranslations,
+	updateAnswerOp
+} from '#lib/server/ops/content/answers.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -18,40 +17,35 @@ export const load: PageServerLoad = async ({ params }) => {
 	return { answer: item, breadcrumb: item.slug };
 };
 
+// Every write is an operation (operations spec §Transports): the checks,
+// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
-	saveMeta: saveMetaAction({
-		type: 'answer',
-		schema: z.object({
-			slug: slugField,
-			category: z.string().trim().min(1),
-			visibility: z.enum(ANSWER_VISIBILITIES),
-			position: z.coerce.number().int()
-		}),
-		read: (form) => ({
+	saveMeta: formAction(updateAnswerOp, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
 			slug: form.get('slug'),
 			category: form.get('category'),
 			visibility: form.get('visibility'),
-			position: form.get('position') ?? 0
+			position: Number(form.get('position') ?? 0)
 		}),
-		update: (db, id, data) => updateAnswer(db, id, data),
-		isPublished: (data) => data.visibility === 'public',
 		fallbackField: 'slug'
 	}),
 
-	saveTranslations: saveTranslationsAction({
-		touch: (db, id) => updateAnswer(db, id, {}),
-		type: 'answer',
-		required: ['question', 'answer'],
-		set: (db, id, locale, values) =>
-			setAnswerTranslation(db, id, locale, {
-				question: values.question!,
-				answer: values.answer!
-			})
+	saveTranslations: formAction(setAnswerTranslations, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			translations: translationsFromForm(form, getConfig().locales, ['question', 'answer'])
+		}),
+		fallbackField: 'question'
 	}),
 
-	remove: removeAction({
-		type: 'answer',
-		remove: deleteAnswer,
-		redirectTo: '/admin/faq'
+	// Either way the operator lands on the list.
+	remove: formAction(deleteAnswerOp, {
+		read: (_form, event) => ({ id: event.params.id }),
+		onSuccess: (_result, event) => redirect(303, localizePath('/admin/faq', event.locals.locale)),
+		onNotFound: (event) => redirect(303, localizePath('/admin/faq', event.locals.locale)),
+		fallbackField: 'slug'
 	})
 };

@@ -63,11 +63,11 @@ refusal is recorded in the audit log.
 | `STORAGE_DIR` | no | `/data/storage` | Where uploaded documents and branding assets are written when no bucket is configured. Must be a persistent volume. Nothing here is ever served directly; every read goes through the audited download endpoint. Ignored once `STORAGE_S3_BUCKET` is set. |
 | `STORAGE_S3_BUCKET` | no | — | An S3-compatible bucket for uploads, in place of `STORAGE_DIR`. Required together with `_REGION`, `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY`; setting some and not others refuses to boot. See §6. |
 | `STORAGE_S3_REGION` | with a bucket | — | Region for request signing. |
-| `STORAGE_S3_ACCESS_KEY_ID` | with a bucket | — | Access key. It needs get, put and delete on objects in the bucket, and should be allowed to list it — see §6 for why. |
+| `STORAGE_S3_ACCESS_KEY_ID` | with a bucket | — | Access key. It needs get, put and delete on objects in the bucket, and to list it — see §6 for why. |
 | `STORAGE_S3_SECRET_ACCESS_KEY` | with a bucket | — | Secret for the access key. |
 | `STORAGE_S3_ENDPOINT` | no | — | An `http://` or `https://` URL for a store other than AWS (MinIO, Cloudflare R2, Hetzner, Wasabi and the like), addressed path-style. Leave unset for AWS S3. |
 | `STORAGE_S3_PREFIX` | no | — | A path inside the bucket that every object is written under, for a bucket shared with something else. Segments of letters, digits, `.`, `_` and `-`, separated by `/`; leading and trailing slashes are ignored. This and `STORAGE_S3_ENDPOINT` refuse to boot without a bucket. |
-| `MAX_UPLOAD_MB` | no | `25` | Largest accepted upload. Keep `BODY_SIZE_LIMIT` at or above this. |
+| `MAX_UPLOAD_MB` | no | `25` | Largest accepted upload. Keep `BODY_SIZE_LIMIT` above this (see its row for agent uploads). |
 | `MAX_PDF_PAGES` | no | `1000` | Largest accepted PDF, in pages. Bytes are not what a watermarked download costs — see §7b. Applies to new uploads only. |
 | `OIDC_ISSUER` | yes | — | Issuer URL. Discovery is fetched from `${OIDC_ISSUER}/.well-known/openid-configuration`. |
 | `OIDC_CLIENT_ID` | yes | — | Confidential client id. |
@@ -115,8 +115,11 @@ refusal is recorded in the audit log.
 | `AUDIT_SINK_SYSLOG_FACILITY` | no | `local0` | Syslog facility the messages claim. One of `user`, `daemon`, `auth`, `syslog`, `authpriv`, `ftp`, `local0`–`local7`. See §13. |
 | `AUDIT_SINK_SYSLOG_MAX_MESSAGE_BYTES` | no | `8192` | Largest single framed message, matching rsyslog's default. A row above it fails the batch rather than being truncated. See §13. |
 | `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v1` calls one token may make per minute — per token, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
+| `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth, to MCP (`/mcp`) and the JSON API (`/api/v2`). Off, every OAuth, MCP and `/api/v2` path answers 404. See "Agents and MCP". |
+| `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
+| `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute, through MCP or the JSON API. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
-| `BODY_SIZE_LIMIT` | no | `32M` | Largest request body `adapter-node` accepts, uploads included. |
+| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. |
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
 | `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. |
 | `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
@@ -275,12 +278,24 @@ so the container needs no volume and can be replaced or moved freely.
   watermark where the tier requires it, and write the audit event. A public
   bucket would let anyone who learns a key skip all three.
 - **Permissions:** the keys need get, put and delete on objects in the bucket
-  (on AWS, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject`), and should
-  also be allowed to list it (`s3:ListBucket` on the bucket itself). The app
-  never lists anything, but without that permission AWS answers a request for
-  a missing object with *access denied* instead of *not found*. A document
-  whose file has gone missing then fails with a server error rather than a
-  plain "not found", and the error looks the same as wrong credentials.
+  (on AWS, `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject`), and to list
+  it (`s3:ListBucket` on the bucket itself). The daily `storage:sweep` job
+  (§7a) lists the bucket, under `STORAGE_S3_PREFIX` when one is set; without
+  the permission it fails and logs the error every day. Without it AWS also
+  answers a request for a missing object with *access denied* instead of
+  *not found*, so a document whose file has gone missing fails with a server
+  error rather than a plain "not found", and the error looks the same as wrong
+  credentials.
+- **One deployment per bucket or prefix, and one database per store.** The
+  sweep deletes objects older than a day that this deployment's database does
+  not name. Two deployments sharing a bucket under the same prefix, or a
+  `STORAGE_DIR`, would delete each other's files, and so would one started
+  against an empty or a different database, or a database restored without
+  its files: to it, those files are ones no row names. It guards against the
+  last three: a run that finds the database naming none of the old files, or
+  more than 100 unnamed, deletes nothing and logs `storage:sweep` at level
+  `error`. Under that bound it cannot tell, so restore the database and the
+  files from the same moment.
 - **Checked at startup.** The app writes a one-byte object and deletes it
   again before it serves anything. If either fails, it logs
   `Storage check failed for bucket "…"` with the HTTP status (or `timeout`,
@@ -321,6 +336,87 @@ docker run --rm \
 
 Restoring is the same in reverse, with the application stopped.
 
+### After a restore, or a move to another database server
+
+Whenever the app's database was loaded from a dump (`pg_dump`, then `psql` or
+`pg_restore`) or moved to another Postgres server by logical replication, run
+one more command before you start the app again:
+
+```bash
+docker compose run --rm app tools/rebuild-activity-ids.js
+```
+
+`/api/v1/activity` (§14) orders events by the number Postgres gave the
+transaction that wrote each one. Those numbers count up per database server, and
+a dump or a replicated copy keeps the old server's numbers while the new server
+counts on from its own. When the new server's count is lower, none of the
+restored events can be read in order, and every new event is numbered below
+them. The command gives every event a number that fits this server, in the
+order the events were written, and changes nothing when the numbers already
+fit, so running it when it was not needed, or twice, is harmless. It prints
+which of the two it did. It needs only `DATABASE_URL`; from a checkout the same
+is `pnpm db:rebuild-activity-ids`.
+
+**If you forget.** The app checks the numbers when it starts, after its
+migrations, and again when `/api/v1/activity` is first asked. While they do not
+fit, it logs an error naming this command, and the endpoint answers `503` with
+the same explanation instead of a log with the restored events missing from it.
+Everything else keeps working. Run the command and the endpoint serves again; no
+restart is needed. With `RUN_MIGRATIONS=false` there is no check at start, only
+the one on first use. A feed that answers but stops advancing is a different
+matter, usually a transaction left open elsewhere on the Postgres server (§14).
+
+**Run it with the app stopped.** The command locks the audit log while it works.
+If the app is running and another transaction holds the log, it waits five
+seconds, then stops with `could not lock the audit log` and changes nothing:
+stop the app, or run it again. A rebuild that does run is written to the audit
+log as one `activity_ids.rebuilt` event by the system, carrying the number of
+events it renumbered.
+
+`pg_upgrade` and a physical backup (a copy of the data directory,
+`pg_basebackup`, a volume snapshot) keep the server's own count, so the numbers
+fit and the command reports nothing to rebuild. A dump taken before this version
+has no such numbers yet: the command says there is nothing to rebuild, and the
+migration that adds them derives them from the restored events when it runs.
+
+**Going back in time: add `--force`.** When what you restored is older than the
+database it replaces (last night's dump, a volume snapshot, point-in-time
+recovery, a failover to a replica that had fallen behind), run
+
+```bash
+docker compose run --rm app tools/rebuild-activity-ids.js --force
+```
+
+Events written after the backup are gone, and API consumers hold cursors that
+point past the end of what was restored. Nothing in the database records that,
+and after a physical restore the numbers fit, so neither the command nor the
+check at start can see it. `--force` renumbers regardless, which is what makes
+every cursor issued so far invalid. Without it, the app refuses only the cursors
+that still lie ahead of the server's count when they are next presented; one
+presented after the count has passed it is accepted, and that consumer never
+sees the events written in between.
+
+**Restoring data only, into a database the app has already set up.** Dump with
+`pg_dump --data-only --disable-triggers --exclude-schema=drizzle`, load it as a
+database superuser (the `trustcenter` user of the bundled `compose.yaml` is
+one), then run the command above. Left on, the triggers stop the load at
+`audit_event_xid` with `audit_event_xid is written only by the insert trigger on
+audit_event`: only the database itself writes that table, and it already did so
+while `audit_event` loaded. `--exclude-schema=drizzle` leaves out the record of
+applied migrations, which the database you load into already has. If the
+database you load into has itself been through a rebuild, the load stops at
+`audit_event_xid_generation` with a duplicate key: empty that table first
+(`TRUNCATE audit_event_xid_generation`).
+
+**What an API consumer must do.** Every rebuild, forced or not, makes the
+cursors issued before it invalid: `/api/v1/activity` answers them with `400` and
+a message saying to start again without a cursor, and the consumer does that.
+A backup also lacks the events written after it was taken, and their `seq`
+numbers are given to new events again, so a consumer holding events from before
+a restore must not assume that an event with a `seq` it already holds is one it
+has seen. After a move that the command reports as needing no rebuild, nothing
+was lost and cursors stay valid.
+
 The audit log is append-only at the database level: `DELETE`, `TRUNCATE`, and
 any `UPDATE` other than clearing `ip`, `ua`, and `actor_id` are refused by
 triggers. A restore that expects to prune it will fail.
@@ -336,6 +432,14 @@ docker compose up -d
 A deployment that builds its own image (see adding a language, above) runs
 `git pull` and `docker compose build app` in place of the pull.
 
+**Before upgrading to the first version that bounds the length of what the console and agents save,**
+run `docker compose run --rm app tools/check-bounds.js` between the pull and
+`up -d`. It only reads: it lists every stored value longer than the operations
+now accept (table, row id, column, length and the bound, never the value) and
+exits 1 if there is one. Such a record still shows, but an edit from the
+console or an agent that sends the value back is refused until it is
+shortened.
+
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 
@@ -346,7 +450,7 @@ migrations enabled first — the server applies them before it starts serving:
 
 ```bash
 # Apply migrations once, then exit. Nothing starts serving.
-docker compose run --rm --entrypoint node app tools/migrate.js
+docker compose run --rm app tools/migrate.js
 
 # Then the replicas, migrations off.
 RUN_MIGRATIONS=false docker compose up -d --scale app=3
@@ -361,17 +465,22 @@ Take a database backup before upgrading. Migrations are not reversible.
 
 ## 7a. Background jobs
 
-The server runs six jobs in-process on a timer. There is nothing to install and
-no scheduler to configure.
+The server runs ten jobs in-process on a timer. There is nothing to install and
+no scheduler to configure. Each runs first a minute after the server starts, or
+after its interval if that is shorter, and then on its interval.
 
 | Job | Every | What it does |
 |---|---|---|
 | `mail:drain` | 15s | Sends queued mail from `outbound_email`, retrying with backoff. |
-| `sessions:cleanup` | 1h | Deletes expired staff and requester sessions. |
+| `egress:deliver` | 15s | POSTs events to the endpoints configured for event egress (§12), when it is on. |
+| `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
+| `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, and agents' expired tokens. |
+| `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
-| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, and deletes unconfirmed subscriptions whose confirmation token has expired. |
+| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
+| `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
 than one replica is safe: a second instance whose tick overlaps skips that round
@@ -396,6 +505,10 @@ reply code where there was one, such as `recipient_rejected (550 5.1.1)`:
 | `attachment_missing` | The attached file was gone at send time, usually after a purge. |
 | `other` | Anything else. |
 | `requester purged` | Stopped before sending because the person was purged. |
+
+A failed row with no `last_error` and no attempts is a question from "Send a
+question" that was withdrawn unsent, because its request was approved or denied
+first, or because it had waited seven days without being sent.
 
 The server's own sentence is never stored: a bounce names the recipient, and
 this column is outside what a purge erases. The database refuses any other
@@ -651,7 +764,8 @@ setting.
 | Field | What a visitor sees | When you set nothing |
 | ----- | ------------------- | -------------------- |
 | Organisation name | In the header and footer when there is no logo, and in the home page title, "How {name} protects your data". Up to 120 characters. | "Trust Center", and the title reads "How we protect your data". |
-| Primary colour (the accent) | Links, the focus ring, the current navigation entry, status pills and the tinted bands. It is darkened automatically where needed so text and the focus ring stay readable. | A deep teal-blue, `#1c6b80`. |
+| Home page heading and introduction | The home page's main heading and the paragraph under it, which is also the page's description for search engines. Set per language; up to 120 and 400 characters. | The portal's own heading and paragraph in that language. |
+| Primary colour (the accent) | Links, the focus ring, the current navigation entry, status pills and the tinted bands. It is darkened automatically where needed so text and the focus ring stay readable, and lightened in dark mode, keeping its hue. | A deep teal-blue, `#1c6b80`. |
 | Main button colour | The background of the one main button on each screen, such as "Request access". It is never darkened; the text on it is your text colour or white, whichever reads better. | The primary colour. |
 | Background and text colour | The page ground and body text in the light colour scheme. The footer is drawn in your text colour. | White and near-black. |
 | Corners | Crisp (4 px) or soft (8 px) rounding on cards, buttons and fields. Status pills are always round. | Soft. |
@@ -752,10 +866,37 @@ Each address and each person may build ten archives an hour.
 
 **Size memory for two archives at once.** An archive is built in memory, with
 the watermarked files and the ZIP side by side, so one peaks at roughly twice
-the 200 MB ceiling. Each container builds at most two at a time, about 800 MB
-on top of its ordinary use; a third request in that moment is sent back to the
-page, which asks the person to try again shortly or download the files one by
-one.
+the 200 MB ceiling, and it stays in memory until the download has finished.
+Each container holds at most two at a time, being built or being sent, about
+800 MB on top of its ordinary use; a third request in that moment is sent back
+to the page, which asks the person to try again shortly or download the files
+one by one. A download that is not read gives its place up after the time a
+1 Mbit/s line needs for it plus half a minute, about 28 minutes at 200 MB, and
+is cut off.
+
+### "Download all public documents"
+
+The home page offers the public documents as one ZIP file, with a button that
+posts to `/{locale}/documents/pack`, whenever at least one of them has a file to offer
+and the files together stay within the ceiling below. The archive holds one file per public document: the one in the visitor's
+language or, where there is none, the one in the default language. A document
+with a file in neither is left out, as it has no download on the documents page
+either. No sign-in is needed. The files are the ones the single downloads serve,
+untouched, and each is recorded in the audit log as its own download, with no
+person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
+container holds one public archive at a time, in a slot of its own, from the
+moment it is built until its download has finished or run out of the same time
+limit; a visitor who asks meanwhile is sent back to the home page and asked to
+try again shortly. Visitors without an account can therefore never keep a
+signed-in person's "Download all" waiting, and with both kinds at their limit a
+container holds about 1.2 GB for archives. Each address may build ten an hour;
+an IPv6 address is counted by its /64 network. The response is `no-store` and
+sets no cookie: every download is recorded, so no cache may answer in its
+place. Only a `POST` builds the archive, so a crawler, a link preview or a
+prefetch cannot record downloads nobody made: `GET` and `HEAD` are answered
+`405` and build, record and count nothing. The button carries no token, so the
+home page stays cacheable; a form posted from another site is refused by the
+app's cross-site check.
 
 ## 8. Reverse proxy
 
@@ -765,7 +906,9 @@ The container serves plain HTTP. Terminate TLS in front of it and forward both
 **Set `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH` to the number of proxies
 you trust.** Without them every audit event records the proxy's address instead
 of the visitor's, which makes the download trail worthless — and that trail is
-most of why this product exists.
+most of why this product exists. The portal's per-address rate limits read the
+same address, counting an IPv6 client by its /64 network and an IPv4 client by
+its address, so without the header every visitor shares the proxy's allowance.
 
 ### If you serve plain HTTP, set `ORIGIN`
 
@@ -810,8 +953,8 @@ server {
 	ssl_certificate     /etc/letsencrypt/live/trust.example.com/fullchain.pem;
 	ssl_certificate_key /etc/letsencrypt/live/trust.example.com/privkey.pem;
 
-	# At or above MAX_UPLOAD_MB, or uploads fail at the proxy.
-	client_max_body_size 32m;
+	# At or above BODY_SIZE_LIMIT, or uploads fail at the proxy.
+	client_max_body_size 40m;
 
 	location / {
 		proxy_pass http://127.0.0.1:3000;
@@ -1425,6 +1568,12 @@ count and the digest of the bytes actually written, so a batch rebuilt after an
 erasure describes itself honestly rather than claiming the contents it would
 have had.
 
+The manifest's `version` is the format of the lines. **Version 2** adds two keys
+to every line, `actor_grant_id` and `actor_client_host`, which name the agent a
+person acted through (§16) and are `null` otherwise. Batches written before the
+upgrade keep version 1 and their digests; from the upgrade on, every batch is
+version 2.
+
 ### The attestation, and why coverage is a comparison
 
 Every `AUDIT_SINK_ATTEST_INTERVAL` hours the sink writes an attestation object:
@@ -1490,6 +1639,10 @@ Re-seed the cursor after such a restore: insert a zero-row batch whose cursor is
 the restored cluster's current position. Until you do, the sink ships nothing
 and the admin panel's oldest-pending age grows, which is the intended behaviour
 — a loud stop is the point.
+
+The inbound API needs its own step after the same operations, and its consumers
+need to start over: see *After a restore, or a move to another database server*
+in §6.
 
 ### When a shipment fails
 
@@ -1801,7 +1954,7 @@ curl -sS https://trust.example.com/api/v1/activity \
       "meta": { "tiers": ["request"] }
     }
   ],
-  "cursor": "MTQ3Mjo4MjEz"
+  "cursor": "MDoxNDcyOjgyMTM"
 }
 ```
 
@@ -1813,6 +1966,10 @@ Three query parameters, all optional:
   400 rather than silently treated as "start from the beginning". A response
   whose `events` is empty carries `cursor: null` — keep using the last cursor
   you were given.
+  A cursor stops being valid when the operator restores the database from a
+  backup or moves it to another server and its events are renumbered (§6). It
+  is then rejected with 400 and a message saying so: start again without one,
+  and expect events you have already seen.
 - `action` — a prefix filter. `action=access_grant` matches
   `access_grant.created` and `access_grant.revoked`.
 - `limit` — 1 to 500, default 100. A value above the cap is clamped, not
@@ -1823,7 +1980,25 @@ revoked or expired — deliberately one answer, because distinguishing them tell
 a caller which credentials nearly worked — `403` for a valid token without the
 capability, `400` for an unusable `cursor` or `limit`, and `429` when a token
 exceeds its per-minute budget — `API_RATE_LIMIT_PER_MINUTE`, 120 by default; see
-*The rate limit* above. Responses are `no-store` and set no cookie.
+*The rate limit* above. `GET /api/v1/activity` also answers `503` while the
+database has been restored or moved and the operator has not yet run the
+command in §6: nothing is wrong with the request, and it succeeds unchanged once
+they have. Responses are `no-store` and set no cookie.
+
+**An event is served once every transaction older than it has ended, on the
+whole Postgres server.** The feed serves only events written by transactions
+older than the oldest one still running, which the app reads as
+`pg_snapshot_xmin(pg_current_snapshot())`: that counts every database on the
+server, not only this one. On a server shared with other databases, a
+transaction anywhere that has written something and stays open (a long batch
+job, a session left idle in a transaction, a prepared transaction nobody
+committed) holds delivery back until it ends; read-only transactions and
+replication slots do not. Nothing is lost: the events are served, in order,
+once it ends. It shows as a feed that stops advancing while the app keeps
+writing, and event egress (§12) and the audit sink (§13) wait the same way.
+`SELECT datname, pid, state, xact_start, backend_xid FROM pg_stat_activity
+WHERE backend_xid IS NOT NULL ORDER BY xact_start` names the oldest such
+transaction first, and `pg_prepared_xacts` lists prepared ones.
 
 **The contract is additive.** New action names appear whenever this product
 grows a feature, without a `/v2` and without warning. A consumer must ignore
@@ -2156,3 +2331,172 @@ are limited to `userName eq "…"` and `externalId eq "…"`, which is what IdP
 clients send to check whether a user exists. Of a user, only `userName`,
 `externalId`, `displayName` and `active` are kept. Other attributes your IdP
 maps, such as emails and names, are accepted and ignored.
+
+## 16. Agents and MCP
+
+Staff can connect an AI agent, such as Claude Code, to the console through the
+Model Context Protocol. The agent acts **as the person who connected it, with
+the role the consent page named**, and the audit log names both. If the
+person's role changes later, the agent acts with the lower of the two: a
+demotion reaches it when the person's role here is next read from the identity
+provider, at their next sign-in, and a promotion only once the person connects
+it again. The Agents page shows the role each connection acts with. A connection
+made before the consented role was recorded is counted as an approver's: an
+admin whose agent needs more connects it again.
+
+### Turning it on
+
+Set `MCP_ENABLED=true`. While it is off, which is the default, `/mcp`,
+`/api/v2`, `/oauth/*`, `/.well-known/oauth-*` and the console's Agents page
+answer 404 and the Agents entry is not in the console's navigation.
+
+The MCP endpoint is `<BASE_URL>/mcp`. It must be reachable from wherever the
+agent runs: from the person's machine for a local client.
+
+### Connecting an agent
+
+Add `<BASE_URL>/mcp` to the client as a remote MCP server. The client finds
+this deployment's authorization server on its own, and sends the person to a
+consent page in the console (signing them in first if needed). The page names
+the client as its metadata document declares itself, with a link to the
+homepage the document names; both are the client's own claim, with control and
+direction-changing characters removed. Beneath them it says, in bold, which
+host approving sends the person to, and shows the full redirect address and
+the client's id (the address of its metadata document) — what tells two
+clients on one host apart. It shows no logo: the console loads no image from
+another site. **Approve** connects it; **Cancel** connects nothing.
+
+A client identifies itself with a Client ID Metadata Document: its client id is
+the HTTPS URL of a JSON document about it. This deployment fetches that document
+itself, only from public addresses, with a 16 KiB and three-second limit, and
+caches it for between five minutes and a day. There is no dynamic client
+registration, so a client that needs one cannot connect.
+
+### Clients in a browser
+
+A client that runs in a web page on another origin can connect too. The
+discovery documents (`/.well-known/oauth-authorization-server` and
+`/.well-known/oauth-protected-resource/*`), `/oauth/token`, `/oauth/revoke`,
+`/mcp` and `/api/v2` (its OpenAPI document included) answer any origin
+(`Access-Control-Allow-Origin: *`) and answer its preflight. None of them reads
+a cookie, and none ever allows credentials, so a page gains nothing from its
+visitor being signed in to the console. The authorization endpoint, the
+consent page and every console and portal page send no CORS header at all. If
+your reverse proxy (§8) adds or strips CORS headers, leave these paths to the
+application.
+
+### What an agent can do
+
+List, read, create, edit and translate every content type the console
+maintains, and delete most of them, with the same checks the console applies:
+**controls and FAQ answers, control groups, certifications, subprocessors,
+posture statements, document categories and documents**. For a document that
+includes setting its status and uploading and deleting its files.
+
+- **Publishing waits for the person.** These are not done when an agent asks.
+  They appear under **Waiting for you** on the console's Agents page and on the
+  overview, for the person (or an admin) to confirm or reject. Unanswered, they
+  lapse after 24 hours:
+  - publishing or withdrawing a control, certification, subprocessor or posture
+    statement, and making an FAQ answer public or internal;
+  - deleting a published control, certification, subprocessor or posture
+    statement, or a public answer;
+  - changing a published document's tier, or the access groups of a published
+    document that is not public;
+  - changing a document's status (publishing, archiving, returning it to draft),
+    always;
+  - uploading or deleting a file of a published document;
+  - changing the position or slug of a published posture statement while more
+    than six are published: the portal shows the first six, so the order
+    decides which.
+
+  A request to publish or withdraw, to change a document's tier or groups, or
+  to move such a posture statement, must change nothing else, so what the
+  person confirms is exactly what it says. A request is confirmed against the
+  record as it was when the agent asked: if the record changed since, or a
+  file was added to or deleted from the document, confirming it fails and
+  nothing is done. One connection may leave 50 requests waiting; a further one
+  is refused until some are decided.
+- **Some deletes are refused outright.** An agent cannot delete a published
+  document: it first asks for the status change to be confirmed, then deletes.
+  A control group that still holds controls and a document category that still
+  holds documents are refused for everyone, console included, because deleting
+  them would delete what is inside.
+- **Uploading a file needs room in the request.** An agent sends a file as
+  base64, a third larger than the file; see `BODY_SIZE_LIMIT` in §3 for the
+  setting that must allow it. A file over `MAX_UPLOAD_MB` is refused.
+- **A certification's issuer is optional.** Without one, the portal does not
+  show an "Audited by" line.
+- **No silent overwrites.** An agent sends the version it last read with every
+  change; if somebody changed the record since, the change is refused.
+- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute; each
+  message of a batch sent in one request counts as one.
+
+### The JSON API
+
+The same operations are a plain HTTP API at `<BASE_URL>/api/v2`, for a script
+or a client that speaks HTTP rather than MCP. It is not `/api/v1`: that one
+serves integrations with API tokens (§15), and this one acts as a person.
+
+- **Connecting.** The same OAuth flow, with `resource=<BASE_URL>/api/v2`. A
+  connection is for one of the two: a client that wants MCP and the JSON API
+  connects twice, and the consent page says which one it opens. Requests
+  without a token answer 401 naming
+  `/.well-known/oauth-protected-resource/api/v2`.
+- **Calling.** `POST /api/v2/<operation>`, for example `/api/v2/controls.update`,
+  with `Authorization: Bearer <token>` and the operation's input as an
+  `application/json` body. The description of every operation and its input
+  is at `<BASE_URL>/api/v2/openapi.json`, which needs no token.
+- **Answers.** 200 with the result. A failure carries `{"code": …}` with the
+  field at fault where there is one: 400 `invalid`, 403 `forbidden`, 404
+  `not_found`, 409 `conflict` or `precondition`. A request that waits for its
+  person answers **202** `confirmation_required` with the pending action's id.
+  The route's own refusals carry `{"error": …}` instead: 401 without a token
+  this API accepts, 413 for a body over the limit, 415 for one that is not
+  `application/json`, and 429 past `MCP_RATE_LIMIT_PER_MINUTE`. An operation
+  that needs no input may be called with an empty body. No answer is cached.
+
+### How long a connection lasts, and ending one
+
+A connected agent keeps working until its person's last sign-in is older than
+`AGENT_SIGNIN_MAX_AGE_DAYS` (seven by default); then the person signs in again
+and reconnects it. Signing in also re-reads their role from your identity
+provider, so a demotion reaches the agent at the latest by then. Deactivating
+a person through SCIM (§15) ends their connections at once, and reactivating
+them later does not bring any back. A sign-in refused because the person is no
+longer in either group (§4) ends their connections too.
+
+**Disconnect** on the Agents page ends a connection at once, and rejects
+anything it was still waiting on. Each person sees and ends their own; an admin
+sees and ends anyone's.
+
+The server ends a connection itself when its credentials turn up in two hands.
+An agent in use renews its access every fifteen minutes with a credential that
+works once; one presented again more than ten seconds after it was used ends
+the connection. Within those ten seconds it is answered a second time, because
+a client whose calls find their access expired together renews twice at once.
+Such a client goes on with one of the two answers. If both are renewed, two
+parties hold the connection, and it ends then. Either way the audit log records
+the connection ended by the system, with the reason, and the person reconnects
+the agent.
+
+### In the audit log
+
+An event made through an agent names the person followed by "through agent"
+and the client's host, and its sentence is the agent's: "the agent of
+l.reiter (claude.ai) renewed its tokens", "the agent of l.reiter (claude.ai)
+updated control mfa". Its IP address and browser are those of the agent's
+connection, not of the person. The archive carries both as format version 2
+(§13).
+
+A credential this server issued that is turned away is recorded too, with the
+system as the actor, the reason, and the address it came from: a refused
+sign-in code or renewal at `/oauth/token`, and an access token refused at
+`/mcp` or `/api/v2` because its connection ended, it is for the other of the
+two, or its person is disabled. An access token refused only because it
+expired is not recorded: a client renews one every quarter of an hour, and
+calling with it first is ordinary. For one connection, at most five
+refusals an hour are recorded at the token endpoint and five at `/mcp` and
+`/api/v2`, so a client retrying cannot fill the log. A token this server never
+issued is answered the same way and recorded nowhere.
+

@@ -15,7 +15,7 @@ import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import { senderAddress } from '#lib/server/mail/sender.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
@@ -125,7 +125,10 @@ type ResumeFailure = { resumeField: string };
 const uuid = z.string().uuid();
 
 const schema = z.object({
-	email: z.string().trim().toLowerCase().email(),
+	// 254 is the longest address a mail server accepts in a path; nothing
+	// longer can receive the link, and the domain behind it is matched against
+	// rules and facts.
+	email: z.string().trim().toLowerCase().max(254).email(),
 	name: z.string().trim().min(1),
 	company: z.string().trim().min(1),
 	justification: z.string().trim().max(2000).optional()
@@ -190,7 +193,7 @@ export const actions: Actions = {
 		// back to a shared bucket rather than skipping the check.
 		for (const key of [
 			rateLimitKey('request:email', parsed.data.email),
-			rateLimitKey('request:ip', ip ?? 'unknown')
+			rateLimitKey('request:ip', limiterAddress(ip))
 		]) {
 			const limited = await consumeRateLimit(db, { key, limit: 5, windowSeconds: 3600 });
 			if (!limited.allowed) return fail<RequestFailure>(429, { field: 'throttled', ...echo });
@@ -284,7 +287,7 @@ export const actions: Actions = {
 		// what a known one does.
 		for (const key of [
 			rateLimitKey('signin:email', parsed.data.email),
-			rateLimitKey('signin:ip', ip ?? 'unknown')
+			rateLimitKey('signin:ip', limiterAddress(ip))
 		]) {
 			const limited = await consumeRateLimit(db, { key, limit: 5, windowSeconds: 3600 });
 			if (!limited.allowed) return fail<ResumeFailure>(429, { resumeField: 'throttled' });

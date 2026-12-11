@@ -119,6 +119,35 @@ export interface AdminColumn<Row = unknown> {
 	sortValue?: (row: Row) => string | number;
 }
 
+/**
+ * One thing an operator can do to a row, for `DataTable`'s action column.
+ *
+ * Data rather than a snippet, because the column decides its own shape from how
+ * many a row has — one is drawn as itself, several go behind a `…` menu — and a
+ * snippet cannot be counted. A2 and A4 drew the two shapes on different screens;
+ * deciding it here is what stops the screens from disagreeing about it.
+ *
+ * Either a link (`href`) or a POST to an action on the current page, with the
+ * fields it needs. `testId` is the caller's, used verbatim, so the contract a
+ * spec asserts is written at the call site and not assembled here.
+ */
+export type RowAction = {
+	label: string;
+	testId: string;
+	/**
+	 * Which record the action is about, for a screen reader only: a column of
+	 * "Review" links reads as the same link over and over out of its row.
+	 */
+	context?: string;
+} & (
+	| {
+			href: string;
+			/** A2's `Review` is a button and its `Open →` a link; only a lone action shows it. */
+			kind?: 'button' | 'link';
+	  }
+	| { action: string; fields: Record<string, string>; tone?: 'danger' }
+);
+
 /** The class that hides a column below its breakpoint. Static strings, because
  *  Tailwind cannot see a class assembled at runtime. */
 export const HIDE_BELOW: Record<'sm' | 'md' | 'lg', string> = {

@@ -294,6 +294,119 @@ describe('the audit sentence', () => {
 		).toContain('— the account is deactivated in the identity provider (scim_inactive)');
 	});
 
+	it('says why the token endpoint turned a code away', () => {
+		expect(
+			auditSubjectSentence(
+				row({
+					action: 'oauth_grant.code_exchange_refused',
+					actorType: 'system',
+					actorId: null,
+					subjectType: 'oauth_grant',
+					meta: { clientHost: 'agent.example', reason: 'wrong_verifier' }
+				}),
+				{},
+				EN
+			)
+		).toMatch(
+			/refused to issue tokens for the agent connection to agent\.example — the proof that the same client was asking did not match \(wrong_verifier\)$/
+		);
+	});
+
+	describe('an event an agent made for its person', () => {
+		const agent = (action: string, over: Partial<SentenceRow> = {}) =>
+			row({
+				action,
+				actorClientHost: 'agent.example',
+				subjectType: 'oauth_grant',
+				meta: { clientHost: 'agent.example' },
+				...over
+			});
+
+		it.each([
+			[
+				'oauth_grant.code_exchanged',
+				'the agent of l.reiter (agent.example) collected its first tokens'
+			],
+			['oauth_grant.token_refreshed', 'the agent of l.reiter (agent.example) renewed its tokens'],
+			['oauth_grant.revoked', 'the agent of l.reiter (agent.example) ended its own connection'],
+			['mcp.call_refused', 'the agent of l.reiter (agent.example) made a call and was refused'],
+			['api_v2.call_refused', 'the agent of l.reiter (agent.example) made a call and was refused']
+		])('%s reads as the agent’s', (action, sentence) => {
+			expect(auditSubjectSentence(agent(action), STAFF, EN)).toBe(sentence);
+		});
+
+		it('an operation it ran reads as the agent’s, with its subject', () => {
+			expect(
+				auditSubjectSentence(
+					agent('control.updated', { subjectType: 'control', meta: { slug: 'mfa' } }),
+					STAFF,
+					EN
+				)
+			).toBe('the agent of l.reiter (agent.example) updated control mfa');
+		});
+
+		it('reads as the agent’s in German too', () => {
+			expect(auditSubjectSentence(agent('oauth_grant.token_refreshed'), STAFF, DE)).toBe(
+				'der Agent von l.reiter (agent.example) erneuerte seine Tokens'
+			);
+		});
+
+		// The person revoking in the console carries no agent: the person in person.
+		it('a revocation the person made reads as theirs', () => {
+			expect(
+				auditSubjectSentence(
+					row({
+						action: 'oauth_grant.revoked',
+						subjectType: 'oauth_grant',
+						meta: { clientHost: 'agent.example' }
+					}),
+					STAFF,
+					EN
+				)
+			).toBe('l.reiter revoked the agent connection to agent.example');
+		});
+	});
+
+	it('says why a bearer token was turned away', () => {
+		expect(
+			auditSubjectSentence(
+				row({
+					action: 'oauth_grant.access_token_refused',
+					actorType: 'system',
+					actorId: null,
+					subjectType: 'oauth_grant',
+					meta: { clientHost: 'agent.example', reason: 'grant_revoked' }
+				}),
+				{},
+				EN
+			)
+		).toMatch(
+			/refused an access token for the agent connection to agent\.example — the connection had been ended \(grant_revoked\)$/
+		);
+	});
+
+	it('says why the server ended a connection when a sign-in found no role', () => {
+		expect(
+			auditSubjectSentence(
+				row({
+					action: 'oauth_grant.revoked',
+					actorType: 'system',
+					actorId: null,
+					subjectType: 'oauth_grant',
+					meta: {
+						clientHost: 'agent.example',
+						resource: 'https://t.example/mcp',
+						reason: 'no_role'
+					}
+				}),
+				{},
+				EN
+			)
+		).toMatch(
+			/ — the person is no longer in a group authorised to use this trust center \(no_role\)$/
+		);
+	});
+
 	it('reads the reasons the system writes in English in the reader’s language', () => {
 		const disabled = (reason: string) =>
 			auditSubjectSentence(

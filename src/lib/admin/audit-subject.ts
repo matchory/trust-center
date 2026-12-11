@@ -67,11 +67,14 @@ export const SUBJECT_KINDS = [
 	'nda_acceptance',
 	'nda_template',
 	'nda_template_version',
+	'oauth_grant',
+	'pending_action',
 	'posture_statement',
 	'request_export',
 	'requester',
 	'setting',
 	'staff',
+	'stored_object',
 	'subprocessor',
 	'subscription',
 	'update_post'
@@ -92,9 +95,13 @@ export type SubjectKind = (typeof SUBJECT_KINDS)[number];
  * direction the type system cannot see.
  */
 export const AUDIT_VERB_SENTENCE = {
+	access_token_refused: m.audit_sentence_access_token_refused,
 	approved: m.audit_sentence_approved,
 	archived: m.audit_sentence_archived,
 	asserted: m.audit_sentence_asserted,
+	call_refused: m.audit_sentence_call_refused,
+	code_exchange_refused: m.audit_sentence_code_exchange_refused,
+	code_exchanged: m.audit_sentence_code_exchanged,
 	confirmed: m.audit_sentence_confirmed,
 	created: m.audit_sentence_created,
 	deleted: m.audit_sentence_deleted,
@@ -102,6 +109,7 @@ export const AUDIT_VERB_SENTENCE = {
 	disabled: m.audit_sentence_disabled,
 	downloaded: m.audit_sentence_downloaded,
 	enabled: m.audit_sentence_enabled,
+	failed: m.audit_sentence_failed,
 	generated: m.audit_sentence_generated,
 	info_requested: m.audit_sentence_info_requested,
 	invited: m.audit_sentence_invited,
@@ -112,6 +120,9 @@ export const AUDIT_VERB_SENTENCE = {
 	published: m.audit_sentence_published,
 	purged: m.audit_sentence_purged,
 	recorded: m.audit_sentence_recorded,
+	refresh_reissued: m.audit_sentence_refresh_reissued,
+	refresh_refused: m.audit_sentence_refresh_refused,
+	rejected: m.audit_sentence_rejected,
 	requested: m.audit_sentence_requested,
 	response_time_set: m.audit_sentence_response_time_set,
 	retired: m.audit_sentence_retired,
@@ -122,7 +133,9 @@ export const AUDIT_VERB_SENTENCE = {
 	signed_out: m.audit_sentence_signed_out,
 	submitted: m.audit_sentence_submitted,
 	succeeded: m.audit_sentence_succeeded,
+	token_refreshed: m.audit_sentence_token_refreshed,
 	topics_changed: m.audit_sentence_topics_changed,
+	unpublished: m.audit_sentence_unpublished,
 	unsubscribed: m.audit_sentence_unsubscribed,
 	updated: m.audit_sentence_updated,
 	uploaded: m.audit_sentence_uploaded
@@ -163,6 +176,14 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 	access_rule: { named: m.audit_subject_access_rule_named, bare: m.audit_subject_access_rule },
 	answer: { named: m.audit_subject_answer_named, bare: m.audit_subject_answer },
 	api_token: { named: m.audit_subject_api_token_named, bare: m.audit_subject_api_token },
+	oauth_grant: {
+		named: m.audit_subject_oauth_grant_named,
+		bare: m.audit_subject_oauth_grant
+	},
+	pending_action: {
+		named: m.audit_subject_pending_action_named,
+		bare: m.audit_subject_pending_action
+	},
 	audit_export: { named: m.audit_subject_audit_export_named, bare: m.audit_subject_audit_export },
 	certification: {
 		named: m.audit_subject_certification_named,
@@ -209,6 +230,10 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 	requester: { named: m.audit_subject_requester_named, bare: m.audit_subject_requester },
 	setting: { named: m.audit_subject_setting_named, bare: m.audit_subject_setting },
 	staff: { named: m.audit_subject_staff_named, bare: m.audit_subject_staff },
+	stored_object: {
+		named: m.audit_subject_stored_object_named,
+		bare: m.audit_subject_stored_object
+	},
 	subprocessor: { named: m.audit_subject_subprocessor_named, bare: m.audit_subject_subprocessor },
 	subscription: { named: m.audit_subject_subscription_named, bare: m.audit_subject_subscription },
 	update_post: { named: m.audit_subject_update_post_named, bare: m.audit_subject_update_post }
@@ -252,6 +277,11 @@ export const DETAIL = {
 		metaKey: 'locales',
 		render: (value: unknown, options?: MessageLocale) =>
 			m.audit_detail_locales({ locales: listOf(value) }, options)
+	},
+	objectCount: {
+		metaKey: 'objectCount',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_object_count({ count: countOf(value) }, options)
 	},
 	pattern: {
 		metaKey: 'pattern',
@@ -345,9 +375,23 @@ const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale)
 	missing_claims: m.audit_reason_missing_claims,
 	scim_inactive: m.audit_reason_scim_inactive,
 	missing_username: m.audit_reason_missing_username,
+	no_role: m.audit_reason_no_role,
 	disabled: m.audit_reason_disabled,
 	scim_deactivated: m.audit_reason_scim_deactivated,
-	scim_reactivated: m.audit_reason_scim_reactivated
+	scim_reactivated: m.audit_reason_scim_reactivated,
+	// The token endpoint's refusals (`REFUSAL_REASONS` in oauth/tokens.ts).
+	code_reused: m.audit_reason_code_reused,
+	refresh_reused: m.audit_reason_refresh_reused,
+	refresh_reused_in_grace: m.audit_reason_refresh_reused_in_grace,
+	grant_revoked: m.audit_reason_grant_revoked,
+	code_expired: m.audit_reason_code_expired,
+	refresh_expired: m.audit_reason_refresh_expired,
+	wrong_client: m.audit_reason_wrong_client,
+	wrong_redirect: m.audit_reason_wrong_redirect,
+	wrong_resource: m.audit_reason_wrong_resource,
+	wrong_verifier: m.audit_reason_wrong_verifier,
+	person_disabled: m.audit_reason_person_disabled,
+	sign_in_lapsed: m.audit_reason_sign_in_lapsed
 };
 
 function reasonClause(reason: string, options?: MessageLocale): string {
@@ -482,6 +526,32 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// deleted label — so this one is a lookup rather than a bare noun.
 	'api_token.created': { kind: 'api_token', name: meta('name') },
 	'api_token.revoked': { kind: 'api_token', name: lookup },
+	'oauth_grant.created': { kind: 'oauth_grant', name: meta('clientHost') },
+	'oauth_grant.revoked': { kind: 'oauth_grant', name: meta('clientHost'), detail: 'reason' },
+	'oauth_grant.refresh_reissued': { kind: 'oauth_grant', name: meta('clientHost') },
+	'oauth_grant.denied': { kind: 'oauth_grant', name: meta('clientHost') },
+	'oauth_grant.code_exchanged': { kind: 'oauth_grant', name: meta('clientHost') },
+	'oauth_grant.code_exchange_refused': {
+		kind: 'oauth_grant',
+		name: meta('clientHost'),
+		detail: 'reason'
+	},
+	'oauth_grant.token_refreshed': { kind: 'oauth_grant', name: meta('clientHost') },
+	'oauth_grant.refresh_refused': {
+		kind: 'oauth_grant',
+		name: meta('clientHost'),
+		detail: 'reason'
+	},
+	'oauth_grant.access_token_refused': {
+		kind: 'oauth_grant',
+		name: meta('clientHost'),
+		detail: 'reason'
+	},
+	'mcp.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
+	'api_v2.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
+	'pending_action.confirmed': { kind: 'pending_action', name: meta('operation') },
+	'pending_action.failed': { kind: 'pending_action', name: meta('operation') },
+	'pending_action.rejected': { kind: 'pending_action', name: meta('operation') },
 
 	// --- Access groups -------------------------------------------------------
 	'access_group.created': { kind: 'access_group', name: meta('slug') },
@@ -500,10 +570,13 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document.translation.updated': { kind: 'document', name: lookup, detail: 'locales' },
 	'document.published': { kind: 'document', name: lookup },
 	'document.archived': { kind: 'document', name: lookup },
+	'document.unpublished': { kind: 'document', name: lookup },
 	'document.deleted': { kind: 'document', name: none },
 	'document.downloaded': { kind: 'document_file', name: lookup, detail: 'version' },
 	'document_file.uploaded': { kind: 'document_file', name: lookup, detail: 'filename' },
 	'document_file.deleted': { kind: 'document_file', name: lookup },
+	// The storage sweep: no row named the objects, so there is nothing to name.
+	'stored_object.deleted': { kind: 'stored_object', name: none, detail: 'objectCount' },
 	'document_category.created': { kind: 'document_category', name: meta('slug') },
 	'document_category.updated': { kind: 'document_category', name: none },
 	'document_category.deleted': { kind: 'document_category', name: none },
@@ -659,6 +732,21 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 };
 
 /**
+ * Events an agent makes with what its connection gives it, said as the
+ * agent's own: the actor already names the connection, so the subject the
+ * shared template would add ("the agent connection to …") says it twice.
+ * Only for an actor with an agent; the same action by the person in person
+ * (a revocation on the Agents page) takes the shared template.
+ */
+const AGENT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
+	'oauth_grant.code_exchanged': m.audit_sentence_agent_code_exchanged,
+	'oauth_grant.token_refreshed': m.audit_sentence_agent_token_refreshed,
+	'oauth_grant.revoked': m.audit_sentence_agent_revoked,
+	'mcp.call_refused': m.audit_sentence_agent_call_refused,
+	'api_v2.call_refused': m.audit_sentence_agent_call_refused
+};
+
+/**
  * A request an access rule decided at verification. `verify.ts` writes these
  * with the requester as actor, because the requester's click is what ran the
  * rule — so the shared template would read "anna@… approved the request from
@@ -707,6 +795,8 @@ export interface SentenceRow {
 	readonly actorId: string | null;
 	readonly subjectType: string | null;
 	readonly subjectId: string | null;
+	/** The agent's host when the person acted through one (`AuditActor`'s `via`). */
+	readonly actorClientHost?: string | null;
 	/**
 	 * `unknown`, not `Record<string, unknown>`. `meta` is jsonb: drizzle types it
 	 * as `{}` on the server and it crosses the load boundary as `unknown`, and
@@ -826,10 +916,16 @@ export function auditSubjectSentence(
 	names: AuditNames,
 	options?: MessageLocale
 ): string {
-	const actor = actorName(row, names, options);
+	// A person acting through an agent is not the person in person: the
+	// sentence names the agent, as the actor column does (operations spec
+	// §Audit attribution).
+	const agentHost = row.actorType === 'staff' ? row.actorClientHost : null;
+	const person = actorName(row, names, options);
+	const actor = agentHost ? m.audit_actor_agent_of({ person, host: agentHost }, options) : person;
 	const spec = AUDIT_SUBJECT[row.action];
 	const verb = row.action.slice(row.action.lastIndexOf('.') + 1);
 	const template =
+		(agentHost ? AGENT_ACTION_SENTENCE[row.action] : undefined) ??
 		(row.actorType === 'requester' ? RULE_DECISION_SENTENCE[row.action] : undefined) ??
 		AUDIT_ACTION_SENTENCE[row.action] ??
 		AUDIT_VERB_SENTENCE[verb as AuditVerb];

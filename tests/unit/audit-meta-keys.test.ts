@@ -62,6 +62,52 @@ interface DynamicActionSite {
 
 const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	{
+		file: 'src/lib/server/ops/content/controls.ts',
+		expr: "resolveMetaAction('control', meta, (data) => data.published)",
+		actions: ['control.updated', 'control.published'],
+		note: 'controls.update, naming its event exactly as the console editor does.'
+	},
+	{
+		file: 'src/lib/server/ops/content/answers.ts',
+		expr: "resolveMetaAction('answer', meta, (data) => data.visibility === 'public')",
+		actions: ['answer.updated', 'answer.published'],
+		note: 'answers.update, naming its event exactly as the console editor does.'
+	},
+	{
+		file: 'src/lib/server/ops/content/certifications.ts',
+		expr: "resolveMetaAction('certification', meta, (data) => data.published)",
+		actions: ['certification.updated', 'certification.published'],
+		note: 'certifications.update, naming its event exactly as the console editor does.'
+	},
+	{
+		file: 'src/lib/server/ops/content/posture.ts',
+		expr: "resolveMetaAction('posture', meta, (data) => data.published)",
+		actions: ['posture.updated', 'posture.published'],
+		note: 'posture.update, naming its event exactly as the console editor does.'
+	},
+	{
+		file: 'src/lib/server/ops/content/subprocessors.ts',
+		expr: "resolveMetaAction('subprocessor', meta, (data) => data.published)",
+		actions: ['subprocessor.updated', 'subprocessor.published'],
+		note: 'subprocessors.update, naming its event exactly as the console editor does.'
+	},
+	{
+		file: 'src/lib/server/oauth/tokens.ts',
+		expr: 'action',
+		actions: ['oauth_grant.code_exchanged', 'oauth_grant.token_refreshed'],
+		note: 'recordIssued’s `action` parameter, whose type annotation is these two.'
+	},
+	{
+		file: 'src/lib/server/oauth/tokens.ts',
+		expr: 'REFUSAL_ACTION[input.kind]',
+		actions: [
+			'oauth_grant.code_exchange_refused',
+			'oauth_grant.refresh_refused',
+			'oauth_grant.access_token_refused'
+		],
+		note: 'recordTokenRefusal: a refused code, refresh token or access token.'
+	},
+	{
 		file: 'src/lib/server/access/verify.ts',
 		expr: '`access_request.${status}`',
 		actions: ['access_request.pending', 'access_request.approved', 'access_request.denied'],
@@ -69,7 +115,7 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	},
 	{
 		file: 'src/routes/(admin)/admin/requests/[id=uuid]/+page.server.ts',
-		expr: '`access_request.${outcome.status}`',
+		expr: '`access_request.${decided.status}`',
 		actions: ['access_request.approved', 'access_request.denied', 'access_request.info_requested'],
 		note: 'decideRequest’s three outcomes. `unverified` and `pending` are not decisions.'
 	},
@@ -82,18 +128,11 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	{
 		file: 'src/lib/server/admin/actions.ts',
 		expr: '`${opts.type}.deleted`',
-		actions: [
-			'answer.deleted',
-			'certification.deleted',
-			'control.deleted',
-			'posture.deleted',
-			'subprocessor.deleted',
-			'update.deleted'
-		],
+		actions: ['certification.deleted', 'posture.deleted', 'subprocessor.deleted', 'update.deleted'],
 		note:
-			'removeAction, from its six call sites: one per content type whose deletion reads ' +
-			'nothing first. A seventh caller adds its name here, or check D reports the one it ' +
-			'declared as dead.'
+			'removeAction, from its four call sites: one per content type whose deletion reads ' +
+			'nothing first. Controls and FAQ answers delete through their operations now. A fifth ' +
+			'caller adds its name here, or check D reports the one it declared as dead.'
 	}
 ];
 
@@ -116,6 +155,114 @@ interface UnresolvedMeta {
 }
 
 const UNRESOLVED_META: UnresolvedMeta[] = [
+	{
+		file: 'src/lib/server/oauth/grants.ts',
+		expr: 'input.reason !== undefined && { reason: input.reason }',
+		keys: ['reason'],
+		note: 'Only on a revocation the server made itself: a replayed code or refresh token.'
+	},
+	{
+		file: 'src/lib/server/ops/content/controls.ts',
+		expr: 'meta',
+		keys: ['slug', 'groupId', 'status', 'position', 'published'],
+		note: 'controls.update spreads its parsed input minus id, expectedUpdatedAt and evidence.'
+	},
+	{
+		file: 'src/lib/server/ops/content/controls.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
+		file: 'src/lib/server/ops/content/answers.ts',
+		expr: 'meta',
+		keys: ['slug', 'category', 'visibility', 'position'],
+		note: 'answers.update spreads its parsed input minus id and expectedUpdatedAt.'
+	},
+	{
+		file: 'src/lib/server/ops/content/answers.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
+		file: 'src/lib/server/ops/content/certifications.ts',
+		expr: 'meta',
+		keys: [
+			'slug',
+			'framework',
+			'issuer',
+			'position',
+			'published',
+			'certificateDocumentId',
+			'validFrom',
+			'validUntil'
+		],
+		note: 'certifications.update spreads its parsed input minus id and expectedUpdatedAt, dates as Dates.'
+	},
+	{
+		file: 'src/lib/server/ops/content/certifications.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
+		file: 'src/lib/server/ops/content/subprocessors.ts',
+		expr: 'meta',
+		keys: [
+			'slug',
+			'name',
+			'legalEntity',
+			'country',
+			'region',
+			'position',
+			'published',
+			'hostingProvider',
+			'dpaUrl',
+			'startedAt',
+			'endedAt'
+		],
+		note: 'subprocessors.update spreads its parsed input minus id and expectedUpdatedAt, dates as Dates.'
+	},
+	{
+		file: 'src/lib/server/ops/content/subprocessors.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
+		file: 'src/lib/server/ops/content/posture.ts',
+		expr: 'meta',
+		keys: [
+			'slug',
+			'status',
+			'linkKind',
+			'linkDocumentId',
+			'linkSection',
+			'linkUrl',
+			'position',
+			'published'
+		],
+		note: 'posture.update spells its meta out from its parsed input, minus id and expectedUpdatedAt.'
+	},
+	{
+		file: 'src/lib/server/ops/content/posture.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
+		file: 'src/lib/server/ops/content/documents.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
+		file: 'src/lib/server/content/documents.ts',
+		expr: 'input.confirmedVia && { confirmedVia: input.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'document_file.deleted: set only when a person confirmed an agent’s pending deletion (operations spec §Agent modes).'
+	},
 	{
 		file: 'src/routes/(admin)/admin/groups/+page.server.ts',
 		expr: 'parsed.data',
@@ -312,6 +459,9 @@ function collectMetaKeys(
 		}
 		return;
 	}
+
+	// A branch of `undefined` publishes no key (`recordEvent` stores `null`).
+	if (ts.isIdentifier(inner) && inner.text === 'undefined') return;
 
 	if (ts.isConditionalExpression(inner)) {
 		collectMetaKeys(inner.whenTrue, file, source, keys, unresolved);
@@ -705,7 +855,12 @@ describe('audit meta keys are frozen per action name', () => {
 		// A scan that finds nothing is a broken scan, not a clean tree.
 		expect(sites.length).toBeGreaterThan(40);
 		expect(sites.some((site) => site.keys.length > 0)).toBe(true);
-		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(10);
+		// Four editors are still on saveMetaAction. Controls, FAQ answers,
+		// certifications, subprocessors, posture statements and documents moved
+		// onto operations (operations spec phases 1a and 1b), and their call
+		// sites check A reads directly. Phase 1b moves the rest, and this count
+		// falls with each.
+		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(4);
 		expect(editors.filter((editor) => editor.kind === 'translations').length).toBeGreaterThan(0);
 	});
 
@@ -792,6 +947,12 @@ describe('audit meta keys are frozen per action name', () => {
 	 * schemas therefore fails here, which is what the old single blanket
 	 * approval could not do. So does a declared key the editor stopped emitting.
 	 */
+	// Keys an operation publishes and a console form never sends: a person's
+	// confirmation of an agent's pending action is recorded on the operation's
+	// own event (operations spec §Agent modes). Check A still holds every
+	// operation call site to its declaration.
+	const OPERATION_ONLY_KEYS = ['confirmedVia'];
+
 	it('C — declares exactly what each of the ten content editors publishes', () => {
 		const problems: string[] = [];
 
@@ -815,6 +976,7 @@ describe('audit meta keys are frozen per action name', () => {
 				}
 
 				for (const key of keys) {
+					if (OPERATION_ONLY_KEYS.includes(key)) continue;
 					if (!editor.emitted.includes(key)) {
 						problems.push(
 							`${editor.file} — '${action}' declares '${key}', which this editor no longer ` +

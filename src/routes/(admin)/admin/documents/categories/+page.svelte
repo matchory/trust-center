@@ -5,6 +5,7 @@
 	import Input from '#lib/components/ui/Input.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -17,7 +18,15 @@
 
 <PageHeader title={m.admin_categories()} />
 
-<form method="POST" action="?/create" use:enhance class="mb-8 grid gap-3">
+<!-- A row refused because it changed since this page loaded: one notice for
+     the list, whichever row was saved. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
+
+<form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_slug()}>
@@ -49,8 +58,14 @@
 <ul class="divide-y rounded border border-line bg-panel">
 	{#each data.categories as category (category.id)}
 		<li class="p-4" data-testid="category-row-{category.slug}">
-			<form method="POST" action="?/update" use:enhance class="flex flex-wrap items-end gap-3">
+			<form
+				method="POST"
+				action="?/update"
+				use:enhance={guardSubmit}
+				class="flex flex-wrap items-end gap-3"
+			>
 				<input type="hidden" name="id" value={category.id} />
+				<input type="hidden" name="expectedUpdatedAt" value={category.updatedAt.toISOString()} />
 				<span class="font-medium">{category.names[data.locale] ?? category.slug}</span>
 				<span class="font-mono text-sm text-ink-muted">{category.slug}</span>
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { overviewSnapshot } from '../../src/lib/server/admin/overview';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -8,7 +8,11 @@ import {
 	auditEvent,
 	documentCategory,
 	documentTranslation,
-	ndaTemplateVersion
+	ndaTemplateVersion,
+	oauthClient,
+	oauthGrant,
+	pendingAction,
+	staffUser
 } from '../../src/lib/server/db/schema';
 import {
 	inDays,
@@ -16,7 +20,8 @@ import {
 	seedGrant,
 	seedGrantRequiringAgreement,
 	SeededRows,
-	seedRequester
+	seedRequester,
+	seedStaff
 } from '../setup/fixtures';
 
 /**
@@ -26,14 +31,20 @@ import {
  * deployment; mail configured, so the attention panel holds only what each
  * case seeds (the mail-off item is `tests/unit/attention.test.ts`'s).
  */
+let mcpEnabled = true;
 vi.mock('../../src/lib/server/config', () => ({
-	getConfig: () => ({ auditSink: { enabled: false }, mail: { smtpUrl: 'smtp://mail.test' } })
+	getConfig: () => ({
+		auditSink: { enabled: false },
+		mail: { smtpUrl: 'smtp://mail.test' },
+		mcp: { enabled: mcpEnabled }
+	})
 }));
 
 let db: Db;
 let close: () => Promise<void>;
 
 const seeded = new SeededRows();
+const agentRows = { staff: [] as string[], clients: [] as string[], grants: [] as string[] };
 const LOCALES = ['en', 'de'];
 
 beforeAll(async () => {
@@ -43,6 +54,16 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+	if (agentRows.grants.length > 0) {
+		await db.delete(pendingAction).where(inArray(pendingAction.grantId, agentRows.grants));
+		await db.delete(oauthGrant).where(inArray(oauthGrant.id, agentRows.grants));
+	}
+	if (agentRows.clients.length > 0) {
+		await db.delete(oauthClient).where(inArray(oauthClient.id, agentRows.clients));
+	}
+	if (agentRows.staff.length > 0) {
+		await db.delete(staffUser).where(inArray(staffUser.id, agentRows.staff));
+	}
 	await seeded.cleanUp(db);
 	await close();
 });
@@ -226,4 +247,53 @@ it('ignores an action that merely ends in something else', async () => {
 	const { portal: after } = await overviewSnapshot(db, { locales: LOCALES });
 
 	expect(after.lastPublishedAt?.getTime()).toBe(withPublish.lastPublishedAt?.getTime());
+});
+
+// The item links to `/admin/agents`, which is a 404 with MCP off; an action
+// left pending from before it was turned off must not send anyone there.
+it("lists an agent's pending action only while MCP is on", async () => {
+	const staffId = await seedStaff(db);
+	agentRows.staff.push(staffId);
+	const [client] = await db
+		.insert(oauthClient)
+		.values({
+			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
+			host: 'agent.example',
+			metadata: {},
+			fetchedAt: new Date(),
+			cacheUntil: new Date()
+		})
+		.returning({ id: oauthClient.id });
+	agentRows.clients.push(client!.id);
+	const [grant] = await db
+		.insert(oauthGrant)
+		.values({
+			staffUserId: staffId,
+			clientId: client!.id,
+			clientHost: 'agent.example',
+			resource: 'https://trust.example.com/mcp',
+			consentedRole: 'admin'
+		})
+		.returning({ id: oauthGrant.id });
+	agentRows.grants.push(grant!.id);
+	await db.insert(pendingAction).values({
+		grantId: grant!.id,
+		operation: 'documents.set_status',
+		input: {},
+		description: 'Publish the document overview',
+		expiresAt: inDays(1)
+	});
+	const pendingItems = async () =>
+		(await overviewSnapshot(db, { locales: LOCALES, staffId })).attention.filter(
+			(item) => item.kind === 'agent-pending'
+		);
+
+	try {
+		mcpEnabled = true;
+		expect(await pendingItems()).toHaveLength(1);
+		mcpEnabled = false;
+		expect(await pendingItems()).toEqual([]);
+	} finally {
+		mcpEnabled = true;
+	}
 });

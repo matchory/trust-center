@@ -76,7 +76,10 @@
 			<div data-testid="certification-{item.slug}" class={ROW}>
 				<dt class="font-medium">{item.framework}</dt>
 				<dd class={SENTENCE}>
-					{m.portal_home_stand_audited({ issuer: item.issuer })}
+					<!-- No issuer, no auditor to name: "Audited by ." would be false. -->
+					{#if item.issuer}
+						{m.portal_home_stand_audited({ issuer: item.issuer })}
+					{/if}
 					{#if item.validUntil}
 						{m.portal_home_stand_valid_until({ date: formatDay(item.validUntil, locale) })}
 					{/if}

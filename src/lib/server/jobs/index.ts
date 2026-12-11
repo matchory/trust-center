@@ -11,12 +11,21 @@ import { accessRequest, requesterSession, staffSession } from '../db/schema';
 import { runEgressClaim, runEgressDeliveries } from '../egress';
 import { getMailer, MailNotConfigured } from '../mail';
 import { drainOutbox } from '../mail/queue';
-import { redactDeliveredMail, sweepEventDeliveries, sweepRateLimits } from '../retention';
+import {
+	expireUnsentQuestions,
+	redactDeliveredMail,
+	sweepEventDeliveries,
+	sweepRateLimits
+} from '../retention';
 import { getStorage } from '../storage';
+import { sweepStorage } from '../storage/sweep';
 import { sweepUnconfirmedSubscriptions } from '../subscriptions';
 import { notifySubscribers } from '../subscriptions/notify';
 import { runJob } from './runner';
 import type { Db } from '../db';
+import { expirePendingActions } from '../ops/pending';
+import { sweepOAuthTokens } from '../oauth/tokens';
+import { sweepUnusedClients } from '../oauth/clients';
 
 export { runJob };
 
@@ -114,7 +123,26 @@ export const JOBS: readonly Job[] = [
 		run: runAuditSinkBatch,
 		afterLock: runAuditSinkShip
 	},
-	{ name: 'sessions:cleanup', everyMs: 60 * 60 * 1000, run: cleanupExpiredSessions },
+	// Agents' tokens with the sessions: the same kind of dead weight, on the same
+	// clock, and not worth a timer of their own.
+	{
+		name: 'sessions:cleanup',
+		everyMs: 60 * 60 * 1000,
+		run: async (db) => {
+			await cleanupExpiredSessions(db);
+			await sweepOAuthTokens(db);
+		}
+	},
+	// Fifteen minutes: an agent's request lapses after 24 hours, and the
+	// console already hides one past its expiry, so this only records the lapse
+	// (operations spec §Agent modes) and needs no precision.
+	{
+		name: 'agents:expire',
+		everyMs: 15 * 60 * 1000,
+		run: async (db) => {
+			await expirePendingActions(db, new Date());
+		}
+	},
 	{
 		name: 'requests:sweep',
 		everyMs: 15 * 60 * 1000,
@@ -146,6 +174,9 @@ export const JOBS: readonly Job[] = [
 			// hour, and deleting a counter can only forgive, never deny.
 			await sweepRateLimits(db, { olderThanHours: 24 });
 			await redactDeliveredMail(db, { retentionDays: getConfig().mailRetentionDays });
+			// Whether or not a mail server is configured: a question nobody has
+			// received in seven days is withdrawn rather than sent late.
+			await expireUnsentQuestions(db);
 			// A row whose confirmation token has expired can never become
 			// confirmed, so it holds an address nobody proved they control.
 			// Folded in here rather than becoming a seventh timer (spec §8).
@@ -154,6 +185,19 @@ export const JOBS: readonly Job[] = [
 			// subscription sweep was: the interval is right and a tick that finds
 			// nothing costs one indexed query (event egress spec §5.6).
 			await sweepEventDeliveries(db, { retentionDays: 30 });
+			// Agents' clients that were asked about and never consented to, folded
+			// in likewise: with agents off the table is empty.
+			await sweepUnusedClients(db);
+		}
+	},
+	// Daily: an object no row names costs only space, and the sweep lists the
+	// whole store. Under the lock like the rest, so two replicas never list and
+	// delete at once; it deletes a bounded number per run.
+	{
+		name: 'storage:sweep',
+		everyMs: 24 * 60 * 60 * 1000,
+		run: async (db) => {
+			await sweepStorage(db, getStorage());
 		}
 	},
 	{
@@ -178,15 +222,25 @@ export const JOBS: readonly Job[] = [
 const timers: NodeJS.Timeout[] = [];
 
 /**
- * One `setInterval` per job, each tick guarded by the advisory lock so more
- * than one replica is safe. `unref()` keeps these timers from holding the
- * process open, which otherwise makes a container refuse to stop.
+ * The longest a job waits for its first tick. Without it a job's first run is
+ * one whole interval after start, so a deployment restarted more often than
+ * daily would never run `storage:sweep`. Every job is safe to run early and
+ * twice: each is idempotent, and the advisory lock keeps replicas apart.
+ */
+const FIRST_TICK_MAX_MS = 60_000;
+
+/**
+ * One timer per job, each tick guarded by the advisory lock so more than one
+ * replica is safe. The first tick comes after the job's interval or a minute,
+ * whichever is shorter, and the interval starts from it, so a short job keeps
+ * its schedule. `unref()` keeps these timers from holding the process open,
+ * which otherwise makes a container refuse to stop.
  */
 export function startJobRunner(): void {
 	if (timers.length > 0) return;
 
 	for (const job of JOBS) {
-		const timer = setInterval(() => {
+		const tick = () => {
 			void runJob(getDb(), job.name, () => job.run(getDb()))
 				.then((result) => (result.ran && job.afterLock ? job.afterLock(getDb()) : undefined))
 				.catch((cause) => {
@@ -198,10 +252,20 @@ export function startJobRunner(): void {
 						})
 					);
 				});
-		}, job.everyMs);
+		};
 
-		timer.unref();
-		timers.push(timer);
+		const first = setTimeout(
+			() => {
+				tick();
+				const timer = setInterval(tick, job.everyMs);
+				timer.unref();
+				timers.push(timer);
+			},
+			Math.min(job.everyMs, FIRST_TICK_MAX_MS)
+		);
+
+		first.unref();
+		timers.push(first);
 	}
 }
 

@@ -29,7 +29,9 @@
 			...group,
 			sections: ADMIN_SECTIONS.filter(
 				(section) =>
-					section.group === group.key && (!section.role || section.role === data.staff.role)
+					section.group === group.key &&
+					(!section.role || section.role === data.staff.role) &&
+					(!section.requiresAgents || data.agentsEnabled)
 			)
 		})).filter((group) => group.sections.length > 0)
 	);

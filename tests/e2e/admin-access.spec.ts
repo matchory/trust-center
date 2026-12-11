@@ -5,6 +5,7 @@ import { createGrant, GRANT_DEFAULT_DAYS_SETTING_KEY } from '../../src/lib/serve
 import { ruleTiers } from '../../src/lib/server/access/scope';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessGrant, accessRule, requester, setting } from '../../src/lib/server/db/schema';
+import AxeBuilder from '@axe-core/playwright';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -113,12 +114,76 @@ test('revoking a grant shows it as revoked and stamps the row', async ({ page })
 	await gotoAdmin(page, '/de/admin/grants');
 	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Aktiv');
 
+	// Behind the row's `…` since `REDESIGN-ROW-AFFORDANCES`.
+	await page.getByTestId(`grant-actions-${grantId}`).click();
 	await page.getByTestId(`grant-revoke-${grantId}`).click();
 	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Widerrufen');
 
 	const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
 	expect(row!.revokedAt).not.toBeNull();
 	expect(row!.revokedByStaffId).not.toBeNull();
+
+	// One action left, so the row shows it as itself rather than behind a menu.
+	await expect(page.getByTestId(`grant-open-${grantId}`)).toBeVisible();
+	await expect(page.getByTestId(`grant-actions-${grantId}`)).toHaveCount(0);
+});
+
+test('a row with several actions keeps them in a menu a keyboard can work', async ({ page }) => {
+	// `REDESIGN-ROW-AFFORDANCES`: an active grant has two actions, Open and
+	// Revoke, so they sit behind A4's `…`. The menu is a popover, so it is not
+	// clipped by the table's scrolling card and the browser does the keyboard.
+	const { grantId, email } = await seedGrant();
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants');
+
+	const trigger = page.getByTestId(`grant-actions-${grantId}`);
+	const open = page.getByTestId(`grant-open-${grantId}`);
+	await expect(open).toBeHidden();
+	await expect(trigger).toHaveAccessibleName('More actions');
+
+	await trigger.focus();
+	await page.keyboard.press('Enter');
+	await expect(open).toBeVisible();
+	await expect(page.getByTestId(`grant-revoke-${grantId}`)).toBeVisible();
+
+	// Placed against its own button, by an anchor named for this menu alone: a
+	// browser with `position-area` but no implicit popover anchor put it in the
+	// window's corner. Right edges aligned, and directly below the button, or
+	// directly above it where the window has no room below.
+	const menu = page.locator(':popover-open');
+	await expect(trigger).toHaveCSS('anchor-name', /^--row-menu-/);
+	await expect(menu).toHaveCSS(
+		'position-anchor',
+		await trigger.evaluate((element) => getComputedStyle(element).getPropertyValue('anchor-name'))
+	);
+	const button = (await trigger.boundingBox())!;
+	const placed = (await menu.boundingBox())!;
+	expect(Math.abs(placed.x + placed.width - (button.x + button.width))).toBeLessThanOrEqual(2);
+	const below = placed.y - (button.y + button.height);
+	const above = button.y - (placed.y + placed.height);
+	expect(
+		(below >= 0 && below <= 8) || (above >= 0 && above <= 8),
+		`menu at ${JSON.stringify(placed)} is not next to its button at ${JSON.stringify(button)}`
+	).toBe(true);
+
+	// Tab moves from the button into the menu, and each entry says which grant
+	// it is about.
+	await page.keyboard.press('Tab');
+	await expect(open).toBeFocused();
+	await expect(open).toHaveAccessibleName(`Open: ${email}`);
+
+	// The table with its menu open, checked where the menu lives. Scoped to the
+	// table: what is under test is the row action column, not the whole page.
+	const { violations } = await new AxeBuilder({ page })
+		.include('table')
+		.withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+		.analyze();
+	expect(violations.map((violation) => violation.id)).toEqual([]);
+
+	await page.keyboard.press('Escape');
+	await expect(open).toBeHidden();
+	await expect(trigger).toBeFocused();
 });
 
 test('the grant duration setting overrides the environment default', async ({ page }) => {

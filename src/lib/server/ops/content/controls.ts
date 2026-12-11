@@ -1,0 +1,304 @@
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { CONTROL_STATUSES, SHOWN_CONTROL_STATUSES } from '../../../content-types';
+import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { recordEvent } from '../../audit';
+import {
+	createControl,
+	deleteControl,
+	getControlForAdmin,
+	listControlsForAdmin,
+	setControlEvidence,
+	setControlTranslation,
+	updateControl
+} from '../../content/controls';
+import type { Db } from '../../db';
+import { control, controlEvidence } from '../../db/schema';
+import { slugField } from '../../slug';
+import { actorToAudit, defineOperation, type OpContext } from '../define';
+import { OpError } from '../errors';
+import {
+	deleteInput,
+	expectedUpdatedAt,
+	idListField,
+	lockCurrent,
+	pinUpdatedAt,
+	positionField,
+	readTranslationInput,
+	sameSet,
+	translationsInput,
+	withIsoUpdatedAt
+} from './shared';
+
+/**
+ * The controls editor's actions as operations (operations spec §Operations),
+ * one to one with `admin/controls/*`, so their audit events are the console's
+ * events. Every content section is open to approvers, so every operation here
+ * needs `approver`.
+ */
+
+const controlAdmin = z.object({
+	id: z.string(),
+	slug: z.string(),
+	groupId: z.string(),
+	status: z.enum(CONTROL_STATUSES),
+	published: z.boolean(),
+	position: z.number(),
+	translations: z.array(
+		z.object({ locale: z.string(), title: z.string(), description: z.string().nullable() })
+	),
+	titles: z.record(z.string(), z.string()),
+	evidenceDocumentIds: z.array(z.string()),
+	updatedAt: z.string()
+});
+
+const byId = z.object({ id: z.string().uuid() });
+
+async function adminShape(db: Db, id: string) {
+	const row = await getControlForAdmin(db, id);
+	if (!row) throw new OpError('not_found');
+	return withIsoUpdatedAt(row);
+}
+
+/** `shownControl()`'s status clause, over a value rather than a column. */
+const shownStatus = (status: string) =>
+	(SHOWN_CONTROL_STATUSES as readonly string[]).includes(status);
+
+/** The audit fields every event of an operation carries besides its meta. */
+const audited = (ctx: OpContext, id: string) => ({
+	actor: actorToAudit(ctx.actor),
+	subjectType: 'control',
+	subjectId: id,
+	ip: ctx.ip,
+	ua: ctx.ua
+});
+
+export const listControls = defineOperation({
+	name: 'controls.list',
+	summary: 'List every control, published or not, with its translations and evidence.',
+	role: 'approver',
+	readOnly: true,
+	agent: 'allowed',
+	input: z.object({}),
+	output: z.array(controlAdmin),
+	run: async (ctx) => (await listControlsForAdmin(ctx.db)).map(withIsoUpdatedAt)
+});
+
+export const getControl = defineOperation({
+	name: 'controls.get',
+	summary: 'Read one control, including the updatedAt an update must send back.',
+	role: 'approver',
+	readOnly: true,
+	agent: 'allowed',
+	input: byId,
+	output: controlAdmin,
+	run: async (ctx, input) => adminShape(ctx.db, input.id)
+});
+
+export const createControlOp = defineOperation({
+	name: 'controls.create',
+	summary:
+		'Create an unpublished control in a group. Give it a title with controls.set_translations.',
+	role: 'approver',
+	// A new control is never public (the console's create form has no
+	// published flag), so creating one needs nobody's confirmation.
+	agent: 'allowed',
+	uniqueField: 'slug',
+	foreignKeyFields: { control_group_id_control_group_id_fk: 'groupId' },
+	input: z.object({
+		slug: slugField,
+		groupId: z.string().uuid(),
+		status: z.enum(CONTROL_STATUSES).default('planned')
+	}),
+	output: controlAdmin,
+	run: async (ctx, input) => {
+		const id = await createControl(ctx.db, input);
+		await recordEvent(ctx.db, {
+			action: 'control.created',
+			...audited(ctx, id),
+			meta: { slug: input.slug }
+		});
+		return adminShape(ctx.db, id);
+	}
+});
+
+export const updateControlOp = defineOperation({
+	name: 'controls.update',
+	summary:
+		"Change a control's slug, group, status, position, published flag and evidence (the complete set of document ids). Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change.",
+	role: 'approver',
+	uniqueField: 'slug',
+	foreignKeyFields: {
+		control_group_id_control_group_id_fk: 'groupId',
+		control_evidence_document_id_document_id_fk: 'evidence'
+	},
+	input: z.object({
+		id: z.string().uuid(),
+		expectedUpdatedAt,
+		slug: slugField,
+		groupId: z.string().uuid(),
+		status: z.enum(CONTROL_STATUSES),
+		position: positionField,
+		published: z.boolean(),
+		evidence: idListField
+	}),
+	output: controlAdmin,
+	// Publishing or withdrawing is a person's decision (spec §Agent modes), and
+	// what they confirm must be exactly what the description says: a publish
+	// that also rewrites the control is refused, so the agent makes its other
+	// changes first (they need nobody) and asks for the publish alone. The
+	// portal shows a control that is published and in a shown status
+	// (`shownControl`), so on a published control a status crossing that line
+	// withdraws or shows it as the flag does, and is decided the same way.
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({
+				slug: control.slug,
+				groupId: control.groupId,
+				status: control.status,
+				position: control.position,
+				published: control.published
+			})
+			.from(control)
+			.where(eq(control.id, input.id));
+		if (!row) return null;
+		const evidence = await ctx.db
+			.select({ documentId: controlEvidence.documentId })
+			.from(controlEvidence)
+			.where(eq(controlEvidence.controlId, input.id));
+		return { ...row, evidence: evidence.map((item) => item.documentId) };
+	},
+	agent: (input, current) => {
+		if (!current) return 'allowed';
+		const publishing = input.published !== current.published;
+		const crossing = current.published && shownStatus(input.status) !== shownStatus(current.status);
+		if (!publishing && !crossing) return 'allowed';
+		const sameEvidence = sameSet(input.evidence, current.evidence);
+		const nothingElse =
+			input.slug === current.slug &&
+			input.groupId === current.groupId &&
+			(!publishing || input.status === current.status) &&
+			input.position === current.position &&
+			sameEvidence;
+		if (!nothingElse) {
+			throw new OpError('invalid', {
+				field: publishing ? 'published' : 'status',
+				detail: publishing
+					? 'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
+					: 'a status that shows or hides a published control must change nothing else; save the other changes first, then ask for the status alone'
+			});
+		}
+		return 'confirm';
+	},
+	describe: (input, current) => {
+		const slug = current?.slug ?? input.slug;
+		if (!current || input.published !== current.published) {
+			return `${input.published ? 'Publish' : 'Withdraw'} the control ${slug}`;
+		}
+		return `Set the published control ${slug} to ${input.status.replace('_', ' ')}, which ${
+			shownStatus(input.status) ? 'shows it on' : 'takes it off'
+		} the portal`;
+	},
+	run: async (ctx, input) => {
+		await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
+		const { id, evidence } = input;
+		const meta = {
+			slug: input.slug,
+			groupId: input.groupId,
+			status: input.status,
+			position: input.position,
+			published: input.published
+		};
+		await updateControl(ctx.db, id, meta);
+		// The complete set every time, as the console submits it.
+		await setControlEvidence(ctx.db, id, evidence);
+		await recordEvent(ctx.db, {
+			action: resolveMetaAction('control', meta, (data) => data.published),
+			...audited(ctx, id),
+			meta: {
+				...meta,
+				evidenceIds: evidence,
+				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+			}
+		});
+		return adminShape(ctx.db, id);
+	}
+});
+
+export const setControlTranslations = defineOperation({
+	name: 'controls.set_translations',
+	summary:
+		"Write a control's title (required) and description per locale. A locale left out is unchanged.",
+	role: 'approver',
+	agent: 'allowed',
+	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
+	output: controlAdmin,
+	run: async (ctx, input) => {
+		await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
+		const values = readTranslationInput(input.translations, {
+			required: ['title'],
+			optional: ['description']
+		});
+		for (const [locale, entry] of values) {
+			await setControlTranslation(ctx.db, input.id, locale, {
+				title: entry.title!,
+				description: entry.description ?? null
+			});
+		}
+		await updateControl(ctx.db, input.id, {});
+		await recordEvent(ctx.db, {
+			action: translationAction('control'),
+			...audited(ctx, input.id),
+			meta: { locales: [...values.keys()] }
+		});
+		return adminShape(ctx.db, input.id);
+	}
+});
+
+export const deleteControlOp = defineOperation({
+	name: 'controls.delete',
+	summary:
+		'Delete a control and its translations and evidence links. Deleting a published one waits for your person to confirm it.',
+	role: 'approver',
+	destructive: true,
+	// Deleting a published control takes it off the portal: a change of what
+	// visitors see, which is the person's to confirm, as a withdrawal is.
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({ slug: control.slug, published: control.published, updatedAt: control.updatedAt })
+			.from(control)
+			.where(eq(control.id, input.id))
+			// Locked: the runner decides the mode from this in the delete's own
+			// transaction, so a publish cannot slip in between.
+			.for('update');
+		return row ?? null;
+	},
+	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
+	describe: (input, current) => `Delete the published control ${current?.slug ?? input.id}`,
+	pin: pinUpdatedAt,
+	input: deleteInput,
+	output: z.object({ deleted: z.literal(true) }),
+	run: async (ctx, input) => {
+		if (input.expectedUpdatedAt) {
+			await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
+		}
+		if (!(await deleteControl(ctx.db, input.id))) throw new OpError('not_found');
+		await recordEvent(ctx.db, {
+			action: 'control.deleted',
+			...audited(ctx, input.id),
+			// Only a confirmed delete has anything to say: a console delete keeps the
+			// event without meta.
+			meta: ctx.confirmedVia ? { confirmedVia: ctx.confirmedVia } : undefined
+		});
+		return { deleted: true as const };
+	}
+});
+
+export const CONTROL_OPERATIONS = [
+	listControls,
+	getControl,
+	createControlOp,
+	updateControlOp,
+	setControlTranslations,
+	deleteControlOp
+];

@@ -154,6 +154,45 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'api_token.created': ['name', 'capabilities', 'labelIds'],
 	'api_token.revoked': [],
 
+	// --- Agents' pending actions (src/lib/server/ops/pending.ts) -------------
+	// `reason` is `rejected` (by a person), `revoked` (with the grant) or
+	// `expired` (left for 24 hours); the operation's own event, when it runs,
+	// carries `confirmedVia` itself.
+	'pending_action.confirmed': ['operation', 'confirmedVia'],
+	// Confirmed, and the operation refused or faulted. `error` is the refusal's
+	// code (`conflict`, `invalid`, ...) or `fault`, never its detail.
+	'pending_action.failed': ['operation', 'confirmedVia', 'error'],
+	// --- Agents' grants (src/lib/server/oauth/grants.ts) ---------------------
+	// The client's host and the resource, never a token. `reason` on a
+	// revocation the server made itself: `code_reused`, `refresh_reused`,
+	// `scim_inactive` for a sign-in refused as deactivated, `no_role` for one
+	// refused for want of a group, `scim_deactivated` for a SCIM deactivation.
+	'oauth_grant.created': ['clientHost', 'resource'],
+	'oauth_grant.revoked': ['clientHost', 'resource', 'reason'],
+	// A spent refresh token's one extra set inside the grace period
+	// (src/lib/server/oauth/tokens.ts). The host only: which token is not
+	// published, and nobody can say from here whether the client or a thief
+	// presented it.
+	'oauth_grant.refresh_reissued': ['clientHost'],
+	// The consent page's Deny: no grant comes of it, so the client and the
+	// resource are all there is to name.
+	'oauth_grant.denied': ['clientHost', 'resource'],
+	// The token endpoint (src/lib/server/oauth/tokens.ts). Never a code, a
+	// token or a verifier; `reason` is one of that file's `REFUSAL_REASONS`.
+	'oauth_grant.code_exchanged': ['clientHost'],
+	'oauth_grant.code_exchange_refused': ['clientHost', 'reason'],
+	'oauth_grant.token_refreshed': ['clientHost'],
+	'oauth_grant.refresh_refused': ['clientHost', 'reason'],
+	// An access token this server issued, refused at `/mcp` or `/api/v2`
+	// (src/lib/server/oauth/tokens.ts `recordTokenRefusal`); the same keys.
+	'oauth_grant.access_token_refused': ['clientHost', 'reason'],
+	// An agent's call to an operation its person's role or the operation's
+	// agent mode refuses (src/lib/server/mcp/server.ts).
+	'mcp.call_refused': ['operation', 'clientHost'],
+	// The same refusal through the JSON API (src/routes/api/v2/[operation]).
+	'api_v2.call_refused': ['operation', 'clientHost'],
+	'pending_action.rejected': ['operation', 'reason'],
+
 	// --- Access groups (schema: src/lib/server/access/groups.ts) -------------
 	'access_group.created': ['slug', 'position', 'ndaTemplateId'],
 	'access_group.updated': ['slug', 'position', 'ndaTemplateId'],
@@ -162,27 +201,38 @@ export const META_KEYS: Record<string, readonly string[]> = {
 
 	// --- Documents -----------------------------------------------------------
 	'document.created': ['slug', 'tier'],
-	'document.updated': ['slug', 'categoryId', 'tier', 'position', 'groupIds'],
+	// `confirmedVia` when a person confirmed an agent's change of the tier of a
+	// published document, or its publication (operations spec §Agent modes).
+	'document.updated': ['slug', 'categoryId', 'tier', 'position', 'groupIds', 'confirmedVia'],
 	'document.translation.updated': ['locales'],
-	'document.published': ['status'],
-	'document.archived': ['status'],
+	'document.published': ['status', 'confirmedVia'],
+	'document.archived': ['status', 'confirmedVia'],
+	'document.unpublished': ['status', 'confirmedVia'],
 	'document.deleted': ['files'],
 	'document.downloaded': ['documentId', 'locale', 'version', 'sha256', 'tier', 'watermarked'],
-	'document_file.uploaded': ['documentId', 'locale', 'sha256', 'filename'],
-	'document_file.deleted': ['documentId'],
+	'document_file.uploaded': ['documentId', 'locale', 'sha256', 'filename', 'confirmedVia'],
+	// `confirmedVia` when a person confirmed an agent's deletion from a published
+	// document (operations spec §Agent modes).
+	'document_file.deleted': ['documentId', 'confirmedVia'],
+	// The storage sweep's run: how many objects no row named, never which.
+	'stored_object.deleted': ['objectCount'],
 	'document_category.created': ['slug'],
 	'document_category.updated': [],
 	'document_category.deleted': [],
 
 	// --- FAQ answers ---------------------------------------------------------
 	'answer.created': ['slug', 'category'],
-	'answer.updated': ['slug', 'category', 'visibility', 'position'],
-	'answer.published': ['slug', 'category', 'visibility', 'position'],
+	// `confirmedVia` when a person confirmed an agent's change of visibility
+	// (operations spec §Agent modes).
+	'answer.updated': ['slug', 'category', 'visibility', 'position', 'confirmedVia'],
+	'answer.published': ['slug', 'category', 'visibility', 'position', 'confirmedVia'],
 	'answer.translation.updated': ['locales'],
-	'answer.deleted': [],
+	'answer.deleted': ['confirmedVia'],
 
 	// --- Certifications ------------------------------------------------------
 	'certification.created': ['slug', 'framework'],
+	// `confirmedVia` when a person confirmed an agent's change of the published
+	// flag (operations spec §Agent modes).
 	'certification.updated': [
 		'slug',
 		'framework',
@@ -191,7 +241,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'published',
 		'certificateDocumentId',
 		'validFrom',
-		'validUntil'
+		'validUntil',
+		'confirmedVia'
 	],
 	'certification.published': [
 		'slug',
@@ -201,13 +252,16 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'published',
 		'certificateDocumentId',
 		'validFrom',
-		'validUntil'
+		'validUntil',
+		'confirmedVia'
 	],
 	'certification.translation.updated': ['locales'],
-	'certification.deleted': [],
+	'certification.deleted': ['confirmedVia'],
 
 	// --- Posture statements --------------------------------------------------
 	'posture.created': ['slug'],
+	// `confirmedVia` when a person confirmed an agent's change of the published
+	// flag (operations spec §Agent modes).
 	'posture.updated': [
 		'slug',
 		'status',
@@ -216,7 +270,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkSection',
 		'linkUrl',
 		'position',
-		'published'
+		'published',
+		'confirmedVia'
 	],
 	'posture.published': [
 		'slug',
@@ -226,25 +281,46 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkSection',
 		'linkUrl',
 		'position',
-		'published'
+		'published',
+		'confirmedVia'
 	],
 	'posture.translation.updated': ['locales'],
-	'posture.deleted': [],
+	'posture.deleted': ['confirmedVia'],
 
 	// --- Controls ------------------------------------------------------------
 	// `evidence` is a set of document ids the editor's `meta` override replaces
 	// with `evidenceCount`: ids are references, not control metadata.
 	'control.created': ['slug'],
-	'control.updated': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceIds'],
-	'control.published': ['slug', 'groupId', 'status', 'position', 'published', 'evidenceIds'],
+	// `confirmedVia` when a person confirmed an agent's change of the published
+	// flag (operations spec §Agent modes).
+	'control.updated': [
+		'slug',
+		'groupId',
+		'status',
+		'position',
+		'published',
+		'evidenceIds',
+		'confirmedVia'
+	],
+	'control.published': [
+		'slug',
+		'groupId',
+		'status',
+		'position',
+		'published',
+		'evidenceIds',
+		'confirmedVia'
+	],
 	'control.translation.updated': ['locales'],
-	'control.deleted': [],
+	'control.deleted': ['confirmedVia'],
 	'control_group.created': ['slug'],
 	'control_group.updated': [],
 	'control_group.deleted': [],
 
 	// --- Subprocessors -------------------------------------------------------
 	'subprocessor.created': ['slug', 'country'],
+	// `confirmedVia` when a person confirmed an agent's change of the published
+	// flag (operations spec §Agent modes).
 	'subprocessor.updated': [
 		'slug',
 		'name',
@@ -256,7 +332,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'hostingProvider',
 		'dpaUrl',
 		'startedAt',
-		'endedAt'
+		'endedAt',
+		'confirmedVia'
 	],
 	'subprocessor.published': [
 		'slug',
@@ -269,10 +346,11 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'hostingProvider',
 		'dpaUrl',
 		'startedAt',
-		'endedAt'
+		'endedAt',
+		'confirmedVia'
 	],
 	'subprocessor.translation.updated': ['locales'],
-	'subprocessor.deleted': [],
+	'subprocessor.deleted': ['confirmedVia'],
 
 	// --- Update posts --------------------------------------------------------
 	// The subject type is `update_post` while the action reads `update.*`; the

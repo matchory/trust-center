@@ -1,10 +1,13 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import {
 	decideRequest,
 	DecisionRejected,
 	getRequestForAdmin,
+	QuestionNotCurrent,
+	queueQuestion,
+	questionReplyTo,
 	requestableDocuments,
 	type Decision
 } from '#lib/server/access/requests.ts';
@@ -100,7 +103,10 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		defaultTermDays,
 		templates,
 		proposed,
-		noDefaultAgreement
+		noDefaultAgreement,
+		// Where the requester's answer to "Send a question" goes, so the rail can
+		// say so — resolved by the function the action uses, so the two agree.
+		questionReplyTo: questionReplyTo(locals.staff?.email, config.mail.staffNotificationEmail)
 	};
 };
 
@@ -141,6 +147,13 @@ async function notifyRequester(
 	});
 }
 
+/**
+ * Every refusal carries the question as typed. The form is a native POST, so
+ * the page that answers a refusal is rendered from scratch, and a question
+ * somebody wrote would otherwise be gone with the tab's state.
+ */
+type DecisionFailure = AdminActionFailure & { question: string };
+
 async function decide(event: Parameters<Actions[string]>[0], decision: Decision) {
 	const db = getDb();
 	const config = getConfig();
@@ -152,6 +165,35 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 
 	const form = await event.request.formData();
 	const reason = String(form.get('reason') ?? '').trim() || null;
+	// Its own field, read only on its own branch: one form posts every field on
+	// every submit, and the reason box beside the scope is what a denial sends.
+	// Line breaks as the browser counted them against `maxlength`: it counts one
+	// character and submits two, so a full box would otherwise be refused here.
+	const question = String(form.get('question') ?? '')
+		.replace(/\r\n/g, '\n')
+		.trim();
+	const refuse = (status: number, failure: AdminActionFailure) =>
+		fail<DecisionFailure>(status, { ...failure, question });
+
+	// A question nobody wrote would mail the requester an empty paragraph and
+	// park the request in `info_requested` for nothing.
+	if (decision === 'request_info' && !question) {
+		return refuse(400, { field: 'question' });
+	}
+
+	// What a mail body should carry, and the bound the public form's free text
+	// has. The textarea enforces it; this is for a client that does not.
+	if (question.length > 2000) {
+		return refuse(400, { field: 'question', message: 'too-long' });
+	}
+
+	// When the page this form came from last saw a question asked; empty when it
+	// saw none. Malformed is not "none", which would let it pass as a first ask.
+	const askedRaw = String(form.get('questionAskedAt') ?? '');
+	const questionAskedAt = askedRaw ? new Date(askedRaw) : null;
+	if (questionAskedAt && Number.isNaN(questionAskedAt.getTime())) {
+		return refuse(400, { field: 'decision' });
+	}
 
 	// A term in days, not an absolute date. In Phase 3b a grant's clock starts
 	// at acceptance rather than at approval, and a date chosen today would land
@@ -163,7 +205,7 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		: await defaultGrantDays(db, config.accessGrantDefaultDays);
 
 	if (!Number.isInteger(termDays) || termDays < 1 || termDays > 3650) {
-		return fail<AdminActionFailure>(400, { field: 'termDays' });
+		return refuse(400, { field: 'termDays' });
 	}
 
 	const documentIds = form.getAll('documentIds').map(String).filter(Boolean);
@@ -183,62 +225,98 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		reason: String(form.get(`reason.${templateId}`) ?? '').trim() || null
 	}));
 
+	const outstanding = requirements.filter((entry) => entry.disposition === 'required');
+	const dueDays = await acceptanceDueDays(db, config.ndaAcceptanceDueDays);
+	const scope = await acceptanceScope(db);
+
 	let outcome;
 	try {
-		outcome = await decideRequest(db, {
-			requestId: request.id,
-			staffUserId: staff.id,
-			decision,
-			documentIds,
-			tiers,
-			groupIds,
-			termDays,
-			reason,
-			requirements,
-			acceptanceDueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
-			locales: config.locales,
-			acceptanceScope: await acceptanceScope(db)
+		// One transaction around the decision, its event and — for a question —
+		// its mail. A request marked as asked with no mail queued refuses the
+		// operator's retry as "already asked"; an event without its decision is a
+		// line in an append-only log about something that never happened.
+		outcome = await db.transaction(async (tx) => {
+			const decided = await decideRequest(tx, {
+				requestId: request.id,
+				staffUserId: staff.id,
+				decision,
+				documentIds,
+				tiers,
+				groupIds,
+				termDays,
+				// Not the question. `access_request.reason` outlives a requester purge
+				// and egress ships it; the question lives only in its queued mail,
+				// whose payload a purge blanks, as the retention sweep does once the
+				// mail has been sent.
+				reason,
+				requirements,
+				acceptanceDueDays: dueDays,
+				locales: config.locales,
+				acceptanceScope: scope,
+				questionAskedAt
+			});
+
+			await recordEvent(tx, {
+				action: `access_request.${decided.status}`,
+				actor: { type: 'staff', id: staff.id },
+				subjectType: 'access_request',
+				subjectId: request.id,
+				ip: clientIp(event) ?? undefined,
+				ua: event.request.headers.get('user-agent') ?? undefined,
+				// No email, name, or company: spec §10 keeps requester personal data out
+				// of meta. The domain is the company's, and it is what rules match on.
+				meta: {
+					domain: request.companyDomain,
+					grantId: decided.grantId,
+					tiers,
+					groupIds,
+					termDays,
+					documentCount: documentIds.length,
+					// Which agreements were required and which excused is the part of a
+					// decision an auditor asks about. Template ids are the company's own
+					// objects, not the requester's data.
+					requirements: requirements.map((entry) => `${entry.templateId}:${entry.disposition}`)
+				}
+			});
+
+			// Not a decision, so no sign-in link: there is nothing new to open. The
+			// answer comes back by email to a person, never into the app.
+			if (decided.status === 'info_requested') {
+				await queueQuestion(tx, {
+					requestId: request.id,
+					to: request.email,
+					locale: request.requesterLocale,
+					question,
+					replyTo: questionReplyTo(staff.email, config.mail.staffNotificationEmail)
+				});
+			}
+
+			return decided;
 		});
 	} catch (cause) {
+		// Nothing was sent. The page renders the request as it now stands, whose
+		// last-asked time is the answer to "did my first click go through?".
+		if (cause instanceof QuestionNotCurrent) {
+			return refuse(409, { field: 'decision', message: 'question-not-current' });
+		}
 		// A race with another approver, or a scope naming something out of
 		// bounds. Both are the operator's to see, unlike a submission rejection.
-		if (cause instanceof DecisionRejected)
-			return fail<AdminActionFailure>(409, { field: 'decision' });
+		if (cause instanceof DecisionRejected) return refuse(409, { field: 'decision' });
 		// An agreement nobody could be shown. §5.2: the failure lands here, where
 		// a person is present, rather than at the click-through where one is not.
 		if (cause instanceof RequirementNotRenderable) {
-			return fail<AdminActionFailure>(409, { field: 'decision', message: 'unrenderable' });
+			return refuse(409, { field: 'decision', message: 'unrenderable' });
 		}
 		throw cause;
 	}
 
-	const outstanding = requirements.filter((entry) => entry.disposition === 'required');
+	if (outcome.status === 'info_requested') {
+		// The decision form is a native POST, so without a redirect a reload
+		// re-sends it: another mail, another event. The status on the page it
+		// lands on is the confirmation.
+		redirect(303, localizePath(`/admin/requests/${request.id}`, event.locals.locale));
+	}
 
-	await recordEvent(db, {
-		action: `access_request.${outcome.status}`,
-		actor: { type: 'staff', id: staff.id },
-		subjectType: 'access_request',
-		subjectId: request.id,
-		ip: clientIp(event) ?? undefined,
-		ua: event.request.headers.get('user-agent') ?? undefined,
-		// No email, name, or company: spec §10 keeps requester personal data out
-		// of meta. The domain is the company's, and it is what rules match on.
-		meta: {
-			domain: request.companyDomain,
-			grantId: outcome.grantId,
-			tiers,
-			groupIds,
-			termDays,
-			documentCount: documentIds.length,
-			// Which agreements were required and which excused is the part of a
-			// decision an auditor asks about. Template ids are the company's own
-			// objects, not the requester's data.
-			requirements: requirements.map((entry) => `${entry.templateId}:${entry.disposition}`)
-		}
-	});
-
-	// `info_requested` is a question, not a decision, and this phase has no
-	// template for it — the operator follows up out of band.
 	if (outcome.status === 'approved' || outcome.status === 'denied') {
 		// An approval with something outstanding is not "your access is ready" —
 		// the requester's next step is an agreement, and the mail has to say so.

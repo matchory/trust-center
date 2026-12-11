@@ -7,6 +7,7 @@ import { archiveMode, auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { accessGrant } from '../db/schema';
 import { getConfig } from '../config';
+import { listPendingActions } from '../ops/pending';
 import { attentionItems } from './attention';
 import type { AttentionItem } from './attention';
 import type { AnalyticsWindow } from '../../analytics-types';
@@ -150,7 +151,8 @@ async function lastPublishedAt(db: Db): Promise<Date | null> {
  */
 export async function overviewSnapshot(
 	db: Db,
-	options: { locales: readonly string[]; now?: Date }
+	/** `staffId`: whose agents' pending actions the attention panel lists. */
+	options: { locales: readonly string[]; now?: Date; staffId?: string }
 ): Promise<OverviewSnapshot> {
 	const now = options.now ?? new Date();
 	// `windowStart`, not arithmetic here — §8.1 says this tile reuses the
@@ -167,37 +169,43 @@ export async function overviewSnapshot(
 	const nowText = sql`${now.toISOString()}::timestamptz`;
 	const sinceText = sql`${since.toISOString()}::timestamptz`;
 
-	const [waiting, grants, expiring, blocked, backlog, published, untranslated] = await Promise.all([
-		openRequestSummary(db),
-		// One statement for three counts over the same table: live now, started
-		// in the window, ended in the window. `::int` on each, or `int8` arrives
-		// as a string.
-		db
-			.select({
-				// No `expires_at IS NOT NULL` beside it: the comparison already
-				// excludes NULL, which is how an inert grant reads here.
-				live: sql<number>`count(*) FILTER (
+	const [waiting, grants, expiring, blocked, backlog, published, untranslated, pending] =
+		await Promise.all([
+			openRequestSummary(db),
+			// One statement for three counts over the same table: live now, started
+			// in the window, ended in the window. `::int` on each, or `int8` arrives
+			// as a string.
+			db
+				.select({
+					// No `expires_at IS NOT NULL` beside it: the comparison already
+					// excludes NULL, which is how an inert grant reads here.
+					live: sql<number>`count(*) FILTER (
 					WHERE ${accessGrant.revokedAt} IS NULL
 					  AND ${accessGrant.expiresAt} > ${nowText}
 				)::int`,
-				started: sql<number>`count(*) FILTER (WHERE ${accessGrant.grantedAt} >= ${sinceText})::int`,
-				// A grant leaves the live set two ways, and both count. One that
-				// was revoked *and* expired inside the window counts once, by the
-				// revocation — that is the event that ended it.
-				ended: sql<number>`count(*) FILTER (
+					started: sql<number>`count(*) FILTER (WHERE ${accessGrant.grantedAt} >= ${sinceText})::int`,
+					// A grant leaves the live set two ways, and both count. One that
+					// was revoked *and* expired inside the window counts once, by the
+					// revocation — that is the event that ended it.
+					ended: sql<number>`count(*) FILTER (
 					WHERE ${accessGrant.revokedAt} >= ${sinceText}
 					   OR (${accessGrant.revokedAt} IS NULL
 					       AND ${accessGrant.expiresAt} >= ${sinceText}
 					       AND ${accessGrant.expiresAt} <= ${nowText})
 				)::int`
-			})
-			.from(accessGrant),
-		expiringSoon(db, { days: EXPIRING_WINDOW_DAYS }),
-		blockedGrants(db, options.locales),
-		auditSinkBacklog(db),
-		lastPublishedAt(db),
-		translationGaps(db, options.locales)
-	]);
+				})
+				.from(accessGrant),
+			expiringSoon(db, { days: EXPIRING_WINDOW_DAYS }),
+			blockedGrants(db, options.locales),
+			auditSinkBacklog(db),
+			lastPublishedAt(db),
+			translationGaps(db, options.locales),
+			// With MCP off, `/admin/agents` is a 404 and no agent can be answered,
+			// so an action left from before it was turned off is not work to show.
+			options.staffId && getConfig().mcp.enabled
+				? listPendingActions(db, { staffId: options.staffId, now })
+				: []
+		]);
 
 	const row = grants[0];
 
@@ -219,7 +227,13 @@ export async function overviewSnapshot(
 			},
 			blocked: { count: blocked.size }
 		},
-		attention: attentionItems({ blocked, expiring, backlog, mailOff: !getConfig().mail.smtpUrl }),
+		attention: attentionItems({
+			blocked,
+			expiring,
+			backlog,
+			mailOff: !getConfig().mail.smtpUrl,
+			pending
+		}),
 		portal: {
 			lastPublishedAt: published,
 			sinkMode: archiveMode(),

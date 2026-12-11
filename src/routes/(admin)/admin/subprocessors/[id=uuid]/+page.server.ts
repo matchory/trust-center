@@ -1,14 +1,14 @@
-import { error } from '@sveltejs/kit';
-import { z } from 'zod';
-import { removeAction, saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
-import {
-	deleteSubprocessor,
-	getSubprocessorForAdmin,
-	setSubprocessorTranslation,
-	updateSubprocessor
-} from '#lib/server/content/subprocessors.ts';
+import { error, redirect } from '@sveltejs/kit';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getSubprocessorForAdmin } from '#lib/server/content/subprocessors.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { slugField } from '#lib/server/slug.ts';
+import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	deleteSubprocessorOp,
+	setSubprocessorTranslations,
+	updateSubprocessorOp
+} from '#lib/server/ops/content/subprocessors.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -17,69 +17,49 @@ export const load: PageServerLoad = async ({ params }) => {
 	return { subprocessor: item, breadcrumb: item.name };
 };
 
-/** An empty date input submits '', which is "no date", not an invalid one. */
-const optionalDate = z
-	.string()
-	.trim()
-	.transform((raw) => (raw ? new Date(raw) : null))
-	.refine((date) => date === null || !Number.isNaN(date.getTime()), { message: 'invalid date' });
+/** An empty input is "none": no hosting provider, no DPA link, no date. */
+const orNull = (value: FormDataEntryValue | null) => String(value ?? '').trim() || null;
 
-const optionalText = z
-	.string()
-	.trim()
-	.transform((raw) => raw || null);
-
+// Every write is an operation (operations spec §Transports): the checks,
+// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
-	saveMeta: saveMetaAction({
-		type: 'subprocessor',
-		schema: z.object({
-			slug: slugField,
-			name: z.string().trim().min(1),
-			legalEntity: z.string().trim().min(1),
-			country: z
-				.string()
-				.trim()
-				.regex(/^[A-Z]{2}$/),
-			region: z.string().trim().min(1),
-			position: z.coerce.number().int(),
-			published: z.boolean(),
-			hostingProvider: optionalText,
-			dpaUrl: optionalText,
-			startedAt: optionalDate,
-			endedAt: optionalDate
-		}),
-		read: (form) => ({
+	saveMeta: formAction(updateSubprocessorOp, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
 			slug: form.get('slug'),
 			name: form.get('name'),
 			legalEntity: form.get('legalEntity'),
+			// The operation takes the code as written; the console is the lenient
+			// transport, so a lower-case "de" typed into the form still saves.
 			country: String(form.get('country') ?? '').toUpperCase(),
 			region: form.get('region'),
-			position: form.get('position') ?? 0,
+			position: Number(form.get('position') ?? 0),
 			published: form.get('published') === 'on',
-			hostingProvider: form.get('hostingProvider') ?? '',
-			dpaUrl: form.get('dpaUrl') ?? '',
-			startedAt: form.get('startedAt') ?? '',
-			endedAt: form.get('endedAt') ?? ''
+			hostingProvider: orNull(form.get('hostingProvider')),
+			dpaUrl: orNull(form.get('dpaUrl')),
+			startedAt: orNull(form.get('startedAt')),
+			endedAt: orNull(form.get('endedAt'))
 		}),
-		update: (db, id, data) => updateSubprocessor(db, id, data),
-		isPublished: (data) => data.published,
 		fallbackField: 'slug'
 	}),
 
-	saveTranslations: saveTranslationsAction({
-		touch: (db, id) => updateSubprocessor(db, id, {}),
-		type: 'subprocessor',
-		required: ['purpose', 'dataCategories'],
-		set: (db, id, locale, values) =>
-			setSubprocessorTranslation(db, id, locale, {
-				purpose: values.purpose!,
-				dataCategories: values.dataCategories!
-			})
+	saveTranslations: formAction(setSubprocessorTranslations, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			translations: translationsFromForm(form, getConfig().locales, ['purpose', 'dataCategories'])
+		}),
+		fallbackField: 'purpose'
 	}),
 
-	remove: removeAction({
-		type: 'subprocessor',
-		remove: deleteSubprocessor,
-		redirectTo: '/admin/subprocessors'
+	// Either way the operator lands on the list: a second click, or a tab left
+	// open after somebody else deleted the subprocessor, records nothing.
+	remove: formAction(deleteSubprocessorOp, {
+		read: (_form, event) => ({ id: event.params.id }),
+		onSuccess: (_result, event) =>
+			redirect(303, localizePath('/admin/subprocessors', event.locals.locale)),
+		onNotFound: (event) => redirect(303, localizePath('/admin/subprocessors', event.locals.locale)),
+		fallbackField: 'slug'
 	})
 };

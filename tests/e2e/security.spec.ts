@@ -2,6 +2,7 @@ import { expect, test } from './fixtures';
 import { and, eq, gte } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	accessRule,
 	answer,
 	auditEvent,
 	documentCategory,
@@ -289,4 +290,147 @@ test('the token-bearing pages are not cacheable, and the subscribe form still is
 	// its cacheability — a property this product is partly about.
 	const form = await request.get('/de/subscribe');
 	expect(form.headers()['cache-control']).toContain('s-maxage=60');
+});
+
+// The framework's cross-site form check is off (vite.config.ts) so that an
+// OAuth client can post to the token endpoint from a terminal; `handle` applies
+// the rule in its place. These are what say the replacement is in the build
+// that ships: a unit test of the rule cannot see whether the hook calls it.
+const FORBIDDEN = 'Cross-site POST form submissions are forbidden';
+
+for (const [name, path] of [
+	['a public form action', '/en/request?/request'],
+	['an admin action', '/en/admin/agents?/revoke']
+] as const) {
+	test(`a cross-site form POST to ${name} is refused`, async ({ request, baseURL }) => {
+		const form = { name: 'Forged', grantId: '00000000-0000-4000-8000-000000000000' };
+
+		const foreign = await request.post(path, {
+			headers: { origin: 'https://evil.example' },
+			form
+		});
+		expect(foreign.status()).toBe(403);
+		expect(await foreign.text()).toBe(FORBIDDEN);
+
+		// What `curl` and a sandboxed frame send: no Origin, and the string "null".
+		const none = await request.post(path, { form });
+		expect(none.status()).toBe(403);
+		expect(await none.text()).toBe(FORBIDDEN);
+
+		const opaque = await request.post(path, { headers: { origin: 'null' }, form });
+		expect(opaque.status()).toBe(403);
+		expect(await opaque.text()).toBe(FORBIDDEN);
+
+		// The same form from the app's own origin reaches the route, whatever the
+		// route then makes of it: the refusals above are the check's, not a
+		// route that answers 403 to everything.
+		const own = await request.post(path, {
+			headers: { origin: new URL(baseURL!).origin },
+			form
+		});
+		expect(await own.text()).not.toBe(FORBIDDEN);
+	});
+}
+
+test('the token and revocation endpoints take a form with no Origin', async ({ request }) => {
+	// RFC 6749 §4.1.3 has the client post a form, and a client in a terminal
+	// sends no Origin. The answers are the handlers' own.
+	const token = await request.post('/oauth/token', {
+		form: { grant_type: 'authorization_code' }
+	});
+	expect(token.status()).toBe(400);
+	expect(token.headers()['content-type']).toContain('application/json');
+	expect((await token.json()).error).toBe('invalid_request');
+
+	const revoke = await request.post('/oauth/revoke', {
+		form: { token: 'tca_not-a-token-anyone-holds' }
+	});
+	expect(revoke.status()).toBe(200);
+});
+
+// The agent surface answers any origin, without credentials, and nothing a
+// cookie authenticates does: driven over HTTP, because only the real router
+// matches the route the policy is keyed on.
+test('the agent surface answers a cross-origin client, and nothing else does', async ({
+	request
+}) => {
+	const origin = 'https://agent-ui.example';
+	const preflight = (path: string) =>
+		request.fetch(path, {
+			method: 'OPTIONS',
+			headers: {
+				origin,
+				'access-control-request-method': 'POST',
+				'access-control-request-headers': 'authorization, content-type, mcp-protocol-version'
+			},
+			maxRedirects: 0
+		});
+
+	const mcp = await preflight('/mcp');
+	expect(mcp.status()).toBe(204);
+	expect(mcp.headers()['access-control-allow-origin']).toBe('*');
+	expect(mcp.headers()['access-control-allow-headers']).toContain('mcp-protocol-version');
+	expect(mcp.headers()['access-control-allow-credentials']).toBeUndefined();
+
+	// A browser's JSON call from another origin passes the cross-site check and
+	// can read the challenge it is answered with.
+	const call = await request.post('/mcp', {
+		headers: { origin, 'content-type': 'application/json' },
+		data: {}
+	});
+	expect(call.status()).toBe(401);
+	expect(call.headers()['access-control-allow-origin']).toBe('*');
+	expect(call.headers()['access-control-expose-headers']).toContain('www-authenticate');
+
+	const metadata = await request.get('/.well-known/oauth-authorization-server', {
+		headers: { origin }
+	});
+	expect(metadata.status()).toBe(200);
+	expect(metadata.headers()['access-control-allow-origin']).toBe('*');
+
+	for (const path of ['/de', '/de/admin', '/oauth/authorize', '/de/admin/oauth/consent']) {
+		const page = await request.get(path, { headers: { origin }, maxRedirects: 0 });
+		expect(page.status(), path).toBeLessThan(500);
+		expect(page.headers()['access-control-allow-origin'], path).toBeUndefined();
+		const asked = await preflight(path);
+		expect(asked.headers()['access-control-allow-origin'], path).toBeUndefined();
+	}
+});
+
+test('an answer the framework writes under the JSON API is never stored', async ({ request }) => {
+	// The route has no PUT, so this 405 is the framework's and carries no
+	// directive of its own; the hook's floor is what makes it `no-store`.
+	const response = await request.put('/api/v2/controls.list', {
+		headers: { 'content-type': 'application/json' },
+		data: {}
+	});
+	expect(response.status()).toBe(405);
+	expect(response.headers()['cache-control']).toBe('no-store');
+});
+
+test('a form action in the console never runs without a staff session', async ({
+	request,
+	baseURL
+}) => {
+	// A form action runs before any load, so the console layout's redirect has
+	// never stood between an anonymous POST and an action. The Origin header is
+	// what a hand-written request sends to get past the cross-site form check.
+	const pattern = `*.unauthenticated-${Date.now()}.example`;
+	const post = (headers: Record<string, string>) =>
+		request.post('/de/admin/rules/new', {
+			headers: { origin: baseURL!, ...headers },
+			form: { pattern, action: 'auto_approve', tiers: 'request', priority: '1', note: '' },
+			maxRedirects: 0
+		});
+
+	// Asserted as the refusal arriving, and only then as the rule's absence.
+	const native = await post({ accept: 'text/html' });
+	expect(native.status()).toBe(303);
+	expect(native.headers().location).toBe('/auth/login');
+
+	// The same refusal in the shape an enhanced form reads.
+	const enhanced = await post({ 'x-sveltekit-action': 'true', accept: 'application/json' });
+	expect(await enhanced.json()).toMatchObject({ type: 'redirect', location: '/auth/login' });
+
+	expect(await db.select().from(accessRule).where(eq(accessRule.pattern, pattern))).toHaveLength(0);
 });

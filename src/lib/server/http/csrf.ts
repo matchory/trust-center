@@ -1,0 +1,52 @@
+/**
+ * The cross-site form check, done here because the framework's own is all or
+ * nothing: it refuses every form-typed POST whose `Origin` is not the app's,
+ * and RFC 6749 makes a client post a form to the token endpoint from a
+ * terminal, where there is no `Origin` to send. The framework's check is off
+ * (`csrf.trustedOrigins` in vite.config.ts) and this one stands in for it on
+ * every route but the two a non-browser client posts to.
+ *
+ * Those two carry no ambient authority: each acts only on a code, a refresh
+ * token or a token in the body, which a forging page does not have, and
+ * neither reads a cookie.
+ */
+const EXEMPT_ROUTES = new Set(['/oauth/token', '/oauth/revoke']);
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * What a browser sends cross-site without a CORS preflight: the three form
+ * encodings, the framework's own binary form type, and `text/ping` from
+ * `<a ping>`. A request with any other type was preflighted, and this app
+ * answers a preflight only on the bearer-only agent routes (`cors.ts`), which
+ * read no cookie and so give a forging page nothing to borrow.
+ */
+const UNPREFLIGHTED_TYPES = new Set([
+	'application/x-www-form-urlencoded',
+	'multipart/form-data',
+	'text/plain',
+	'application/x-sveltekit-formdata',
+	'text/ping'
+]);
+
+/**
+ * True for a request that must be refused: a mutating method, a body type a
+ * browser sends without asking, and an `Origin` that is absent or is not
+ * `selfOrigin`, exactly. The route is the one the router matched, never the
+ * path as written, so no spelling of another path reaches the exemption.
+ */
+export function isCrossSiteFormRequest(input: {
+	method: string;
+	headers: Headers;
+	selfOrigin: string;
+	routeId: string | null;
+}): boolean {
+	if (!MUTATING_METHODS.has(input.method)) return false;
+	if (input.routeId !== null && EXEMPT_ROUTES.has(input.routeId)) return false;
+
+	const contentType = input.headers.get('content-type');
+	const type = contentType?.split(';', 1)[0]!.trim().toLowerCase() ?? '';
+	if (contentType && !UNPREFLIGHTED_TYPES.has(type)) return false;
+
+	return input.headers.get('origin') !== input.selfOrigin;
+}

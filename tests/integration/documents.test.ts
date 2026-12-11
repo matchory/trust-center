@@ -362,12 +362,9 @@ describe('document repository', () => {
 describe('deleting documents and their files', () => {
 	const staffUserId = randomUUID();
 	let storage: StorageAdapter;
-	/** Fails every delete, as a store that stays down through the retries does. */
-	let failing: StorageAdapter;
 
 	beforeEach(async () => {
 		storage = createLocalStorage(await mkdtemp(join(tmpdir(), 'document-delete-')));
-		failing = { ...storage, delete: () => Promise.reject(new Error('store unavailable')) };
 	});
 
 	async function seedFile(documentId: string): Promise<{ fileId: string; key: string }> {
@@ -395,65 +392,74 @@ describe('deleting documents and their files', () => {
 			.where(and(eq(auditEvent.action, action), eq(auditEvent.subjectId, subjectId)));
 	}
 
-	it('keeps a file, and records nothing, when its object cannot be deleted', async () => {
-		// Deleting the row before the object, outside a transaction, left an
-		// object nothing named, and the throw skipped the audit event.
+	it('removes a file row and hands back its key, leaving the object to its caller', async () => {
+		// The object is deleted once the caller's transaction has committed,
+		// which this function cannot see from inside it.
 		const { documentId } = await seedPublishedDocument();
 		const { fileId, key } = await seedFile(documentId);
-		const input = { fileId, documentId, staffUserId, ip: undefined };
+		const input = {
+			fileId,
+			documentId,
+			actor: { type: 'staff' as const, id: staffUserId },
+			ip: undefined
+		};
 
-		await expect(deleteDocumentFile(db, { ...input, storage: failing })).rejects.toThrow(
-			'store unavailable'
-		);
-		expect(await db.select().from(documentFile).where(eq(documentFile.id, fileId))).toHaveLength(1);
-		expect(await events('document_file.deleted', fileId)).toHaveLength(0);
-
-		expect(await deleteDocumentFile(db, { ...input, storage })).toBe(true);
+		expect(await deleteDocumentFile(db, input)).toBe(key);
 		expect(await db.select().from(documentFile).where(eq(documentFile.id, fileId))).toHaveLength(0);
-		expect(await storage.stat(key)).toBeNull();
+		expect(await storage.stat(key)).not.toBeNull();
 		expect(await events('document_file.deleted', fileId)).toHaveLength(1);
 	});
 
 	it('records a file deletion once, however often it is submitted', async () => {
 		const { documentId } = await seedPublishedDocument();
-		const { fileId } = await seedFile(documentId);
-		const input = { fileId, documentId, staffUserId, ip: undefined, storage };
+		const { fileId, key } = await seedFile(documentId);
+		const input = {
+			fileId,
+			documentId,
+			actor: { type: 'staff' as const, id: staffUserId },
+			ip: undefined
+		};
 
-		expect(await deleteDocumentFile(db, input)).toBe(true);
-		expect(await deleteDocumentFile(db, input)).toBe(false);
+		expect(await deleteDocumentFile(db, input)).toBe(key);
+		expect(await deleteDocumentFile(db, input)).toBeNull();
 		expect(await events('document_file.deleted', fileId)).toHaveLength(1);
 	});
 
 	it("does not delete another document's file", async () => {
 		const { documentId } = await seedPublishedDocument();
-		const { fileId, key } = await seedFile(documentId);
+		const { fileId } = await seedFile(documentId);
 		const otherId = await createDocument(db, {
 			slug: 'other',
 			categoryId: (await getDocumentForAdmin(db, documentId))!.categoryId,
 			position: 1
 		});
 
-		const input = { fileId, documentId: otherId, staffUserId, ip: undefined, storage };
-		expect(await deleteDocumentFile(db, input)).toBe(false);
+		const input = {
+			fileId,
+			documentId: otherId,
+			actor: { type: 'staff' as const, id: staffUserId },
+			ip: undefined
+		};
+		expect(await deleteDocumentFile(db, input)).toBeNull();
 		expect(await db.select().from(documentFile).where(eq(documentFile.id, fileId))).toHaveLength(1);
-		expect(await storage.stat(key)).not.toBeNull();
 		expect(await events('document_file.deleted', fileId)).toHaveLength(0);
 	});
 
-	it('keeps a document, and records nothing, when one of its objects cannot be deleted', async () => {
+	it('deletes a document and hands back the keys of its files', async () => {
 		const { documentId } = await seedPublishedDocument();
 		const { key } = await seedFile(documentId);
-		const input = { id: documentId, staffUserId, ip: undefined };
 
-		await expect(deleteDocument(db, { ...input, storage: failing })).rejects.toThrow(
-			'store unavailable'
+		const keys = await db.transaction((tx) =>
+			deleteDocument(tx as unknown as Db, {
+				id: documentId,
+				actor: { type: 'staff' as const, id: staffUserId },
+				ip: undefined
+			})
 		);
-		expect(await getDocumentForAdmin(db, documentId)).not.toBeNull();
-		expect(await events('document.deleted', documentId)).toHaveLength(0);
 
-		await deleteDocument(db, { ...input, storage });
+		expect(keys).toEqual([key]);
 		expect(await getDocumentForAdmin(db, documentId)).toBeNull();
-		expect(await storage.stat(key)).toBeNull();
+		expect(await storage.stat(key)).not.toBeNull();
 		expect(await events('document.deleted', documentId)).toHaveLength(1);
 	});
 });

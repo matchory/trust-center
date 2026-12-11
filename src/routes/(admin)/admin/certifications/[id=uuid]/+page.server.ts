@@ -1,15 +1,15 @@
-import { error } from '@sveltejs/kit';
-import { z } from 'zod';
-import { removeAction, saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
-import {
-	deleteCertification,
-	getCertificationForAdmin,
-	setCertificationTranslation,
-	updateCertification
-} from '#lib/server/content/certifications.ts';
+import { error, redirect } from '@sveltejs/kit';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getCertificationForAdmin } from '#lib/server/content/certifications.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { slugField } from '#lib/server/slug.ts';
+import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	deleteCertificationOp,
+	setCertificationTranslations,
+	updateCertificationOp
+} from '#lib/server/ops/content/certifications.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -24,56 +24,45 @@ export const load: PageServerLoad = async ({ params }) => {
 	};
 };
 
-/** An empty date input submits '', which is "no date", not an invalid one. */
-const optionalDate = z
-	.string()
-	.trim()
-	.transform((raw) => (raw ? new Date(raw) : null))
-	.refine((date) => date === null || !Number.isNaN(date.getTime()), { message: 'invalid date' });
+/** An empty input is "none": no issuer, no date, no certificate document. */
+const orNull = (value: FormDataEntryValue | null) => String(value ?? '').trim() || null;
 
+// Every write is an operation (operations spec §Transports): the checks,
+// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
-	saveMeta: saveMetaAction({
-		type: 'certification',
-		schema: z.object({
-			slug: slugField,
-			framework: z.string().trim().min(1),
-			issuer: z.string().trim().min(1),
-			position: z.coerce.number().int(),
-			published: z.boolean(),
-			// The empty option means "no certificate document", not a missing field.
-			certificateDocumentId: z
-				.string()
-				.trim()
-				.transform((raw) => raw || null),
-			validFrom: optionalDate,
-			validUntil: optionalDate
-		}),
-		read: (form) => ({
+	saveMeta: formAction(updateCertificationOp, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
 			slug: form.get('slug'),
 			framework: form.get('framework'),
-			issuer: form.get('issuer'),
-			position: form.get('position') ?? 0,
+			issuer: orNull(form.get('issuer')),
+			position: Number(form.get('position') ?? 0),
 			published: form.get('published') === 'on',
-			certificateDocumentId: form.get('certificateDocumentId') ?? '',
-			validFrom: form.get('validFrom') ?? '',
-			validUntil: form.get('validUntil') ?? ''
+			certificateDocumentId: orNull(form.get('certificateDocumentId')),
+			validFrom: orNull(form.get('validFrom')),
+			validUntil: orNull(form.get('validUntil'))
 		}),
-		update: (db, id, data) => updateCertification(db, id, data),
-		isPublished: (data) => data.published,
 		fallbackField: 'slug'
 	}),
 
-	saveTranslations: saveTranslationsAction({
-		touch: (db, id) => updateCertification(db, id, {}),
-		type: 'certification',
-		required: ['scope'],
-		set: (db, id, locale, values) =>
-			setCertificationTranslation(db, id, locale, { scope: values.scope! })
+	saveTranslations: formAction(setCertificationTranslations, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			translations: translationsFromForm(form, getConfig().locales, ['scope'])
+		}),
+		fallbackField: 'scope'
 	}),
 
-	remove: removeAction({
-		type: 'certification',
-		remove: deleteCertification,
-		redirectTo: '/admin/certifications'
+	// Either way the operator lands on the list: a second click, or a tab left
+	// open after somebody else deleted the certification, records nothing.
+	remove: formAction(deleteCertificationOp, {
+		read: (_form, event) => ({ id: event.params.id }),
+		onSuccess: (_result, event) =>
+			redirect(303, localizePath('/admin/certifications', event.locals.locale)),
+		onNotFound: (event) =>
+			redirect(303, localizePath('/admin/certifications', event.locals.locale)),
+		fallbackField: 'slug'
 	})
 };

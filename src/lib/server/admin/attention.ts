@@ -24,7 +24,15 @@ export type AttentionItem =
 	| { kind: 'audit-sink-backlog'; severity: 'danger'; oldestAt: Date; href: string }
 	| { kind: 'expiring-grant'; severity: 'warn'; name: string; expiresAt: Date; href: string }
 	/** No page to open: the fix is a deployment setting, which the line names. */
-	| { kind: 'mail-off'; severity: 'warn'; href: null };
+	| { kind: 'mail-off'; severity: 'warn'; href: null }
+	/** An agent asked its person for something it may not do alone. */
+	| {
+			kind: 'agent-pending';
+			severity: 'warn';
+			clientHost: string;
+			description: string;
+			href: string;
+	  };
 
 /**
  * Everything the checks read, gathered once by the caller.
@@ -43,6 +51,8 @@ export interface AttentionContext {
 	backlog: { oldestAt: Date } | null;
 	/** No `SMTP_URL`: a supported deployment, on which no requester mail is ever sent. */
 	mailOff: boolean;
+	/** The signed-in person's undecided agent actions (operations spec §Agent modes). */
+	pending: readonly { id: string; clientHost: string; description: string }[];
 }
 
 export interface AttentionCheck {
@@ -104,6 +114,19 @@ export const ATTENTION_CHECKS: AttentionCheck[] = [
 				name: grant.name,
 				expiresAt: grant.expiresAt,
 				href: '/admin/grants'
+			}))
+	},
+	{
+		// Nothing an agent asked to confirm runs until its person decides, so an
+		// undecided one is work waiting on them, not a fault.
+		key: 'agent-pending',
+		run: ({ pending }) =>
+			pending.map((action) => ({
+				kind: 'agent-pending' as const,
+				severity: 'warn' as const,
+				clientHost: action.clientHost,
+				description: action.description,
+				href: '/admin/agents'
 			}))
 	}
 ];

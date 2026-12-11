@@ -15,6 +15,7 @@
 		type PostureLinkKind
 	} from '#lib/content-types.ts';
 	import { postureSectionLabel, postureStatusLabel } from '#lib/admin/posture.ts';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -45,7 +46,18 @@
 
 <PageHeader title={data.statement.slug} />
 
-<form method="POST" action="?/saveMeta" use:enhance class="mb-8 grid max-w-lg gap-3">
+<!-- Either form refused because the record changed since this page loaded:
+     a person's edit, or their agent's, landed first. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
+
+<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
+	<!-- The version this page loaded: saving over a newer one is refused
+	     rather than silently overwriting it (operations spec §Operations). -->
+	<input type="hidden" name="expectedUpdatedAt" value={data.statement.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_slug()}>
@@ -142,7 +154,10 @@
 	</Panel>
 </form>
 
-<form method="POST" action="?/saveTranslations" use:enhance class="mb-8">
+<form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
+	<!-- The version this page loaded: saving over a newer one is refused
+	     rather than silently overwriting it (operations spec §Operations). -->
+	<input type="hidden" name="expectedUpdatedAt" value={data.statement.updatedAt.toISOString()} />
 	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}
 			<Panel>
@@ -177,7 +192,7 @@
 	</Button>
 </form>
 
-<form method="POST" action="?/remove" use:enhance class="mt-10">
+<form method="POST" action="?/remove" use:enhance={guardSubmit} class="mt-10">
 	<Button
 		variant="danger"
 		data-testid="posture-delete"

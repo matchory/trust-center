@@ -75,6 +75,46 @@ test.describe('default theme', () => {
 		}
 	});
 
+	// PORTAL-NARROW-HEADER-HEIGHT: below 900px the navigation is one strip that
+	// scrolls sideways (the console's pattern) instead of wrapping into rows
+	// above the title, and every entry is still reached from the keyboard.
+	test('at 390px the navigation is one row that scrolls, and Tab reaches every entry', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto('/de');
+		const nav = page.getByRole('navigation', { name: 'Bereiche' });
+		const links = nav.getByRole('link');
+		await expect(links).toHaveCount(6);
+
+		const tops = await links.evaluateAll((items) =>
+			items.map((item) => Math.round(item.getBoundingClientRect().top))
+		);
+		expect(new Set(tops).size, `rows at ${tops.join(', ')}`).toBe(1);
+		expect(await nav.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+		// The strip scrolls inside itself; the page does not.
+		expect(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+			)
+		).toBe(true);
+
+		const last = nav.getByTestId('nav-updates');
+		await expect(last).not.toBeInViewport({ ratio: 1 });
+		await page.getByTestId('nav-overview').focus();
+		for (let step = 0; step < 5; step++) await page.keyboard.press('Tab');
+		await expect(last).toBeFocused();
+		await expect(last).toBeInViewport({ ratio: 1 });
+	});
+
+	test('at 1280px the navigation sits beside the name and does not scroll', async ({ page }) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.goto('/en');
+		const nav = page.getByRole('navigation', { name: 'Sections' });
+		expect(await nav.evaluate((el) => getComputedStyle(el).overflowX)).toBe('visible');
+		await expect(nav.getByTestId('nav-updates')).toBeInViewport({ ratio: 1 });
+	});
+
 	test('marks the current page, and the overview only on the home page', async ({ page }) => {
 		await page.goto('/en');
 		await expect(page.getByTestId('nav-overview')).toHaveAttribute('aria-current', 'page');

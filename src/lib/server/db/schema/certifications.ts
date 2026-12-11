@@ -5,7 +5,7 @@ export const certification = pgTable('certification', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	slug: text('slug').notNull().unique(),
 	framework: text('framework').notNull(),
-	issuer: text('issuer').notNull(),
+	issuer: text('issuer'),
 	validFrom: timestamp('valid_from', { withTimezone: true }),
 	validUntil: timestamp('valid_until', { withTimezone: true }),
 	// The certificate itself, if it is published as a document. `set null` so

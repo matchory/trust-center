@@ -1,7 +1,9 @@
 import { error, redirect } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import {
 	completeLogin,
+	OIDC_RETURN_COOKIE,
 	OIDC_STATE_COOKIE,
 	OIDC_VERIFIER_COOKIE,
 	oidcFlowCookieOptions
@@ -11,15 +13,19 @@ import {
 	SESSION_COOKIE,
 	STAFF_COOKIE_OPTIONS,
 	createStaffSession,
+	recordStaffLogin,
 	revokeAllStaffSessions,
 	upsertStaffUser
 } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { staffUser } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { revokeStaffGrants } from '#lib/server/oauth/grants.ts';
 import { reconcileLogin } from '#lib/server/scim/users.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import type { RequestHandler } from './$types';
+import { safeReturnPath } from '#lib/server/auth/return-to.ts';
 
 export const GET: RequestHandler = async (event) => {
 	const { url, cookies, locals, request } = event;
@@ -64,9 +70,13 @@ export const GET: RequestHandler = async (event) => {
 
 	const state = cookies.get(OIDC_STATE_COOKIE);
 	const codeVerifier = cookies.get(OIDC_VERIFIER_COOKIE);
+	// Checked again here, not trusted from the login's check: the cookie is the
+	// browser's to send, and only a console path may come back out of it.
+	const returnTo = safeReturnPath(cookies.get(OIDC_RETURN_COOKIE) ?? null);
 
 	cookies.delete(OIDC_STATE_COOKIE, oidcFlowCookieOptions());
 	cookies.delete(OIDC_VERIFIER_COOKIE, oidcFlowCookieOptions());
+	cookies.delete(OIDC_RETURN_COOKIE, oidcFlowCookieOptions());
 
 	if (!state || !codeVerifier) {
 		await recordFailure('state_mismatch');
@@ -126,6 +136,21 @@ export const GET: RequestHandler = async (event) => {
 			ua,
 			meta: { oidcSub: sub, email, groups }
 		});
+		// The row this sign-in would have updated, by the key `upsertStaffUser`
+		// writes it under: the IdP's verified subject, never the address, which
+		// the IdP may hand to somebody else. A person removed from every group
+		// has no role left to lend an agent, and `disabled_at`, the one thing a
+		// refresh and `/mcp` read, is not set by this refusal. Their console
+		// sessions end too: one left open would consent a new agent with the role
+		// the row still holds.
+		const [known] = await db
+			.select({ id: staffUser.id })
+			.from(staffUser)
+			.where(eq(staffUser.oidcSub, sub));
+		if (known) {
+			await revokeAllStaffSessions(db, known.id);
+			await revokeStaffGrants(db, { staffId: known.id, reason: 'no_role' });
+		}
 		error(403, 'Your account is not a member of a group authorised to use this trust center.');
 	}
 
@@ -145,7 +170,12 @@ export const GET: RequestHandler = async (event) => {
 		// missing or different then — may still hold a live session elsewhere.
 		// This refusal is the first moment the record and the row are known to
 		// belong together, so whatever session the row still holds ends here too.
-		if (verdict === 'scim_inactive') await revokeAllStaffSessions(db, user.id);
+		// So does every agent acting for them: a refresh and `/mcp` look only at
+		// `disabledAt`, which this row does not have.
+		if (verdict === 'scim_inactive') {
+			await revokeAllStaffSessions(db, user.id);
+			await revokeStaffGrants(db, { staffId: user.id, reason: verdict });
+		}
 		await recordEvent(db, {
 			action: 'staff.login.denied',
 			actor: { type: 'staff', id: user.id },
@@ -176,6 +206,10 @@ export const GET: RequestHandler = async (event) => {
 		error(403, 'Your account has been disabled.');
 	}
 
+	// Only here, past every refusal: this is the moment the person's agents are
+	// measured against.
+	await recordStaffLogin(db, user.id);
+
 	// Before the new session is minted, or it would revoke itself.
 	await revokeAllStaffSessions(db, user.id);
 
@@ -198,5 +232,5 @@ export const GET: RequestHandler = async (event) => {
 
 	cookies.set(SESSION_COOKIE, token, { ...STAFF_COOKIE_OPTIONS, expires: expiresAt });
 
-	redirect(303, localizePath('/admin', locals.locale));
+	redirect(303, returnTo ?? localizePath('/admin', locals.locale));
 };

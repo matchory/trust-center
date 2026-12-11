@@ -4,10 +4,11 @@ import type { S3StorageConfig } from '../config/parse';
 import {
 	StorageError,
 	StorageObjectNotFound,
+	type ListedObject,
 	type StorageAdapter,
 	type StoredObject
 } from './index';
-import { assertKey } from './local';
+import { assertKey, isStorageKey } from './local';
 
 const TIMEOUT_MS = 30_000;
 /**
@@ -18,6 +19,8 @@ const TIMEOUT_MS = 30_000;
 const UPLOAD_BYTES_PER_MS = (1024 * 1024) / 1000;
 const ATTEMPTS = 3;
 const RETRY_DELAY_MS = 200;
+/** S3's own maximum for one listing request. */
+const LIST_PAGE_SIZE = 1000;
 
 type Operation = StorageError['operation'];
 
@@ -27,6 +30,8 @@ export interface S3StorageOptions {
 	timeoutMs?: number;
 	/** The wait before the first retry, doubled for each one after. */
 	retryDelayMs?: number;
+	/** Keys per listing request; smaller in tests, to page through a few. */
+	listPageSize?: number;
 }
 
 /**
@@ -34,9 +39,10 @@ export interface S3StorageOptions {
  * download endpoints like a local one, so this never signs a URL for anyone
  * else to use, and the bucket must not be public.
  *
- * Only object Get, Put and Delete are used: `stat` is a `HEAD` on the object,
- * never a listing. The docs still recommend `s3:ListBucket`, because without it
- * AWS answers a missing object with 403, which this cannot tell from bad keys.
+ * Object Get, Put and Delete serve every request: `stat` is a `HEAD` on the
+ * object, never a listing. `list` (ListObjectsV2, `s3:ListBucket`) is used by
+ * the storage sweep alone; without that permission AWS also answers a missing
+ * object with 403, which this cannot tell from bad keys.
  */
 export function createS3Storage(
 	config: S3StorageConfig,
@@ -57,6 +63,8 @@ export function createS3Storage(
 		? `${config.endpoint.replace(/\/+$/, '')}/${config.bucket}`
 		: `https://${config.bucket}.s3.${config.region}.amazonaws.com`;
 	const base = config.prefix ? `${origin}/${config.prefix}` : origin;
+	const listPrefix = config.prefix ? `${config.prefix}/` : '';
+	const listPageSize = options.listPageSize ?? LIST_PAGE_SIZE;
 
 	/**
 	 * The timeout covers waiting for the response headers and is cleared once
@@ -90,10 +98,10 @@ export function createS3Storage(
 	/**
 	 * Retries what a remote store does transiently: a timeout, a dropped
 	 * connection, a 5xx or a 429 (S3's SlowDown is a 503). Local disk almost
-	 * never failed, and callers were written against that: the purge and the
-	 * document delete remove objects after their database transaction has
-	 * committed, so one transient answer would leave an object nothing refers
-	 * to. Every operation here is safe to repeat, because a key is written once
+	 * never failed, and callers were written against that: a document's objects
+	 * are removed after the transaction that deleted their rows has committed,
+	 * so one transient answer would leave an object nothing refers to until the
+	 * storage sweep finds it. Every operation here is safe to repeat, because a key is written once
 	 * and never reused. A 4xx is an answer, not a hiccup, and is returned at once.
 	 */
 	async function send(
@@ -102,8 +110,14 @@ export function createS3Storage(
 		init: { method: string; body?: Uint8Array<ArrayBuffer> }
 	): Promise<Response> {
 		assertKey(key);
-		const url = `${base}/${key}`;
+		return sendTo(operation, `${base}/${key}`, init);
+	}
 
+	async function sendTo(
+		operation: Operation,
+		url: string,
+		init: { method: string; body?: Uint8Array<ArrayBuffer> }
+	): Promise<Response> {
 		for (let tries = 1; ; tries++) {
 			let response: Response;
 			try {
@@ -166,8 +180,51 @@ export function createS3Storage(
 			await response.body?.cancel().catch(() => {});
 			if (!response.ok && response.status !== 404)
 				throw new StorageError('delete', response.status);
+		},
+
+		/**
+		 * ListObjectsV2 under the prefix, one page per request. A listing's
+		 * body is read, unlike an error's, but only for the key and the time
+		 * of each object; a key without a store key's shape is skipped.
+		 */
+		async *list(): AsyncIterable<ListedObject> {
+			let token: string | undefined;
+			do {
+				const query = new URLSearchParams({
+					'list-type': '2',
+					'max-keys': String(listPageSize),
+					prefix: listPrefix
+				});
+				if (token) query.set('continuation-token', token);
+				const response = await sendTo('list', `${origin}/?${query}`, { method: 'GET' });
+				if (!response.ok) await fail('list', response);
+				const page = await response.text();
+
+				for (const [, entry] of page.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+					const key = xmlText(entry!, 'Key')?.slice(listPrefix.length);
+					const modified = xmlText(entry!, 'LastModified');
+					if (key && modified && isStorageKey(key)) {
+						yield { key, modifiedAt: new Date(modified) };
+					}
+				}
+				token =
+					xmlText(page, 'IsTruncated') === 'true'
+						? xmlText(page, 'NextContinuationToken')
+						: undefined;
+			} while (token);
 		}
 	};
+}
+
+/** The text of the first `<tag>` in `xml`, with S3's entity escapes undone. */
+function xmlText(xml: string, tag: string): string | undefined {
+	const match = new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml);
+	return match?.[1]
+		?.replaceAll('&lt;', '<')
+		.replaceAll('&gt;', '>')
+		.replaceAll('&quot;', '"')
+		.replaceAll('&apos;', "'")
+		.replaceAll('&amp;', '&');
 }
 
 /**

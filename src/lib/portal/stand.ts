@@ -8,7 +8,8 @@ export interface PublicCertification {
 	id: string;
 	slug: string;
 	framework: string;
-	issuer: string;
+	/** Null when the certification names no auditor; the panel then says nothing of one. */
+	issuer: string | null;
 	scope: string;
 	scopeLocale: string;
 	isScopeFallback: boolean;

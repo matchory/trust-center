@@ -1,8 +1,11 @@
+import { readFile } from 'node:fs/promises';
 import { eq, inArray } from 'drizzle-orm';
+import { unzipSync } from 'fflate';
 import { expect, test } from './fixtures';
 import { UPDATE_KINDS } from '../../src/lib/content-types';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	certification,
 	document as documentTable,
 	documentTranslation,
 	outboundEmail,
@@ -17,6 +20,7 @@ import {
 	seedPostureStatements,
 	type PortalSeed
 } from '../helpers/portal';
+import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 import { applyFixtureTheme, FIXTURE_THEME, resetTheme, withBranding } from '../helpers/theme';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -127,6 +131,71 @@ test.describe('default theme', () => {
 
 		await expect(page.getByTestId('home-restricted')).toHaveAttribute('href', '/en/request');
 		await expect(page.getByTestId('home-restricted')).toHaveText('How restricted documents work');
+	});
+
+	// PORTAL-PUBLIC-PACK: where P1 draws it, the public documents in one ZIP,
+	// served on a public path that sets no cookie and is never cached. Asked for
+	// by a form's POST, so nothing that follows links builds an archive.
+	test('offers the public documents in one ZIP, and only those', async ({ page }) => {
+		await page.goto('/en');
+		const origin = new URL(page.url()).origin;
+		const pack = page.getByTestId('home-public-pack');
+		await expect(pack).toHaveText('Download all public documents');
+		await expect(pack).toHaveAttribute('type', 'submit');
+		const form = page.locator('form', { has: pack });
+		await expect(form).toHaveAttribute('method', 'POST');
+		await expect(form).toHaveAttribute('action', '/en/documents/pack');
+
+		// A native submission: the browser sends the page's Origin, which is what
+		// the hook's cross-site check lets through.
+		const downloading = page.waitForEvent('download');
+		await pack.click();
+		const download = await downloading;
+		expect(download.suggestedFilename()).toMatch(/-documents-\d{4}-\d{2}-\d{2}\.zip$/);
+		const names = Object.keys(unzipSync(new Uint8Array(await readFile(await download.path()))));
+		expect(names).toContain('iso-27001-certificate.pdf');
+		expect(names).not.toContain('penetration-test-2026.pdf');
+		expect(names).not.toContain('business-continuity-plan.pdf');
+
+		const response = await page.request.post('/en/documents/pack', { headers: { origin } });
+		expect(response.status()).toBe(200);
+		expect(response.headers()['cache-control']).toBe('no-store');
+		expect(response.headers()['set-cookie']).toBeUndefined();
+
+		// What a link follower sends builds nothing.
+		for (const method of ['GET', 'HEAD'] as const) {
+			const refused = await page.request.fetch('/en/documents/pack', { method });
+			expect(refused.status()).toBe(405);
+			expect(refused.headers()['allow']).toBe('POST');
+		}
+		// A form on another site is held by the hook.
+		const forged = await page.request.post('/en/documents/pack', {
+			headers: { origin: 'https://attacker.example' },
+			form: {}
+		});
+		expect(forged.status()).toBe(403);
+
+		// What the route's busy redirect lands on. Concurrency is one and the
+		// address can be opened from a bookmark, so the sentence claims neither
+		// that several are being built nor that one is.
+		await page.goto('/en?pack=busy');
+		await expect(page.getByTestId('home-public-pack-busy')).toHaveText(
+			'The archive could not be put together just now. Try again in a moment, or download the documents one by one from the documents page.'
+		);
+
+		// Only under a locale: the unprefixed path is outside what robots.txt
+		// disallows, and the hooks would otherwise negotiate it a language.
+		expect((await page.request.post('/documents/pack', { headers: { origin } })).status()).toBe(
+			404
+		);
+
+		// The fixture's files are English only, and a locale falls back only to
+		// the default one, which here is German: the German page offers no public
+		// file, so it offers no pack. Asserted once the page has rendered the
+		// band the button belongs to, or the absence would hold before it had.
+		await page.goto('/de');
+		await expect(page.getByTestId('home-restricted')).toBeVisible();
+		await expect(page.getByTestId('home-public-pack')).toHaveCount(0);
 	});
 
 	test('summarises the controls per group and lists the latest three changes', async ({ page }) => {
@@ -344,6 +413,52 @@ test.describe('default theme', () => {
 	});
 });
 
+// PORTAL-HOME-COPY: the operator's own title and lead, per locale, from the
+// branding settings; an empty field shows the product's text again.
+test.describe('the operator’s title and lead', () => {
+	test('replace the product’s in the locale they were written for, and only there', async ({
+		page
+	}) => {
+		// `withBranding` with no patch: it puts back exactly what was stored,
+		// whatever the settings form saves in between.
+		await withBranding(db, {}, async () => {
+			await signInAsAdmin(page);
+			await gotoAdmin(page, '/en/admin/settings/branding');
+			await page.getByTestId('branding-home-title-en').fill('Security at Nordwind');
+			await page.getByTestId('branding-home-lead-en').fill('What our customers ask us first.');
+			await page.getByTestId('branding-save').click();
+			await expect(page.getByTestId('branding-saved')).toBeVisible();
+
+			await page.goto('/en');
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Security at Nordwind');
+			await expect(page.getByTestId('home-lead')).toHaveText('What our customers ask us first.');
+			await expect(page).toHaveTitle(/^Security at Nordwind · /);
+			await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+				'content',
+				'What our customers ask us first.'
+			);
+
+			// German was not written, so German keeps the product's own words.
+			await page.goto('/de');
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+				'So schützen wir Ihre Daten'
+			);
+
+			await gotoAdmin(page, '/en/admin/settings/branding');
+			await page.getByTestId('branding-home-title-en').fill('');
+			await page.getByTestId('branding-home-lead-en').fill('');
+			await page.getByTestId('branding-save').click();
+			await expect(page.getByTestId('branding-saved')).toBeVisible();
+
+			await page.goto('/en');
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText('How we protect your data');
+			await expect(page.getByTestId('home-lead')).toHaveText(
+				/^Everything your security and procurement teams need/
+			);
+		});
+	});
+});
+
 test.describe('fixture theme', () => {
 	test.beforeAll(async () => {
 		await applyFixtureTheme(db);
@@ -371,6 +486,31 @@ test.describe('fixture theme', () => {
 		const link = status.getByRole('link', { name: /^Status page/ });
 		await expect(link).toHaveAttribute('href', FIXTURE_THEME.statusPageUrl);
 		await expect(link).toHaveAttribute('rel', 'noreferrer noopener external');
+	});
+
+	// "Audited by ." would claim an audit by nobody; without an issuer the row
+	// says nothing of one and keeps its validity.
+	test('a certification without an issuer shows no "Audited by"', async ({ page }) => {
+		const [target, other] = seed!.certifications;
+		const [before] = await db
+			.select({ issuer: certification.issuer })
+			.from(certification)
+			.where(eq(certification.id, target!.id));
+		await db.update(certification).set({ issuer: null }).where(eq(certification.id, target!.id));
+		try {
+			await page.goto('/en');
+			const panel = page.getByTestId('stand-panel');
+			const row = panel.getByTestId(`certification-${target!.slug}`);
+			await expect(row).toBeVisible();
+			await expect(row).not.toContainText('Audited by');
+			await expect(row).toContainText('Valid until');
+			await expect(panel.getByTestId(`certification-${other!.slug}`)).toContainText('Audited by');
+		} finally {
+			await db
+				.update(certification)
+				.set({ issuer: before!.issuer })
+				.where(eq(certification.id, target!.id));
+		}
 	});
 });
 

@@ -72,7 +72,9 @@ async function adminAnswer(page: import('@playwright/test').Page): Promise<strin
 test('sends an anonymous visitor to the admin area on to the login', async ({ page, request }) => {
 	const response = await request.get('/en/admin', { maxRedirects: 0 });
 	expect(response.status()).toBe(303);
-	expect(response.headers()['location']).toBe('/auth/login');
+	// With the page asked for as the return path (operations spec §Identity and
+	// OAuth: an agent's consent page survives the sign-in).
+	expect(response.headers()['location']).toBe('/auth/login?returnTo=%2Fen%2Fadmin');
 
 	await page.goto('/en/admin/documents');
 	await expect(page.getByPlaceholder('Enter any login')).toBeVisible();
@@ -119,7 +121,7 @@ test('signing out revokes the session immediately, at the server', async ({ page
 	// The server's own answer, not where the browser ends up: an anonymous
 	// `/admin` now starts the login, and the IdP, still holding its own session,
 	// would sign the browser straight back in and land it on `/admin` again.
-	expect(await adminAnswer(page)).toBe('/auth/login');
+	expect(await adminAnswer(page)).toBe('/auth/login?returnTo=%2Fde%2Fadmin');
 
 	// Re-add the cookie the browser just cleared and request /admin again.
 	// This proves the session was revoked SERVER-SIDE: if `revokeStaffSession`
@@ -127,7 +129,7 @@ test('signing out revokes the session immediately, at the server', async ({ page
 	// /admin, since the browser-cleared cookie no longer matters once we
 	// hand the old value back ourselves.
 	await context.addCookies([sessionCookie]);
-	expect(await adminAnswer(page)).toBe('/auth/login');
+	expect(await adminAnswer(page)).toBe('/auth/login?returnTo=%2Fde%2Fadmin');
 });
 
 test('records a succeeded login, a logout, and a denied login in the audit trail', async ({

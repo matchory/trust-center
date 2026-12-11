@@ -99,8 +99,8 @@ describe('the admin sections registry', () => {
 	// Twenty-two: §7.2's twenty-one, which phase 2 seated as twenty because until
 	// phase 3 `/admin` only forwarded to Insights, plus "At a glance" (spec
 	// 2026-12-02 §7.1).
-	it('seats twenty-two entries, the Overview included', () => {
-		expect(ADMIN_SECTIONS).toHaveLength(22);
+	it('seats twenty-three entries, the Overview and Agents included', () => {
+		expect(ADMIN_SECTIONS).toHaveLength(23);
 		expect(ADMIN_SECTIONS[0]?.path).toBe('/admin');
 	});
 

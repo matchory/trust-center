@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../../src/lib/server/db';
-import { consumeRateLimit, rateLimitKey } from '../../src/lib/server/ratelimit';
+import {
+	consumeRateLimit,
+	consumeRateLimitIfItFits,
+	rateLimitKey
+} from '../../src/lib/server/ratelimit';
 import type { Db } from '../../src/lib/server/db';
 
 let db: Db;
@@ -27,6 +31,17 @@ describe('consumeRateLimit', () => {
 		expect(refused.allowed).toBe(false);
 		expect(refused.retryAfterSeconds).toBeGreaterThan(0);
 		expect(refused.retryAfterSeconds).toBeLessThanOrEqual(60);
+	});
+
+	it('counts a cost as that many attempts', async () => {
+		// A limit on how much one caller sends, rather than on how often it asks.
+		const key = randomUUID();
+		const spend = (cost: number) =>
+			consumeRateLimit(db, { key, limit: 100, windowSeconds: 60, cost });
+
+		expect((await spend(60)).allowed).toBe(true);
+		expect((await spend(40)).allowed).toBe(true);
+		expect((await spend(1)).allowed).toBe(false);
 	});
 
 	it('keeps separate keys separate', async () => {
@@ -78,5 +93,56 @@ describe('consumeRateLimit', () => {
 		expect(rateLimitKey('request', 'Someone@Acme.example ')).toBe(
 			rateLimitKey('request', 'someone@acme.example')
 		);
+	});
+});
+
+describe('consumeRateLimitIfItFits', () => {
+	const spend = (key: string, cost: number, windowSeconds = 60) =>
+		consumeRateLimitIfItFits(db, { key, limit: 100, windowSeconds, cost });
+
+	it('spends a cost that fits and says what remains', async () => {
+		const key = randomUUID();
+
+		expect(await spend(key, 60)).toMatchObject({ allowed: true, remaining: 40 });
+		expect(await spend(key, 40)).toMatchObject({ allowed: true, remaining: 0 });
+	});
+
+	it('refuses a cost that does not fit without spending any of it', async () => {
+		const key = randomUUID();
+		await spend(key, 60);
+
+		const refused = await spend(key, 50);
+		expect(refused).toMatchObject({ allowed: false, remaining: 40 });
+		expect(refused.retryAfterSeconds).toBeGreaterThan(0);
+		expect(refused.retryAfterSeconds).toBeLessThanOrEqual(60);
+
+		// What was refused was not counted: all of what remains still fits.
+		expect(await spend(key, 40)).toMatchObject({ allowed: true, remaining: 0 });
+	});
+
+	it('refuses a first cost larger than the limit, and stores nothing for it', async () => {
+		const key = randomUUID();
+
+		expect(await spend(key, 101)).toMatchObject({ allowed: false, remaining: 100 });
+		expect(await spend(key, 100)).toMatchObject({ allowed: true, remaining: 0 });
+	});
+
+	it('starts a fresh window once the old one has passed', async () => {
+		const key = randomUUID();
+		await spend(key, 100, 1);
+		expect((await spend(key, 1, 1)).allowed).toBe(false);
+
+		await new Promise((resolve) => setTimeout(resolve, 1100));
+
+		expect(await spend(key, 100, 1)).toMatchObject({ allowed: true, remaining: 0 });
+	});
+
+	it('admits concurrent spends only as far as they fit', async () => {
+		const key = randomUUID();
+
+		const results = await Promise.all(Array.from({ length: 10 }, () => spend(key, 30)));
+
+		expect(results.filter((result) => result.allowed)).toHaveLength(3);
+		expect(await spend(key, 10)).toMatchObject({ allowed: true, remaining: 0 });
 	});
 });

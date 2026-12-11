@@ -6,12 +6,15 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { redirect } from '@sveltejs/kit';
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = async ({ locals, setHeaders, parent }) => {
+export const load: LayoutServerLoad = async ({ locals, setHeaders, parent, url }) => {
 	// To the login rather than the portal: the public footer no longer links the
 	// console (spec §6.1), so `/admin` is how staff get in. It reveals nothing
-	// the footer did not advertise to every visitor before. Plain `/auth/login`,
-	// because the login does not carry a return path.
-	if (!locals.staff) redirect(303, '/auth/login');
+	// the footer did not advertise to every visitor before. With the page asked
+	// for as the return path, so an agent's consent page survives the sign-in
+	// (operations spec §Identity and OAuth); the login keeps only console paths.
+	if (!locals.staff) {
+		redirect(303, `/auth/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
+	}
 	// On the response as well as in the head, so it covers the group's
 	// non-HTML responses too.
 	setHeaders({ 'x-robots-tag': 'noindex, nofollow' });
@@ -28,6 +31,8 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders, parent }) => 
 		// No `SMTP_URL`: invitations, decisions and sign-in links are queued and
 		// never sent, which the pages that promise them have to say.
 		mailOff: !getConfig().mail.smtpUrl,
+		// Off, the agents page answers 404, so the nav does not offer it.
+		agentsEnabled: getConfig().mcp.enabled,
 		// One indexed query, and none at all while the sink is off — which is the
 		// default. A stuck sink must be visible to an operator who never opens
 		// the integrations page (audit sink spec §9, §10).

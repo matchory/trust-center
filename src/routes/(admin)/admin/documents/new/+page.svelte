@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -16,14 +17,19 @@
 
 <form
 	method="POST"
-	use:enhance
+	use:enhance={guardSubmit}
 	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
 >
 	<Field label={m.admin_slug()}>
 		<Input data-testid="document-slug" name="slug" required />
 	</Field>
 
-	<Field label={m.admin_category()}>
+	<!-- The one way this field fails: the category was deleted after the page
+	     loaded, and the operation names the field (`foreignKeyFields`). -->
+	<Field
+		label={m.admin_category()}
+		error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}
+	>
 		<Select data-testid="document-category" name="categoryId" required>
 			{#each data.categories as category (category.id)}
 				<option value={category.id}>{category.names[data.locale] ?? category.slug}</option>

@@ -1,16 +1,15 @@
-import { error } from '@sveltejs/kit';
-import { z } from 'zod';
-import { PORTAL_SECTION_KEYS, POSTURE_LINK_KINDS, POSTURE_STATUSES } from '#lib/content-types.ts';
-import { removeAction, saveMetaAction, saveTranslationsAction } from '#lib/server/admin/actions.ts';
+import { error, redirect } from '@sveltejs/kit';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { getConfig } from '#lib/server/config/index.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
-import {
-	deletePosture,
-	getPostureForAdmin,
-	setPostureTranslation,
-	updatePosture
-} from '#lib/server/content/posture.ts';
+import { getPostureForAdmin } from '#lib/server/content/posture.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { slugField } from '#lib/server/slug.ts';
+import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	deletePostureOp,
+	setPostureTranslations,
+	updatePostureOp
+} from '#lib/server/ops/content/posture.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -26,87 +25,49 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 /** An empty select or input submits '', which is "not set", not an invalid value. */
-const optional = z
-	.string()
-	.trim()
-	.transform((raw) => raw || null);
+const orNull = (value: FormDataEntryValue | null) => String(value ?? '').trim() || null;
 
-// The prefix test is the database's own (`link_url LIKE 'https://%'`): `URL`
-// alone accepts `HTTPS://…` and `https:example.com`, which the constraint then
-// refuses as a 500 instead of a message beside the field.
-const isHttpsUrl = (raw: string) => {
-	if (!raw.startsWith('https://')) return false;
-	try {
-		return new URL(raw).protocol === 'https:';
-	} catch {
-		return false;
-	}
-};
-
+// Every write is an operation (operations spec §Transports): the checks,
+// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
-	saveMeta: saveMetaAction({
-		type: 'posture',
-		subjectType: 'posture_statement',
-		schema: z
-			.object({
-				slug: slugField,
-				status: z.enum(POSTURE_STATUSES),
-				linkKind: z.enum(POSTURE_LINK_KINDS),
-				linkDocumentId: optional.pipe(z.uuid().nullable()),
-				linkSection: optional.pipe(z.enum(PORTAL_SECTION_KEYS).nullable()),
-				linkUrl: optional,
-				position: z.coerce.number().int(),
-				published: z.boolean()
-			})
-			// Exactly the field the kind names is filled in; `read` already blanks
-			// the other two, so a stale value left in a hidden control is not an
-			// error. Mirrors `posture_statement_link_consistency_check`, so a bad
-			// submission is a message beside a field rather than a 500.
-			.superRefine((data, ctx) => {
-				if (data.linkKind === 'document' && data.linkDocumentId === null) {
-					ctx.addIssue({ code: 'custom', path: ['linkDocumentId'], message: 'required' });
-				}
-				if (data.linkKind === 'section' && data.linkSection === null) {
-					ctx.addIssue({ code: 'custom', path: ['linkSection'], message: 'required' });
-				}
-				if (data.linkKind === 'url' && !(data.linkUrl && isHttpsUrl(data.linkUrl))) {
-					ctx.addIssue({ code: 'custom', path: ['linkUrl'], message: 'https url' });
-				}
-			}),
-		read: (form) => {
+	saveMeta: formAction(updatePostureOp, {
+		read: (form, event) => {
 			const kind = form.get('linkKind') ?? 'none';
+			// The operation refuses a link field the kind does not name; the
+			// console blanks them, so a stale value left in a hidden control is
+			// not an error here.
 			return {
+				id: event.params.id,
+				expectedUpdatedAt: form.get('expectedUpdatedAt'),
 				slug: form.get('slug'),
 				status: form.get('status') ?? 'none',
 				linkKind: kind,
-				linkDocumentId: kind === 'document' ? (form.get('linkDocumentId') ?? '') : '',
-				linkSection: kind === 'section' ? (form.get('linkSection') ?? '') : '',
-				linkUrl: kind === 'url' ? (form.get('linkUrl') ?? '') : '',
-				position: form.get('position') ?? 0,
+				linkDocumentId: kind === 'document' ? orNull(form.get('linkDocumentId')) : null,
+				linkSection: kind === 'section' ? orNull(form.get('linkSection')) : null,
+				linkUrl: kind === 'url' ? orNull(form.get('linkUrl')) : null,
+				position: Number(form.get('position') ?? 0),
 				published: form.get('published') === 'on'
 			};
 		},
-		update: (db, id, data) => updatePosture(db, id, data),
-		isPublished: (data) => data.published,
 		fallbackField: 'slug'
 	}),
 
-	saveTranslations: saveTranslationsAction({
-		touch: (db, id) => updatePosture(db, id, {}),
-		type: 'posture',
-		subjectType: 'posture_statement',
-		required: ['label', 'statement'],
-		set: (db, id, locale, values) =>
-			setPostureTranslation(db, id, locale, {
-				label: values.label!,
-				statement: values.statement!
-			})
+	saveTranslations: formAction(setPostureTranslations, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			translations: translationsFromForm(form, getConfig().locales, ['label', 'statement'])
+		}),
+		fallbackField: 'label'
 	}),
 
-	remove: removeAction({
-		type: 'posture',
-		subjectType: 'posture_statement',
-		remove: deletePosture,
-		redirectTo: '/admin/posture'
+	// Either way the operator lands on the list: a second click, or a tab left
+	// open after somebody else deleted the statement, records nothing.
+	remove: formAction(deletePostureOp, {
+		read: (_form, event) => ({ id: event.params.id }),
+		onSuccess: (_result, event) =>
+			redirect(303, localizePath('/admin/posture', event.locals.locale)),
+		onNotFound: (event) => redirect(303, localizePath('/admin/posture', event.locals.locale)),
+		fallbackField: 'slug'
 	})
 };

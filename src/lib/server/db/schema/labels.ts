@@ -1,4 +1,5 @@
-import { pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { check, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { apiToken } from './api';
 
 /**
@@ -40,7 +41,14 @@ export const domainLabel = pgTable(
 			.references(() => apiToken.id),
 		assertedAt: timestamp('asserted_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(table) => [unique('domain_label_pattern_label_unique').on(table.pattern, table.labelId)]
+	(table) => [
+		unique('domain_label_pattern_label_unique').on(table.pattern, table.labelId),
+		// The lookup matches stored patterns by equality against lowercase
+		// candidates (`candidatePatterns`), so a row in any other spelling would
+		// stop matching without a word. The writer normalises; this refuses what
+		// did not come through it.
+		check('domain_label_pattern_normal', sql`${table.pattern} = lower(btrim(${table.pattern}))`)
+	]
 );
 
 /**

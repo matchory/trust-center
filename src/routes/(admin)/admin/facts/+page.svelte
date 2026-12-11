@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -63,7 +64,7 @@
 			{:else if key === 'assertedAt'}
 				{formatDay(row.assertedAt, data.locale)}
 			{:else if key === 'delete'}
-				<form method="POST" action="?/delete" use:enhance>
+				<form method="POST" action="?/delete" use:enhance={guardSubmit}>
 					<input type="hidden" name="id" value={row.id} />
 					<Button size="sm" data-testid="fact-delete-{row.id}">
 						{m.admin_delete()}
