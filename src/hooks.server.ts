@@ -1,4 +1,4 @@
-import { error, isHttpError } from '@sveltejs/kit';
+import { error, isHttpError, redirect } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SpanKind } from '@opentelemetry/api';
@@ -195,6 +195,20 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 			// set or the deletion is rejected — see STAFF_COOKIE_OPTIONS.
 			event.cookies.delete(SESSION_COOKIE, STAFF_COOKIE_OPTIONS);
 		}
+	}
+
+	// A form action and a `+server.ts` handler both run without the console
+	// layout's load, so its redirect guards pages that are read and nothing that
+	// is posted. Refused here, on the route the router matched rather than on the
+	// path as written, which a percent-escape would slip past. Reads keep their
+	// own answers: the layout's redirect for a page, a 403 for an export.
+	if (
+		!event.locals.staff &&
+		event.route.id?.startsWith('/(admin)/') &&
+		event.request.method !== 'GET' &&
+		event.request.method !== 'HEAD'
+	) {
+		redirect(303, '/auth/login');
 	}
 
 	event.locals.requester = null;
