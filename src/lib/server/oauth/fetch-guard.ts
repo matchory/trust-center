@@ -19,6 +19,7 @@ for (const [network, prefix] of [
 	['172.16.0.0', 12],
 	['192.0.0.0', 24],
 	['192.0.2.0', 24],
+	['192.88.99.0', 24],
 	['192.168.0.0', 16],
 	['198.18.0.0', 15],
 	['198.51.100.0', 24],
@@ -28,14 +29,20 @@ for (const [network, prefix] of [
 ] as const) {
 	RESERVED.addSubnet(network, prefix, 'ipv4');
 }
+// The tunnelling and translation prefixes (NAT64, 6to4, Teredo, IPv4-compatible)
+// each carry an IPv4 address inside, which may be a private one.
 for (const [network, prefix] of [
-	['::', 128],
+	['::', 96],
 	['::1', 128],
 	['64:ff9b::', 96],
+	['64:ff9b:1::', 48],
 	['100::', 64],
+	['2001::', 32],
 	['2001:db8::', 32],
+	['2002::', 16],
 	['fc00::', 7],
 	['fe80::', 10],
+	['fec0::', 10],
 	['ff00::', 8]
 ] as const) {
 	RESERVED.addSubnet(network, prefix, 'ipv6');

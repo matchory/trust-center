@@ -119,6 +119,17 @@ describe('issuerKeySet', () => {
 		expect(h.log).toHaveLength(fetched);
 	});
 
+	it('refuses keys older than the TTL and the refresh floor, even inside the window', async () => {
+		const answers = good();
+		const h = harness(answers);
+		await issuerKeySet(ISS, { ...h.opts, now });
+		delete answers[JWKS_URI];
+		// The issuer stays unreachable: one failed attempt opens the window ...
+		await refusal(issuerKeySet(ISS, { ...h.opts, now: later(2 * 3_600_000 - 30_000) }));
+		// ... and inside it, two-hour-old keys are refused rather than served.
+		await refusal(issuerKeySet(ISS, { ...h.opts, now: later(2 * 3_600_000) }));
+	});
+
 	it('shares one fetch between concurrent cold-cache calls', async () => {
 		const h = harness(good());
 		const results = await Promise.all([

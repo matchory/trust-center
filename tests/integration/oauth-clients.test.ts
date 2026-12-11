@@ -601,6 +601,25 @@ describe('isPublicAddress', () => {
 			expect(isPublicAddress(address), address).toBe(false);
 		}
 	});
+
+	// Each of these tunnels or translates to an IPv4 address, or is deprecated
+	// site-local space: a name resolving to one could reach a private host.
+	it.each([
+		['local-use NAT64, 64:ff9b:1::/48', '64:ff9b:1::a00:1'],
+		['6to4, 2002::/16', '2002:a00:1::1'],
+		['Teredo, 2001::/32', '2001:0:4136:e378:8000:63bf:3fff:fdd2'],
+		['IPv4-compatible, ::/96', '::a00:1'],
+		['site-local, fec0::/10', 'fec0::1'],
+		['6to4 relay anycast, 192.88.99.0/24', '192.88.99.1']
+	])('refuses %s', (_name, address) => {
+		expect(isPublicAddress(address)).toBe(false);
+	});
+
+	it('still lets public addresses near those ranges through', () => {
+		for (const address of ['8.8.8.8', '192.88.100.1', '2001:4860:4860::8888', '2003::1']) {
+			expect(isPublicAddress(address), address).toBe(true);
+		}
+	});
 });
 
 /**

@@ -11,6 +11,7 @@ import {
 } from 'jose';
 import {
 	CLAUDE_CLIENT_ID,
+	MAX_ASSERTION_LENGTH,
 	verifyAssertion,
 	type VerifiedAssertion
 } from '../../src/lib/server/oauth/assertion';
@@ -115,6 +116,7 @@ describe('verifyAssertion', () => {
 				jti: 'jti-1',
 				expiresAt: new Date((nowSec + 300 + 60) * 1000),
 				email: 'ada@example.com',
+				subject: 'opaque-subject',
 				resource: MCP
 			});
 		}
@@ -127,7 +129,8 @@ describe('verifyAssertion', () => {
 		]) {
 			const opts = input();
 			const error = await refusedAs('invalid_grant', verifyAssertion(await valid({ iss }), opts));
-			expect(error.description).toBe('assertion issuer is not trusted');
+			// The same sentence as a bad signature, so trust cannot be probed.
+			expect(error.description).toBe('assertion signature or claims are not valid');
 			expect(opts.keys).not.toHaveBeenCalled();
 		}
 	});
@@ -271,6 +274,27 @@ describe('verifyAssertion', () => {
 			const token = await valid({ email });
 			const error = await refusedAs('invalid_grant', verifyAssertion(token, input()));
 			expect(error.description).not.toContain('ada@');
+		}
+	});
+
+	it('refuses an assertion over the length cap before decoding it', async () => {
+		const token = await valid({ pad: 'x'.repeat(MAX_ASSERTION_LENGTH) });
+		expect(token.length).toBeGreaterThan(MAX_ASSERTION_LENGTH);
+		const opts = input();
+		const error = await refusedAs('invalid_grant', verifyAssertion(token, opts));
+		expect(error.description).toBe('assertion is too long');
+		expect(opts.keys).not.toHaveBeenCalled();
+	});
+
+	it('refuses email_verified false, and accepts it true or absent', async () => {
+		const error = await refusedAs(
+			'access_denied',
+			verifyAssertion(await valid({ email_verified: false }), input())
+		);
+		expect(error.description).toBe('email is not verified');
+		for (const emailVerified of [true, undefined]) {
+			const result = await verifyAssertion(await valid({ email_verified: emailVerified }), input());
+			expect(result.email).toBe('ada@example.com');
 		}
 	});
 

@@ -44,7 +44,9 @@ function hasHost(value: string): boolean {
 	}
 }
 
-const ISSUER_PATTERN = /^https:\/\/identity\.anthropic\.com\/issuers\/[^/?#\s]+$/;
+// The id is word characters and a hyphen only: a dot, a percent-escape, an `@`
+// or a colon could each make the discovery URL built from it point elsewhere.
+const ISSUER_PATTERN = /^https:\/\/identity\.anthropic\.com\/issuers\/[A-Za-z0-9_-]+$/;
 const EMAIL_DOMAIN_PATTERN = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
 
 /**
@@ -504,6 +506,19 @@ function buildSchema(compiledLocales: readonly string[]) {
 					code: 'custom',
 					path: ['DEFAULT_LOCALE'],
 					message: `"${value.DEFAULT_LOCALE}" is not one of LOCALES (${value.LOCALES.join(', ')})`
+				});
+			}
+
+			// A trusted issuer vouches for everyone in its Claude organisation,
+			// guests and contractors included; the domain list is the only thing
+			// that narrows that to colleagues, so trusting one without it is refused.
+			if (value.AGENT_TRUSTED_ISSUERS.length > 0 && value.AGENT_EMAIL_DOMAINS.length === 0) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['AGENT_EMAIL_DOMAINS'],
+					message:
+						'must name at least one email domain while AGENT_TRUSTED_ISSUERS is set: ' +
+						'without it, every address a trusted issuer vouches for would be accepted'
 				});
 			}
 

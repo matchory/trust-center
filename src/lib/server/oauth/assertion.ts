@@ -11,12 +11,21 @@ const ASSERTION_TYP = 'oauth-id-jag+jwt';
 /** Seconds of clock skew allowed on `exp` and `iat`, both ways. */
 const SKEW_S = 60;
 
+/**
+ * The longest assertion read at all. Anyone may send one, and decoding parses
+ * its JSON whole: a 37 MB body of nested JSON cost gigabytes and seconds of a
+ * blocked event loop. A genuine ID-JAG is well under a kilobyte.
+ */
+export const MAX_ASSERTION_LENGTH = 8192;
+
 export interface VerifiedAssertion {
 	issuer: string;
 	jti: string;
 	/** `exp` plus the skew: until then a replay of the same `jti` must still be refused. */
 	expiresAt: Date;
 	email: string;
+	/** The issuer's `sub`: pinned on the grant, never written to the log or the audit trail. */
+	subject: string;
 	resource: string;
 }
 
@@ -42,7 +51,10 @@ function localSet(keys: JSONWebKeySet): ReturnType<typeof createLocalJWKSet> {
  * Every description here reaches the client, so each is a fixed sentence: a
  * `jose` message can quote a claim, and a claim can be the email address.
  */
-function refuse(code: 'invalid_grant' | 'invalid_target', description: string): never {
+function refuse(
+	code: 'invalid_grant' | 'invalid_target' | 'access_denied',
+	description: string
+): never {
 	throw new OAuthError(code, description);
 }
 
@@ -72,6 +84,8 @@ export async function verifyAssertion(
 	const now = input.now ?? new Date();
 	const keys: KeySource = input.keys ?? issuerKeySet;
 
+	if (assertion.length > MAX_ASSERTION_LENGTH) refuse('invalid_grant', 'assertion is too long');
+
 	let unverified;
 	try {
 		unverified = decodeJwt(assertion);
@@ -81,9 +95,11 @@ export async function verifyAssertion(
 
 	// Before any key is fetched: the issuer is the only URL the assertion
 	// chooses, and an exact match means it can only choose one we were told of.
+	// Refused in the words of a bad signature, so a caller cannot learn which
+	// issuers are trusted by asking; the log line still says `untrusted`.
 	const iss = unverified.iss;
 	if (!isText(iss) || !input.trustedIssuers.includes(iss)) {
-		refuse('invalid_grant', 'assertion issuer is not trusted');
+		refuse('invalid_grant', 'assertion signature or claims are not valid');
 	}
 
 	// The key set is always the issuer's own. A `jwk`, `jku`, `x5u` or `x5c` in
@@ -133,6 +149,9 @@ export async function verifyAssertion(
 	if (payload.iat! > nowS + SKEW_S) refuse('invalid_grant', 'assertion was issued in the future');
 
 	if (!isText(payload.email)) refuse('invalid_grant', 'assertion has no email address');
+	// Only an explicit `false`: Claude does not document the claim, so its
+	// absence says nothing, but an issuer that says so is believed.
+	if (payload.email_verified === false) refuse('access_denied', 'email is not verified');
 
 	const claimed = payload.resource;
 	if (claimed !== undefined && typeof claimed !== 'string') {
@@ -157,6 +176,7 @@ export async function verifyAssertion(
 		jti: payload.jti,
 		expiresAt,
 		email: payload.email,
+		subject: payload.sub,
 		resource
 	};
 }

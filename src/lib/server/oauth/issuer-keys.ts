@@ -60,9 +60,14 @@ export async function issuerKeySet(
 
 	// Inside the window after any attempt, failed or not: serve what is held,
 	// or refuse, without asking the issuer again.
+	// Held keys only while they are at most one floor past their TTL: an issuer
+	// that stays down would otherwise have its last keys served for as long as
+	// assertions keep arriving, each one reopening the window, a revoked key included.
 	const attempted = lastAttempt.get(issuer);
 	if (attempted && now.getTime() - attempted.getTime() <= FORCE_REFRESH_MIN_MS) {
-		if (cached) return cached.keys;
+		if (cached && now.getTime() - cached.fetchedAt.getTime() <= KEY_TTL_MS + FORCE_REFRESH_MIN_MS) {
+			return cached.keys;
+		}
 		throw new OAuthError('invalid_grant', 'issuer keys could not be fetched');
 	}
 

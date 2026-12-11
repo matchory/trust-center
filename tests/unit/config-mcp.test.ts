@@ -77,11 +77,41 @@ describe('MCP settings', () => {
 		'https://identity.anthropic.com.evil.example/issuers/abc',
 		'https://identity.anthropic.com/issuers/',
 		'https://identity.anthropic.com/issuers/a/b',
-		'https://identity.anthropic.com/issuers/abc?x=1'
+		'https://identity.anthropic.com/issuers/abc?x=1',
+		'https://identity.anthropic.com/issuers/..',
+		'https://identity.anthropic.com/issuers/%2e%2e',
+		'https://identity.anthropic.com/issuers/a@b',
+		'https://identity.anthropic.com/issuers/a:b'
 	])('refuses a non-Claude or malformed issuer: %s', (issuer) => {
-		expect(() => parseConfig({ ...valid, AGENT_TRUSTED_ISSUERS: issuer }, COMPILED)).toThrow(
-			/AGENT_TRUSTED_ISSUERS/
-		);
+		expect(() =>
+			parseConfig(
+				{ ...valid, AGENT_TRUSTED_ISSUERS: issuer, AGENT_EMAIL_DOMAINS: 'example.com' },
+				COMPILED
+			)
+		).toThrow(/AGENT_TRUSTED_ISSUERS: not a Claude issuer URL/);
+	});
+
+	// An issuer vouches for everyone in its Claude organisation; without a
+	// domain list nothing narrows that to the operator's own colleagues.
+	it('refuses trusted issuers without email domains, naming both', () => {
+		const issuers = {
+			...valid,
+			AGENT_TRUSTED_ISSUERS: 'https://identity.anthropic.com/issuers/abc'
+		};
+		let message = '';
+		try {
+			parseConfig(issuers, COMPILED);
+		} catch (error) {
+			message = (error as Error).message;
+		}
+		expect(message).toMatch(/AGENT_EMAIL_DOMAINS/);
+		expect(message).toMatch(/AGENT_TRUSTED_ISSUERS/);
+		expect(
+			parseConfig({ ...issuers, AGENT_EMAIL_DOMAINS: 'example.com' }, COMPILED).mcp
+		).toMatchObject({
+			trustedIssuers: ['https://identity.anthropic.com/issuers/abc'],
+			emailDomains: ['example.com']
+		});
 	});
 
 	it.each(['https://matchory.com', '@matchory.com'])(

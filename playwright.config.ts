@@ -108,8 +108,10 @@ export default defineConfig({
 				// e2e specs seed the client's metadata document as already cached.
 				MCP_ENABLED: 'true',
 				// Offers the jwt-bearer grant; the e2e assertion names another issuer, so
-				// it is refused before any key is fetched.
-				AGENT_TRUSTED_ISSUERS: 'https://identity.anthropic.com/issuers/e2e'
+				// it is refused before any key is fetched. A trusted issuer needs a
+				// domain list to start: the fixtures' staff are all `@example.test`.
+				AGENT_TRUSTED_ISSUERS: 'https://identity.anthropic.com/issuers/e2e',
+				AGENT_EMAIL_DOMAINS: 'example.test'
 			}
 		},
 		{

@@ -1,5 +1,5 @@
 import { getDb } from '#lib/server/db/instance.ts';
-import { ASSERTION_GRANT } from '#lib/server/oauth/assertion.ts';
+import { ASSERTION_GRANT, MAX_ASSERTION_LENGTH } from '#lib/server/oauth/assertion.ts';
 import { assertionGrantOffered, exchangeAssertion } from '#lib/server/oauth/enterprise.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
@@ -102,6 +102,11 @@ export const POST: RequestHandler = async (event) => {
 				const assertion = field('assertion');
 				if (!assertion || !clientIdUrl) {
 					return oauthError('invalid_request', 'assertion and client_id are required');
+				}
+				// Before anything decodes it: the endpoint is open to anyone, and a
+				// large body of nested JSON costs gigabytes to parse.
+				if (assertion.length > MAX_ASSERTION_LENGTH) {
+					return oauthError('invalid_request', 'assertion is too long');
 				}
 				const tokens = await exchangeAssertion(getDb(), {
 					assertion,

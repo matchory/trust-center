@@ -7,7 +7,7 @@ import type { Handle } from '@sveltejs/kit/hooks';
 import { and, desc, eq, gt, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
-import { CLAUDE_CLIENT_ID } from '../../src/lib/server/oauth/assertion';
+import { CLAUDE_CLIENT_ID, MAX_ASSERTION_LENGTH } from '../../src/lib/server/oauth/assertion';
 
 /**
  * The authorization server's HTTP surface (operations spec §Identity and
@@ -31,6 +31,8 @@ beforeAll(async () => {
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		MCP_ENABLED: 'false',
+		// Required beside a trusted issuer, which `withIssuers` sets.
+		AGENT_EMAIL_DOMAINS: 'example.com',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'oauth-endpoints-'))
 	});
 });
@@ -422,6 +424,20 @@ describe('/oauth/token', () => {
 			expect(await token({ grant_type: JWT_BEARER, assertion: 'a.b.c' })).toMatchObject({
 				status: 400,
 				body: { error: 'invalid_request' }
+			});
+		});
+	});
+
+	// Refused by the route, before the exchange decodes anything: the exchange's
+	// own refusal of the same assertion is `invalid_grant`.
+	it('an assertion over the length cap is invalid_request before it is read', async () => {
+		await withIssuers(CLAUDE_ISSUER, async () => {
+			const assertion = `${'a'.repeat(MAX_ASSERTION_LENGTH)}.b.c`;
+			expect(
+				await token({ grant_type: JWT_BEARER, assertion, client_id: CLAUDE_CLIENT_ID })
+			).toMatchObject({
+				status: 400,
+				body: { error: 'invalid_request', error_description: 'assertion is too long' }
 			});
 		});
 	});
