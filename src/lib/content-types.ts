@@ -32,6 +32,15 @@ export type PostureLinkKind = (typeof POSTURE_LINK_KINDS)[number];
  */
 export const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
 export const LOGO_CONTENT_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
+/**
+ * The home page's own title and lead, when the operator writes them. The title
+ * gets the organisation name's limit, since it is set in the same large type in
+ * the same narrow measure; the lead is a short paragraph, also the page's
+ * search description. Shared because the schema and the form's `maxlength`
+ * must agree.
+ */
+export const HOME_TITLE_MAX = 120;
+export const HOME_LEAD_MAX = 400;
 /** What the "Where we stand today" panel has room for (spec §7.1). */
 export const MAX_PUBLIC_POSTURE_STATEMENTS = 6;
 export const PORTAL_SECTION_KEYS = [
