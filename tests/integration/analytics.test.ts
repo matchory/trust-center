@@ -238,23 +238,26 @@ async function seedDownload(
 }
 
 describe('downloads', () => {
+	// A delta, like the case below: the totals and `top` span every file's
+	// downloads in the shared database. Whether this file's two documents reach
+	// `top`'s ten is up to the other files, so the ranking is asserted as an
+	// order over whatever `top` holds, which is never fewer than these two.
 	it('splits public from gated and ranks documents, inside the window', async () => {
 		const publicDoc = await seedDocument(`analytics-public-${randomUUID()}`);
 		const gatedDoc = await seedDocument(`analytics-gated-${randomUUID()}`);
 		const inside = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
 
-		// `top` keeps ten documents over the shared database, so this one must
-		// outrank whatever other files downloaded, or it is crowded out.
-		for (let i = 0; i < 25; i++) await seedDownload(publicDoc, 'public', { at: inside });
+		const before = await downloads(db, 30);
+		await seedDownload(publicDoc, 'public', { at: inside });
+		await seedDownload(publicDoc, 'public', { at: inside });
 		await seedDownload(gatedDoc, 'request', { at: inside });
+		const after = await downloads(db, 30);
 
-		const result = await downloads(db, 30);
-
-		expect(typeof result.publicCount).toBe('number');
-		expect(result.publicCount).toBeGreaterThanOrEqual(25);
-		expect(result.gatedCount).toBeGreaterThanOrEqual(1);
-		const top = result.top.find((entry) => entry.slug.startsWith('analytics-public-'));
-		expect(top?.count).toBe(25);
+		expect(after.publicCount).toBe(before.publicCount + 2);
+		expect(after.gatedCount).toBe(before.gatedCount + 1);
+		const counts = after.top.map((entry) => entry.count);
+		expect(counts.length).toBeGreaterThanOrEqual(2);
+		expect(counts).toEqual([...counts].sort((a, b) => b - a));
 	});
 
 	// The bound is the whole design (spec §2): a scan that is not bounded by the
