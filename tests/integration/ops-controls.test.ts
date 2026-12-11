@@ -242,6 +242,38 @@ describe('control operations', () => {
 		).toMatchObject({ code: 'invalid', field: 'translations.en.title' });
 	});
 
+	it('text and evidence beyond their bounds are invalid', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		expect(
+			await caught(
+				run('controls.set_translations', inConsole(id), {
+					id: created.id,
+					expectedUpdatedAt: created.updatedAt,
+					translations: { en: { title: 'x'.repeat(20_001) } }
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'translations.en.title' });
+		expect(
+			await caught(
+				run(
+					'controls.update',
+					inConsole(id),
+					updateInput(created, { evidence: Array.from({ length: 201 }, () => randomUUID()) })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'evidence' });
+		// At the bound it is the console's rules again, not the schema's.
+		expect(
+			await run('controls.set_translations', inConsole(id), {
+				id: created.id,
+				expectedUpdatedAt: created.updatedAt,
+				translations: { en: { title: 'x'.repeat(20_000) } }
+			})
+		).toMatchObject({ titles: { en: 'x'.repeat(20_000) } });
+	});
+
 	it('taken slug is a conflict on slug', async () => {
 		const id = await person();
 		const first = await newControl(inConsole(id));

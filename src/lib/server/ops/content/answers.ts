@@ -23,6 +23,7 @@ import {
 	pinUpdatedAt,
 	positionField,
 	readTranslationInput,
+	SHORT_TEXT_MAX,
 	textField,
 	translationsInput,
 	withIsoUpdatedAt
@@ -92,7 +93,7 @@ export const createAnswerOp = defineOperation({
 	// visibility), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
-	input: z.object({ slug: slugField, category: textField.trim().min(1) }),
+	input: z.object({ slug: slugField, category: textField(SHORT_TEXT_MAX).trim().min(1) }),
 	output: answerAdmin,
 	run: async (ctx, input) => {
 		const id = await createAnswer(ctx.db, input);
@@ -114,7 +115,7 @@ export const updateAnswerOp = defineOperation({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
 		slug: slugField,
-		category: textField.trim().min(1),
+		category: textField(SHORT_TEXT_MAX).trim().min(1),
 		visibility: z.enum(ANSWER_VISIBILITIES),
 		position: positionField
 	}),

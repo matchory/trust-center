@@ -72,15 +72,35 @@ export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
 export const positionField = z.int32();
 
 /**
- * Free text bound for a `text` column, which cannot hold a NUL (22021): the
- * same reasoning as `positionField`.
+ * The sizes an operation accepts. The console's forms and the `text` columns
+ * behind them set none, and a person pasting into a form is bounded by
+ * patience; an agent is not, and what it writes is rendered on a public page
+ * and read back by every `list`. A translated field is the long one (an FAQ
+ * answer, a control's description); a short one is a label a list prints on
+ * one line.
  */
-export const textField = z
-	.string()
-	.refine((value) => !value.includes('\u0000'), 'must not contain a NUL character');
+export const TRANSLATION_MAX = 20_000;
+export const SHORT_TEXT_MAX = 200;
+export const ID_LIST_MAX = 200;
+
+/**
+ * Free text for a `text` column, up to `max` characters. No NUL, which the
+ * column cannot hold (22021): the same reasoning as `positionField`.
+ */
+export const textField = (max: number) =>
+	z
+		.string()
+		.max(max)
+		.refine((value) => !value.includes('\u0000'), 'must not contain a NUL character');
+
+/** A complete set of ids, as an editor submits its checkboxes. */
+export const idListField = z.array(z.string().uuid()).max(ID_LIST_MAX);
 
 /** `{ locale: { field: value } }`, the JSON counterpart of the console's `field.locale` inputs. */
-export const translationsInput = z.record(z.string(), z.record(z.string(), textField));
+export const translationsInput = z.record(
+	z.string(),
+	z.record(z.string(), textField(TRANSLATION_MAX))
+);
 
 /**
  * The console's translation rules over an operation's input: an empty locale

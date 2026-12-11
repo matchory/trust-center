@@ -201,6 +201,32 @@ describe('answer operations', () => {
 		).toMatchObject({ code: 'invalid', field: 'category' });
 	});
 
+	it('a category beyond its bound is invalid', async () => {
+		const id = await person();
+		const created = await newAnswer(inConsole(id));
+
+		expect(
+			await caught(
+				run('answers.update', inConsole(id), updateInput(created, { category: 'x'.repeat(201) }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'category' });
+		expect(
+			await caught(
+				run('answers.create', inConsole(id), {
+					slug: `ops-answer-${randomUUID().slice(0, 8)}`,
+					category: 'x'.repeat(201)
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'category' });
+		expect(
+			await run(
+				'answers.update',
+				inConsole(id),
+				updateInput(created, { category: 'x'.repeat(200) })
+			)
+		).toMatchObject({ category: 'x'.repeat(200) });
+	});
+
 	it('taken slug is a conflict on slug', async () => {
 		const id = await person();
 		const first = await newAnswer(inConsole(id));

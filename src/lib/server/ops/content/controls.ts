@@ -20,6 +20,7 @@ import { OpError } from '../errors';
 import {
 	deleteInput,
 	expectedUpdatedAt,
+	idListField,
 	lockCurrent,
 	pinUpdatedAt,
 	positionField,
@@ -133,7 +134,7 @@ export const updateControlOp = defineOperation({
 		status: z.enum(CONTROL_STATUSES),
 		position: positionField,
 		published: z.boolean(),
-		evidence: z.array(z.string().uuid())
+		evidence: idListField
 	}),
 	output: controlAdmin,
 	// Publishing or withdrawing is a person's decision (spec §Agent modes), and
