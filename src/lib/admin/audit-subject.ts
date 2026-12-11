@@ -370,6 +370,7 @@ const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale)
 	// The token endpoint's refusals (`REFUSAL_REASONS` in oauth/tokens.ts).
 	code_reused: m.audit_reason_code_reused,
 	refresh_reused: m.audit_reason_refresh_reused,
+	refresh_reused_in_grace: m.audit_reason_refresh_reused_in_grace,
 	grant_revoked: m.audit_reason_grant_revoked,
 	code_expired: m.audit_reason_code_expired,
 	refresh_expired: m.audit_reason_refresh_expired,

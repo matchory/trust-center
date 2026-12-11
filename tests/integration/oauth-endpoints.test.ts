@@ -612,6 +612,46 @@ describe('the audit trail of the token endpoints', () => {
 		expect(await events(grantId, 'oauth_grant.token_refreshed')).toHaveLength(0);
 	});
 
+	// The grace period answers a spent token once more. Who was answered is
+	// what an auditor asks if it was not the client, so the event carries where
+	// the request came from, in its own columns and nowhere else.
+	it('records the second set of a twice-used refresh token with where it was asked from', async () => {
+		const { grantId, code } = await grantWithCode();
+		const first = (await exchange(code)).body as { refresh_token: string };
+		expect((await renew(first.refresh_token)).status).toBe(200);
+
+		expect((await renew(first.refresh_token)).status).toBe(200);
+
+		const recorded = await events(grantId, 'oauth_grant.refresh_reissued');
+		expect(recorded).toMatchObject([{ actorType: 'system', ip: '203.0.113.7', ua: UA }]);
+		expect(recorded[0]!.meta).toEqual({ clientHost: new URL(clientIdUrl).host });
+	});
+
+	// A third presentation is refused and the connection kept: a burst from one
+	// client, most likely. Refused in silence it would be the one refusal of
+	// this endpoint that leaves no trace.
+	it('records a refresh token presented a third time inside the grace period', async () => {
+		const { grantId, code } = await grantWithCode();
+		const first = (await exchange(code)).body as { refresh_token: string };
+		expect((await renew(first.refresh_token)).status).toBe(200);
+		expect((await renew(first.refresh_token)).status).toBe(200);
+
+		expect(await renew(first.refresh_token)).toMatchObject({
+			status: 400,
+			body: { error: 'invalid_grant' }
+		});
+
+		expect(await events(grantId, 'oauth_grant.refresh_refused')).toMatchObject([
+			{
+				actorType: 'system',
+				ip: '203.0.113.7',
+				ua: UA,
+				meta: { reason: 'refresh_reused_in_grace' }
+			}
+		]);
+		expect(await events(grantId, 'oauth_grant.revoked')).toHaveLength(0);
+	});
+
 	// A client that keeps retrying a refusal it will always get must not fill a
 	// log that is never pruned.
 	it('stops recording a grant’s refusals past five in an hour', async () => {

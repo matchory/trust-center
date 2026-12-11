@@ -782,6 +782,7 @@
 	"audit_reason_person_disabled": "das Konto der Person ist deaktiviert",
 	"audit_reason_refresh_expired": "das Refresh-Token war abgelaufen",
 	"audit_reason_refresh_reused": "das Refresh-Token war bereits verwendet worden",
+	"audit_reason_refresh_reused_in_grace": "das Refresh-Token war innerhalb weniger Sekunden bereits zweimal verwendet worden",
 	"audit_reason_scim_deactivated": "beim Identitätsanbieter deaktiviert",
 	"audit_reason_scim_inactive": "das Konto ist beim Identitätsanbieter deaktiviert",
 	"audit_reason_scim_reactivated": "beim Identitätsanbieter wieder aktiviert",

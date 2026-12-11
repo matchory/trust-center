@@ -782,6 +782,7 @@
 	"audit_reason_person_disabled": "the person's account is disabled",
 	"audit_reason_refresh_expired": "the refresh token had expired",
 	"audit_reason_refresh_reused": "the refresh token had already been used",
+	"audit_reason_refresh_reused_in_grace": "the refresh token had already been used twice within a few seconds",
 	"audit_reason_scim_deactivated": "deactivated in the identity provider",
 	"audit_reason_scim_inactive": "the account is deactivated in the identity provider",
 	"audit_reason_scim_reactivated": "reactivated in the identity provider",

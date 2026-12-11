@@ -587,6 +587,39 @@ describe('refresh tokens', () => {
 		expect(dropped).toEqual({ usedAt: null });
 	});
 
+	// The token is read, found inside the grace period, and its second set
+	// claimed a moment later. If the period ended in between, the claim fails,
+	// and that presentation is what it would have been had it been read a
+	// moment later: a replay.
+	it('a replay that crosses the end of the grace period while it is handled ends the grant', async () => {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const input = {
+			refreshToken: first.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: MCP
+		};
+		await refresh(db, input);
+		// The period ends after the read, before the transaction that claims.
+		const slow = new Proxy(db, {
+			get(inner, property) {
+				if (property === 'transaction') {
+					return async (run: Parameters<Db['transaction']>[0]) => {
+						await spentAgo(first.refresh_token, REFRESH_REUSE_GRACE_MS + 1000);
+						return inner.transaction(run);
+					};
+				}
+				const value = Reflect.get(inner, property, inner);
+				return typeof value === 'function' ? value.bind(inner) : value;
+			}
+		});
+
+		expect(await refusal(refresh(slow, input))).toMatchObject({ code: 'invalid_grant' });
+
+		expect(await reissuedEvents(context.grantId)).toHaveLength(0);
+		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+	});
+
 	it('refresh refused after sign-in window', async () => {
 		const context = await setup();
 		const tokens = await tokensFor(context);

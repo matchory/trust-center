@@ -67,7 +67,8 @@ const LAST_USED_GRANULARITY_MS = 5 * 60_000;
  * refreshes at once from one client is a burst, not a theft, and ending the
  * grant would cut off the client holding the two sets that were issued; a
  * thief gains nothing from the refusal, and a replay after the window still
- * revokes.
+ * revokes. The refusal is recorded under a reason of its own
+ * (`refresh_reused_in_grace`), so it is not read as the replay that revoked.
  *
  * Measured in Postgres, on both sides: `used_at` and the comparison are both
  * the database's `now()`, so replicas whose clocks disagree cannot stretch or
@@ -400,20 +401,33 @@ export async function refresh(
 	// chains until both have been renewed once (`siblingSpent`); until then this
 	// row is the only trace of that, so it must exist exactly when the set does.
 	// The actor is the system, as for a revocation on reuse: nothing here says
-	// whether the real client or somebody else presented the token.
-	return db.transaction(async (tx) => {
-		if (!(await reissue(tx, row.id))) {
-			throw new OAuthError('invalid_grant', 'refresh token already used');
-		}
+	// whether the real client or somebody else presented the token. Where it
+	// was presented from is what an auditor has to tell them apart.
+	const extra = await db.transaction(async (tx) => {
+		if (!(await reissue(tx, row.id))) return null;
 		await recordEvent(tx, {
 			action: 'oauth_grant.refresh_reissued',
 			actor: { type: 'system', id: null },
 			subjectType: 'oauth_grant',
 			subjectId: row.grantId,
+			ip: input.caller?.ip,
+			ua: input.caller?.ua,
 			meta: { clientHost: row.clientHost }
 		});
 		return tokenSet(tx, row.grantId, now, row.id);
 	});
+	if (extra) return extra;
+
+	// No set: either the one extra set is taken, or the grace period ended
+	// between the read at the top and the claim. The database's clock says
+	// which, as it decided the claim. Past the period this is the replay it
+	// would have been read as a moment later, and ends the grant the same way.
+	const [spent] = await db
+		.select({ withinGrace: sql<boolean>`coalesce(${withinGrace()}, false)` })
+		.from(oauthToken)
+		.where(eq(oauthToken.id, row.id));
+	if (!spent?.withinGrace) throw await replayed();
+	throw new OAuthError('invalid_grant', 'refresh token already used twice');
 }
 
 /**
@@ -553,6 +567,7 @@ const REFUSAL_REASONS: Record<string, string> = {
 	'code already used': 'code_reused',
 	'refresh token already used': 'refresh_reused',
 	'a refresh token issued alongside this one was used': 'refresh_reused',
+	'refresh token already used twice': 'refresh_reused_in_grace',
 	'grant revoked': 'grant_revoked',
 	'code expired': 'code_expired',
 	'refresh token expired': 'refresh_expired',
