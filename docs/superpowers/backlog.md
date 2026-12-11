@@ -48,15 +48,78 @@ rests on argument rather than a run, it says so.
 
 ## Open
 
-Nothing, as of the clear-out of 2026-12-10 (#103–#108). Everything that was open was either done,
-with its evidence under *Closed*, or moved to *Deferred by design* with the reason it waits.
+The clear-out of 2026-12-10 (#103–#108) emptied this list, and the review of the whole series on
+2026-12-11 refilled it: its findings that were defects are fixed and under *Closed*, and what is left
+here is what the fixes turned up and could not settle without a decision.
+
+- **`AGENT-GRANT-LIFETIME` — when a person's standing changes, their agents' grants do not all
+  follow.** A sign-in refused as deactivated revokes them, and a disabled person's tokens are refused.
+  Three cases are open: a SCIM deactivation followed by a reactivation leaves the old grants working
+  again; a person removed from every group has no staff row to revoke for and keeps their agents
+  until the sign-in window lapses (seven days by default); and a grant follows its person's current
+  role, so an approver's agent becomes an admin's on promotion with no new consent, where the consent
+  page said "as {role}". Decide each; the first two are a revocation in `scim/users.ts` and the
+  callback.
+- **`AGENT-BAD-BEARER` — a refused bearer at `/mcp` or `/api/v2` leaves no audit event.** Left out
+  on purpose when the token endpoint's events were added: anybody can send one, and the log is
+  append-only. Decide between recording them under a limit per address and leaving it to request logs.
+- **`AGENT-ACTOR` — the audit actor for what a client does with a token.** `AuditActor` has no
+  "whoever holds a token"; a code exchange, a refresh and a client's own revocation are recorded as
+  the person `via` the grant, which a thief with the token reads as too. A new variant is a change to
+  a permanent vocabulary.
+- **`AGENT-CORS` — no CORS on `/.well-known`, `/oauth/token`, `/oauth/revoke`, `/mcp` or
+  `/api/v2`.** A client that runs in a browser cannot connect. Nothing says whether one should.
+- **`AGENT-CONSENT-HOST` — the consent page names a client by its host alone.** On a host with
+  path-scoped tenants an attacker's client document reads as the provider's, and `client_name` is
+  shown unfiltered for bidirectional or control characters.
+- **`OPS-STORED-OBJECT-COMMIT` — a stored file and its row can part at COMMIT.** An upload whose
+  transaction fails at commit leaves an object no row names; a delete removes the object inside the
+  transaction, so a failure after it leaves a row pointing at nothing. Both are stated in comments in
+  `ops/content/documents.ts`. A sweeper for unnamed objects, and deleting after commit, would close
+  them.
+- **`OPS-PUBLISHED-EDITS` — which agent edits of a published row wait for a person.** Decided so
+  far: the published flag, a document's tier and status, a control's status when it crosses what the
+  portal shows, and a posture statement's place while more than six are published. Left unconfirmed
+  and worth one more look: a subprocessor's end date (it moves the row to the "former" heading), a
+  control's group and evidence, and every translation.
+- **`OPS-INPUT-BOUNDS` — the bounds the review chose.** 20,000 characters for a translated field, 200
+  for a short text, 2,000 for a link, 200 for a slug, 200 ids in a list, 50 undecided requests per
+  agent. They apply to the console's forms too. Confirm or change them; an existing text over a bound
+  can no longer be saved.
+- **`CONSOLE-SUBMIT-GUARD` — one submit at a time is on the eight versioned editors only.** The rest
+  of the console's forms are bare `use:enhance`, so `submitAndWait` still returns on the response for
+  them. Adopting `guardSubmit` everywhere is one decision; whether a held button should look disabled
+  or only be `aria-disabled` is the other.
+- **`INVITE-REPEATS` — an invitation can be sent twice.** A reload of the bulk form without
+  JavaScript repeats the batch, and an address that already holds a grant or has an open request is
+  invited again without a word. Needs an idempotency token in the form and a rule for the second case.
+  With it: whether a refused batch should count against the hourly limit, as it does.
+- **`QUESTION-MAIL-AGE` — a question queued with no mail server goes out whenever one is
+  configured.** Deciding the request withdraws it; an undecided request's question waits for ever.
+  Also open: the asking staff member's address is the mail's Reply-To, taken from an IdP claim nothing
+  validates.
+- **`PACK-GET` — the public pack is built by a GET.** Any scanner that follows the link writes one
+  `document.downloaded` row per file. A POST form would stop that; so would accepting the rows.
+  With it: the gated archive's "several archives are being put together" sentence, which has the
+  problem the public one had.
+- **`LIMITER-IPV6` — every per-address limiter but the public pack's keys on the exact address.**
+  `limiterAddress()` gives the /64; each limiter is its own decision.
+- **`ACTIVITY-RESTORE-IN-TIME` — a restore to an earlier moment cannot be detected.** The ids all
+  fit, so neither the boot check nor the tool sees it; `rebuild-activity-ids.js --force` is the remedy
+  and `self-hosting.md` §6 says so. Also unanswered: on a Postgres cluster shared with other
+  databases, a long transaction elsewhere holds the feed's horizon back.
+- **`LABEL-PATTERN-CHECK` — nothing in the database keeps a stored pattern in normal form.** The
+  lookup matches by equality and one writer lowercases and trims; a row written any other way would
+  stop matching, silently. A CHECK constraint is a migration.
+- **`CLAUDE-MD-AGENTS` — `CLAUDE.md` does not describe the operations layer, OAuth or MCP.** Its
+  layout, its jobs list and its "two routes" for delivery predate all three.
 
 ---
 
 ## Deferred by design
 
-Not tasks yet. Each is a decision somebody has to take before it becomes one, and each has its
-argument in a spec.
+Not tasks yet. Each waits on a decision, a design or something outside the project, and says which.
+The specs they cite are not in the repository; the entry is the record.
 
 - **`DASHBOARD-EMPTY-FUNNEL` — the funnel panel shows five labelled zeros rather than an empty
   state.** Judged correct in the analytics review (a list of labelled zeros — Submitted 0 … Granted 0
@@ -73,6 +136,13 @@ argument in a spec.
     per-locale full-text search, tags, owners, review dates or usage counters. It is also what can
     satisfy §11's "most-asked questions" bullet, which 5a relocated here because nothing counts
     question usage until this exists.
+  - **The rest of the console on operations.** The operations spec's later phases: access requests
+    and decisions, agreements, grants, groups, rules, labels, settings, branding, tokens, audit log
+    reads, requesters, companies and updates, with confirmation for access decisions, grant changes,
+    waivers and erasure. Phases 1a to 1c moved eight content families; `updates` and `agreements`
+    are content types still on `saveMetaAction`, so an agent cannot post an update or edit an
+    agreement. Never on this list until 2026-12-11, the omission the paragraph above already
+    describes once.
   - **Phase 7 — v1.0 hardening**, minus one piece. The WCAG 2.2 AA pass and the security hardening
     review audit *screens*, so they must come after 5 and 6 or every surface those add is audited
     twice. `security.txt` and the disclosure page are independent of that ordering and can land at any
@@ -133,8 +203,9 @@ argument in a spec.
     promise the console does not keep.
   - **`REDESIGN-STRUCTURAL-GAPS` — four readings a figure draws that the console has no mechanism
     for.** A1's header actions and its per-sink status rows, A3's nearest-rule annotation, A6's
-    editable visibility rail. Each is a design decision first; start from
-    `plans/2026-09-11-admin-redesign-phase-6-findings.md`.
+    editable visibility rail. Each is a design decision first. The findings
+    document this entry used to point at is not in the repository; the four readings are spelled out
+    in this file's history before the clear-out.
   - **`TYPE-DESCRIPTION-WEIGHT` — A10's 300 weight for descriptions.** Applies only once a phase moves
     the console's descriptions from `text-sm` to `text-base`; that phase applies it at those call
     sites.
@@ -146,38 +217,83 @@ argument in a spec.
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
 
+### Closed 2026-12-11
+
+**The review of #99–#109.** Ten reviews of the series, then the fixes, each on the branch of the
+pull request that introduced the defect, each with a test seen failing first. The decisions the
+fixes could not take are under *Open*.
+
+- **A console write with no staff session ran.** A form action runs before any load, so the
+  layout's redirect guarded only pages that are read: an anonymous POST to `/admin/rules/new` created
+  the rule and failed afterwards, with no event. On `main` since before 0.3.0. The hook refuses any
+  non-GET request to a console route without a session, by the matched route (#111).
+- **`MCP_ENABLED=false` did not turn the agent surface off.** The gate read the path as written and
+  the router decodes it first, so `/%6Dcp` reached `/mcp`. The gate reads the matched route too.
+- **No client could reach the token endpoint.** The framework refuses a form POST without the app's
+  own Origin, which a client in a terminal never sends. Its check is off and `handle` applies the same
+  rule to every route but `/oauth/token` and `/oauth/revoke`.
+- **OAuth.** The consent page resolves no client for a caller with no session. A client's host is
+  resolved without libuv's thread pool. A refused sign-in no longer extends the agent's sign-in
+  window, and one refused as deactivated revokes the person's grants. Each message of an MCP batch
+  counts against the limit. A code exchange, a refresh, their refusals and a consent denial are audit
+  events. `/oauth/revoke` answers 503 for a fault. A client document that cannot be reached is
+  refused with one sentence whatever the cause. Spending a code or a refresh token and issuing its
+  tokens is one transaction, as revoking a grant is. Clients nobody connected are swept. A consent
+  form submitted again after its code lapsed is a new grant with its event.
+- **Operations.** A status that shows or hides a published control waits for its person, as does
+  moving a published posture statement once more than six are published. A pending delete and a
+  pending upload carry the version their description was read from. Adding or deleting a file moves
+  its document's version, so a pending publish goes stale. An upload is checked before it can wait,
+  and an agent holds at most 50 undecided requests. A fault inside a tool call tells the agent
+  nothing about the database. A pending action on a revoked grant cannot be decided. Setting a
+  document to the status it already has writes nothing.
+- **The JSON API.** An answer the framework writes under `/api/v2` is `no-store`; the token endpoint
+  refuses two resources; the OpenAPI document is built once.
+- **Migrations.** #104 and #106 both added a 0042. The order is 0042 (`oauth_token.reissued_at`,
+  `parent_id`), 0043 (the activity ids), 0044 (`access_request.question_asked_at`), each snapshot
+  following the last. A database that ran either branch's old 0042 has to be reset.
+- **A textarea's value set in the browser gained a blank first line**, found by the question form
+  handing its text back.
+
 ### Closed 2026-12-10
 
 **The clear-out (#103–#108).** Every entry that was open and could be done without a decision
 outside the project, closed with its evidence.
 
-- **`UNIT-FOUR-OFF`.** Reproduced: `rule-tier-monotonicity`'s exhaustive sweep took 3.6–5.4s under
-  load and timed out against vitest's 5s default in three of five `pnpm check && pnpm test:unit`
-  runs, with the failure text captured this time. The unit suite waits on nothing, so its duration
-  measures load; the timeout is 20s, and the same five runs under the same load pass.
+- **`UNIT-FOUR-OFF`.** The likely class, not the original failure: `rule-tier-monotonicity`'s
+  exhaustive sweep took 3.6–5.4s under load and timed out against vitest's 5s default in three of
+  five `pnpm check && pnpm test:unit` runs, with the failure text captured this time. The original
+  was four tests in four files with nothing else running, which this does not reproduce. The sweep
+  and the cold mail import carry a 20s budget of their own and the suite's default stays 5s.
 - **`INT-SHUFFLE-ONE-OFF`.** Not reproduced in three shuffled runs (seeds 7, 1234, 98765) with
   failure capture on, while four other suites ran on the machine. With the five earlier probes, eight
   green attempts; nothing to act on, and the capture script stays for a recurrence.
 - **`AUTH-FLAKE`.** Not reproduced in five full e2e runs under heavy load with traces retained.
-  Closed for the same reason; a recurrence now leaves a trace.
+  Closed unexplained, as the entry above is: five green runs do not rule out a rare failure, and a
+  recurrence now leaves a trace.
 - **`TWO-SERVERS`.** The `origin` project's server runs with `RUN_MIGRATIONS=false` and
   `RUN_JOBS=false`: the database is migrated before either starts, and its job runner drained mail
   and swept rows under the main server's specs.
 - **Two flakes found on the way and fixed.** `delivery-outcome-plan.test.ts` (and `queue-plan`'s
   identical gap): `enable_sort = off` does not cover incremental sort, so the plan depended on the
-  run's statistics. And every `submitAndWait` on a versioned editor now waits for a successful save's
-  new `expectedUpdatedAt`: a second submit before the page reloaded was refused as stale, and the
-  first save's late result wiped what the second said (posture and `admin-requests` both failed so).
-  The audit paging case pages its own events under an action filter, out of reach of
-  `SEQ-ORDER-GAPS`' late commits.
+  run's statistics. And a second submit before the page reloaded was refused as stale, with the
+  first save's late result wiping what the second said (posture and `admin-requests` both failed so).
+  That was the product's defect, not the test's: the eight versioned editors now hold every other
+  submit until a save's reload has ended (`guardSubmit`), and `submitAndWait` waits for the same
+  mark. The audit paging case pages its own events under an action filter, out of reach of
+  `SEQ-ORDER-GAPS`' late commits; its cause is the probable one, the trace having been lost.
 - **`OPS-1A-MINORS`.** A confirmation claims, runs and records in one transaction with the operation
-  as a savepoint, so a crash leaves it undecided, and a failure is audited as `pending_action.failed`.
-  The hourly cleanup sweeps `oauth_token` rows that can no longer matter, keeping the spent tokens of
-  live grants for reuse detection. A refresh token presented again within ten seconds gets one more
-  token set instead of revoking the grant. A consent submitted twice makes one grant, the overview
+  as a savepoint, so a crash leaves it undecided, and a failure is audited as `pending_action.failed`;
+  a rejection, a grant's rejections and the expiry sweep are each one transaction too. The hourly
+  cleanup sweeps `oauth_token` rows that can no longer matter, keeping the spent tokens of live grants
+  for reuse detection; those are kept for the life of the grant, without bound. A refresh token
+  presented again within ten seconds gets one more token set instead of revoking the grant, and each
+  refresh token records the one it came from: once both sets of a twice-used token have been renewed,
+  two parties hold the grant and it is revoked. A consent submitted twice makes one grant, the overview
   shows no agent item while MCP is off, and `ops-pending.test.ts` expires only its own rows.
 - **`OPS-FK-MISS-FIELD`.** Operations declare `foreignKeyFields` beside `uniqueField`; posture's link
-  document and a certification's certificate document fail on their own field.
+  document, a certification's certificate document, a document's category and access groups, and a
+  control's group and evidence fail on their own field.
 - **`OPS-DOC-DRAFT-ACTION`.** A return to draft logs `document.unpublished`, read as "returned … to
   draft". Old `document.archived` rows with `status: draft` are left as written.
 - **`PORTAL-DARK-ACCENT-HUE`.** `withLuminance` lifts a colour onto a grey of the target luminance
@@ -189,25 +305,34 @@ outside the project, closed with its evidence.
   Tab scrolls a partly hidden link fully into view, which Chromium does not do by itself.
 - **`PORTAL-PUBLIC-PACK`.** `/{locale}/documents/pack`: every public document's file for the locale in
   one ZIP, sharing "Download all"'s all-or-nothing bundle code; public, no cookie, `no-store`, ten an
-  hour per address, out of crawlers' reach, with build slots of its own.
+  hour per address (per /64 for IPv6), disallowed in `robots.txt`, 404 without a locale in the path,
+  with a build slot of its own that is held until the download has been read, abandoned or timed out.
 - **`REQUEST-INFO-BRANCH`.** "Send a question" mails the requester the text, with the asking staff
   member as Reply-To (else `STAFF_NOTIFICATION_EMAIL`, else none, and then the mail asks for no
   reply). The first template to show a staff address to a requester, by the owner's decision. The
-  queued mail is the question's only copy, so a purge erases it; without a mail server the rail tells
-  the operator to contact the requester themselves.
+  queued mail is the question's only copy, so a purge erases it; without a mail server the rail says
+  the question stays queued until one is configured. The question, its event and its mail are one
+  transaction, guarded against a second send by `access_request.question_asked_at` (migration 0044),
+  and deciding the request withdraws a question still unsent.
 - **`INVITE-BULK`.** Up to 50 addresses, each invited or refused on its own with one grant, event and
-  mail apiece; the recipients' domains are shown before and after.
+  mail apiece; the recipients' domains are shown before and after. One staff member invites at most
+  200 addresses an hour.
 - **`REDESIGN-ROW-AFFORDANCES`.** `DataTable` has one row-action column: one action drawn as itself,
   several behind a `…` popover; Review/Open on the queues, Open/Revoke on grants, and A1-11's avatar.
 - **`LABELS-FULL-SCAN`.** `labelIdsForDomain` reads only the facts a domain can match, through the
-  existing pattern index, and still decides every match in `patternMatches`.
+  existing pattern index, and still decides every match in `patternMatches`. A domain longer than a
+  DNS name is looked up for nothing.
 - **`ACTIVITY-SCAN`.** `/api/v1/activity` pages on `audit_event_xid`, an append-only table a trigger
   fills with each event's inserting transaction id, under the same horizon, so a late commit is still
   delivered; a table rather than a column, because backfilling a column rewrites every row's `xmin`
-  and would re-ship the archive and egress. Old cursors stay valid. A first page at 1M events costs
+  and would re-ship the archive and egress. A cursor issued before this change stays valid until the ids are first rebuilt.
+  A first page at 1M events costs
   about 8ms (756ms before, same machine). After a restore or a move to another server the stored ids
-  belong to the old one: `tools/rebuild-activity-ids.js` re-derives them, consumers start again
-  without a cursor, and `self-hosting.md` §6 gives the order, data-only restores included. CI runs it
+  belong to the old one: `tools/rebuild-activity-ids.js` re-derives them and records that it did, consumers start again
+  without a cursor, and `self-hosting.md` §6 gives the order, data-only restores included. A cursor
+  carries the generation of the ids it was issued under, so one from before a rebuild is answered 400
+  rather than passing over events, and a database whose ids do not fit its server is refused with 503
+  and named in the log at boot instead of serving part of the ledger. CI runs it
   and `tools/migrate.js` in the built image, which also caught that `migrate.js` never shipped.
 
 **`OPS-PHASE-1C` — the JSON API.** `POST /api/v2/<operation>` serves every registered operation
@@ -226,7 +351,8 @@ racing the delete is waited for and the delete asks for confirmation. A pending 
 in that transaction and the `confirmation_required` thrown after it commits. Pinned by
 `ops-certifications.test.ts`'s "a delete racing a publish…", which fails with either half removed.
 
-**`OPS-PHASE-1B` — the remaining content types on operations.** Control groups, certifications,
+**`OPS-PHASE-1B` — six more content types on operations.** Not every one: `updates` and
+`agreements` wait for the later phases under *Deferred by design*. Control groups, certifications,
 subprocessors, posture statements, document categories and documents (with `set_status`,
 `upload_file` and `delete_file`) are operations and MCP tools, and each console route sits on
 `formAction` and in `ops-parity.test.ts`'s list (`uploadFile` is hand-written over `runOperation`
