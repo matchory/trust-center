@@ -2,6 +2,7 @@ import { expect, test } from './fixtures';
 import { and, eq, gte } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	accessRule,
 	answer,
 	auditEvent,
 	documentCategory,
@@ -345,4 +346,31 @@ test('the token and revocation endpoints take a form with no Origin', async ({ r
 		form: { token: 'tca_not-a-token-anyone-holds' }
 	});
 	expect(revoke.status()).toBe(200);
+});
+
+test('a form action in the console never runs without a staff session', async ({
+	request,
+	baseURL
+}) => {
+	// A form action runs before any load, so the console layout's redirect has
+	// never stood between an anonymous POST and an action. The Origin header is
+	// what a hand-written request sends to get past the cross-site form check.
+	const pattern = `*.unauthenticated-${Date.now()}.example`;
+	const post = (headers: Record<string, string>) =>
+		request.post('/de/admin/rules/new', {
+			headers: { origin: baseURL!, ...headers },
+			form: { pattern, action: 'auto_approve', tiers: 'request', priority: '1', note: '' },
+			maxRedirects: 0
+		});
+
+	// Asserted as the refusal arriving, and only then as the rule's absence.
+	const native = await post({ accept: 'text/html' });
+	expect(native.status()).toBe(303);
+	expect(native.headers().location).toBe('/auth/login');
+
+	// The same refusal in the shape an enhanced form reads.
+	const enhanced = await post({ 'x-sveltekit-action': 'true', accept: 'application/json' });
+	expect(await enhanced.json()).toMatchObject({ type: 'redirect', location: '/auth/login' });
+
+	expect(await db.select().from(accessRule).where(eq(accessRule.pattern, pattern))).toHaveLength(0);
 });
