@@ -358,12 +358,15 @@ export const setAgreementBody = defineOperation({
 	current: (ctx, input) => lockedVersion(ctx.db, input.versionId),
 	// The next requester signs whatever a published version says, retired or
 	// not (spec §The table): the owner's decision is that its text waits for
-	// the person. A draft is shown to nobody. An accepted version is refused
-	// for everyone by `run`, so it is not put to a person who could only
-	// confirm a refusal; a missing one is `run`'s not-found for the same reason.
+	// the person. A draft is shown to nobody, and a call with no text changes
+	// none, as the console's empty save. An accepted version is refused for
+	// everyone by `run`, so it is not put to a person who could only confirm a
+	// refusal; a missing one is `run`'s not-found for the same reason.
 	agent: (input, current: LockedVersion) => {
-		submittedBodies(input.bodies);
-		return current?.effectiveFrom && !current.firstAcceptedAt ? 'confirm' : 'allowed';
+		const submitted = submittedBodies(input.bodies);
+		return current?.effectiveFrom && !current.firstAcceptedAt && submitted.length > 0
+			? 'confirm'
+			: 'allowed';
 	},
 	describe: (_input, current) =>
 		`Change the text of version ${current!.version} of the agreement ${current!.slug}, which requesters are asked to sign`,

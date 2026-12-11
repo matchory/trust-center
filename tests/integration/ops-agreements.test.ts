@@ -503,6 +503,27 @@ describe('agreement operations', () => {
 		).toEqual([]);
 	});
 
+	it('an empty set_body on a published version through an agent changes no text and is allowed', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const { template, version } = await newPublished(inConsole(id));
+
+		// What the console's save with every textarea blank does: no text, and
+		// the event it has always written.
+		const result = (await run('agreements.set_body', agent, {
+			versionId: version.id,
+			expectedUpdatedAt: version.updatedAt,
+			bodies: { en: ' ', de: '' }
+		})) as Version;
+		expect(result.bodies).toEqual((await versionOf(template.id, version.id)).bodies);
+		expect(result.bodies.en).toEqual({ bodyMd: BODIES.en });
+		const recorded = await events('nda_template_version.updated', version.id);
+		expect(recorded.at(-1)).toMatchObject({
+			actorGrantId: agent.via.grantId,
+			meta: { locales: [] }
+		});
+	});
+
 	it('a pending set_body confirmed after the version was accepted is refused', async () => {
 		const { db, schema, confirmPendingAction } = await modules();
 		const id = await person();
