@@ -2216,10 +2216,18 @@ includes setting its status and uploading and deleting its files.
     document that is not public;
   - changing a document's status (publishing, archiving, returning it to draft),
     always;
-  - uploading or deleting a file of a published document.
+  - uploading or deleting a file of a published document;
+  - changing the position or slug of a published posture statement while more
+    than six are published: the portal shows the first six, so the order
+    decides which.
 
-  A request to publish or withdraw, or to change a document's tier or groups,
-  must change nothing else, so what the person confirms is exactly what it says.
+  A request to publish or withdraw, to change a document's tier or groups, or
+  to move such a posture statement, must change nothing else, so what the
+  person confirms is exactly what it says. A request is confirmed against the
+  record as it was when the agent asked: if the record changed since, or a
+  file was added to or deleted from the document, confirming it fails and
+  nothing is done. One connection may leave 50 requests waiting; a further one
+  is refused until some are decided.
 - **Some deletes are refused outright.** An agent cannot delete a published
   document: it first asks for the status change to be confirmed, then deletes.
   A control group that still holds controls and a document category that still
