@@ -18,6 +18,7 @@ import {
 	upsertStaffUser
 } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffUser } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
@@ -53,6 +54,27 @@ export const GET: RequestHandler = async (event) => {
 			ip,
 			ua,
 			meta: { reason, ...extra }
+		});
+	}
+
+	/**
+	 * A sign-in refused at the IdP ends what acts for the person, and closes
+	 * the window an assertion exchange reads: `disabled_at` is not set by
+	 * these refusals, so a `last_login_at` left as it was would let Claude make
+	 * a fresh connection with the role the row still holds. One transaction,
+	 * with the person locked first as every grant-creating path locks them, so
+	 * an exchange either committed before and its grant is revoked here, or
+	 * comes after and finds the window closed.
+	 */
+	async function refuseAgents(staffId: string, reason: string) {
+		await db.transaction(async (tx) => {
+			await tx
+				.select({ id: staffUser.id })
+				.from(staffUser)
+				.where(eq(staffUser.id, staffId))
+				.for('update');
+			await tx.update(staffUser).set({ lastLoginAt: null }).where(eq(staffUser.id, staffId));
+			await revokeStaffGrants(tx as unknown as Db, { staffId, reason });
 		});
 	}
 
@@ -140,7 +162,8 @@ export const GET: RequestHandler = async (event) => {
 		// writes it under: the IdP's verified subject, never the address, which
 		// the IdP may hand to somebody else. A person removed from every group
 		// has no role left to lend an agent, and `disabled_at`, the one thing a
-		// refresh and `/mcp` read, is not set by this refusal. Their console
+		// refresh and `/mcp` read, is not set by this refusal; nor would an
+		// assertion exchange be stopped while `last_login_at` stood. Their console
 		// sessions end too: one left open would consent a new agent with the role
 		// the row still holds.
 		const [known] = await db
@@ -149,7 +172,7 @@ export const GET: RequestHandler = async (event) => {
 			.where(eq(staffUser.oidcSub, sub));
 		if (known) {
 			await revokeAllStaffSessions(db, known.id);
-			await revokeStaffGrants(db, { staffId: known.id, reason: 'no_role' });
+			await refuseAgents(known.id, 'no_role');
 		}
 		error(403, 'Your account is not a member of a group authorised to use this trust center.');
 	}
@@ -174,7 +197,7 @@ export const GET: RequestHandler = async (event) => {
 		// `disabledAt`, which this row does not have.
 		if (verdict === 'scim_inactive') {
 			await revokeAllStaffSessions(db, user.id);
-			await revokeStaffGrants(db, { staffId: user.id, reason: verdict });
+			await refuseAgents(user.id, verdict);
 		}
 		await recordEvent(db, {
 			action: 'staff.login.denied',

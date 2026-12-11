@@ -4,7 +4,14 @@ import { z } from 'zod';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { pendingAction } from '#lib/server/db/schema/index.ts';
-import { grantOwner, listGrants, revokeGrant } from '#lib/server/oauth/grants.ts';
+import {
+	grantOwner,
+	listBlockedIssuerGrants,
+	listGrants,
+	mayReallow,
+	reallowGrant,
+	revokeGrant
+} from '#lib/server/oauth/grants.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
 import {
 	confirmPendingAction,
@@ -22,16 +29,23 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals }) => {
 	const db = getDb();
 	const scope = locals.staff!.role === 'admin' ? {} : { staffId: locals.staff!.id };
-	const [grants, pending] = await Promise.all([
+	const [grants, blocked, pending] = await Promise.all([
 		listGrants(db, scope),
+		listBlockedIssuerGrants(db, scope),
 		listPendingActions(db, scope)
 	]);
 	const bodies = await proposedBodies(
 		db,
 		pending.filter((action) => action.operation === 'agreements.set_body').map(({ id }) => id)
 	);
+	// Every block is listed, liftable or not, so the person knows why Claude
+	// cannot connect; one they may not lift says who can instead of a button.
 	return {
 		grants,
+		blocked: blocked.map(({ revokedByStaffId, ...row }) => ({
+			...row,
+			reallowable: mayReallow({ revokedByStaffId }, locals.staff!)
+		})),
 		pending: pending.map((action) => ({ ...action, bodies: bodies.get(action.id) ?? null })),
 		isAdmin: locals.staff!.role === 'admin'
 	};
@@ -81,10 +95,34 @@ export const actions: Actions = {
 		const grantId = id.safeParse((await request.formData()).get('grantId'));
 		if (!grantId.success) error(404, 'Not found');
 		const db = getDb();
-		const owner = await grantOwner(db, grantId.data);
-		if (!owner) error(404, 'Not found');
-		if (owner !== locals.staff!.id && locals.staff!.role !== 'admin') error(403, 'Forbidden');
+		const grant = await grantOwner(db, grantId.data);
+		if (!grant) error(404, 'Not found');
+		if (grant.staffUserId !== locals.staff!.id && locals.staff!.role !== 'admin') {
+			error(403, 'Forbidden');
+		}
 		await revokeGrant(db, { grantId: grantId.data, byStaffId: locals.staff!.id });
+		return { saved: true };
+	},
+
+	// An admin any block; the owner only one they made themselves on this
+	// page (`mayReallow`). A revocation by an admin, by SCIM or by a refused
+	// sign-in is not the person's to overrule. `reallowGrant` holds the same
+	// rule in its own condition.
+	reallow: async ({ request, locals }) => {
+		const grantId = id.safeParse((await request.formData()).get('grantId'));
+		if (!grantId.success) error(404, 'Not found');
+		const db = getDb();
+		const grant = await grantOwner(db, grantId.data);
+		if (!grant) error(404, 'Not found');
+		if (grant.staffUserId !== locals.staff!.id && locals.staff!.role !== 'admin') {
+			error(403, 'Forbidden');
+		}
+		if (!mayReallow(grant, locals.staff!)) error(403, 'Forbidden');
+		await reallowGrant(db, {
+			grantId: grantId.data,
+			byStaffId: locals.staff!.id,
+			role: locals.staff!.role
+		});
 		return { saved: true };
 	},
 

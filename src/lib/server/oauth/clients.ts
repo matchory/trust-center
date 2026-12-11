@@ -21,11 +21,12 @@ export interface ResolvedClient {
 	redirectUris: string[];
 }
 
-interface ResolveOptions {
+export interface GuardedFetchOptions {
 	fetchDocument?: (url: URL, address: string) => Promise<DocumentResponse>;
 	resolveHost?: (host: string) => Promise<string[]>;
-	now?: Date;
 }
+
+type ResolveOptions = GuardedFetchOptions & { now?: Date };
 
 /** The cache lifetime a document asks for, kept between five minutes and a day. */
 const MIN_CACHE_MS = 5 * 60_000;
@@ -76,6 +77,40 @@ export async function resolveAll(
 }
 
 /**
+ * GETs a document on a stranger's behalf: every address the host resolves to
+ * must be public before any connection is made, and the connection goes to
+ * the address that was checked. A non-200 answer is a throw too. The message
+ * is for the log only; callers answer with a refusal of their own.
+ */
+export async function guardedGet(
+	url: URL,
+	opts: GuardedFetchOptions = {}
+): Promise<DocumentResponse> {
+	let addresses: string[];
+	try {
+		addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
+	} catch (cause) {
+		// A host that does not resolve is the client's problem, said as one, not a 500.
+		throw new Error(`host could not be resolved: ${(cause as Error).message}`);
+	}
+	if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
+		throw new Error(`host does not resolve to public addresses only: ${addresses.join(', ')}`);
+	}
+
+	let response: DocumentResponse;
+	try {
+		response = await (opts.fetchDocument ?? ((target, address) => fetchPinned(target, address)))(
+			url,
+			addresses[0]!
+		);
+	} catch (cause) {
+		throw new Error(`document could not be fetched: ${(cause as Error).message}`);
+	}
+	if (response.status !== 200) throw new Error(`document answered ${response.status}`);
+	return response;
+}
+
+/**
  * The client a Client ID Metadata Document describes (operations spec
  * §Identity and OAuth). The client id is the document's HTTPS URL; the host is
  * the only identity the consent page and the audit log use, because it is the
@@ -114,34 +149,20 @@ export async function resolveClient(
 	// anyone who names a client_id, and a resolver's or a socket's own words
 	// (which name resolves, to what, which port refuses) would let them map
 	// whatever this server can see. The difference goes to the log.
-	const unreachable = (detail: string): OAuthError => {
-		console.warn(
-			JSON.stringify({ level: 'warn', scope: 'oauth', host: url.hostname, message: detail })
-		);
-		return new OAuthError('invalid_client', 'client metadata document could not be fetched');
-	};
-
-	let addresses: string[];
-	try {
-		addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
-	} catch (cause) {
-		// A host that does not resolve is the client's problem, said as one, not a 500.
-		throw unreachable(`host could not be resolved: ${(cause as Error).message}`);
-	}
-	if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
-		throw unreachable(`host does not resolve to public addresses only: ${addresses.join(', ')}`);
-	}
-
 	let response: DocumentResponse;
 	try {
-		response = await (opts.fetchDocument ?? ((target, address) => fetchPinned(target, address)))(
-			url,
-			addresses[0]!
-		);
+		response = await guardedGet(url, opts);
 	} catch (cause) {
-		throw unreachable(`document could not be fetched: ${(cause as Error).message}`);
+		console.warn(
+			JSON.stringify({
+				level: 'warn',
+				scope: 'oauth',
+				host: url.hostname,
+				message: (cause as Error).message
+			})
+		);
+		throw new OAuthError('invalid_client', 'client metadata document could not be fetched');
 	}
-	if (response.status !== 200) throw unreachable(`document answered ${response.status}`);
 
 	const metadata = parseDocument(response.body, clientIdUrl);
 	const cacheUntil = new Date(now.getTime() + cacheLifetime(response.cacheControl));

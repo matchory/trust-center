@@ -28,6 +28,8 @@ export const AUDIT_VERB_TONE = {
 	// Something came into being, was granted, or succeeded.
 	approved: 'ok',
 	asserted: 'ok',
+	// Claude collected an access token with an identity assertion.
+	assertion_exchanged: 'ok',
 	// An agent collected the tokens its person consented to.
 	code_exchanged: 'ok',
 	confirmed: 'ok',
@@ -35,6 +37,8 @@ export const AUDIT_VERB_TONE = {
 	enabled: 'ok',
 	invited: 'ok',
 	published: 'ok',
+	// A person allowed a revoked auto-connected agent to connect again.
+	reallowed: 'ok',
 	recorded: 'ok',
 	signed_in: 'ok',
 	succeeded: 'ok',

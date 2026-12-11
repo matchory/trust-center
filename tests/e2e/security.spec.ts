@@ -23,6 +23,8 @@ import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is not set — see .env.example');
 
+const JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+
 let db: Db;
 let closeDb: () => Promise<void>;
 
@@ -395,6 +397,35 @@ test('the agent surface answers a cross-origin client, and nothing else does', a
 		const asked = await preflight(path);
 		expect(asked.headers()['access-control-allow-origin'], path).toBeUndefined();
 	}
+});
+
+test('the metadata advertises jwt-bearer', async ({ request }) => {
+	const metadata = await request.get('/.well-known/oauth-authorization-server');
+	const body = (await metadata.json()) as { grant_types_supported: string[] };
+	expect(body.grant_types_supported).toContain(JWT_BEARER);
+});
+
+test('an assertion from an untrusted issuer reaches the grant and is invalid_grant', async ({
+	request
+}) => {
+	// Unsigned on purpose: the issuer check refuses it before any key is
+	// fetched, so this needs no network access.
+	const segment = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+	const assertion = [
+		segment({ alg: 'ES256', typ: 'oauth-id-jag+jwt' }),
+		segment({ iss: 'https://identity.anthropic.com/issuers/other' }),
+		'c2lnbmF0dXJl'
+	].join('.');
+	const response = await request.post('/oauth/token', {
+		form: {
+			grant_type: JWT_BEARER,
+			client_id: 'https://claude.ai/oauth/mcp-oauth-client-metadata',
+			assertion
+		}
+	});
+	expect(response.status()).toBe(400);
+	expect(response.headers()['cache-control']).toBe('no-store');
+	expect(await response.json()).toMatchObject({ error: 'invalid_grant' });
 });
 
 test('an answer the framework writes under the JSON API is never stored', async ({ request }) => {
