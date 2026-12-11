@@ -163,6 +163,22 @@ function isAgentPath(path: string): boolean {
 	);
 }
 
+/**
+ * The same surface by the route the router matched. The router decodes a
+ * percent-escape before it matches, so `/%6Dcp` is not an agent path as written
+ * and is the `/mcp` route all the same: the path alone cannot be the gate.
+ */
+function isAgentRoute(routeId: string | null): boolean {
+	return (
+		routeId !== null &&
+		(routeId.startsWith('/oauth/') ||
+			routeId.startsWith('/.well-known/oauth-') ||
+			routeId === '/mcp' ||
+			routeId.startsWith('/(admin)/admin/oauth/') ||
+			routeId.startsWith('/(admin)/admin/agents'))
+	);
+}
+
 async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise<Response> {
 	const { locales, defaultLocale } = getConfig();
 	const route = classifyPath(event.url.pathname, COMPILED_LOCALES, locales);
@@ -178,7 +194,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	// §Identity and OAuth): then every path they use answers as if it did not
 	// exist, before any session or database work, and a deployment that never
 	// connects one carries none of the surface.
-	if (isAgentPath(route.path) && !getConfig().mcp.enabled) {
+	if ((isAgentPath(route.path) || isAgentRoute(event.route.id)) && !getConfig().mcp.enabled) {
 		return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 	}
 
