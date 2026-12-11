@@ -1,3 +1,4 @@
+import { AGREEMENT_OPERATIONS } from './content/agreements';
 import { ANSWER_OPERATIONS } from './content/answers';
 import { CERTIFICATION_OPERATIONS } from './content/certifications';
 import { CONTROL_GROUP_OPERATIONS } from './content/control-groups';
@@ -23,7 +24,8 @@ for (const op of [
 	...CERTIFICATION_OPERATIONS,
 	...SUBPROCESSOR_OPERATIONS,
 	...POSTURE_OPERATIONS,
-	...UPDATE_OPERATIONS
+	...UPDATE_OPERATIONS,
+	...AGREEMENT_OPERATIONS
 ])
 	registerOperation(op);
 

@@ -279,12 +279,6 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'access_group.created spreads the parsed group form. Operator configuration.'
 	},
 	{
-		file: 'src/routes/(admin)/admin/agreements/new/+page.server.ts',
-		expr: 'parsed.data',
-		schema: { module: 'src/lib/server/nda/templates.ts', name: 'templateSchema' },
-		note: 'nda_template.created spreads the parsed template form. Operator configuration.'
-	},
-	{
 		file: 'src/routes/auth/callback/+server.ts',
 		expr: 'extra',
 		keys: ['error', 'errorDescription', 'hasSub', 'hasEmail'],
@@ -864,12 +858,12 @@ describe('audit meta keys are frozen per action name', () => {
 		// A scan that finds nothing is a broken scan, not a clean tree.
 		expect(sites.length).toBeGreaterThan(40);
 		expect(sites.some((site) => site.keys.length > 0)).toBe(true);
-		// Three editors are still on saveMetaAction. Controls, FAQ answers,
-		// certifications, subprocessors, posture statements, documents and
-		// updates moved onto operations (operations spec phases 1 and 2), and
-		// their call sites check A reads directly. This count falls with each
-		// that follows.
-		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(3);
+		// Two editors are still on saveMetaAction. Controls, FAQ answers,
+		// certifications, subprocessors, posture statements, documents, updates
+		// and agreements moved onto operations (operations spec phases 1 and 2),
+		// and their call sites check A reads directly. This count falls with
+		// each that follows.
+		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(2);
 		expect(editors.filter((editor) => editor.kind === 'translations').length).toBeGreaterThan(0);
 	});
 

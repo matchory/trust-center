@@ -113,6 +113,12 @@ export const CHECKS = [
 		bound: SLUG_MAX,
 		fields: ['updates.create:slug', 'updates.update:slug']
 	},
+	{
+		table: 'nda_template',
+		column: 'slug',
+		bound: SLUG_MAX,
+		fields: ['agreements.create:slug', 'agreements.update:slug']
+	},
 
 	// --- Short text (SHORT_TEXT_MAX) -----------------------------------------
 	{
@@ -246,6 +252,15 @@ export const CHECKS = [
 		id: 'post_id',
 		locale: true,
 		fields: ['updates.set_translations:translations.*.*']
+	})),
+	// The table is `nda_template` while the operations read `agreements.*`.
+	...['name', 'description'].map((column) => ({
+		table: 'nda_template_translation',
+		column,
+		bound: TRANSLATION_MAX,
+		id: 'template_id',
+		locale: true,
+		fields: ['agreements.set_translations:translations.*.*']
 	}))
 ];
 

@@ -44,6 +44,7 @@
 </section>
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid gap-3">
+	<input type="hidden" name="expectedUpdatedAt" value={data.template.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_agreement_slug()}>
@@ -55,6 +56,7 @@
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8 grid gap-3">
+	<input type="hidden" name="expectedUpdatedAt" value={data.template.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
 			{#each data.locales as locale (locale)}
