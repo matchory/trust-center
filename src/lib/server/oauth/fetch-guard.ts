@@ -85,10 +85,7 @@ export function fetchPinned(
 		// it would hold this request (made for anyone who names a client_id) open
 		// for hours.
 		const deadline = setTimeout(
-			() =>
-				req.destroy(
-					new Error(`client metadata document took more than ${timeoutMs} ms (time limit)`)
-				),
+			() => req.destroy(new Error(`document took more than ${timeoutMs} ms (time limit)`)),
 			timeoutMs
 		);
 		const settle =
@@ -125,7 +122,7 @@ export function fetchPinned(
 				response.on('data', (chunk: Buffer) => {
 					size += chunk.length;
 					if (size > maxBytes) {
-						req.destroy(new Error('client metadata document is larger than 16 KiB'));
+						req.destroy(new Error('document is larger than 16 KiB'));
 						return;
 					}
 					chunks.push(chunk);

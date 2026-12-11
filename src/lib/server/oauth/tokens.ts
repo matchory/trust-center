@@ -327,11 +327,22 @@ export async function agentSignInRefusal(
 	staffId: string,
 	now: Date,
 	maxAgeDays: number
-): Promise<'disabled' | 'signin' | null> {
+): Promise<SignInRefusal> {
 	const [person] = await db
 		.select({ lastLoginAt: staffUser.lastLoginAt, disabledAt: staffUser.disabledAt })
 		.from(staffUser)
 		.where(eq(staffUser.id, staffId));
+	return signInRefusal(person, now, maxAgeDays);
+}
+
+export type SignInRefusal = 'disabled' | 'signin' | null;
+
+/** The rule alone, for a caller that has already read the person's row. */
+export function signInRefusal(
+	person: { lastLoginAt: Date | null; disabledAt: Date | null } | undefined,
+	now: Date,
+	maxAgeDays: number
+): SignInRefusal {
 	if (!person || person.disabledAt) return 'disabled';
 	if (
 		!person.lastLoginAt ||

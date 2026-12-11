@@ -44,20 +44,16 @@ function hasHost(value: string): boolean {
 	}
 }
 
+const ISSUER_PATTERN = /^https:\/\/identity\.anthropic\.com\/issuers\/[^/?#\s]+$/;
+const EMAIL_DOMAIN_PATTERN = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
+
 /**
  * A list an operator writes as `a, b` or `a b`. Both separators, because an
  * env file is edited by hand and either habit is reasonable.
  */
-function splitList(raw: string): string[] {
-	return raw.split(/[\s,]+/).filter((item) => item !== '');
-}
-
-const ISSUER_PATTERN = /^https:\/\/identity\.anthropic\.com\/issuers\/[^/?#\s]+$/;
-const EMAIL_DOMAIN_PATTERN = /^[a-z0-9.-]+\.[a-z]{2,}$/i;
-
-function listOf(pattern: RegExp, what: string, lowercase: boolean) {
+function listOf(pattern: RegExp, what: string) {
 	return z.string().transform((raw, ctx) => {
-		const items = splitList(raw);
+		const items = raw.split(/[\s,]+/).filter((item) => item !== '');
 
 		for (const item of items) {
 			if (!pattern.test(item)) {
@@ -66,7 +62,7 @@ function listOf(pattern: RegExp, what: string, lowercase: boolean) {
 			}
 		}
 
-		return lowercase ? items.map((item) => item.toLowerCase()) : items;
+		return items;
 	});
 }
 
@@ -479,11 +475,13 @@ function buildSchema(compiledLocales: readonly string[]) {
 			// always, but they take effect only with MCP_ENABLED. An issuer is an exact string, never a pattern:
 			// trusting one is trusting everything it signs for an allowed domain.
 			AGENT_TRUSTED_ISSUERS: blankAsUndefined(
-				listOf(ISSUER_PATTERN, 'not a Claude issuer URL', false)
+				listOf(ISSUER_PATTERN, 'not a Claude issuer URL')
 			).default([]),
 			// Lowercased here so the later comparison never has to remember to.
 			AGENT_EMAIL_DOMAINS: blankAsUndefined(
-				listOf(EMAIL_DOMAIN_PATTERN, 'not a bare domain', true)
+				listOf(EMAIL_DOMAIN_PATTERN, 'not a bare domain').transform((domains) =>
+					domains.map((domain) => domain.toLowerCase())
+				)
 			).default([])
 		})
 		.superRefine((value, ctx) => {

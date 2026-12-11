@@ -14,7 +14,7 @@ import {
 import { lowerRole } from '../../src/lib/server/ops/run';
 import { CLAUDE_CLIENT_ID } from '../../src/lib/server/oauth/assertion';
 import type { DocumentResponse } from '../../src/lib/server/oauth/clients';
-import { exchangeAssertion } from '../../src/lib/server/oauth/enterprise';
+import { exchangeAssertion, REVOKED_DESCRIPTION } from '../../src/lib/server/oauth/enterprise';
 import {
 	createGrant,
 	listBlockedIssuerGrants,
@@ -174,6 +174,26 @@ function exchange(
 	});
 }
 
+/**
+ * `db` with its `transaction` replaced by `around`, every other member passed
+ * through: how a test puts something just before, or inside, the exchange's
+ * transaction.
+ */
+function aroundTransaction(
+	target: Db,
+	around: (inner: Db, run: (tx: Db) => Promise<unknown>) => Promise<unknown>
+): Db {
+	return new Proxy(target, {
+		get(inner, property) {
+			if (property === 'transaction') {
+				return (run: (tx: Db) => Promise<unknown>) => around(inner, run);
+			}
+			const value = Reflect.get(inner, property, inner);
+			return typeof value === 'function' ? value.bind(inner) : value;
+		}
+	});
+}
+
 async function refusal(promise: Promise<unknown>) {
 	try {
 		await promise;
@@ -301,19 +321,12 @@ describe('exchangeAssertion', () => {
 	it('a failed issuance leaves the assertion unspent', async () => {
 		const { email } = await person();
 		const signed = await assertion(email);
-		const failing = new Proxy(db, {
-			get(inner, property) {
-				if (property === 'transaction') {
-					return (run: (tx: Db) => Promise<unknown>) =>
-						inner.transaction(async (tx) => {
-							const result = await run(tx as unknown as Db);
-							throw new Error('injected fault', { cause: result });
-						});
-				}
-				const value = Reflect.get(inner, property, inner);
-				return typeof value === 'function' ? value.bind(inner) : value;
-			}
-		});
+		const failing = aroundTransaction(db, (inner, run) =>
+			inner.transaction(async (tx) => {
+				const result = await run(tx as unknown as Db);
+				throw new Error('injected fault', { cause: result });
+			})
+		);
 		await expect(exchange(signed, {}, failing)).rejects.toThrow('injected fault');
 
 		await expect(exchange(signed)).resolves.toMatchObject({ token_type: 'Bearer' });
@@ -455,7 +468,7 @@ describe('exchangeAssertion', () => {
 
 			expect(await refusal(exchange(await assertion(email)))).toMatchObject({
 				code: 'access_denied',
-				description: "revoked; allow it again on the trust center's Agents page"
+				description: REVOKED_DESCRIPTION
 			});
 			// Nothing was spent or created by the refusal.
 			await onlyGrant(id);
@@ -479,22 +492,14 @@ describe('exchangeAssertion', () => {
 			const grant = await onlyGrant(id);
 			// Revoked after every check outside the transaction has passed, just
 			// before the transaction starts.
-			const revokingFirst = new Proxy(db, {
-				get(inner, property) {
-					if (property === 'transaction') {
-						return async (run: (tx: Db) => Promise<unknown>) => {
-							await revokeGrant(inner, { grantId: grant.id, byStaffId: id });
-							return inner.transaction((tx) => run(tx as unknown as Db));
-						};
-					}
-					const value = Reflect.get(inner, property, inner);
-					return typeof value === 'function' ? value.bind(inner) : value;
-				}
+			const revokingFirst = aroundTransaction(db, async (inner, run) => {
+				await revokeGrant(inner, { grantId: grant.id, byStaffId: id });
+				return inner.transaction((tx) => run(tx as unknown as Db));
 			});
 
 			expect(await refusal(exchange(await assertion(email), {}, revokingFirst))).toMatchObject({
 				code: 'access_denied',
-				description: "revoked; allow it again on the trust center's Agents page"
+				description: REVOKED_DESCRIPTION
 			});
 			await onlyGrant(id);
 		});
@@ -503,21 +508,10 @@ describe('exchangeAssertion', () => {
 			const { id, email } = await person();
 			// No grant yet, so the deactivation has nothing to revoke: only the
 			// exchange's own check can stop the grant it is about to create.
-			const deactivatingFirst = new Proxy(db, {
-				get(inner, property) {
-					if (property === 'transaction') {
-						return async (run: (tx: Db) => Promise<unknown>) => {
-							await inner
-								.update(staffUser)
-								.set({ disabledAt: new Date() })
-								.where(eq(staffUser.id, id));
-							await revokeStaffGrants(inner, { staffId: id, reason: 'scim_deactivated' });
-							return inner.transaction((tx) => run(tx as unknown as Db));
-						};
-					}
-					const value = Reflect.get(inner, property, inner);
-					return typeof value === 'function' ? value.bind(inner) : value;
-				}
+			const deactivatingFirst = aroundTransaction(db, async (inner, run) => {
+				await inner.update(staffUser).set({ disabledAt: new Date() }).where(eq(staffUser.id, id));
+				await revokeStaffGrants(inner, { staffId: id, reason: 'scim_deactivated' });
+				return inner.transaction((tx) => run(tx as unknown as Db));
 			});
 
 			expect(await refusal(exchange(await assertion(email), {}, deactivatingFirst))).toMatchObject({
@@ -538,7 +532,7 @@ describe('exchangeAssertion', () => {
 				await refusal(exchange(await assertion(email, { iss: OTHER_ISS }), both))
 			).toMatchObject({
 				code: 'access_denied',
-				description: "revoked; allow it again on the trust center's Agents page"
+				description: REVOKED_DESCRIPTION
 			});
 			await onlyGrant(id);
 		});
@@ -566,7 +560,7 @@ describe('exchangeAssertion', () => {
 				for (const iss of [ISS, OTHER_ISS]) {
 					expect(await refusal(exchange(await assertion(email, { iss }), both))).toMatchObject({
 						code: 'access_denied',
-						description: "revoked; allow it again on the trust center's Agents page"
+						description: REVOKED_DESCRIPTION
 					});
 				}
 				expect(await grantsOf(id)).toHaveLength(2);
@@ -578,7 +572,7 @@ describe('exchangeAssertion', () => {
 
 				expect(await refusal(exchange(await assertion(email), both))).toMatchObject({
 					code: 'access_denied',
-					description: "revoked; allow it again on the trust center's Agents page"
+					description: REVOKED_DESCRIPTION
 				});
 			});
 
@@ -655,39 +649,32 @@ describe('exchangeAssertion', () => {
 							};
 						}
 					});
-				const revokingMidway = new Proxy(db, {
-					get(inner, property) {
-						if (property === 'transaction') {
-							return (run: (tx: Db) => Promise<unknown>) =>
-								inner.transaction((tx) =>
-									run(
-										new Proxy(tx as unknown as Db, {
-											get(txInner, txProperty) {
-												const value = Reflect.get(txInner, txProperty, txInner);
-												if (txProperty === 'insert') {
-													return (into: Parameters<Db['insert']>[0]) => {
-														const builder = txInner.insert(into);
-														if (into !== oauthAssertionJti) return builder;
-														return afterJti(builder, () =>
-															revokeGrant(inner, { grantId: a.id, byStaffId: id })
-														);
-													};
-												}
-												return typeof value === 'function' ? value.bind(txInner) : value;
-											}
-										})
-									)
-								);
-						}
-						const value = Reflect.get(inner, property, inner);
-						return typeof value === 'function' ? value.bind(inner) : value;
-					}
-				});
+				const revokingMidway = aroundTransaction(db, (inner, run) =>
+					inner.transaction((tx) =>
+						run(
+							new Proxy(tx as unknown as Db, {
+								get(txInner, txProperty) {
+									const value = Reflect.get(txInner, txProperty, txInner);
+									if (txProperty === 'insert') {
+										return (into: Parameters<Db['insert']>[0]) => {
+											const builder = txInner.insert(into);
+											if (into !== oauthAssertionJti) return builder;
+											return afterJti(builder, () =>
+												revokeGrant(inner, { grantId: a.id, byStaffId: id })
+											);
+										};
+									}
+									return typeof value === 'function' ? value.bind(txInner) : value;
+								}
+							})
+						)
+					)
+				);
 
 				expect(await refusal(exchange(await assertion(email), both, revokingMidway))).toMatchObject(
 					{
 						code: 'access_denied',
-						description: "revoked; allow it again on the trust center's Agents page"
+						description: REVOKED_DESCRIPTION
 					}
 				);
 				const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, a.id));
@@ -705,7 +692,7 @@ describe('exchangeAssertion', () => {
 
 			expect(await refusal(exchange(await assertion(email)))).toMatchObject({
 				code: 'access_denied',
-				description: "revoked; allow it again on the trust center's Agents page"
+				description: REVOKED_DESCRIPTION
 			});
 		});
 

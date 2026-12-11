@@ -1,5 +1,6 @@
 import { getConfig } from '#lib/server/config/index.ts';
 import { ASSERTION_GRANT } from '#lib/server/oauth/assertion.ts';
+import { assertionGrantOffered } from '#lib/server/oauth/enterprise.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -12,7 +13,7 @@ import type { RequestHandler } from './$types';
  * the token endpoint answers `unsupported_grant_type` would mislead a client.
  */
 export const GET: RequestHandler = () => {
-	const { baseUrl, mcp } = getConfig();
+	const { baseUrl } = getConfig();
 	return Response.json(
 		{
 			issuer: baseUrl,
@@ -23,7 +24,7 @@ export const GET: RequestHandler = () => {
 			grant_types_supported: [
 				'authorization_code',
 				'refresh_token',
-				...(mcp.trustedIssuers.length > 0 ? [ASSERTION_GRANT] : [])
+				...(assertionGrantOffered() ? [ASSERTION_GRANT] : [])
 			],
 			code_challenge_methods_supported: ['S256'],
 			token_endpoint_auth_methods_supported: ['none'],

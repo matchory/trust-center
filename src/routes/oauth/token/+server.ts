@@ -1,7 +1,6 @@
-import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ASSERTION_GRANT } from '#lib/server/oauth/assertion.ts';
-import { exchangeAssertion } from '#lib/server/oauth/enterprise.ts';
+import { assertionGrantOffered, exchangeAssertion } from '#lib/server/oauth/enterprise.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { exchangeCode, recordTokenRefusal, refresh } from '#lib/server/oauth/tokens.ts';
@@ -62,7 +61,7 @@ export const POST: RequestHandler = async (event) => {
 		ua: request.headers.get('user-agent') ?? undefined
 	};
 	// What was presented, for the event of a refusal (`recordTokenRefusal`).
-	const assertionOffered = getConfig().mcp.trustedIssuers.length > 0;
+	const assertionOffered = assertionGrantOffered();
 	let presented: { kind: 'code' | 'refresh'; token: string } | null = null;
 
 	try {
@@ -98,7 +97,8 @@ export const POST: RequestHandler = async (event) => {
 				return Response.json(tokens, { headers: NO_STORE });
 			}
 			case ASSERTION_GRANT: {
-				if (!assertionOffered) return unsupportedGrant(assertionOffered);
+				// Not offered without a trusted issuer: answered as any unknown grant.
+				if (!assertionOffered) break;
 				const assertion = field('assertion');
 				if (!assertion || !clientIdUrl) {
 					return oauthError('invalid_request', 'assertion and client_id are required');
@@ -111,9 +111,8 @@ export const POST: RequestHandler = async (event) => {
 				});
 				return Response.json(tokens, { headers: NO_STORE });
 			}
-			default:
-				return unsupportedGrant(assertionOffered);
 		}
+		return unsupportedGrant(assertionOffered);
 	} catch (cause) {
 		if (!(cause instanceof OAuthError)) throw cause;
 		if (presented) await recordTokenRefusal(getDb(), { ...presented, cause, caller });

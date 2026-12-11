@@ -23,6 +23,22 @@ export interface VerifiedAssertion {
 type KeySource = (issuer: string, opts: { forceRefresh: boolean }) => Promise<JSONWebKeySet>;
 
 /**
+ * One local key set per fetched key set: jose keeps the keys it has imported
+ * inside it, and `issuerKeySet` returns the same object until it refetches, so
+ * the import happens once per fetch rather than once per request.
+ */
+const localSets = new WeakMap<JSONWebKeySet, ReturnType<typeof createLocalJWKSet>>();
+
+function localSet(keys: JSONWebKeySet): ReturnType<typeof createLocalJWKSet> {
+	let set = localSets.get(keys);
+	if (!set) {
+		set = createLocalJWKSet(keys);
+		localSets.set(keys, set);
+	}
+	return set;
+}
+
+/**
  * Every description here reaches the client, so each is a fixed sentence: a
  * `jose` message can quote a claim, and a claim can be the email address.
  */
@@ -54,8 +70,7 @@ export async function verifyAssertion(
 	}
 ): Promise<VerifiedAssertion> {
 	const now = input.now ?? new Date();
-	const keys: KeySource =
-		input.keys ?? ((iss, { forceRefresh }) => issuerKeySet(iss, { forceRefresh }));
+	const keys: KeySource = input.keys ?? issuerKeySet;
 
 	let unverified;
 	try {
@@ -74,7 +89,7 @@ export async function verifyAssertion(
 	// The key set is always the issuer's own. A `jwk`, `jku`, `x5u` or `x5c` in
 	// the header is never consulted, because a local key set reads none of them.
 	const verify = async (forceRefresh: boolean) =>
-		jwtVerify(assertion, createLocalJWKSet(await keys(iss, { forceRefresh })), {
+		jwtVerify(assertion, localSet(await keys(iss, { forceRefresh })), {
 			algorithms: ['ES256', 'RS256'],
 			typ: ASSERTION_TYP,
 			issuer: iss,

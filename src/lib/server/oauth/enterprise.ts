@@ -9,8 +9,8 @@ import { agentResources } from './authorize';
 import { resolveClient, type GuardedFetchOptions } from './clients';
 import { OAuthError } from './errors';
 import {
-	agentSignInRefusal,
 	issueAccessToken,
+	signInRefusal,
 	type AccessTokenResponse,
 	type TokenCaller
 } from './tokens';
@@ -32,6 +32,17 @@ interface ExchangeInput {
 	agentSignInMaxAgeDays?: number;
 }
 
+/** The refusal for a connection a revoked grant blocks; the Agents page is where it is lifted. */
+export const REVOKED_DESCRIPTION = "revoked; allow it again on the trust center's Agents page";
+
+/**
+ * Whether the token endpoint takes the assertion grant, and the metadata lists
+ * it: only with an issuer to trust, so neither advertises what the other refuses.
+ */
+export function assertionGrantOffered(): boolean {
+	return getConfig().mcp.trustedIssuers.length > 0;
+}
+
 /**
  * A Claude-issued identity assertion exchanged for an access token acting as
  * the staff member it names (enterprise-managed auth spec §The grant). Only an
@@ -46,18 +57,17 @@ export async function exchangeAssertion(
 	db: Db,
 	input: ExchangeInput
 ): Promise<AccessTokenResponse> {
+	// Resolved once, so the verifier and the log line agree on who is trusted.
+	const trustedIssuers = input.trustedIssuers ?? getConfig().mcp.trustedIssuers;
 	try {
-		return await exchange(db, input);
+		return await exchange(db, { ...input, trustedIssuers });
 	} catch (error) {
 		if (error instanceof OAuthError) {
 			console.warn(
 				JSON.stringify({
 					level: 'warn',
 					scope: 'oauth',
-					issuer: claimedIssuer(
-						input.assertion,
-						input.trustedIssuers ?? getConfig().mcp.trustedIssuers
-					),
+					issuer: claimedIssuer(input.assertion, trustedIssuers),
 					message: error.description
 				})
 			);
@@ -78,9 +88,12 @@ function claimedIssuer(assertion: string, trusted: string[]): string {
 	}
 }
 
-async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenResponse> {
+async function exchange(
+	db: Db,
+	input: ExchangeInput & { trustedIssuers: string[] }
+): Promise<AccessTokenResponse> {
 	const now = input.now ?? new Date();
-	const mcp = getConfig().mcp;
+	const { baseUrl, mcp } = getConfig();
 
 	// Before the assertion is read: this grant is Claude's alone, and a request
 	// naming any other client must not make the server fetch keys for it.
@@ -91,8 +104,8 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 	const verified = await verifyAssertion(input.assertion, {
 		clientIdUrl: input.clientIdUrl,
 		resource: input.resource,
-		trustedIssuers: input.trustedIssuers ?? mcp.trustedIssuers,
-		audience: getConfig().baseUrl,
+		trustedIssuers: input.trustedIssuers,
+		audience: baseUrl,
 		resources: agentResources(),
 		now,
 		keys: input.keys
@@ -113,16 +126,20 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 	// not unique on `staff_user` (rows are keyed on the IdP subject), and
 	// guessing between two rows could let an agent act as the wrong record.
 	const people = await db
-		.select({ id: staffUser.id })
+		.select({
+			id: staffUser.id,
+			disabledAt: staffUser.disabledAt,
+			lastLoginAt: staffUser.lastLoginAt
+		})
 		.from(staffUser)
 		.where(sql`lower(${staffUser.email}) = lower(${verified.email})`)
 		.limit(2);
 	if (people.length !== 1) throw new OAuthError('access_denied', 'no single person has this email');
-	const staffId = people[0]!.id;
+	const person = people[0]!;
+	const staffId = person.id;
 
-	const refusal = await agentSignInRefusal(
-		db,
-		staffId,
+	const refusal = signInRefusal(
+		person,
 		now,
 		input.agentSignInMaxAgeDays ?? mcp.agentSignInMaxAgeDays
 	);
@@ -142,12 +159,12 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 		// waits for this grant to commit and then revokes it, or committed first
 		// and is seen here: checked outside, it could revoke the live grants and
 		// miss the one this exchange is about to create.
-		const [person] = await tx
+		const [locked] = await tx
 			.select({ disabledAt: staffUser.disabledAt })
 			.from(staffUser)
 			.where(eq(staffUser.id, staffId))
 			.for('update');
-		if (!person || person.disabledAt !== null) {
+		if (!locked || locked.disabledAt !== null) {
 			throw new OAuthError('access_denied', 'person disabled');
 		}
 
@@ -204,10 +221,7 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 			}
 		}
 		if ([...newest.values()].some((grant) => grant.revokedAt && !grant.reallowedAt)) {
-			throw new OAuthError(
-				'access_denied',
-				"revoked; allow it again on the trust center's Agents page"
-			);
+			throw new OAuthError('access_denied', REVOKED_DESCRIPTION);
 		}
 
 		// Reused and created per issuer, as the live-grant index keys them.
@@ -257,11 +271,7 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 					.where(and(identity, isNull(oauthGrant.revokedAt)))
 					.for('no key update');
 				// Revoked in the moment between its commit and this read.
-				if (!raced)
-					throw new OAuthError(
-						'access_denied',
-						"revoked; allow it again on the trust center's Agents page"
-					);
+				if (!raced) throw new OAuthError('access_denied', REVOKED_DESCRIPTION);
 				grantId = raced.id;
 			}
 		}
