@@ -147,6 +147,26 @@ test('a row with several actions keeps them in a menu a keyboard can work', asyn
 	await expect(open).toBeVisible();
 	await expect(page.getByTestId(`grant-revoke-${grantId}`)).toBeVisible();
 
+	// Placed against its own button, by an anchor named for this menu alone: a
+	// browser with `position-area` but no implicit popover anchor put it in the
+	// window's corner. Right edges aligned, and directly below the button, or
+	// directly above it where the window has no room below.
+	const menu = page.locator(':popover-open');
+	await expect(trigger).toHaveCSS('anchor-name', /^--row-menu-/);
+	await expect(menu).toHaveCSS(
+		'position-anchor',
+		await trigger.evaluate((element) => getComputedStyle(element).getPropertyValue('anchor-name'))
+	);
+	const button = (await trigger.boundingBox())!;
+	const placed = (await menu.boundingBox())!;
+	expect(Math.abs(placed.x + placed.width - (button.x + button.width))).toBeLessThanOrEqual(2);
+	const below = placed.y - (button.y + button.height);
+	const above = button.y - (placed.y + placed.height);
+	expect(
+		(below >= 0 && below <= 8) || (above >= 0 && above <= 8),
+		`menu at ${JSON.stringify(placed)} is not next to its button at ${JSON.stringify(button)}`
+	).toBe(true);
+
 	// Tab moves from the button into the menu, and each entry says which grant
 	// it is about.
 	await page.keyboard.press('Tab');
