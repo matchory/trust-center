@@ -124,6 +124,10 @@ const FAMILIES: Record<string, (ip: string) => Promise<unknown>> = {
 	'search:ip': async (ip) => {
 		const { load } = await import('../../src/routes/(portal)/search/+page.server');
 		return load(event({ ip, path: '/de/search?q=policy' }));
+	},
+	'oauth-authorize:ip': async (ip) => {
+		const { GET } = await import('../../src/routes/oauth/authorize/+server');
+		return GET(event({ ip, path: '/oauth/authorize' }));
 	}
 };
 

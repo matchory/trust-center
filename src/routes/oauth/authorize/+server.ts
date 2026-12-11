@@ -6,7 +6,7 @@ import {
 	AuthorizeError,
 	validateAuthorizeRequest
 } from '#lib/server/oauth/authorize.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
@@ -19,7 +19,7 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async (event) => {
 	const { url } = event;
 	const limited = await consumeRateLimit(getDb(), {
-		key: rateLimitKey('oauth-authorize:ip', clientIp(event) ?? 'unknown'),
+		key: rateLimitKey('oauth-authorize:ip', limiterAddress(clientIp(event))),
 		limit: AUTHORIZE_LIMIT_PER_MINUTE,
 		windowSeconds: 60
 	});
