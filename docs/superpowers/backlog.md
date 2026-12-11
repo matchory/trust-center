@@ -119,9 +119,6 @@ The specs they cite are not in the repository; the entry is the record.
     credentials this project does not have. Both premises hold against MinIO and are what the S3
     documentation specifies; the recipe is minutes once credentials exist (PUT, PUT the same key
     again and expect a second version, then a governance delete without and with the bypass right).
-  - **`REVOKE-STAFF-GRANTS-LOCK` — `revokeStaffGrants` reads the live grants without a lock.** The
-    SCIM path locks the person first, and every grant-creating path takes the same lock, so it is
-    safe there; a future caller without the person's lock could miss a grant created concurrently.
   - **`AGENT-DCR` — clients that need dynamic client registration.** Ruled out by the operations
     spec: only Client ID Metadata Documents identify a client. Revisit if a client the owner wants
     needs RFC 7591.
@@ -155,6 +152,12 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-11
+
+**`REVOKE-STAFF-GRANTS-LOCK` — `revokeStaffGrants` read the live grants without a lock.** It now
+locks the person's row first, in its own transaction or the caller's, so no caller can miss a grant
+created concurrently. A sign-in refused for want of a role or as deactivated calls it inside one
+transaction that locks the person and clears `last_login_at`, so Claude cannot reconnect through
+the sign-in window either.
 
 **`AGENT-ID-JAG` — enterprise-managed agent authorization.** No longer waited on Entra: Claude
 issues the assertion itself (auto-connect). The token endpoint takes the `jwt-bearer` grant from
