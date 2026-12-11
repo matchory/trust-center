@@ -290,10 +290,13 @@ export const deleteUpdateOp = defineOperation({
 			// Locked: the runner decides the mode from this in the delete's own
 			// transaction, so a date cannot slip in between.
 			.for('update');
-		return row ?? null;
+		return row
+			? { ...row, scheduled: row.publishedAt !== null && row.publishedAt > ctx.now }
+			: null;
 	},
 	agent: (_input, current) => (current?.publishedAt ? 'confirm' : 'allowed'),
-	describe: (input, current) => `Delete the published update ${current?.slug ?? input.id}`,
+	describe: (input, current) =>
+		`Delete the ${current?.scheduled ? 'scheduled' : 'published'} update ${current?.slug ?? input.id}`,
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),

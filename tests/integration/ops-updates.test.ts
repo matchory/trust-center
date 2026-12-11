@@ -535,7 +535,7 @@ describe('update operations', () => {
 			};
 			expect(refusal.code).toBe('confirmation_required');
 			expect((await pending(refusal.pendingActionId)).description).toBe(
-				`Delete the published update ${created.slug}`
+				`Delete the ${publishedAt === PAST ? 'published' : 'scheduled'} update ${created.slug}`
 			);
 			expect(await run('updates.get', agent, { id: created.id })).toMatchObject({ publishedAt });
 
