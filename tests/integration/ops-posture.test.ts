@@ -451,4 +451,21 @@ describe('posture statement operations', () => {
 		});
 		expect(await events('posture.deleted', created.id)).toHaveLength(0);
 	});
+
+	// What Postgres would refuse, or store without limit, is refused before it
+	// is asked (see controls.update).
+	it('a position and a link address beyond their bounds are invalid', async () => {
+		const id = await person();
+		const created = await newStatement(inConsole(id));
+		const refused = async (overrides: Record<string, unknown>) =>
+			caught(run('posture.update', inConsole(id), updateInput(created, overrides)));
+
+		expect(await refused({ position: 3_000_000_000 })).toMatchObject({
+			code: 'invalid',
+			field: 'position'
+		});
+		expect(
+			await refused({ linkKind: 'url', linkUrl: `https://example.com/${'x'.repeat(2_000)}` })
+		).toMatchObject({ code: 'invalid', field: 'linkUrl' });
+	});
 });

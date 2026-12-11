@@ -421,4 +421,36 @@ describe('subprocessor operations', () => {
 		});
 		expect(await events('subprocessor.deleted', created.id)).toHaveLength(0);
 	});
+
+	// What Postgres would refuse, or store without limit, is refused before it
+	// is asked (see controls.update).
+	it('names, a position and a DPA address beyond their bounds are invalid', async () => {
+		const id = await person();
+		const created = await newSubprocessor(inConsole(id));
+		const refused = async (overrides: Record<string, unknown>) =>
+			caught(run('subprocessors.update', inConsole(id), updateInput(created, overrides)));
+
+		for (const field of ['name', 'legalEntity', 'region', 'hostingProvider']) {
+			expect(await refused({ [field]: 'x'.repeat(201) })).toMatchObject({ code: 'invalid', field });
+		}
+		expect(await refused({ dpaUrl: `https://example.com/${'x'.repeat(2_000)}` })).toMatchObject({
+			code: 'invalid',
+			field: 'dpaUrl'
+		});
+		expect(await refused({ position: 3_000_000_000 })).toMatchObject({
+			code: 'invalid',
+			field: 'position'
+		});
+		expect(
+			await caught(
+				run('subprocessors.create', inConsole(id), {
+					slug: `ops-sub-${randomUUID().slice(0, 8)}`,
+					name: 'x'.repeat(201),
+					legalEntity: 'Hetzner Online GmbH',
+					country: 'DE',
+					region: 'Falkenstein'
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'name' });
+	});
 });

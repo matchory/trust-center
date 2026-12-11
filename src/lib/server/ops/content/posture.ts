@@ -22,9 +22,11 @@ import {
 	lockCurrent,
 	optionalText,
 	pinUpdatedAt,
+	positionField,
 	publishOnly,
 	readTranslationInput,
 	translationsInput,
+	URL_MAX,
 	withIsoUpdatedAt
 } from './shared';
 
@@ -137,8 +139,8 @@ export const updatePostureOp = defineOperation({
 			linkKind: z.enum(POSTURE_LINK_KINDS),
 			linkDocumentId: z.uuid().nullable(),
 			linkSection: z.enum(PORTAL_SECTION_KEYS).nullable(),
-			linkUrl: optionalText,
-			position: z.number().int(),
+			linkUrl: optionalText(URL_MAX),
+			position: positionField,
 			published: z.boolean()
 		})
 		// Exactly the field the kind names is filled in. Mirrors

@@ -99,6 +99,8 @@ export const positionField = z.int32();
 export const TRANSLATION_MAX = 20_000;
 export const SHORT_TEXT_MAX = 200;
 export const ID_LIST_MAX = 200;
+/** A link, which outgrows a label: 2,000 is what browsers and servers agree to carry. */
+export const URL_MAX = 2_000;
 
 /**
  * Free text for a `text` column, up to `max` characters. No NUL, which the
@@ -161,7 +163,7 @@ export function withIsoUpdatedAt<T extends { updatedAt: Date }>(
 export const optionalDate = z.iso.date().nullable();
 
 /** A text the record may lack. An empty string is not "none": the console's adapter maps it to null. */
-export const optionalText = z.string().trim().min(1).nullable();
+export const optionalText = (max: number) => textField(max).trim().min(1).nullable();
 
 /**
  * A link the portal renders as an `href`, or null. Only `https:` and `http:`:
@@ -169,7 +171,7 @@ export const optionalText = z.string().trim().min(1).nullable();
  * `javascript:` or `data:` address there runs on the public page. `http:` stays
  * because the console's `type="url"` field has always accepted it.
  */
-export const webAddress = optionalText.refine(
+export const webAddress = optionalText(URL_MAX).refine(
 	(value) => {
 		if (value === null) return true;
 		try {

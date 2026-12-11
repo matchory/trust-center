@@ -417,4 +417,47 @@ describe('certification operations', () => {
 		});
 		expect(await events('certification.deleted', created.id)).toHaveLength(0);
 	});
+
+	// What Postgres would refuse, or store without limit, is refused before it
+	// is asked (see controls.update).
+	it('a framework, a position and an issuer beyond their bounds, and a NUL, are invalid', async () => {
+		const id = await person();
+		const created = await newCertification(inConsole(id));
+		const refused = async (overrides: Record<string, unknown>) =>
+			caught(run('certifications.update', inConsole(id), updateInput(created, overrides)));
+
+		expect(await refused({ framework: 'x'.repeat(201) })).toMatchObject({
+			code: 'invalid',
+			field: 'framework'
+		});
+		expect(await refused({ issuer: 'x'.repeat(201) })).toMatchObject({
+			code: 'invalid',
+			field: 'issuer'
+		});
+		expect(await refused({ issuer: 'T\u0000V' })).toMatchObject({
+			code: 'invalid',
+			field: 'issuer'
+		});
+		expect(await refused({ position: 3_000_000_000 })).toMatchObject({
+			code: 'invalid',
+			field: 'position'
+		});
+		expect(
+			await caught(
+				run('certifications.create', inConsole(id), {
+					slug: `ops-cert-${randomUUID().slice(0, 8)}`,
+					framework: 'x'.repeat(201),
+					issuer: null
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'framework' });
+		// At the bound it is stored.
+		expect(
+			await run(
+				'certifications.update',
+				inConsole(id),
+				updateInput(created, { framework: 'x'.repeat(200) })
+			)
+		).toMatchObject({ framework: 'x'.repeat(200) });
+	});
 });

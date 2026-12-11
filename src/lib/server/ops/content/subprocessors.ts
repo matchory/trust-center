@@ -22,10 +22,13 @@ import {
 	optionalDate,
 	optionalText,
 	pinUpdatedAt,
-	webAddress,
+	positionField,
 	publishOnly,
 	readTranslationInput,
+	SHORT_TEXT_MAX,
+	textField,
 	translationsInput,
+	webAddress,
 	withIsoUpdatedAt
 } from './shared';
 
@@ -119,10 +122,10 @@ export const createSubprocessorOp = defineOperation({
 	uniqueField: 'slug',
 	input: z.object({
 		slug: slugField,
-		name: z.string().trim().min(1),
-		legalEntity: z.string().trim().min(1),
+		name: textField(SHORT_TEXT_MAX).trim().min(1),
+		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
-		region: z.string().trim().min(1)
+		region: textField(SHORT_TEXT_MAX).trim().min(1)
 	}),
 	output: subprocessorAdmin,
 	run: async (ctx, input) => {
@@ -154,13 +157,13 @@ export const updateSubprocessorOp = defineOperation({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
 		slug: slugField,
-		name: z.string().trim().min(1),
-		legalEntity: z.string().trim().min(1),
+		name: textField(SHORT_TEXT_MAX).trim().min(1),
+		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
-		region: z.string().trim().min(1),
-		position: z.number().int(),
+		region: textField(SHORT_TEXT_MAX).trim().min(1),
+		position: positionField,
 		published: z.boolean(),
-		hostingProvider: optionalText,
+		hostingProvider: optionalText(SHORT_TEXT_MAX),
 		dpaUrl: webAddress,
 		startedAt: optionalDate,
 		endedAt: optionalDate

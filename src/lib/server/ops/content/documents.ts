@@ -24,11 +24,14 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	expectedUpdatedAt,
+	idListField,
 	lockCurrent,
 	optionalDate,
 	pinUpdatedAt,
+	positionField,
 	readTranslationInput,
 	sameSet,
+	textField,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -164,8 +167,8 @@ const updateInput = z.object({
 	slug: slugField,
 	categoryId: z.string().uuid(),
 	tier: z.enum(DOCUMENT_TIERS),
-	position: z.number().int(),
-	groupIds: z.array(z.string().uuid())
+	position: positionField,
+	groupIds: idListField
 });
 
 export const updateDocumentOp = defineOperation({
@@ -410,7 +413,7 @@ export const uploadDocumentFile = defineOperation({
 	input: z.object({
 		documentId: z.string().uuid(),
 		locale: z.string(),
-		filename: z.string().min(1).max(255),
+		filename: textField(255).min(1),
 		contentBase64: z.base64(),
 		validFrom: optionalDate,
 		validUntil: optionalDate

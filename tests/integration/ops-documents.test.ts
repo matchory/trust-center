@@ -569,4 +569,26 @@ describe('document operations', () => {
 			code: 'not_found'
 		});
 	});
+
+	// What Postgres would refuse, or store without limit, is refused before it
+	// is asked (see controls.update).
+	it('a position and access groups beyond their bounds are invalid', async () => {
+		const id = await person();
+		const created = await newDocument(inConsole(id), 'request');
+
+		expect(
+			await caught(
+				run('documents.update', inConsole(id), updateInput(created, { position: 3_000_000_000 }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'position' });
+		expect(
+			await caught(
+				run(
+					'documents.update',
+					inConsole(id),
+					updateInput(created, { groupIds: Array.from({ length: 201 }, () => randomUUID()) })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'groupIds' });
+	});
 });

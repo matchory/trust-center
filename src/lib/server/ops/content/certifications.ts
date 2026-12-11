@@ -22,8 +22,11 @@ import {
 	optionalDate,
 	optionalText,
 	pinUpdatedAt,
+	positionField,
 	publishOnly,
 	readTranslationInput,
+	SHORT_TEXT_MAX,
+	textField,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -111,8 +114,8 @@ export const createCertificationOp = defineOperation({
 	uniqueField: 'slug',
 	input: z.object({
 		slug: slugField,
-		framework: z.string().trim().min(1),
-		issuer: optionalText
+		framework: textField(SHORT_TEXT_MAX).trim().min(1),
+		issuer: optionalText(SHORT_TEXT_MAX)
 	}),
 	output: certificationAdmin,
 	run: async (ctx, input) => {
@@ -143,9 +146,9 @@ export const updateCertificationOp = defineOperation({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
 		slug: slugField,
-		framework: z.string().trim().min(1),
-		issuer: optionalText,
-		position: z.number().int(),
+		framework: textField(SHORT_TEXT_MAX).trim().min(1),
+		issuer: optionalText(SHORT_TEXT_MAX),
+		position: positionField,
 		published: z.boolean(),
 		certificateDocumentId: z.string().uuid().nullable(),
 		validFrom: optionalDate,
