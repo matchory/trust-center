@@ -1039,15 +1039,15 @@ describe('GET /documents/pack', () => {
 		return GET(
 			fakeRequestEvent({
 				params: {},
-				locals: { locale: 'de', requester: null },
+				locals: { locale: 'de', pathLocale: 'de', requester: null },
 				clientAddress: clientAddress ?? (await address('public-pack:ip'))
 			}) as Parameters<typeof GET>[0]
 		);
 	}
 
 	/** The outcome's status; a served archive is abandoned, which frees its slot. */
-	async function statusOf(outcome: Promise<Response>): Promise<number> {
-		const settled = await outcome.catch((cause: { status: number }) => cause);
+	async function statusOf(outcome: Response | Promise<Response>): Promise<number> {
+		const settled = await Promise.resolve(outcome).catch((cause: { status: number }) => cause);
 		if (settled instanceof Response) await settled.body?.cancel();
 		return settled.status;
 	}
@@ -1215,6 +1215,27 @@ describe('GET /documents/pack', () => {
 		}
 	});
 
+	// Every page URL carries its locale, and the hooks give an unprefixed path a
+	// negotiated one: without a refusal here `/documents/pack` would build the
+	// pack too, outside the path `robots.txt` disallows and varying by
+	// `Accept-Language` with nothing saying so.
+	it('answers 404 for GET and HEAD without a locale in the path', async () => {
+		const { GET, HEAD } = await import('../../src/routes/(portal)/documents/pack/+server');
+		const file = await listedFile(`pack-${randomUUID()}.pdf`);
+		const unprefixed = async () =>
+			fakeRequestEvent({
+				params: {},
+				locals: { locale: 'de', pathLocale: null, requester: null },
+				clientAddress: await address('public-pack:ip')
+			}) as Parameters<typeof GET>[0];
+
+		// The same file is served under its locale, so the 404 is the path's.
+		expect(await statusOf(get())).toBe(200);
+		expect(await statusOf(GET(await unprefixed()))).toBe(404);
+		expect(await statusOf(HEAD(await unprefixed()))).toBe(404);
+		expect(await downloadEvents([file.fileId])).toHaveLength(1);
+	});
+
 	// SvelteKit would answer HEAD with GET, building the archive and recording
 	// every file as downloaded though no byte leaves.
 	it('answers HEAD with the headers, building and recording nothing', async () => {
@@ -1224,7 +1245,7 @@ describe('GET /documents/pack', () => {
 		const response = await HEAD(
 			fakeRequestEvent({
 				params: {},
-				locals: { locale: 'de', requester: null },
+				locals: { locale: 'de', pathLocale: 'de', requester: null },
 				clientAddress: await address('public-pack:ip')
 			}) as Parameters<typeof HEAD>[0]
 		);
@@ -1242,7 +1263,7 @@ describe('GET /documents/pack', () => {
 			HEAD(
 				fakeRequestEvent({
 					params: {},
-					locals: { locale: 'de', requester: null },
+					locals: { locale: 'de', pathLocale: 'de', requester: null },
 					clientAddress: ip
 				}) as Parameters<typeof HEAD>[0]
 			);

@@ -80,8 +80,14 @@ export const HEAD: RequestHandler = async (event) => {
 };
 
 /**
- * The limit, then the files: shared by GET and HEAD so the two answer 429 and
- * 404 alike.
+ * The path, the limit, then the files: shared by GET and HEAD so the two
+ * answer 429 and 404 alike.
+ *
+ * The root layout redirects an unprefixed page to its locale, but a layout
+ * load never runs for an endpoint, and the hooks hand an unprefixed path a
+ * negotiated locale. So `/documents/pack` is refused here: served, it would
+ * sit outside the path `robots.txt` disallows and vary by `Accept-Language`
+ * without saying so.
  *
  * Reachable by anyone, and one request reads every public file into memory,
  * so it is limited per address before any work, in its own bucket: the single
@@ -91,6 +97,8 @@ export const HEAD: RequestHandler = async (event) => {
  * subscriber has as many allowances as addresses.
  */
 async function packFileIds(event: RequestEvent, ip: string | null): Promise<string[]> {
+	if (event.locals.pathLocale === null) error(404, 'Not found');
+
 	const db = getDb();
 	const limited = await consumeRateLimit(db, {
 		key: rateLimitKey('public-pack:ip', ip ? limiterAddress(ip) : 'unknown'),

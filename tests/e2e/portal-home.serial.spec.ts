@@ -156,6 +156,9 @@ test.describe('default theme', () => {
 		expect(response.status()).toBe(200);
 		expect(response.headers()['cache-control']).toBe('no-store');
 		expect(response.headers()['set-cookie']).toBeUndefined();
+		// Only under a locale: the unprefixed path is outside what robots.txt
+		// disallows, and the hooks would otherwise negotiate it a language.
+		expect((await page.request.get('/documents/pack')).status()).toBe(404);
 
 		// The fixture's files are English only, and a locale falls back only to
 		// the default one, which here is German: the German page offers no public
