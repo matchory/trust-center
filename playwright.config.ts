@@ -118,12 +118,18 @@ export default defineConfig({
 			// between the two projects does not quietly change which bucket it
 			// spends. ORIGIN is where this server is really reached — the whole
 			// point of the project is that BASE_URL disagrees with it.
+			// RUN_MIGRATIONS and RUN_JOBS off: this server only renders canonical
+			// URLs. The database is migrated before either server starts, and a
+			// second job runner on the same database would drain mail and sweep
+			// rows under the other server's specs.
 			env: {
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: ORIGIN_PREVIEW,
 				PORT: '4174',
 				BASE_URL: CONFIGURED_ORIGIN,
-				DATABASE_URL: databaseUrl
+				DATABASE_URL: databaseUrl,
+				RUN_MIGRATIONS: 'false',
+				RUN_JOBS: 'false'
 			}
 		}
 	]

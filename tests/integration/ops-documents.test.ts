@@ -405,7 +405,9 @@ describe('document operations', () => {
 			const rows = await db
 				.select()
 				.from(schema.pendingAction)
-				.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+				// Without an order the newest row is wherever the heap had room.
+				.orderBy(schema.pendingAction.createdAt);
 			const description = rows.at(-1)!.description;
 			if (text) expect(description).toContain(text);
 			else expect(description).not.toContain('every visitor');
@@ -441,7 +443,7 @@ describe('document operations', () => {
 		});
 	});
 
-	it('set_status archived or draft logs document.archived', async () => {
+	it('set_status draft logs document.unpublished, archived logs document.archived', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id));
 		const published = (await run('documents.set_status', inConsole(id), {
@@ -449,14 +451,101 @@ describe('document operations', () => {
 			expectedUpdatedAt: created.updatedAt,
 			status: 'published'
 		})) as AdminDocument;
-		await run('documents.set_status', inConsole(id), {
+		const drafted = (await run('documents.set_status', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: published.updatedAt,
 			status: 'draft'
-		});
+		})) as AdminDocument;
 
-		const [event] = await events('document.archived', created.id);
-		expect(event).toMatchObject({ meta: { status: 'draft' } });
+		const [unpublished] = await events('document.unpublished', created.id);
+		expect(unpublished).toMatchObject({ meta: { status: 'draft' } });
+		expect(await events('document.archived', created.id)).toHaveLength(0);
+
+		await run('documents.set_status', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: drafted.updatedAt,
+			status: 'archived'
+		});
+		const [archived] = await events('document.archived', created.id);
+		expect(archived).toMatchObject({ meta: { status: 'archived' } });
+	});
+
+	// Agents send ids they made up. One that names nothing is the caller's
+	// mistake on the field that named it, not a database error.
+	it('a category or an access group that does not exist is invalid on that field', async () => {
+		const id = await person();
+		const created = await newDocument(inConsole(id), 'request');
+
+		expect(
+			await caught(
+				run('documents.create', inConsole(id), {
+					slug: `ops-doc-${randomUUID().slice(0, 8)}`,
+					categoryId: randomUUID(),
+					tier: 'public'
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'categoryId' });
+		expect(
+			await caught(
+				run('documents.update', inConsole(id), updateInput(created, { categoryId: randomUUID() }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'categoryId' });
+		expect(
+			await caught(
+				run('documents.update', inConsole(id), updateInput(created, { groupIds: [randomUUID()] }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'groupIds' });
+	});
+
+	// The log is append-only: "returned to draft" for a document that was a
+	// draft all along would stay in it for good.
+	it('set_status to the status a document already has writes nothing and records nothing', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const statusEvents = async () =>
+			(
+				await Promise.all(
+					['document.published', 'document.archived', 'document.unpublished'].map((action) =>
+						events(action, created.id)
+					)
+				)
+			).flat();
+		const set = async (actor: Actor, status: string) =>
+			(await run('documents.set_status', actor, {
+				id: created.id,
+				expectedUpdatedAt: (await get(actor, created.id)).updatedAt,
+				status
+			})) as AdminDocument;
+
+		let changes = 0;
+		for (const status of ['draft', 'published', 'archived']) {
+			// A draft is a draft already; the other two are reached first.
+			if (status !== 'draft') {
+				await set(inConsole(id), status);
+				changes += 1;
+			}
+			expect(await statusEvents()).toHaveLength(changes);
+			const before = await get(agent, created.id);
+
+			// Asked again in the console, and by an agent, which is answered at once:
+			// nothing changes, so there is nothing for its person to confirm.
+			for (const actor of [inConsole(id), agent]) {
+				expect(await set(actor, status)).toMatchObject({ status, updatedAt: before.updatedAt });
+			}
+			expect(await statusEvents()).toHaveLength(changes);
+		}
+		expect(
+			await db
+				.select()
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+		).toHaveLength(0);
+
+		// A real return to draft is still recorded, from archived as from published.
+		await set(inConsole(id), 'draft');
+		expect(await events('document.unpublished', created.id)).toHaveLength(1);
 	});
 
 	it('a pending set_status confirmed after an edit fails as stale', async () => {
@@ -568,5 +657,27 @@ describe('document operations', () => {
 		expect(await caught(run('documents.delete', agent, { id: created.id }))).toMatchObject({
 			code: 'not_found'
 		});
+	});
+
+	// What Postgres would refuse, or store without limit, is refused before it
+	// is asked (see controls.update).
+	it('a position and access groups beyond their bounds are invalid', async () => {
+		const id = await person();
+		const created = await newDocument(inConsole(id), 'request');
+
+		expect(
+			await caught(
+				run('documents.update', inConsole(id), updateInput(created, { position: 3_000_000_000 }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'position' });
+		expect(
+			await caught(
+				run(
+					'documents.update',
+					inConsole(id),
+					updateInput(created, { groupIds: Array.from({ length: 201 }, () => randomUUID()) })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'groupIds' });
 	});
 });

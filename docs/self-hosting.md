@@ -373,7 +373,7 @@ no scheduler to configure.
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions. |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
-| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, and deletes unconfirmed subscriptions whose confirmation token has expired. |
+| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
@@ -2241,10 +2241,18 @@ includes setting its status and uploading and deleting its files.
     document that is not public;
   - changing a document's status (publishing, archiving, returning it to draft),
     always;
-  - uploading or deleting a file of a published document.
+  - uploading or deleting a file of a published document;
+  - changing the position or slug of a published posture statement while more
+    than six are published: the portal shows the first six, so the order
+    decides which.
 
-  A request to publish or withdraw, or to change a document's tier or groups,
-  must change nothing else, so what the person confirms is exactly what it says.
+  A request to publish or withdraw, to change a document's tier or groups, or
+  to move such a posture statement, must change nothing else, so what the
+  person confirms is exactly what it says. A request is confirmed against the
+  record as it was when the agent asked: if the record changed since, or a
+  file was added to or deleted from the document, confirming it fails and
+  nothing is done. One connection may leave 50 requests waiting; a further one
+  is refused until some are decided.
 - **Some deletes are refused outright.** An agent cannot delete a published
   document: it first asks for the status change to be confirmed, then deletes.
   A control group that still holds controls and a document category that still
@@ -2257,7 +2265,8 @@ includes setting its status and uploading and deleting its files.
   show an "Audited by" line.
 - **No silent overwrites.** An agent sends the version it last read with every
   change; if somebody changed the record since, the change is refused.
-- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute.
+- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute; each
+  message of a batch sent in one request counts as one.
 
 ### The JSON API
 
@@ -2291,6 +2300,16 @@ person, through SCIM (§15) or otherwise, stops their agent on its next call.
 **Disconnect** on the Agents page ends a connection at once, and rejects
 anything it was still waiting on. Each person sees and ends their own; an admin
 sees and ends anyone's.
+
+The server ends a connection itself when its credentials turn up in two hands.
+An agent in use renews its access every fifteen minutes with a credential that
+works once; one presented again more than ten seconds after it was used ends
+the connection. Within those ten seconds it is answered a second time, because
+a client whose calls find their access expired together renews twice at once.
+Such a client goes on with one of the two answers. If both are renewed, two
+parties hold the connection, and it ends then. Either way the audit log records
+the connection ended by the system, with the reason, and the person reconnects
+the agent.
 
 ### In the audit log
 

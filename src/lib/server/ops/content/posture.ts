@@ -1,6 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { PORTAL_SECTION_KEYS, POSTURE_LINK_KINDS, POSTURE_STATUSES } from '../../../content-types';
+import {
+	MAX_PUBLIC_POSTURE_STATEMENTS,
+	PORTAL_SECTION_KEYS,
+	POSTURE_LINK_KINDS,
+	POSTURE_STATUSES
+} from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
@@ -8,6 +13,7 @@ import {
 	deletePosture,
 	getPostureForAdmin,
 	listPostureForAdmin,
+	publishedPosture,
 	setPostureTranslation,
 	updatePosture
 } from '../../content/posture';
@@ -17,12 +23,16 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
 	optionalText,
+	pinUpdatedAt,
+	positionField,
 	publishOnly,
 	readTranslationInput,
 	translationsInput,
+	URL_MAX,
 	withIsoUpdatedAt
 } from './shared';
 
@@ -123,9 +133,10 @@ export const createPostureOp = defineOperation({
 export const updatePostureOp = defineOperation({
 	name: 'posture.update',
 	summary:
-		"Change a posture statement's slug, status, position, published flag and link. linkKind names the one link field that is set (linkDocumentId, linkSection or an https linkUrl); the other two must be null, and all three are null for none.",
+		"Change a posture statement's slug, status, position, published flag and link. linkKind names the one link field that is set (linkDocumentId, linkSection or an https linkUrl); the other two must be null, and all three are null for none. Publishing and withdrawing wait for your person and must be the only change; so does moving or renaming a published statement while more than six are published, because the portal shows six.",
 	role: 'approver',
 	uniqueField: 'slug',
+	foreignKeyFields: { posture_statement_link_document_id_document_id_fk: 'linkDocumentId' },
 	input: z
 		.object({
 			id: z.string().uuid(),
@@ -135,8 +146,8 @@ export const updatePostureOp = defineOperation({
 			linkKind: z.enum(POSTURE_LINK_KINDS),
 			linkDocumentId: z.uuid().nullable(),
 			linkSection: z.enum(PORTAL_SECTION_KEYS).nullable(),
-			linkUrl: optionalText,
-			position: z.number().int(),
+			linkUrl: optionalText(URL_MAX),
+			position: positionField,
 			published: z.boolean()
 		})
 		// Exactly the field the kind names is filled in. Mirrors
@@ -179,10 +190,11 @@ export const updatePostureOp = defineOperation({
 			})
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id));
-		return row ?? null;
+		if (!row) return null;
+		return { ...row, publishedCount: await ctx.db.$count(postureStatement, publishedPosture()) };
 	},
-	agent: (input, current) =>
-		publishOnly(input, current, {
+	agent: (input, current) => {
+		const mode = publishOnly(input, current, {
 			published: (row) => row.published,
 			compare: [
 				'slug',
@@ -194,9 +206,36 @@ export const updatePostureOp = defineOperation({
 				'position'
 			],
 			field: 'published'
-		}),
-	describe: (input, current) =>
-		`${input.published ? 'Publish' : 'Withdraw'} the posture statement ${current?.slug ?? input.slug}`,
+		});
+		if (mode === 'confirm' || !current?.published) return mode;
+		// The portal shows the first six published statements by position, then
+		// slug (`listPublicPostureStatements`). Past six, a published statement's
+		// place decides which ones visitors see, so moving it is decided as a
+		// withdrawal is. Any move, not only one across the sixth place: which six
+		// a visitor gets also depends on which have a translation they can read.
+		const moves = input.position !== current.position || input.slug !== current.slug;
+		if (!moves || current.publishedCount <= MAX_PUBLIC_POSTURE_STATEMENTS) return 'allowed';
+		const nothingElse =
+			input.status === current.status &&
+			input.linkKind === current.linkKind &&
+			input.linkDocumentId === current.linkDocumentId &&
+			input.linkSection === current.linkSection &&
+			input.linkUrl === current.linkUrl;
+		if (!nothingElse) {
+			throw new OpError('invalid', {
+				field: input.position !== current.position ? 'position' : 'slug',
+				detail: `more than ${MAX_PUBLIC_POSTURE_STATEMENTS} statements are published, so moving a published one must change nothing else; save the other changes first, then ask for the move alone`
+			});
+		}
+		return 'confirm';
+	},
+	describe: (input, current) => {
+		if (!current || input.published !== current.published) {
+			return `${input.published ? 'Publish' : 'Withdraw'} the posture statement ${current?.slug ?? input.slug}`;
+		}
+		const renamed = input.slug === current.slug ? '' : ` and rename it ${input.slug}`;
+		return `Move the published posture statement ${current.slug} to position ${input.position}${renamed}; more than ${MAX_PUBLIC_POSTURE_STATEMENTS} are published, so this can change which ${MAX_PUBLIC_POSTURE_STATEMENTS} the portal shows`;
+	},
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
 		const meta = {
@@ -258,7 +297,11 @@ export const deletePostureOp = defineOperation({
 	// visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: postureStatement.slug, published: postureStatement.published })
+			.select({
+				slug: postureStatement.slug,
+				published: postureStatement.published,
+				updatedAt: postureStatement.updatedAt
+			})
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id))
 			// Locked: the runner decides the mode from this in the delete's own
@@ -269,9 +312,13 @@ export const deletePostureOp = defineOperation({
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current) =>
 		`Delete the published posture statement ${current?.slug ?? input.id}`,
-	input: byId,
+	pin: pinUpdatedAt,
+	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
+		if (input.expectedUpdatedAt) {
+			await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
+		}
 		if (!(await deletePosture(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'posture.deleted',

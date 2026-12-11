@@ -1,7 +1,11 @@
+import { and, eq, gt, isNull } from 'drizzle-orm';
 import { getConfig } from '../config';
 import type { Db } from '../db';
+import { oauthGrant, oauthToken, staffUser } from '../db/schema';
 import { assertRedirectAllowed, resolveClient, type ResolvedClient } from './clients';
 import { OAuthError, type OAuthErrorCode } from './errors';
+import { createGrant } from './grants';
+import { issueCode } from './tokens';
 
 export interface AuthorizeRequest {
 	client: ResolvedClient;
@@ -111,4 +115,69 @@ export async function validateAuthorizeRequest(
 	}
 
 	return { client, redirectUri, codeChallenge: codeChallenge!, state, resource: resource! };
+}
+
+/**
+ * The person's approval of `request`: its grant and a code for it.
+ *
+ * A consent form submitted twice (a double click, a resubmit after a slow
+ * answer) carries the same request, and its PKCE challenge is the client's
+ * random per request. So a live grant of this person, client and resource
+ * that already has a code for this challenge and redirect is this same
+ * consent: it is reused, with a second code, rather than doubled. Two
+ * connections a person makes on purpose never share a challenge. The person's
+ * row is locked for the check, so two submits at once cannot both find
+ * nothing.
+ *
+ * Only while that code has not expired, which is as long as a resubmit can be
+ * the same act. A spent code row is kept for the grant's life and the form is
+ * not single-use, so without the bound the same form posted months later
+ * would mint a code on the old grant with no event; past it, the submit is a
+ * consent of its own, with its own grant and `oauth_grant.created`.
+ */
+export async function approveAuthorization(
+	db: Db,
+	request: AuthorizeRequest,
+	input: { staffId: string; ip?: string }
+): Promise<string> {
+	return db.transaction(async (raw) => {
+		// A transaction carries the same query API as `Db`, which is all these use.
+		const tx = raw as unknown as Db;
+		await tx
+			.select({ id: staffUser.id })
+			.from(staffUser)
+			.where(eq(staffUser.id, input.staffId))
+			.for('update');
+		const [existing] = await tx
+			.select({ id: oauthGrant.id })
+			.from(oauthGrant)
+			.innerJoin(oauthToken, eq(oauthToken.grantId, oauthGrant.id))
+			.where(
+				and(
+					eq(oauthGrant.staffUserId, input.staffId),
+					eq(oauthGrant.clientId, request.client.id),
+					eq(oauthGrant.resource, request.resource),
+					isNull(oauthGrant.revokedAt),
+					eq(oauthToken.kind, 'code'),
+					eq(oauthToken.codeChallenge, request.codeChallenge),
+					eq(oauthToken.redirectUri, request.redirectUri),
+					gt(oauthToken.expiresAt, new Date())
+				)
+			)
+			.limit(1);
+		const grantId =
+			existing?.id ??
+			(await createGrant(tx, {
+				staffId: input.staffId,
+				clientId: request.client.id,
+				clientHost: request.client.host,
+				resource: request.resource,
+				ip: input.ip
+			}));
+		return issueCode(tx, {
+			grantId,
+			codeChallenge: request.codeChallenge,
+			redirectUri: request.redirectUri
+		});
+	});
 }

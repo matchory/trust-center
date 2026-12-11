@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { oauthClient, oauthGrant, oauthToken } from '../../src/lib/server/db/schema';
@@ -141,4 +141,38 @@ test('a consent form not issued to this session is refused', async ({ page, requ
 		maxRedirects: 0
 	});
 	expect(forged.status()).toBe(403);
+});
+
+// A double click sends the form twice; the second is the same consent, not a
+// second connection (`OPS-1A-MINORS`).
+test('a consent form submitted twice creates one grant', async ({ page }) => {
+	await signInAsAdmin(page);
+	const request = query('s6');
+	await page.goto(`/en/admin/oauth/consent?${request}`);
+	const form = page.locator('form', { has: page.getByTestId('consent-approve') });
+	const body = {
+		request: await form.locator('input[name="request"]').inputValue(),
+		token: await form.locator('input[name="token"]').inputValue()
+	};
+	const approve = () =>
+		page.request.post(`/en/admin/oauth/consent?${body.request}&/approve`, {
+			form: body,
+			headers: { origin: new URL(test.info().project.use.baseURL!).origin },
+			maxRedirects: 0
+		});
+
+	const answers = await Promise.all([approve(), approve()]);
+
+	for (const answer of answers) expect(answer.status()).toBe(200);
+	const codes = await db
+		.select({ grantId: oauthToken.grantId })
+		.from(oauthToken)
+		.where(
+			and(
+				eq(oauthToken.kind, 'code'),
+				eq(oauthToken.codeChallenge, new URLSearchParams(request).get('code_challenge')!)
+			)
+		);
+	expect(codes).toHaveLength(2);
+	expect(new Set(codes.map((code) => code.grantId)).size).toBe(1);
 });
