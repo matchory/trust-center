@@ -1,5 +1,14 @@
 import { sql } from 'drizzle-orm';
-import { check, index, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+	check,
+	index,
+	jsonb,
+	pgTable,
+	text,
+	timestamp,
+	uuid,
+	type AnyPgColumn
+} from 'drizzle-orm/pg-core';
 import { staffUser } from './staff';
 
 /**
@@ -59,6 +68,13 @@ export const oauthToken = pgTable(
 		grantId: uuid('grant_id')
 			.notNull()
 			.references(() => oauthGrant.id),
+		/**
+		 * The refresh token a refresh token was issued from. A token presented
+		 * twice inside the grace period is the parent of two, and both of those
+		 * being renewed is how two holders of one grant are told from one client
+		 * that raced itself (`refresh` in oauth/tokens.ts).
+		 */
+		parentId: uuid('parent_id').references((): AnyPgColumn => oauthToken.id),
 		kind: text('kind').$type<OAuthTokenKind>().notNull(),
 		tokenHash: text('token_hash').notNull().unique(),
 		codeChallenge: text('code_challenge'),
@@ -75,6 +91,9 @@ export const oauthToken = pgTable(
 	},
 	(table) => [
 		index('oauth_token_grant_idx').on(table.grantId),
+		// A token's siblings are read on every refresh, and its children looked
+		// for by the foreign key on every delete.
+		index('oauth_token_parent_idx').on(table.parentId),
 		check('oauth_token_kind_check', sql`${table.kind} IN ('code', 'access', 'refresh')`)
 	]
 );

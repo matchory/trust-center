@@ -2276,6 +2276,16 @@ person, through SCIM (§15) or otherwise, stops their agent on its next call.
 anything it was still waiting on. Each person sees and ends their own; an admin
 sees and ends anyone's.
 
+The server ends a connection itself when its credentials turn up in two hands.
+An agent in use renews its access every fifteen minutes with a credential that
+works once; one presented again more than ten seconds after it was used ends
+the connection. Within those ten seconds it is answered a second time, because
+a client whose calls find their access expired together renews twice at once.
+Such a client goes on with one of the two answers. If both are renewed, two
+parties hold the connection, and it ends then. Either way the audit log records
+the connection ended by the system, with the reason, and the person reconnects
+the agent.
+
 ### In the audit log
 
 An event made through an agent reads as the person, followed by "through agent"

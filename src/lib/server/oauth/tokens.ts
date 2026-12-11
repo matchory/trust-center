@@ -1,5 +1,19 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { and, eq, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import {
+	and,
+	eq,
+	gt,
+	inArray,
+	isNotNull,
+	isNull,
+	lt,
+	lte,
+	ne,
+	notExists,
+	or,
+	sql
+} from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import type { Db } from '../db';
@@ -29,13 +43,25 @@ const LAST_USED_GRANULARITY_MS = 5 * 60_000;
  *
  * Within these seconds a spent token is issued **one** more token set, claimed
  * by a conditional update on `reissued_at`; any further re-presentation is
- * refused. The trade-off: a thief who replays a stolen token right after the
- * client rotated it can win that one set, and the grant is not revoked; the
- * set is audited as `oauth_grant.refresh_reissued`, so that case can at least
- * be found afterwards.
- * Outside the window, reuse still ends the grant. Returning the first
- * refresh's own set instead would need it kept recoverably, and tokens are
- * stored only as digests; one set for a few seconds is the smaller exposure.
+ * refused. Outside the window, reuse still ends the grant. Returning the
+ * first refresh's own set instead would need it kept recoverably, and tokens
+ * are stored only as digests.
+ *
+ * The extra set may go to a thief: one who presents a stolen token within
+ * these seconds of the client, before it or after it, is issued a set of
+ * their own, and neither party ever presents the spent token again. What
+ * tells that from a client racing itself is what happens next. A client
+ * handed two sets keeps one and never presents the other; two parties each
+ * renew their own. So every refresh token records the one it was issued
+ * from (`parent_id`), and renewing a token whose sibling has been renewed
+ * too ends the grant (`siblingSpent`). The thief's exposure is what it is
+ * without a grace period: until the second of the two renews, which for a
+ * client in use is one access token's lifetime. The set is also audited as
+ * `oauth_grant.refresh_reissued` when it is issued.
+ *
+ * A client that keeps both sets and renews with both (two processes that
+ * raced, each holding its own answer) is not told from two parties and loses
+ * the grant, as it lost it at once before there was a grace period.
  *
  * A re-presentation past the one extra set is refused without revoking. Three
  * refreshes at once from one client is a burst, not a theft, and ending the
@@ -79,6 +105,7 @@ async function issue(
 		now: Date;
 		codeChallenge?: string;
 		redirectUri?: string;
+		parentId?: string;
 	}
 ): Promise<string> {
 	// Distinct prefixes from `/api/v1` tokens, so a token in a log or a paste
@@ -90,17 +117,28 @@ async function issue(
 		tokenHash: digest(token),
 		codeChallenge: input.codeChallenge,
 		redirectUri: input.redirectUri,
+		parentId: input.parentId,
 		expiresAt: new Date(input.now.getTime() + input.ttlMs)
 	});
 	return token;
 }
 
-async function tokenSet(db: Db, grantId: string, now: Date): Promise<TokenSet> {
+/**
+ * An access token and a refresh token. `parentId` is the refresh token they
+ * were issued for, recorded on the new refresh token; a code's have none.
+ */
+async function tokenSet(db: Db, grantId: string, now: Date, parentId?: string): Promise<TokenSet> {
 	return {
 		access_token: await issue(db, { grantId, kind: 'access', ttlMs: ACCESS_TTL_MS, now }),
 		token_type: 'Bearer',
 		expires_in: ACCESS_TTL_MS / 1000,
-		refresh_token: await issue(db, { grantId, kind: 'refresh', ttlMs: REFRESH_TTL_MS, now })
+		refresh_token: await issue(db, {
+			grantId,
+			kind: 'refresh',
+			ttlMs: REFRESH_TTL_MS,
+			now,
+			parentId
+		})
 	};
 }
 
@@ -125,6 +163,7 @@ async function lookup(db: Db, token: string, kind: OAuthTokenKind) {
 		.select({
 			id: oauthToken.id,
 			grantId: oauthToken.grantId,
+			parentId: oauthToken.parentId,
 			codeChallenge: oauthToken.codeChallenge,
 			redirectUri: oauthToken.redirectUri,
 			expiresAt: oauthToken.expiresAt,
@@ -168,6 +207,30 @@ async function reissue(db: Db, id: string): Promise<boolean> {
 		.where(and(eq(oauthToken.id, id), isNull(oauthToken.reissuedAt), withinGrace()))
 		.returning({ id: oauthToken.id });
 	return rows.length > 0;
+}
+
+/**
+ * Whether another refresh token issued from the same one has been renewed.
+ * Only a token presented twice inside the grace period has two children, so
+ * this is false for every token of a grant that never used it.
+ *
+ * It reads spent rows only, which `sweepOAuthTokens` keeps for the grant's
+ * life: a sibling that lapsed unused, kept or swept, is not counted.
+ */
+async function siblingSpent(db: Db, row: { id: string; parentId: string | null }) {
+	if (!row.parentId) return false;
+	const [sibling] = await db
+		.select({ id: oauthToken.id })
+		.from(oauthToken)
+		.where(
+			and(
+				eq(oauthToken.parentId, row.parentId),
+				ne(oauthToken.id, row.id),
+				isNotNull(oauthToken.usedAt)
+			)
+		)
+		.limit(1);
+	return sibling !== undefined;
 }
 
 function pkceMatches(verifier: string, challenge: string | null): boolean {
@@ -255,13 +318,30 @@ export async function refresh(
 		return new OAuthError('invalid_grant', 'refresh token already used');
 	};
 	if (row.usedAt && !row.withinGrace) throw await replayed();
+	// The same conclusion from the other direction: this token is one of two
+	// sets issued for one refresh token, and the other has been renewed.
+	const forked = async () => {
+		await revokeGrant(db, {
+			grantId: row.grantId,
+			byStaffId: null,
+			reason: 'refresh_reused',
+			now
+		});
+		return new OAuthError('invalid_grant', 'a refresh token issued alongside this one was used');
+	};
 
 	// Every refusal that is not a replay leaves the token unspent, so the same
 	// token works once the reason is gone: a person past the sign-in window
 	// reconnects with one sign-in, and a request naming another client or
 	// resource cannot burn the real client's token.
 	if (row.revokedAt) throw new OAuthError('invalid_grant', 'grant revoked');
-	if (row.expiresAt <= now) throw new OAuthError('invalid_grant', 'refresh token expired');
+	if (row.expiresAt <= now) {
+		// A lapsed token cannot be renewed, so it would never reach the check
+		// below. Whoever presents it still holds the second of two sets, and if
+		// the first was renewed, somebody else has been using the grant since.
+		if (!row.usedAt && (await siblingSpent(db, row))) throw await forked();
+		throw new OAuthError('invalid_grant', 'refresh token expired');
+	}
 	if (row.clientIdUrl !== input.clientIdUrl) {
 		throw new OAuthError('invalid_grant', 'refresh token issued to another client');
 	}
@@ -292,19 +372,35 @@ export async function refresh(
 	const tokens = row.usedAt
 		? null
 		: await db.transaction(async (tx) => {
+				// The token this one was issued from is the lock its sibling takes
+				// too. Without it, both renewed in the same instant would each read
+				// the other as unspent, the spend not yet committed, and both would
+				// be served. Under it the second waits for the first to commit and
+				// then sees it. `no key update`, as a row lock that changes no key.
+				if (row.parentId) {
+					await tx
+						.select({ id: oauthToken.id })
+						.from(oauthToken)
+						.where(eq(oauthToken.id, row.parentId))
+						.for('no key update');
+					if (await siblingSpent(tx, row)) return 'forked' as const;
+				}
 				if (!(await spend(tx, row.id))) return null;
-				const issued = await tokenSet(tx, row.grantId, now);
+				const issued = await tokenSet(tx, row.grantId, now, row.id);
 				await recordIssued(tx, 'oauth_grant.token_refreshed', row, input.caller);
 				return issued;
 			});
+	// Revoked once that transaction is over: thrown inside it, the revocation
+	// would have to commit in a transaction that is being rolled back.
+	if (tokens === 'forked') throw await forked();
 	if (tokens) return tokens;
 
 	// The extra set is recorded with the claim and the issue, in one
-	// transaction. If a thief's replay won it, the grant now has two live
-	// refresh chains that reuse detection can never tell apart; this row is the
-	// only trace of that, so it must exist exactly when the set does. The actor
-	// is the system, as for a revocation on reuse: nothing here says whether the
-	// real client or somebody else presented the token.
+	// transaction. If a thief's replay won it, the grant has two live refresh
+	// chains until both have been renewed once (`siblingSpent`); until then this
+	// row is the only trace of that, so it must exist exactly when the set does.
+	// The actor is the system, as for a revocation on reuse: nothing here says
+	// whether the real client or somebody else presented the token.
 	return db.transaction(async (tx) => {
 		if (!(await reissue(tx, row.id))) {
 			throw new OAuthError('invalid_grant', 'refresh token already used');
@@ -316,7 +412,7 @@ export async function refresh(
 			subjectId: row.grantId,
 			meta: { clientHost: row.clientHost }
 		});
-		return tokenSet(tx, row.grantId, now);
+		return tokenSet(tx, row.grantId, now, row.id);
 	});
 }
 
@@ -337,20 +433,42 @@ export async function refresh(
  * end the grant, not as an unknown token. The rows go when the grant is
  * revoked.
  *
+ * One kind of unspent token is kept past its expiry: the second of two sets
+ * issued for one refresh token (see `REFRESH_REUSE_GRACE_MS`), while the first
+ * has been renewed or still can be. If a thief renewed the first, the client
+ * coming back after its own has lapsed must still end the grant, and a row
+ * that was swept would read as an unknown token and end nothing. A client
+ * that dropped the set never presents it, so keeping it costs a row. Once
+ * both have lapsed unused, neither can give anything away and both go.
+ *
  * The grant rows stay: `audit_event.actor_grant_id` names them for good.
  */
 export async function sweepOAuthTokens(db: Db, now: Date = new Date()): Promise<void> {
-	await db
-		.delete(oauthToken)
-		.where(
-			or(
-				and(isNull(oauthToken.usedAt), lte(oauthToken.expiresAt, now)),
-				inArray(
-					oauthToken.grantId,
-					db.select({ id: oauthGrant.id }).from(oauthGrant).where(isNotNull(oauthGrant.revokedAt))
+	const sibling = alias(oauthToken, 'sibling');
+	await db.delete(oauthToken).where(
+		or(
+			and(
+				isNull(oauthToken.usedAt),
+				lte(oauthToken.expiresAt, now),
+				notExists(
+					db
+						.select({ id: sibling.id })
+						.from(sibling)
+						.where(
+							and(
+								eq(sibling.parentId, oauthToken.parentId),
+								ne(sibling.id, oauthToken.id),
+								or(isNotNull(sibling.usedAt), gt(sibling.expiresAt, now))
+							)
+						)
 				)
+			),
+			inArray(
+				oauthToken.grantId,
+				db.select({ id: oauthGrant.id }).from(oauthGrant).where(isNotNull(oauthGrant.revokedAt))
 			)
-		);
+		)
+	);
 }
 
 /**
@@ -434,6 +552,7 @@ async function recordIssued(
 const REFUSAL_REASONS: Record<string, string> = {
 	'code already used': 'code_reused',
 	'refresh token already used': 'refresh_reused',
+	'a refresh token issued alongside this one was used': 'refresh_reused',
 	'grant revoked': 'grant_revoked',
 	'code expired': 'code_expired',
 	'refresh token expired': 'refresh_expired',

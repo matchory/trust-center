@@ -19,7 +19,8 @@ import {
 	refresh,
 	REFRESH_REUSE_GRACE_MS,
 	sweepOAuthTokens,
-	verifyAccessToken
+	verifyAccessToken,
+	type TokenSet
 } from '../../src/lib/server/oauth/tokens';
 import { seedStaff } from '../setup/fixtures';
 
@@ -417,9 +418,9 @@ describe('refresh tokens', () => {
 		expect(await reissuedEvents(context.grantId)).toHaveLength(1);
 	});
 
-	// The extra set may have gone to a thief, and then the grant has two live
-	// refresh chains that reuse detection cannot tell apart: the audit row is the
-	// only trace, so it must arrive with the set and only with it.
+	// The extra set may have gone to a thief, and until both sets have been
+	// renewed nothing else says so: the audit row must arrive with the set and
+	// only with it.
 	it('the extra set inside the grace period is audited, once, as the system', async () => {
 		const context = await setup();
 		const first = await tokensFor(context);
@@ -483,6 +484,107 @@ describe('refresh tokens', () => {
 			)
 		).toMatchObject({ code: 'invalid_grant' });
 		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+	});
+
+	/**
+	 * A refresh token presented twice inside the grace period, as a thief and
+	 * the real client would, or one client racing itself: the two sets it was
+	 * issued, and a way to renew with either.
+	 */
+	async function twoSets() {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const renew = (refreshToken: string) =>
+			refresh(db, { refreshToken, clientIdUrl: context.clientIdUrl, resource: MCP });
+		const a = await renew(first.refresh_token);
+		const b = await renew(first.refresh_token);
+		return { context, renew, a, b };
+	}
+
+	const revocations = (grantId: string) =>
+		db
+			.select()
+			.from(auditEvent)
+			.where(and(eq(auditEvent.action, 'oauth_grant.revoked'), eq(auditEvent.subjectId, grantId)));
+
+	// The extra set may have gone to a thief. Neither party presents the spent
+	// token again, so reuse of it is never seen; what gives them away is that
+	// both sets are renewed, where one client keeps one and drops the other.
+	it.each([
+		['the first set, then the second', (sets: { a: TokenSet; b: TokenSet }) => [sets.a, sets.b]],
+		['the second set, then the first', (sets: { a: TokenSet; b: TokenSet }) => [sets.b, sets.a]]
+	])('both sets of a twice-used token being renewed ends the grant: %s', async (_name, order) => {
+		const { context, renew, a, b } = await twoSets();
+		const [early, late] = order({ a, b }) as [TokenSet, TokenSet];
+
+		// Whoever renews first is alone so far, and is served.
+		const continued = await renew(early.refresh_token);
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+
+		// The other set renewed as well: two parties hold the grant.
+		expect(await refusal(renew(late.refresh_token))).toMatchObject({ code: 'invalid_grant' });
+		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+		expect(await revocations(context.grantId)).toMatchObject([
+			{ actorType: 'system', meta: { reason: 'refresh_reused' } }
+		]);
+		for (const set of [continued, early, late]) {
+			expect(await refusal(verifyAccessToken(db, set.access_token, MCP))).toMatchObject({
+				code: 'invalid_token'
+			});
+		}
+	});
+
+	// However far the first party has rotated by the time the second renews.
+	// The sibling is found through the token both sets were issued from, not by
+	// comparing live tokens.
+	it('a set renewed many times over is still caught when the other set is renewed', async () => {
+		const { context, renew, a, b } = await twoSets();
+		let current = a;
+		for (let i = 0; i < 4; i++) current = await renew(current.refresh_token);
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+
+		expect(await refusal(renew(b.refresh_token))).toMatchObject({ code: 'invalid_grant' });
+		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+	});
+
+	// Both sets renewed in the same instant: neither sees the other's spend
+	// committed, so each locks the token they were issued from before looking.
+	it('both sets renewed at once still end the grant', async () => {
+		for (let round = 0; round < 5; round++) {
+			const { context, renew, a, b } = await twoSets();
+
+			const results = await Promise.allSettled([renew(a.refresh_token), renew(b.refresh_token)]);
+
+			expect(results.filter((result) => result.status === 'fulfilled').length).toBeLessThan(2);
+			expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+			expect(await revocations(context.grantId)).toHaveLength(1);
+		}
+	});
+
+	// One client racing itself is handed two sets, keeps one and never presents
+	// the other. It must go on renewing for good, racing itself again or not.
+	it('a client that keeps one of its two sets renews indefinitely', async () => {
+		const { context, renew, a, b } = await twoSets();
+		let current = b;
+		for (let i = 0; i < 6; i++) {
+			const [one, other] = await Promise.all([
+				renew(current.refresh_token),
+				renew(current.refresh_token)
+			]);
+			current = i % 2 === 0 ? one : other;
+		}
+		current = await renew(current.refresh_token);
+
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+		expect(await verifyAccessToken(db, current.access_token, MCP)).toMatchObject({
+			grantId: context.grantId
+		});
+		// The set it dropped at the start was never presented, and still is not.
+		const [dropped] = await db
+			.select({ usedAt: oauthToken.usedAt })
+			.from(oauthToken)
+			.where(eq(oauthToken.tokenHash, hashOf(a.refresh_token)));
+		expect(dropped).toEqual({ usedAt: null });
 	});
 
 	it('refresh refused after sign-in window', async () => {
@@ -728,6 +830,65 @@ describe('sweeping tokens', () => {
 			)
 		).toMatchObject({ code: 'invalid_grant' });
 		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+	});
+
+	/** A refresh token presented twice inside the grace period, and its two sets. */
+	async function twoSets() {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const renew = (refreshToken: string) =>
+			refresh(db, { refreshToken, clientIdUrl: context.clientIdUrl, resource: MCP });
+		const a = await renew(first.refresh_token);
+		const b = await renew(first.refresh_token);
+		return { context, renew, a, b };
+	}
+
+	// The other party may renew only after 30 idle days, with a token that has
+	// lapsed. Its row is what says two sets were issued and one was used, so
+	// the sweep keeps it, and presenting it ends the grant as a live one would.
+	it('keeps a lapsed set whose twin was renewed, and presenting it ends the grant', async () => {
+		const { context, renew, a, b } = await twoSets();
+		await renew(a.refresh_token);
+		await expire(b.refresh_token, new Date(Date.now() - 1000));
+
+		await sweepOAuthTokens(db);
+
+		expect(await exists(b.refresh_token)).toBe(true);
+		expect(await refusal(renew(b.refresh_token))).toMatchObject({ code: 'invalid_grant' });
+		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+	});
+
+	// The set one client dropped lapses and is kept the same way. Nobody
+	// presents it, so it must never count against the set in use.
+	it('a dropped set that lapsed never ends the grant of the set in use', async () => {
+		const { context, renew, a, b } = await twoSets();
+		let current = await renew(a.refresh_token);
+		await expire(b.refresh_token, new Date(Date.now() - 1000));
+
+		await sweepOAuthTokens(db);
+		for (let i = 0; i < 3; i++) current = await renew(current.refresh_token);
+		await sweepOAuthTokens(db);
+
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+		expect(await verifyAccessToken(db, current.access_token, MCP)).toMatchObject({
+			grantId: context.grantId
+		});
+	});
+
+	// Two sets nobody renewed: while one could still be, the other's row is
+	// kept for it to be compared with; once both have lapsed there is nothing
+	// either could give away, and both go.
+	it('deletes two lapsed sets of one token only once neither can be renewed', async () => {
+		const { a, b } = await twoSets();
+		await expire(b.refresh_token, new Date(Date.now() - 1000));
+
+		await sweepOAuthTokens(db);
+		expect(await exists(b.refresh_token)).toBe(true);
+
+		await expire(a.refresh_token, new Date(Date.now() - 1000));
+		await sweepOAuthTokens(db);
+		expect(await exists(a.refresh_token)).toBe(false);
+		expect(await exists(b.refresh_token)).toBe(false);
 	});
 
 	it('deletes every token of a revoked grant, and keeps the grant', async () => {
