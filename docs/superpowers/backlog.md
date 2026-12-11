@@ -119,6 +119,13 @@ The specs they cite are not in the repository; the entry is the record.
     credentials this project does not have. Both premises hold against MinIO and are what the S3
     documentation specifies; the recipe is minutes once credentials exist (PUT, PUT the same key
     again and expect a second version, then a governance delete without and with the bypass right).
+  - **`ANALYTICS-TOP-FLAKE` — `analytics.test.ts` fails in some full integration runs.**
+    "splits public from gated and ranks documents" failed in two of five full runs during #114
+    (`expected undefined to be 2`: its document was not in `result.top`) and passes alone every
+    time. Likely cause, not yet proven: `downloads()` ranks only the top 10, and `audit_event` is
+    append-only, so download events other files write to the shared database stay and can outrank
+    or tie this file's two. A fix would rank within the test's own documents, or assert on a
+    query that is not capped, rather than clean up.
   - **`LOGIN-SCIM-LOCK-ORDER` — a deadlock older than auto-connect.** `reconcileLogin` takes the
     person (`NO KEY UPDATE`) and then the SCIM record (`FOR UPDATE`); SCIM `enforce` takes the record
     and then the person. Found by the auto-connect security review (#114), outside its diff.
