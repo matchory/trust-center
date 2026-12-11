@@ -1,8 +1,8 @@
 import { Resolver } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { oauthClient } from '../db/schema';
+import { oauthClient, oauthGrant } from '../db/schema';
 import { OAuthError } from './errors';
 import { fetchPinned, isPublicAddress, type PinnedResponse } from './fetch-guard';
 
@@ -154,6 +154,23 @@ export async function resolveClient(
 		})
 		.returning();
 	return fromRow(row!.id, clientIdUrl, row!);
+}
+
+/**
+ * Deletes clients nobody consented to, a day after their document was last
+ * fetched. Asking `/oauth/authorize` about a client is enough to store one,
+ * and that endpoint is open to anyone. A client with a grant stays, however
+ * old and whether or not the grant is live: grants are never deleted and name
+ * their client. A day is the longest a document is cached for, so nothing
+ * deleted here would have been served without a fresh fetch.
+ */
+export async function sweepUnusedClients(db: Db): Promise<void> {
+	await db.delete(oauthClient).where(
+		sql`${oauthClient.fetchedAt} < now() - make_interval(hours => 24)
+			    AND NOT EXISTS (
+				    SELECT 1 FROM ${oauthGrant} WHERE ${oauthGrant.clientId} = ${oauthClient.id}
+			    )`
+	);
 }
 
 interface ClientDocument {

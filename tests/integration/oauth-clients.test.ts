@@ -7,14 +7,16 @@ import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { oauthClient } from '../../src/lib/server/db/schema';
+import { oauthClient, oauthGrant, staffUser } from '../../src/lib/server/db/schema';
+import { seedStaff } from '../setup/fixtures';
 import {
 	assertRedirectAllowed,
 	resolveAll,
 	resolveClient,
+	sweepUnusedClients,
 	type DocumentResponse
 } from '../../src/lib/server/oauth/clients';
 import { fetchPinned, isPublicAddress } from '../../src/lib/server/oauth/fetch-guard';
@@ -423,6 +425,57 @@ describe('resolveAll', () => {
 			expect(Date.now() - started).toBeLessThan(3000);
 		} finally {
 			server.close();
+		}
+	});
+});
+
+// Anyone who asks `/oauth/authorize` about a client makes a row for it, and
+// most are never consented to.
+describe('sweepUnusedClients', () => {
+	const DAY = 86_400_000;
+
+	async function client(fetchedAt: Date): Promise<string> {
+		const [row] = await db
+			.insert(oauthClient)
+			.values({
+				clientIdUrl: clientUrl(),
+				host: 'agent.example',
+				metadata: {},
+				fetchedAt,
+				cacheUntil: new Date(fetchedAt.getTime() + 300_000)
+			})
+			.returning({ id: oauthClient.id });
+		return row!.id;
+	}
+
+	it('deletes a client nobody consented to, a day after it was last fetched', async () => {
+		const stale = await client(new Date(Date.now() - DAY - 60_000));
+		const recent = await client(new Date(Date.now() - DAY + 60_000));
+		// Consented to once, and the grant since ended: grants are never deleted
+		// and name their client, so the client stays.
+		const granted = await client(new Date(Date.now() - 30 * DAY));
+		const staffId = await seedStaff(db);
+		const [grant] = await db
+			.insert(oauthGrant)
+			.values({
+				staffUserId: staffId,
+				clientId: granted,
+				clientHost: 'agent.example',
+				resource: 'https://trust.example.com/mcp',
+				revokedAt: new Date()
+			})
+			.returning({ id: oauthGrant.id });
+		try {
+			await sweepUnusedClients(db);
+
+			const left = await db
+				.select({ id: oauthClient.id })
+				.from(oauthClient)
+				.where(inArray(oauthClient.id, [stale, recent, granted]));
+			expect(left.map((row) => row.id).sort()).toEqual([recent, granted].sort());
+		} finally {
+			await db.delete(oauthGrant).where(eq(oauthGrant.id, grant!.id));
+			await db.delete(staffUser).where(eq(staffUser.id, staffId));
 		}
 	});
 });
