@@ -21,6 +21,7 @@ import {
 	recordRequirements,
 	RequirementNotRenderable
 } from '../nda/requirements';
+import { replyToAddress } from '../mail/address';
 import { enqueueEmail } from '../mail/queue';
 import { countGrantDocuments, countGrantScope, createGrant, grantIsLive } from './grants';
 import { labelIdsForDomain } from './labels';
@@ -428,7 +429,11 @@ export function questionReplyTo(
 	staffEmail: string | null | undefined,
 	staffNotificationEmail: string | null | undefined
 ): string | null {
-	return staffEmail?.trim() || staffNotificationEmail?.trim() || null;
+	// Validated here, where it becomes a header, because nothing before here
+	// does: an asker address that is not exactly one address is passed over as
+	// a missing one is. The rail's hint reads this function too, so it names
+	// the address the mail will really carry.
+	return replyToAddress(staffEmail) ?? (staffNotificationEmail?.trim() || null);
 }
 
 /**
