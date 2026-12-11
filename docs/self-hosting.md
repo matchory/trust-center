@@ -2424,14 +2424,15 @@ delete an agreement.
   move such a posture statement, to date or re-kind an update, or to change a
   published agreement version's text, must change nothing else, so what the
   person confirms is exactly what it says. Publishing or retiring an agreement
-  version waits only when it would change something: a version already
-  published or already retired, or one that does not exist, is answered at
-  once. A text call that carries no text runs at once; a text outside the
-  agreement Markdown subset is refused before anything is queued, and a
-  version somebody has accepted cannot change at all. A request is confirmed against the
-  record as it was when the agent asked: if the record changed since, or a
-  file was added to or deleted from the document, confirming it fails and
-  nothing is done. One connection may leave 50 requests waiting; a further one
+  version waits only when it would change something: a call that would be
+  refused or change nothing (a version already published, already retired, a
+  draft being retired, or one that does not exist) is answered at once. A text
+  call that carries no text runs at once; a text outside the agreement
+  Markdown subset is refused before anything is queued, and a version somebody
+  has accepted cannot change at all. A request is confirmed against the record
+  as it was when the agent asked: if the record changed since, or a file was
+  added to or deleted from the document, confirming it fails and nothing is
+  done. One connection may leave 50 requests waiting; a further one
   is refused until some are decided.
 - **Some deletes are refused outright.** An agent cannot delete a published
   document: it first asks for the status change to be confirmed, then deletes.

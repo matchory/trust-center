@@ -281,30 +281,36 @@ describe('/mcp', () => {
 	});
 
 	it("every tool's annotations follow its operation", async () => {
-		// Only two tools were pinned by name, so a write marked read-only could
-		// ship. An admin sees every tool an agent may call.
+		// The expectation is by operation name, not from the definitions' own
+		// `readOnly` and `destructive`, which the server copies: a write whose
+		// definition said `readOnly: true` would otherwise pass. The destructive
+		// set is exactly the deletes and `agreements.retire_version`, which
+		// withdraws what requesters sign; there is no other exception.
+		const isRead = (name: string) => /\.(list|get)$/.test(name);
+		const isDestructive = (name: string) => /\.(delete|delete_file|retire_version)$/.test(name);
+
+		const { listOperations } = await import('../../src/lib/server/ops/index');
+		const { toolName } = await import('../../src/lib/server/mcp/server');
+		const callable = listOperations().filter((op) => op.agent !== 'never');
+		expect(callable.length).toBeGreaterThan(0);
+
+		// An admin sees every tool an agent may call.
 		const sdk = await client((await connected({ role: 'admin' })).token);
 		const { tools } = await sdk.listTools();
 		const byName = new Map(tools.map((tool) => [tool.name, tool]));
-		const { listOperations } = await import('../../src/lib/server/ops/index');
-		const { toolName } = await import('../../src/lib/server/mcp/server');
 
-		const callable = listOperations().filter((op) => op.agent !== 'never');
-		expect(callable.length).toBeGreaterThan(0);
 		for (const op of callable) {
+			expect(op.readOnly === true, `${op.name} definition readOnly`).toBe(isRead(op.name));
+			expect(op.destructive === true, `${op.name} definition destructive`).toBe(
+				isDestructive(op.name)
+			);
 			const tool = byName.get(toolName(op));
 			expect(tool, op.name).toBeDefined();
 			expect(tool!.annotations, op.name).toEqual({
-				readOnlyHint: op.readOnly === true,
-				destructiveHint: op.destructive === true,
-				idempotentHint: op.readOnly === true
+				readOnlyHint: isRead(op.name),
+				destructiveHint: isDestructive(op.name),
+				idempotentHint: isRead(op.name)
 			});
-			if (op.readOnly !== true) expect(tool!.annotations?.readOnlyHint, op.name).not.toBe(true);
-		}
-		for (const tool of tools) {
-			if (tool.name.endsWith('_delete')) {
-				expect(tool.annotations?.destructiveHint, tool.name).toBe(true);
-			}
 		}
 		await sdk.close();
 	});
