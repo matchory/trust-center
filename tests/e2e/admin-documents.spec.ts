@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb } from '../../src/lib/server/db';
 import { documentCategory } from '../../src/lib/server/db/schema';
-import { gotoAdmin, saveDocumentAndWait, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 // Unique per run so repeated local runs against the shared dev database do not
 // collide on the slug unique constraint.
@@ -103,7 +103,7 @@ test('an admin can create a category, a document, and publish it', async ({ page
 	await page.getByTestId('translation-title-de').fill('ISO 27001 Zertifikat');
 	// Waited for, not just clicked: the save moves the document's updated_at, and
 	// a publish sent before the page shows it carries the old one and is refused.
-	await saveDocumentAndWait(page, 'translation-save', '?/saveTranslations');
+	await submitAndWait(page, 'translation-save', '?/saveTranslations');
 	await expect(page.getByTestId('translation-title-de')).toHaveValue('ISO 27001 Zertifikat');
 
 	await page.getByTestId('document-publish').click();
