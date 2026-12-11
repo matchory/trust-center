@@ -119,8 +119,9 @@ The specs they cite are not in the repository; the entry is the record.
     credentials this project does not have. Both premises hold against MinIO and are what the S3
     documentation specifies; the recipe is minutes once credentials exist (PUT, PUT the same key
     again and expect a second version, then a governance delete without and with the bypass right).
-  - **`AGENT-ID-JAG` — enterprise-managed agent authorization.** Waits on Entra issuing ID-JAGs.
-    Token issuance is built so the `jwt-bearer` grant can create the same grant and tokens.
+  - **`REVOKE-STAFF-GRANTS-LOCK` — `revokeStaffGrants` reads the live grants without a lock.** The
+    SCIM path locks the person first, and every grant-creating path takes the same lock, so it is
+    safe there; a future caller without the person's lock could miss a grant created concurrently.
   - **`AGENT-DCR` — clients that need dynamic client registration.** Ruled out by the operations
     spec: only Client ID Metadata Documents identify a client. Revisit if a client the owner wants
     needs RFC 7591.
@@ -154,6 +155,11 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-11
+
+**`AGENT-ID-JAG` — enterprise-managed agent authorization.** No longer waited on Entra: Claude
+issues the assertion itself (auto-connect). The token endpoint takes the `jwt-bearer` grant from
+the issuers in `AGENT_TRUSTED_ISSUERS`, finds the person by email, and a revoked auto-connected
+grant blocks until "Allow again" (`self-hosting.md` §16).
 
 **The review of #99–#109.** Ten reviews of the series, then the fixes, each on the branch of the
 pull request that introduced the defect, each with a test seen failing first. The decisions the
