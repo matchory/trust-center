@@ -819,6 +819,53 @@ describe('consent', () => {
 		expect((await grantRow(rows[0]!.id)).revokedAt).toBeNull();
 	});
 
+	// The consent token is not single-use and a spent code row is kept for the
+	// grant's life, so the same form can be posted again long after. That is a
+	// new consent: it must not hand out a code on the old grant with no event.
+	it('the same form submitted again after its code lapsed is a new grant, with its event', async () => {
+		const { staffId, request, grantsOf } = await consentRequest();
+		const codeVerifier = verifier();
+		const first = await approveAuthorization(db, request(codeVerifier), { staffId });
+		const lapse = (ms: number) =>
+			db
+				.update(oauthToken)
+				.set({ expiresAt: new Date(Date.now() + ms) })
+				.where(eq(oauthToken.tokenHash, hashOf(first)));
+
+		// About to lapse, but not yet: still the same consent.
+		await lapse(5000);
+		await approveAuthorization(db, request(codeVerifier), { staffId });
+		expect(await grantsOf()).toHaveLength(1);
+
+		// Every code of that consent lapsed: a consent of its own.
+		await db
+			.update(oauthToken)
+			.set({ expiresAt: new Date(Date.now() - 1000) })
+			.where(
+				inArray(
+					oauthToken.grantId,
+					(await grantsOf()).map((row) => row.id)
+				)
+			);
+		await approveAuthorization(db, request(codeVerifier), { staffId });
+
+		const rows = await grantsOf();
+		expect(rows).toHaveLength(2);
+		const created = await db
+			.select()
+			.from(auditEvent)
+			.where(
+				and(
+					eq(auditEvent.action, 'oauth_grant.created'),
+					inArray(
+						auditEvent.subjectId,
+						rows.map((row) => row.id)
+					)
+				)
+			);
+		expect(created).toHaveLength(2);
+	});
+
 	it('another request from the same client is another grant', async () => {
 		const { staffId, request, grantsOf } = await consentRequest();
 
