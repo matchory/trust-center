@@ -69,6 +69,10 @@ export async function drainOutbox(
 			SELECT id, "to", template, locale, payload, attempts
 			FROM outbound_email
 			WHERE status = 'pending' AND next_attempt_at <= now()
+				-- A question waits seven days for a mail server, then is withdrawn
+				-- (expireUnsentQuestions). That sweep runs every six hours, so the
+				-- drain is what keeps the console's "seven days" exact.
+				AND NOT (template = 'request_question' AND created_at < now() - interval '7 days')
 			ORDER BY next_attempt_at
 			LIMIT ${options.limit}
 			FOR UPDATE SKIP LOCKED

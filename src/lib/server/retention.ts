@@ -102,9 +102,10 @@ export async function sweepEventDeliveries(
  * A deployment without a mail server keeps every mail queued, and a question
  * that reaches somebody weeks later asks about a request they may have given
  * up on. Seven days is the console's promise (the rail says the question waits
- * up to seven days for a mail server); on a deployment that sends, a question
- * that old has been failing to send for a week. The request itself is left
- * alone: whether it is still waiting for an answer is a person's decision.
+ * seven days for a mail server, and the drain sends none older); on a
+ * deployment that sends, a question that old has been failing to send for a
+ * week. The request itself is left alone: whether it is still waiting for an
+ * answer is a person's decision.
  */
 export async function expireUnsentQuestions(db: Db): Promise<{ withdrawn: number }> {
 	const withdrawn = await db

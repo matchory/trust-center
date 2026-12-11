@@ -360,3 +360,32 @@ describe('mail drain telemetry', () => {
 		expectNoSensitiveAttributes(sendSpans[0]);
 	});
 });
+
+describe('a question past its seven days', () => {
+	async function question(ageDays: number): Promise<string> {
+		const to = `question-${randomUUID()}@acme.example`;
+		await db.insert(outboundEmail).values({
+			to,
+			template: 'request_question',
+			locale: 'en',
+			payload: { requestId: randomUUID(), question: 'Which entity signs?' },
+			createdAt: new Date(Date.now() - ageDays * 24 * 60 * 60 * 1000)
+		});
+		return to;
+	}
+
+	it('is not sent, though the sweep that withdraws it has not run yet', async () => {
+		// The console says a question waits seven days and is then withdrawn;
+		// the sweep runs every six hours, so the drain is what keeps that exact.
+		const fresh = await question(6);
+		const stale = await question(8);
+		const { adapter, sent } = mailerThat('succeed');
+
+		await drainOutbox(db, { limit: 10, mailer: adapter, from: FROM, storage });
+
+		expect(sent).toContain(fresh);
+		expect(sent).not.toContain(stale);
+		const [row] = await db.select().from(outboundEmail).where(eq(outboundEmail.to, stale));
+		expect(row!.status).toBe('pending');
+	});
+});
