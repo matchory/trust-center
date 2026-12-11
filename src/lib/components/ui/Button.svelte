@@ -46,14 +46,21 @@
 	let classes = $derived(
 		`inline-flex items-center justify-center gap-1.5 rounded-lg font-medium ${VARIANT[variant]} ${SIZE[size]}` +
 			' disabled:border-line disabled:bg-panel-muted disabled:text-ink-faint' +
+			// The busy cue changes neither size nor colour, so nothing moves.
+			' aria-busy:cursor-progress motion-safe:aria-busy:animate-pulse' +
 			(className ? ` ${className}` : '')
 	);
 
 	// A button that submits is unavailable while a guarded form on the page is
 	// still saving: its own form would be sent with a version about to change
-	// (see `guardSubmit`). Only ever true in the browser, so the page a server
-	// renders, and one without JavaScript, is the same as it was.
-	let held = $derived((rest.type ?? 'submit') === 'submit' && submitGuard.busy);
+	// (see `guardSubmit`). Conveyed by `aria-disabled` and a refused click, not by
+	// `disabled` and its muted fill, so a save that answers at once does not
+	// flash every button on the page. The one that was pressed says it is busy
+	// instead. Only ever true in the browser, so the page a server renders, and
+	// one without JavaScript, is the same as it was.
+	let element = $state<HTMLButtonElement>();
+	let inFlight = $derived((rest.type ?? 'submit') === 'submit' && submitGuard.busy);
+	let busy = $derived(inFlight && element !== undefined && submitGuard.pressed === element);
 </script>
 
 {#if href}
@@ -71,7 +78,18 @@
 		data-variant={variant}
 		data-size={size}
 		{...rest as HTMLButtonAttributes}
-		disabled={Boolean(rest.disabled) || held}
+		bind:this={element}
+		aria-disabled={inFlight && !busy ? 'true' : rest['aria-disabled']}
+		aria-busy={busy ? 'true' : rest['aria-busy']}
+		onclick={(event) => {
+			// Enter and Space on a button arrive as a click too, so this covers the
+			// keyboard; the guard's `cancel()` remains the guarantee.
+			if (inFlight) {
+				event.preventDefault();
+				return;
+			}
+			rest.onclick?.(event);
+		}}
 		class={classes}
 	>
 		{@render children()}

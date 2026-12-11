@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -34,10 +35,6 @@
 			.filter(({ domain }) => domain)
 			.map(({ domain, count }) => `${domain} (${count})`)
 			.join(', ');
-
-	// Up to fifty transactions take seconds, and a second click in that time
-	// would send every invitation again: a grant, a link and a mail apiece.
-	let sending = $state(false);
 
 	let invited = $derived(
 		form?.invited?.filter((row) => row.status === 'invited').map((row) => row.email) ?? []
@@ -74,7 +71,7 @@
 						<li data-testid="invite-result" data-status={row.status} class="grid gap-0.5">
 							<span class="font-medium">{row.email}</span>
 							<span
-								class={row.status === 'invited' && row.mailQueued
+								class={(row.status === 'invited' && row.mailQueued) || row.status === 'skipped'
 									? 'text-ink-muted'
 									: 'text-danger'}
 							>
@@ -82,6 +79,14 @@
 									{row.mailQueued
 										? m.admin_invite_result_invited()
 										: m.admin_invite_result_invited_no_mail()}
+								{:else if row.status === 'skipped'}
+									<!-- Not an error: the person already has what the invitation
+									     would give, or is waiting for a decision on it. -->
+									<span data-testid="invite-skipped-{row.reason}">
+										{row.reason === 'holds_grant'
+											? m.admin_invite_skipped_grant()
+											: m.admin_invite_skipped_request()}
+									</span>
 								{:else if row.reason === 'invalid'}
 									{m.admin_invite_refused_invalid()}
 								{:else if row.reason === 'deny'}
@@ -106,16 +111,14 @@
 
 <form
 	method="POST"
-	use:enhance={() => {
-		sending = true;
-		return async ({ update }) => {
-			await update();
-			sending = false;
-		};
-	}}
+	use:enhance={guardSubmit}
 	onreset={() => (emailText = '')}
 	class="grid max-w-2xl gap-4"
 >
+	<!-- Spent by the first submit: the same form posted twice sends once. A
+	     refusal carries the next one, as the page keeps its data then. -->
+	<input type="hidden" name="token" value={form?.token ?? data.token} />
+
 	<Panel>
 		<div class="grid gap-4">
 			<!-- One field for one address or many: one is the single invitation as
@@ -252,11 +255,22 @@
 				</div>
 			{/if}
 
-			{#if form?.field === 'email' && form.message === 'throttled'}
+			{#if form?.field === 'token' && form.message === 'already_sent'}
+				<p data-testid="invite-already-sent" class="text-sm text-danger">
+					{m.admin_invite_error_already_sent()}
+				</p>
+			{:else if form?.field === 'token'}
+				<p data-testid="invite-expired" class="text-sm text-danger">
+					{m.admin_invite_error_expired()}
+				</p>
+			{:else if form?.field === 'email' && form.message === 'throttled'}
 				<!-- Its own test id: nothing else on the page tells this refusal from
 				     a mistyped address. -->
 				<p data-testid="invite-throttled" class="text-sm text-danger">
-					{m.admin_invite_error_throttled({ max: MAX_INVITES_PER_HOUR })}
+					{m.admin_invite_error_throttled({
+						max: MAX_INVITES_PER_HOUR,
+						remaining: form.remaining ?? 0
+					})}
 				</p>
 			{:else if form?.field === 'email'}
 				<p data-testid="invite-error" class="text-sm text-danger">
@@ -278,12 +292,7 @@
 				</p>
 			{/if}
 
-			<Button
-				variant="primary"
-				disabled={sending}
-				data-testid="invite-send"
-				class="justify-self-start"
-			>
+			<Button variant="primary" data-testid="invite-send" class="justify-self-start">
 				{m.admin_invite_send()}
 			</Button>
 		</div>

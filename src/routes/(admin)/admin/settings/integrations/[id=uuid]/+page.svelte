@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
@@ -40,7 +41,7 @@
 	</p>
 {/each}
 
-<form method="POST" action="?/save" use:enhance class="mb-8 grid max-w-2xl gap-3">
+<form method="POST" action="?/save" use:enhance={guardSubmit} class="mb-8 grid max-w-2xl gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_integrations_name()}>
@@ -96,7 +97,7 @@
 	<Panel>
 		<div class="grid gap-3">
 			{#if data.endpoint.enabled}
-				<form method="POST" action="?/disable" use:enhance class="grid gap-2">
+				<form method="POST" action="?/disable" use:enhance={guardSubmit} class="grid gap-2">
 					<Field label={m.admin_integrations_disable_reason()}>
 						<Input data-testid="endpoint-disable-reason" name="reason" />
 					</Field>
@@ -114,13 +115,18 @@
 				<!-- Skip first: a channel flooded with a day of stale notices is worse
 				     than a gap (spec §5.5). No count beside it: a disabled endpoint is
 				     left out of fan-out, so the pending rows understate what is skipped. -->
-				<form method="POST" action="?/enable" use:enhance class="flex flex-wrap gap-3">
+				<form
+					method="POST"
+					action="?/enable"
+					use:enhance={guardSubmit}
+					class="flex flex-wrap gap-3"
+				>
 					<input type="hidden" name="skipBacklog" value="true" />
 					<Button variant="primary" data-testid="endpoint-enable-skip">
 						{m.admin_integrations_enable_skip()}
 					</Button>
 				</form>
-				<form method="POST" action="?/enable" use:enhance>
+				<form method="POST" action="?/enable" use:enhance={guardSubmit}>
 					<Button data-testid="endpoint-enable-catch-up">
 						{m.admin_integrations_enable_catch_up()}
 					</Button>
@@ -134,17 +140,17 @@
 	<Panel>
 		<div class="grid gap-3">
 			<div class="flex flex-wrap gap-3">
-				<form method="POST" action="?/rotate" use:enhance>
+				<form method="POST" action="?/rotate" use:enhance={guardSubmit}>
 					<Button data-testid="endpoint-rotate">
 						{m.admin_integrations_rotate()}
 					</Button>
 				</form>
-				<form method="POST" action="?/reveal" use:enhance>
+				<form method="POST" action="?/reveal" use:enhance={guardSubmit}>
 					<Button data-testid="endpoint-reveal">
 						{m.admin_integrations_reveal()}
 					</Button>
 				</form>
-				<form method="POST" action="?/test" use:enhance>
+				<form method="POST" action="?/test" use:enhance={guardSubmit}>
 					<Button data-testid="endpoint-test">
 						{m.admin_integrations_test()}
 					</Button>
@@ -178,7 +184,7 @@
 	</Panel>
 </div>
 
-<form method="POST" action="?/delete" use:enhance>
+<form method="POST" action="?/delete" use:enhance={guardSubmit}>
 	<Button variant="danger" data-testid="endpoint-delete">
 		{m.admin_integrations_delete()}
 	</Button>

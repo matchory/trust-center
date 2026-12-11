@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
@@ -167,7 +168,7 @@
 
 			<div class="grid gap-2" data-testid="auditsink-gaps">
 				<p class="text-sm text-ink-muted">{m.admin_auditsink_gaps_hint()}</p>
-				<form method="POST" action="?/checkGaps" use:enhance>
+				<form method="POST" action="?/checkGaps" use:enhance={guardSubmit}>
 					<Button size="sm" data-testid="auditsink-gaps-check">
 						{m.admin_auditsink_gaps_check()}
 					</Button>

@@ -76,7 +76,7 @@ test('several addresses are invited one by one, and the page says what happened 
 	expect(grants).toHaveLength(2);
 });
 
-test('the send button is disabled while an invitation is being sent', async ({ page }) => {
+test('the send button says it is busy while an invitation is being sent', async ({ page }) => {
 	// Fifty transactions take seconds, and a second click in that time would
 	// send every invitation again. The answer is held back here so the state in
 	// between can be looked at.
@@ -101,11 +101,15 @@ test('the send button is disabled while an invitation is being sent', async ({ p
 	await page.getByTestId('invite-tier-request').check();
 	const send = page.getByTestId('invite-send');
 	await send.click();
-	await expect(send).toBeDisabled();
+	// The pressed button is busy, not disabled: `disabled` would mute its fill
+	// for the length of every send, the flash the guard exists to avoid. A second
+	// click is refused by the guard, which is what the busy mark tells.
+	await expect(send).toHaveAttribute('aria-busy', 'true');
+	await expect(send).not.toHaveAttribute('disabled');
 
 	release();
 	await expect(page.getByTestId('invite-results')).toContainText('2 invited, 0 not invited');
-	await expect(send).toBeEnabled();
+	await expect(send).not.toHaveAttribute('aria-busy');
 
 	const people = await db
 		.select({ id: requester.id })
@@ -174,4 +178,85 @@ test('one address is still the single invitation, and lands on the grants list',
 	await page.getByTestId('invite-send').click();
 
 	await expect(page).toHaveURL(/\/en\/admin\/grants$/);
+});
+
+test('an address that already holds access is skipped, and says so', async ({ page }) => {
+	const stamp = randomUUID().slice(0, 8);
+	const held = `held-${stamp}@held-${stamp}.example`;
+	const fresh = `fresh-${stamp}@held-${stamp}.example`;
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants/new');
+	await page.getByTestId('invite-email').fill(held);
+	await page.getByTestId('invite-tier-request').check();
+	await page.getByTestId('invite-send').click();
+	await expect(page).toHaveURL(/\/en\/admin\/grants$/);
+
+	await gotoAdmin(page, '/en/admin/grants/new');
+	await page.getByTestId('invite-email').fill(`${held}\n${fresh}`);
+	await page.getByTestId('invite-tier-request').check();
+	await page.getByTestId('invite-send').click();
+
+	await expect(page.getByTestId('invite-skipped-holds_grant')).toHaveText(
+		'Not invited again: already holds access, or access that is waiting for an agreement.'
+	);
+	await expect(page.locator('[data-testid="invite-result"][data-status="invited"]')).toHaveText(
+		new RegExp(fresh)
+	);
+
+	const [person] = await db
+		.select({ id: requester.id })
+		.from(requester)
+		.where(inArray(requester.email, [held]));
+	expect(
+		await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(inArray(accessGrant.requesterId, [person!.id]))
+	).toHaveLength(1);
+});
+
+test('the same form posted twice without JavaScript sends once', async ({ page }) => {
+	const stamp = randomUUID().slice(0, 8);
+	const addresses = [
+		`twice-a-${stamp}@twice-${stamp}.example`,
+		`twice-b-${stamp}@twice-${stamp}.example`
+	];
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants/new');
+	const token = await page.locator('input[name="token"]').inputValue();
+
+	// Two native posts of one rendering of the form, as a double click without
+	// JavaScript sends them: same fields, same token, the session's cookie.
+	const post = () =>
+		page.request.post('/en/admin/grants/new', {
+			form: { email: addresses.join('\n'), tiers: 'request', termDays: '30', token },
+			headers: { origin: new URL(page.url()).origin },
+			maxRedirects: 0
+		});
+
+	const first = await post();
+	expect(first.status()).toBe(200);
+	expect(await first.text()).toContain('data-testid="invite-results"');
+
+	const second = await post();
+	expect(second.status()).toBe(409);
+	expect(await second.text()).toContain('data-testid="invite-already-sent"');
+
+	const people = await db
+		.select({ id: requester.id })
+		.from(requester)
+		.where(inArray(requester.email, addresses));
+	expect(
+		await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(
+				inArray(
+					accessGrant.requesterId,
+					people.map((row) => row.id)
+				)
+			)
+	).toHaveLength(2);
 });

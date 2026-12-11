@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
@@ -101,7 +102,7 @@
 {#if !data.requester.purgedAt}
 	<div class="max-w-prose">
 		<Panel>
-			<form method="POST" action="?/purge" use:enhance>
+			<form method="POST" action="?/purge" use:enhance={guardSubmit}>
 				<h2 class="text-lg font-semibold">{m.admin_purge()}</h2>
 				<p class="mt-1 mb-4 text-sm text-ink-muted">{m.admin_purge_intro()}</p>
 				<Button

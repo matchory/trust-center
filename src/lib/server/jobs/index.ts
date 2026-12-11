@@ -11,7 +11,12 @@ import { accessRequest, requesterSession, staffSession } from '../db/schema';
 import { runEgressClaim, runEgressDeliveries } from '../egress';
 import { getMailer, MailNotConfigured } from '../mail';
 import { drainOutbox } from '../mail/queue';
-import { redactDeliveredMail, sweepEventDeliveries, sweepRateLimits } from '../retention';
+import {
+	expireUnsentQuestions,
+	redactDeliveredMail,
+	sweepEventDeliveries,
+	sweepRateLimits
+} from '../retention';
 import { getStorage } from '../storage';
 import { sweepUnconfirmedSubscriptions } from '../subscriptions';
 import { notifySubscribers } from '../subscriptions/notify';
@@ -168,6 +173,9 @@ export const JOBS: readonly Job[] = [
 			// hour, and deleting a counter can only forgive, never deny.
 			await sweepRateLimits(db, { olderThanHours: 24 });
 			await redactDeliveredMail(db, { retentionDays: getConfig().mailRetentionDays });
+			// Whether or not a mail server is configured: a question nobody has
+			// received in seven days is withdrawn rather than sent late.
+			await expireUnsentQuestions(db);
 			// A row whose confirmation token has expired can never become
 			// confirmed, so it holds an address nobody proved they control.
 			// Folded in here rather than becoming a seventh timer (spec §8).

@@ -68,3 +68,71 @@ export async function consumeRateLimit(
 
 	return { allowed: row.count <= input.limit, retryAfterSeconds: row.retryAfter };
 }
+
+export interface SpendResult extends RateLimitResult {
+	/** What the window still admits after this call. */
+	remaining: number;
+}
+
+/**
+ * `consumeRateLimit` for a limit whose refusal must cost nothing: the cost is
+ * counted only if all of it fits, and a refused call leaves the count where it
+ * was. For a limit on how much a person sends (the hourly invitation limit),
+ * where a refused submit sent nothing and should not use up what is left.
+ *
+ * Still one statement and no read-then-write. The fit is the upsert's own
+ * condition, evaluated on the row it has locked: two concurrent callers cannot
+ * both see room for themselves, because the second is evaluated against the
+ * first's count. A refused call's `remaining` is read from the statement's
+ * snapshot instead, as the upsert returns nothing when it writes nothing, so a
+ * concurrent spend can make it an over-estimate; it is only ever reported, and
+ * nothing is decided on it.
+ */
+export async function consumeRateLimitIfItFits(
+	db: Db,
+	input: { key: string; limit: number; windowSeconds: number; cost: number }
+): Promise<SpendResult> {
+	const window = sql`make_interval(secs => ${input.windowSeconds})`;
+	const aged = sql`rate_limit.window_start + ${window} <= now()`;
+
+	// Read as text: `db.execute` applies no type parsers.
+	const rows = (await db.execute(sql`
+		WITH charged AS (
+			INSERT INTO rate_limit (key, window_start, count)
+			SELECT ${input.key}, now(), ${input.cost}::int
+			WHERE ${input.cost}::int <= ${input.limit}::int
+			ON CONFLICT (key) DO UPDATE SET
+				window_start = CASE WHEN ${aged} THEN now() ELSE rate_limit.window_start END,
+				count = CASE WHEN ${aged} THEN excluded.count
+				             ELSE rate_limit.count + excluded.count END
+			WHERE CASE WHEN ${aged} THEN 0 ELSE rate_limit.count END + excluded.count
+			      <= ${input.limit}::int
+			RETURNING count, window_start
+		),
+		current AS (
+			SELECT count, window_start FROM rate_limit
+			WHERE key = ${input.key} AND NOT (${aged})
+		),
+		used AS (
+			SELECT (SELECT count(*) FROM charged) > 0 AS allowed,
+			       COALESCE((SELECT count FROM charged), (SELECT count FROM current), 0) AS count,
+			       COALESCE((SELECT window_start FROM charged),
+			                (SELECT window_start FROM current)) AS window_start
+		)
+		SELECT allowed::text AS allowed,
+		       count::text AS count,
+		       COALESCE(GREATEST(0, CEIL(EXTRACT(EPOCH FROM
+		           (window_start + ${window}) - now()
+		       )))::int, 0)::text AS "retryAfter"
+		FROM used
+	`)) as unknown as { allowed: string; count: string; retryAfter: string }[];
+
+	const row = rows[0];
+	if (!row) throw new Error('rate limit spend returned no row');
+
+	return {
+		allowed: row.allowed === 'true',
+		remaining: Math.max(0, input.limit - Number(row.count)),
+		retryAfterSeconds: Number(row.retryAfter)
+	};
+}

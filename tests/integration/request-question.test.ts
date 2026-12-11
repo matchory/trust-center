@@ -91,6 +91,24 @@ describe('questionReplyTo', () => {
 		expect(questionReplyTo('', 'team@matchory.example')).toBe('team@matchory.example');
 		expect(questionReplyTo(null, undefined)).toBeNull();
 	});
+
+	// The asker's address is an IdP claim nothing validates before it lands
+	// here. Anything but exactly one address falls back as an absent one does.
+	it('passes over an asker address that is not exactly one address', async () => {
+		const unsafe = 'asker@matchory.example, other@evil.example';
+
+		expect(questionReplyTo(unsafe, 'team@matchory.example')).toBe('team@matchory.example');
+		expect(questionReplyTo('Asker <asker@matchory.example>', null)).toBeNull();
+
+		const toTeam = await askAndDrain(questionReplyTo(unsafe, 'team@matchory.example'));
+		expect(toTeam.row.payload).toMatchObject({ replyTo: 'team@matchory.example' });
+		expect(toTeam.mail!.replyTo).toBe('team@matchory.example');
+
+		const toNobody = await askAndDrain(questionReplyTo(`${unsafe}\r\nBcc: x@evil.example`, null));
+		expect(toNobody.row.payload).not.toHaveProperty('replyTo');
+		expect(toNobody.mail!.replyTo).toBeUndefined();
+		expect(toNobody.mail!.text).not.toMatch(/reply/i);
+	});
 });
 
 describe('a queued question', () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
@@ -37,7 +38,7 @@
 
 <PageHeader title={m.nav_labels()} description={m.admin_labels_intro()} />
 
-<form method="POST" action="?/create" use:enhance class="mb-8 grid max-w-lg gap-3">
+<form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_label_key()} hint={m.admin_label_key_hint()}>
@@ -88,7 +89,7 @@
 			{:else if key === 'created'}
 				{formatDay(row.createdAt, data.locale)}
 			{:else if key === 'delete'}
-				<form method="POST" action="?/delete" use:enhance>
+				<form method="POST" action="?/delete" use:enhance={guardSubmit}>
 					<input type="hidden" name="id" value={row.recordId} />
 					<Button size="sm" data-testid="label-delete-{row.key}">
 						{m.admin_delete()}

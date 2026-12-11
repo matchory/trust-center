@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
@@ -23,7 +24,7 @@
 
 <EgressOffNotice enabled={data.egressEnabled} />
 
-<form method="POST" action="?/create" use:enhance class="mb-8 grid max-w-2xl gap-3">
+<form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid max-w-2xl gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_integrations_name()}>

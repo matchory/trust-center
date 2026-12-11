@@ -81,11 +81,20 @@ test('a publish clicked while a save is still in flight waits for it, then publi
 
 		await page.getByTestId('translation-title-de').fill(`Im Flug ${suffix}`);
 		await page.getByTestId('translation-title-en').fill(`In flight ${suffix}`);
-		await page.getByTestId('translation-save').click();
+		const save = page.getByTestId('translation-save');
+		await save.click();
 
-		// What arrives: the publish button is unavailable while the save is out.
+		// What arrives: the publish button is unavailable while the save is out,
+		// said by `aria-disabled` rather than `disabled`, so its look does not
+		// change for a save that answers at once. Playwright 1.65 counts
+		// `aria-disabled="true"` as disabled, both for `toBeDisabled` and for the
+		// enabled check a click waits on. The save button itself is busy.
 		const publish = page.getByTestId('document-publish');
+		await expect(publish).toHaveAttribute('aria-disabled', 'true');
 		await expect(publish).toBeDisabled();
+		await expect(publish).not.toHaveAttribute('disabled');
+		await expect(save).toHaveAttribute('aria-busy', 'true');
+		await expect(save).not.toHaveAttribute('aria-disabled');
 
 		// Clicked now, not after the save. Playwright holds a click on a disabled
 		// button until it is enabled, which is the end of the save's reload: the
