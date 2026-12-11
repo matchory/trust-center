@@ -100,7 +100,7 @@ Rate limits live in Postgres (`src/lib/server/ratelimit.ts`) as a single upsert 
 
 ### Operations, agents and the JSON API
 
-An **operation** (`defineOperation`, `src/lib/server/ops/define.ts`) is a named, zod-typed write or read with a minimum role, and it is the only code that writes the content types that have one: answers, controls, control groups, certifications, subprocessors, posture statements, document categories and documents. Updates, agreements and everything about access are not on it. `runOperation` (`run.ts`) is the one way in. It reads the person's role and `disabled_at` from `staff_user` on every call, runs the handler in one transaction, and maps unique and foreign-key violations to the input field the definition names. An operation's name is permanent, like an audit action: it is the MCP tool's name and the JSON API's path.
+An **operation** (`defineOperation`, `src/lib/server/ops/define.ts`) is a named, zod-typed write or read with a minimum role, and it is the only code that writes the content types that have one: answers, controls, control groups, certifications, subprocessors, posture statements, document categories, documents, updates and agreements. Everything about access is not on it. `runOperation` (`run.ts`) is the one way in. It reads the person's role and `disabled_at` from `staff_user` on every call, runs the handler in one transaction, and maps unique and foreign-key violations to the input field the definition names. An operation's name is permanent, like an audit action: it is the MCP tool's name and the JSON API's path.
 
 Three transports call it, and none of them holds logic of its own:
 

@@ -48,7 +48,13 @@ rests on argument rather than a run, it says so.
 
 ## Open
 
-Empty. The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
+- **`AUDITSINK-STATUS-FLAKE` — `tests/integration/auditsink-status.test.ts` failed once in a full
+  run.** It failed four tests in one full run during phase 2 (`oldestAt` 2026-12-09… where `null`
+  was expected) and passed in the next full run. Not reproduced is not fixed. What to do: run it
+  with `--sequence.shuffle.files --sequence.shuffle.tests` and in combination with the files that
+  write audit-sink state, and find the leftover row.
+
+The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
 ---
 
@@ -74,11 +80,9 @@ The specs they cite are not in the repository; the entry is the record.
     question usage until this exists.
   - **The rest of the console on operations.** The operations spec's later phases: access requests
     and decisions, agreements, grants, groups, rules, labels, settings, branding, tokens, audit log
-    reads, requesters, companies and updates, with confirmation for access decisions, grant changes,
-    waivers and erasure. Phases 1a to 1c moved eight content families; `updates` and `agreements`
-    are content types still on `saveMetaAction`, so an agent cannot post an update or edit an
-    agreement. Never on this list until 2026-12-11, the omission the paragraph above already
-    describes once.
+    reads, requesters and companies, with confirmation for access decisions, grant changes, waivers
+    and erasure. Phases 1a to 1c and phase 2 moved the ten content families. Never on this list until
+    2026-12-11, the omission the paragraph above already describes once.
   - **Phase 7 — v1.0 hardening**, minus one piece. The WCAG 2.2 AA pass and the security hardening
     review audit *screens*, so they must come after 5 and 6 or every surface those add is audited
     twice. `security.txt` and the disclosure page are independent of that ordering and can land at any
@@ -154,6 +158,20 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-11
+
+**Operations phase 2.** Updates and agreements are on the operations layer, so an agent can post
+an update and draft an agreement through MCP and `/api/v2`; the console's forms run the same
+operations.
+
+- **Updates.** A draft, its slug, kind and subprocessor links and its translations are an agent's
+  to change. Setting, moving or clearing the publication date, changing the kind of a dated update
+  and deleting a dated one wait for the person, each as the only change in its call.
+- **Agreements.** An agent creates agreements and versions and writes their text freely. The text
+  of a published, unaccepted version and publishing or retiring a version wait; the last two only
+  when they would change something. A text outside the agreement subset is refused before it is
+  queued; importing from a file stays in the console.
+- **A stale version is a conflict.** An agent that sends an out-of-date `expectedUpdatedAt` on a
+  change that waits gets `conflict`, not a queued request, and re-reads before asking again.
 
 **The review of #99–#109.** Ten reviews of the series, then the fixes, each on the branch of the
 pull request that introduced the defect, each with a test seen failing first. The decisions the

@@ -421,7 +421,8 @@ const uploadInput = z.object({
 	contentBase64: z.base64(),
 	validFrom: optionalDate,
 	validUntil: optionalDate,
-	// Set by the server on an upload that waits (`pinUpdatedAt`).
+	// The server sets it on an upload that waits (`pinUpdatedAt`); an agent may send it
+	// too, and it must match the document's current version or the call is a conflict.
 	expectedUpdatedAt: expectedUpdatedAt.optional()
 });
 

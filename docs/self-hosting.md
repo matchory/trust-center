@@ -2390,8 +2390,11 @@ application.
 List, read, create, edit and translate every content type the console
 maintains, and delete most of them, with the same checks the console applies:
 **controls and FAQ answers, control groups, certifications, subprocessors,
-posture statements, document categories and documents**. For a document that
-includes setting its status and uploading and deleting its files.
+posture statements, document categories, documents, updates and agreements**.
+For a document that includes setting its status and uploading and deleting its
+files. For an agreement it includes creating a version and writing its text;
+importing a text from a file is a console action only, and an agent cannot
+delete an agreement.
 
 - **Publishing waits for the person.** These are not done when an agent asks.
   They appear under **Waiting for you** on the console's Agents page and on the
@@ -2408,11 +2411,24 @@ includes setting its status and uploading and deleting its files.
   - uploading or deleting a file of a published document;
   - changing the position or slug of a published posture statement while more
     than six are published: the portal shows the first six, so the order
-    decides which.
+    decides which;
+  - setting, moving or clearing an update's publication date, including a
+    future one, and changing the kind of an update that has a date, because
+    subscribers to that kind may be emailed;
+  - deleting an update that has a publication date, scheduled ones included;
+  - publishing or retiring an agreement version, and changing the text of a
+    published version that nobody has accepted, because requesters sign
+    whatever it says.
 
-  A request to publish or withdraw, to change a document's tier or groups, or
-  to move such a posture statement, must change nothing else, so what the
-  person confirms is exactly what it says. A request is confirmed against the
+  A request to publish or withdraw, to change a document's tier or groups, to
+  move such a posture statement, to date or re-kind an update, or to change a
+  published agreement version's text, must change nothing else, so what the
+  person confirms is exactly what it says. Publishing or retiring an agreement
+  version waits only when it would change something: a version already
+  published or already retired, or one that does not exist, is answered at
+  once. A text call that carries no text runs at once; a text outside the
+  agreement Markdown subset is refused before anything is queued, and a
+  version somebody has accepted cannot change at all. A request is confirmed against the
   record as it was when the agent asked: if the record changed since, or a
   file was added to or deleted from the document, confirming it fails and
   nothing is done. One connection may leave 50 requests waiting; a further one
@@ -2428,7 +2444,10 @@ includes setting its status and uploading and deleting its files.
 - **A certification's issuer is optional.** Without one, the portal does not
   show an "Audited by" line.
 - **No silent overwrites.** An agent sends the version it last read with every
-  change; if somebody changed the record since, the change is refused.
+  change; if somebody changed the record since, the change is refused. That
+  holds for a change that waits as well: an agent that sends an out-of-date
+  version gets `conflict`, not a queued request, and reads the record again
+  before asking.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute; each
   message of a batch sent in one request counts as one.
 
