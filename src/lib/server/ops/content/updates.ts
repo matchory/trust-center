@@ -195,7 +195,7 @@ export const updateUpdateOp = defineOperation({
 		const slug = current?.slug ?? input.slug;
 		if (input.publishedAt === null) return `Withdraw the update ${slug} from the portal`;
 		if (current?.publishedAt) return `Move the update ${slug} to ${readable(input.publishedAt)}`;
-		return `Publish the update ${slug} on ${readable(input.publishedAt)}; subscribers are emailed when it goes live`;
+		return `Publish the update ${slug} on ${readable(input.publishedAt)}, which also queues it for every subscriber's email`;
 	},
 	// An update's version moves with any edit, so a publish confirmed after the
 	// post changed fails as stale rather than publishing what nobody read.

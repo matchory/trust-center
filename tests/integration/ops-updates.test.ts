@@ -266,7 +266,7 @@ describe('update operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		expect((await pending(refusal.pendingActionId)).description).toBe(
-			`Publish the update ${created.slug} on 2026-12-01 09:30 UTC; subscribers are emailed when it goes live`
+			`Publish the update ${created.slug} on 2026-12-01 09:30 UTC, which also queues it for every subscriber's email`
 		);
 		expect(await run('updates.get', agent, { id: created.id })).toMatchObject({
 			publishedAt: null
@@ -310,7 +310,7 @@ describe('update operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		expect((await pending(refusal.pendingActionId)).description).toBe(
-			`Publish the update ${created.slug} on 2030-01-01 06:00 UTC; subscribers are emailed when it goes live`
+			`Publish the update ${created.slug} on 2030-01-01 06:00 UTC, which also queues it for every subscriber's email`
 		);
 		await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' });
 
