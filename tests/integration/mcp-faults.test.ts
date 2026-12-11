@@ -29,10 +29,14 @@ beforeAll(async () => {
 });
 
 let staffId: string;
+let clientId: string;
+let grantId: string;
 
 afterAll(async () => {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const schema = await import('../../src/lib/server/db/schema');
+	await getDb().delete(schema.oauthGrant).where(eq(schema.oauthGrant.id, grantId));
+	await getDb().delete(schema.oauthClient).where(eq(schema.oauthClient.id, clientId));
 	await getDb().delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
@@ -41,8 +45,32 @@ it('a database fault reaches the agent as an internal error and the operator as 
 	const { buildMcpServer } = await import('../../src/lib/server/mcp/server');
 	const { defineOperation } = await import('../../src/lib/server/ops/define');
 	const { registerOperation } = await import('../../src/lib/server/ops/registry');
+	const schema = await import('../../src/lib/server/db/schema');
 	const db = getDb();
 	staffId = await seedStaff(db);
+	// A real grant: the runner reads the role its person consented to from it.
+	const [clientRow] = await db
+		.insert(schema.oauthClient)
+		.values({
+			clientIdUrl: `https://x/client.json?${staffId}`,
+			host: 'x',
+			metadata: {},
+			fetchedAt: new Date(),
+			cacheUntil: new Date()
+		})
+		.returning();
+	clientId = clientRow!.id;
+	const [grant] = await db
+		.insert(schema.oauthGrant)
+		.values({
+			staffUserId: staffId,
+			clientId,
+			clientHost: 'x',
+			resource: 'https://trust.example.com/mcp',
+			consentedRole: 'approver'
+		})
+		.returning();
+	grantId = grant!.id;
 	registerOperation(
 		defineOperation({
 			name: 'test_mcp_faults.divide',
@@ -63,7 +91,7 @@ it('a database fault reaches the agent as an internal error and the operator as 
 		actor: {
 			staffId,
 			role: 'approver',
-			via: { kind: 'oauth', grantId: '00000000-0000-4000-8000-000000000001', clientHost: 'x' }
+			via: { kind: 'oauth', grantId, clientHost: 'x' }
 		},
 		locale: 'de'
 	});
