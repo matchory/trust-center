@@ -31,12 +31,15 @@ export interface TemplateVersionRow {
 	effectiveFrom: Date | null;
 	firstAcceptedAt: Date | null;
 	retiredAt: Date | null;
+	/** The version an operation's `expectedUpdatedAt` is checked against. */
+	updatedAt: Date;
 	locales: string[];
 }
 
 export interface AdminTemplateRow {
 	id: string;
 	slug: string;
+	updatedAt: Date;
 	names: Record<string, string>;
 	effectiveVersionNumber: number | null;
 	/** Enabled locales the newest published version has no body for (§5.2). */
@@ -71,7 +74,7 @@ export async function createTemplate(db: Db, input: TemplateInput): Promise<stri
 export async function updateTemplate(db: Db, id: string, input: TemplateInput): Promise<boolean> {
 	const changed = await db
 		.update(ndaTemplate)
-		.set({ slug: input.slug })
+		.set({ slug: input.slug, updatedAt: new Date() })
 		.where(eq(ndaTemplate.id, id))
 		.returning({ id: ndaTemplate.id });
 	return changed.length > 0;
@@ -83,13 +86,19 @@ export async function setTemplateTranslation(
 	locale: string,
 	values: { name: string; description: string | null }
 ): Promise<void> {
-	await db
-		.insert(ndaTemplateTranslation)
-		.values({ templateId: id, locale, ...values })
-		.onConflictDoUpdate({
-			target: [ndaTemplateTranslation.templateId, ndaTemplateTranslation.locale],
-			set: values
-		});
+	// The translation is part of the template as an operation sees it, so
+	// editing it moves the version a concurrent caller's `expectedUpdatedAt`
+	// is compared with.
+	await db.transaction(async (tx) => {
+		await tx
+			.insert(ndaTemplateTranslation)
+			.values({ templateId: id, locale, ...values })
+			.onConflictDoUpdate({
+				target: [ndaTemplateTranslation.templateId, ndaTemplateTranslation.locale],
+				set: values
+			});
+		await tx.update(ndaTemplate).set({ updatedAt: new Date() }).where(eq(ndaTemplate.id, id));
+	});
 }
 
 /**
@@ -107,7 +116,7 @@ export async function retireVersion(
 ): Promise<boolean> {
 	const rows = await db
 		.update(ndaTemplateVersion)
-		.set({ retiredAt: sql`now()` })
+		.set({ retiredAt: sql`now()`, updatedAt: new Date() })
 		.where(
 			and(
 				eq(ndaTemplateVersion.id, versionId),
@@ -189,6 +198,10 @@ export async function setVersionBody(
 				target: [ndaTemplateBody.versionId, ndaTemplateBody.locale],
 				set: { bodyMd, sha256 }
 			});
+		await tx
+			.update(ndaTemplateVersion)
+			.set({ updatedAt: new Date() })
+			.where(eq(ndaTemplateVersion.id, versionId));
 
 		return { sha256 };
 	});
@@ -222,7 +235,7 @@ export async function publishVersion(
 		// nobody can be shown the agreement they were just told to sign.
 		await tx
 			.update(ndaTemplateVersion)
-			.set({ effectiveFrom: sql`now()` })
+			.set({ effectiveFrom: sql`now()`, updatedAt: new Date() })
 			.where(eq(ndaTemplateVersion.id, versionId));
 	});
 }
@@ -355,6 +368,7 @@ export async function listTemplates(
 		return {
 			id: row.id,
 			slug: row.slug,
+			updatedAt: row.updatedAt,
 			names: Object.fromEntries((nameRows.get(row.id) ?? []).map((n) => [n.locale, n.name])),
 			effectiveVersionNumber,
 			blockedLocales
@@ -399,6 +413,7 @@ export async function getTemplate(
 			effectiveFrom: version.effectiveFrom,
 			firstAcceptedAt: version.firstAcceptedAt,
 			retiredAt: version.retiredAt,
+			updatedAt: version.updatedAt,
 			locales: (localesByVersion.get(version.id) ?? []).map((entry) => entry.locale).sort()
 		}))
 	};

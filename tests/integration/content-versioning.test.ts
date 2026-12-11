@@ -29,16 +29,25 @@ async function modules() {
 	const controls = await import('../../src/lib/server/content/controls');
 	const documents = await import('../../src/lib/server/content/documents');
 	const certifications = await import('../../src/lib/server/content/certifications');
-	return { db: getDb(), schema, controls, documents, certifications };
+	const templates = await import('../../src/lib/server/nda/templates');
+	return { db: getDb(), schema, controls, documents, certifications, templates };
 }
 
 const groups: string[] = [];
 const categories: string[] = [];
 const certificationIds: string[] = [];
+const templateIds: string[] = [];
 const tag = Math.random().toString(36).slice(2, 8);
 
 afterAll(async () => {
 	const { db, schema } = await modules();
+	// Versions reference their template under RESTRICT, so they go first.
+	if (templateIds.length) {
+		await db
+			.delete(schema.ndaTemplateVersion)
+			.where(inArray(schema.ndaTemplateVersion.templateId, templateIds));
+		await db.delete(schema.ndaTemplate).where(inArray(schema.ndaTemplate.id, templateIds));
+	}
 	if (certificationIds.length)
 		await db.delete(schema.certification).where(inArray(schema.certification.id, certificationIds));
 	if (groups.length)
@@ -107,5 +116,59 @@ describe('content versioning', () => {
 			.from(schema.certification)
 			.where(eq(schema.certification.id, id));
 		expect(row?.issuer).toBeNull();
+	});
+
+	async function template(slug: string) {
+		const { db, templates } = await modules();
+		const id = await templates.createTemplate(db, { slug: `${slug}-${tag}` });
+		templateIds.push(id);
+		const { versionId } = await templates.createVersion(db, id);
+		const read = async () => (await templates.getTemplate(db, id, ['de']))!;
+		const readVersion = async () => (await read()).versions.find((row) => row.id === versionId)!;
+		return { db, templates, id, versionId, read, readVersion };
+	}
+
+	it('updateTemplate stamps updated_at', async () => {
+		const { db, templates, id, read } = await template('cv-tpl-update');
+		const before = (await read()).updatedAt;
+		expect(before).toBeInstanceOf(Date);
+		await tick();
+		await templates.updateTemplate(db, id, { slug: `cv-tpl-update-b-${tag}` });
+		expect((await read()).updatedAt.getTime()).toBeGreaterThan(before.getTime());
+	});
+
+	it('setTemplateTranslation stamps the template', async () => {
+		const { db, templates, id, read } = await template('cv-tpl-translation');
+		const before = (await read()).updatedAt;
+		await tick();
+		await templates.setTemplateTranslation(db, id, 'de', { name: 'Name', description: null });
+		expect((await read()).updatedAt.getTime()).toBeGreaterThan(before.getTime());
+	});
+
+	it('setVersionBody stamps the version', async () => {
+		const { db, templates, versionId, readVersion } = await template('cv-tpl-body');
+		const before = (await readVersion()).updatedAt;
+		await tick();
+		await templates.setVersionBody(db, versionId, 'de', 'Text');
+		expect((await readVersion()).updatedAt.getTime()).toBeGreaterThan(before.getTime());
+	});
+
+	it('publishVersion and retireVersion stamp the version', async () => {
+		const { db, templates, id, versionId, readVersion } = await template('cv-tpl-publish');
+		await templates.setVersionBody(db, versionId, 'de', 'Text');
+		const drafted = (await readVersion()).updatedAt;
+		await tick();
+		await templates.publishVersion(db, versionId, ['de']);
+		const published = (await readVersion()).updatedAt;
+		expect(published.getTime()).toBeGreaterThan(drafted.getTime());
+		await tick();
+		await templates.retireVersion(db, id, versionId);
+		expect((await readVersion()).updatedAt.getTime()).toBeGreaterThan(published.getTime());
+	});
+
+	it('getTemplate returns updatedAt on the template and its versions', async () => {
+		const { read, readVersion } = await template('cv-tpl-read');
+		expect((await read()).updatedAt).toBeInstanceOf(Date);
+		expect((await readVersion()).updatedAt).toBeInstanceOf(Date);
 	});
 });

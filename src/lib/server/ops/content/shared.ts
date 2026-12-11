@@ -10,8 +10,11 @@ import {
 	controlGroup,
 	document,
 	documentCategory,
+	ndaTemplate,
+	ndaTemplateVersion,
 	postureStatement,
-	subprocessor
+	subprocessor,
+	updatePost
 } from '../../db/schema';
 import { OpError } from '../errors';
 
@@ -24,7 +27,10 @@ type Versioned =
 	| typeof certification
 	| typeof subprocessor
 	| typeof postureStatement
-	| typeof document;
+	| typeof document
+	| typeof updatePost
+	| typeof ndaTemplate
+	| typeof ndaTemplateVersion;
 
 /**
  * The `updated_at` the caller last saw, as the admin shape returns it. Every
