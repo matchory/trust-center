@@ -302,18 +302,22 @@ export const setDocumentTranslations = defineOperation({
 export const setDocumentStatus = defineOperation({
 	name: 'documents.set_status',
 	summary:
-		'Publish a document, archive it, or return it to draft. It always waits for your person to confirm it.',
+		'Publish a document, archive it, or return it to draft. It waits for your person to confirm it, unless the document already has that status, which changes nothing.',
 	role: 'approver',
-	// Publication is the person's decision whichever way it goes: a document
-	// taken down also cuts off every grant holder reading it.
-	agent: 'confirm',
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: document.slug, tier: document.tier })
+			.select({ slug: document.slug, tier: document.tier, status: document.status })
 			.from(document)
-			.where(eq(document.id, input.id));
+			.where(eq(document.id, input.id))
+			// Locked, as an upload's is: "nothing changes" must still hold when
+			// `run` reads the status, or a change would run unconfirmed.
+			.for('update');
 		return row ?? null;
 	},
+	// Publication is the person's decision whichever way it goes: a document
+	// taken down also cuts off every grant holder reading it. The status it
+	// already has changes nothing, so there is nothing to confirm.
+	agent: (input, current) => (current?.status === input.status ? 'allowed' : 'confirm'),
 	describe: (input, current) => {
 		const slug = current?.slug ?? input.id;
 		// Publishing a public-tier document opens it to every visitor, which the
@@ -334,6 +338,14 @@ export const setDocumentStatus = defineOperation({
 	output: documentAdmin,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
+		const [row] = await ctx.db
+			.select({ status: document.status })
+			.from(document)
+			.where(eq(document.id, input.id));
+		// The status it already has: nothing is written, and above all no event.
+		// The log is append-only, so "returned to draft" for a document that
+		// never left it would be a wrong row for good.
+		if (row!.status === input.status) return adminShape(ctx.db, input.id);
 		await updateDocument(ctx.db, input.id, { status: input.status });
 		// Publication, archival and the return to draft get their own audit
 		// actions rather than hiding inside document.updated: they are the events

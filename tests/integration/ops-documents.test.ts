@@ -470,6 +470,57 @@ describe('document operations', () => {
 		expect(archived).toMatchObject({ meta: { status: 'archived' } });
 	});
 
+	// The log is append-only: "returned to draft" for a document that was a
+	// draft all along would stay in it for good.
+	it('set_status to the status a document already has writes nothing and records nothing', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const statusEvents = async () =>
+			(
+				await Promise.all(
+					['document.published', 'document.archived', 'document.unpublished'].map((action) =>
+						events(action, created.id)
+					)
+				)
+			).flat();
+		const set = async (actor: Actor, status: string) =>
+			(await run('documents.set_status', actor, {
+				id: created.id,
+				expectedUpdatedAt: (await get(actor, created.id)).updatedAt,
+				status
+			})) as AdminDocument;
+
+		let changes = 0;
+		for (const status of ['draft', 'published', 'archived']) {
+			// A draft is a draft already; the other two are reached first.
+			if (status !== 'draft') {
+				await set(inConsole(id), status);
+				changes += 1;
+			}
+			expect(await statusEvents()).toHaveLength(changes);
+			const before = await get(agent, created.id);
+
+			// Asked again in the console, and by an agent, which is answered at once:
+			// nothing changes, so there is nothing for its person to confirm.
+			for (const actor of [inConsole(id), agent]) {
+				expect(await set(actor, status)).toMatchObject({ status, updatedAt: before.updatedAt });
+			}
+			expect(await statusEvents()).toHaveLength(changes);
+		}
+		expect(
+			await db
+				.select()
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+		).toHaveLength(0);
+
+		// A real return to draft is still recorded, from archived as from published.
+		await set(inConsole(id), 'draft');
+		expect(await events('document.unpublished', created.id)).toHaveLength(1);
+	});
+
 	it('a pending set_status confirmed after an edit fails as stale', async () => {
 		const { db, confirmPendingAction } = await modules();
 		const id = await person();
