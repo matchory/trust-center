@@ -426,6 +426,14 @@ docker compose up -d
 A deployment that builds its own image (see adding a language, above) runs
 `git pull` and `docker compose build app` in place of the pull.
 
+**Before upgrading to the first version that bounds the length of what the console and agents save,**
+run `docker compose run --rm app tools/check-bounds.js` between the pull and
+`up -d`. It only reads: it lists every stored value longer than the operations
+now accept (table, row id, column, length and the bound, never the value) and
+exits 1 if there is one. Such a record still shows, but an edit from the
+console or an agent that sends the value back is refused until it is
+shortened.
+
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 
