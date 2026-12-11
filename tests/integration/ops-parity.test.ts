@@ -30,7 +30,12 @@ beforeAll(async () => {
 
 	const { defineOperation } = await import('../../src/lib/server/ops/define');
 	const { registerOperation } = await import('../../src/lib/server/ops/registry');
-	const probe = { summary: 'A probe.', input: z.object({}), output: z.object({}) };
+	const probe = {
+		title: 'Probe operation',
+		summary: 'A probe.',
+		input: z.object({}),
+		output: z.object({})
+	};
 	const run = async () => ({});
 	for (const op of [
 		{ ...probe, name: 'test_parity.approver', role: 'approver', agent: 'allowed', run },

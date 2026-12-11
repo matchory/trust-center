@@ -88,12 +88,15 @@ export function buildMcpServer(input: {
 			.filter((op) => visible(op, actor.role))
 			.map((op) => ({
 				name: toolName(op),
+				title: op.title,
 				description: op.summary,
 				inputSchema: z.toJSONSchema(op.input, { io: 'input' }) as {
 					type: 'object';
 					[key: string]: unknown;
 				},
 				annotations: {
+					// Clients that read only the annotations still show the title.
+					title: op.title,
 					readOnlyHint: op.readOnly === true,
 					destructiveHint: op.destructive === true,
 					idempotentHint: op.readOnly === true

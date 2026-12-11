@@ -86,6 +86,7 @@ function readable(iso: string): string {
 
 export const listUpdates = defineOperation({
 	name: 'updates.list',
+	title: 'List updates',
 	summary: 'List every update, draft, scheduled or live, with its translations.',
 	role: 'approver',
 	readOnly: true,
@@ -97,6 +98,7 @@ export const listUpdates = defineOperation({
 
 export const getUpdate = defineOperation({
 	name: 'updates.get',
+	title: 'Get update',
 	summary: 'Read one update, including the updatedAt an update must send back.',
 	role: 'approver',
 	readOnly: true,
@@ -108,6 +110,7 @@ export const getUpdate = defineOperation({
 
 export const createUpdateOp = defineOperation({
 	name: 'updates.create',
+	title: 'Create update',
 	summary:
 		'Create a draft update with no publication date. Give it a title and body with updates.set_translations.',
 	role: 'approver',
@@ -130,6 +133,7 @@ export const createUpdateOp = defineOperation({
 
 export const updateUpdateOp = defineOperation({
 	name: 'updates.update',
+	title: 'Edit update',
 	summary:
 		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors (the complete set of ids). Setting, moving or clearing the publication date, and changing the kind of a dated update, each wait for your person and must be the only change.",
 	role: 'approver',
@@ -244,6 +248,7 @@ export const updateUpdateOp = defineOperation({
 
 export const setUpdateTranslations = defineOperation({
 	name: 'updates.set_translations',
+	title: 'Set update translations',
 	summary:
 		"Write an update's title and body (both required) per locale. A locale left out is unchanged.",
 	role: 'approver',
@@ -271,6 +276,7 @@ export const setUpdateTranslations = defineOperation({
 
 export const deleteUpdateOp = defineOperation({
 	name: 'updates.delete',
+	title: 'Delete update',
 	summary:
 		'Delete an update and its translations. Deleting a published or scheduled one waits for your person to confirm it.',
 	role: 'approver',

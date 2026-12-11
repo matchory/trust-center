@@ -74,6 +74,7 @@ beforeAll(async () => {
 	registerOperation(
 		defineOperation({
 			name: 'test_api.admin_only',
+			title: 'Run admin only operation',
 			summary: 'Admins only.',
 			role: 'admin',
 			agent: 'allowed',
@@ -439,6 +440,21 @@ describe('/api/v2/openapi.json', () => {
 			.sort();
 		expect(Object.keys(document.paths).sort()).toEqual(expected);
 		expect(document.paths['/test_api.admin_only']!.post['x-required-role']).toBe('admin');
+	});
+
+	it("states each operation's title as its summary and its sentence as the description", async () => {
+		const { openApiDocument } = await import('../../src/lib/server/ops/openapi');
+		const { getOperation, listOperations } = await import('../../src/lib/server/ops/index');
+		const document = openApiDocument(BASE, listOperations()) as unknown as {
+			paths: Record<string, { post: { summary: string; description: string } }>;
+		};
+		const paths = Object.entries(document.paths);
+		expect(paths.length).toBeGreaterThan(0);
+		for (const [path, { post }] of paths) {
+			const op = getOperation(path.slice(1))!;
+			expect(post.summary, path).toBe(op.title);
+			expect(post.description, path).toBe(op.summary);
+		}
 	});
 
 	// What the document says must be what the route does: each answer a POST

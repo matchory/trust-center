@@ -114,6 +114,7 @@ const audited = (ctx: OpContext, subjectType: string, id: string) => ({
 
 export const listAgreements = defineOperation({
 	name: 'agreements.list',
+	title: 'List agreements',
 	summary:
 		'List every agreement template with its names per locale and the version in force, if any.',
 	role: 'approver',
@@ -126,6 +127,7 @@ export const listAgreements = defineOperation({
 
 export const getAgreement = defineOperation({
 	name: 'agreements.get',
+	title: 'Get agreement',
 	summary:
 		'Read one agreement template with every version and its body per locale, including the updatedAt an update must send back.',
 	role: 'approver',
@@ -138,6 +140,7 @@ export const getAgreement = defineOperation({
 
 export const createAgreement = defineOperation({
 	name: 'agreements.create',
+	title: 'Create agreement',
 	summary:
 		'Create an agreement template with no versions. Name it with agreements.set_translations and draft its text with agreements.create_version.',
 	role: 'approver',
@@ -160,6 +163,7 @@ export const createAgreement = defineOperation({
 
 export const updateAgreement = defineOperation({
 	name: 'agreements.update',
+	title: 'Update agreement',
 	summary: "Change an agreement template's slug.",
 	role: 'approver',
 	agent: 'allowed',
@@ -182,6 +186,7 @@ export const updateAgreement = defineOperation({
 
 export const setAgreementTranslations = defineOperation({
 	name: 'agreements.set_translations',
+	title: 'Set agreement translations',
 	summary:
 		"Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged.",
 	role: 'approver',
@@ -224,6 +229,7 @@ export const setAgreementTranslations = defineOperation({
 
 export const createAgreementVersion = defineOperation({
 	name: 'agreements.create_version',
+	title: 'Create agreement version',
 	summary:
 		'Start the next version of an agreement template, numbered after the highest so far, as an empty draft.',
 	role: 'approver',
@@ -346,6 +352,7 @@ const versionInput = z.object({
 
 export const setAgreementBody = defineOperation({
 	name: 'agreements.set_body',
+	title: 'Set agreement version text',
 	summary:
 		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out or empty is unchanged. The text of a published version waits for your person; a version somebody has accepted cannot change.",
 	role: 'approver',
@@ -409,6 +416,7 @@ export const setAgreementBody = defineOperation({
 
 export const publishAgreementVersion = defineOperation({
 	name: 'agreements.publish_version',
+	title: 'Publish agreement version',
 	summary:
 		'Publish a version once it has a text in every enabled locale: requesters are asked to sign it from then on. Waits for your person.',
 	role: 'approver',
@@ -461,6 +469,7 @@ export const publishAgreementVersion = defineOperation({
 
 export const retireAgreementVersion = defineOperation({
 	name: 'agreements.retire_version',
+	title: 'Retire agreement version',
 	summary:
 		'Retire a published version: requesters are no longer asked to sign it, and the version published before it is in force again if it is complete. Waits for your person.',
 	role: 'approver',

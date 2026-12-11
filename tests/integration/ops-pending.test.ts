@@ -67,6 +67,7 @@ beforeAll(async () => {
 	registerOperation(
 		defineOperation({
 			name: 'test_pending.set',
+			title: 'Set test value',
 			summary: 'Set a test value.',
 			role: 'approver',
 			agent: 'confirm',

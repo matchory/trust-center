@@ -42,6 +42,13 @@ export interface OpContext {
 export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C> {
 	/** `<type>.<verb>`; the MCP tool is the name with `_` for `.`. Permanent. */
 	name: string;
+	/**
+	 * The label a person reads in an agent's client and in the API reference:
+	 * sentence case, a verb first, the object singular where the operation acts
+	 * on one row ("Create document category"). Clients fall back to the name
+	 * without one, which reads as "Document categories create".
+	 */
+	title: string;
 	/** One sentence; it is the tool description an agent reads. */
 	summary: string;
 	/** The minimum role, matching the console exactly (spec §Operations). */

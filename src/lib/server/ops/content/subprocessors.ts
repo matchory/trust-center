@@ -90,6 +90,7 @@ const country = z
 
 export const listSubprocessors = defineOperation({
 	name: 'subprocessors.list',
+	title: 'List subprocessors',
 	summary: 'List every subprocessor, published or not, with its translations.',
 	role: 'approver',
 	readOnly: true,
@@ -101,6 +102,7 @@ export const listSubprocessors = defineOperation({
 
 export const getSubprocessor = defineOperation({
 	name: 'subprocessors.get',
+	title: 'Get subprocessor',
 	summary: 'Read one subprocessor, including the updatedAt an update must send back.',
 	role: 'approver',
 	readOnly: true,
@@ -112,6 +114,7 @@ export const getSubprocessor = defineOperation({
 
 export const createSubprocessorOp = defineOperation({
 	name: 'subprocessors.create',
+	title: 'Create subprocessor',
 	summary:
 		'Create an unpublished subprocessor. The country is an upper-case ISO 3166-1 alpha-2 code. Give it a purpose and data categories with subprocessors.set_translations.',
 	role: 'approver',
@@ -162,6 +165,7 @@ const UPDATE_COMPARED = [
 
 export const updateSubprocessorOp = defineOperation({
 	name: 'subprocessors.update',
+	title: 'Update subprocessor',
 	summary:
 		"Change a subprocessor's slug, name, legal entity, country, region, position, published flag, hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change.",
 	role: 'approver',
@@ -259,6 +263,7 @@ export const updateSubprocessorOp = defineOperation({
 
 export const setSubprocessorTranslations = defineOperation({
 	name: 'subprocessors.set_translations',
+	title: 'Set subprocessor translations',
 	summary:
 		"Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged.",
 	role: 'approver',
@@ -288,6 +293,7 @@ export const setSubprocessorTranslations = defineOperation({
 
 export const deleteSubprocessorOp = defineOperation({
 	name: 'subprocessors.delete',
+	title: 'Delete subprocessor',
 	summary:
 		'Delete a subprocessor and its translations. Deleting a published one waits for your person to confirm it.',
 	role: 'approver',

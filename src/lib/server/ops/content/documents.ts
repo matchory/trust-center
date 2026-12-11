@@ -114,6 +114,7 @@ const audited = (ctx: OpContext, id: string) => ({
 
 export const listDocuments = defineOperation({
 	name: 'documents.list',
+	title: 'List documents',
 	summary: 'List every document, published or not, with its titles.',
 	role: 'approver',
 	readOnly: true,
@@ -125,6 +126,7 @@ export const listDocuments = defineOperation({
 
 export const getDocument = defineOperation({
 	name: 'documents.get',
+	title: 'Get document',
 	summary:
 		'Read one document with its translations, access groups and files (no storage keys), including the updatedAt an update must send back.',
 	role: 'approver',
@@ -137,6 +139,7 @@ export const getDocument = defineOperation({
 
 export const createDocumentOp = defineOperation({
 	name: 'documents.create',
+	title: 'Create document',
 	summary:
 		'Create a draft document in a category and tier. Give it titles with documents.set_translations.',
 	role: 'approver',
@@ -174,6 +177,7 @@ const updateInput = z.object({
 
 export const updateDocumentOp = defineOperation({
 	name: 'documents.update',
+	title: 'Update document',
 	summary:
 		"Change a document's slug, category, tier, position and access groups (the full list; one left out is removed). Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else.",
 	role: 'approver',
@@ -276,6 +280,7 @@ export const updateDocumentOp = defineOperation({
 
 export const setDocumentTranslations = defineOperation({
 	name: 'documents.set_translations',
+	title: 'Set document translations',
 	summary:
 		"Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged.",
 	role: 'approver',
@@ -306,6 +311,7 @@ export const setDocumentTranslations = defineOperation({
 
 export const setDocumentStatus = defineOperation({
 	name: 'documents.set_status',
+	title: 'Set document status',
 	summary:
 		'Publish a document, archive it, or return it to draft. It waits for your person to confirm it, unless the document already has that status, which changes nothing.',
 	role: 'approver',
@@ -374,6 +380,7 @@ export const setDocumentStatus = defineOperation({
 
 export const deleteDocumentOp = defineOperation({
 	name: 'documents.delete',
+	title: 'Delete document',
 	summary:
 		'Delete a draft or archived document, its translations and every stored file. A published document is refused: unpublish it first.',
 	role: 'approver',
@@ -474,6 +481,7 @@ async function checkUpload(input: z.infer<typeof uploadInput>): Promise<CheckedU
 
 export const uploadDocumentFile = defineOperation({
 	name: 'documents.upload_file',
+	title: 'Upload document file',
 	summary:
 		"Upload a PDF as a document's next version in one locale, which becomes its current file. Send the bytes as base64 in contentBase64; the filename is display only. validFrom and validUntil are optional dates. On a published document it waits for your person to confirm it: visitors download the current file. It changes the document's updatedAt, so read the document again before you update it.",
 	role: 'approver',
@@ -579,6 +587,7 @@ export const uploadDocumentFile = defineOperation({
 
 export const deleteDocumentFileOp = defineOperation({
 	name: 'documents.delete_file',
+	title: 'Delete document file',
 	summary:
 		"Delete one stored file of a document. On a published document it waits for your person to confirm it: visitors may be reading that file. It changes the document's updatedAt, so read the document again before you update it.",
 	role: 'approver',
