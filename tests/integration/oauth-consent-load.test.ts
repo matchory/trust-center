@@ -123,7 +123,7 @@ describe('the consent page load', () => {
 		const { actions } = await import('../../src/routes/(admin)/admin/oauth/consent/+page.server');
 		const staffId = randomUUID();
 		const token = createHmac('sha256', 'a-session')
-			.update(`oauth-consent:${query}`)
+			.update(`oauth-consent:admin:${query}`)
 			.digest('base64url');
 		const url = new URL(`${BASE}/de/admin/oauth/consent?${query}&/deny`);
 
@@ -156,6 +156,42 @@ describe('the consent page load', () => {
 		});
 	});
 
+	// The grant records the role the form named; a form that named another is
+	// not the consent this person is giving now.
+	it('refuses a form shown before the person’s role changed', async () => {
+		const { actions } = await import('../../src/routes/(admin)/admin/oauth/consent/+page.server');
+		const token = createHmac('sha256', 'a-session')
+			.update(`oauth-consent:admin:${query}`)
+			.digest('base64url');
+		const url = new URL(`${BASE}/de/admin/oauth/consent?${query}&/approve`);
+
+		const thrown = await Promise.resolve(
+			actions.approve!({
+				url,
+				request: new Request(url, {
+					method: 'POST',
+					headers: { 'content-type': 'application/x-www-form-urlencoded' },
+					body: new URLSearchParams({ request: query, token }).toString()
+				}),
+				cookies: { get: () => 'a-session' },
+				locals: {
+					staff: {
+						id: randomUUID(),
+						email: 'staff@fixture.example',
+						name: 'Fixture Staff',
+						role: 'approver'
+					}
+				},
+				getClientAddress: () => '203.0.113.9'
+			} as never)
+		).then(
+			() => null,
+			(cause: { status: number }) => cause
+		);
+
+		expect(thrown).toMatchObject({ status: 403 });
+	});
+
 	// An action runs before any load, the layout's included, and the form's
 	// token is keyed by a cookie the caller chooses: without a session of its
 	// own to check, the action resolves the client for anyone.
@@ -165,7 +201,7 @@ describe('the consent page load', () => {
 		const stranger = `https://stranger-${randomUUID().slice(0, 8)}.example/client.json`;
 		const request = query.replace(encodeURIComponent(clientIdUrl), encodeURIComponent(stranger));
 		const token = createHmac('sha256', 'a-session')
-			.update(`oauth-consent:${request}`)
+			.update(`oauth-consent:admin:${request}`)
 			.digest('base64url');
 		const url = new URL(`${BASE}/de/admin/oauth/consent?${request}&/${name}`);
 

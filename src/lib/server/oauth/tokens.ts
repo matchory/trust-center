@@ -18,6 +18,7 @@ import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { oauthClient, oauthGrant, oauthToken, staffUser, type OAuthTokenKind } from '../db/schema';
+import type { Role } from '../ops/define';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { OAuthError } from './errors';
 import { revokeGrant } from './grants';
@@ -173,6 +174,7 @@ async function lookup(db: Db, token: string, kind: OAuthTokenKind) {
 			staffId: oauthGrant.staffUserId,
 			clientHost: oauthGrant.clientHost,
 			resource: oauthGrant.resource,
+			consentedRole: oauthGrant.consentedRole,
 			revokedAt: oauthGrant.revokedAt,
 			lastUsedAt: oauthGrant.lastUsedAt,
 			clientIdUrl: oauthClient.clientIdUrl
@@ -491,15 +493,16 @@ export async function sweepOAuthTokens(db: Db, now: Date = new Date()): Promise<
 }
 
 /**
- * Who a bearer token acts for, at `resource`. The role is not here: the
- * operation runner reads it from `staff_user` on every call.
+ * Who a bearer token acts for, at `resource`, and the most its person
+ * consented to. The person's role is not here: the operation runner reads it
+ * from `staff_user` on every call.
  */
 export async function verifyAccessToken(
 	db: Db,
 	token: string,
 	resource: string,
 	opts: { now?: Date } = {}
-): Promise<{ staffId: string; grantId: string; clientHost: string }> {
+): Promise<{ staffId: string; grantId: string; clientHost: string; consentedRole: Role }> {
 	const now = opts.now ?? new Date();
 	const row = await lookup(db, token, 'access');
 	if (!row || row.revokedAt || row.expiresAt <= now || row.resource !== resource) {
@@ -519,7 +522,12 @@ export async function verifyAccessToken(
 			)
 		);
 
-	return { staffId: row.staffId, grantId: row.grantId, clientHost: row.clientHost };
+	return {
+		staffId: row.staffId,
+		grantId: row.grantId,
+		clientHost: row.clientHost,
+		consentedRole: row.consentedRole as Role
+	};
 }
 
 /**

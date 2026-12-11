@@ -2,6 +2,7 @@ import { and, eq, gt, isNull } from 'drizzle-orm';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { oauthGrant, oauthToken, staffUser } from '../db/schema';
+import type { Role } from '../ops/define';
 import { assertRedirectAllowed, resolveClient, type ResolvedClient } from './clients';
 import { OAuthError, type OAuthErrorCode } from './errors';
 import { createGrant } from './grants';
@@ -138,7 +139,7 @@ export async function validateAuthorizeRequest(
 export async function approveAuthorization(
 	db: Db,
 	request: AuthorizeRequest,
-	input: { staffId: string; ip?: string }
+	input: { staffId: string; role: Role; ip?: string }
 ): Promise<string> {
 	return db.transaction(async (raw) => {
 		// A transaction carries the same query API as `Db`, which is all these use.
@@ -157,6 +158,7 @@ export async function approveAuthorization(
 					eq(oauthGrant.staffUserId, input.staffId),
 					eq(oauthGrant.clientId, request.client.id),
 					eq(oauthGrant.resource, request.resource),
+					eq(oauthGrant.consentedRole, input.role),
 					isNull(oauthGrant.revokedAt),
 					eq(oauthToken.kind, 'code'),
 					eq(oauthToken.codeChallenge, request.codeChallenge),
@@ -172,6 +174,7 @@ export async function approveAuthorization(
 				clientId: request.client.id,
 				clientHost: request.client.host,
 				resource: request.resource,
+				consentedRole: input.role,
 				ip: input.ip
 			}));
 		return issueCode(tx, {

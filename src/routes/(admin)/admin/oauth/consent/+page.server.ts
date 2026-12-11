@@ -14,18 +14,27 @@ import {
 import type { Actions, PageServerLoad } from './$types';
 
 /**
- * Binds the consent form to the person's session and to the exact request it
- * shows: an HMAC of the request, keyed by the session cookie. A form forged
- * elsewhere, or one whose request was edited after it was shown, does not
- * carry a matching token (operations spec §Identity and OAuth).
+ * Binds the consent form to the person's session, to the exact request it
+ * shows and to the role it says the agent will act with: an HMAC of both,
+ * keyed by the session cookie. A form forged elsewhere, one whose request was
+ * edited after it was shown, or one shown before the person's role changed
+ * does not carry a matching token (operations spec §Identity and OAuth), so
+ * the role a grant records is the one the person read.
  */
-function consentToken(session: string, request: string): string {
-	return createHmac('sha256', session).update(`oauth-consent:${request}`).digest('base64url');
+function consentToken(session: string, request: string, role: string): string {
+	return createHmac('sha256', session)
+		.update(`oauth-consent:${role}:${request}`)
+		.digest('base64url');
 }
 
-function tokenMatches(session: string | undefined, request: string, presented: string): boolean {
+function tokenMatches(
+	session: string | undefined,
+	request: string,
+	role: string,
+	presented: string
+): boolean {
 	if (!session) return false;
-	const expected = Buffer.from(consentToken(session, request));
+	const expected = Buffer.from(consentToken(session, request, role));
 	const given = Buffer.from(presented);
 	return expected.length === given.length && timingSafeEqual(expected, given);
 }
@@ -81,15 +90,16 @@ export const load: PageServerLoad = async ({ url, cookies, locals }) => {
 		// The consent says when the connection ends, and the sign-in window is one way.
 		signInDays: getConfig().mcp.agentSignInMaxAgeDays,
 		request,
-		token: consentToken(cookies.get(SESSION_COOKIE) ?? '', request)
+		token: consentToken(cookies.get(SESSION_COOKIE) ?? '', request, staff.role)
 	};
 };
 
 async function decide(event: Parameters<Actions[string]>[0]) {
-	requireStaff(event.locals, event.url);
+	const staff = requireStaff(event.locals, event.url);
 	const form = await event.request.formData();
 	const request = String(form.get('request') ?? '');
-	if (!tokenMatches(event.cookies.get(SESSION_COOKIE), request, String(form.get('token') ?? ''))) {
+	const presented = String(form.get('token') ?? '');
+	if (!tokenMatches(event.cookies.get(SESSION_COOKIE), request, staff.role, presented)) {
 		error(403, 'This consent form was not issued to you. Start again from your agent.');
 	}
 	return validated(request);
@@ -109,6 +119,7 @@ export const actions: Actions = {
 		const authorize = result.ok;
 		const code = await approveAuthorization(getDb(), authorize, {
 			staffId: event.locals.staff!.id,
+			role: event.locals.staff!.role,
 			ip: clientIp(event) ?? undefined
 		});
 		return { location: redirectWith(authorize.redirectUri, { code }, authorize.state) };

@@ -10,6 +10,7 @@ import { buildMcpServer } from '#lib/server/mcp/server.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
 import { verifyAccessToken } from '#lib/server/oauth/tokens.ts';
 import type { Role } from '#lib/server/ops/define.ts';
+import { lowerRole } from '#lib/server/ops/run.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
@@ -94,7 +95,8 @@ export const POST: RequestHandler = async (event) => {
 	}
 	if (malformed) return rpcError(400, -32700, 'Parse error: Invalid JSON');
 
-	// The role for the tool list; `runOperation` reads it again on every call.
+	// The role for the tool list, capped by the consent as `runOperation` caps
+	// it again on every call.
 	const [person] = await db
 		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
 		.from(staffUser)
@@ -105,7 +107,7 @@ export const POST: RequestHandler = async (event) => {
 		db,
 		actor: {
 			staffId: who.staffId,
-			role: person.role as Role,
+			role: lowerRole(person.role as Role, who.consentedRole),
 			via: { kind: 'oauth', grantId: who.grantId, clientHost: who.clientHost }
 		},
 		locale: config.defaultLocale,

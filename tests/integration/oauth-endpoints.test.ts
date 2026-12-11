@@ -261,7 +261,8 @@ describe('/oauth/token', () => {
 			staffId,
 			clientId: clientRowId,
 			clientHost: new URL(clientIdUrl).host,
-			resource
+			resource,
+			consentedRole: 'admin'
 		});
 		return issueCode(db, { grantId, codeChallenge: challenge, redirectUri: REDIRECT });
 	}
@@ -487,7 +488,8 @@ describe('the audit trail of the token endpoints', () => {
 			staffId,
 			clientId: clientRowId,
 			clientHost: new URL(clientIdUrl).host,
-			resource: `${BASE}/mcp`
+			resource: `${BASE}/mcp`,
+			consentedRole: 'admin'
 		});
 		const code = await issueCode(db, { grantId, codeChallenge: challenge, redirectUri: REDIRECT });
 		return { staffId, grantId, code };

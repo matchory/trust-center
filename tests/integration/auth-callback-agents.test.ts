@@ -95,7 +95,8 @@ async function person(overrides: { disabledAt?: Date } = {}) {
 		staffId: row!.id,
 		clientId: client!.id,
 		clientHost: 'agent.example',
-		resource: `${BASE}/mcp`
+		resource: `${BASE}/mcp`,
+		consentedRole: 'admin'
 	});
 	return { id: row!.id, sub, username, email: row!.email, grantId };
 }

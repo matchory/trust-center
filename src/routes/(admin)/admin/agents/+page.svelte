@@ -3,6 +3,7 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import { staffRoleLabel } from '#lib/admin/words.ts';
 	import { formatDateTime } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -72,6 +73,10 @@
 									{grant.resource.endsWith('/api/v2')
 										? m.admin_agents_resource_api()
 										: m.admin_agents_resource_mcp()}
+								</span>
+								·
+								<span data-testid="agent-role-{grant.id}">
+									{m.admin_agents_acts_as({ role: staffRoleLabel(grant.role) })}
 								</span>
 								·
 								{#if data.isAdmin}{grant.staffName} ·

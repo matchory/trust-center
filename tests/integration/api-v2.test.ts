@@ -120,7 +120,8 @@ async function connected(resource = `${BASE}/api/v2`) {
 		staffId,
 		clientId: clientRowId,
 		clientHost: 'agent.example',
-		resource
+		resource,
+		consentedRole: 'admin'
 	});
 	grants.push(grantId);
 	const verifier = randomBytes(32).toString('base64url');
@@ -311,6 +312,25 @@ describe('/api/v2', () => {
 			actorClientHost: 'agent.example',
 			meta: { operation: 'test_api.admin_only' }
 		});
+	});
+
+	// The approver connected it; promoted since, they have not consented to more.
+	it('a promotion after consent leaves an admin-only call a 403', async () => {
+		const { db, schema } = await modules();
+		const agent = await connected();
+		await db
+			.update(schema.staffUser)
+			.set({ role: 'admin' })
+			.where(eq(schema.staffUser.id, agent.staffId));
+		await db
+			.update(schema.oauthGrant)
+			.set({ consentedRole: 'approver' })
+			.where(eq(schema.oauthGrant.id, agent.grantId));
+
+		const { status, body } = await route('test_api.admin_only', { token: agent.token, body: {} });
+
+		expect(status).toBe(403);
+		expect(body).toMatchObject({ code: 'forbidden' });
 	});
 
 	it('a disabled person’s token is a 401', async () => {

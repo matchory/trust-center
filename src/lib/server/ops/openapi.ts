@@ -57,7 +57,8 @@ export function openApiDocument(baseUrl: string, operations: AnyOperation[]) {
 			title: 'Trust Center JSON API',
 			version: '2',
 			description:
-				'Every call acts as the person who connected the client, with their role. ' +
+				'Every call acts as the person who connected the client, with the role they ' +
+				'connected it with, or their current one if it is lower. ' +
 				'Publishing or withdrawing anything answers 202 confirmation_required and waits ' +
 				'for that person to confirm it in the console. Updates need the updatedAt last ' +
 				'read, as expectedUpdatedAt.'

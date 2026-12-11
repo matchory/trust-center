@@ -462,6 +462,7 @@ describe('sweepUnusedClients', () => {
 				clientId: granted,
 				clientHost: 'agent.example',
 				resource: 'https://trust.example.com/mcp',
+				consentedRole: 'admin',
 				revokedAt: new Date()
 			})
 			.returning({ id: oauthGrant.id });

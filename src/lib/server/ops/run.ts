@@ -4,13 +4,22 @@ import { pgConstraintName, pgErrorCode } from '../db/errors';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { getDb } from '../db/instance';
-import { staffUser } from '../db/schema';
+import { oauthGrant, staffUser } from '../db/schema';
 import type { ConfirmedVia } from '../db/schema';
 import type { Actor, AnyOperation, OpContext, Role } from './define';
 import { OpError } from './errors';
 import { createPendingAction } from './pending';
 
 const RANK: Record<Role, number> = { approver: 0, admin: 1 };
+
+/**
+ * The role an agent acts with: the lower of the one its person consented to
+ * and the one they hold now. A promotion therefore reaches an existing agent
+ * only through a new consent, and a demotion reaches it at once.
+ */
+export function lowerRole(a: Role, b: Role): Role {
+	return RANK[a] <= RANK[b] ? a : b;
+}
 
 export interface RunOptions {
 	db?: Db;
@@ -43,7 +52,17 @@ export async function runOperation(
 		.from(staffUser)
 		.where(eq(staffUser.id, actor.staffId));
 	if (!person || person.disabledAt) throw new OpError('forbidden');
-	const role = person.role as Role;
+	let role = person.role as Role;
+	// Read per call as the person is, from the grant the agent acts through, so
+	// every transport and a confirmed pending action are capped alike.
+	if (actor.via.kind === 'oauth') {
+		const [grant] = await db
+			.select({ consentedRole: oauthGrant.consentedRole })
+			.from(oauthGrant)
+			.where(eq(oauthGrant.id, actor.via.grantId));
+		if (!grant) throw new OpError('forbidden');
+		role = lowerRole(role, grant.consentedRole as Role);
+	}
 	if (RANK[role] < RANK[op.role]) throw new OpError('forbidden');
 
 	const parsed = op.input.safeParse(rawInput);

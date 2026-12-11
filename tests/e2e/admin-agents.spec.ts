@@ -75,7 +75,7 @@ async function grantFor(
 ) {
 	const [row] = await db
 		.insert(oauthGrant)
-		.values({ staffUserId: staffId, clientId, clientHost: host, resource })
+		.values({ staffUserId: staffId, clientId, clientHost: host, resource, consentedRole: 'admin' })
 		.returning();
 	grants.push(row!.id);
 	return { id: row!.id, host };
@@ -141,6 +141,15 @@ test('a client connected to both resources shows which row is which', async ({ p
 
 	await expect(page.getByTestId(`agent-resource-${mcp.id}`)).toHaveText('MCP server');
 	await expect(page.getByTestId(`agent-resource-${api.id}`)).toHaveText('JSON API');
+});
+
+// Consented as admin, held as approver now: the lower of the two is what it acts with.
+test('each connection shows the role it acts with', async ({ page }) => {
+	const me = await signedIn(page, 'approver');
+	const grant = await grantFor(me);
+	await gotoAdmin(page, '/en/admin/agents');
+
+	await expect(page.getByTestId(`agent-role-${grant.id}`)).toHaveText('acts as Approver');
 });
 
 test("an admin sees every person's grants", async ({ page }) => {

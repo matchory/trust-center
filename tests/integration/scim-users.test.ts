@@ -130,7 +130,8 @@ async function connectAgent(staffId: string): Promise<string> {
 		staffId,
 		clientId: client!.id,
 		clientHost: 'agent.example',
-		resource: 'https://trust.example.com/mcp'
+		resource: 'https://trust.example.com/mcp',
+		consentedRole: 'admin'
 	});
 }
 
