@@ -48,69 +48,37 @@ rests on argument rather than a run, it says so.
 
 ## Open
 
-The clear-out of 2026-12-10 (#103–#108) emptied this list, and the review of the whole series on
-2026-12-11 refilled it: its findings that were defects are fixed and under *Closed*, and what is left
-here is what the fixes turned up and could not settle without a decision.
+The review of 2026-12-11 refilled this list with decisions; the owner took them the same day and the
+follow-up round implemented them (*Closed 2026-12-11*, "The decisions"). What is here is what that round
+turned up.
 
-- **`AGENT-GRANT-LIFETIME` — when a person's standing changes, their agents' grants do not all
-  follow.** A sign-in refused as deactivated revokes them, and a disabled person's tokens are refused.
-  Three cases are open: a SCIM deactivation followed by a reactivation leaves the old grants working
-  again; a person removed from every group has no staff row to revoke for and keeps their agents
-  until the sign-in window lapses (seven days by default); and a grant follows its person's current
-  role, so an approver's agent becomes an admin's on promotion with no new consent, where the consent
-  page said "as {role}". Decide each; the first two are a revocation in `scim/users.ts` and the
-  callback.
-- **`AGENT-BAD-BEARER` — a refused bearer at `/mcp` or `/api/v2` leaves no audit event.** Left out
-  on purpose when the token endpoint's events were added: anybody can send one, and the log is
-  append-only. Decide between recording them under a limit per address and leaving it to request logs.
-- **`AGENT-ACTOR` — the audit actor for what a client does with a token.** `AuditActor` has no
-  "whoever holds a token"; a code exchange, a refresh and a client's own revocation are recorded as
-  the person `via` the grant, which a thief with the token reads as too. A new variant is a change to
-  a permanent vocabulary.
-- **`AGENT-CORS` — no CORS on `/.well-known`, `/oauth/token`, `/oauth/revoke`, `/mcp` or
-  `/api/v2`.** A client that runs in a browser cannot connect. Nothing says whether one should.
-- **`AGENT-CONSENT-HOST` — the consent page names a client by its host alone.** On a host with
-  path-scoped tenants an attacker's client document reads as the provider's, and `client_name` is
-  shown unfiltered for bidirectional or control characters.
-- **`OPS-STORED-OBJECT-COMMIT` — a stored file and its row can part at COMMIT.** An upload whose
-  transaction fails at commit leaves an object no row names; a delete removes the object inside the
-  transaction, so a failure after it leaves a row pointing at nothing. Both are stated in comments in
-  `ops/content/documents.ts`. A sweeper for unnamed objects, and deleting after commit, would close
-  them.
-- **`OPS-PUBLISHED-EDITS` — which agent edits of a published row wait for a person.** Decided so
-  far: the published flag, a document's tier and status, a control's status when it crosses what the
-  portal shows, and a posture statement's place while more than six are published. Left unconfirmed
-  and worth one more look: a subprocessor's end date (it moves the row to the "former" heading), a
-  control's group and evidence, and every translation.
-- **`OPS-INPUT-BOUNDS` — the bounds the review chose.** 20,000 characters for a translated field, 200
-  for a short text, 2,000 for a link, 200 for a slug, 200 ids in a list, 50 undecided requests per
-  agent. They apply to the console's forms too. Confirm or change them; an existing text over a bound
-  can no longer be saved.
-- **`CONSOLE-SUBMIT-GUARD` — one submit at a time is on the eight versioned editors only.** The rest
-  of the console's forms are bare `use:enhance`, so `submitAndWait` still returns on the response for
-  them. Adopting `guardSubmit` everywhere is one decision; whether a held button should look disabled
-  or only be `aria-disabled` is the other.
-- **`INVITE-REPEATS` — an invitation can be sent twice.** A reload of the bulk form without
-  JavaScript repeats the batch, and an address that already holds a grant or has an open request is
-  invited again without a word. Needs an idempotency token in the form and a rule for the second case.
-  With it: whether a refused batch should count against the hourly limit, as it does.
-- **`QUESTION-MAIL-AGE` — a question queued with no mail server goes out whenever one is
-  configured.** Deciding the request withdraws it; an undecided request's question waits for ever.
-  Also open: the asking staff member's address is the mail's Reply-To, taken from an IdP claim nothing
-  validates.
-- **`PACK-GET` — the public pack is built by a GET.** Any scanner that follows the link writes one
-  `document.downloaded` row per file. A POST form would stop that; so would accepting the rows.
-  With it: the gated archive's "several archives are being put together" sentence, which has the
-  problem the public one had.
-- **`LIMITER-IPV6` — every per-address limiter but the public pack's keys on the exact address.**
-  `limiterAddress()` gives the /64; each limiter is its own decision.
-- **`ACTIVITY-RESTORE-IN-TIME` — a restore to an earlier moment cannot be detected.** The ids all
-  fit, so neither the boot check nor the tool sees it; `rebuild-activity-ids.js --force` is the remedy
-  and `self-hosting.md` §6 says so. Also unanswered: on a Postgres cluster shared with other
-  databases, a long transaction elsewhere holds the feed's horizon back.
-- **`LABEL-PATTERN-CHECK` — nothing in the database keeps a stored pattern in normal form.** The
-  lookup matches by equality and one writer lowercases and trims; a row written any other way would
-  stop matching, silently. A CHECK constraint is a migration.
+- **`QUESTION-MAIL-EXACT` — a withdrawn question can still go out up to six hours late.**
+  `retention:sweep` withdraws a question seven days after it was queued, but it runs every six hours,
+  so the rail says "waits seven days … and is then withdrawn" rather than "up to seven days". Making
+  it exact means the mail drain refusing a question older than seven days as well.
+- **`PURGE-AFTER-COMMIT` — `purgeRequester` still deletes the signed agreement PDFs inside its
+  transaction.** Every other delete now happens after commit. For an erasure the trade-off differs:
+  after commit, a failed delete leaves a personal-data PDF in storage for up to a day until
+  `storage:sweep` collects it; inside, the purge fails visibly and is retried.
+- **`SWEEP-EMPTY-DATABASE` — `storage:sweep` deletes everything over a day old that its own database
+  does not name.** A deployment pointed at an empty or different database, or two sharing a bucket
+  and prefix, would delete each other's files. `self-hosting.md` §6 says one deployment per bucket or
+  prefix. Open: whether the sweep should refuse to run when no row names any object at all.
+- **`JOBS-FIRST-TICK` — no job runs at boot.** Each first runs one interval after start, so a
+  deployment that restarts more often than daily never runs `storage:sweep`. Tick once at start, or
+  run the sweep more often.
+- **`GRANT-ROLE-BACKFILL` — existing grants were backfilled as `approver`.** An admin's agent connected
+  before 0045 loses admin-only operations until it is connected again (`self-hosting.md` §16 says so).
+  Backfilling from the person's current role would avoid that and is not the conservative choice.
+- **`REFUSAL-EXPIRED-NOISE` — `access_expired` is recorded as a refused bearer.** A client that calls
+  with a lapsed token before refreshing, as ordinary clients do, writes up to five
+  `oauth_grant.access_token_refused` events an hour per grant. Keep the reason, or leave it out.
+- **`CONSENT-LABELS` — the consent page's buttons are now Approve and Cancel**, after Sentry's screen,
+  where they were Allow and Deny. Cancel still records `oauth_grant.denied`.
+- **`ACTIVITY-REBUILD-ORDER` — `activity-rebuild.test.ts` depends on the order of its own tests.**
+  Under `--sequence.shuffle.tests` (seeds 4711, 1, 2) one to three of its cases fail; "lets a cursor
+  without a generation resume until the first rebuild" finds a generation stored by an earlier case.
+  The same on #109's tip, before the follow-ups.
 
 ---
 
@@ -256,6 +224,52 @@ fixes could not take are under *Open*.
   layout, the full jobs list, the three properties of the agent surface that are easy to undo, and
   three lessons from the series. The delivery section now lists every route out of storage, and the
   gated tiers as a membership test rather than one tier by equality.
+
+**The decisions.** The owner answered every entry the review had left open, and the follow-up round
+implemented them, each with a test seen failing first unless noted.
+
+- **`AGENT-GRANT-LIFETIME`**: a SCIM deactivation and a sign-in refused for want of a role revoke the
+  person's agent grants, and a reactivation revives none. A grant records the role its consent page
+  showed (`oauth_grant.consented_role`, 0045) and an agent acts with the lower of that and the
+  person's current role, everywhere a role is read; the Agents page shows it.
+- **`AGENT-BAD-BEARER`**: a refused bearer this server issued is recorded as
+  `oauth_grant.access_token_refused`, at most five per grant per hour; a string it never issued
+  records nothing.
+- **`AGENT-ACTOR`**: the vocabulary stays person-via-grant; the audit viewer's sentences read "the
+  agent of {person} ({host})" for what a client did.
+- **`AGENT-CORS`**: the bearer-only agent surface answers CORS for any origin, without credentials,
+  from one policy keyed on the route id (`http/cors.ts`); console, portal, `/oauth/authorize` and the
+  consent page get none, and with agents off the gate's 404 carries none.
+- **`AGENT-CONSENT-HOST`**: the consent page follows Sentry's: the client's declared name (cleaned of
+  control and bidi characters) and homepage (https only), then the destination host in bold and the
+  full redirect URL beneath.
+- **`OPS-STORED-OBJECT-COMMIT`**: an object is deleted only after the transaction that removed its
+  row commits (`OpContext.discard`), and `storage:sweep` deletes daily what no row names and is a day
+  old; a schema test fails on a storage-key column the sweep does not read.
+- **`OPS-PUBLISHED-EDITS`**: an agent's change to a published subprocessor's end date waits for its
+  person and must be the only change.
+- **`OPS-INPUT-BOUNDS`**: the bounds stay; `tools/check-bounds.js` lists rows over them before an
+  upgrade, and a test fails when an operation's bound and the script's disagree.
+- **`CONSOLE-SUBMIT-GUARD`**: every enhanced console form holds a second submit; the other buttons are
+  `aria-disabled` without the muted look, the pressed one `aria-busy`.
+- **`INVITE-REPEATS`**: a single-use token per rendering of the invite form; an address with a live
+  grant or an open request is skipped and reported; a refused batch and skipped addresses do not count
+  against the hourly limit (`consumeRateLimitIfItFits`, one statement).
+- **`QUESTION-MAIL-AGE`**: an unsent question is withdrawn after seven days, and the Reply-To is used
+  only when the IdP's claim is exactly one address.
+- **`PACK-GET`**: the public pack is built by a POST from a native form; GET and HEAD answer 405 and
+  build, record and spend nothing. The gated archive's busy sentence no longer claims several are
+  being built.
+- **`LIMITER-IPV6`**: every per-address limiter counts an IPv6 client by its /64, the OAuth authorize
+  endpoint's included.
+- **`LABEL-PATTERN-CHECK`**: `domain_label_pattern_normal` (0045) refuses a pattern not in normal
+  form; the migration normalises existing rows first and drops a non-normal duplicate of a normal one.
+  `access_rule` is matched in process through `patternMatches` and has no such check.
+- **`ACTIVITY-RESTORE-IN-TIME`**: documented and closed; §14 now also says how a long transaction
+  elsewhere on the cluster holds the feed back and how to find it.
+- **#105's choices to check** (the pack's button label, its route, the colour lift's two light-theme
+  hovers): accepted as built.
+- `self-hosting.md` §7a listed seven of ten jobs; it lists all ten.
 
 ### Closed 2026-12-10
 
