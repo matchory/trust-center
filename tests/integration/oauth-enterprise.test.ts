@@ -515,6 +515,120 @@ describe('exchangeAssertion', () => {
 			await onlyGrant(id);
 		});
 
+		describe('per issuer, checked across issuers', () => {
+			const both = { trustedIssuers: [ISS, OTHER_ISS] };
+			/** A person with a live grant from ISS, then a newer one from OTHER_ISS. */
+			async function connectedTwice() {
+				const who = await person();
+				await exchange(await assertion(who.email), both);
+				await exchange(await assertion(who.email, { iss: OTHER_ISS }), both);
+				const rows = await grantsOf(who.id);
+				expect(rows).toHaveLength(2);
+				return {
+					...who,
+					a: rows.find((row) => row.issuer === ISS)!,
+					b: rows.find((row) => row.issuer === OTHER_ISS)!
+				};
+			}
+
+			it('revoking the older issuer grant blocks every issuer', async () => {
+				const { id, email, a } = await connectedTwice();
+				await revokeGrant(db, { grantId: a.id, byStaffId: id });
+
+				for (const iss of [ISS, OTHER_ISS]) {
+					expect(await refusal(exchange(await assertion(email, { iss }), both))).toMatchObject({
+						code: 'access_denied',
+						description: 'revoked in the trust center'
+					});
+				}
+				expect(await grantsOf(id)).toHaveLength(2);
+			});
+
+			it('revoking the newest blocks the other issuer', async () => {
+				const { id, email, b } = await connectedTwice();
+				await revokeGrant(db, { grantId: b.id, byStaffId: id });
+
+				expect(await refusal(exchange(await assertion(email), both))).toMatchObject({
+					code: 'access_denied',
+					description: 'revoked in the trust center'
+				});
+			});
+
+			it('a revoked grant with a newer live one of its issuer does not block', async () => {
+				const { id, email, a } = await connectedTwice();
+				await revokeGrant(db, { grantId: a.id, byStaffId: id });
+				await db.update(oauthGrant).set({ reallowedAt: new Date() }).where(eq(oauthGrant.id, a.id));
+				await exchange(await assertion(email), both);
+				// Cleared again only to show that the newer live grant of its issuer is
+				// what clears the older revocation, not the mark on it.
+				await db.update(oauthGrant).set({ reallowedAt: null }).where(eq(oauthGrant.id, a.id));
+
+				const tokens = await exchange(await assertion(email, { iss: OTHER_ISS }), both);
+				expect((await verifyAccessToken(db, tokens.access_token, MCP)).grantId).not.toBe(a.id);
+				expect(await grantsOf(id)).toHaveLength(3);
+			});
+
+			it('a revocation landing after the person is locked is seen', async () => {
+				const { id, email, a } = await connectedTwice();
+				// After the person's lock and the jti insert, before the grants are read.
+				const afterJti = <T extends object>(target: T, before: () => Promise<void>): T =>
+					new Proxy(target, {
+						get(inner, property) {
+							const value = Reflect.get(inner, property, inner);
+							if (property === 'then') {
+								return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+									before().then(
+										() => (inner as PromiseLike<unknown>).then(resolve, reject),
+										reject
+									);
+							}
+							if (typeof value !== 'function') return value;
+							return (...args: unknown[]) => {
+								const result = value.apply(inner, args);
+								return typeof result === 'object' && result !== null
+									? afterJti(result as object, before)
+									: result;
+							};
+						}
+					});
+				const revokingMidway = new Proxy(db, {
+					get(inner, property) {
+						if (property === 'transaction') {
+							return (run: (tx: Db) => Promise<unknown>) =>
+								inner.transaction((tx) =>
+									run(
+										new Proxy(tx as unknown as Db, {
+											get(txInner, txProperty) {
+												const value = Reflect.get(txInner, txProperty, txInner);
+												if (txProperty === 'insert') {
+													return (into: Parameters<Db['insert']>[0]) => {
+														const builder = txInner.insert(into);
+														if (into !== oauthAssertionJti) return builder;
+														return afterJti(builder, () =>
+															revokeGrant(inner, { grantId: a.id, byStaffId: id })
+														);
+													};
+												}
+												return typeof value === 'function' ? value.bind(txInner) : value;
+											}
+										})
+									)
+								);
+						}
+						const value = Reflect.get(inner, property, inner);
+						return typeof value === 'function' ? value.bind(inner) : value;
+					}
+				});
+
+				expect(await refusal(exchange(await assertion(email), both, revokingMidway))).toMatchObject(
+					{ code: 'access_denied', description: 'revoked in the trust center' }
+				);
+				const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, a.id));
+				expect(row!.revokedAt).not.toBeNull();
+				expect(await grantsOf(id)).toHaveLength(2);
+			});
+		});
+
 		it('after a SCIM disable and re-enable', async () => {
 			const { id, email } = await person();
 			await exchange(await assertion(email));

@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { decodeJwt } from 'jose';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
@@ -153,39 +153,56 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 			eq(oauthGrant.clientId, client.id),
 			eq(oauthGrant.resource, verified.resource)
 		);
-		// Revocation sticks (spec §Revocation sticks): the latest issuer grant,
-		// read here and locked, not before the transaction. Read earlier, a
-		// revocation landing in between would leave no live grant to reuse and
-		// this exchange would mint a fresh one, undoing it. Locked, a revocation
-		// either commits first and is seen (Postgres re-reads a locked row's
-		// newest version), or waits and ends the grant this token belongs to.
-		// Of any issuer: a person who revoked Claude did not mean only the one
-		// organisation, and a second trusted one must not reconnect it. Consent
-		// grants (null issuer) are outside it: revoking one is about the consent,
-		// not about what the organisation's Claude may do.
-		const [latest] = await tx
-			.select({ revokedAt: oauthGrant.revokedAt, reallowedAt: oauthGrant.reallowedAt })
+		// Revocation sticks (spec §Revocation sticks), decided from one read of
+		// every issuer grant for this connection, inside the transaction and
+		// locked in `id` order. Read earlier, a revocation landing in between
+		// would leave no live grant to reuse and this exchange would mint a fresh
+		// one, undoing it. Locked, a revocation either committed first and is seen
+		// (a locking read returns each row's committed version after waiting), or
+		// waits and ends the grant this token belongs to.
+		//
+		// A grant blocks when it is the newest of its own issuer and is revoked
+		// and not allowed again. Per issuer, so a newer grant of another issuer
+		// cannot hide the revocation of an older one; across issuers, so a person
+		// who revoked Claude is not reconnected through a second trusted Claude
+		// organisation. Consent grants (null issuer) are outside it: revoking one
+		// is about the consent, not about what the organisation's Claude may do.
+		const grants = await tx
+			.select({
+				id: oauthGrant.id,
+				issuer: oauthGrant.issuer,
+				createdAt: oauthGrant.createdAt,
+				revokedAt: oauthGrant.revokedAt,
+				reallowedAt: oauthGrant.reallowedAt
+			})
 			.from(oauthGrant)
 			.where(and(connection, isNotNull(oauthGrant.issuer)))
-			.orderBy(desc(oauthGrant.createdAt), desc(oauthGrant.id))
-			.limit(1)
+			.orderBy(oauthGrant.id)
 			.for('no key update');
-		if (latest?.revokedAt && !latest.reallowedAt) {
+		const newest = new Map<string, (typeof grants)[number]>();
+		for (const grant of grants) {
+			const seen = newest.get(grant.issuer!);
+			if (
+				!seen ||
+				grant.createdAt > seen.createdAt ||
+				(grant.createdAt.getTime() === seen.createdAt.getTime() && grant.id > seen.id)
+			) {
+				newest.set(grant.issuer!, grant);
+			}
+		}
+		if ([...newest.values()].some((grant) => grant.revokedAt && !grant.reallowedAt)) {
 			throw new OAuthError('access_denied', 'revoked in the trust center');
 		}
 
 		// Reused and created per issuer, as the live-grant index keys them.
 		const identity = and(connection, eq(oauthGrant.issuer, verified.issuer));
-		const [live] = await tx
-			.select({ id: oauthGrant.id })
-			.from(oauthGrant)
-			.where(and(identity, isNull(oauthGrant.revokedAt)))
-			.for('no key update');
+		const live = grants.find((grant) => grant.issuer === verified.issuer && !grant.revokedAt);
 
 		let grantId = live?.id;
 		if (!grantId) {
-			// The person's lock already serialises two first exchanges; the
-			// live-grant index is what holds if that ever stops being so.
+			// Unreachable while the person's lock serialises exchanges, and only
+			// exchanges create issuer grants; the live-grant index is what holds
+			// if that ever stops being so.
 			const [created] = await tx
 				.insert(oauthGrant)
 				.values({
