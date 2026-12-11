@@ -65,7 +65,7 @@
 			</div>
 
 			<h1 class="mb-1 text-center text-lg font-semibold" data-testid="consent-heading">
-				{heading[0]}<span data-testid="consent-client-name">{data.clientName}</span>{heading[1]}
+				{heading[0]}<bdi data-testid="consent-client-name">{data.clientName}</bdi>{heading[1]}
 			</h1>
 			{#if data.homepage}
 				<p class="mb-5 text-center text-sm">

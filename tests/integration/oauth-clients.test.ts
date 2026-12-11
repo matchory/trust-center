@@ -105,9 +105,8 @@ describe('resolveClient', () => {
 	it('keeps a name and homepage fit to show, and stores them so', async () => {
 		const url = clientUrl();
 		const name = `\u202eGood\u202c Agent\u0007\u2066x\u2069${'y'.repeat(200)}`;
-		const { fetchDocument } = serving(
-			document(url, { client_name: name, client_uri: 'https://agent.example/about' })
-		);
+		const about = `https://${new URL(url).host}/about`;
+		const { fetchDocument } = serving(document(url, { client_name: name, client_uri: about }));
 
 		const client = await resolveClient(db, url, {
 			fetchDocument,
@@ -116,19 +115,53 @@ describe('resolveClient', () => {
 
 		expect(client.name).toMatch(/^Good Agentx(y)+$/);
 		expect(Array.from(client.name!).length).toBe(80);
-		expect(client.homepage).toBe('https://agent.example/about');
+		expect(client.homepage).toBe(about);
 		const [row] = await db.select().from(oauthClient).where(eq(oauthClient.clientIdUrl, url));
 		expect(row!.metadata).toMatchObject({
 			client_name: client.name,
-			client_uri: 'https://agent.example/about'
+			client_uri: about
 		});
+	});
+
+	it('keeps no character that breaks the line, hides or reorders text in a name', async () => {
+		const url = clientUrl();
+		// Line and paragraph separators, zero-width characters, a soft hyphen, a
+		// byte-order mark, a tag character and a Hangul filler: each either
+		// breaks the line or shows as nothing, so the name read is not the name.
+		const name = 'Cl\u2028au\u2029de\u200b \u200dCo\u00adde\ufeff\u2060\u{e0041}\u3164';
+		const { fetchDocument } = serving(document(url, { client_name: name }));
+
+		const client = await resolveClient(db, url, {
+			fetchDocument,
+			resolveHost: async () => [PUBLIC]
+		});
+
+		expect(client.name).toBe('Claude Code');
+	});
+
+	it('keeps a homepage on a subdomain of the client document’s host', async () => {
+		const url = clientUrl();
+		const host = new URL(url).hostname;
+		const { fetchDocument } = serving(document(url, { client_uri: `https://www.${host}/` }));
+
+		const client = await resolveClient(db, url, {
+			fetchDocument,
+			resolveHost: async () => [PUBLIC]
+		});
+
+		expect(client.homepage).toBe(`https://www.${host}/`);
 	});
 
 	it.each([
 		['a name of nothing but control characters', { client_name: '\u0000\u202e\u0009' }],
 		['a homepage that is not https', { client_uri: 'http://agent.example/' }],
 		['a homepage that is not a URL', { client_uri: 'about the agent' }],
-		['a homepage with credentials', { client_uri: 'https://user:pw@agent.example/' }]
+		['a homepage with credentials', { client_uri: 'https://user:pw@agent.example/' }],
+		// The client's own claim of a homepage, shown beside its own claim of a
+		// name: on another host the two together could read as anybody's.
+		['a homepage on another host', { client_uri: 'https://claude.ai/' }],
+		['a homepage on a host that only ends like it', { client_uri: 'https://evilagent.example/' }],
+		['a homepage on the parent of its host', { client_uri: 'https://example/' }]
 	])('shows nothing for %s', async (_name, overrides) => {
 		const url = clientUrl();
 		const { fetchDocument } = serving(document(url, overrides));

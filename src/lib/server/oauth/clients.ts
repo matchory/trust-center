@@ -184,11 +184,14 @@ interface ClientDocument {
 }
 
 /**
- * C0 and C1 controls, and the characters that reorder text: the Arabic
- * letter mark, the directional marks, embeddings and overrides, and isolates.
- * Written as escapes because the characters themselves are invisible.
+ * What a name must not carry: controls (C0, C1), every format character (the
+ * marks, embeddings, overrides and isolates that reorder text, and the
+ * zero-width characters, soft hyphen, byte-order mark and tag characters that
+ * show as nothing), the line and paragraph separators, and the Hangul fillers,
+ * letters that render blank. The fillers are written as escapes because the
+ * characters themselves are invisible.
  */
-const UNSHOWABLE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const UNSHOWABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0]/gu;
 
 /** The longest client name the consent page shows, in characters. */
 const NAME_MAX = 80;
@@ -209,13 +212,21 @@ function shownText(value: unknown, max: number): string | null {
 	return text === '' ? null : text;
 }
 
-/** A homepage worth linking to: https, with no credentials in it, and not too long. */
-function homepageOf(value: unknown): string | null {
+/**
+ * A homepage worth linking to: https, with no credentials in it, not too long,
+ * and on the client document's own host or a subdomain of it. The page shows
+ * it beside the client's own claim of a name, and the two together on any host
+ * could read as anybody's ("Claude", claude.ai). Not its parent: a client on
+ * `evil.github.io` would otherwise claim `github.io`.
+ */
+function homepageOf(value: unknown, clientHost: string): string | null {
 	if (typeof value !== 'string' || value.length > URI_MAX) return null;
 	if (value.replace(UNSHOWABLE, '') !== value) return null;
 	try {
 		const url = new URL(value);
 		if (url.protocol !== 'https:' || url.username || url.password) return null;
+		const host = url.hostname;
+		if (host !== clientHost && !host.endsWith(`.${clientHost}`)) return null;
 		return url.href.length > URI_MAX ? null : url.href;
 	} catch {
 		return null;
@@ -249,7 +260,7 @@ function parseDocument(body: string, clientIdUrl: string): ClientDocument {
 	return {
 		client_id: doc.client_id,
 		client_name: shownText(doc.client_name, NAME_MAX) ?? undefined,
-		client_uri: homepageOf(doc.client_uri) ?? undefined,
+		client_uri: homepageOf(doc.client_uri, new URL(clientIdUrl).hostname) ?? undefined,
 		redirect_uris: doc.redirect_uris,
 		token_endpoint_auth_method: doc.token_endpoint_auth_method
 	};
@@ -274,7 +285,7 @@ function fromRow(
 		clientIdUrl,
 		host: row.host,
 		name: shownText(doc.client_name, NAME_MAX),
-		homepage: homepageOf(doc.client_uri),
+		homepage: homepageOf(doc.client_uri, new URL(clientIdUrl).hostname),
 		redirectUris: doc.redirect_uris
 	};
 }

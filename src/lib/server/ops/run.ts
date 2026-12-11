@@ -16,7 +16,8 @@ const RANK: Record<Role, number> = { approver: 0, admin: 1 };
 /**
  * The role an agent acts with: the lower of the one its person consented to
  * and the one they hold now. A promotion therefore reaches an existing agent
- * only through a new consent, and a demotion reaches it at once.
+ * only through a new consent, and a demotion as soon as the person's row has
+ * it, which is at their next sign-in (the only writer of `staff_user.role`).
  */
 export function lowerRole(a: Role, b: Role): Role {
 	return RANK[a] <= RANK[b] ? a : b;

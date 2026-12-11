@@ -2332,8 +2332,9 @@ Staff can connect an AI agent, such as Claude Code, to the console through the
 Model Context Protocol. The agent acts **as the person who connected it, with
 the role the consent page named**, and the audit log names both. If the
 person's role changes later, the agent acts with the lower of the two: a
-demotion reaches it at once, and a promotion only once the person connects it
-again. The Agents page shows the role each connection acts with. A connection
+demotion reaches it when the person's role here is next read from the identity
+provider, at their next sign-in, and a promotion only once the person connects
+it again. The Agents page shows the role each connection acts with. A connection
 made before the consented role was recorded is counted as an approver's: an
 admin whose agent needs more connects it again.
 

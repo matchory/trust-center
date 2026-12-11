@@ -524,7 +524,7 @@
 	"admin_not_translated": "Not translated",
 	"admin_note": "Note",
 	"admin_oauth_consent_approve": "Approve",
-	"admin_oauth_consent_body": "It will be able to do everything you can do as {role} in this trust center, until you disconnect it, your account here is disabled, or you have not signed in for {days} days.",
+	"admin_oauth_consent_body": "It will be able to do everything you can do as {role} in this trust center, or less if your role here is lowered, until you disconnect it, your account here is disabled or loses its access, or you have not signed in for {days} days.",
 	"admin_oauth_consent_client_id": "Client ID (the address of its metadata document)",
 	"admin_oauth_consent_continue": "Continue",
 	"admin_oauth_consent_deny": "Cancel",

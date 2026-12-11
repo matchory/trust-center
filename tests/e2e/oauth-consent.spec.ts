@@ -96,7 +96,7 @@ test('consent page names the client, where approving leads, and the role', async
 		'It connects through the MCP server.'
 	);
 	await expect(page.getByTestId('consent-body')).toHaveText(
-		'It will be able to do everything you can do as Administrator in this trust center, until you disconnect it, your account here is disabled, or you have not signed in for 7 days.'
+		'It will be able to do everything you can do as Administrator in this trust center, or less if your role here is lowered, until you disconnect it, your account here is disabled or loses its access, or you have not signed in for 7 days.'
 	);
 });
 

@@ -52,7 +52,8 @@ export const oauthGrant = pgTable(
 		 * The role the consent page said the agent would act with. The agent acts
 		 * with the lower of this and the person's role at the time of each call,
 		 * so a promotion reaches an agent only through a new consent, and a
-		 * demotion at once. No default: a grant states what was consented to.
+		 * demotion with the person's next sign-in, which is what writes their
+		 * role. No default: a grant states what was consented to.
 		 */
 		consentedRole: text('consented_role').notNull()
 	},
