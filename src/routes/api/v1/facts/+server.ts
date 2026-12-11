@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { RULE_PATTERN } from '#lib/server/access/rules.ts';
+import { MAX_DOMAIN_LENGTH, RULE_PATTERN } from '#lib/server/access/rules.ts';
 import { API_HEADERS, requireToken } from '#lib/server/api/guard.ts';
 import { assertFacts, LabelNotPermitted, readFacts, UnknownLabel } from '#lib/server/api/facts.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -19,8 +19,9 @@ const assertSchema = z.object({
 	// 253 is a DNS name's maximum length, and `RULE_PATTERN` bounds the shape
 	// but not the size: without this a token could write megabyte patterns into
 	// `domain_label`, which the console's facts page lists whole and the
-	// pattern index has to carry.
-	pattern: z.string().trim().toLowerCase().max(253).regex(RULE_PATTERN),
+	// pattern index has to carry. `candidatePatterns` rests on the same bound:
+	// it looks up nothing for a longer domain because nothing longer is stored.
+	pattern: z.string().trim().toLowerCase().max(MAX_DOMAIN_LENGTH).regex(RULE_PATTERN),
 	labels: z.array(z.string().trim().toLowerCase()).max(50)
 });
 

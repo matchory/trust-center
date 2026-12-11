@@ -6,7 +6,9 @@ import {
 	patternMatches,
 	RULE_PATTERN
 } from '../../src/lib/server/access/rules';
+import { labelIdsForDomain } from '../../src/lib/server/access/labels';
 import type { RuleForMatching } from '../../src/lib/server/access/rules';
+import type { Db } from '../../src/lib/server/db';
 
 function rule(partial: Partial<RuleForMatching> & { pattern: string }): RuleForMatching {
 	return {
@@ -59,6 +61,29 @@ describe('candidatePatterns', () => {
 		expect(candidatePatterns('')).toEqual([]);
 	});
 
+	// Three levels would pass a matcher that stopped climbing after two
+	// wildcards; a fact asserted high in a deep tree is the case that loses.
+	it('climbs every level of a deep domain', () => {
+		expect(candidatePatterns('a.b.c.acme.example')).toEqual([
+			'a.b.c.acme.example',
+			'*.b.c.acme.example',
+			'*.c.acme.example',
+			'*.acme.example',
+			'*.example'
+		]);
+	});
+
+	// The list is one bound parameter per label, each a suffix of the domain,
+	// so its size is quadratic in an address nobody capped. 253 is the longest
+	// name DNS admits and the longest pattern `/api/v1/facts` stores.
+	it('offers nothing for a domain longer than a DNS name', () => {
+		const longest = `${'a.'.repeat(123)}example`;
+		expect(longest).toHaveLength(253);
+		expect(candidatePatterns(longest)).toHaveLength(124);
+
+		expect(candidatePatterns(`a.${longest}`)).toEqual([]);
+	});
+
 	// The property `labelIdsForDomain` rests on: the SQL may only narrow, so
 	// every pattern `patternMatches` accepts must be a candidate. Checked over
 	// every pairing of a set that includes the cases the matcher distinguishes
@@ -92,6 +117,24 @@ describe('candidatePatterns', () => {
 				expect(patternMatches(candidate, domain), `${candidate} ~ ${domain}`).toBe(true);
 			}
 		}
+	});
+});
+
+describe('labelIdsForDomain', () => {
+	// A database that fails on any use: the refusal has to come before the
+	// query, or an over-long address still costs a statement with hundreds of
+	// parameters.
+	const unreachable = {
+		select: () => {
+			throw new Error('queried');
+		}
+	} as unknown as Db;
+
+	it('asks the database nothing about a domain longer than a DNS name', async () => {
+		await expect(labelIdsForDomain(unreachable, 'acme.example')).rejects.toThrow('queried');
+
+		const overlong = `${'a.'.repeat(124)}example`;
+		await expect(labelIdsForDomain(unreachable, overlong)).resolves.toEqual([]);
 	});
 });
 
