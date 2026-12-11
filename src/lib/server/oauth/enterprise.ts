@@ -4,10 +4,11 @@ import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { oauthAssertionJti, oauthGrant, staffUser } from '../db/schema';
-import { CLAUDE_CLIENT_ID, verifyAssertion } from './assertion';
+import { CLAUDE_CLIENT_ID, MAX_ASSERTION_LENGTH, verifyAssertion } from './assertion';
 import { agentResources } from './authorize';
 import { resolveClient, type GuardedFetchOptions } from './clients';
 import { OAuthError } from './errors';
+import { blocksConnection } from './grants';
 import {
 	issueAccessToken,
 	signInRefusal,
@@ -31,6 +32,9 @@ interface ExchangeInput {
 	emailDomains?: string[];
 	agentSignInMaxAgeDays?: number;
 }
+
+/** A live grant is for the subject it was made for; another one at the same address is refused. */
+const SUBJECT_DIFFERS = 'assertion subject differs from the connected one';
 
 /** The refusal for a connection a revoked grant blocks; the Agents page is where it is lifted. */
 export const REVOKED_DESCRIPTION = "revoked; allow it again on the trust center's Agents page";
@@ -78,6 +82,8 @@ export async function exchangeAssertion(
 
 /** The `iss` an assertion claims, for the log; unverified, so only a trusted one is named. */
 function claimedIssuer(assertion: string, trusted: string[]): string {
+	// Not decoded past the cap, for the reason `verifyAssertion` refuses it.
+	if (assertion.length > MAX_ASSERTION_LENGTH) return 'untrusted';
 	try {
 		const { iss } = decodeJwt(assertion);
 		// Unverified and unbounded (the endpoint has no rate limit and a large body
@@ -87,6 +93,12 @@ function claimedIssuer(assertion: string, trusted: string[]): string {
 		return 'untrusted';
 	}
 }
+
+/** Printable ASCII and nothing else: what an address must be to be compared by ASCII rules. */
+const PLAIN_ADDRESS = /^[\x21-\x7e]+$/;
+
+/** Lowercases A-Z alone, as Postgres's `lower()` does under the C collation. */
+const asciiLower = (value: string) => value.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 async function exchange(
 	db: Db,
@@ -111,20 +123,29 @@ async function exchange(
 		keys: input.keys
 	});
 
+	// ASCII only, and folded by ASCII rules on both sides. Unicode case folding
+	// maps some letters onto ASCII ones (U+212A, the Kelvin sign, lowers to
+	// `k`), so an address an IdP let somebody register could otherwise find a
+	// colleague's row, or pass the domain list in another spelling.
+	if (!PLAIN_ADDRESS.test(verified.email)) {
+		throw new OAuthError('access_denied', 'email is not a plain address');
+	}
+	const email = asciiLower(verified.email);
+
 	// The whole address after the last `@`, exactly: a subdomain is another
-	// organisation as far as this list knows (spec §Configuration).
+	// organisation as far as this list knows (spec §Configuration). Always
+	// applied: config refuses a trusted issuer without a domain to go with it.
 	const emailDomains = input.emailDomains ?? mcp.emailDomains;
-	if (emailDomains.length > 0) {
-		const at = verified.email.lastIndexOf('@');
-		const domain = at > 0 ? verified.email.slice(at + 1).toLowerCase() : '';
-		if (!emailDomains.includes(domain)) {
-			throw new OAuthError('access_denied', 'email domain is not allowed');
-		}
+	const at = email.lastIndexOf('@');
+	const domain = at > 0 ? email.slice(at + 1) : '';
+	if (!emailDomains.includes(domain)) {
+		throw new OAuthError('access_denied', 'email domain is not allowed');
 	}
 
-	// The whole address, case-insensitively, dots and plus tags kept. Email is
-	// not unique on `staff_user` (rows are keyed on the IdP subject), and
-	// guessing between two rows could let an agent act as the wrong record.
+	// The whole address, case-insensitively by ASCII rules (`lower()` under the
+	// C collation touches A-Z alone), dots and plus tags kept. Email is not
+	// unique on `staff_user` (rows are keyed on the IdP subject), and guessing
+	// between two rows could let an agent act as the wrong record.
 	const people = await db
 		.select({
 			id: staffUser.id,
@@ -132,7 +153,7 @@ async function exchange(
 			lastLoginAt: staffUser.lastLoginAt
 		})
 		.from(staffUser)
-		.where(sql`lower(${staffUser.email}) = lower(${verified.email})`)
+		.where(sql`lower(${staffUser.email} COLLATE "C") = ${email}`)
 		.limit(2);
 	if (people.length !== 1) throw new OAuthError('access_denied', 'no single person has this email');
 	const person = people[0]!;
@@ -178,55 +199,55 @@ async function exchange(
 			.returning({ jti: oauthAssertionJti.jti });
 		if (spent.length === 0) throw new OAuthError('invalid_grant', 'assertion already used');
 
-		const connection = and(
-			eq(oauthGrant.staffUserId, staffId),
-			eq(oauthGrant.clientId, client.id),
-			eq(oauthGrant.resource, verified.resource)
-		);
-		// Revocation sticks (spec §Revocation sticks), decided from one read of
-		// every issuer grant for this connection, inside the transaction and
-		// locked in `id` order. Read earlier, a revocation landing in between
-		// would leave no live grant to reuse and this exchange would mint a fresh
-		// one, undoing it. Locked, a revocation either committed first and is seen
-		// (a locking read returns each row's committed version after waiting), or
-		// waits and ends the grant this token belongs to.
-		//
-		// A grant blocks when it is the newest of its own issuer and is revoked
-		// and not allowed again. Per issuer, so a newer grant of another issuer
-		// cannot hide the revocation of an older one; across issuers, so a person
-		// who revoked Claude is not reconnected through a second trusted Claude
-		// organisation. Consent grants (null issuer) are outside it: revoking one
-		// is about the consent, not about what the organisation's Claude may do.
+		const connection = and(eq(oauthGrant.staffUserId, staffId), eq(oauthGrant.clientId, client.id));
+		// Revocation sticks (spec §Revocation sticks), decided inside the
+		// transaction from every issuer grant of this person and client, locked
+		// in `id` order. Read earlier, a revocation landing in between would leave
+		// no live grant to reuse and this exchange would mint a fresh one, undoing
+		// it. Locked, a revocation either committed first and is seen (a locking
+		// read returns each row's committed version after waiting), or waits and
+		// ends the grant this token belongs to.
 		const grants = await tx
 			.select({
 				id: oauthGrant.id,
 				issuer: oauthGrant.issuer,
-				createdAt: oauthGrant.createdAt,
+				resource: oauthGrant.resource,
 				revokedAt: oauthGrant.revokedAt,
-				reallowedAt: oauthGrant.reallowedAt
+				subject: oauthGrant.subject
 			})
 			.from(oauthGrant)
 			.where(and(connection, isNotNull(oauthGrant.issuer)))
 			.orderBy(oauthGrant.id)
 			.for('no key update');
-		const newest = new Map<string, (typeof grants)[number]>();
-		for (const grant of grants) {
-			const seen = newest.get(grant.issuer!);
-			if (
-				!seen ||
-				grant.createdAt > seen.createdAt ||
-				(grant.createdAt.getTime() === seen.createdAt.getTime() && grant.id > seen.id)
-			) {
-				newest.set(grant.issuer!, grant);
-			}
-		}
-		if ([...newest.values()].some((grant) => grant.revokedAt && !grant.reallowedAt)) {
-			throw new OAuthError('access_denied', REVOKED_DESCRIPTION);
-		}
+		// The rule itself is `blocksConnection`, the one the Agents page lists by.
+		// A second statement sees a fresh snapshot, but nothing it reads can have
+		// moved: every existing row is locked above, and a new issuer grant for
+		// this person needs the person's lock, which this transaction holds.
+		const [blocking] = await tx
+			.select({ id: oauthGrant.id })
+			.from(oauthGrant)
+			.where(and(connection, blocksConnection(tx as unknown as Db)))
+			.limit(1);
+		if (blocking) throw new OAuthError('access_denied', REVOKED_DESCRIPTION);
 
-		// Reused and created per issuer, as the live-grant index keys them.
-		const identity = and(connection, eq(oauthGrant.issuer, verified.issuer));
-		const live = grants.find((grant) => grant.issuer === verified.issuer && !grant.revokedAt);
+		// Reused and created per issuer and resource, as the live-grant index keys them.
+		const identity = and(
+			connection,
+			eq(oauthGrant.resource, verified.resource),
+			eq(oauthGrant.issuer, verified.issuer)
+		);
+		const live = grants.find(
+			(grant) =>
+				grant.issuer === verified.issuer && grant.resource === verified.resource && !grant.revokedAt
+		);
+		// The subject the grant was made for, not only the address: an address
+		// the IdP hands to somebody else must not inherit the connection.
+		if (live && live.subject !== verified.subject) {
+			throw new OAuthError('access_denied', SUBJECT_DIFFERS);
+		}
+		// Through Claude, so the log shows where the grant and the tokens came from.
+		const through = (grantId: string) =>
+			({ type: 'staff', id: staffId, via: { grantId, clientHost: client.host } }) as const;
 
 		let grantId = live?.id;
 		if (!grantId) {
@@ -238,7 +259,12 @@ async function exchange(
 					clientHost: client.host,
 					resource: verified.resource,
 					consentedRole: 'admin',
-					issuer: verified.issuer
+					issuer: verified.issuer,
+					subject: verified.subject,
+					// The clock, not the transaction's start: the newest grant of an
+					// issuer and resource is the last created, and under the person's
+					// lock that is the last to commit, which `now()` need not be.
+					createdAt: sql`clock_timestamp()`
 				})
 				.onConflictDoNothing({
 					target: [
@@ -254,7 +280,7 @@ async function exchange(
 				grantId = created.id;
 				await recordEvent(tx, {
 					action: 'oauth_grant.created',
-					actor: { type: 'staff', id: staffId },
+					actor: through(created.id),
 					subjectType: 'oauth_grant',
 					subjectId: created.id,
 					ip: input.caller?.ip,
@@ -266,16 +292,29 @@ async function exchange(
 				// exchanges create issuer grants; the live-grant index is what holds
 				// if that ever stops being so. The racing exchange's grant, committed by now.
 				const [raced] = await tx
-					.select({ id: oauthGrant.id })
+					.select({ id: oauthGrant.id, subject: oauthGrant.subject })
 					.from(oauthGrant)
 					.where(and(identity, isNull(oauthGrant.revokedAt)))
 					.for('no key update');
 				// Revoked in the moment between its commit and this read.
 				if (!raced) throw new OAuthError('access_denied', REVOKED_DESCRIPTION);
+				if (raced.subject !== verified.subject) {
+					throw new OAuthError('access_denied', SUBJECT_DIFFERS);
+				}
 				grantId = raced.id;
 			}
 		}
 
-		return issueAccessToken(tx, grantId, now);
+		const tokens = await issueAccessToken(tx, grantId, now);
+		await recordEvent(tx, {
+			action: 'oauth_grant.assertion_exchanged',
+			actor: through(grantId),
+			subjectType: 'oauth_grant',
+			subjectId: grantId,
+			ip: input.caller?.ip,
+			ua: input.caller?.ua,
+			meta: { clientHost: client.host, issuer: verified.issuer }
+		});
+		return tokens;
 	});
 }

@@ -12,7 +12,7 @@ import {
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { lowerRole } from '../../src/lib/server/ops/run';
-import { CLAUDE_CLIENT_ID } from '../../src/lib/server/oauth/assertion';
+import { CLAUDE_CLIENT_ID, MAX_ASSERTION_LENGTH } from '../../src/lib/server/oauth/assertion';
 import type { DocumentResponse } from '../../src/lib/server/oauth/clients';
 import { exchangeAssertion, REVOKED_DESCRIPTION } from '../../src/lib/server/oauth/enterprise';
 import {
@@ -22,7 +22,11 @@ import {
 	revokeGrant,
 	revokeStaffGrants
 } from '../../src/lib/server/oauth/grants';
-import { sweepOAuthTokens, verifyAccessToken } from '../../src/lib/server/oauth/tokens';
+import {
+	revokeByToken,
+	sweepOAuthTokens,
+	verifyAccessToken
+} from '../../src/lib/server/oauth/tokens';
 
 /**
  * A Claude-issued assertion exchanged for an access token acting as a staff
@@ -62,7 +66,8 @@ beforeAll(async () => {
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		MCP_ENABLED: 'true',
-		AGENT_TRUSTED_ISSUERS: ISS
+		AGENT_TRUSTED_ISSUERS: ISS,
+		AGENT_EMAIL_DOMAINS: 'example.com'
 	});
 	({ db, close } = createDb(url));
 	const { privateKey, publicKey } = await generateKeyPair('ES256', { extractable: true });
@@ -168,7 +173,7 @@ function exchange(
 		keys,
 		clientFetch: claudeDocument().clientFetch,
 		trustedIssuers: [ISS],
-		emailDomains: [],
+		emailDomains: ['example.com'],
 		agentSignInMaxAgeDays: 7,
 		...overrides
 	});
@@ -192,6 +197,50 @@ function aroundTransaction(
 			return typeof value === 'function' ? value.bind(inner) : value;
 		}
 	});
+}
+
+/**
+ * `db` whose exchange transaction runs `before` (with the pool, outside the
+ * transaction) after the person's lock and the jti insert, just before the
+ * grants are read.
+ */
+function afterJtiInsert(target: Db, before: (inner: Db) => Promise<void>): Db {
+	const deferred = <T extends object>(builder: T, run: () => Promise<void>): T =>
+		new Proxy(builder, {
+			get(inner, property) {
+				const value = Reflect.get(inner, property, inner);
+				if (property === 'then') {
+					return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+						run().then(() => (inner as PromiseLike<unknown>).then(resolve, reject), reject);
+				}
+				if (typeof value !== 'function') return value;
+				return (...args: unknown[]) => {
+					const result = value.apply(inner, args);
+					return typeof result === 'object' && result !== null
+						? deferred(result as object, run)
+						: result;
+				};
+			}
+		});
+	return aroundTransaction(target, (inner, run) =>
+		inner.transaction((tx) =>
+			run(
+				new Proxy(tx as unknown as Db, {
+					get(txInner, txProperty) {
+						const value = Reflect.get(txInner, txProperty, txInner);
+						if (txProperty === 'insert') {
+							return (into: Parameters<Db['insert']>[0]) => {
+								const builder = txInner.insert(into);
+								if (into !== oauthAssertionJti) return builder;
+								return deferred(builder, () => before(inner));
+							};
+						}
+						return typeof value === 'function' ? value.bind(txInner) : value;
+					}
+				})
+			)
+		)
+	);
 }
 
 async function refusal(promise: Promise<unknown>) {
@@ -258,12 +307,81 @@ describe('exchangeAssertion', () => {
 		expect(created).toHaveLength(1);
 		expect(created[0]!.actorType).toBe('staff');
 		expect(created[0]!.actorId).toBe(id);
+		// Through Claude, so the log says the grant came from it and not from a console click.
+		expect(created[0]!.actorGrantId).toBe(grant.id);
+		expect(created[0]!.actorClientHost).toBe('claude.ai');
 		expect(created[0]!.meta).toEqual({ clientHost: 'claude.ai', resource: MCP, issuer: ISS });
 		const naming = await db
 			.select({ id: auditEvent.id })
 			.from(auditEvent)
 			.where(sql`${auditEvent.meta}::text ilike ${'%' + email + '%'}`);
 		expect(naming).toEqual([]);
+	});
+
+	it('records every exchange, as the person through Claude', async () => {
+		const { id, email } = await person();
+		const caller = { ip: '203.0.113.10', ua: 'claude-test' };
+		await exchange(await assertion(email), { caller });
+		await exchange(await assertion(email), { caller });
+		const grant = await onlyGrant(id);
+
+		const exchanged = await db
+			.select()
+			.from(auditEvent)
+			.where(
+				and(
+					eq(auditEvent.action, 'oauth_grant.assertion_exchanged'),
+					eq(auditEvent.subjectId, grant.id)
+				)
+			);
+		expect(exchanged).toHaveLength(2);
+		for (const event of exchanged) {
+			expect(event).toMatchObject({
+				actorType: 'staff',
+				actorId: id,
+				actorGrantId: grant.id,
+				actorClientHost: 'claude.ai',
+				subjectType: 'oauth_grant',
+				ip: '203.0.113.10',
+				ua: 'claude-test',
+				meta: { clientHost: 'claude.ai', issuer: ISS }
+			});
+		}
+	});
+
+	it('a refused exchange records no exchange', async () => {
+		const { id, email } = await person();
+		await exchange(await assertion(email));
+		const grant = await onlyGrant(id);
+		await revokeGrant(db, { grantId: grant.id, byStaffId: id });
+		await refusal(exchange(await assertion(email)));
+
+		const exchanged = await db
+			.select()
+			.from(auditEvent)
+			.where(
+				and(
+					eq(auditEvent.action, 'oauth_grant.assertion_exchanged'),
+					eq(auditEvent.subjectId, grant.id)
+				)
+			);
+		expect(exchanged).toHaveLength(1);
+	});
+
+	it('creates an issuer grant at the clock, not at its transaction’s start', async () => {
+		const { id, email } = await person();
+		let started: Date | undefined;
+		const slow = aroundTransaction(db, (inner, run) =>
+			inner.transaction(async (tx) => {
+				const [row] = await tx.execute<{ now: string }>(sql`select now()::text as now`);
+				started = new Date(row!.now);
+				await tx.execute(sql`select pg_sleep(0.3)`);
+				return run(tx as unknown as Db);
+			})
+		);
+		await exchange(await assertion(email), {}, slow);
+		const grant = await onlyGrant(id);
+		expect(grant.createdAt.getTime() - started!.getTime()).toBeGreaterThanOrEqual(300);
 	});
 
 	it('a second exchange reuses the grant', async () => {
@@ -353,6 +471,73 @@ describe('exchangeAssertion', () => {
 		}
 	});
 
+	describe('identity', () => {
+		it('refuses an address with any non-ASCII character', async () => {
+			const { email } = await person();
+			const kelvin = email.replace('agent', '\u212Agent');
+			expect(await refusal(exchange(await assertion(kelvin)))).toMatchObject({
+				code: 'access_denied',
+				description: 'email is not a plain address'
+			});
+		});
+
+		it('folds case by ASCII only, so a Kelvin sign is not a k', async () => {
+			// U+212A lowercases to `k` in most collations, so the old comparison
+			// let an assertion for `k…` find this row.
+			const suffix = randomUUID();
+			await person({ email: `\u212A-${suffix}@example.com` });
+			expect(await refusal(exchange(await assertion(`k-${suffix}@example.com`)))).toMatchObject({
+				code: 'access_denied',
+				description: 'no single person has this email'
+			});
+		});
+
+		it('refuses an assertion its issuer marks unverified', async () => {
+			const { id, email } = await person();
+			expect(
+				await refusal(exchange(await assertion(email, { email_verified: false })))
+			).toMatchObject({ code: 'access_denied', description: 'email is not verified' });
+			expect(await grantsOf(id)).toEqual([]);
+		});
+
+		it('pins the subject, and a live grant serves no other', async () => {
+			const { id, email } = await person();
+			const sub = `subject-${randomUUID()}`;
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+			await exchange(await assertion(email, { sub }));
+			expect((await onlyGrant(id)).subject).toBe(sub);
+
+			expect(
+				await refusal(exchange(await assertion(email, { sub: `subject-${randomUUID()}` })))
+			).toMatchObject({
+				code: 'access_denied',
+				description: 'assertion subject differs from the connected one'
+			});
+			await exchange(await assertion(email, { sub }));
+			await onlyGrant(id);
+
+			// Never in the log or the audit trail.
+			expect(JSON.stringify(warn.mock.calls)).not.toContain(sub);
+			const naming = await db
+				.select({ id: auditEvent.id })
+				.from(auditEvent)
+				.where(sql`${auditEvent.meta}::text like ${'%' + sub + '%'}`);
+			expect(naming).toEqual([]);
+		});
+
+		it('a grant made after "Allow again" pins the new subject', async () => {
+			const { id, email } = await person();
+			await exchange(await assertion(email, { sub: 'first-subject' }));
+			const first = await onlyGrant(id);
+			await revokeGrant(db, { grantId: first.id, byStaffId: id });
+			await reallowGrant(db, { grantId: first.id, byStaffId: id, role: 'approver' });
+
+			await exchange(await assertion(email, { sub: 'second-subject' }));
+			const live = (await grantsOf(id)).filter((row) => row.revokedAt === null);
+			expect(live).toMatchObject([{ subject: 'second-subject' }]);
+		});
+	});
+
 	describe('access_denied', () => {
 		it('for an unknown email', async () => {
 			expect(
@@ -403,6 +588,15 @@ describe('exchangeAssertion', () => {
 			await onlyGrant(id);
 		});
 
+		it('for every address when no domain is listed', async () => {
+			const { id, email } = await person();
+			expect(await refusal(exchange(await assertion(email), { emailDomains: [] }))).toMatchObject({
+				code: 'access_denied',
+				description: 'email domain is not allowed'
+			});
+			expect(await grantsOf(id)).toEqual([]);
+		});
+
 		it('and the refusal is logged without the email', async () => {
 			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 			const email = `nobody-${randomUUID()}@example.com`;
@@ -440,8 +634,22 @@ describe('exchangeAssertion', () => {
 			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 			expect(
 				await refusal(exchange(await assertion(email, { iss: OTHER_ISS }), { clientFetch }))
-			).toMatchObject({ code: 'invalid_grant' });
+			).toMatchObject({
+				code: 'invalid_grant',
+				description: 'assertion signature or claims are not valid'
+			});
 			expect(calls).toEqual([]);
+			expect(JSON.parse(warn.mock.calls[0]![0] as string).issuer).toBe('untrusted');
+		});
+
+		it('names no issuer for an assertion over the length cap, even a trusted one', async () => {
+			const { email } = await person();
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+			const long = await assertion(email, { pad: 'x'.repeat(MAX_ASSERTION_LENGTH) });
+			expect(await refusal(exchange(long))).toMatchObject({
+				code: 'invalid_grant',
+				description: 'assertion is too long'
+			});
 			expect(JSON.parse(warn.mock.calls[0]![0] as string).issuer).toBe('untrusted');
 		});
 
@@ -601,10 +809,14 @@ describe('exchangeAssertion', () => {
 				await refusal(exchange(await assertion(email, { iss: OTHER_ISS }), both));
 
 				// Re-allowing a grant that is not listed changes nothing.
-				expect(await reallowGrant(db, { grantId: b.id, byStaffId: id })).toBe(false);
+				expect(await reallowGrant(db, { grantId: b.id, byStaffId: id, role: 'approver' })).toBe(
+					false
+				);
 				await refusal(exchange(await assertion(email), both));
 
-				expect(await reallowGrant(db, { grantId: blocked[0]!, byStaffId: id })).toBe(true);
+				expect(
+					await reallowGrant(db, { grantId: blocked[0]!, byStaffId: id, role: 'approver' })
+				).toBe(true);
 				expect(await listBlockedIssuerGrants(db, { staffId: id })).toEqual([]);
 				await exchange(await assertion(email, { iss: OTHER_ISS }), both);
 				await exchange(await assertion(email), both);
@@ -626,49 +838,13 @@ describe('exchangeAssertion', () => {
 				]);
 			});
 
+			// By an admin: a revocation by the person themselves locks their row
+			// first (`revokeGrant`), so it waits for the exchange to commit instead.
 			it('a revocation landing after the person is locked is seen', async () => {
 				const { id, email, a } = await connectedTwice();
-				// After the person's lock and the jti insert, before the grants are read.
-				const afterJti = <T extends object>(target: T, before: () => Promise<void>): T =>
-					new Proxy(target, {
-						get(inner, property) {
-							const value = Reflect.get(inner, property, inner);
-							if (property === 'then') {
-								return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
-									before().then(
-										() => (inner as PromiseLike<unknown>).then(resolve, reject),
-										reject
-									);
-							}
-							if (typeof value !== 'function') return value;
-							return (...args: unknown[]) => {
-								const result = value.apply(inner, args);
-								return typeof result === 'object' && result !== null
-									? afterJti(result as object, before)
-									: result;
-							};
-						}
-					});
-				const revokingMidway = aroundTransaction(db, (inner, run) =>
-					inner.transaction((tx) =>
-						run(
-							new Proxy(tx as unknown as Db, {
-								get(txInner, txProperty) {
-									const value = Reflect.get(txInner, txProperty, txInner);
-									if (txProperty === 'insert') {
-										return (into: Parameters<Db['insert']>[0]) => {
-											const builder = txInner.insert(into);
-											if (into !== oauthAssertionJti) return builder;
-											return afterJti(builder, () =>
-												revokeGrant(inner, { grantId: a.id, byStaffId: id })
-											);
-										};
-									}
-									return typeof value === 'function' ? value.bind(txInner) : value;
-								}
-							})
-						)
-					)
+				const admin = await person({ role: 'admin' });
+				const revokingMidway = afterJtiInsert(db, (inner) =>
+					revokeGrant(inner, { grantId: a.id, byStaffId: admin.id })
 				);
 
 				expect(await refusal(exchange(await assertion(email), both, revokingMidway))).toMatchObject(
@@ -680,6 +856,30 @@ describe('exchangeAssertion', () => {
 				const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, a.id));
 				expect(row!.revokedAt).not.toBeNull();
 				expect(await grantsOf(id)).toHaveLength(2);
+			});
+
+			// The foreign key on who revoked it locks the person's row; taken after
+			// the grant's, it would close a cycle with the exchange, which holds the
+			// person and then reads the grant.
+			it('the person revoking their own grant mid-exchange waits, and does not deadlock', async () => {
+				const { id, email, a } = await connectedTwice();
+				let revoking: Promise<void> | undefined;
+				const revokingMidway = afterJtiInsert(db, async (inner) => {
+					revoking = revokeGrant(inner, { grantId: a.id, byStaffId: id });
+					// Long enough for it to reach whatever lock it will wait on.
+					await new Promise((resolve) => setTimeout(resolve, 200));
+				});
+
+				const tokens = await exchange(await assertion(email), both, revokingMidway);
+				await revoking;
+				const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, a.id));
+				expect(row).toMatchObject({ revokedByStaffId: id });
+				expect(row!.revokedAt).not.toBeNull();
+				// Revoked after the exchange committed, which reused it: its token goes with it.
+				expect(await refusal(verifyAccessToken(db, tokens.access_token, MCP))).toMatchObject({
+					code: 'invalid_token',
+					description: 'grant revoked'
+				});
 			});
 		});
 
@@ -696,15 +896,79 @@ describe('exchangeAssertion', () => {
 			});
 		});
 
-		it('per resource', async () => {
+		it('across resources: revoking the /mcp grant refuses an /api/v2 exchange', async () => {
 			const { id, email } = await person();
 			await exchange(await assertion(email));
 			await revokeGrant(db, { grantId: (await onlyGrant(id)).id, byStaffId: id });
 
-			await exchange(await assertion(email, { resource: API }));
-			expect((await grantsOf(id)).filter((row) => row.revokedAt === null)).toMatchObject([
-				{ resource: API }
-			]);
+			expect(await refusal(exchange(await assertion(email, { resource: API })))).toMatchObject({
+				code: 'access_denied',
+				description: REVOKED_DESCRIPTION
+			});
+			await onlyGrant(id);
+		});
+
+		describe('per (issuer, resource), checked across both', () => {
+			/** A person with a live /mcp grant and a newer live /api/v2 grant, one issuer. */
+			async function bothResources() {
+				const who = await person();
+				await exchange(await assertion(who.email));
+				await exchange(await assertion(who.email, { resource: API }));
+				const rows = await grantsOf(who.id);
+				expect(rows).toHaveLength(2);
+				return {
+					...who,
+					mcp: rows.find((row) => row.resource === MCP)!,
+					api: rows.find((row) => row.resource === API)!
+				};
+			}
+
+			it('revoking the older grant still blocks both', async () => {
+				const { id, email, mcp } = await bothResources();
+				await revokeGrant(db, { grantId: mcp.id, byStaffId: id });
+
+				for (const resource of [MCP, API]) {
+					expect(await refusal(exchange(await assertion(email, { resource })))).toMatchObject({
+						code: 'access_denied',
+						description: REVOKED_DESCRIPTION
+					});
+				}
+				expect((await listBlockedIssuerGrants(db, { staffId: id })).map((r) => r.id)).toEqual([
+					mcp.id
+				]);
+			});
+
+			it('"Allow again" on the blocking grant lets both resources through', async () => {
+				const { id, email, mcp, api } = await bothResources();
+				await revokeGrant(db, { grantId: mcp.id, byStaffId: id });
+				expect(await reallowGrant(db, { grantId: mcp.id, byStaffId: id, role: 'approver' })).toBe(
+					true
+				);
+
+				const viaApi = await exchange(await assertion(email, { resource: API }));
+				expect((await verifyAccessToken(db, viaApi.access_token, API)).grantId).toBe(api.id);
+				const viaMcp = await exchange(await assertion(email));
+				expect((await verifyAccessToken(db, viaMcp.access_token, MCP)).grantId).not.toBe(mcp.id);
+			});
+		});
+
+		describe('an agent ending its own connection', () => {
+			it('does not block, is not listed, and the next exchange makes a fresh grant', async () => {
+				const { id, email } = await person();
+				const tokens = await exchange(await assertion(email));
+				const first = await onlyGrant(id);
+
+				await revokeByToken(db, tokens.access_token);
+				const [ended] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, first.id));
+				expect(ended).toMatchObject({ revokedReason: 'agent', revokedByStaffId: null });
+				expect(ended!.revokedAt).not.toBeNull();
+				expect(await listBlockedIssuerGrants(db, { staffId: id })).toEqual([]);
+
+				const again = await exchange(await assertion(email));
+				const grantId = (await verifyAccessToken(db, again.access_token, MCP)).grantId;
+				expect(grantId).not.toBe(first.id);
+				expect(await grantsOf(id)).toHaveLength(2);
+			});
 		});
 	});
 
@@ -752,12 +1016,15 @@ describe('exchangeAssertion', () => {
 		expect(lowerRole(grant.consentedRole as 'admin', 'approver')).toBe('approver');
 	});
 
-	it('sweep deletes expired jtis only', async () => {
+	it('sweep deletes only jtis expired more than five minutes ago', async () => {
 		const now = new Date();
 		const expired = `expired-${randomUUID()}`;
+		// Expired by this replica's clock, but another's may run behind: kept.
+		const recent = `recent-${randomUUID()}`;
 		const live = `live-${randomUUID()}`;
 		await db.insert(oauthAssertionJti).values([
-			{ issuer: SWEEP_ISS, jti: expired, expiresAt: new Date(now.getTime() - 1000) },
+			{ issuer: SWEEP_ISS, jti: expired, expiresAt: new Date(now.getTime() - 6 * 60_000) },
+			{ issuer: SWEEP_ISS, jti: recent, expiresAt: new Date(now.getTime() - 4 * 60_000) },
 			{ issuer: SWEEP_ISS, jti: live, expiresAt: new Date(now.getTime() + 60_000) }
 		]);
 		await sweepOAuthTokens(db, now);
@@ -766,6 +1033,6 @@ describe('exchangeAssertion', () => {
 			.select({ jti: oauthAssertionJti.jti })
 			.from(oauthAssertionJti)
 			.where(eq(oauthAssertionJti.issuer, SWEEP_ISS));
-		expect(left).toEqual([{ jti: live }]);
+		expect(left.map((row) => row.jti).sort()).toEqual([live, recent].sort());
 	});
 });

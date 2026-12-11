@@ -167,11 +167,16 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// revocation the server made itself: `code_reused`, `refresh_reused`,
 	// `scim_inactive` for a sign-in refused as deactivated, `no_role` for one
 	// refused for want of a group, `scim_deactivated` for a SCIM deactivation.
+	// A grant's own client ending it is told by the actor's agent, not a reason.
 	// `issuer` only on a grant an assertion created: the trusted issuer URL, not a person.
 	'oauth_grant.created': ['clientHost', 'resource', 'issuer'],
 	'oauth_grant.revoked': ['clientHost', 'resource', 'reason'],
 	// A person clearing the block a revoked issuer grant left (Agents page).
 	'oauth_grant.reallowed': ['clientHost', 'resource'],
+	// Claude exchanging an identity assertion for an access token
+	// (src/lib/server/oauth/enterprise.ts), once per token. The trusted issuer
+	// URL, never the assertion, its email or its subject.
+	'oauth_grant.assertion_exchanged': ['clientHost', 'issuer'],
 	// A spent refresh token's one extra set inside the grace period
 	// (src/lib/server/oauth/tokens.ts). The host only: which token is not
 	// published, and nobody can say from here whether the client or a thief

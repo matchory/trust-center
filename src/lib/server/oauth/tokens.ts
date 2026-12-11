@@ -84,6 +84,9 @@ const LAST_USED_GRANULARITY_MS = 5 * 60_000;
  */
 export const REFRESH_REUSE_GRACE_MS = 10_000;
 
+/** How long past its expiry a spent assertion id is kept, against clock skew between replicas. */
+const JTI_SWEEP_GRACE_MS = 5 * 60_000;
+
 /** Whether a spent token was spent within the grace period, by the database's clock. */
 const withinGrace = () =>
 	sql`${oauthToken.usedAt} > now() - make_interval(secs => ${REFRESH_REUSE_GRACE_MS / 1000})`;
@@ -548,8 +551,13 @@ export async function sweepOAuthTokens(db: Db, now: Date = new Date()): Promise<
 			)
 		);
 	// A spent assertion id past its assertion's expiry: the assertion is refused
-	// as expired before its id is looked at, so the row protects nothing.
-	await db.delete(oauthAssertionJti).where(lte(oauthAssertionJti.expiresAt, now));
+	// as expired before its id is looked at, so the row protects nothing. Five
+	// minutes late, because "expired" is this replica's clock and the replica
+	// checking the assertion may run behind it: swept on time here, the id
+	// would be free again there while its assertion still verified.
+	await db
+		.delete(oauthAssertionJti)
+		.where(lt(oauthAssertionJti.expiresAt, new Date(now.getTime() - JTI_SWEEP_GRACE_MS)));
 }
 
 /**
@@ -607,7 +615,13 @@ export async function revokeByToken(db: Db, token: string, caller?: TokenCaller)
 		.innerJoin(oauthGrant, eq(oauthGrant.id, oauthToken.grantId))
 		.where(eq(oauthToken.tokenHash, digest(token)));
 	if (row) {
-		await revokeGrant(db, { grantId: row.grantId, byStaffId: row.staffId, throughAgent: caller });
+		// Always through the agent, whatever is known of where it asked from:
+		// only a client holding the grant's token reaches this.
+		await revokeGrant(db, {
+			grantId: row.grantId,
+			byStaffId: row.staffId,
+			throughAgent: caller ?? {}
+		});
 	}
 }
 

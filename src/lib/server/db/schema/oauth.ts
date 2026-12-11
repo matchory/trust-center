@@ -68,7 +68,22 @@ export const oauthGrant = pgTable(
 		 * Set when the person, or an admin, allowed a revoked issuer grant again, so the
 		 * grant's history shows the reversal rather than a fresh row.
 		 */
-		reallowedAt: timestamp('reallowed_at', { withTimezone: true })
+		reallowedAt: timestamp('reallowed_at', { withTimezone: true }),
+		/**
+		 * The staff member who revoked it on the console; null for SCIM, a
+		 * refused sign-in, the server and the agent itself. Who may allow an
+		 * issuer grant again rests on it: a non-admin only their own revocation.
+		 * No cascade: a staff row is disabled, never deleted while it is named.
+		 */
+		revokedByStaffId: uuid('revoked_by_staff_id').references(() => staffUser.id),
+		/** `revokeGrant`'s reason; `agent` when the grant's own client ended it (RFC 7009). */
+		revokedReason: text('revoked_reason'),
+		/**
+		 * The assertion `sub` an issuer grant was created for. A live grant is
+		 * reused only for the same subject, so an address the IdP hands to
+		 * somebody else does not inherit the connection. Never logged or audited.
+		 */
+		subject: text('subject')
 	},
 	(table) => [
 		index('oauth_grant_staff_user_idx').on(table.staffUserId),

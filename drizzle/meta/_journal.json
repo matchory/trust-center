@@ -330,6 +330,13 @@
       "when": 1797008847305,
       "tag": "0046_spooky_warlock",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797014507186,
+      "tag": "0047_amused_lilandra",
+      "breakpoints": true
     }
   ]
 }

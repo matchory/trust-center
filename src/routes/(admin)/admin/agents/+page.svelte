@@ -134,12 +134,21 @@
 								].join(' · ')}
 							</span>
 						</span>
-						<form method="POST" action="?/reallow" use:enhance={guardSubmit}>
-							<input type="hidden" name="grantId" value={grant.id} />
-							<Button size="sm" data-testid="agent-reallow-{grant.id}">
-								{m.admin_agents_reallow()}
-							</Button>
-						</form>
+						{#if grant.reallowable}
+							<form method="POST" action="?/reallow" use:enhance={guardSubmit}>
+								<input type="hidden" name="grantId" value={grant.id} />
+								<Button size="sm" data-testid="agent-reallow-{grant.id}">
+									{m.admin_agents_reallow()}
+								</Button>
+							</form>
+						{:else}
+							<span
+								class="max-w-xs text-ink-muted"
+								data-testid="agent-reallow-admin-only-{grant.id}"
+							>
+								{m.admin_agents_reallow_admin_only()}
+							</span>
+						{/if}
 					</li>
 				{/each}
 			</ul>

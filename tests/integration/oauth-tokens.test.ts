@@ -842,8 +842,12 @@ describe('grants', () => {
 		const id = await issuerGrant(context, 'https://identity.anthropic.com/issuers/a');
 		await revokeGrant(db, { grantId: id, byStaffId: context.staffId });
 
-		expect(await reallowGrant(db, { grantId: id, byStaffId: context.staffId })).toBe(true);
-		expect(await reallowGrant(db, { grantId: id, byStaffId: context.staffId })).toBe(false);
+		expect(
+			await reallowGrant(db, { grantId: id, byStaffId: context.staffId, role: 'approver' })
+		).toBe(true);
+		expect(
+			await reallowGrant(db, { grantId: id, byStaffId: context.staffId, role: 'approver' })
+		).toBe(false);
 
 		const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, id));
 		expect(row!.reallowedAt).not.toBeNull();
@@ -861,12 +865,100 @@ describe('grants', () => {
 		const live = await issuerGrant(context, 'https://identity.anthropic.com/issuers/a');
 		await revokeGrant(db, { grantId: context.grantId, byStaffId: context.staffId });
 
-		expect(await reallowGrant(db, { grantId: live, byStaffId: context.staffId })).toBe(false);
-		expect(await reallowGrant(db, { grantId: context.grantId, byStaffId: context.staffId })).toBe(
-			false
-		);
+		expect(
+			await reallowGrant(db, { grantId: live, byStaffId: context.staffId, role: 'approver' })
+		).toBe(false);
+		expect(
+			await reallowGrant(db, {
+				grantId: context.grantId,
+				byStaffId: context.staffId,
+				role: 'approver'
+			})
+		).toBe(false);
 		expect(await reallowedEvents(live)).toEqual([]);
 		expect(await reallowedEvents(context.grantId)).toEqual([]);
+	});
+
+	it('revokeGrant records who revoked and why', async () => {
+		const context = await setup();
+		const issuer = 'https://identity.anthropic.com/issuers/a';
+		const byPerson = await issuerGrant(context, issuer);
+		await revokeGrant(db, { grantId: byPerson, byStaffId: context.staffId });
+		const bySystem = await issuerGrant(context, issuer);
+		await revokeGrant(db, { grantId: bySystem, byStaffId: null, reason: 'scim_deactivated' });
+		const byAgent = await issuerGrant(context, issuer);
+		await revokeGrant(db, { grantId: byAgent, byStaffId: context.staffId, throughAgent: {} });
+
+		expect(await grantRow(byPerson)).toMatchObject({
+			revokedByStaffId: context.staffId,
+			revokedReason: null
+		});
+		expect(await grantRow(bySystem)).toMatchObject({
+			revokedByStaffId: null,
+			revokedReason: 'scim_deactivated'
+		});
+		expect(await grantRow(byAgent)).toMatchObject({
+			revokedByStaffId: null,
+			revokedReason: 'agent'
+		});
+	});
+
+	describe('who may allow a grant again', () => {
+		async function revokedBy(byStaffId: string | null) {
+			const context = await setup();
+			const id = await issuerGrant(context, 'https://identity.anthropic.com/issuers/a');
+			await revokeGrant(db, { grantId: id, byStaffId, reason: byStaffId ? undefined : 'no_role' });
+			return { ...context, id };
+		}
+
+		it('not an approver, for a revocation by somebody else', async () => {
+			const admin = await seedStaff(db);
+			staff.push(admin);
+			const context = await revokedBy(admin);
+
+			expect(
+				await reallowGrant(db, {
+					grantId: context.id,
+					byStaffId: context.staffId,
+					role: 'approver'
+				})
+			).toBe(false);
+			expect((await grantRow(context.id)).reallowedAt).toBeNull();
+			expect(await reallowedEvents(context.id)).toEqual([]);
+		});
+
+		it('not an approver, for a revocation by the system', async () => {
+			const context = await revokedBy(null);
+			expect(
+				await reallowGrant(db, {
+					grantId: context.id,
+					byStaffId: context.staffId,
+					role: 'approver'
+				})
+			).toBe(false);
+			expect(await reallowedEvents(context.id)).toEqual([]);
+		});
+
+		it('an approver, for their own revocation', async () => {
+			const context = await setup();
+			const id = await issuerGrant(context, 'https://identity.anthropic.com/issuers/a');
+			await revokeGrant(db, { grantId: id, byStaffId: context.staffId });
+			expect(
+				await reallowGrant(db, { grantId: id, byStaffId: context.staffId, role: 'approver' })
+			).toBe(true);
+		});
+
+		it('an admin, for any revocation', async () => {
+			const admin = await seedStaff(db);
+			staff.push(admin);
+			for (const by of [null, (await setup()).staffId]) {
+				const context = await revokedBy(by);
+				expect(
+					await reallowGrant(db, { grantId: context.id, byStaffId: admin, role: 'admin' })
+				).toBe(true);
+				expect(await reallowedEvents(context.id)).toHaveLength(1);
+			}
+		});
 	});
 
 	it('listBlockedIssuerGrants lists only the blocking one', async () => {
@@ -890,7 +982,7 @@ describe('grants', () => {
 			issuer
 		});
 
-		await reallowGrant(db, { grantId: newer, byStaffId: context.staffId });
+		await reallowGrant(db, { grantId: newer, byStaffId: context.staffId, role: 'approver' });
 		expect(await listed()).toEqual([]);
 	});
 });

@@ -263,9 +263,11 @@ test('an automatically connected grant says so, and a revoked one can be allowed
 }) => {
 	const me = await signedIn(page, 'approver');
 	const live = await grantFor(me, undefined, 'x/mcp', { issuer: ISSUER });
+	// Revoked by the person themselves: theirs to allow again.
 	const blocked = await grantFor(me, undefined, 'x/api/v2', {
 		issuer: ISSUER,
-		revokedAt: new Date()
+		revokedAt: new Date(),
+		revokedByStaffId: me
 	});
 	await gotoAdmin(page, '/en/admin/agents');
 
@@ -295,4 +297,40 @@ test('an automatically connected grant says so, and a revoked one can be allowed
 			and(eq(auditEvent.action, 'oauth_grant.reallowed'), eq(auditEvent.subjectId, blocked.id))
 		);
 	expect(events).toHaveLength(1);
+});
+
+// Ended by the system (here, as SCIM or a refused sign-in would): listed, so
+// the person knows why Claude cannot connect, but only an admin may lift it.
+test('a block the person did not make says an admin must allow it again', async ({
+	page,
+	browser
+}) => {
+	const me = await signedIn(page, 'approver');
+	const blocked = await grantFor(me, undefined, 'y/mcp', {
+		issuer: ISSUER,
+		revokedAt: new Date(),
+		revokedReason: 'scim_deactivated'
+	});
+	await gotoAdmin(page, '/en/admin/agents');
+
+	const row = page.getByTestId(`agent-blocked-${blocked.id}`);
+	await expect(row.getByTestId(`agent-reallow-admin-only-${blocked.id}`)).toHaveText(
+		'Only an admin can allow this again, because it was not disconnected by you.'
+	);
+	// Asserted only once the note has arrived, so the row has rendered.
+	await expect(row.getByTestId(`agent-reallow-${blocked.id}`)).toHaveCount(0);
+
+	// An admin, in a session of their own, sees the same block with the button.
+	// A context made here gets none of the project's options, so the origin is passed on.
+	const context = await browser.newContext({ baseURL: new URL(page.url()).origin });
+	try {
+		const admin = await context.newPage();
+		await signedIn(admin, 'admin');
+		await gotoAdmin(admin, '/en/admin/agents');
+		await expect(
+			admin.getByTestId(`agent-blocked-${blocked.id}`).getByTestId(`agent-reallow-${blocked.id}`)
+		).toBeVisible();
+	} finally {
+		await context.close();
+	}
 });
