@@ -40,6 +40,7 @@ SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. S
 ### Layout
 
 - `src/lib/server/**` — all server-only logic, grouped by concern: `access` (requests, rules, grants, expiry), `identity` (requester sessions, magic links), `auth` (OIDC, staff sessions, roles), `content` (the translatable content types plus branding), `delivery` (mediated download + PDF watermarking), `audit`, `mail` (queue + SMTP + templates), `jobs`, `storage`, `db`, `config`.
+- `src/lib/server/ops/**` — the operations layer: one definition per write or read of a content type (`content/`), run by `runOperation`, reached from the console's forms (`adapters/form.ts`), from MCP (`src/lib/server/mcp/`, `src/routes/mcp/`) and from the JSON API (`src/routes/api/v2/`). `src/lib/server/oauth/**` is the authorization server agents sign in through.
 - `src/routes/(portal)/` — the public, cacheable, cookie-free trust portal, plus the gated `/access` subtree.
 - `src/routes/(admin)/admin/` — staff area, guarded by `locals.staff` in its layout load.
 - `src/lib/{content,access}-types.ts` — shared enums (tiers, statuses, rule actions) used by both schema and UI.
@@ -80,20 +81,42 @@ Set and delete options must match attribute for attribute or the deletion silent
 
 ### Document delivery
 
-`src/lib/server/delivery/serve.ts` is the one mediated path out of storage, used by two routes that must stay distinct paths (not branches):
+`src/lib/server/delivery/serve.ts` is the one mediated path out of storage. Its single-file reader serves two routes that must stay distinct paths (not branches):
 
 - `/api/documents/{fileId}` — `public` tier, streamed untouched, no session.
-- `/{locale}/access/documents/{fileId}` — `request` tier, buffered and watermarked per recipient, requires a live grant; it lives under `/access` because that is where the requester cookie is scoped.
+- `/{locale}/access/documents/{fileId}` — the gated tiers (`GATED_TIERS`: `request` and `nda`), buffered and watermarked per recipient, requires a live grant; it lives under `/access` because that is where the requester cookie is scoped.
 
-The caller-declared `tier` is applied as an equality in the query, so a new tier never widens access by omission. Storage keys are opaque and generated; `StorageAdapter` implementations must never expose a publicly reachable URL, and no method accepts a caller-supplied filename.
+Archives go through `delivery/bundle.ts` and leave through `serve.ts`'s `fileResponse`: "Download all" at `/{locale}/access/documents/all` (gated, all or nothing, see below) and the public pack at `/{locale}/documents/pack`. A requester's own acceptance record is served from `/{locale}/access/records/{acceptanceId}` on the same terms as a gated document; endpoints run without the subtree's layout guard, so its ownership check is the only one.
+
+The caller-declared tiers are applied as a membership test in the query, and named explicitly rather than as "not public", so a new tier never widens access by omission. Storage keys are opaque and generated; `StorageAdapter` implementations must never expose a publicly reachable URL, and no method accepts a caller-supplied filename.
 
 ### Background jobs
 
-`src/lib/server/jobs/index.ts` declares `JOBS` (mail drain, session cleanup, unverified-request sweep, expiry reminders, retention sweep) as `setInterval` timers started from `init`. Every tick runs under a transaction-scoped Postgres advisory lock (`runJob`), so multiple replicas are safe. `RUN_MIGRATIONS=false` and `RUN_JOBS=false` exist for operators who run migrations and workers separately; both default to on because the shipped deployment is a single container.
+`src/lib/server/jobs/index.ts` declares `JOBS` (mail drain, egress delivery, audit sink batches, session and token cleanup, agents' pending-action expiry, unverified-request sweep, expiry reminders, retention sweep, subscriber notifications) as `setInterval` timers started from `init`. Every tick runs under a transaction-scoped Postgres advisory lock (`runJob`), so multiple replicas are safe. `RUN_MIGRATIONS=false` and `RUN_JOBS=false` exist for operators who run migrations and workers separately; both default to on because the shipped deployment is a single container.
 
 Mail is always queued to a table and drained by the job — nothing sends inline. A deployment with no `SMTP_URL` queues without draining, and that is a supported configuration (`MailNotConfigured` is swallowed by the job).
 
 Rate limits live in Postgres (`src/lib/server/ratelimit.ts`) as a single upsert statement — no read-then-write, and no per-replica in-memory counter. Identifiers are hashed into the key so the table never becomes an index of who asked for what.
+
+### Operations, agents and the JSON API
+
+An **operation** (`defineOperation`, `src/lib/server/ops/define.ts`) is a named, zod-typed write or read with a minimum role, and it is the only code that writes the content types that have one: answers, controls, control groups, certifications, subprocessors, posture statements, document categories and documents. Updates, agreements and everything about access are not on it. `runOperation` (`run.ts`) is the one way in. It reads the person's role and `disabled_at` from `staff_user` on every call, runs the handler in one transaction, and maps unique and foreign-key violations to the input field the definition names. An operation's name is permanent, like an audit action: it is the MCP tool's name and the JSON API's path.
+
+Three transports call it, and none of them holds logic of its own:
+
+- **The console.** `formAction(op, { read, … })` turns a form into an operation call. A route on it has no `recordEvent` and calls no data function that writes; `tests/integration/ops-parity.test.ts` reads the route files to hold that.
+- **MCP** at `/mcp`, stateless Streamable HTTP: every request carries its bearer token and is answered by a server built for it.
+- **The JSON API** at `POST /api/v2/<operation>`, with a generated OpenAPI document.
+
+**What an agent may do is the operation's `agent` mode**: `allowed`, `never`, or `confirm`, which stores a **pending action** the person decides on the console's Agents page. The mode is decided inside the operation's transaction from a `current` that locks what it reads. The rule the modes follow: an agent edits a published row's text freely, and anything that changes what a visitor can see waits for the person. That is the published flag, a document's tier and status, and any other field the portal's predicate reads (a control's status across `SHOWN_CONTROL_STATUSES`, a posture statement's place past the six the portal shows). A change that waits must be the only change in its call, so the sentence the person confirms is the whole of it. A pending action stores the version of the row its description was read from (`pin`), and adding or deleting a document's file moves the document's version: confirming something the row no longer matches fails as stale. A new content type needs all of this by hand; `content/controls.ts` is the pattern.
+
+**OAuth** (`src/lib/server/oauth/`) exists only for agents. A client is identified by a Client ID Metadata Document fetched over HTTPS through `fetch-guard.ts`, which pins the connection to an address it vetted as public; there is no dynamic registration and no client secret. A grant is one person, one client and one resource (`<BASE_URL>/mcp` or `<BASE_URL>/api/v2`), checked by equality on every call. Codes and tokens are stored as SHA-256 digests. A refresh token is spent by a conditional update in one transaction with the set it issues; one presented again within ten seconds gets a second set, each refresh token records the one it came from, and a grant whose two sets have both been renewed is revoked, as is one whose spent token turns up later.
+
+Three properties of the surface are easy to undo by accident:
+
+- **`MCP_ENABLED` is off by default, and off means every agent path answers 404.** The hook decides by `event.route.id` as well as by the path: the router decodes a percent-escape before it matches, so a test on the path as written lets `/%6Dcp` through.
+- **The framework's cross-site form check is off** (`csrf.trustedOrigins: ['*']` in `vite.config.ts`, its only switch), because an OAuth client posts a form to `/oauth/token` with no `Origin`. `isCrossSiteFormRequest` in the hook is the check for every other route. Removing either half without the other opens every form action to forgery or closes the token endpoint to every client.
+- **A form action and a `+server.ts` run without the console layout's load.** The layout's redirect guards pages that are read; the hook refuses any other method on a `/(admin)/` route with no staff session.
 
 ### Admin content editors
 
@@ -150,9 +173,16 @@ Each of these was found the expensive way. They are here rather than in a phase 
 - `RULE_PATTERN` must not be widened to admit a catch-all: it is what stops a leaked `facts:write` token from reaching a domain no operator wrote a rule for. Pinned by `tests/unit/access-rules.test.ts`.
 - A label key is `^[a-z0-9][a-z0-9_-]*$` — no dots. It travels in a JSON body and lands in `audit_event.meta`.
 
+**Operations and OAuth**
+
+- **Two branches that each add a migration both get the next number.** Git reports the journal and the snapshot as conflicts and says nothing about two `00NN_*.sql` files side by side. Drizzle applies a journal entry only when its `when` is later than the newest applied one, so a database that ran the later-stamped branch first skips the other's migration without a word. Renumbering means regenerating: a renamed file keeps a snapshot whose `prevId` and tables describe the wrong predecessor.
+- **A unit test of a rule cannot see whether the hook calls it.** The agent gate and the token endpoint's cross-site refusal both passed every test that imported a handler or drove `handle` with a literal path, and both were wrong in the built server. What the router or the framework does before `handle` is proved over HTTP: `tests/e2e/origin.spec.ts` runs against a server with agents off, `security.spec.ts` against one with them on.
+- **A plan test on a table of a few rows names whichever index the planner tossed a coin for.** `oauth-sweep-plan.test.ts` passed alone and failed in a full run. It fills its transaction with a table the size of one in use and analyses it before it reads the plan.
+
 **TypeScript and tooling**
 
 - `noUncheckedIndexedAccess` is on, so `regex.exec(...)[1]` is `string | undefined`; the repo asserts with `!` (`parseToken`, `decodeCursor`).
+- The browser flag is `browser` from `$app/env`. `$app/environment` still resolves at build time and has no types, so `pnpm check` fails on it after the e2e suite has passed.
 - `adapter-node` is configured **inside `vite.config.ts`'s `sveltekit({...})` call**. SvelteKit reads its configuration only from there: a `svelte.config.js` or `svelte.config.ts` stops the build with an error.
 - **Invisible characters in source are written as escapes, the BOM's sibling.** The bundle's entry-name normaliser strips combining marks with `/[\u0300-\u036f]/`; written with the literal marks, the range is invisible, survives review, and a diff cannot show which characters it holds. Any regex or string over control, format or combining characters (`security-txt.ts`'s `CONTROL` too) uses `\u` escapes.
 - The syslog format's BOM is written as the escape `\ufeff`, never as the character. A literal U+FEFF is invisible in every editor and diff viewer and has slipped in three times. `eslint`'s `local/no-literal-bom` now fails the lint instead of trusting a byte-scan.

@@ -111,8 +111,6 @@ here is what the fixes turned up and could not settle without a decision.
 - **`LABEL-PATTERN-CHECK` — nothing in the database keeps a stored pattern in normal form.** The
   lookup matches by equality and one writer lowercases and trims; a row written any other way would
   stop matching, silently. A CHECK constraint is a migration.
-- **`CLAUDE-MD-AGENTS` — `CLAUDE.md` does not describe the operations layer, OAuth or MCP.** Its
-  layout, its jobs list and its "two routes" for delivery predate all three.
 
 ---
 
@@ -254,6 +252,10 @@ fixes could not take are under *Open*.
   following the last. A database that ran either branch's old 0042 has to be reset.
 - **A textarea's value set in the browser gained a blank first line**, found by the question form
   handing its text back.
+- **`CLAUDE-MD-AGENTS`: `CLAUDE.md` now describes the operations layer, OAuth and MCP**: the
+  layout, the full jobs list, the three properties of the agent surface that are easy to undo, and
+  three lessons from the series. The delivery section now lists every route out of storage, and the
+  gated tiers as a membership test rather than one tier by equality.
 
 ### Closed 2026-12-10
 
