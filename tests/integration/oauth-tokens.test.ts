@@ -123,6 +123,107 @@ async function grantRow(id: string) {
 	return row!;
 }
 
+/**
+ * `db`, with every insert into `table` failing: a fault part-way through a
+ * write, inside a transaction or out of one.
+ */
+function failingInsertsInto(table: unknown): Db {
+	const wrap = <T extends object>(target: T): T =>
+		new Proxy(target, {
+			get(inner, property) {
+				const real = inner as unknown as Db;
+				if (property === 'insert') {
+					return (into: Parameters<Db['insert']>[0]) => {
+						if (into === table) throw new Error('injected fault');
+						return real.insert(into);
+					};
+				}
+				if (property === 'transaction') {
+					return (run: (tx: unknown) => unknown) =>
+						real.transaction((tx) => run(wrap(tx)) as Promise<unknown>);
+				}
+				const value = Reflect.get(inner, property, inner);
+				return typeof value === 'function' ? value.bind(inner) : value;
+			}
+		});
+	return wrap(db);
+}
+
+describe('writes that must not stop half-way', () => {
+	// The code was spent in one statement and the tokens written in the next: a
+	// fault between them left a client with a burnt code and nothing for it,
+	// and its retry, a second presentation of the code, ended the grant.
+	it('a code exchange that fails keeps the code, and the retry succeeds', async () => {
+		const context = await setup();
+		const codeVerifier = verifier();
+		const code = await issueCode(db, {
+			grantId: context.grantId,
+			codeChallenge: challenge(codeVerifier),
+			redirectUri: REDIRECT
+		});
+		const input = {
+			code,
+			codeVerifier,
+			redirectUri: REDIRECT,
+			clientIdUrl: context.clientIdUrl,
+			resource: context.resource
+		};
+
+		await expect(exchangeCode(failingInsertsInto(oauthToken), input)).rejects.toThrow(
+			'injected fault'
+		);
+
+		expect(await exchangeCode(db, input)).toMatchObject({ token_type: 'Bearer' });
+		const [grant] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, context.grantId));
+		expect(grant!.revokedAt).toBeNull();
+	});
+
+	it('a refresh that fails keeps the refresh token, and the retry succeeds', async () => {
+		const context = await setup();
+		const tokens = await tokensFor(context);
+		const input = {
+			refreshToken: tokens.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: context.resource
+		};
+
+		await expect(refresh(failingInsertsInto(oauthToken), input)).rejects.toThrow('injected fault');
+
+		expect(await refresh(db, input)).toMatchObject({ token_type: 'Bearer' });
+		const [grant] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, context.grantId));
+		expect(grant!.revokedAt).toBeNull();
+	});
+
+	// The log is the record of who ended a connection: a grant revoked with no
+	// event is the one outcome it exists to rule out.
+	it('a revocation whose event cannot be written revokes nothing', async () => {
+		const context = await setup();
+		const pendingId = await createPendingAction(db, {
+			grantId: context.grantId,
+			operation: 'controls.update',
+			input: {},
+			description: 'Publish a control'
+		});
+
+		await expect(
+			revokeGrant(failingInsertsInto(auditEvent), {
+				grantId: context.grantId,
+				byStaffId: context.staffId
+			})
+		).rejects.toThrow('injected fault');
+
+		const [grant] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, context.grantId));
+		expect(grant!.revokedAt).toBeNull();
+		const [pending] = await db.select().from(pendingAction).where(eq(pendingAction.id, pendingId));
+		expect(pending!.decidedAt).toBeNull();
+
+		// And it can still be revoked, with its event.
+		await revokeGrant(db, { grantId: context.grantId, byStaffId: context.staffId });
+		const [after] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, context.grantId));
+		expect(after!.revokedAt).not.toBeNull();
+	});
+});
+
 describe('authorization codes', () => {
 	it('code exchange with the right verifier issues a token set', async () => {
 		const context = await setup();
@@ -416,7 +517,10 @@ describe('grants', () => {
 				and(eq(auditEvent.action, 'oauth_grant.revoked'), eq(auditEvent.subjectId, context.grantId))
 			);
 		expect(events).toHaveLength(1);
-		expect(events[0]).toMatchObject({ actorId: context.staffId });
+		expect(events[0]).toMatchObject({
+			actorId: context.staffId,
+			meta: { clientHost: 'agent.example', resource: MCP }
+		});
 		const [pending] = await db.select().from(pendingAction).where(eq(pendingAction.id, pendingId));
 		expect(pending).toMatchObject({ outcome: 'rejected' });
 	});

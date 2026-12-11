@@ -29,6 +29,12 @@ function hashToken(token: string): string {
 	return createHash('sha256').update(token).digest('hex');
 }
 
+/**
+ * The person's row as the identity provider describes them. `last_login_at` is
+ * not written here: the callback calls this before it knows whether the
+ * sign-in will be let through, and that column is what a person's agents are
+ * measured against (`recordStaffLogin`).
+ */
 export async function upsertStaffUser(
 	db: Db,
 	input: { oidcSub: string; email: string; name: string; role: StaffRole }
@@ -39,22 +45,30 @@ export async function upsertStaffUser(
 			oidcSub: input.oidcSub,
 			email: input.email,
 			name: input.name,
-			role: input.role,
-			lastLoginAt: new Date()
+			role: input.role
 		})
 		.onConflictDoUpdate({
 			target: staffUser.oidcSub,
 			set: {
 				email: input.email,
 				name: input.name,
-				role: input.role,
-				lastLoginAt: new Date()
+				role: input.role
 			}
 		})
 		.returning();
 
 	if (!row) throw new Error('failed to upsert staff user');
 	return row;
+}
+
+/**
+ * Stamps a sign-in that was let through. An agent may act for its person for a
+ * set number of days after this moment (`oauth/tokens.ts`), so a sign-in that
+ * was refused must never reach it: someone deactivated or disabled could
+ * otherwise keep their agents alive by trying to sign in.
+ */
+export async function recordStaffLogin(db: Db, staffUserId: string): Promise<void> {
+	await db.update(staffUser).set({ lastLoginAt: new Date() }).where(eq(staffUser.id, staffUserId));
 }
 
 export async function createStaffSession(

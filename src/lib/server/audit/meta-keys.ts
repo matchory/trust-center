@@ -161,9 +161,19 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'pending_action.confirmed': ['operation', 'confirmedVia'],
 	// --- Agents' grants (src/lib/server/oauth/grants.ts) ---------------------
 	// The client's host and the resource, never a token. `reason` on a
-	// revocation the server made itself: `code_reused` or `refresh_reused`.
+	// revocation the server made itself: `code_reused`, `refresh_reused`, or
+	// `scim_inactive` for a sign-in refused as deactivated.
 	'oauth_grant.created': ['clientHost', 'resource'],
-	'oauth_grant.revoked': ['clientHost', 'reason'],
+	'oauth_grant.revoked': ['clientHost', 'resource', 'reason'],
+	// The consent page's Deny: no grant comes of it, so the client and the
+	// resource are all there is to name.
+	'oauth_grant.denied': ['clientHost', 'resource'],
+	// The token endpoint (src/lib/server/oauth/tokens.ts). Never a code, a
+	// token or a verifier; `reason` is one of that file's `REFUSAL_REASONS`.
+	'oauth_grant.code_exchanged': ['clientHost'],
+	'oauth_grant.code_exchange_refused': ['clientHost', 'reason'],
+	'oauth_grant.token_refreshed': ['clientHost'],
+	'oauth_grant.refresh_refused': ['clientHost', 'reason'],
 	// An agent's call to an operation its person's role or the operation's
 	// agent mode refuses (src/lib/server/mcp/server.ts).
 	'mcp.call_refused': ['operation', 'clientHost'],

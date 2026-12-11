@@ -298,4 +298,31 @@ describe('control group operations', () => {
 			expect(getOperation(`control_groups.${name}`)?.agent).toBe('allowed');
 		}
 	});
+
+	// What Postgres would refuse, or store without limit, is refused before it
+	// is asked (see controls.update).
+	it('a position outside the column is invalid on create and on update', async () => {
+		const id = await person();
+		expect(
+			await caught(
+				run('control_groups.create', inConsole(id), {
+					slug: `ops-bound-${randomUUID().slice(0, 8)}`,
+					position: 3_000_000_000,
+					translations: { de: { name: 'Zugriff' } }
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'position' });
+
+		const created = await newGroup(inConsole(id));
+		expect(
+			await caught(
+				run('control_groups.update', inConsole(id), {
+					id: created.id,
+					expectedUpdatedAt: created.updatedAt,
+					position: -3_000_000_000,
+					translations: {}
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'position' });
+	});
 });

@@ -332,6 +332,34 @@ describe('pending actions', () => {
 		expect(event).toMatchObject({ actorType: 'system', meta: { reason: 'revoked' } });
 	});
 
+	// A call that verified its token just before the revocation creates its
+	// pending action just after the revocation rejected the others: nothing
+	// sweeps that one, so the decision itself must refuse a revoked grant.
+	it('a pending action left on a revoked grant can be neither confirmed nor listed', async () => {
+		const { db, schema, pending } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const live = await pendingSet(await agentOf(id));
+		const { key, id: pendingId } = await pendingSet(agent);
+		await db
+			.update(schema.oauthGrant)
+			.set({ revokedAt: new Date() })
+			.where(eq(schema.oauthGrant.id, agent.via.grantId));
+		const before = runs;
+
+		expect(
+			await caught(pending.confirmPendingAction(db, { id: pendingId, staffId: id, via: 'console' }))
+		).toMatchObject({ code: 'conflict' });
+
+		expect(runs).toBe(before);
+		expect(await valueOf(key)).toBe('a');
+		expect(await rowOf(pendingId)).toMatchObject({ decidedAt: null, outcome: null });
+		// The person's other agent's request is listed; this one is not.
+		expect((await pending.listPendingActions(db, { staffId: id })).map((row) => row.id)).toEqual([
+			live.id
+		]);
+	});
+
 	it('expire marks actions older than 24 hours expired and audits them', async () => {
 		const { db, schema, pending } = await modules();
 		const id = await person();
@@ -368,5 +396,34 @@ describe('pending actions', () => {
 				description: expect.stringMatching(/^Set ops-pending-.* to b$/)
 			})
 		]);
+	});
+
+	// A pending action stores an input (a whole file, for an upload) until it
+	// is decided, so what one grant may leave waiting is bounded.
+	it('a grant with too many undecided actions is refused another until one is decided', async () => {
+		const { db, pending } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const other = await agentOf(id);
+		const waiting: string[] = [];
+		for (let index = 0; index < pending.PENDING_ACTIONS_PER_GRANT; index += 1) {
+			waiting.push((await pendingSet(agent)).id);
+		}
+
+		expect(await caught(pendingSet(agent))).toMatchObject({
+			code: 'precondition',
+			detail: expect.stringContaining(`${pending.PENDING_ACTIONS_PER_GRANT} `)
+		});
+		expect(
+			(await pending.listPendingActions(db, { staffId: id })).filter(
+				(row) => row.grantId === agent.via.grantId
+			)
+		).toHaveLength(pending.PENDING_ACTIONS_PER_GRANT);
+
+		// The bound is the grant's, not the person's.
+		await pendingSet(other);
+
+		await pending.rejectPendingAction(db, { id: waiting[0]!, staffId: id });
+		await pendingSet(agent);
 	});
 });

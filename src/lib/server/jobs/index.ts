@@ -18,6 +18,7 @@ import { notifySubscribers } from '../subscriptions/notify';
 import { runJob } from './runner';
 import type { Db } from '../db';
 import { expirePendingActions } from '../ops/pending';
+import { sweepUnusedClients } from '../oauth/clients';
 
 export { runJob };
 
@@ -165,6 +166,9 @@ export const JOBS: readonly Job[] = [
 			// subscription sweep was: the interval is right and a tick that finds
 			// nothing costs one indexed query (event egress spec §5.6).
 			await sweepEventDeliveries(db, { retentionDays: 30 });
+			// Agents' clients that were asked about and never consented to, folded
+			// in likewise: with agents off the table is empty.
+			await sweepUnusedClients(db);
 		}
 	},
 	{

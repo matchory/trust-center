@@ -405,7 +405,9 @@ describe('document operations', () => {
 			const rows = await db
 				.select()
 				.from(schema.pendingAction)
-				.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+				// Without an order the newest row is wherever the heap had room.
+				.orderBy(schema.pendingAction.createdAt);
 			const description = rows.at(-1)!.description;
 			if (text) expect(description).toContain(text);
 			else expect(description).not.toContain('every visitor');
@@ -568,5 +570,27 @@ describe('document operations', () => {
 		expect(await caught(run('documents.delete', agent, { id: created.id }))).toMatchObject({
 			code: 'not_found'
 		});
+	});
+
+	// What Postgres would refuse, or store without limit, is refused before it
+	// is asked (see controls.update).
+	it('a position and access groups beyond their bounds are invalid', async () => {
+		const id = await person();
+		const created = await newDocument(inConsole(id), 'request');
+
+		expect(
+			await caught(
+				run('documents.update', inConsole(id), updateInput(created, { position: 3_000_000_000 }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'position' });
+		expect(
+			await caught(
+				run(
+					'documents.update',
+					inConsole(id),
+					updateInput(created, { groupIds: Array.from({ length: 201 }, () => randomUUID()) })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'groupIds' });
 	});
 });

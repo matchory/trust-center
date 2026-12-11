@@ -16,6 +16,7 @@ import { OpError } from '../errors';
 import {
 	expectedUpdatedAt,
 	lockCurrent,
+	positionField,
 	readTranslationInput,
 	translationsInput,
 	withIsoUpdatedAt
@@ -100,7 +101,7 @@ export const createControlGroupOp = defineOperation({
 	role: 'approver',
 	agent: 'allowed',
 	uniqueField: 'slug',
-	input: z.object({ slug: slugField, position: z.number().int().default(0), ...names }),
+	input: z.object({ slug: slugField, position: positionField.default(0), ...names }),
 	output: groupAdmin,
 	run: async (ctx, input) => {
 		const id = await createControlGroup(ctx.db, { slug: input.slug, position: input.position });
@@ -124,7 +125,7 @@ export const updateControlGroupOp = defineOperation({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
 		// Omitted is unchanged: the console's form has no position input.
-		position: z.number().int().optional(),
+		position: positionField.optional(),
 		...names
 	}),
 	output: groupAdmin,

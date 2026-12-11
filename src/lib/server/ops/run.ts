@@ -90,7 +90,7 @@ export async function runOperation(
 						id: await createPendingAction(tx, {
 							grantId,
 							operation: op.name,
-							input,
+							input: op.pin ? op.pin(input, current) : input,
 							description: op.describe?.(input, current) ?? op.summary
 						})
 					};
