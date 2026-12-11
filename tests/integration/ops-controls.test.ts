@@ -264,6 +264,121 @@ describe('control operations', () => {
 		expect(waiting).toEqual([]);
 	});
 
+	// The portal shows a control that is published and in a shown status, so
+	// on a published control the status is a second way to withdraw it.
+	it('a status that takes a published control off the portal waits for confirmation', async () => {
+		const { db, schema } = await modules();
+		const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newControl(inConsole(id));
+		const published = (await run(
+			'controls.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminControl;
+
+		const refusal = (await caught(
+			run(
+				'controls.update',
+				agent,
+				updateInput(published, { published: true, status: 'not_applicable' })
+			)
+		)) as { code: string; pendingActionId: string };
+
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		const [waiting] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(waiting!.description).toBe(
+			`Set the published control ${created.slug} to not applicable, which takes it off the portal`
+		);
+		expect(await run('controls.get', agent, { id: created.id })).toMatchObject({
+			status: 'implemented',
+			updatedAt: published.updatedAt
+		});
+
+		expect(
+			await confirmPendingAction(db, { id: waiting!.id, staffId: id, via: 'console' })
+		).toEqual({ outcome: 'confirmed' });
+		const hidden = (await run('controls.get', agent, { id: created.id })) as AdminControl;
+		expect(hidden).toMatchObject({ status: 'not_applicable', published: true });
+
+		// And back: showing it again is the same decision.
+		const back = (await caught(
+			run('controls.update', agent, updateInput(hidden, { published: true, status: 'planned' }))
+		)) as { code: string; pendingActionId: string };
+		expect(back).toMatchObject({ code: 'confirmation_required' });
+		const [showing] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, back.pendingActionId));
+		expect(showing!.description).toBe(
+			`Set the published control ${created.slug} to planned, which shows it on the portal`
+		);
+		expect(await run('controls.get', agent, { id: created.id })).toMatchObject({
+			status: 'not_applicable'
+		});
+	});
+
+	it('a status change that also changes anything else on a published control is refused', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newControl(inConsole(id));
+		const published = (await run(
+			'controls.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminControl;
+
+		expect(
+			await caught(
+				run(
+					'controls.update',
+					agent,
+					updateInput(published, { published: true, status: 'not_applicable', position: 9 })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'status' });
+		expect(
+			await db
+				.select()
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+		).toEqual([]);
+	});
+
+	it('a status change between shown statuses on a published control runs', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newControl(inConsole(id));
+		const published = (await run(
+			'controls.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminControl;
+
+		expect(
+			await run(
+				'controls.update',
+				agent,
+				updateInput(published, { published: true, status: 'in_progress' })
+			)
+		).toMatchObject({ status: 'in_progress', published: true });
+	});
+
+	it('an unpublished control changes status through an agent with nobody asked', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newControl(agent);
+
+		expect(
+			await run('controls.update', agent, updateInput(created, { status: 'not_applicable' }))
+		).toMatchObject({ status: 'not_applicable', published: false });
+	});
+
 	it('deleting a published control through an agent needs confirmation', async () => {
 		const id = await person();
 		const agent = await agentOf(id);
