@@ -8,17 +8,25 @@ import { CLAUDE_CLIENT_ID, verifyAssertion } from './assertion';
 import { agentResources } from './authorize';
 import { resolveClient, type GuardedFetchOptions } from './clients';
 import { OAuthError } from './errors';
-import { agentSignInRefusal, issueAccessToken, type AccessTokenResponse } from './tokens';
+import {
+	agentSignInRefusal,
+	issueAccessToken,
+	type AccessTokenResponse,
+	type TokenCaller
+} from './tokens';
 
 interface ExchangeInput {
 	assertion: string;
 	clientIdUrl: string;
 	resource?: string;
+	/** Where the request came from, for the grant's creation event. */
+	caller?: TokenCaller;
+	/** Test seam; defaults to the clock. */
 	now?: Date;
 	/** Tests: key and client-document fetching. */
 	keys?: Parameters<typeof verifyAssertion>[1]['keys'];
 	clientFetch?: GuardedFetchOptions;
-	/** Default `getConfig().mcp`; tests pass them, as config is read once per process. */
+	/** Test seams, defaulting to `getConfig().mcp` (read once per process); never from a request. */
 	trustedIssuers?: string[];
 	emailDomains?: string[];
 	agentSignInMaxAgeDays?: number;
@@ -230,6 +238,8 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 					actor: { type: 'staff', id: staffId },
 					subjectType: 'oauth_grant',
 					subjectId: created.id,
+					ip: input.caller?.ip,
+					ua: input.caller?.ua,
 					meta: { clientHost: client.host, resource: verified.resource, issuer: verified.issuer }
 				});
 			} else {

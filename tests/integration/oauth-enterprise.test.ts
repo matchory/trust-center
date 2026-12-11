@@ -194,7 +194,19 @@ async function onlyGrant(staffId: string) {
 	return rows[0]!;
 }
 
+async function onlyGrantByEmail(email: string) {
+	const [row] = await db.select().from(staffUser).where(eq(staffUser.email, email));
+	return onlyGrant(row!.id);
+}
+
 describe('exchangeAssertion', () => {
+	it('records where the grant was first made from', async () => {
+		const { email } = await person();
+		await exchange(await assertion(email), { caller: { ip: '203.0.113.9', ua: 'claude-test' } });
+		const created = await createdEvents([(await onlyGrantByEmail(email)).id]);
+		expect(created[0]).toMatchObject({ ip: '203.0.113.9', ua: 'claude-test' });
+	});
+
 	it('issues an access token and no refresh token', async () => {
 		const { id, email } = await person();
 		const tokens = await exchange(await assertion(email));

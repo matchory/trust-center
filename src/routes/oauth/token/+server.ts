@@ -1,4 +1,7 @@
+import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { ASSERTION_GRANT } from '#lib/server/oauth/assertion.ts';
+import { exchangeAssertion } from '#lib/server/oauth/enterprise.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { exchangeCode, recordTokenRefusal, refresh } from '#lib/server/oauth/tokens.ts';
@@ -14,12 +17,25 @@ function oauthError(code: string, description: string): Response {
 	);
 }
 
+function unsupportedGrant(assertionOffered: boolean): Response {
+	return oauthError(
+		'unsupported_grant_type',
+		assertionOffered
+			? 'grant_type must be authorization_code, refresh_token or urn:ietf:params:oauth:grant-type:jwt-bearer'
+			: 'grant_type must be authorization_code or refresh_token'
+	);
+}
+
 /**
- * The token endpoint: an authorization code with its PKCE verifier, or a
- * refresh token, for a public client (no secret: PKCE and the code's binding
+ * The token endpoint: an authorization code with its PKCE verifier, a
+ * refresh token, or (only when an issuer is trusted) a Claude-issued identity
+ * assertion, for a public client (no secret: PKCE and the code's binding
  * to the client are the proof). A client need not repeat the resource here:
  * the code and the grant each name the one they were issued for, and a
  * default of either resource would refuse every client of the other.
+ *
+ * The assertion grant leaves `presented` null: `recordTokenRefusal` is for a
+ * code or refresh token that names a grant, and an assertion names none.
  */
 export const POST: RequestHandler = async (event) => {
 	const { request } = event;
@@ -46,6 +62,7 @@ export const POST: RequestHandler = async (event) => {
 		ua: request.headers.get('user-agent') ?? undefined
 	};
 	// What was presented, for the event of a refusal (`recordTokenRefusal`).
+	const assertionOffered = getConfig().mcp.trustedIssuers.length > 0;
 	let presented: { kind: 'code' | 'refresh'; token: string } | null = null;
 
 	try {
@@ -80,11 +97,22 @@ export const POST: RequestHandler = async (event) => {
 				const tokens = await refresh(getDb(), { refreshToken, clientIdUrl, resource, caller });
 				return Response.json(tokens, { headers: NO_STORE });
 			}
+			case ASSERTION_GRANT: {
+				if (!assertionOffered) return unsupportedGrant(assertionOffered);
+				const assertion = field('assertion');
+				if (!assertion || !clientIdUrl) {
+					return oauthError('invalid_request', 'assertion and client_id are required');
+				}
+				const tokens = await exchangeAssertion(getDb(), {
+					assertion,
+					clientIdUrl,
+					resource,
+					caller
+				});
+				return Response.json(tokens, { headers: NO_STORE });
+			}
 			default:
-				return oauthError(
-					'unsupported_grant_type',
-					'grant_type must be authorization_code or refresh_token'
-				);
+				return unsupportedGrant(assertionOffered);
 		}
 	} catch (cause) {
 		if (!(cause instanceof OAuthError)) throw cause;

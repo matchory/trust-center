@@ -7,6 +7,7 @@ import type { Handle } from '@sveltejs/kit/hooks';
 import { and, desc, eq, gt, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
+import { CLAUDE_CLIENT_ID } from '../../src/lib/server/oauth/assertion';
 
 /**
  * The authorization server's HTTP surface (operations spec §Identity and
@@ -130,6 +131,26 @@ function authorizeQuery(overrides: Record<string, string | null> = {}) {
 	return params.toString();
 }
 
+const CLAUDE_ISSUER = 'https://identity.anthropic.com/issuers/test';
+const JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+
+/**
+ * Config is read once per process, so a case that needs a trusted issuer (or
+ * none) sets the variable and re-imports the route under a fresh module graph.
+ */
+async function withIssuers<T>(issuers: string, run: () => Promise<T>): Promise<T> {
+	const before = process.env.AGENT_TRUSTED_ISSUERS;
+	process.env.AGENT_TRUSTED_ISSUERS = issuers;
+	vi.resetModules();
+	try {
+		return await run();
+	} finally {
+		if (before === undefined) delete process.env.AGENT_TRUSTED_ISSUERS;
+		else process.env.AGENT_TRUSTED_ISSUERS = before;
+		vi.resetModules();
+	}
+}
+
 describe('metadata', () => {
 	it('metadata advertises S256 and metadata documents, no registration endpoint', async () => {
 		const { GET } = await import('../../src/routes/.well-known/oauth-authorization-server/+server');
@@ -148,6 +169,22 @@ describe('metadata', () => {
 			client_id_metadata_document_supported: true
 		});
 		expect(body).not.toHaveProperty('registration_endpoint');
+	});
+
+	it('metadata lists jwt-bearer only when an issuer is trusted', async () => {
+		const grants = async (issuers: string) =>
+			withIssuers(issuers, async () => {
+				const { GET } =
+					await import('../../src/routes/.well-known/oauth-authorization-server/+server');
+				const { body } = await outcome(GET(event('/.well-known/oauth-authorization-server')));
+				return (body as { grant_types_supported: string[] }).grant_types_supported;
+			});
+		expect(await grants('')).toEqual(['authorization_code', 'refresh_token']);
+		expect(await grants(CLAUDE_ISSUER)).toEqual([
+			'authorization_code',
+			'refresh_token',
+			JWT_BEARER
+		]);
 	});
 
 	it('the MCP endpoint names this server as its authorization server', async () => {
@@ -366,6 +403,47 @@ describe('/oauth/token', () => {
 				client_id: clientIdUrl
 			})
 		).toMatchObject({ status: 200 });
+	});
+
+	it('jwt-bearer without a trusted issuer is unsupported_grant_type', async () => {
+		const { status, body } = await withIssuers('', () =>
+			token({ grant_type: JWT_BEARER, assertion: 'a.b.c', client_id: CLAUDE_CLIENT_ID })
+		);
+		expect(status).toBe(400);
+		expect(body).toMatchObject({ error: 'unsupported_grant_type' });
+	});
+
+	it('jwt-bearer without assertion or client_id is invalid_request', async () => {
+		await withIssuers(CLAUDE_ISSUER, async () => {
+			expect(await token({ grant_type: JWT_BEARER, client_id: CLAUDE_CLIENT_ID })).toMatchObject({
+				status: 400,
+				body: { error: 'invalid_request' }
+			});
+			expect(await token({ grant_type: JWT_BEARER, assertion: 'a.b.c' })).toMatchObject({
+				status: 400,
+				body: { error: 'invalid_request' }
+			});
+		});
+	});
+
+	it('a refused assertion answers 400 with no-store and the OAuth error body', async () => {
+		const response = await withIssuers(CLAUDE_ISSUER, async () => {
+			const { POST } = await import('../../src/routes/oauth/token/+server');
+			return (await POST(
+				event('/oauth/token', {
+					method: 'POST',
+					headers: { 'content-type': 'application/x-www-form-urlencoded' },
+					body: new URLSearchParams({
+						grant_type: JWT_BEARER,
+						assertion: 'not-a-jwt',
+						client_id: CLAUDE_CLIENT_ID
+					}).toString()
+				})
+			)) as Response;
+		});
+		expect(response.status).toBe(400);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(await response.json()).toMatchObject({ error: 'invalid_grant' });
 	});
 
 	it('token endpoint maps errors to RFC 6749 error bodies', async () => {
