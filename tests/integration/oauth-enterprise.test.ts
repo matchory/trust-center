@@ -15,6 +15,7 @@ import { lowerRole } from '../../src/lib/server/ops/run';
 import { CLAUDE_CLIENT_ID, MAX_ASSERTION_LENGTH } from '../../src/lib/server/oauth/assertion';
 import type { DocumentResponse } from '../../src/lib/server/oauth/clients';
 import { exchangeAssertion, REVOKED_DESCRIPTION } from '../../src/lib/server/oauth/enterprise';
+import { OAuthError } from '../../src/lib/server/oauth/errors';
 import {
 	createGrant,
 	listBlockedIssuerGrants,
@@ -525,6 +526,31 @@ describe('exchangeAssertion', () => {
 			expect(naming).toEqual([]);
 		});
 
+		it('pins the subject across resources of the same issuer', async () => {
+			const { id, email } = await person();
+			await exchange(await assertion(email, { sub: 'subject-one' }));
+			expect(
+				await refusal(exchange(await assertion(email, { sub: 'subject-two', resource: API })))
+			).toMatchObject({
+				code: 'access_denied',
+				description: 'assertion subject differs from the connected one'
+			});
+			await onlyGrant(id);
+			// The same subject is welcome on the other resource.
+			await exchange(await assertion(email, { sub: 'subject-one', resource: API }));
+			expect(await grantsOf(id)).toHaveLength(2);
+		});
+
+		it('a grant its agent ended does not pin the subject', async () => {
+			const { id, email } = await person();
+			const tokens = await exchange(await assertion(email, { sub: 'subject-one' }));
+			await revokeByToken(db, tokens.access_token);
+			await exchange(await assertion(email, { sub: 'subject-two', resource: API }));
+			expect((await grantsOf(id)).filter((row) => row.revokedAt === null)).toMatchObject([
+				{ subject: 'subject-two', resource: API }
+			]);
+		});
+
 		it('a grant made after "Allow again" pins the new subject', async () => {
 			const { id, email } = await person();
 			await exchange(await assertion(email, { sub: 'first-subject' }));
@@ -651,6 +677,23 @@ describe('exchangeAssertion', () => {
 				description: 'assertion is too long'
 			});
 			expect(JSON.parse(warn.mock.calls[0]![0] as string).issuer).toBe('untrusted');
+		});
+
+		it('says the same to the client when the issuer’s keys cannot be fetched', async () => {
+			const { email } = await person();
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+			const unreachable = async () => {
+				throw new OAuthError('invalid_grant', 'issuer keys could not be fetched');
+			};
+			expect(await refusal(exchange(await assertion(email), { keys: unreachable }))).toMatchObject({
+				code: 'invalid_grant',
+				description: 'assertion signature or claims are not valid'
+			});
+			// The log keeps the real reason.
+			expect(JSON.parse(warn.mock.calls[0]![0] as string)).toMatchObject({
+				issuer: ISS,
+				message: 'issuer keys could not be fetched'
+			});
 		});
 
 		it('names no issuer when the assertion is not a JWT', async () => {
@@ -880,6 +923,85 @@ describe('exchangeAssertion', () => {
 					code: 'invalid_token',
 					description: 'grant revoked'
 				});
+			});
+		});
+
+		it('when a refused sign-in commits between the exchange’s read and its lock', async () => {
+			const { id, email } = await person();
+			// No grant yet, so the refusal has nothing to revoke: only the exchange's
+			// own check under the lock can stop the grant it is about to create.
+			const refusingFirst = aroundTransaction(db, async (inner, run) => {
+				await inner.transaction(async (tx) => {
+					await tx
+						.select({ id: staffUser.id })
+						.from(staffUser)
+						.where(eq(staffUser.id, id))
+						.for('update');
+					await tx.update(staffUser).set({ lastLoginAt: null }).where(eq(staffUser.id, id));
+					await revokeStaffGrants(tx as unknown as Db, { staffId: id, reason: 'no_role' });
+				});
+				return inner.transaction((tx) => run(tx as unknown as Db));
+			});
+
+			expect(await refusal(exchange(await assertion(email), {}, refusingFirst))).toMatchObject({
+				code: 'access_denied',
+				description: 'sign in to the trust center to connect agents'
+			});
+			expect(await grantsOf(id)).toEqual([]);
+		});
+
+		describe('a stronger revoker stamps a grant already revoked', () => {
+			it('an admin revoking after the owner: the owner can no longer allow it again', async () => {
+				const { id, email } = await person();
+				const admin = await person({ role: 'admin' });
+				await exchange(await assertion(email));
+				const grant = await onlyGrant(id);
+				await revokeGrant(db, { grantId: grant.id, byStaffId: id });
+				await revokeGrant(db, { grantId: grant.id, byStaffId: admin.id });
+
+				expect(await onlyGrant(id)).toMatchObject({ revokedByStaffId: admin.id });
+				expect(await reallowGrant(db, { grantId: grant.id, byStaffId: id, role: 'approver' })).toBe(
+					false
+				);
+				expect(await refusal(exchange(await assertion(email)))).toMatchObject({
+					code: 'access_denied',
+					description: REVOKED_DESCRIPTION
+				});
+				// One connection ended, once: the stamp is not a second revocation.
+				const revoked = await db
+					.select()
+					.from(auditEvent)
+					.where(
+						and(eq(auditEvent.action, 'oauth_grant.revoked'), eq(auditEvent.subjectId, grant.id))
+					);
+				expect(revoked).toHaveLength(1);
+			});
+
+			it('SCIM revoking after the agent: the grant blocks', async () => {
+				const { id, email } = await person();
+				const tokens = await exchange(await assertion(email));
+				const grant = await onlyGrant(id);
+				await revokeByToken(db, tokens.access_token);
+				await revokeGrant(db, { grantId: grant.id, byStaffId: null, reason: 'scim_deactivated' });
+
+				expect(await onlyGrant(id)).toMatchObject({
+					revokedByStaffId: null,
+					revokedReason: 'scim_deactivated'
+				});
+				expect(await refusal(exchange(await assertion(email)))).toMatchObject({
+					code: 'access_denied',
+					description: REVOKED_DESCRIPTION
+				});
+			});
+
+			it('the owner revoking after an admin changes nothing', async () => {
+				const { id, email } = await person();
+				const admin = await person({ role: 'admin' });
+				await exchange(await assertion(email));
+				const grant = await onlyGrant(id);
+				await revokeGrant(db, { grantId: grant.id, byStaffId: admin.id });
+				await revokeGrant(db, { grantId: grant.id, byStaffId: id });
+				expect(await onlyGrant(id)).toMatchObject({ revokedByStaffId: admin.id });
 			});
 		});
 

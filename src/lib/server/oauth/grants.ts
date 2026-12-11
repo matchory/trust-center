@@ -97,16 +97,30 @@ export async function revokeGrant(
 				.where(eq(staffUser.id, revokedByStaffId))
 				.for('key share');
 		}
+		const revokedReason = input.throughAgent ? 'agent' : (input.reason ?? null);
 		const [row] = await tx
 			.update(oauthGrant)
-			.set({
-				revokedAt: now,
-				revokedByStaffId,
-				revokedReason: input.throughAgent ? 'agent' : (input.reason ?? null)
-			})
+			.set({ revokedAt: now, revokedByStaffId, revokedReason })
 			.where(and(eq(oauthGrant.id, input.grantId), isNull(oauthGrant.revokedAt)))
 			.returning({ clientHost: oauthGrant.clientHost, resource: oauthGrant.resource });
-		if (!row) return;
+		if (!row) {
+			// Already ended. A stronger revoker still takes it over, or an owner
+			// who revoked first could allow again what an admin, SCIM or a refused
+			// sign-in meant to stop. Nothing is recorded: the connection ended once,
+			// and `oauth_grant.revoked` is the record of that.
+			await tx
+				.update(oauthGrant)
+				.set({ revokedByStaffId, revokedReason })
+				.where(
+					and(
+						eq(oauthGrant.id, input.grantId),
+						isNotNull(oauthGrant.revokedAt),
+						isNull(oauthGrant.reallowedAt),
+						sql`${revocationStrength(sql`${revokedByStaffId}::uuid`, sql`${revokedReason}::text`)} > ${revocationStrength(oauthGrant.revokedByStaffId, oauthGrant.revokedReason)}`
+					)
+				);
+			return;
+		}
 
 		await rejectGrantPendingActions(tx, { grantId: input.grantId, now });
 		await recordEvent(tx, {
@@ -135,6 +149,26 @@ export async function revokeGrant(
 			}
 		});
 	});
+}
+
+/**
+ * How strongly a revocation says the person should not be connected, for
+ * which revoker a later revocation of the same grant takes over from: an
+ * admin (somebody other than the grant's person), SCIM, a refused sign-in or
+ * the server, the person themselves, the agent itself. Only an admin may
+ * revoke another person's grant, so "somebody else" is an admin.
+ */
+function revocationStrength(
+	by: SQL | typeof oauthGrant.revokedByStaffId,
+	reason: SQL | typeof oauthGrant.revokedReason
+): SQL {
+	return sql`(CASE
+		WHEN ${reason} = 'agent' THEN 1
+		WHEN ${by} IS NOT NULL AND ${by} = ${oauthGrant.staffUserId} THEN 2
+		WHEN ${by} IS NOT NULL THEN 5
+		WHEN ${reason} = 'scim_deactivated' THEN 4
+		ELSE 3
+	END)`;
 }
 
 /**

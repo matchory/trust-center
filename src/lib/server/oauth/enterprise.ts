@@ -13,6 +13,7 @@ import {
 	issueAccessToken,
 	signInRefusal,
 	type AccessTokenResponse,
+	type SignInRefusal,
 	type TokenCaller
 } from './tokens';
 
@@ -32,6 +33,9 @@ interface ExchangeInput {
 	emailDomains?: string[];
 	agentSignInMaxAgeDays?: number;
 }
+
+/** `issuerKeySet`'s refusal, logged as it is and answered as any other bad assertion. */
+const KEYS_UNAVAILABLE = 'issuer keys could not be fetched';
 
 /** A live grant is for the subject it was made for; another one at the same address is refused. */
 const SUBJECT_DIFFERS = 'assertion subject differs from the connected one';
@@ -75,6 +79,11 @@ export async function exchangeAssertion(
 					message: error.description
 				})
 			);
+			// Only the log says the keys could not be fetched: told to the client,
+			// it would say this issuer is trusted, which a bad signature does not.
+			if (error.description === KEYS_UNAVAILABLE) {
+				throw new OAuthError('invalid_grant', 'assertion signature or claims are not valid');
+			}
 		}
 		throw error;
 	}
@@ -99,6 +108,14 @@ const PLAIN_ADDRESS = /^[\x21-\x7e]+$/;
 
 /** Lowercases A-Z alone, as Postgres's `lower()` does under the C collation. */
 const asciiLower = (value: string) => value.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/** A sign-in refusal in this grant's own words. */
+function refuseSignIn(refusal: SignInRefusal): void {
+	if (refusal === 'disabled') throw new OAuthError('access_denied', 'person disabled');
+	if (refusal === 'signin') {
+		throw new OAuthError('access_denied', 'sign in to the trust center to connect agents');
+	}
+}
 
 async function exchange(
 	db: Db,
@@ -159,15 +176,8 @@ async function exchange(
 	const person = people[0]!;
 	const staffId = person.id;
 
-	const refusal = signInRefusal(
-		person,
-		now,
-		input.agentSignInMaxAgeDays ?? mcp.agentSignInMaxAgeDays
-	);
-	if (refusal === 'disabled') throw new OAuthError('access_denied', 'person disabled');
-	if (refusal === 'signin') {
-		throw new OAuthError('access_denied', 'sign in to the trust center to connect agents');
-	}
+	const maxAgeDays = input.agentSignInMaxAgeDays ?? mcp.agentSignInMaxAgeDays;
+	refuseSignIn(signInRefusal(person, now, maxAgeDays));
 
 	// Only now, with the assertion trusted and its person found: an assertion
 	// nobody trusted never makes the server fetch Claude's document.
@@ -180,14 +190,15 @@ async function exchange(
 		// waits for this grant to commit and then revokes it, or committed first
 		// and is seen here: checked outside, it could revoke the live grants and
 		// miss the one this exchange is about to create.
+		// The whole rule again, not only `disabled_at`: a refused sign-in clears
+		// `last_login_at` under this lock, and one that committed after the read
+		// above has nothing to revoke for a person with no grant yet.
 		const [locked] = await tx
-			.select({ disabledAt: staffUser.disabledAt })
+			.select({ disabledAt: staffUser.disabledAt, lastLoginAt: staffUser.lastLoginAt })
 			.from(staffUser)
 			.where(eq(staffUser.id, staffId))
 			.for('update');
-		if (!locked || locked.disabledAt !== null) {
-			throw new OAuthError('access_denied', 'person disabled');
-		}
+		refuseSignIn(signInRefusal(locked, now, maxAgeDays));
 
 		// In this transaction: the same assertion presented twice at once waits
 		// here on the other's uncommitted row and finds it spent, and an exchange
@@ -213,6 +224,8 @@ async function exchange(
 				issuer: oauthGrant.issuer,
 				resource: oauthGrant.resource,
 				revokedAt: oauthGrant.revokedAt,
+				reallowedAt: oauthGrant.reallowedAt,
+				revokedReason: oauthGrant.revokedReason,
 				subject: oauthGrant.subject
 			})
 			.from(oauthGrant)
@@ -245,6 +258,18 @@ async function exchange(
 		if (live && live.subject !== verified.subject) {
 			throw new OAuthError('access_denied', SUBJECT_DIFFERS);
 		}
+		// Nor make a connection of its own beside it, on the other resource.
+		// Every grant of this issuer pins its subject while it stands: live, or
+		// revoked and not lifted. One allowed again, or ended by the agent
+		// itself, pins nothing, so a fresh start can be a fresh subject.
+		const pinned = grants.some(
+			(grant) =>
+				grant.issuer === verified.issuer &&
+				grant.subject !== null &&
+				grant.subject !== verified.subject &&
+				(!grant.revokedAt || (!grant.reallowedAt && grant.revokedReason !== 'agent'))
+		);
+		if (pinned) throw new OAuthError('access_denied', SUBJECT_DIFFERS);
 		// Through Claude, so the log shows where the grant and the tokens came from.
 		const through = (grantId: string) =>
 			({ type: 'staff', id: staffId, via: { grantId, clientHost: client.host } }) as const;
