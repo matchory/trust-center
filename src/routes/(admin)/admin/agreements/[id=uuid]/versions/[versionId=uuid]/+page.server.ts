@@ -127,8 +127,14 @@ export const actions: Actions = {
 		}
 	},
 
+	// The version the page loaded, as the body's save sends it: publishing or
+	// retiring a version somebody changed since is refused as stale. A form
+	// without the field (an older tab) runs unchecked, as it always has.
 	publish: formAction(publishAgreementVersion, {
-		read: (_form, event) => ({ versionId: event.params.versionId }),
+		read: (form, event) => ({
+			versionId: event.params.versionId,
+			expectedUpdatedAt: form.get('expectedUpdatedAt') ?? undefined
+		}),
 		onFailure: asTheVersionPageReadsIt,
 		fallbackField: 'publish'
 	}),
@@ -142,7 +148,7 @@ export const actions: Actions = {
 	retire: formAction(retireAgreementVersion, {
 		// The operation finds the agreement from the version; the route also
 		// names one, and a version of another agreement is not on this page.
-		read: async (_form, event) => {
+		read: async (form, event) => {
 			const [version] = await getDb()
 				.select({ id: ndaTemplateVersion.id })
 				.from(ndaTemplateVersion)
@@ -153,7 +159,10 @@ export const actions: Actions = {
 					)
 				);
 			if (!version) error(404, 'Version not found');
-			return { versionId: event.params.versionId };
+			return {
+				versionId: event.params.versionId,
+				expectedUpdatedAt: form.get('expectedUpdatedAt') ?? undefined
+			};
 		},
 		onFailure: asTheVersionPageReadsIt,
 		fallbackField: 'retire'

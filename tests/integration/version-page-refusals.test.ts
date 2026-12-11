@@ -1,0 +1,139 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { fakeRequestEvent } from '../helpers/request-event';
+import { SeededRows, seedStaff } from '../setup/fixtures';
+
+/**
+ * The version page's refusals as the page reads them: a publish or retire from
+ * a tab opened before somebody else's change is refused as stale, and writes
+ * nothing, as every other editor's save is.
+ */
+const LOCALES = ['de', 'en'];
+
+beforeAll(async () => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: LOCALES.join(','),
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'version-page-refusals-'))
+	});
+});
+
+const seeded = new SeededRows();
+let staffId: string;
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	const templates = await import('../../src/lib/server/nda/templates');
+	return { db: getDb(), schema, templates };
+}
+
+beforeAll(async () => {
+	const { db } = await modules();
+	staffId = await seedStaff(db);
+});
+
+afterAll(async () => {
+	const { db, schema } = await modules();
+	await seeded.cleanUp(db);
+	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
+});
+
+async function post(
+	action: 'publish' | 'retire' | 'saveBody',
+	templateId: string,
+	versionId: string,
+	fields: Record<string, string>
+): Promise<unknown> {
+	const { actions } =
+		await import('../../src/routes/(admin)/admin/agreements/[id=uuid]/versions/[versionId=uuid]/+page.server');
+	const body = new FormData();
+	for (const [name, value] of Object.entries(fields)) body.set(name, value);
+	const event = {
+		...fakeRequestEvent({
+			params: { id: templateId, versionId },
+			locals: { staff: { id: staffId } } as never
+		}),
+		request: new Request('https://trust.example.com/', { method: 'POST', body })
+	};
+	try {
+		return await (actions[action] as (event: unknown) => Promise<unknown>)(event);
+	} catch (cause) {
+		return cause;
+	}
+}
+
+/** A template with one version holding a text in every locale, a draft unless `publish`. */
+async function seedVersion(publish: boolean) {
+	const { db, templates } = await modules();
+	const templateId = await templates.createTemplate(db, {
+		slug: `refusals-${randomUUID().slice(0, 8)}`
+	});
+	seeded.templates.push(templateId);
+	const { versionId } = await templates.createVersion(db, templateId);
+	for (const locale of LOCALES) {
+		await templates.setVersionBody(db, versionId, locale, '# NDA\n\nBody.');
+	}
+	if (publish) await templates.publishVersion(db, versionId, LOCALES);
+	return { templateId, versionId, updatedAt: (await versionRow(versionId)).updatedAt };
+}
+
+async function versionRow(versionId: string) {
+	const { db, schema } = await modules();
+	const [row] = await db
+		.select()
+		.from(schema.ndaTemplateVersion)
+		.where(eq(schema.ndaTemplateVersion.id, versionId));
+	return row!;
+}
+
+async function events(action: string, versionId: string) {
+	const { db, schema } = await modules();
+	return db
+		.select()
+		.from(schema.auditEvent)
+		.where(and(eq(schema.auditEvent.action, action), eq(schema.auditEvent.subjectId, versionId)));
+}
+
+const STALE = '2020-01-01T00:00:00.000Z';
+
+it('a publish from a page loaded before a change is refused as stale and publishes nothing', async () => {
+	const { templateId, versionId } = await seedVersion(false);
+
+	expect(await post('publish', templateId, versionId, { expectedUpdatedAt: STALE })).toMatchObject({
+		status: 409,
+		data: { field: 'expectedUpdatedAt', message: 'stale' }
+	});
+	expect((await versionRow(versionId)).effectiveFrom).toBeNull();
+	expect(await events('nda_template_version.published', versionId)).toEqual([]);
+});
+
+it('a retire from a page loaded before a change is refused as stale and retires nothing', async () => {
+	const { templateId, versionId } = await seedVersion(true);
+
+	expect(await post('retire', templateId, versionId, { expectedUpdatedAt: STALE })).toMatchObject({
+		status: 409,
+		data: { field: 'expectedUpdatedAt', message: 'stale' }
+	});
+	expect((await versionRow(versionId)).retiredAt).toBeNull();
+	expect(await events('nda_template_version.retired', versionId)).toEqual([]);
+});
+
+it('a publish with the version the page loaded goes through', async () => {
+	const { templateId, versionId, updatedAt } = await seedVersion(false);
+
+	expect(
+		await post('publish', templateId, versionId, { expectedUpdatedAt: updatedAt.toISOString() })
+	).toEqual({ saved: true });
+	expect((await versionRow(versionId)).effectiveFrom).toBeInstanceOf(Date);
+});

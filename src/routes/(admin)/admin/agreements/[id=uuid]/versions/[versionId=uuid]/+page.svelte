@@ -160,6 +160,7 @@
 {/each}
 
 <form method="POST" action="?/publish" use:enhance={guardSubmit}>
+	<input type="hidden" name="expectedUpdatedAt" value={data.version.updatedAt.toISOString()} />
 	<Button variant="primary" data-testid="version-publish">
 		{m.admin_agreement_publish()}
 	</Button>
@@ -182,6 +183,11 @@
 		<Panel>
 			<p class="mb-3 text-sm text-ink-muted">{m.admin_agreement_version_retire_hint()}</p>
 			<form method="POST" action="?/retire" use:enhance={guardSubmit}>
+				<input
+					type="hidden"
+					name="expectedUpdatedAt"
+					value={data.version.updatedAt.toISOString()}
+				/>
 				<Button
 					variant="danger"
 					data-testid="version-retire"
