@@ -80,14 +80,15 @@
 									{m.admin_agents_acts_as({ role: staffRoleLabel(grant.role) })}
 								</span>
 								·
-								{#if data.isAdmin}{grant.staffName} ·
-								{/if}{m.admin_agents_since({
-									date: formatDateTime(grant.createdAt, data.locale)
-								})} · {grant.lastUsedAt
-									? m.admin_agents_last_used({
-											date: formatDateTime(grant.lastUsedAt, data.locale)
-										})
-									: m.admin_agents_never_used()}
+								{[
+									...(data.isAdmin ? [grant.staffName] : []),
+									m.admin_agents_since({ date: formatDateTime(grant.createdAt, data.locale) }),
+									grant.lastUsedAt
+										? m.admin_agents_last_used({
+												date: formatDateTime(grant.lastUsedAt, data.locale)
+											})
+										: m.admin_agents_never_used()
+								].join(' · ')}
 							</span>
 						</span>
 						<form method="POST" action="?/revoke" use:enhance={guardSubmit}>
