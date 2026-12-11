@@ -167,7 +167,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// revocation the server made itself: `code_reused`, `refresh_reused`,
 	// `scim_inactive` for a sign-in refused as deactivated, `no_role` for one
 	// refused for want of a group, `scim_deactivated` for a SCIM deactivation.
-	'oauth_grant.created': ['clientHost', 'resource'],
+	// `issuer` only on a grant an assertion created: the trusted issuer URL, not a person.
+	'oauth_grant.created': ['clientHost', 'resource', 'issuer'],
 	'oauth_grant.revoked': ['clientHost', 'resource', 'reason'],
 	// A spent refresh token's one extra set inside the grace period
 	// (src/lib/server/oauth/tokens.ts). The host only: which token is not

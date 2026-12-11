@@ -17,7 +17,14 @@ import { alias } from 'drizzle-orm/pg-core';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import type { Db } from '../db';
-import { oauthClient, oauthGrant, oauthToken, staffUser, type OAuthTokenKind } from '../db/schema';
+import {
+	oauthAssertionJti,
+	oauthClient,
+	oauthGrant,
+	oauthToken,
+	staffUser,
+	type OAuthTokenKind
+} from '../db/schema';
 import type { Role } from '../ops/define';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { OAuthError } from './errors';
@@ -89,10 +96,13 @@ export interface TokenCaller {
 	ua?: string;
 }
 
-export interface TokenSet {
+export interface AccessTokenResponse {
 	access_token: string;
 	token_type: 'Bearer';
 	expires_in: number;
+}
+
+export interface TokenSet extends AccessTokenResponse {
 	refresh_token: string;
 }
 
@@ -126,14 +136,28 @@ async function issue(
 }
 
 /**
+ * An access token alone. An assertion exchange issues nothing else: a new
+ * assertion costs its client nothing, so it has no use for a refresh token.
+ */
+export async function issueAccessToken(
+	db: Db,
+	grantId: string,
+	now: Date
+): Promise<AccessTokenResponse> {
+	return {
+		access_token: await issue(db, { grantId, kind: 'access', ttlMs: ACCESS_TTL_MS, now }),
+		token_type: 'Bearer',
+		expires_in: ACCESS_TTL_MS / 1000
+	};
+}
+
+/**
  * An access token and a refresh token. `parentId` is the refresh token they
  * were issued for, recorded on the new refresh token; a code's have none.
  */
 async function tokenSet(db: Db, grantId: string, now: Date, parentId?: string): Promise<TokenSet> {
 	return {
-		access_token: await issue(db, { grantId, kind: 'access', ttlMs: ACCESS_TTL_MS, now }),
-		token_type: 'Bearer',
-		expires_in: ACCESS_TTL_MS / 1000,
+		...(await issueAccessToken(db, grantId, now)),
 		refresh_token: await issue(db, {
 			grantId,
 			kind: 'refresh',
@@ -292,6 +316,32 @@ export async function exchangeCode(
 	});
 }
 
+/**
+ * Why a person's agent may not be issued a token now, or null if it may. The
+ * sign-in window: an agent outlives its person's last sign-in by this long, so
+ * a demotion or removal at the IdP reaches it even without SCIM. One rule for
+ * a refresh and an assertion exchange; each says it in its own words.
+ */
+export async function agentSignInRefusal(
+	db: Db,
+	staffId: string,
+	now: Date,
+	maxAgeDays: number
+): Promise<'disabled' | 'signin' | null> {
+	const [person] = await db
+		.select({ lastLoginAt: staffUser.lastLoginAt, disabledAt: staffUser.disabledAt })
+		.from(staffUser)
+		.where(eq(staffUser.id, staffId));
+	if (!person || person.disabledAt) return 'disabled';
+	if (
+		!person.lastLoginAt ||
+		now.getTime() - person.lastLoginAt.getTime() > maxAgeDays * 86_400_000
+	) {
+		return 'signin';
+	}
+	return null;
+}
+
 export async function refresh(
 	db: Db,
 	input: {
@@ -352,18 +402,14 @@ export async function refresh(
 		throw new OAuthError('invalid_grant', 'resource differs from the grant');
 	}
 
-	// The sign-in window: an agent outlives its person's last sign-in by this
-	// long, so a demotion or removal at the IdP reaches it even without SCIM.
-	const maxAgeDays = input.agentSignInMaxAgeDays ?? getConfig().mcp.agentSignInMaxAgeDays;
-	const [person] = await db
-		.select({ lastLoginAt: staffUser.lastLoginAt, disabledAt: staffUser.disabledAt })
-		.from(staffUser)
-		.where(eq(staffUser.id, row.staffId));
-	if (!person || person.disabledAt) throw new OAuthError('invalid_grant', 'person disabled');
-	if (
-		!person.lastLoginAt ||
-		now.getTime() - person.lastLoginAt.getTime() > maxAgeDays * 86_400_000
-	) {
+	const refusal = await agentSignInRefusal(
+		db,
+		row.staffId,
+		now,
+		input.agentSignInMaxAgeDays ?? getConfig().mcp.agentSignInMaxAgeDays
+	);
+	if (refusal === 'disabled') throw new OAuthError('invalid_grant', 'person disabled');
+	if (refusal === 'signin') {
 		throw new OAuthError('invalid_grant', 'sign in again to reconnect this agent');
 	}
 
@@ -490,6 +536,9 @@ export async function sweepOAuthTokens(db: Db, now: Date = new Date()): Promise<
 				db.select({ id: oauthGrant.id }).from(oauthGrant).where(isNotNull(oauthGrant.revokedAt))
 			)
 		);
+	// A spent assertion id past its assertion's expiry: the assertion is refused
+	// as expired before its id is looked at, so the row protects nothing.
+	await db.delete(oauthAssertionJti).where(lte(oauthAssertionJti.expiresAt, now));
 }
 
 /**
