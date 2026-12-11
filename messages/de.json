@@ -39,6 +39,7 @@
 	"admin_agreement_blocked_locales": "Fehlt in: {locales}",
 	"admin_agreement_body": "Text",
 	"admin_agreement_body_not_in_subset": "Dieser Text enthält etwas, das Vereinbarungen nicht darstellen können: {nodeType}. Entfernen Sie es vor dem Speichern.",
+	"admin_agreement_body_too_long": "Der Text in {locale} ist zu lang. Kürzen Sie ihn auf höchstens 200.000 Zeichen.",
 	"admin_agreement_default_template": "Standardvereinbarung für die Zugangsstufe „Nach NDA“",
 	"admin_agreement_default_template_none": "Keine Vereinbarung",
 	"admin_agreement_description": "Beschreibung",

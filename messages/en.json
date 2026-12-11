@@ -39,6 +39,7 @@
 	"admin_agreement_blocked_locales": "Missing in: {locales}",
 	"admin_agreement_body": "Body",
 	"admin_agreement_body_not_in_subset": "This text contains something agreements cannot show: {nodeType}. Remove it before saving.",
+	"admin_agreement_body_too_long": "The text in {locale} is too long. Shorten it to at most 200,000 characters.",
 	"admin_agreement_default_template": "Standard agreement for the NDA tier",
 	"admin_agreement_default_template_none": "No agreement",
 	"admin_agreement_description": "Description",

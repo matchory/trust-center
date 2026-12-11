@@ -137,3 +137,16 @@ it('a publish with the version the page loaded goes through', async () => {
 	).toEqual({ saved: true });
 	expect((await versionRow(versionId)).effectiveFrom).toBeInstanceOf(Date);
 });
+
+it('a text past the bound is refused on the body, naming its locale, and writes nothing', async () => {
+	const { templateId, versionId, updatedAt } = await seedVersion(false);
+
+	expect(
+		await post('saveBody', templateId, versionId, {
+			expectedUpdatedAt: updatedAt.toISOString(),
+			'body.de': '# NDA\n\nNeu.',
+			'body.en': `# NDA\n\n${'x'.repeat(200_001)}`
+		})
+	).toMatchObject({ status: 400, data: { field: 'body', locale: 'en', message: 'too-long' } });
+	expect(await events('nda_template_version.updated', versionId)).toEqual([]);
+});

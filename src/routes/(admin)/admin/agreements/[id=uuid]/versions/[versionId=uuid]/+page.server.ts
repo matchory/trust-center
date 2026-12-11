@@ -14,6 +14,7 @@ import {
 	retireAgreementVersion,
 	setAgreementBody
 } from '#lib/server/ops/content/agreements.ts';
+import { AGREEMENT_BODY_MAX } from '#lib/server/ops/content/shared.ts';
 import type { OpError } from '#lib/server/ops/errors.ts';
 import { readPdfPageCount, readUpload, UploadRejected } from '#lib/server/upload.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -44,10 +45,19 @@ export const load: PageServerLoad = async ({ params }) => {
  * The version page's refusals as it has always read them: the reason in
  * `message` (`immutable`, `incomplete`, a node type), where the default
  * mapping says only `precondition`. The node type is the one `invalid` the
- * page names; any other is the default mapping's.
+ * page names, with a text past `AGREEMENT_BODY_MAX`, which the input's schema
+ * refuses on `bodies.<locale>` and the page shows under the body as
+ * `too-long`; any other is the default mapping's.
  */
-function asTheVersionPageReadsIt(cause: OpError) {
+function asTheVersionPageReadsIt(cause: OpError, _event: unknown, input: unknown) {
 	if (!cause.field) return;
+	const [field, locale] = cause.field.split('.');
+	if (cause.code === 'invalid' && field === 'bodies' && locale) {
+		const body = (input as { bodies?: Record<string, string> }).bodies?.[locale] ?? '';
+		if (body.length > AGREEMENT_BODY_MAX) {
+			return fail<AdminActionFailure>(400, { field: 'body', locale, message: 'too-long' });
+		}
+	}
 	if (cause.code === 'precondition' || (cause.code === 'invalid' && cause.field === 'body')) {
 		return fail<AdminActionFailure>(cause.code === 'invalid' ? 400 : 409, {
 			field: cause.field,

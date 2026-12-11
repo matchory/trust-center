@@ -33,6 +33,14 @@
 
 <PageHeader title={data.post.slug} />
 
+<!-- Any of the page's forms refused because the update changed since this
+     page loaded: a person's edit, or their agent's, landed first. -->
+{#if form?.message === 'stale'}
+	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
+		{m.admin_error_stale()}
+	</p>
+{/if}
+
 <div class="mb-8">
 	<DescriptionList>
 		<dt>{m.admin_kind()}</dt>
