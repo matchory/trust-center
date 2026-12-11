@@ -114,6 +114,12 @@ export const positionField = z.int32();
  * one line.
  */
 export const TRANSLATION_MAX = 20_000;
+/**
+ * A version's text per locale. A whole agreement runs past `TRANSLATION_MAX`,
+ * and the console has always accepted any length here, so the bound is set
+ * where no real agreement reaches it while an agent's text stays bounded.
+ */
+export const AGREEMENT_BODY_MAX = 200_000;
 export const SHORT_TEXT_MAX = 200;
 export const ID_LIST_MAX = 200;
 /** A link, which outgrows a label: 2,000 is what browsers and servers agree to carry. */

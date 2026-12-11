@@ -25,12 +25,12 @@ import {
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	AGREEMENT_BODY_MAX,
 	expectedUpdatedAt,
 	lockCurrent,
 	pinUpdatedAt,
 	readTranslationInput,
 	textField,
-	TRANSLATION_MAX,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -352,7 +352,7 @@ export const setAgreementBody = defineOperation({
 	input: z.object({
 		versionId: z.string().uuid(),
 		expectedUpdatedAt,
-		bodies: z.record(z.string(), textField(TRANSLATION_MAX))
+		bodies: z.record(z.string(), textField(AGREEMENT_BODY_MAX))
 	}),
 	output: versionAdmin,
 	current: (ctx, input) => lockedVersion(ctx.db, input.versionId),

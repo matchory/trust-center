@@ -69,6 +69,8 @@ describe('tools/check-bounds.js', () => {
 		expect(fields.get('subprocessors.update:name')).toBe(200);
 		expect(fields.get('controls.update:evidence')).toBe(200);
 		expect(fields.get('answers.set_translations:translations.*.*')).toBe(20_000);
+		// A whole agreement, which outgrows a translated field.
+		expect(fields.get('agreements.set_body:bodies.*')).toBe(200_000);
 
 		const stale = (CHECKS as Check[])
 			.flatMap((check) => check.fields)

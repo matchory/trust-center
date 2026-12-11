@@ -15,6 +15,8 @@ import postgres from 'postgres';
 // and fails when a bounded field is missing below or checked under another bound.
 /** `TRANSLATION_MAX`: every translated field. */
 const TRANSLATION_MAX = 20_000;
+/** `AGREEMENT_BODY_MAX`: a version's text, which outgrows a translated field. */
+const AGREEMENT_BODY_MAX = 200_000;
 /** `SHORT_TEXT_MAX`: a label a list prints on one line. */
 const SHORT_TEXT_MAX = 200;
 /** `slugField`'s `.max(200)`. */
@@ -262,11 +264,12 @@ export const CHECKS = [
 		locale: true,
 		fields: ['agreements.set_translations:translations.*.*']
 	})),
-	// A version's text, one row per locale, as `agreements.set_body` writes it.
+	// A version's text, one row per locale, as `agreements.set_body` writes it,
+	// under its own bound.
 	{
 		table: 'nda_template_body',
 		column: 'body_md',
-		bound: TRANSLATION_MAX,
+		bound: AGREEMENT_BODY_MAX,
 		id: 'version_id',
 		locale: true,
 		fields: ['agreements.set_body:bodies.*']
