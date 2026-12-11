@@ -180,13 +180,15 @@
 
 {#if form?.field}
 	<p data-testid="decision-error" class="mb-4 max-w-prose text-sm text-danger">
-		{form.field === 'question'
-			? m.admin_decision_question_required()
-			: form.message === 'unrenderable'
-				? m.admin_requirement_unrenderable()
-				: form.message === 'question-not-current'
-					? m.admin_decision_question_not_current()
-					: m.admin_decision_error()}
+		{form.message === 'too-long'
+			? m.admin_decision_question_too_long()
+			: form.field === 'question'
+				? m.admin_decision_question_required()
+				: form.message === 'unrenderable'
+					? m.admin_requirement_unrenderable()
+					: form.message === 'question-not-current'
+						? m.admin_decision_question_not_current()
+						: m.admin_decision_error()}
 	</p>
 {/if}
 
@@ -375,7 +377,13 @@
 					/>
 					<label class="block">
 						<span class="mb-1 block text-sm font-medium">{m.admin_decision_question()}</span>
-						<Textarea name="question" rows={3} class="w-full" data-testid="decision-question" />
+						<Textarea
+							name="question"
+							rows={3}
+							maxlength={2000}
+							class="w-full"
+							data-testid="decision-question"
+						/>
 					</label>
 					<!-- What happens, stated for this deployment: whether a mail goes at
 					     all, and where the answer lands. Nothing comes back into the

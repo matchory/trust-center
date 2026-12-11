@@ -70,7 +70,9 @@ const schema = z.object({
 	termDays: z.coerce.number().int().min(1).max(3650)
 });
 
-const address = z.string().email();
+// 254 characters is the longest address a mailbox can have; nothing longer is
+// worth handing to whatever reads the domain label by label.
+const address = z.string().email().max(254);
 
 export const actions: Actions = {
 	default: async (event) => {

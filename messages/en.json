@@ -278,6 +278,7 @@
 	"admin_decision_question": "Question for the requester",
 	"admin_decision_question_not_current": "Not sent: after this page was loaded, another question was asked or the request was decided. Check the request as it is now before asking again.",
 	"admin_decision_question_required": "Write the question the requester should answer.",
+	"admin_decision_question_too_long": "The question is too long. Shorten it to at most 2,000 characters.",
 	"admin_decision_reason": "Reason for the requester",
 	"admin_decision_request_info": "Ask for more information",
 	"admin_decision_request_info_hint": "The request stays open",

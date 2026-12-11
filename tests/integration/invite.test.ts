@@ -743,6 +743,29 @@ describe('inviteRequesters', () => {
 		);
 	});
 
+	it('refuses an address longer than an address can be', async () => {
+		// 254 characters is the longest address a mailbox can have. The bound
+		// also keeps anything that walks a domain label by label from being handed
+		// an arbitrarily long one.
+		const domain = `${Array.from({ length: 120 }, () => 'a').join('.')}.bulk-long.example`;
+		const tooLong = `someone@${domain}`.padStart(255, 'x');
+		const fine = address(`bulk-short-${randomUUID().slice(0, 8)}.example`);
+
+		const outcomes = await inviteRequesters(db, [tooLong, fine], {
+			...shared(),
+			documentIds: [],
+			tiers: [],
+			groupIds: []
+		});
+
+		// The empty scope is what the address that passed is refused for, so the
+		// two reasons tell the length check apart from everything after it.
+		expect(outcomes).toEqual([
+			{ email: tooLong, status: 'refused', reason: 'invalid' },
+			{ email: fine, status: 'refused', reason: 'scope' }
+		]);
+	});
+
 	it(`refuses more than ${MAX_BULK_INVITES} addresses before inviting any`, async () => {
 		const domain = `bulk-many-${randomUUID().slice(0, 8)}.example`;
 		const many = Array.from({ length: MAX_BULK_INVITES + 1 }, () => address(domain));

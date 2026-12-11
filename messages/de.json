@@ -278,6 +278,7 @@
 	"admin_decision_question": "Frage an die anfragende Person",
 	"admin_decision_question_not_current": "Nicht gesendet: Nachdem diese Seite geladen wurde, wurde bereits eine Rückfrage gestellt oder die Anfrage entschieden. Prüfen Sie den aktuellen Stand, bevor Sie erneut fragen.",
 	"admin_decision_question_required": "Schreiben Sie die Frage, die die anfragende Person beantworten soll.",
+	"admin_decision_question_too_long": "Die Frage ist zu lang. Kürzen Sie sie auf höchstens 2.000 Zeichen.",
 	"admin_decision_reason": "Begründung für die anfragende Person",
 	"admin_decision_request_info": "Rückfrage stellen",
 	"admin_decision_request_info_hint": "Die Anfrage bleibt offen",

@@ -818,7 +818,8 @@ export async function inviteRequesters(
 	const outcomes: InviteOutcome[] = [];
 
 	for (const email of emails) {
-		if (!z.string().email().safeParse(email).success) {
+		// 254 is the longest address a mailbox can have, as on the single form.
+		if (!z.string().email().max(254).safeParse(email).success) {
 			outcomes.push({ email, status: 'refused', reason: 'invalid' });
 			continue;
 		}

@@ -222,4 +222,28 @@ describe('send a question', () => {
 		expect(row.status).toBe('info_requested');
 		expect(row.reason).toBe('stored before');
 	});
+
+	it('refuses a question longer than a mail body should carry', async () => {
+		const { requestId, email } = await pendingRequest();
+
+		const refused = await submit('requestInfo', requestId, {
+			question: 'x'.repeat(2001),
+			questionAskedAt: ''
+		});
+		expect(refused).toMatchObject({
+			kind: 'failure',
+			status: 400,
+			data: { field: 'question', message: 'too-long' }
+		});
+		expect((await requestRow(requestId)).status).toBe('pending');
+
+		// A browser counts a line break as one character against `maxlength` and
+		// submits it as two, so a box the browser let somebody fill must pass.
+		const full = await submit('requestInfo', requestId, {
+			question: `${'x'.repeat(1990)}${'\r\n'.repeat(9)}x`,
+			questionAskedAt: ''
+		});
+		expect(full).toMatchObject({ kind: 'redirect', status: 303 });
+		expect(await questionMails(email)).toHaveLength(1);
+	});
 });

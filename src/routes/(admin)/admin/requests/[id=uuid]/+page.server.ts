@@ -160,12 +160,22 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 	const reason = String(form.get('reason') ?? '').trim() || null;
 	// Its own field, read only on its own branch: one form posts every field on
 	// every submit, and the reason box beside the scope is what a denial sends.
-	const question = String(form.get('question') ?? '').trim();
+	// Line breaks as the browser counted them against `maxlength`: it counts one
+	// character and submits two, so a full box would otherwise be refused here.
+	const question = String(form.get('question') ?? '')
+		.replace(/\r\n/g, '\n')
+		.trim();
 
 	// A question nobody wrote would mail the requester an empty paragraph and
 	// park the request in `info_requested` for nothing.
 	if (decision === 'request_info' && !question) {
 		return fail<AdminActionFailure>(400, { field: 'question' });
+	}
+
+	// What a mail body should carry, and the bound the public form's free text
+	// has. The textarea enforces it; this is for a client that does not.
+	if (question.length > 2000) {
+		return fail<AdminActionFailure>(400, { field: 'question', message: 'too-long' });
 	}
 
 	// When the page this form came from last saw a question asked; empty when it
