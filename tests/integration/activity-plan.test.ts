@@ -35,12 +35,16 @@ afterAll(async () => {
 	await sql.end();
 });
 
-/** The page query `readActivity` emitted — not its horizon read, which comes first. */
+/**
+ * The page query `readActivity` emitted. Its checks and its horizon read come
+ * first and two of them name the same table, so the page is found by the join
+ * only it makes.
+ */
 async function pagePlan(input: Parameters<typeof readActivity>[1]): Promise<string> {
 	logged = [];
 	await readActivity(db, input);
 
-	const statement = logged.find((entry) => entry.query.includes('audit_event_xid'));
+	const statement = logged.find((entry) => entry.query.includes('JOIN audit_event e'));
 	if (!statement) throw new Error('readActivity emitted no page query');
 
 	return sql.begin(async (tx) => {
@@ -66,7 +70,7 @@ it('serves the first page from the keyset index, in order, without a sort', asyn
 
 it('serves a page from a cursor and an action filter the same way', async () => {
 	const plan = await pagePlan({
-		cursor: { xid: 1n, seq: 1n },
+		cursor: { generation: 0n, xid: 1n, seq: 1n },
 		action: 'access_request',
 		limit: 100
 	});

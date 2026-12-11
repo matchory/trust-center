@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
 	bigint,
 	bigserial,
+	boolean,
 	check,
 	index,
 	jsonb,
@@ -110,4 +111,29 @@ export const auditEventXid = pgTable(
 			.references(() => auditEvent.seq)
 	},
 	(table) => [primaryKey({ columns: [table.xid, table.seq] })]
+);
+
+/**
+ * Which numbering `audit_event_xid` holds. An `/api/v1/activity` cursor names a
+ * position in one numbering, and the rebuild after a restore or a move
+ * (tools/rebuild-activity-ids.js) replaces every id: a cursor kept across it
+ * would pass over events or read them twice with nothing saying so. The
+ * rebuild writes a new value here in the same transaction, every cursor carries
+ * the value it was issued under, and one that carries another is refused.
+ *
+ * No row until the first rebuild, which reads as generation zero: the value a
+ * cursor without a generation is taken to carry, so those stay good exactly as
+ * long as the ids they were issued on do.
+ *
+ * A random number rather than a count. A count restored from a backup taken
+ * before a rebuild would be given out a second time by the next one, and a
+ * cursor from the lost numbering would pass as current.
+ */
+export const auditEventXidGeneration = pgTable(
+	'audit_event_xid_generation',
+	{
+		id: boolean('id').primaryKey().default(true),
+		generation: bigint('generation', { mode: 'bigint' }).notNull()
+	},
+	(table) => [check('audit_event_xid_generation_one_row', sql`${table.id}`)]
 );

@@ -4,6 +4,12 @@ CREATE TABLE "audit_event_xid" (
 	CONSTRAINT "audit_event_xid_xid_seq_pk" PRIMARY KEY("xid","seq")
 );
 --> statement-breakpoint
+CREATE TABLE "audit_event_xid_generation" (
+	"id" boolean PRIMARY KEY DEFAULT true NOT NULL,
+	"generation" bigint NOT NULL,
+	CONSTRAINT "audit_event_xid_generation_one_row" CHECK ("audit_event_xid_generation"."id")
+);
+--> statement-breakpoint
 
 -- Hand-written (backlog ACTIVITY-SCAN). `audit_event_xid` holds, for every
 -- audit event, the id of the transaction that inserted it, so

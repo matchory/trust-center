@@ -269,6 +269,37 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.audit_event_xid_generation": {
+      "name": "audit_event_xid_generation",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "generation": {
+          "name": "generation",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "audit_event_xid_generation_one_row": {
+          "name": "audit_event_xid_generation_one_row",
+          "value": "\"audit_event_xid_generation\".\"id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.staff_session": {
       "name": "staff_session",
       "schema": "",

@@ -9,6 +9,7 @@ import { recordRead } from '../../src/lib/server/api/reads';
 import { createToken, resolveToken, touchToken } from '../../src/lib/server/api/tokens';
 import { consumeRateLimit, rateLimitKey } from '../../src/lib/server/ratelimit';
 import { seedStaff } from '../setup/fixtures';
+import type { ActivityCursor } from '../../src/lib/server/api/activity';
 import type { Db } from '../../src/lib/server/db';
 
 /**
@@ -66,7 +67,7 @@ function percentile(sorted: number[], p: number): number {
 }
 
 /** The handler's sequence, minus HTTP. Returns the number of rows served. */
-async function request(target: Db, cursor: { xid: bigint; seq: bigint } | null): Promise<number> {
+async function request(target: Db, cursor: ActivityCursor | null): Promise<number> {
 	const token = await resolveToken(target, presented);
 	if (!token) throw new Error('bench token did not resolve');
 	await consumeRateLimit(target, {
@@ -85,7 +86,7 @@ async function request(target: Db, cursor: { xid: bigint; seq: bigint } | null):
 async function measure(
 	label: string,
 	ledger: number,
-	options: { concurrency: number; calls: number; cursor: { xid: bigint; seq: bigint } | null }
+	options: { concurrency: number; calls: number; cursor: ActivityCursor | null }
 ): Promise<Sample> {
 	const client = postgres(url, { max: options.concurrency });
 	const target = drizzle(client, { schema }) as unknown as Db;
@@ -171,7 +172,7 @@ async function growTo(target: number): Promise<void> {
 }
 
 /** The `(xid, seq)` of the row at `fraction` of the ledger, as a cursor. */
-async function cursorAt(fraction: number): Promise<{ xid: bigint; seq: bigint }> {
+async function cursorAt(fraction: number): Promise<ActivityCursor> {
 	const [row] = await db.execute<{ xid: string; seq: string }>(sql`
 		-- Qualified: a bare seq in ORDER BY binds to the text alias of the same
 		-- name, which orders 10000 before 9999.
@@ -180,7 +181,8 @@ async function cursorAt(fraction: number): Promise<{ xid: bigint; seq: bigint }>
 		OFFSET (SELECT least(floor(count(*) * ${fraction}::float8), count(*) - 1)::bigint FROM audit_event_xid)
 		LIMIT 1
 	`);
-	return { xid: BigInt(row!.xid), seq: BigInt(row!.seq) };
+	// Generation zero: the bench's own database, whose ids no rebuild has touched.
+	return { generation: 0n, xid: BigInt(row!.xid), seq: BigInt(row!.seq) };
 }
 
 beforeAll(async () => {

@@ -126,6 +126,26 @@ export const init: ServerInit = async () => {
 		await withSpan('database migrate', {}, () =>
 			migrate(getDb(), { migrationsFolder: './drizzle' })
 		);
+
+		// A database loaded from a dump or moved to another server keeps ids
+		// `/api/v1/activity` cannot read, and the command that repairs them is
+		// the operator's to run (docs/self-hosting.md §6). Said here, at the
+		// start that follows the restore, and not an exit: the reader refuses on
+		// its own while this holds, and nothing else the application serves
+		// depends on it. Inside this branch because without the migrations the
+		// table may not exist yet; the reader asks for itself on first use
+		// either way.
+		const { activityIdsFit } = await import('#lib/server/api/activity.ts');
+		if (!(await activityIdsFit(getDb()))) {
+			console.error(
+				JSON.stringify({
+					level: 'error',
+					scope: 'activity',
+					message:
+						'the activity ids do not fit this database server, which was restored from a dump or moved: /api/v1/activity answers 503 until an operator runs `docker compose run --rm app tools/rebuild-activity-ids.js` (docs/self-hosting.md §6)'
+				})
+			);
+		}
 	}
 
 	// After migrations, so no job queries a table that does not exist yet.
