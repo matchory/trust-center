@@ -23,7 +23,6 @@ import {
 	optionalText,
 	pinUpdatedAt,
 	positionField,
-	publishOnly,
 	readTranslationInput,
 	SHORT_TEXT_MAX,
 	textField,
@@ -147,10 +146,24 @@ export const createSubprocessorOp = defineOperation({
 
 const toDate = (value: string | null) => (value ? new Date(value) : null);
 
+/** Every field `subprocessors.update` writes besides the published flag. */
+const UPDATE_COMPARED = [
+	'slug',
+	'name',
+	'legalEntity',
+	'country',
+	'region',
+	'position',
+	'hostingProvider',
+	'dpaUrl',
+	'startedAt',
+	'endedAt'
+] as const;
+
 export const updateSubprocessorOp = defineOperation({
 	name: 'subprocessors.update',
 	summary:
-		"Change a subprocessor's slug, name, legal entity, country, region, position, published flag, hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none).",
+		"Change a subprocessor's slug, name, legal entity, country, region, position, published flag, hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change.",
 	role: 'approver',
 	uniqueField: 'slug',
 	input: z.object({
@@ -188,25 +201,37 @@ export const updateSubprocessorOp = defineOperation({
 			.where(eq(subprocessor.id, input.id));
 		return row ? { ...row, startedAt: day(row.startedAt), endedAt: day(row.endedAt) } : null;
 	},
-	agent: (input, current) =>
-		publishOnly(input, current, {
-			published: (row) => row.published,
-			compare: [
-				'slug',
-				'name',
-				'legalEntity',
-				'country',
-				'region',
-				'position',
-				'hostingProvider',
-				'dpaUrl',
-				'startedAt',
-				'endedAt'
-			],
-			field: 'published'
-		}),
-	describe: (input, current) =>
-		`${input.published ? 'Publish' : 'Withdraw'} the subprocessor ${current?.slug ?? input.slug}`,
+	// Publishing or withdrawing is a person's decision (spec §Agent modes), and
+	// so is the end date of a published subprocessor: the portal lists one whose
+	// end date has passed under the former subprocessors
+	// (`listPublicSubprocessors`), so setting, moving or clearing it moves the
+	// entry between the two lists as the flag does. Either must be the only
+	// change, as in `controls.update`.
+	agent: (input, current) => {
+		if (!current) return 'allowed';
+		const publishing = input.published !== current.published;
+		const ending = current.published && input.endedAt !== current.endedAt;
+		if (!publishing && !ending) return 'allowed';
+		const others = UPDATE_COMPARED.filter((key) => publishing || key !== 'endedAt');
+		if (others.some((key) => input[key] !== current[key])) {
+			throw new OpError('invalid', {
+				field: publishing ? 'published' : 'endedAt',
+				detail: publishing
+					? 'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
+					: 'an end date on a published subprocessor must change nothing else; save the other changes first, then ask for the end date alone'
+			});
+		}
+		return 'confirm';
+	},
+	describe: (input, current) => {
+		const slug = current?.slug ?? input.slug;
+		if (!current || input.published !== current.published) {
+			return `${input.published ? 'Publish' : 'Withdraw'} the subprocessor ${slug}`;
+		}
+		return input.endedAt
+			? `End the published subprocessor ${slug} on ${input.endedAt}: from that day the portal lists it under former subprocessors`
+			: `Remove the end date of the published subprocessor ${slug}: the portal lists it under current subprocessors, with no end date`;
+	},
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
 		const meta = {

@@ -293,6 +293,112 @@ describe('subprocessor operations', () => {
 		expect(waiting).toHaveLength(1);
 	});
 
+	it('an end date on a published subprocessor waits for confirmation', async () => {
+		const { db, schema } = await modules();
+		const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newSubprocessor(inConsole(id));
+		const published = (await run(
+			'subprocessors.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminSubprocessor;
+
+		const refusal = (await caught(
+			run(
+				'subprocessors.update',
+				agent,
+				updateInput(published, { published: true, endedAt: '2026-01-31' })
+			)
+		)) as { code: string; pendingActionId: string };
+
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		const [waiting] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(waiting!.description).toBe(
+			`End the published subprocessor ${created.slug} on 2026-01-31: from that day the portal lists it under former subprocessors`
+		);
+		expect(await run('subprocessors.get', agent, { id: created.id })).toMatchObject({
+			endedAt: null,
+			updatedAt: published.updatedAt
+		});
+
+		expect(
+			await confirmPendingAction(db, { id: waiting!.id, staffId: id, via: 'console' })
+		).toEqual({ outcome: 'confirmed' });
+		const ended = (await run('subprocessors.get', agent, {
+			id: created.id
+		})) as AdminSubprocessor;
+		expect(ended).toMatchObject({ endedAt: '2026-01-31', published: true });
+
+		// A changed date is the same decision.
+		const moved = (await caught(
+			run(
+				'subprocessors.update',
+				agent,
+				updateInput(ended, { published: true, endedAt: '2027-06-30' })
+			)
+		)) as { code: string; pendingActionId: string };
+		expect(moved).toMatchObject({ code: 'confirmation_required' });
+
+		// And back: clearing it is too.
+		const cleared = (await caught(
+			run('subprocessors.update', agent, updateInput(ended, { published: true, endedAt: null }))
+		)) as { code: string; pendingActionId: string };
+		expect(cleared).toMatchObject({ code: 'confirmation_required' });
+		const [clearing] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, cleared.pendingActionId));
+		expect(clearing!.description).toBe(
+			`Remove the end date of the published subprocessor ${created.slug}: the portal lists it under current subprocessors, with no end date`
+		);
+		expect(await run('subprocessors.get', agent, { id: created.id })).toMatchObject({
+			endedAt: '2026-01-31'
+		});
+	});
+
+	it('an end date change that also changes anything else on a published subprocessor is refused', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newSubprocessor(inConsole(id));
+		const published = (await run(
+			'subprocessors.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminSubprocessor;
+
+		expect(
+			await caught(
+				run(
+					'subprocessors.update',
+					agent,
+					updateInput(published, { published: true, endedAt: '2026-01-31', position: 9 })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'endedAt' });
+		expect(
+			await db
+				.select()
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+		).toEqual([]);
+	});
+
+	it('an unpublished subprocessor takes an end date through an agent with nobody asked', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newSubprocessor(agent);
+
+		expect(
+			await run('subprocessors.update', agent, updateInput(created, { endedAt: '2026-01-31' }))
+		).toMatchObject({ endedAt: '2026-01-31', published: false });
+	});
+
 	it('set_translations refuses a half-filled locale and one that is not enabled', async () => {
 		const id = await person();
 		const created = await newSubprocessor(inConsole(id));
