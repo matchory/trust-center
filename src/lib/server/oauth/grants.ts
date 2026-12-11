@@ -44,23 +44,29 @@ export async function revokeGrant(
 	input: { grantId: string; byStaffId: string | null; reason?: string; now?: Date }
 ): Promise<void> {
 	const now = input.now ?? new Date();
-	const [row] = await db
-		.update(oauthGrant)
-		.set({ revokedAt: now })
-		.where(and(eq(oauthGrant.id, input.grantId), isNull(oauthGrant.revokedAt)))
-		.returning({ clientHost: oauthGrant.clientHost });
-	if (!row) return;
+	// One transaction: the log is the record of who ended a connection, so a
+	// grant must not end without its event, nor keep an action it left waiting.
+	await db.transaction(async (tx) => {
+		const [row] = await tx
+			.update(oauthGrant)
+			.set({ revokedAt: now })
+			.where(and(eq(oauthGrant.id, input.grantId), isNull(oauthGrant.revokedAt)))
+			.returning({ clientHost: oauthGrant.clientHost });
+		if (!row) return;
 
-	await rejectGrantPendingActions(db, { grantId: input.grantId, now });
-	await recordEvent(db, {
-		action: 'oauth_grant.revoked',
-		actor: input.byStaffId ? { type: 'staff', id: input.byStaffId } : { type: 'system', id: null },
-		subjectType: 'oauth_grant',
-		subjectId: input.grantId,
-		meta: {
-			clientHost: row.clientHost,
-			...(input.reason !== undefined && { reason: input.reason })
-		}
+		await rejectGrantPendingActions(tx, { grantId: input.grantId, now });
+		await recordEvent(tx, {
+			action: 'oauth_grant.revoked',
+			actor: input.byStaffId
+				? { type: 'staff', id: input.byStaffId }
+				: { type: 'system', id: null },
+			subjectType: 'oauth_grant',
+			subjectId: input.grantId,
+			meta: {
+				clientHost: row.clientHost,
+				...(input.reason !== undefined && { reason: input.reason })
+			}
+		});
 	});
 }
 

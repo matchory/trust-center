@@ -156,9 +156,14 @@ export async function exchangeCode(
 	if (!pkceMatches(input.codeVerifier, row.codeChallenge)) {
 		throw new OAuthError('invalid_grant', 'code_verifier does not match');
 	}
-	if (!(await spend(db, row.id, now))) throw new OAuthError('invalid_grant', 'code already used');
+	// One transaction: a fault after the code is spent would otherwise leave the
+	// client with a burnt code and no tokens, and its retry is a second
+	// presentation of the code, which ends the grant.
+	return db.transaction(async (tx) => {
+		if (!(await spend(tx, row.id, now))) throw new OAuthError('invalid_grant', 'code already used');
 
-	return tokenSet(db, row.grantId, now);
+		return tokenSet(tx, row.grantId, now);
+	});
 }
 
 export async function refresh(
@@ -219,9 +224,14 @@ export async function refresh(
 
 	// Spent last, by a conditional update: of two refreshes racing with the same
 	// token, one wins and the other is the replay above.
-	if (!(await spend(db, row.id, now))) throw await replayed();
+	// With the new tokens in one transaction, for the reason `exchangeCode`
+	// gives. The replay's revocation is made outside it, or it would be undone.
+	const tokens = await db.transaction(async (tx) =>
+		(await spend(tx, row.id, now)) ? tokenSet(tx, row.grantId, now) : null
+	);
+	if (!tokens) throw await replayed();
 
-	return tokenSet(db, row.grantId, now);
+	return tokens;
 }
 
 /**
