@@ -243,17 +243,18 @@ describe('downloads', () => {
 		const gatedDoc = await seedDocument(`analytics-gated-${randomUUID()}`);
 		const inside = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
 
-		await seedDownload(publicDoc, 'public', { at: inside });
-		await seedDownload(publicDoc, 'public', { at: inside });
+		// `top` keeps ten documents over the shared database, so this one must
+		// outrank whatever other files downloaded, or it is crowded out.
+		for (let i = 0; i < 25; i++) await seedDownload(publicDoc, 'public', { at: inside });
 		await seedDownload(gatedDoc, 'request', { at: inside });
 
 		const result = await downloads(db, 30);
 
 		expect(typeof result.publicCount).toBe('number');
-		expect(result.publicCount).toBeGreaterThanOrEqual(2);
+		expect(result.publicCount).toBeGreaterThanOrEqual(25);
 		expect(result.gatedCount).toBeGreaterThanOrEqual(1);
 		const top = result.top.find((entry) => entry.slug.startsWith('analytics-public-'));
-		expect(top?.count).toBe(2);
+		expect(top?.count).toBe(25);
 	});
 
 	// The bound is the whole design (spec §2): a scan that is not bounded by the
