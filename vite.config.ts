@@ -44,6 +44,14 @@ export default defineConfig({
 					'frame-ancestors': ['none']
 				}
 			},
+			// The framework's cross-site form check is off, and '*' is the only switch
+			// it has: it refuses every form POST without the app's own Origin, and
+			// an OAuth client posts a form to `/oauth/token` from a terminal with no
+			// Origin at all. `hooks.server.ts` applies the same rule to every route
+			// but the token and revocation endpoints (`isCrossSiteFormRequest`).
+			// Removing that check without removing this line leaves every form
+			// action open to forgery.
+			csrf: { trustedOrigins: ['*'] },
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
 				runes: ({ filename }) =>
