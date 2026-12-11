@@ -23,7 +23,12 @@
 		<Input data-testid="document-slug" name="slug" required />
 	</Field>
 
-	<Field label={m.admin_category()}>
+	<!-- The one way this field fails: the category was deleted after the page
+	     loaded, and the operation names the field (`foreignKeyFields`). -->
+	<Field
+		label={m.admin_category()}
+		error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}
+	>
 		<Select data-testid="document-category" name="categoryId" required>
 			{#each data.categories as category (category.id)}
 				<option value={category.id}>{category.names[data.locale] ?? category.slug}</option>

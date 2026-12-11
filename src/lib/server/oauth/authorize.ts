@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull } from 'drizzle-orm';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { oauthGrant, oauthToken, staffUser } from '../db/schema';
@@ -128,6 +128,12 @@ export async function validateAuthorizeRequest(
  * connections a person makes on purpose never share a challenge. The person's
  * row is locked for the check, so two submits at once cannot both find
  * nothing.
+ *
+ * Only while that code has not expired, which is as long as a resubmit can be
+ * the same act. A spent code row is kept for the grant's life and the form is
+ * not single-use, so without the bound the same form posted months later
+ * would mint a code on the old grant with no event; past it, the submit is a
+ * consent of its own, with its own grant and `oauth_grant.created`.
  */
 export async function approveAuthorization(
 	db: Db,
@@ -154,7 +160,8 @@ export async function approveAuthorization(
 					isNull(oauthGrant.revokedAt),
 					eq(oauthToken.kind, 'code'),
 					eq(oauthToken.codeChallenge, request.codeChallenge),
-					eq(oauthToken.redirectUri, request.redirectUri)
+					eq(oauthToken.redirectUri, request.redirectUri),
+					gt(oauthToken.expiresAt, new Date())
 				)
 			)
 			.limit(1);

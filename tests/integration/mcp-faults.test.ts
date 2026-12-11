@@ -1,0 +1,98 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { seedStaff } from '../setup/fixtures';
+
+/**
+ * A fault inside an operation, as an agent sees it (operations spec
+ * §Transports): drizzle's message carries the failed SQL and its parameters,
+ * and the MCP SDK answers a thrown error with its message. The agent is told
+ * that something failed and under which id; the operator's log has the rest.
+ */
+beforeAll(async () => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'mcp-faults-'))
+	});
+});
+
+let staffId: string;
+
+afterAll(async () => {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	await getDb().delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
+});
+
+it('a database fault reaches the agent as an internal error and the operator as a log line', async () => {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const { buildMcpServer } = await import('../../src/lib/server/mcp/server');
+	const { defineOperation } = await import('../../src/lib/server/ops/define');
+	const { registerOperation } = await import('../../src/lib/server/ops/registry');
+	const db = getDb();
+	staffId = await seedStaff(db);
+	registerOperation(
+		defineOperation({
+			name: 'test_mcp_faults.divide',
+			summary: 'Fails in the database.',
+			role: 'approver',
+			agent: 'allowed',
+			input: z.object({ secret: z.string() }),
+			output: z.object({}),
+			run: async (ctx, input) => {
+				await ctx.db.execute(sql`select 1 / 0 as leaked_sql, ${input.secret}::text`);
+				return {};
+			}
+		})
+	);
+
+	const server = buildMcpServer({
+		db,
+		actor: {
+			staffId,
+			role: 'approver',
+			via: { kind: 'oauth', grantId: '00000000-0000-4000-8000-000000000001', clientHost: 'x' }
+		},
+		locale: 'de'
+	});
+	const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+	await server.connect(serverSide);
+	const client = new Client({ name: 'faults', version: '1.0.0' });
+	await client.connect(clientSide);
+	const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+	// Whatever the transport made of it: a tool result, or a protocol error.
+	const answer = await client
+		.callTool({ name: 'test_mcp_faults_divide', arguments: { secret: 'hunter2-parameter' } })
+		.catch((error: Error) => ({ thrown: error.message }));
+	await client.close();
+	const lines = logged.mock.calls.map((call) => String(call[0]));
+	logged.mockRestore();
+
+	const text = JSON.stringify(answer);
+	expect(answer).toMatchObject({ isError: true });
+	const body = JSON.parse((answer as { content: { text: string }[] }).content[0]!.text);
+	expect(body).toEqual({ code: 'internal', id: expect.any(String) });
+	expect(text).not.toMatch(/Failed query/);
+	expect(text).not.toMatch(/leaked_sql|select|hunter2-parameter/);
+
+	const line = lines.find((entry) => entry.includes(body.id));
+	expect(JSON.parse(line ?? 'null')).toMatchObject({
+		level: 'error',
+		operation: 'test_mcp_faults.divide',
+		code: '22012',
+		message: expect.stringContaining('Failed query')
+	});
+});

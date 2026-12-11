@@ -16,12 +16,17 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
 	optionalDate,
 	optionalText,
+	pinUpdatedAt,
+	positionField,
 	publishOnly,
 	readTranslationInput,
+	SHORT_TEXT_MAX,
+	textField,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -109,8 +114,8 @@ export const createCertificationOp = defineOperation({
 	uniqueField: 'slug',
 	input: z.object({
 		slug: slugField,
-		framework: z.string().trim().min(1),
-		issuer: optionalText
+		framework: textField(SHORT_TEXT_MAX).trim().min(1),
+		issuer: optionalText(SHORT_TEXT_MAX)
 	}),
 	output: certificationAdmin,
 	run: async (ctx, input) => {
@@ -144,9 +149,9 @@ export const updateCertificationOp = defineOperation({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
 		slug: slugField,
-		framework: z.string().trim().min(1),
-		issuer: optionalText,
-		position: z.number().int(),
+		framework: textField(SHORT_TEXT_MAX).trim().min(1),
+		issuer: optionalText(SHORT_TEXT_MAX),
+		position: positionField,
 		published: z.boolean(),
 		certificateDocumentId: z.string().uuid().nullable(),
 		validFrom: optionalDate,
@@ -240,7 +245,11 @@ export const deleteCertificationOp = defineOperation({
 	// what visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: certification.slug, published: certification.published })
+			.select({
+				slug: certification.slug,
+				published: certification.published,
+				updatedAt: certification.updatedAt
+			})
 			.from(certification)
 			.where(eq(certification.id, input.id))
 			// Locked: the runner decides the mode from this in the delete's own
@@ -250,9 +259,13 @@ export const deleteCertificationOp = defineOperation({
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current) => `Delete the published certification ${current?.slug ?? input.id}`,
-	input: byId,
+	pin: pinUpdatedAt,
+	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
+		if (input.expectedUpdatedAt) {
+			await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
+		}
 		if (!(await deleteCertification(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'certification.deleted',

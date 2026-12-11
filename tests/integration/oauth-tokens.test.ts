@@ -19,7 +19,8 @@ import {
 	refresh,
 	REFRESH_REUSE_GRACE_MS,
 	sweepOAuthTokens,
-	verifyAccessToken
+	verifyAccessToken,
+	type TokenSet
 } from '../../src/lib/server/oauth/tokens';
 import { seedStaff } from '../setup/fixtures';
 
@@ -131,10 +132,119 @@ async function spentAgo(token: string, ms: number) {
 		.where(eq(oauthToken.tokenHash, hashOf(token)));
 }
 
+const reissuedEvents = (grantId: string) =>
+	db
+		.select()
+		.from(auditEvent)
+		.where(
+			and(eq(auditEvent.action, 'oauth_grant.refresh_reissued'), eq(auditEvent.subjectId, grantId))
+		);
+
 async function grantRow(id: string) {
 	const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, id));
 	return row!;
 }
+
+/**
+ * `db`, with every insert into `table` failing: a fault part-way through a
+ * write, inside a transaction or out of one.
+ */
+function failingInsertsInto(table: unknown): Db {
+	const wrap = <T extends object>(target: T): T =>
+		new Proxy(target, {
+			get(inner, property) {
+				const real = inner as unknown as Db;
+				if (property === 'insert') {
+					return (into: Parameters<Db['insert']>[0]) => {
+						if (into === table) throw new Error('injected fault');
+						return real.insert(into);
+					};
+				}
+				if (property === 'transaction') {
+					return (run: (tx: unknown) => unknown) =>
+						real.transaction((tx) => run(wrap(tx)) as Promise<unknown>);
+				}
+				const value = Reflect.get(inner, property, inner);
+				return typeof value === 'function' ? value.bind(inner) : value;
+			}
+		});
+	return wrap(db);
+}
+
+describe('writes that must not stop half-way', () => {
+	// The code was spent in one statement and the tokens written in the next: a
+	// fault between them left a client with a burnt code and nothing for it,
+	// and its retry, a second presentation of the code, ended the grant.
+	it('a code exchange that fails keeps the code, and the retry succeeds', async () => {
+		const context = await setup();
+		const codeVerifier = verifier();
+		const code = await issueCode(db, {
+			grantId: context.grantId,
+			codeChallenge: challenge(codeVerifier),
+			redirectUri: REDIRECT
+		});
+		const input = {
+			code,
+			codeVerifier,
+			redirectUri: REDIRECT,
+			clientIdUrl: context.clientIdUrl,
+			resource: context.resource
+		};
+
+		await expect(exchangeCode(failingInsertsInto(oauthToken), input)).rejects.toThrow(
+			'injected fault'
+		);
+
+		expect(await exchangeCode(db, input)).toMatchObject({ token_type: 'Bearer' });
+		const [grant] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, context.grantId));
+		expect(grant!.revokedAt).toBeNull();
+	});
+
+	it('a refresh that fails keeps the refresh token, and the retry succeeds', async () => {
+		const context = await setup();
+		const tokens = await tokensFor(context);
+		const input = {
+			refreshToken: tokens.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: context.resource
+		};
+
+		await expect(refresh(failingInsertsInto(oauthToken), input)).rejects.toThrow('injected fault');
+
+		expect(await refresh(db, input)).toMatchObject({ token_type: 'Bearer' });
+		const [grant] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, context.grantId));
+		expect(grant!.revokedAt).toBeNull();
+	});
+
+	// The log is the record of who ended a connection: a grant revoked with no
+	// event is the one outcome it exists to rule out.
+	it('a revocation whose event cannot be written revokes nothing', async () => {
+		const context = await setup();
+		const pendingId = await createPendingAction(db, {
+			grantId: context.grantId,
+			operation: 'controls.update',
+			input: {},
+			description: 'Publish a control'
+		});
+
+		await expect(
+			revokeGrant(failingInsertsInto(auditEvent), {
+				grantId: context.grantId,
+				byStaffId: context.staffId
+			})
+		).rejects.toThrow('injected fault');
+
+		const [grant] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, context.grantId));
+		expect(grant!.revokedAt).toBeNull();
+		const [pending] = await db.select().from(pendingAction).where(eq(pendingAction.id, pendingId));
+		expect(pending!.decidedAt).toBeNull();
+
+		// And it can still be revoked, with its event.
+		await revokeGrant(db, { grantId: context.grantId, byStaffId: context.staffId });
+		const [after] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, context.grantId));
+		expect(after!.revokedAt).not.toBeNull();
+	});
+});
 
 describe('authorization codes', () => {
 	it('code exchange with the right verifier issues a token set', async () => {
@@ -304,6 +414,37 @@ describe('refresh tokens', () => {
 		}
 		// Refused, not revoked: a burst from one client is not a theft.
 		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+		// One event for the one extra set; the refusals issued nothing to record.
+		expect(await reissuedEvents(context.grantId)).toHaveLength(1);
+	});
+
+	// The extra set may have gone to a thief, and until both sets have been
+	// renewed nothing else says so: the audit row must arrive with the set and
+	// only with it.
+	it('the extra set inside the grace period is audited, once, as the system', async () => {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const input = {
+			refreshToken: first.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: MCP
+		};
+
+		await refresh(db, input);
+		expect(await reissuedEvents(context.grantId)).toHaveLength(0);
+
+		await refresh(db, input);
+		const events = await reissuedEvents(context.grantId);
+		expect(events).toHaveLength(1);
+		expect(events[0]).toMatchObject({
+			actorType: 'system',
+			actorId: null,
+			subjectType: 'oauth_grant',
+			meta: { clientHost: 'agent.example' }
+		});
+
+		expect(await refusal(refresh(db, input))).toMatchObject({ code: 'invalid_grant' });
+		expect(await reissuedEvents(context.grantId)).toHaveLength(1);
 	});
 
 	// Both sides of the comparison are the database's clock, so an application
@@ -342,6 +483,140 @@ describe('refresh tokens', () => {
 				})
 			)
 		).toMatchObject({ code: 'invalid_grant' });
+		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+	});
+
+	/**
+	 * A refresh token presented twice inside the grace period, as a thief and
+	 * the real client would, or one client racing itself: the two sets it was
+	 * issued, and a way to renew with either.
+	 */
+	async function twoSets() {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const renew = (refreshToken: string) =>
+			refresh(db, { refreshToken, clientIdUrl: context.clientIdUrl, resource: MCP });
+		const a = await renew(first.refresh_token);
+		const b = await renew(first.refresh_token);
+		return { context, renew, a, b };
+	}
+
+	const revocations = (grantId: string) =>
+		db
+			.select()
+			.from(auditEvent)
+			.where(and(eq(auditEvent.action, 'oauth_grant.revoked'), eq(auditEvent.subjectId, grantId)));
+
+	// The extra set may have gone to a thief. Neither party presents the spent
+	// token again, so reuse of it is never seen; what gives them away is that
+	// both sets are renewed, where one client keeps one and drops the other.
+	it.each([
+		['the first set, then the second', (sets: { a: TokenSet; b: TokenSet }) => [sets.a, sets.b]],
+		['the second set, then the first', (sets: { a: TokenSet; b: TokenSet }) => [sets.b, sets.a]]
+	])('both sets of a twice-used token being renewed ends the grant: %s', async (_name, order) => {
+		const { context, renew, a, b } = await twoSets();
+		const [early, late] = order({ a, b }) as [TokenSet, TokenSet];
+
+		// Whoever renews first is alone so far, and is served.
+		const continued = await renew(early.refresh_token);
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+
+		// The other set renewed as well: two parties hold the grant.
+		expect(await refusal(renew(late.refresh_token))).toMatchObject({ code: 'invalid_grant' });
+		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+		expect(await revocations(context.grantId)).toMatchObject([
+			{ actorType: 'system', meta: { reason: 'refresh_reused' } }
+		]);
+		for (const set of [continued, early, late]) {
+			expect(await refusal(verifyAccessToken(db, set.access_token, MCP))).toMatchObject({
+				code: 'invalid_token'
+			});
+		}
+	});
+
+	// However far the first party has rotated by the time the second renews.
+	// The sibling is found through the token both sets were issued from, not by
+	// comparing live tokens.
+	it('a set renewed many times over is still caught when the other set is renewed', async () => {
+		const { context, renew, a, b } = await twoSets();
+		let current = a;
+		for (let i = 0; i < 4; i++) current = await renew(current.refresh_token);
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+
+		expect(await refusal(renew(b.refresh_token))).toMatchObject({ code: 'invalid_grant' });
+		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+	});
+
+	// Both sets renewed in the same instant: neither sees the other's spend
+	// committed, so each locks the token they were issued from before looking.
+	it('both sets renewed at once still end the grant', async () => {
+		for (let round = 0; round < 5; round++) {
+			const { context, renew, a, b } = await twoSets();
+
+			const results = await Promise.allSettled([renew(a.refresh_token), renew(b.refresh_token)]);
+
+			expect(results.filter((result) => result.status === 'fulfilled').length).toBeLessThan(2);
+			expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+			expect(await revocations(context.grantId)).toHaveLength(1);
+		}
+	});
+
+	// One client racing itself is handed two sets, keeps one and never presents
+	// the other. It must go on renewing for good, racing itself again or not.
+	it('a client that keeps one of its two sets renews indefinitely', async () => {
+		const { context, renew, a, b } = await twoSets();
+		let current = b;
+		for (let i = 0; i < 6; i++) {
+			const [one, other] = await Promise.all([
+				renew(current.refresh_token),
+				renew(current.refresh_token)
+			]);
+			current = i % 2 === 0 ? one : other;
+		}
+		current = await renew(current.refresh_token);
+
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+		expect(await verifyAccessToken(db, current.access_token, MCP)).toMatchObject({
+			grantId: context.grantId
+		});
+		// The set it dropped at the start was never presented, and still is not.
+		const [dropped] = await db
+			.select({ usedAt: oauthToken.usedAt })
+			.from(oauthToken)
+			.where(eq(oauthToken.tokenHash, hashOf(a.refresh_token)));
+		expect(dropped).toEqual({ usedAt: null });
+	});
+
+	// The token is read, found inside the grace period, and its second set
+	// claimed a moment later. If the period ended in between, the claim fails,
+	// and that presentation is what it would have been had it been read a
+	// moment later: a replay.
+	it('a replay that crosses the end of the grace period while it is handled ends the grant', async () => {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const input = {
+			refreshToken: first.refresh_token,
+			clientIdUrl: context.clientIdUrl,
+			resource: MCP
+		};
+		await refresh(db, input);
+		// The period ends after the read, before the transaction that claims.
+		const slow = new Proxy(db, {
+			get(inner, property) {
+				if (property === 'transaction') {
+					return async (run: Parameters<Db['transaction']>[0]) => {
+						await spentAgo(first.refresh_token, REFRESH_REUSE_GRACE_MS + 1000);
+						return inner.transaction(run);
+					};
+				}
+				const value = Reflect.get(inner, property, inner);
+				return typeof value === 'function' ? value.bind(inner) : value;
+			}
+		});
+
+		expect(await refusal(refresh(slow, input))).toMatchObject({ code: 'invalid_grant' });
+
+		expect(await reissuedEvents(context.grantId)).toHaveLength(0);
 		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
 	});
 
@@ -516,7 +791,10 @@ describe('grants', () => {
 				and(eq(auditEvent.action, 'oauth_grant.revoked'), eq(auditEvent.subjectId, context.grantId))
 			);
 		expect(events).toHaveLength(1);
-		expect(events[0]).toMatchObject({ actorId: context.staffId });
+		expect(events[0]).toMatchObject({
+			actorId: context.staffId,
+			meta: { clientHost: 'agent.example', resource: MCP }
+		});
 		const [pending] = await db.select().from(pendingAction).where(eq(pendingAction.id, pendingId));
 		expect(pending).toMatchObject({ outcome: 'rejected' });
 	});
@@ -585,6 +863,65 @@ describe('sweeping tokens', () => {
 			)
 		).toMatchObject({ code: 'invalid_grant' });
 		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+	});
+
+	/** A refresh token presented twice inside the grace period, and its two sets. */
+	async function twoSets() {
+		const context = await setup();
+		const first = await tokensFor(context);
+		const renew = (refreshToken: string) =>
+			refresh(db, { refreshToken, clientIdUrl: context.clientIdUrl, resource: MCP });
+		const a = await renew(first.refresh_token);
+		const b = await renew(first.refresh_token);
+		return { context, renew, a, b };
+	}
+
+	// The other party may renew only after 30 idle days, with a token that has
+	// lapsed. Its row is what says two sets were issued and one was used, so
+	// the sweep keeps it, and presenting it ends the grant as a live one would.
+	it('keeps a lapsed set whose twin was renewed, and presenting it ends the grant', async () => {
+		const { context, renew, a, b } = await twoSets();
+		await renew(a.refresh_token);
+		await expire(b.refresh_token, new Date(Date.now() - 1000));
+
+		await sweepOAuthTokens(db);
+
+		expect(await exists(b.refresh_token)).toBe(true);
+		expect(await refusal(renew(b.refresh_token))).toMatchObject({ code: 'invalid_grant' });
+		expect((await grantRow(context.grantId)).revokedAt).not.toBeNull();
+	});
+
+	// The set one client dropped lapses and is kept the same way. Nobody
+	// presents it, so it must never count against the set in use.
+	it('a dropped set that lapsed never ends the grant of the set in use', async () => {
+		const { context, renew, a, b } = await twoSets();
+		let current = await renew(a.refresh_token);
+		await expire(b.refresh_token, new Date(Date.now() - 1000));
+
+		await sweepOAuthTokens(db);
+		for (let i = 0; i < 3; i++) current = await renew(current.refresh_token);
+		await sweepOAuthTokens(db);
+
+		expect((await grantRow(context.grantId)).revokedAt).toBeNull();
+		expect(await verifyAccessToken(db, current.access_token, MCP)).toMatchObject({
+			grantId: context.grantId
+		});
+	});
+
+	// Two sets nobody renewed: while one could still be, the other's row is
+	// kept for it to be compared with; once both have lapsed there is nothing
+	// either could give away, and both go.
+	it('deletes two lapsed sets of one token only once neither can be renewed', async () => {
+		const { a, b } = await twoSets();
+		await expire(b.refresh_token, new Date(Date.now() - 1000));
+
+		await sweepOAuthTokens(db);
+		expect(await exists(b.refresh_token)).toBe(true);
+
+		await expire(a.refresh_token, new Date(Date.now() - 1000));
+		await sweepOAuthTokens(db);
+		expect(await exists(a.refresh_token)).toBe(false);
+		expect(await exists(b.refresh_token)).toBe(false);
 	});
 
 	it('deletes every token of a revoked grant, and keeps the grant', async () => {
@@ -660,15 +997,67 @@ describe('consent', () => {
 				and(eq(auditEvent.action, 'oauth_grant.created'), eq(auditEvent.subjectId, rows[0]!.id))
 			);
 		expect(created).toHaveLength(1);
-		const tokens = await exchangeCode(db, {
-			code: codes[0]!,
-			codeVerifier,
-			redirectUri: REDIRECT,
-			clientIdUrl
-		});
-		expect(await verifyAccessToken(db, tokens.access_token, MCP)).toMatchObject({
-			grantId: rows[0]!.id
-		});
+		// Each submission answered with its own code, and each exchanges: a code
+		// for the same grant is not a reused code, so none of them ends it.
+		for (const code of codes) {
+			const tokens = await exchangeCode(db, {
+				code,
+				codeVerifier,
+				redirectUri: REDIRECT,
+				clientIdUrl
+			});
+			expect(await verifyAccessToken(db, tokens.access_token, MCP)).toMatchObject({
+				grantId: rows[0]!.id
+			});
+		}
+		expect((await grantRow(rows[0]!.id)).revokedAt).toBeNull();
+	});
+
+	// The consent token is not single-use and a spent code row is kept for the
+	// grant's life, so the same form can be posted again long after. That is a
+	// new consent: it must not hand out a code on the old grant with no event.
+	it('the same form submitted again after its code lapsed is a new grant, with its event', async () => {
+		const { staffId, request, grantsOf } = await consentRequest();
+		const codeVerifier = verifier();
+		const first = await approveAuthorization(db, request(codeVerifier), { staffId });
+		const lapse = (ms: number) =>
+			db
+				.update(oauthToken)
+				.set({ expiresAt: new Date(Date.now() + ms) })
+				.where(eq(oauthToken.tokenHash, hashOf(first)));
+
+		// About to lapse, but not yet: still the same consent.
+		await lapse(5000);
+		await approveAuthorization(db, request(codeVerifier), { staffId });
+		expect(await grantsOf()).toHaveLength(1);
+
+		// Every code of that consent lapsed: a consent of its own.
+		await db
+			.update(oauthToken)
+			.set({ expiresAt: new Date(Date.now() - 1000) })
+			.where(
+				inArray(
+					oauthToken.grantId,
+					(await grantsOf()).map((row) => row.id)
+				)
+			);
+		await approveAuthorization(db, request(codeVerifier), { staffId });
+
+		const rows = await grantsOf();
+		expect(rows).toHaveLength(2);
+		const created = await db
+			.select()
+			.from(auditEvent)
+			.where(
+				and(
+					eq(auditEvent.action, 'oauth_grant.created'),
+					inArray(
+						auditEvent.subjectId,
+						rows.map((row) => row.id)
+					)
+				)
+			);
+		expect(created).toHaveLength(2);
 	});
 
 	it('another request from the same client is another grant', async () => {

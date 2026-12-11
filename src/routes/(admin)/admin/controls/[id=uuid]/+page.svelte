@@ -66,7 +66,13 @@
 				<Input name="slug" value={data.control.slug} />
 			</Field>
 
-			<Field label={m.admin_group()}>
+			<!-- A group or an evidence document fails one way: it was deleted
+			     after the page loaded, and the operation names the field
+			     (`foreignKeyFields`). -->
+			<Field
+				label={m.admin_group()}
+				error={form?.field === 'groupId' ? m.admin_error_missing_group() : null}
+			>
 				<Select name="groupId">
 					{#each data.groups as group (group.id)}
 						<option value={group.id} selected={group.id === data.control.groupId}>
@@ -96,7 +102,10 @@
 				{m.admin_published()}
 			</label>
 
-			<Field label={m.admin_evidence()}>
+			<Field
+				label={m.admin_evidence()}
+				error={form?.field === 'evidence' ? m.admin_error_missing_document() : null}
+			>
 				<Select name="evidence" multiple size={5} data-testid="control-evidence">
 					{#each data.documents as doc (doc.id)}
 						<option value={doc.id} selected={data.control.evidenceDocumentIds.includes(doc.id)}>

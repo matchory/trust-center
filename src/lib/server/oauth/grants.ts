@@ -41,27 +41,68 @@ export async function createGrant(
  */
 export async function revokeGrant(
 	db: Db,
-	input: { grantId: string; byStaffId: string | null; reason?: string; now?: Date }
+	input: {
+		grantId: string;
+		byStaffId: string | null;
+		reason?: string;
+		/** Set when the grant's own client asked (RFC 7009), with where it asked from. */
+		throughAgent?: { ip?: string; ua?: string };
+		now?: Date;
+	}
 ): Promise<void> {
 	const now = input.now ?? new Date();
-	const [row] = await db
-		.update(oauthGrant)
-		.set({ revokedAt: now })
-		.where(and(eq(oauthGrant.id, input.grantId), isNull(oauthGrant.revokedAt)))
-		.returning({ clientHost: oauthGrant.clientHost });
-	if (!row) return;
+	// One transaction: the log is the record of who ended a connection, so a
+	// grant must not end without its event, nor keep an action it left waiting.
+	await db.transaction(async (tx) => {
+		const [row] = await tx
+			.update(oauthGrant)
+			.set({ revokedAt: now })
+			.where(and(eq(oauthGrant.id, input.grantId), isNull(oauthGrant.revokedAt)))
+			.returning({ clientHost: oauthGrant.clientHost, resource: oauthGrant.resource });
+		if (!row) return;
 
-	await rejectGrantPendingActions(db, { grantId: input.grantId, now });
-	await recordEvent(db, {
-		action: 'oauth_grant.revoked',
-		actor: input.byStaffId ? { type: 'staff', id: input.byStaffId } : { type: 'system', id: null },
-		subjectType: 'oauth_grant',
-		subjectId: input.grantId,
-		meta: {
-			clientHost: row.clientHost,
-			...(input.reason !== undefined && { reason: input.reason })
-		}
+		await rejectGrantPendingActions(tx, { grantId: input.grantId, now });
+		await recordEvent(tx, {
+			action: 'oauth_grant.revoked',
+			// A client that revokes holds one of the grant's tokens and nothing
+			// else, so the person is the actor through that agent, not in person.
+			actor: input.byStaffId
+				? {
+						type: 'staff',
+						id: input.byStaffId,
+						...(input.throughAgent && {
+							via: { grantId: input.grantId, clientHost: row.clientHost }
+						})
+					}
+				: { type: 'system', id: null },
+			subjectType: 'oauth_grant',
+			subjectId: input.grantId,
+			ip: input.throughAgent?.ip,
+			ua: input.throughAgent?.ua,
+			meta: {
+				clientHost: row.clientHost,
+				resource: row.resource,
+				...(input.reason !== undefined && { reason: input.reason })
+			}
+		});
 	});
+}
+
+/**
+ * Ends every live grant of a person the server has just refused to sign in as
+ * gone, each as `revokeGrant` ends one: pending actions rejected, one event.
+ */
+export async function revokeStaffGrants(
+	db: Db,
+	input: { staffId: string; reason: string }
+): Promise<void> {
+	const live = await db
+		.select({ id: oauthGrant.id })
+		.from(oauthGrant)
+		.where(and(eq(oauthGrant.staffUserId, input.staffId), isNull(oauthGrant.revokedAt)));
+	for (const grant of live) {
+		await revokeGrant(db, { grantId: grant.id, byStaffId: null, reason: input.reason });
+	}
 }
 
 export interface GrantRow {
@@ -69,6 +110,7 @@ export interface GrantRow {
 	staffUserId: string;
 	staffName: string;
 	clientHost: string;
+	resource: string;
 	createdAt: Date;
 	lastUsedAt: Date | null;
 }
@@ -81,6 +123,7 @@ export async function listGrants(db: Db, input: { staffId?: string } = {}): Prom
 			staffUserId: oauthGrant.staffUserId,
 			staffName: staffUser.name,
 			clientHost: oauthGrant.clientHost,
+			resource: oauthGrant.resource,
 			createdAt: oauthGrant.createdAt,
 			lastUsedAt: oauthGrant.lastUsedAt
 		})

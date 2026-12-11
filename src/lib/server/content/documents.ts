@@ -41,9 +41,9 @@ export interface PublicDocument {
 	isFileFallback: boolean;
 	/**
 	 * The later of the document's last edit and its newest current file. An
-	 * upload never touches the document row, yet a new version is the change a
-	 * reviewer most wants dated. Carried for gated rows too: a date is not a
-	 * download URL.
+	 * upload stamps the document row too (`addDocumentFile`), but a file row
+	 * written any other way does not, and a new version is the change a reviewer
+	 * most wants dated. Carried for gated rows too: a date is not a download URL.
 	 */
 	updatedAt: Date;
 }
@@ -479,7 +479,8 @@ export interface NewDocumentFile {
 }
 
 /**
- * Adds the next version for a (document, locale) and makes it current.
+ * Adds the next version for a (document, locale), makes it current, and moves
+ * the document's version (`touchDocument`).
  *
  * The order inside the transaction matters: the previous current row is
  * cleared *before* the new one is inserted, because the partial unique index
@@ -513,8 +514,20 @@ export async function addDocumentFile(db: Db, input: NewDocumentFile): Promise<s
 			.returning({ id: documentFile.id });
 
 		if (!row) throw new Error('failed to insert document file');
+		await touchDocument(tx, input.documentId);
 		return row.id;
 	});
+}
+
+/**
+ * A document's files are part of what its version stands for: a person
+ * confirming a pending publish has read the draft's files, and the publish is
+ * checked against the version it was asked under. A file added or removed
+ * without moving that version would go live, or be missing, under a
+ * confirmation given for something else.
+ */
+async function touchDocument(db: Pick<Db, 'update'>, documentId: string): Promise<void> {
+	await db.update(document).set({ updatedAt: new Date() }).where(eq(document.id, documentId));
 }
 
 /**
@@ -545,6 +558,7 @@ export async function deleteDocumentFile(
 			.returning({ storageKey: documentFile.storageKey });
 		if (!row) return false;
 
+		await touchDocument(tx, input.documentId);
 		await input.storage.delete(row.storageKey);
 		await recordEvent(tx, {
 			action: 'document_file.deleted',

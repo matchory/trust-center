@@ -28,6 +28,8 @@ export const AUDIT_VERB_TONE = {
 	// Something came into being, was granted, or succeeded.
 	approved: 'ok',
 	asserted: 'ok',
+	// An agent collected the tokens its person consented to.
+	code_exchanged: 'ok',
 	confirmed: 'ok',
 	created: 'ok',
 	enabled: 'ok',
@@ -45,6 +47,9 @@ export const AUDIT_VERB_TONE = {
 	archived: 'danger',
 	// An agent reached for what its person may not do.
 	call_refused: 'danger',
+	// A code or a refresh token this server issued, presented and turned away.
+	code_exchange_refused: 'danger',
+	refresh_refused: 'danger',
 	deleted: 'danger',
 	denied: 'danger',
 	disabled: 'danger',
@@ -72,11 +77,17 @@ export const AUDIT_VERB_TONE = {
 	logout: 'neutral',
 	pending: 'neutral',
 	personal_email_notice_set: 'neutral',
+	// The refresh grace period's one extra token set. Neutral, not danger: nearly
+	// every one is a client refreshing twice at once, and the row is there so a
+	// theft can be traced in hindsight, not to flag every burst as one.
+	refresh_reissued: 'neutral',
 	requested: 'neutral',
 	response_time_set: 'neutral',
 	sign_in_requested: 'neutral',
 	signed_out: 'neutral',
 	submitted: 'neutral',
+	// Every quarter of an hour for every connected agent.
+	token_refreshed: 'neutral',
 	topics_changed: 'neutral',
 	unsubscribed: 'neutral',
 	updated: 'neutral'
