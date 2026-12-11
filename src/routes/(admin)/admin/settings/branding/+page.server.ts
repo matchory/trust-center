@@ -10,6 +10,7 @@ import {
 	setBranding,
 	type Branding
 } from '#lib/server/content/branding.ts';
+import { getConfig } from '#lib/server/config/index.ts';
 import { securityTxtExpiry } from '#lib/server/content/security-txt.ts';
 import { themeIssues, type ThemeIssue } from '#lib/server/content/theme.ts';
 import { applyThemeAssets, discard } from '#lib/server/content/theme-assets.ts';
@@ -42,6 +43,7 @@ export const load: PageServerLoad = async () => {
 	// keeps rendering, and the page warns until it is corrected.
 	return {
 		branding,
+		locales: getConfig().locales,
 		updatedAt: row[0]?.updatedAt ?? null,
 		issues: themeIssues(branding).map(issueView),
 		securityExpires: securityTxtExpiry(branding.savedAt)
@@ -50,6 +52,27 @@ export const load: PageServerLoad = async () => {
 
 const optionalText = (value: FormDataEntryValue | null): string | null =>
 	String(value ?? '').trim() || null;
+
+/**
+ * One field per enabled locale, `name.{locale}`. A locale the form did not post
+ * (one disabled since it was written) keeps its stored text, and an emptied
+ * field removes the entry so the portal falls back to the product's string.
+ */
+function readPerLocale(
+	form: FormData,
+	name: string,
+	carried: Record<string, string>
+): Record<string, string> {
+	const result = { ...carried };
+	for (const locale of getConfig().locales) {
+		const field = `${name}.${locale}`;
+		if (!form.has(field)) continue;
+		const text = optionalText(form.get(field));
+		if (text) result[locale] = text;
+		else delete result[locale];
+	}
+	return result;
+}
 
 export const actions: Actions = {
 	default: async (event) => {
@@ -95,7 +118,9 @@ export const actions: Actions = {
 				contactEmail: readText('contactEmail', current.contactEmail),
 				securityContactEmail: readText('securityContactEmail', current.securityContactEmail),
 				vulnerabilityPolicyUrl: readText('vulnerabilityPolicyUrl', current.vulnerabilityPolicyUrl),
-				statusPageUrl: readText('statusPageUrl', current.statusPageUrl)
+				statusPageUrl: readText('statusPageUrl', current.statusPageUrl),
+				homeTitle: readPerLocale(form, 'homeTitle', current.homeTitle),
+				homeLead: readPerLocale(form, 'homeLead', current.homeLead)
 			});
 		} catch (cause) {
 			await discard(written);

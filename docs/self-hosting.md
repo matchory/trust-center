@@ -373,7 +373,7 @@ no scheduler to configure.
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions. |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
-| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, and deletes unconfirmed subscriptions whose confirmation token has expired. |
+| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
@@ -654,7 +654,8 @@ setting.
 | Field | What a visitor sees | When you set nothing |
 | ----- | ------------------- | -------------------- |
 | Organisation name | In the header and footer when there is no logo, and in the home page title, "How {name} protects your data". Up to 120 characters. | "Trust Center", and the title reads "How we protect your data". |
-| Primary colour (the accent) | Links, the focus ring, the current navigation entry, status pills and the tinted bands. It is darkened automatically where needed so text and the focus ring stay readable. | A deep teal-blue, `#1c6b80`. |
+| Home page heading and introduction | The home page's main heading and the paragraph under it, which is also the page's description for search engines. Set per language; up to 120 and 400 characters. | The portal's own heading and paragraph in that language. |
+| Primary colour (the accent) | Links, the focus ring, the current navigation entry, status pills and the tinted bands. It is darkened automatically where needed so text and the focus ring stay readable, and lightened in dark mode, keeping its hue. | A deep teal-blue, `#1c6b80`. |
 | Main button colour | The background of the one main button on each screen, such as "Request access". It is never darkened; the text on it is your text colour or white, whichever reads better. | The primary colour. |
 | Background and text colour | The page ground and body text in the light colour scheme. The footer is drawn in your text colour. | White and near-black. |
 | Corners | Crisp (4 px) or soft (8 px) rounding on cards, buttons and fields. Status pills are always round. | Soft. |
@@ -755,10 +756,34 @@ Each address and each person may build ten archives an hour.
 
 **Size memory for two archives at once.** An archive is built in memory, with
 the watermarked files and the ZIP side by side, so one peaks at roughly twice
-the 200 MB ceiling. Each container builds at most two at a time, about 800 MB
-on top of its ordinary use; a third request in that moment is sent back to the
-page, which asks the person to try again shortly or download the files one by
-one.
+the 200 MB ceiling, and it stays in memory until the download has finished.
+Each container holds at most two at a time, being built or being sent, about
+800 MB on top of its ordinary use; a third request in that moment is sent back
+to the page, which asks the person to try again shortly or download the files
+one by one. A download that is not read gives its place up after the time a
+1 Mbit/s line needs for it plus half a minute, about 28 minutes at 200 MB, and
+is cut off.
+
+### "Download all public documents"
+
+The home page offers the public documents as one ZIP file, at
+`/{locale}/documents/pack`, whenever at least one of them has a file to offer
+and the files together stay within the ceiling below. The archive holds one file per public document: the one in the visitor's
+language or, where there is none, the one in the default language. A document
+with a file in neither is left out, as it has no download on the documents page
+either. No sign-in is needed. The files are the ones the single downloads serve,
+untouched, and each is recorded in the audit log as its own download, with no
+person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
+container holds one public archive at a time, in a slot of its own, from the
+moment it is built until its download has finished or run out of the same time
+limit; a visitor who asks meanwhile is sent back to the home page and asked to
+try again shortly. Visitors without an account can therefore never keep a
+signed-in person's "Download all" waiting, and with both kinds at their limit a
+container holds about 1.2 GB for archives. Each address may build ten an hour;
+an IPv6 address is counted by its /64 network. The response is `no-store` and
+sets no cookie: every download is recorded, so no cache may answer in its
+place, and `robots.txt` keeps crawlers from fetching it. A `HEAD` request
+builds and records nothing.
 
 ## 8. Reverse proxy
 
@@ -2216,10 +2241,18 @@ includes setting its status and uploading and deleting its files.
     document that is not public;
   - changing a document's status (publishing, archiving, returning it to draft),
     always;
-  - uploading or deleting a file of a published document.
+  - uploading or deleting a file of a published document;
+  - changing the position or slug of a published posture statement while more
+    than six are published: the portal shows the first six, so the order
+    decides which.
 
-  A request to publish or withdraw, or to change a document's tier or groups,
-  must change nothing else, so what the person confirms is exactly what it says.
+  A request to publish or withdraw, to change a document's tier or groups, or
+  to move such a posture statement, must change nothing else, so what the
+  person confirms is exactly what it says. A request is confirmed against the
+  record as it was when the agent asked: if the record changed since, or a
+  file was added to or deleted from the document, confirming it fails and
+  nothing is done. One connection may leave 50 requests waiting; a further one
+  is refused until some are decided.
 - **Some deletes are refused outright.** An agent cannot delete a published
   document: it first asks for the status change to be confirmed, then deletes.
   A control group that still holds controls and a document category that still
@@ -2232,7 +2265,8 @@ includes setting its status and uploading and deleting its files.
   show an "Audited by" line.
 - **No silent overwrites.** An agent sends the version it last read with every
   change; if somebody changed the record since, the change is refused.
-- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute.
+- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute; each
+  message of a batch sent in one request counts as one.
 
 ### The JSON API
 
@@ -2266,6 +2300,16 @@ person, through SCIM (§15) or otherwise, stops their agent on its next call.
 **Disconnect** on the Agents page ends a connection at once, and rejects
 anything it was still waiting on. Each person sees and ends their own; an admin
 sees and ends anyone's.
+
+The server ends a connection itself when its credentials turn up in two hands.
+An agent in use renews its access every fifteen minutes with a credential that
+works once; one presented again more than ten seconds after it was used ends
+the connection. Within those ten seconds it is answered a second time, because
+a client whose calls find their access expired together renews twice at once.
+Such a client goes on with one of the two answers. If both are renewed, two
+parties hold the connection, and it ends then. Either way the audit log records
+the connection ended by the system, with the reason, and the person reconnects
+the agent.
 
 ### In the audit log
 

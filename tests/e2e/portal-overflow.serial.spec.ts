@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray, like } from 'drizzle-orm';
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { HOME_LEAD_MAX, HOME_TITLE_MAX } from '../../src/lib/content-types';
 import {
 	parseBranding,
 	setBranding,
@@ -32,6 +33,16 @@ if (!databaseUrl) {
  */
 const LONG_NAME = 'Nordwindlogistikundlagerhaltungsgesellschaft'.padEnd(120, 'x');
 const LONG_TITLE = 'Auftragsverarbeitungsvereinbarungsergänzungsdokumentation 2026';
+/** The operator's own home title at its limit, as one word, and a lead with one in it. */
+const LONG_HOME_TITLE = 'Informationssicherheitsmanagementsystemdokumentation'.padEnd(
+	HOME_TITLE_MAX,
+	'x'
+);
+const LONG_HOME_LEAD =
+	`Alles für Ihre Prüfung. ${'Datenschutzfolgenabschätzung'.padEnd(200, 'x')}`.padEnd(
+		HOME_LEAD_MAX,
+		' y'
+	);
 
 let db: Db;
 let closeDb: (() => Promise<void>) | undefined;
@@ -175,6 +186,37 @@ const ROUTES: {
 			await expect(page.getByTestId('home-updates')).toBeVisible();
 			await expect(page.getByRole('heading', { level: 1 })).toContainText(LONG_NAME);
 			await expect(page.getByTestId('home-documents')).toContainText(LONG_TITLE);
+		}
+	},
+	{
+		// The operator's title and lead replace the product's (PORTAL-HOME-COPY),
+		// and either can be one long word at its limit.
+		name: 'home, with the operator’s title and lead',
+		locales: ['en', 'de'],
+		narrowest: true,
+		visit: async ({ page, locale }) => {
+			const [stored] = await db.select().from(setting).where(eq(setting.key, BRANDING_SETTING_KEY));
+			const before = parseBranding(stored?.value);
+			await setBranding(
+				db,
+				parseBranding({
+					...before,
+					homeTitle: { [locale]: LONG_HOME_TITLE },
+					homeLead: { [locale]: LONG_HOME_LEAD }
+				})
+			);
+			const undo = async () => {
+				await setBranding(db, before);
+			};
+			try {
+				await page.goto(`/${locale}`);
+				await expect(page.getByRole('heading', { level: 1 })).toHaveText(LONG_HOME_TITLE);
+				await expect(page.getByTestId('home-lead')).toHaveText(LONG_HOME_LEAD.trim());
+			} catch (error) {
+				await undo();
+				throw error;
+			}
+			return undo;
 		}
 	},
 	{

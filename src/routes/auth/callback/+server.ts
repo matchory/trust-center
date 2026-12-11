@@ -12,12 +12,14 @@ import {
 	SESSION_COOKIE,
 	STAFF_COOKIE_OPTIONS,
 	createStaffSession,
+	recordStaffLogin,
 	revokeAllStaffSessions,
 	upsertStaffUser
 } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { revokeStaffGrants } from '#lib/server/oauth/grants.ts';
 import { reconcileLogin } from '#lib/server/scim/users.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import type { RequestHandler } from './$types';
@@ -151,7 +153,12 @@ export const GET: RequestHandler = async (event) => {
 		// missing or different then — may still hold a live session elsewhere.
 		// This refusal is the first moment the record and the row are known to
 		// belong together, so whatever session the row still holds ends here too.
-		if (verdict === 'scim_inactive') await revokeAllStaffSessions(db, user.id);
+		// So does every agent acting for them: a refresh and `/mcp` look only at
+		// `disabledAt`, which this row does not have.
+		if (verdict === 'scim_inactive') {
+			await revokeAllStaffSessions(db, user.id);
+			await revokeStaffGrants(db, { staffId: user.id, reason: verdict });
+		}
 		await recordEvent(db, {
 			action: 'staff.login.denied',
 			actor: { type: 'staff', id: user.id },
@@ -181,6 +188,10 @@ export const GET: RequestHandler = async (event) => {
 		});
 		error(403, 'Your account has been disabled.');
 	}
+
+	// Only here, past every refusal: this is the moment the person's agents are
+	// measured against.
+	await recordStaffLogin(db, user.id);
 
 	// Before the new session is minted, or it would revoke itself.
 	await revokeAllStaffSessions(db, user.id);

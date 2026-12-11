@@ -28,6 +28,8 @@ export const AUDIT_VERB_TONE = {
 	// Something came into being, was granted, or succeeded.
 	approved: 'ok',
 	asserted: 'ok',
+	// An agent collected the tokens its person consented to.
+	code_exchanged: 'ok',
 	confirmed: 'ok',
 	created: 'ok',
 	enabled: 'ok',
@@ -38,16 +40,21 @@ export const AUDIT_VERB_TONE = {
 	succeeded: 'ok',
 	uploaded: 'ok',
 
-	// Something was removed, refused, or failed. `archived` and `retired` are
-	// here with the deletions on purpose: both take something out of service,
-	// and A6 draws take-down as a danger block — one word, one tone, across two
-	// screens.
+	// Something was removed, refused, or failed. `archived`, `unpublished` and
+	// `retired` are here with the deletions on purpose: they take something out
+	// of service, and A6 draws take-down as a danger block — one word, one tone,
+	// across two screens.
 	archived: 'danger',
 	// An agent reached for what its person may not do.
 	call_refused: 'danger',
+	// A code or a refresh token this server issued, presented and turned away.
+	code_exchange_refused: 'danger',
+	refresh_refused: 'danger',
 	deleted: 'danger',
 	denied: 'danger',
 	disabled: 'danger',
+	// An agent's pending action a person confirmed and that did not run.
+	failed: 'danger',
 	login_failed: 'danger',
 	purged: 'danger',
 	// An agent's pending action a person turned down, or that lapsed.
@@ -55,6 +62,7 @@ export const AUDIT_VERB_TONE = {
 	retired: 'danger',
 	retracted: 'danger',
 	revoked: 'danger',
+	unpublished: 'danger',
 
 	// Data left the box as a file. Not an outcome and not a change — its own
 	// reading, because "who exported what" is the question these two rows exist
@@ -69,11 +77,17 @@ export const AUDIT_VERB_TONE = {
 	logout: 'neutral',
 	pending: 'neutral',
 	personal_email_notice_set: 'neutral',
+	// The refresh grace period's one extra token set. Neutral, not danger: nearly
+	// every one is a client refreshing twice at once, and the row is there so a
+	// theft can be traced in hindsight, not to flag every burst as one.
+	refresh_reissued: 'neutral',
 	requested: 'neutral',
 	response_time_set: 'neutral',
 	sign_in_requested: 'neutral',
 	signed_out: 'neutral',
 	submitted: 'neutral',
+	// Every quarter of an hour for every connected agent.
+	token_refreshed: 'neutral',
 	topics_changed: 'neutral',
 	unsubscribed: 'neutral',
 	updated: 'neutral'

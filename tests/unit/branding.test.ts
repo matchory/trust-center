@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HOME_LEAD_MAX, HOME_TITLE_MAX } from '../../src/lib/content-types';
 import { brandingCss, parseBranding } from '../../src/lib/server/content/branding';
 
 describe('parseBranding', () => {
@@ -35,8 +36,25 @@ describe('parseBranding', () => {
 			securityContactEmail: null,
 			vulnerabilityPolicyUrl: null,
 			statusPageUrl: null,
+			homeTitle: {},
+			homeLead: {},
 			savedAt: null
 		});
+	});
+
+	// Per locale, each optional: a locale with no entry shows the product's own
+	// string. The limits are what the overflow sweep measures the home page at.
+	it('keeps the home title and lead per locale, within their limits', () => {
+		const branding = parseBranding({
+			homeTitle: { de: 'Sicherheit bei Nordwind' },
+			homeLead: { en: 'Everything a reviewer needs.' }
+		});
+		expect(branding.homeTitle).toEqual({ de: 'Sicherheit bei Nordwind' });
+		expect(branding.homeLead).toEqual({ en: 'Everything a reviewer needs.' });
+
+		expect(() => parseBranding({ homeTitle: { en: 'x'.repeat(HOME_TITLE_MAX + 1) } })).toThrow();
+		expect(() => parseBranding({ homeLead: { en: 'x'.repeat(HOME_LEAD_MAX + 1) } })).toThrow();
+		expect(() => parseBranding({ homeTitle: { en: '' } })).toThrow();
 	});
 
 	it('rejects a non-https vulnerability policy or status page URL', () => {

@@ -1,6 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { DEFAULT_ORGANIZATION_NAME, FONT_WEIGHTS, LOGO_CONTENT_TYPES } from '../../content-types';
+import {
+	DEFAULT_ORGANIZATION_NAME,
+	FONT_WEIGHTS,
+	HOME_LEAD_MAX,
+	HOME_TITLE_MAX,
+	LOGO_CONTENT_TYPES
+} from '../../content-types';
 import type { Db } from '../db';
 import { setting } from '../db/schema';
 
@@ -15,6 +21,11 @@ const fontFile = z.object({
 	contentType: z.string(),
 	sha256: z.string()
 });
+
+/* Keyed by locale. A locale with no entry shows the product's own string in
+   that locale, never another locale's text: a title is one line, and the
+   portal's fallback notice is for content, not for a heading. */
+const perLocale = (max: number) => z.record(z.string(), z.string().min(1).max(max)).default({});
 
 const schema = z.object({
 	organizationName: z.string().min(1).max(120).default(DEFAULT_ORGANIZATION_NAME),
@@ -37,6 +48,8 @@ const schema = z.object({
 	securityContactEmail: z.string().email().nullable().default(null),
 	vulnerabilityPolicyUrl: httpsUrl.nullable().default(null),
 	statusPageUrl: httpsUrl.nullable().default(null),
+	homeTitle: perLocale(HOME_TITLE_MAX),
+	homeLead: perLocale(HOME_LEAD_MAX),
 	// Stamped by setBranding on every save; the settings screen derives the
 	// security.txt expiry from it (a year on).
 	savedAt: z.string().datetime().nullable().default(null)
@@ -122,13 +135,24 @@ export function luminance(rgb: Linear): number {
 /**
  * The single colour operation: move a colour to a target relative luminance.
  *
- * Downward it is a multiply, which holds hue and saturation exactly. Upward it
- * cannot be — a black brand colour has nothing to scale — so it blends toward
- * white, which is why a near-black brand's dark-mode accent comes out grey
- * rather than tinted. That is the honest answer for a colour with no hue.
+ * Downward it is a multiply, which holds hue and saturation exactly. Upward a
+ * plain multiply would leave the gamut, so the colour is split into a grey of
+ * its own luminance and its offset from that grey, and set on a grey of the
+ * target luminance with the offset scaled by the same factor the multiply would
+ * use. The offset has zero luminance by construction, so the result lands on
+ * the target exactly; where a channel would pass 0 or 1 the scale is shrunk to
+ * the gamut's edge, which keeps the hue and gives up only the saturation that
+ * a lighter colour has no room for.
+ *
+ * Not a blend toward white: every such blend lies on the colour-to-white line
+ * and greys what it lifts, so the dark-mode accent of the default `#1c6b80`
+ * would be `#7f99a5`, a blue-grey on every link, the action button and the
+ * panel's top rule, where this gives `#2fa1c0`. A near-black brand has no
+ * offset, so its lifted colour is grey — the honest answer for a colour with
+ * no hue.
  *
  * Neither branch can divide by zero: the multiply runs only when
- * `current > target ≥ 0`, and the blend only when `current < target ≤ 0.87`.
+ * `current > target ≥ 0`, and the lift guards `current = 0` itself.
  */
 export function withLuminance(rgb: Linear, target: number): Linear {
 	const current = luminance(rgb);
@@ -138,12 +162,23 @@ export function withLuminance(rgb: Linear, target: number): Linear {
 		return [rgb[0] * factor, rgb[1] * factor, rgb[2] * factor];
 	}
 
-	const blend = (target - current) / (1 - current);
-	return [
-		rgb[0] + blend * (1 - rgb[0]),
-		rgb[1] + blend * (1 - rgb[1]),
-		rgb[2] + blend * (1 - rgb[2])
-	];
+	return onGrey(rgb, target, current > 0 ? target / current : 0);
+}
+
+/**
+ * A grey of luminance `target` plus `rgb`'s offset from its own grey, scaled by
+ * at most `maxScale` and less where a channel would leave 0…1.
+ */
+function onGrey(rgb: Linear, target: number, maxScale: number): Linear {
+	const grey = luminance(rgb);
+	const offset = rgb.map((channel) => channel - grey) as Linear;
+	const scale = offset.reduce(
+		(limit, d) =>
+			d > 0 ? Math.min(limit, (1 - target) / d) : d < 0 ? Math.min(limit, target / -d) : limit,
+		maxScale
+	);
+
+	return [target + scale * offset[0], target + scale * offset[1], target + scale * offset[2]];
 }
 
 /* `--ui-accent` is a link colour on a panel *and* a button background under
@@ -168,18 +203,6 @@ const LIGHT_ACCENT_SURFACE_LUMINANCE = 0.87;
    0.87 exactly and accent text keeps its ≈5.1:1 on it; the half is shrunk only
    where a channel would leave the gamut. */
 const LIGHT_ACCENT_SURFACE_CHROMA = 0.5;
-
-function tint(brand: Linear, target: number): Linear {
-	const grey = luminance(brand);
-	const offset = brand.map((channel) => channel - grey) as Linear;
-	const scale = offset.reduce(
-		(limit, d) =>
-			d > 0 ? Math.min(limit, (1 - target) / d) : d < 0 ? Math.min(limit, target / -d) : limit,
-		LIGHT_ACCENT_SURFACE_CHROMA
-	);
-
-	return [target + scale * offset[0], target + scale * offset[1], target + scale * offset[2]];
-}
 
 /* Dark mode inverts the problem: a near-black accent is invisible on
    `#0e1116`, so the accent is lifted into a band bright enough to read as text
@@ -230,7 +253,9 @@ export function accentRamp(primaryColor: string): { light: AccentRamp; dark: Acc
 			// 4.5:1 against the derived accent, not equality with another token,
 			// and the contrast test is what holds it.
 			accentInk: '#ffffff',
-			accentSurface: toHex(tint(brand, LIGHT_ACCENT_SURFACE_LUMINANCE))
+			accentSurface: toHex(
+				onGrey(brand, LIGHT_ACCENT_SURFACE_LUMINANCE, LIGHT_ACCENT_SURFACE_CHROMA)
+			)
 		},
 		dark: {
 			accent: toHex(dark),

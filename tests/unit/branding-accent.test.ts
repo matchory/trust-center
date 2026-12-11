@@ -141,6 +141,31 @@ describe('the accent ramp derived from an operator colour', () => {
 		}
 	);
 
+	// Lifting the accent for the dark canvas used to blend it toward white, and the
+	// default teal came out `#7f99a5`, a blue-grey on every link, the action button
+	// and the panel's top rule. The same wheel as the light surface above, for the
+	// same reason; near-greys are left out because they have no hue to keep.
+	it.each(['#1c6b80', '#1e8ea5', '#c0392b', '#e89500', '#2e7d32', '#0f62fe', '#6a1b9a', '#d81b60'])(
+		'%s gives a dark accent that keeps its hue',
+		(primary) => {
+			const { accent, accentHover } = accentRamp(primary).dark;
+			const channels = (hex: string) =>
+				[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+			const strongest = (values: number[]) => values.indexOf(Math.max(...values));
+			const spread = (hex: string) => Math.max(...channels(hex)) - Math.min(...channels(hex));
+
+			for (const hex of [accent, accentHover]) {
+				expect(strongest(channels(hex)), `${hex} leans another way`).toBe(
+					strongest(channels(primary))
+				);
+			}
+			// Not the brand's full spread: a lighter colour has less room in the gamut
+			// (a saturated blue at the band's luminance cannot stay saturated), so the
+			// bar is "most of it", which the blend toward white missed by half.
+			expect(spread(accent), `${accent} is greyed`).toBeGreaterThanOrEqual(0.55 * spread(primary));
+		}
+	);
+
 	it('is deterministic and case-insensitive', () => {
 		expect(accentRamp('#0F62FE')).toEqual(accentRamp('#0f62fe'));
 		expect(accentRamp('#0f62fe')).toEqual(accentRamp('#0f62fe'));

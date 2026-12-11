@@ -9,6 +9,9 @@ export const GET: RequestHandler = ({ setHeaders }) => {
 	// that only exist to be called by the app. Search results are not content:
 	// they echo whatever a visitor typed, so no crawler should be indexing them
 	// (the page also says noindex, but a disallowed URL is never fetched at all).
+	// The public pack is a download, not a page: every fetch builds an archive
+	// and records one download per file, so a crawler following the home page's
+	// link would fill the audit log with downloads nobody made.
 	const body = [
 		'User-agent: *',
 		'Disallow: /admin',
@@ -16,6 +19,7 @@ export const GET: RequestHandler = ({ setHeaders }) => {
 		'Disallow: /auth',
 		'Disallow: /search',
 		'Disallow: /*/search',
+		'Disallow: /*/documents/pack',
 		'',
 		`Sitemap: ${baseUrl}/sitemap.xml`,
 		''

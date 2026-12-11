@@ -23,7 +23,12 @@
 		<Input data-testid="control-slug" name="slug" required />
 	</Field>
 
-	<Field label={m.admin_group()}>
+	<!-- The one way this field fails: the group was deleted after the page
+	     loaded, and the operation names the field (`foreignKeyFields`). -->
+	<Field
+		label={m.admin_group()}
+		error={form?.field === 'groupId' ? m.admin_error_missing_group() : null}
+	>
 		<Select data-testid="control-group" name="groupId" required>
 			{#each data.groups as group (group.id)}
 				<option value={group.id}>{group.names[data.locale] ?? group.slug}</option>
