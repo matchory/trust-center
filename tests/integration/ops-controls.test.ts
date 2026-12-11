@@ -220,6 +220,28 @@ describe('control operations', () => {
 		).toMatchObject({ code: 'invalid' });
 	});
 
+	// What Postgres would refuse is refused before it is asked: a database
+	// error is a fault, and its message is no answer to give an agent.
+	it('a position outside the column and a NUL in text are invalid, not faults', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		expect(
+			await caught(
+				run('controls.update', inConsole(id), updateInput(created, { position: 3_000_000_000 }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'position' });
+		expect(
+			await caught(
+				run('controls.set_translations', inConsole(id), {
+					id: created.id,
+					expectedUpdatedAt: created.updatedAt,
+					translations: { en: { title: 'Encryption\u0000at rest' } }
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'translations.en.title' });
+	});
+
 	it('taken slug is a conflict on slug', async () => {
 		const id = await person();
 		const first = await newControl(inConsole(id));

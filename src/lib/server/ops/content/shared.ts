@@ -64,8 +64,23 @@ export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
 	return current ? { ...input, expectedUpdatedAt: current.updatedAt.toISOString() } : input;
 }
 
+/**
+ * A `position` as its `integer` column holds it. An integer beyond int4 is a
+ * valid JSON number and a Postgres error (22003), which would reach the caller
+ * as a fault rather than as the field at fault.
+ */
+export const positionField = z.int32();
+
+/**
+ * Free text bound for a `text` column, which cannot hold a NUL (22021): the
+ * same reasoning as `positionField`.
+ */
+export const textField = z
+	.string()
+	.refine((value) => !value.includes('\u0000'), 'must not contain a NUL character');
+
 /** `{ locale: { field: value } }`, the JSON counterpart of the console's `field.locale` inputs. */
-export const translationsInput = z.record(z.string(), z.record(z.string(), z.string()));
+export const translationsInput = z.record(z.string(), z.record(z.string(), textField));
 
 /**
  * The console's translation rules over an operation's input: an empty locale

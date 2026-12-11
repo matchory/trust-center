@@ -22,6 +22,7 @@ import {
 	expectedUpdatedAt,
 	lockCurrent,
 	pinUpdatedAt,
+	positionField,
 	readTranslationInput,
 	translationsInput,
 	withIsoUpdatedAt
@@ -130,7 +131,7 @@ export const updateControlOp = defineOperation({
 		slug: slugField,
 		groupId: z.string().uuid(),
 		status: z.enum(CONTROL_STATUSES),
-		position: z.number().int(),
+		position: positionField,
 		published: z.boolean(),
 		evidence: z.array(z.string().uuid())
 	}),

@@ -177,6 +177,30 @@ describe('answer operations', () => {
 		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
 	});
 
+	it('a position outside the column and a NUL in the category are invalid, not faults', async () => {
+		const id = await person();
+		const created = await newAnswer(inConsole(id));
+
+		expect(
+			await caught(
+				run('answers.update', inConsole(id), updateInput(created, { position: -3_000_000_000 }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'position' });
+		expect(
+			await caught(
+				run('answers.update', inConsole(id), updateInput(created, { category: 'Host\u0000ing' }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'category' });
+		expect(
+			await caught(
+				run('answers.create', inConsole(id), {
+					slug: `ops-answer-${randomUUID().slice(0, 8)}`,
+					category: 'Host\u0000ing'
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'category' });
+	});
+
 	it('taken slug is a conflict on slug', async () => {
 		const id = await person();
 		const first = await newAnswer(inConsole(id));

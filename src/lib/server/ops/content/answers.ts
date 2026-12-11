@@ -21,7 +21,9 @@ import {
 	expectedUpdatedAt,
 	lockCurrent,
 	pinUpdatedAt,
+	positionField,
 	readTranslationInput,
+	textField,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -90,7 +92,7 @@ export const createAnswerOp = defineOperation({
 	// visibility), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
-	input: z.object({ slug: slugField, category: z.string().trim().min(1) }),
+	input: z.object({ slug: slugField, category: textField.trim().min(1) }),
 	output: answerAdmin,
 	run: async (ctx, input) => {
 		const id = await createAnswer(ctx.db, input);
@@ -112,9 +114,9 @@ export const updateAnswerOp = defineOperation({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
 		slug: slugField,
-		category: z.string().trim().min(1),
+		category: textField.trim().min(1),
 		visibility: z.enum(ANSWER_VISIBILITIES),
-		position: z.number().int()
+		position: positionField
 	}),
 	output: answerAdmin,
 	// Making an answer public or internal is a person's decision, and what they
