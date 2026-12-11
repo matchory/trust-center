@@ -480,6 +480,29 @@ describe('agreement operations', () => {
 		expect((await versionOf(template.id, version.id)).bodies.en).toEqual(edited.bodies.en);
 	});
 
+	it('a body outside the subset on a published version is invalid before anything is queued', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const { version } = await newPublished(inConsole(id));
+
+		expect(
+			await caught(
+				run('agreements.set_body', agent, {
+					versionId: version.id,
+					expectedUpdatedAt: version.updatedAt,
+					bodies: { de: BODIES.de, en: '# NDA\n\n<script>alert(1)</script>' }
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'body', locale: 'en', detail: 'html' });
+		expect(
+			await db
+				.select()
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+		).toEqual([]);
+	});
+
 	it('a pending set_body confirmed after the version was accepted is refused', async () => {
 		const { db, schema, confirmPendingAction } = await modules();
 		const id = await person();

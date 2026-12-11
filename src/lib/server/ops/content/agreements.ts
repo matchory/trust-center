@@ -302,6 +302,43 @@ async function versionFor(
 	return row;
 }
 
+/**
+ * The bodies a `set_body` writes: in the enabled locales' order, trimmed,
+ * empty ones skipped as the console skips an empty textarea. Every one is
+ * checked against the subset here, before any is written and before an
+ * agent's mode is decided, so a bad second locale leaves no first one behind
+ * and a body nobody could publish is never put to a person.
+ */
+function submittedBodies(bodies: Record<string, string>) {
+	const { locales } = getConfig();
+	const unknown = Object.keys(bodies).find((locale) => !locales.includes(locale));
+	if (unknown) {
+		throw new OpError('invalid', {
+			field: 'bodies',
+			locale: unknown,
+			detail: `locale ${unknown} is not enabled`
+		});
+	}
+	const submitted = locales
+		.map((locale) => ({ locale, body: (bodies[locale] ?? '').trim() }))
+		.filter((entry) => entry.body.length > 0);
+	for (const entry of submitted) {
+		try {
+			parseAgreementBody(entry.body);
+		} catch (cause) {
+			if (cause instanceof MarkdownNotInSubset) {
+				throw new OpError('invalid', {
+					field: 'body',
+					locale: entry.locale,
+					detail: cause.nodeType
+				});
+			}
+			throw cause;
+		}
+	}
+	return submitted;
+}
+
 const versionInput = z.object({
 	versionId: z.string().uuid(),
 	expectedUpdatedAt: expectedUpdatedAt.optional()
@@ -324,8 +361,10 @@ export const setAgreementBody = defineOperation({
 	// the person. A draft is shown to nobody. An accepted version is refused
 	// for everyone by `run`, so it is not put to a person who could only
 	// confirm a refusal; a missing one is `run`'s not-found for the same reason.
-	agent: (_input, current: LockedVersion) =>
-		current?.effectiveFrom && !current.firstAcceptedAt ? 'confirm' : 'allowed',
+	agent: (input, current: LockedVersion) => {
+		submittedBodies(input.bodies);
+		return current?.effectiveFrom && !current.firstAcceptedAt ? 'confirm' : 'allowed';
+	},
 	describe: (_input, current) =>
 		`Change the text of version ${current!.version} of the agreement ${current!.slug}, which requesters are asked to sign`,
 	// The version moves with its text, so a change confirmed after another
@@ -333,15 +372,7 @@ export const setAgreementBody = defineOperation({
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, ndaTemplateVersion, input.versionId, input.expectedUpdatedAt);
-		const { locales } = getConfig();
-		const unknown = Object.keys(input.bodies).find((locale) => !locales.includes(locale));
-		if (unknown) {
-			throw new OpError('invalid', {
-				field: 'bodies',
-				locale: unknown,
-				detail: `locale ${unknown} is not enabled`
-			});
-		}
+		const submitted = submittedBodies(input.bodies);
 		// `firstAcceptedAt` is set by acceptance without moving `updated_at`, so a
 		// pending change confirmed after somebody signed passes the version check
 		// above and is refused here, under the row's lock.
@@ -350,25 +381,6 @@ export const setAgreementBody = defineOperation({
 			throw new OpError('precondition', { field: 'body', detail: 'immutable' });
 		}
 
-		const submitted = locales
-			.map((locale) => ({ locale, body: (input.bodies[locale] ?? '').trim() }))
-			.filter((entry) => entry.body.length > 0);
-		// Every body is checked before any is written, so a bad second locale
-		// leaves no first one behind under a refusal.
-		for (const entry of submitted) {
-			try {
-				parseAgreementBody(entry.body);
-			} catch (cause) {
-				if (cause instanceof MarkdownNotInSubset) {
-					throw new OpError('invalid', {
-						field: 'body',
-						locale: entry.locale,
-						detail: cause.nodeType
-					});
-				}
-				throw cause;
-			}
-		}
 		for (const entry of submitted) {
 			try {
 				await setVersionBody(ctx.db, input.versionId, entry.locale, entry.body);
