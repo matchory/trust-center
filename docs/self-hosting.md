@@ -460,13 +460,16 @@ Take a database backup before upgrading. Migrations are not reversible.
 
 ## 7a. Background jobs
 
-The server runs six jobs in-process on a timer. There is nothing to install and
+The server runs ten jobs in-process on a timer. There is nothing to install and
 no scheduler to configure.
 
 | Job | Every | What it does |
 |---|---|---|
 | `mail:drain` | 15s | Sends queued mail from `outbound_email`, retrying with backoff. |
-| `sessions:cleanup` | 1h | Deletes expired staff and requester sessions. |
+| `egress:deliver` | 15s | POSTs events to the endpoints configured for event egress (§12), when it is on. |
+| `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
+| `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, and agents' expired tokens. |
+| `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |

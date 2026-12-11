@@ -229,10 +229,12 @@ test('the same form posted twice without JavaScript sends once', async ({ page }
 
 	// Two native posts of one rendering of the form, as a double click without
 	// JavaScript sends them: same fields, same token, the session's cookie.
+	// A browser's form post asks for HTML; with the request API's `*/*` the
+	// framework answers an action with its JSON envelope instead of the page.
 	const post = () =>
 		page.request.post('/en/admin/grants/new', {
 			form: { email: addresses.join('\n'), tiers: 'request', termDays: '30', token },
-			headers: { origin: new URL(page.url()).origin },
+			headers: { origin: new URL(page.url()).origin, accept: 'text/html' },
 			maxRedirects: 0
 		});
 
