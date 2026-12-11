@@ -3,6 +3,7 @@ import { localizePath } from '../../i18n/locale';
 import { recordEvent } from '../audit';
 import { groupByKey } from '../collections';
 import {
+	accessGrant,
 	accessRequest,
 	accessRequestDocument,
 	accessRequestTier,
@@ -21,7 +22,7 @@ import {
 	RequirementNotRenderable
 } from '../nda/requirements';
 import { enqueueEmail } from '../mail/queue';
-import { countGrantDocuments, countGrantScope, createGrant } from './grants';
+import { countGrantDocuments, countGrantScope, createGrant, grantIsLive } from './grants';
 import { labelIdsForDomain } from './labels';
 import { decideFromRules, listRules } from './rules';
 import { honouredTiers, PHASE_TIERS, requestTiers, setRequestTiers } from './scope';
@@ -501,6 +502,109 @@ export class InviteMailNotQueued extends Error {
 	}
 }
 
+/**
+ * Why an address is not invited again: it already holds a live grant (running,
+ * or waiting on an agreement), or it has a request waiting for a decision.
+ */
+export type InviteSkip = 'holds_grant' | 'open_request';
+
+/**
+ * The address already has access or has asked for it, so an invitation would
+ * be a second grant and a second mail for one person. Not a refusal: nothing is
+ * wrong with what the operator sent, and the per-address result says which of
+ * the two it was. Thrown inside the invitation's transaction, so nothing is
+ * created, mailed or recorded for it.
+ */
+export class InviteSkipped extends Error {
+	constructor(readonly reason: InviteSkip) {
+		super(`invitation skipped: ${reason}`);
+	}
+}
+
+/**
+ * Which of these addresses an invitation would skip, by the requester each
+ * resolves to; an address no requester has is not in the map. A read, outside
+ * any invitation's transaction: the route counts the hourly limit by it, and
+ * `inviteRequester` decides again under a lock, which is the decision that
+ * holds.
+ */
+export async function skippedInvitations(
+	db: Db,
+	emails: readonly string[]
+): Promise<Map<string, InviteSkip>> {
+	const byAddress = new Map(emails.map((email) => [email.trim().toLowerCase(), email]));
+	if (byAddress.size === 0) return new Map();
+
+	const people = await db
+		.select({ id: requester.id, email: requester.email })
+		.from(requester)
+		.where(inArray(requester.email, [...byAddress.keys()]));
+	if (people.length === 0) return new Map();
+	const ids = people.map((person) => person.id);
+
+	const [grants, requests] = await Promise.all([
+		db
+			.select({ requesterId: accessGrant.requesterId })
+			.from(accessGrant)
+			.where(and(inArray(accessGrant.requesterId, ids), grantIsLive(new Date()))),
+		db
+			.select({ requesterId: accessRequest.requesterId })
+			.from(accessRequest)
+			.where(
+				and(
+					inArray(accessRequest.requesterId, ids),
+					inArray(accessRequest.status, [...OPEN_REQUEST_STATUSES])
+				)
+			)
+	]);
+	const holding = new Set(grants.map((row) => row.requesterId));
+	const asking = new Set(requests.map((row) => row.requesterId));
+
+	const skipped = new Map<string, InviteSkip>();
+	for (const person of people) {
+		const reason = holding.has(person.id)
+			? 'holds_grant'
+			: asking.has(person.id)
+				? 'open_request'
+				: null;
+		if (reason) skipped.set(byAddress.get(person.email)!, reason);
+	}
+	return skipped;
+}
+
+/**
+ * The same question for one requester, inside an invitation's transaction and
+ * after locking the requester's row: a second invitation to the same person
+ * waits for the first to commit, then sees its grant. Without the lock two
+ * submits would both find nothing and both invite.
+ */
+async function invitationSkip(tx: Db, requesterId: string): Promise<InviteSkip | null> {
+	await tx
+		.select({ id: requester.id })
+		.from(requester)
+		.where(eq(requester.id, requesterId))
+		.for('update');
+
+	const [grant] = await tx
+		.select({ id: accessGrant.id })
+		.from(accessGrant)
+		.where(and(eq(accessGrant.requesterId, requesterId), grantIsLive(new Date())))
+		.limit(1);
+	if (grant) return 'holds_grant';
+
+	const [request] = await tx
+		.select({ id: accessRequest.id })
+		.from(accessRequest)
+		.where(
+			and(
+				eq(accessRequest.requesterId, requesterId),
+				inArray(accessRequest.status, [...OPEN_REQUEST_STATUSES])
+			)
+		)
+		.limit(1);
+	return request ? 'open_request' : null;
+}
+
 export interface InviteInput {
 	/** The address the operator asserts. Nobody has proven control of it yet. */
 	email: string;
@@ -572,6 +676,11 @@ export interface InviteInput {
  * authority but must not pass it unknowingly. `confirmedDenyRuleId` is how they
  * say they have seen it, and the confirmation is recorded on the grant's event.
  *
+ * An address whose requester already holds a live grant, or has a request
+ * waiting for a decision, is not invited again (`InviteSkipped`): a second
+ * grant and a second mail for one person is what a resent form or a paste
+ * repeating last week's would otherwise produce.
+ *
  * The identity this creates is **unverified** — a staff member asserted the
  * address — and the magic link is what still proves control of the mailbox.
  * `findOrCreateInvitedRequester` records why that is safe: no requester session
@@ -596,6 +705,20 @@ export async function inviteRequester(
 	}
 
 	const outcome = await db.transaction(async (tx) => {
+		// First, so an address that already has access is reported as such rather
+		// than warned about a rule. Resolving the address inserts a requester only
+		// for an address nobody holds, which cannot be one to skip, and a skip
+		// rolls the transaction back either way.
+		const person = await findOrCreateInvitedRequester(tx, {
+			email: input.email,
+			name: input.name,
+			company: input.company,
+			locale: input.locale
+		});
+
+		const skip = await invitationSkip(tx, person.id);
+		if (skip) throw new InviteSkipped(skip);
+
 		// Inside the transaction, like the document re-check below: a rule written
 		// while the form was open is a rule that exists, and evaluating against a
 		// snapshot taken before it would confirm past nothing.
@@ -625,13 +748,6 @@ export async function inviteRequester(
 				note: deniedBy.note
 			});
 		}
-
-		const person = await findOrCreateInvitedRequester(tx, {
-			email: input.email,
-			name: input.name,
-			company: input.company,
-			locale: input.locale
-		});
 
 		if (documentIds.length > 0) {
 			// The same re-check `decideRequest` performs, inside the transaction: a
@@ -810,7 +926,8 @@ export type InviteOutcome =
 			/** False when the grant committed and its mail could not be queued. */
 			mailQueued: boolean;
 	  }
-	| { email: string; status: 'refused'; reason: InviteRefusal; pattern?: string };
+	| { email: string; status: 'refused'; reason: InviteRefusal; pattern?: string }
+	| { email: string; status: 'skipped'; reason: InviteSkip };
 
 /**
  * Bulk invitation (`INVITE-BULK`): the loop `inviteRequester`'s docstring
@@ -823,7 +940,7 @@ export type InviteOutcome =
  * failure is the normal case here and an operator must be able to read off who
  * now holds access. That is also why an unexpected error is a `failed` line and
  * not a thrown one: thrown after twenty of fifty, it would hide the twenty that
- * were invited, and resubmitting the form would invite them twice.
+ * were invited.
  *
  * `failed` means nothing committed for that address. A failure after the commit
  * — the grant exists, the mail could not be queued — is `invited` with
@@ -842,7 +959,13 @@ export type InviteOutcome =
 export async function inviteRequesters(
 	db: Db,
 	emails: readonly string[],
-	shared: Omit<InviteInput, 'email' | 'name' | 'confirmedDenyRuleId'>
+	shared: Omit<InviteInput, 'email' | 'name' | 'confirmedDenyRuleId'>,
+	/**
+	 * What the route already found skipped (`skippedInvitations`) and so did not
+	 * count against the hourly limit: reported as skipped without being tried,
+	 * so an address the limit did not count can never be invited.
+	 */
+	skipped: ReadonlyMap<string, InviteSkip> = new Map()
 ): Promise<InviteOutcome[]> {
 	if (emails.length > MAX_BULK_INVITES) {
 		throw new InviteRejected(`too many addresses: at most ${MAX_BULK_INVITES} at a time`);
@@ -857,11 +980,19 @@ export async function inviteRequesters(
 			continue;
 		}
 
+		const known = skipped.get(email);
+		if (known) {
+			outcomes.push({ email, status: 'skipped', reason: known });
+			continue;
+		}
+
 		try {
 			await inviteRequester(db, { ...shared, email, name: '', confirmedDenyRuleId: null });
 			outcomes.push({ email, status: 'invited', mailQueued: true });
 		} catch (cause) {
-			if (cause instanceof InviteMailNotQueued) {
+			if (cause instanceof InviteSkipped) {
+				outcomes.push({ email, status: 'skipped', reason: cause.reason });
+			} else if (cause instanceof InviteMailNotQueued) {
 				console.error(cause);
 				outcomes.push({ email, status: 'invited', mailQueued: false });
 			} else if (cause instanceof InviteDeniedByRule) {

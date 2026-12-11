@@ -179,3 +179,84 @@ test('one address is still the single invitation, and lands on the grants list',
 
 	await expect(page).toHaveURL(/\/en\/admin\/grants$/);
 });
+
+test('an address that already holds access is skipped, and says so', async ({ page }) => {
+	const stamp = randomUUID().slice(0, 8);
+	const held = `held-${stamp}@held-${stamp}.example`;
+	const fresh = `fresh-${stamp}@held-${stamp}.example`;
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants/new');
+	await page.getByTestId('invite-email').fill(held);
+	await page.getByTestId('invite-tier-request').check();
+	await page.getByTestId('invite-send').click();
+	await expect(page).toHaveURL(/\/en\/admin\/grants$/);
+
+	await gotoAdmin(page, '/en/admin/grants/new');
+	await page.getByTestId('invite-email').fill(`${held}\n${fresh}`);
+	await page.getByTestId('invite-tier-request').check();
+	await page.getByTestId('invite-send').click();
+
+	await expect(page.getByTestId('invite-skipped-holds_grant')).toHaveText(
+		'Not invited again: already holds access, or access that is waiting for an agreement.'
+	);
+	await expect(page.locator('[data-testid="invite-result"][data-status="invited"]')).toHaveText(
+		new RegExp(fresh)
+	);
+
+	const [person] = await db
+		.select({ id: requester.id })
+		.from(requester)
+		.where(inArray(requester.email, [held]));
+	expect(
+		await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(inArray(accessGrant.requesterId, [person!.id]))
+	).toHaveLength(1);
+});
+
+test('the same form posted twice without JavaScript sends once', async ({ page }) => {
+	const stamp = randomUUID().slice(0, 8);
+	const addresses = [
+		`twice-a-${stamp}@twice-${stamp}.example`,
+		`twice-b-${stamp}@twice-${stamp}.example`
+	];
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants/new');
+	const token = await page.locator('input[name="token"]').inputValue();
+
+	// Two native posts of one rendering of the form, as a double click without
+	// JavaScript sends them: same fields, same token, the session's cookie.
+	const post = () =>
+		page.request.post('/en/admin/grants/new', {
+			form: { email: addresses.join('\n'), tiers: 'request', termDays: '30', token },
+			headers: { origin: new URL(page.url()).origin },
+			maxRedirects: 0
+		});
+
+	const first = await post();
+	expect(first.status()).toBe(200);
+	expect(await first.text()).toContain('data-testid="invite-results"');
+
+	const second = await post();
+	expect(second.status()).toBe(409);
+	expect(await second.text()).toContain('data-testid="invite-already-sent"');
+
+	const people = await db
+		.select({ id: requester.id })
+		.from(requester)
+		.where(inArray(requester.email, addresses));
+	expect(
+		await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(
+				inArray(
+					accessGrant.requesterId,
+					people.map((row) => row.id)
+				)
+			)
+	).toHaveLength(2);
+});

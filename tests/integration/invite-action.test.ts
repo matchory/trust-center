@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { seedStaff } from '../setup/fixtures';
+import { seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
 
 /**
  * The invitation form's action, called as the route calls it: what it refuses
@@ -34,6 +34,7 @@ async function modules() {
 }
 
 const staffIds: string[] = [];
+const requesterIds: string[] = [];
 
 async function staffMember(): Promise<string> {
 	const { db } = await modules();
@@ -45,6 +46,10 @@ async function staffMember(): Promise<string> {
 afterAll(async () => {
 	const { db, schema } = await modules();
 	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+	for (const id of requesterIds) {
+		await db.delete(schema.accessGrant).where(eq(schema.accessGrant.requesterId, id));
+		await db.delete(schema.requester).where(eq(schema.requester.id, id));
+	}
 	for (const id of staffIds) {
 		await db.delete(schema.rateLimit).where(eq(schema.rateLimit.key, rateLimitKey('invite', id)));
 		await db.delete(schema.staffUser).where(eq(schema.staffUser.id, id));
@@ -53,19 +58,41 @@ afterAll(async () => {
 
 type Failure = { status: number; data: Record<string, unknown> };
 
+/** The staff session's cookie, which the form's token is keyed by. */
+const SESSION = 'session-of-the-invite-action-test';
+
+/** A token as the page mints one for this staff member's form. */
+async function token(staffId: string, options: { session?: string; issuedAt?: number } = {}) {
+	const { mintInviteToken } = await import('../../src/lib/server/admin/invite-token');
+	return mintInviteToken(options.session ?? SESSION, staffId, options.issuedAt);
+}
+
 /** Posts the form with these addresses and nothing in scope. */
-async function invite(staffId: string, email: string) {
+async function invite(staffId: string, email: string, formToken?: string) {
 	const { actions } = await import('../../src/routes/(admin)/admin/grants/new/+page.server');
 	const form = new FormData();
 	form.set('email', email);
 	form.set('termDays', '30');
+	form.set('token', formToken ?? (await token(staffId)));
 
 	const event = fakeRequestEvent({
 		params: {},
 		locals: { locale: 'en', staff: { id: staffId } } as never
 	});
 	const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
-	return (actions.default as (event: unknown) => Promise<unknown>)({ ...event, request });
+	const cookies = { get: (name: string) => (name.endsWith('staff_session') ? SESSION : undefined) };
+	return (actions.default as (event: unknown) => Promise<unknown>)({ ...event, request, cookies });
+}
+
+/** How many addresses the hourly limit has counted for this staff member. */
+async function counted(staffId: string): Promise<number> {
+	const { db, schema } = await modules();
+	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+	const [row] = await db
+		.select({ count: schema.rateLimit.count })
+		.from(schema.rateLimit)
+		.where(eq(schema.rateLimit.key, rateLimitKey('invite', staffId)));
+	return row?.count ?? 0;
 }
 
 const addresses = (count: number) =>
@@ -101,10 +128,118 @@ describe('the invitation form', () => {
 
 		// One more address is past it, and the refusal is the whole answer.
 		const refused = (await invite(staffId, addresses(1))) as Failure;
-		expect(refused).toMatchObject({ status: 429, data: { field: 'email', message: 'throttled' } });
+		expect(refused).toMatchObject({
+			status: 429,
+			data: { field: 'email', message: 'throttled', remaining: 0 }
+		});
 
 		// A colleague's invitations are their own.
 		const colleague = (await invite(await staffMember(), addresses(1))) as Failure;
 		expect(colleague).toMatchObject({ status: 400, data: { field: 'scope' } });
+	});
+
+	it('does not count a submit it refuses for the hourly limit', async () => {
+		const { MAX_INVITES_PER_HOUR, MAX_BULK_INVITES } =
+			await import('../../src/lib/admin/invite-addresses');
+		const staffId = await staffMember();
+
+		// Ten short of the limit.
+		for (let sent = 0; sent < MAX_INVITES_PER_HOUR - 10; sent += MAX_BULK_INVITES) {
+			const size = Math.min(MAX_BULK_INVITES, MAX_INVITES_PER_HOUR - 10 - sent);
+			await invite(staffId, addresses(size));
+		}
+		expect(await counted(staffId)).toBe(MAX_INVITES_PER_HOUR - 10);
+
+		// A full paste does not fit; the answer says how many still do, and the
+		// count is where it was.
+		const refused = (await invite(staffId, addresses(MAX_BULK_INVITES))) as Failure;
+		expect(refused).toMatchObject({
+			status: 429,
+			data: { field: 'email', message: 'throttled', remaining: 10 }
+		});
+		expect(await counted(staffId)).toBe(MAX_INVITES_PER_HOUR - 10);
+
+		// So the ten that remain can still be sent.
+		const fits = (await invite(staffId, addresses(10))) as { invited: unknown[] };
+		expect(fits.invited).toHaveLength(10);
+		expect(await counted(staffId)).toBe(MAX_INVITES_PER_HOUR);
+	});
+
+	it('does not count an address it skips as already holding access', async () => {
+		const { db } = await modules();
+		const staffId = await staffMember();
+		const held = `held-${randomUUID()}@invite-action.example`;
+		const requesterId = await seedRequester(db, { email: held });
+		requesterIds.push(requesterId);
+		await seedGrant(db, { requesterId });
+
+		const answered = (await invite(staffId, `${held}\n${addresses(2)}`)) as {
+			invited: { status: string }[];
+		};
+		expect(answered.invited.map((row) => row.status)).toEqual(['skipped', 'refused', 'refused']);
+		expect(await counted(staffId)).toBe(2);
+	});
+
+	it('sends nothing for a form that has already been sent', async () => {
+		const staffId = await staffMember();
+		const once = await token(staffId);
+
+		const first = (await invite(staffId, addresses(2), once)) as { invited: unknown[] };
+		expect(first.invited).toHaveLength(2);
+		const spent = await counted(staffId);
+
+		const again = (await invite(staffId, addresses(2), once)) as Failure;
+		expect(again).toMatchObject({ status: 409, data: { field: 'token', message: 'already_sent' } });
+		expect(await counted(staffId)).toBe(spent);
+
+		// The answer carries a form that can be sent, for a person who means to.
+		const next = String(again.data.token);
+		expect(next).not.toBe(once);
+		const resent = (await invite(staffId, addresses(2), next)) as { invited: unknown[] };
+		expect(resent.invited).toHaveLength(2);
+	});
+
+	it('spends the token of a single invitation too', async () => {
+		const staffId = await staffMember();
+		const once = await token(staffId);
+
+		// The single path is refused for its empty scope after the token is spent,
+		// and the refusal hands the form a fresh one.
+		const first = (await invite(staffId, addresses(1), once)) as Failure;
+		expect(first).toMatchObject({ status: 400, data: { field: 'scope' } });
+		expect(first.data.token).toEqual(expect.any(String));
+		expect(first.data.token).not.toBe(once);
+
+		const again = (await invite(staffId, addresses(1), once)) as Failure;
+		expect(again).toMatchObject({ status: 409, data: { field: 'token', message: 'already_sent' } });
+	});
+
+	it('keeps a token unspent when the form is refused before anything could be sent', async () => {
+		const staffId = await staffMember();
+		const once = await token(staffId);
+
+		const invalid = (await invite(staffId, 'not-an-address', once)) as Failure;
+		expect(invalid).toMatchObject({ status: 400, data: { field: 'email' } });
+
+		const fine = (await invite(staffId, addresses(1), once)) as Failure;
+		expect(fine).toMatchObject({ status: 400, data: { field: 'scope' } });
+	});
+
+	it('refuses a token that is another person’s, another session’s, forged or an hour old', async () => {
+		const staffId = await staffMember();
+		const colleague = await staffMember();
+
+		for (const presented of [
+			await token(colleague),
+			await token(staffId, { session: 'another-session' }),
+			await token(staffId, { issuedAt: Date.now() - 61 * 60 * 1000 }),
+			'forged',
+			''
+		]) {
+			const refused = (await invite(staffId, addresses(1), presented)) as Failure;
+			expect(refused).toMatchObject({ status: 400, data: { field: 'token', message: 'expired' } });
+			expect(refused.data.token).toEqual(expect.any(String));
+		}
+		expect(await counted(staffId)).toBe(0);
 	});
 });
