@@ -96,7 +96,18 @@ describe('the consent page load', () => {
 			role: 'admin'
 		});
 
-		expect(data).toMatchObject({ clientHost: new URL(clientIdUrl).host });
+		// The client as its document declares it, and where approving sends the
+		// person, in full: the redirect and the client's own address.
+		expect(data).toMatchObject({
+			clientHost: new URL(clientIdUrl).host,
+			clientName: 'An Agent',
+			homepage: null,
+			clientIdUrl,
+			redirectUri: REDIRECT,
+			redirectHost: '127.0.0.1:53682',
+			resource: 'mcp',
+			role: 'admin'
+		});
 		expect(resolveClient).toHaveBeenCalledOnce();
 	});
 

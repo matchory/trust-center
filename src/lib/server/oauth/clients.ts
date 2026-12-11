@@ -14,8 +14,10 @@ export interface ResolvedClient {
 	clientIdUrl: string;
 	/** Who the client is, on the consent page and in the audit log. */
 	host: string;
-	/** The client's own claim; shown only as secondary text. */
+	/** The client's own claim, made fit to show (`shownText`); null when it made none. */
 	name: string | null;
+	/** The client's own claim of a homepage: an https URL, or null. */
+	homepage: string | null;
 	redirectUris: string[];
 }
 
@@ -176,8 +178,48 @@ export async function sweepUnusedClients(db: Db): Promise<void> {
 interface ClientDocument {
 	client_id: string;
 	client_name?: string;
+	client_uri?: string;
 	redirect_uris: string[];
 	token_endpoint_auth_method?: string;
+}
+
+/**
+ * C0 and C1 controls, and the characters that reorder text: the Arabic
+ * letter mark, the directional marks, embeddings and overrides, and isolates.
+ * Written as escapes because the characters themselves are invisible.
+ */
+const UNSHOWABLE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** The longest client name the consent page shows, in characters. */
+const NAME_MAX = 80;
+
+/** The longest homepage kept; a longer one is dropped, since a cut URL is another URL. */
+const URI_MAX = 512;
+
+/**
+ * Text from a client's document, made fit to show a person deciding whether
+ * to trust it: no character that breaks the line or reorders what follows (an
+ * override could make "evil" read as "live"), and no more than `max`
+ * characters, counted by code point so no pair is split. Null when nothing is
+ * left, so the page falls back to the host.
+ */
+function shownText(value: unknown, max: number): string | null {
+	if (typeof value !== 'string') return null;
+	const text = Array.from(value.replace(UNSHOWABLE, '').trim()).slice(0, max).join('').trim();
+	return text === '' ? null : text;
+}
+
+/** A homepage worth linking to: https, with no credentials in it, and not too long. */
+function homepageOf(value: unknown): string | null {
+	if (typeof value !== 'string' || value.length > URI_MAX) return null;
+	if (value.replace(UNSHOWABLE, '') !== value) return null;
+	try {
+		const url = new URL(value);
+		if (url.protocol !== 'https:' || url.username || url.password) return null;
+		return url.href.length > URI_MAX ? null : url.href;
+	} catch {
+		return null;
+	}
 }
 
 function parseDocument(body: string, clientIdUrl: string): ClientDocument {
@@ -206,7 +248,8 @@ function parseDocument(body: string, clientIdUrl: string): ClientDocument {
 	}
 	return {
 		client_id: doc.client_id,
-		client_name: typeof doc.client_name === 'string' ? doc.client_name : undefined,
+		client_name: shownText(doc.client_name, NAME_MAX) ?? undefined,
+		client_uri: homepageOf(doc.client_uri) ?? undefined,
 		redirect_uris: doc.redirect_uris,
 		token_endpoint_auth_method: doc.token_endpoint_auth_method
 	};
@@ -224,11 +267,14 @@ function fromRow(
 	row: { host: string; metadata: unknown }
 ): ResolvedClient {
 	const doc = row.metadata as ClientDocument;
+	// Again on the way out: a row stored before the document was cleaned on
+	// the way in is shown until its cache lapses.
 	return {
 		id,
 		clientIdUrl,
 		host: row.host,
-		name: doc.client_name ?? null,
+		name: shownText(doc.client_name, NAME_MAX),
+		homepage: homepageOf(doc.client_uri),
 		redirectUris: doc.redirect_uris
 	};
 }

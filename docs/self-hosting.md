@@ -2311,9 +2311,13 @@ agent runs: from the person's machine for a local client.
 Add `<BASE_URL>/mcp` to the client as a remote MCP server. The client finds
 this deployment's authorization server on its own, and sends the person to a
 consent page in the console (signing them in first if needed). The page names
-the client **by the host of its metadata document**, which its operator cannot
-choose freely; the name the client gives itself is shown only underneath.
-**Allow** connects it; **Deny** connects nothing.
+the client as its metadata document declares itself, with a link to the
+homepage the document names; both are the client's own claim, with control and
+direction-changing characters removed. Beneath them it says, in bold, which
+host approving sends the person to, and shows the full redirect address and
+the client's id (the address of its metadata document) — what tells two
+clients on one host apart. It shows no logo: the console loads no image from
+another site. **Approve** connects it; **Cancel** connects nothing.
 
 A client identifies itself with a Client ID Metadata Document: its client id is
 the HTTPS URL of a JSON document about it. This deployment fetches that document

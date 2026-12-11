@@ -83,7 +83,14 @@ export const load: PageServerLoad = async ({ url, cookies, locals }) => {
 	const authorize = result.ok;
 	return {
 		clientHost: authorize.client.host,
-		clientName: authorize.client.name,
+		// The client as its document declares itself, cleaned in `clients.ts`;
+		// what it cannot choose, where approving sends the person and the
+		// client's own address, is shown beneath in full.
+		clientName: authorize.client.name ?? authorize.client.host,
+		homepage: authorize.client.homepage,
+		clientIdUrl: authorize.client.clientIdUrl,
+		redirectUri: authorize.redirectUri,
+		redirectHost: new URL(authorize.redirectUri).host,
 		// A grant is for one resource; the person should know which they open.
 		resource: authorize.resource.endsWith('/api/v2') ? ('api' as const) : ('mcp' as const),
 		role: staff.role,

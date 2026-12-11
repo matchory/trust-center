@@ -961,6 +961,7 @@ describe('consent', () => {
 				clientIdUrl: client!.clientIdUrl,
 				host: 'agent.example',
 				name: null,
+				homepage: null,
 				redirectUris: [REDIRECT]
 			},
 			redirectUri: REDIRECT,
