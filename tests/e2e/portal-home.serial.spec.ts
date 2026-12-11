@@ -134,15 +134,20 @@ test.describe('default theme', () => {
 	});
 
 	// PORTAL-PUBLIC-PACK: where P1 draws it, the public documents in one ZIP,
-	// served on a public path that sets no cookie and is never cached.
+	// served on a public path that sets no cookie and is never cached. Asked for
+	// by a form's POST, so nothing that follows links builds an archive.
 	test('offers the public documents in one ZIP, and only those', async ({ page }) => {
 		await page.goto('/en');
+		const origin = new URL(page.url()).origin;
 		const pack = page.getByTestId('home-public-pack');
 		await expect(pack).toHaveText('Download all public documents');
-		await expect(pack).toHaveAttribute('href', '/en/documents/pack');
-		// Every fetch records downloads, so a crawler is asked not to follow it.
-		await expect(pack).toHaveAttribute('rel', 'nofollow');
+		await expect(pack).toHaveAttribute('type', 'submit');
+		const form = page.locator('form', { has: pack });
+		await expect(form).toHaveAttribute('method', 'POST');
+		await expect(form).toHaveAttribute('action', '/en/documents/pack');
 
+		// A native submission: the browser sends the page's Origin, which is what
+		// the hook's cross-site check lets through.
 		const downloading = page.waitForEvent('download');
 		await pack.click();
 		const download = await downloading;
@@ -152,10 +157,24 @@ test.describe('default theme', () => {
 		expect(names).not.toContain('penetration-test-2026.pdf');
 		expect(names).not.toContain('business-continuity-plan.pdf');
 
-		const response = await page.request.get('/en/documents/pack');
+		const response = await page.request.post('/en/documents/pack', { headers: { origin } });
 		expect(response.status()).toBe(200);
 		expect(response.headers()['cache-control']).toBe('no-store');
 		expect(response.headers()['set-cookie']).toBeUndefined();
+
+		// What a link follower sends builds nothing.
+		for (const method of ['GET', 'HEAD'] as const) {
+			const refused = await page.request.fetch('/en/documents/pack', { method });
+			expect(refused.status()).toBe(405);
+			expect(refused.headers()['allow']).toBe('POST');
+		}
+		// A form on another site is held by the hook.
+		const forged = await page.request.post('/en/documents/pack', {
+			headers: { origin: 'https://attacker.example' },
+			form: {}
+		});
+		expect(forged.status()).toBe(403);
+
 		// What the route's busy redirect lands on. Concurrency is one and the
 		// address can be opened from a bookmark, so the sentence claims neither
 		// that several are being built nor that one is.
@@ -166,7 +185,9 @@ test.describe('default theme', () => {
 
 		// Only under a locale: the unprefixed path is outside what robots.txt
 		// disallows, and the hooks would otherwise negotiate it a language.
-		expect((await page.request.get('/documents/pack')).status()).toBe(404);
+		expect((await page.request.post('/documents/pack', { headers: { origin } })).status()).toBe(
+			404
+		);
 
 		// The fixture's files are English only, and a locale falls back only to
 		// the default one, which here is German: the German page offers no public

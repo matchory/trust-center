@@ -48,7 +48,10 @@ test('an empty portal shows the title and nothing that would have no rows', asyn
 	await expect(page.getByTestId('home-restricted')).toHaveCount(0);
 	// Nor anything public to pack, so the pack is neither offered nor served.
 	await expect(page.getByTestId('home-public-pack')).toHaveCount(0);
-	expect((await page.request.get('/en/documents/pack')).status()).toBe(404);
+	const origin = new URL(page.url()).origin;
+	expect((await page.request.post('/en/documents/pack', { headers: { origin } })).status()).toBe(
+		404
+	);
 });
 
 test('with only a status page set, the panel holds that row and nothing else', async ({ page }) => {

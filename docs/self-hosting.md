@@ -850,8 +850,8 @@ is cut off.
 
 ### "Download all public documents"
 
-The home page offers the public documents as one ZIP file, at
-`/{locale}/documents/pack`, whenever at least one of them has a file to offer
+The home page offers the public documents as one ZIP file, with a button that
+posts to `/{locale}/documents/pack`, whenever at least one of them has a file to offer
 and the files together stay within the ceiling below. The archive holds one file per public document: the one in the visitor's
 language or, where there is none, the one in the default language. A document
 with a file in neither is left out, as it has no download on the documents page
@@ -866,8 +866,11 @@ signed-in person's "Download all" waiting, and with both kinds at their limit a
 container holds about 1.2 GB for archives. Each address may build ten an hour;
 an IPv6 address is counted by its /64 network. The response is `no-store` and
 sets no cookie: every download is recorded, so no cache may answer in its
-place, and `robots.txt` keeps crawlers from fetching it. A `HEAD` request
-builds and records nothing.
+place. Only a `POST` builds the archive, so a crawler, a link preview or a
+prefetch cannot record downloads nobody made: `GET` and `HEAD` are answered
+`405` and build, record and count nothing. The button carries no token, so the
+home page stays cacheable; a form posted from another site is refused by the
+app's cross-site check.
 
 ## 8. Reverse proxy
 

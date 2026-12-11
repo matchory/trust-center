@@ -1,12 +1,10 @@
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { getBranding } from '#lib/server/content/branding.ts';
 import { listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
 	archiveBody,
-	archiveName,
 	bundlePublicDocuments,
 	claimPublicPackSlot,
 	publicPackFiles
@@ -23,15 +21,21 @@ import type { RequestHandler } from './$types';
  * on the locale. The archive is built for this response and recorded per file,
  * so `fileResponse` marks it `no-store`: a cache that answered for us would
  * hand out downloads the log never saw.
+ *
+ * Asked for by POST, from the home page's form: a scanner, a link preview or a
+ * prefetch follows links, and each of those would build an archive and record
+ * every file as downloaded by nobody. The form carries no token, so the page
+ * stays the same for everyone; the hook's cross-site check holds a forged
+ * one, and the route has no ambient authority to forge.
  */
-export const GET: RequestHandler = async (event) => {
+export const POST: RequestHandler = async (event) => {
 	const { locals, request } = event;
 	const db = getDb();
 	const ip = clientIp(event);
 	const fileIds = await packFileIds(event, ip);
 
 	// As for "Download all": claimed last, and a busy server sends the visitor
-	// back to the page that offered the link, which says what to do instead.
+	// back to the page that offered the button, which says what to do instead.
 	// From the public pack's own pool, so anonymous traffic never takes a slot a
 	// requester's bundle needs.
 	const release = claimPublicPackSlot();
@@ -59,29 +63,19 @@ export const GET: RequestHandler = async (event) => {
 };
 
 /**
- * Without this, SvelteKit answers HEAD with GET: the archive would be built and
- * every file recorded as downloaded while no byte left. HEAD meets the same
- * limit and the same 404 and states the download's headers, but builds and
- * records nothing; the length is not known until the archive exists, so it is
- * left out.
+ * GET and HEAD build nothing, record nothing and spend no allowance. Both are
+ * named rather than left out, so the refusal is this file's and does not rest
+ * on what the framework does with a method a route leaves out (it answers
+ * HEAD with GET).
  */
-export const HEAD: RequestHandler = async (event) => {
-	await packFileIds(event, clientIp(event));
-	const { organizationName } = await getBranding(getDb());
+const notAllowed: RequestHandler = () =>
+	new Response(null, { status: 405, headers: { allow: 'POST' } });
 
-	return new Response(null, {
-		headers: {
-			'content-type': 'application/zip',
-			'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(archiveName(organizationName, new Date()))}`,
-			'cache-control': 'no-store',
-			'x-content-type-options': 'nosniff'
-		}
-	});
-};
+export const GET = notAllowed;
+export const HEAD = notAllowed;
 
 /**
- * The path, the limit, then the files: shared by GET and HEAD so the two
- * answer 429 and 404 alike.
+ * The path, the limit, then the files.
  *
  * The root layout redirects an unprefixed page to its locale, but a layout
  * load never runs for an endpoint, and the hooks hand an unprefixed path a

@@ -2,7 +2,6 @@
 	import { Download } from '@lucide/svelte';
 	import { REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import AccessPill from '#lib/components/portal/AccessPill.svelte';
-	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import Band from '#lib/components/portal/Band.svelte';
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import HomeControls from '#lib/components/portal/HomeControls.svelte';
@@ -11,6 +10,7 @@
 	import SearchField from '#lib/components/portal/SearchField.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StandPanel from '#lib/components/portal/StandPanel.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -84,15 +84,19 @@
 		{#if data.publicPack || data.hasRestricted}
 			<div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3">
 				{#if data.publicPack}
-					<ActionLink
-						href={localizePath('/documents/pack', data.locale)}
-						variant="outline"
+					<!-- A plain native POST, never `use:enhance`: the answer is the archive
+					     as a download, and it works without JavaScript. POST so nothing
+					     that follows links builds one; no token in the form, so the page
+					     stays the same for every visitor (the route says why). -->
+					<form
+						method="POST"
+						action={localizePath('/documents/pack', data.locale)}
 						class="p-noprint"
-						rel="nofollow"
-						data-testid="home-public-pack"
 					>
-						<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}
-					</ActionLink>
+						<Button type="submit" variant="secondary" data-testid="home-public-pack">
+							<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}
+						</Button>
+					</form>
 				{/if}
 				{#if data.hasRestricted}
 					<a data-testid="home-restricted" href={requestHref} class="p-link inline-block leading-6">

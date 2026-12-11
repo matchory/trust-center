@@ -1006,7 +1006,7 @@ describe('bundlePublicDocuments', () => {
 	});
 });
 
-describe('GET /documents/pack', () => {
+describe('POST /documents/pack', () => {
 	// `seeded.categories` itself, not a copy: it grows as the cases seed.
 	beforeAll(() => {
 		packListing.categories = seeded.categories;
@@ -1035,13 +1035,13 @@ describe('GET /documents/pack', () => {
 	}
 
 	async function get(clientAddress?: string) {
-		const { GET } = await import('../../src/routes/(portal)/documents/pack/+server');
-		return GET(
+		const { POST } = await import('../../src/routes/(portal)/documents/pack/+server');
+		return POST(
 			fakeRequestEvent({
 				params: {},
 				locals: { locale: 'de', pathLocale: 'de', requester: null },
 				clientAddress: clientAddress ?? (await address('public-pack:ip'))
-			}) as Parameters<typeof GET>[0]
+			}) as Parameters<typeof POST>[0]
 		);
 	}
 
@@ -1219,64 +1219,63 @@ describe('GET /documents/pack', () => {
 	// negotiated one: without a refusal here `/documents/pack` would build the
 	// pack too, outside the path `robots.txt` disallows and varying by
 	// `Accept-Language` with nothing saying so.
-	it('answers 404 for GET and HEAD without a locale in the path', async () => {
-		const { GET, HEAD } = await import('../../src/routes/(portal)/documents/pack/+server');
+	it('answers 404 without a locale in the path', async () => {
+		const { POST } = await import('../../src/routes/(portal)/documents/pack/+server');
 		const file = await listedFile(`pack-${randomUUID()}.pdf`);
 		const unprefixed = async () =>
 			fakeRequestEvent({
 				params: {},
 				locals: { locale: 'de', pathLocale: null, requester: null },
 				clientAddress: await address('public-pack:ip')
-			}) as Parameters<typeof GET>[0];
+			}) as Parameters<typeof POST>[0];
 
 		// The same file is served under its locale, so the 404 is the path's.
 		expect(await statusOf(get())).toBe(200);
-		expect(await statusOf(GET(await unprefixed()))).toBe(404);
-		expect(await statusOf(HEAD(await unprefixed()))).toBe(404);
+		expect(await statusOf(POST(await unprefixed()))).toBe(404);
 		expect(await downloadEvents([file.fileId])).toHaveLength(1);
 	});
 
-	// SvelteKit would answer HEAD with GET, building the archive and recording
-	// every file as downloaded though no byte leaves.
-	it('answers HEAD with the headers, building and recording nothing', async () => {
-		const { HEAD } = await import('../../src/routes/(portal)/documents/pack/+server');
-		const file = await listedFile(`pack-${randomUUID()}.pdf`);
+	// A scanner, a link preview or a prefetch follows links and sends GET, and
+	// SvelteKit answers HEAD with GET: either would build an archive and record
+	// every file as downloaded. Only the home page's form sends POST.
+	it.each(['GET', 'HEAD'] as const)(
+		'answers %s with 405, building, recording and counting nothing',
+		async (method) => {
+			const route = await import('../../src/routes/(portal)/documents/pack/+server');
+			const { rateLimit } = await import('../../src/lib/server/db/schema');
+			const file = await listedFile(`pack-${randomUUID()}.pdf`);
+			const ip = await address('public-pack:ip');
 
-		const response = await HEAD(
-			fakeRequestEvent({
-				params: {},
-				locals: { locale: 'de', pathLocale: 'de', requester: null },
-				clientAddress: await address('public-pack:ip')
-			}) as Parameters<typeof HEAD>[0]
-		);
-		expect(response.status).toBe(200);
-		expect(response.headers.get('content-type')).toBe('application/zip');
-		expect(response.headers.get('cache-control')).toBe('no-store');
-		expect(response.headers.get('content-disposition')).toMatch(/^attachment; /);
-		expect(await downloadEvents([file.fileId])).toHaveLength(0);
-	});
-
-	it('answers HEAD with 429 once the address has spent its allowance', async () => {
-		const { HEAD } = await import('../../src/routes/(portal)/documents/pack/+server');
-		const ip = await address('public-pack:ip');
-		const head = async () =>
-			HEAD(
+			const response = await route[method](
 				fakeRequestEvent({
 					params: {},
 					locals: { locale: 'de', pathLocale: 'de', requester: null },
 					clientAddress: ip
-				}) as Parameters<typeof HEAD>[0]
+				}) as Parameters<(typeof route)[typeof method]>[0]
 			);
-		for (let attempt = 0; attempt < 10; attempt++) {
-			const outcome = await head().catch((cause: { status: number }) => cause);
-			expect(outcome.status).not.toBe(429);
+			expect(response.status).toBe(405);
+			expect(response.headers.get('allow')).toBe('POST');
+			expect(response.headers.get('set-cookie')).toBeNull();
+
+			// The same file and address are served by POST, so what was refused was
+			// the method: one event, and the limiter row holds that one request.
+			expect(await statusOf(get(ip))).toBe(200);
+			expect(await downloadEvents([file.fileId])).toHaveLength(1);
+			const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+			const { limiterAddress } = await import('../../src/lib/server/http/client-ip');
+			const [row] = await (
+				await db()
+			)
+				.select({ count: rateLimit.count })
+				.from(rateLimit)
+				.where(eq(rateLimit.key, rateLimitKey('public-pack:ip', limiterAddress(ip))));
+			expect(row?.count).toBe(1);
 		}
-		await expect(head()).rejects.toMatchObject({ status: 429 });
-	});
+	);
 });
 
-// Every fetch of the pack builds an archive and records one download per file,
-// so a crawler following the home page's link must be told not to.
+// Only a POST builds the pack; the Disallow line is kept as a second fence, so a
+// crawler does not even queue the path.
 describe('robots.txt', () => {
 	it('disallows the public pack in every locale', async () => {
 		const { GET } = await import('../../src/routes/robots.txt/+server');
