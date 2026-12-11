@@ -8,6 +8,7 @@ import {
 	accessRequestTier,
 	document,
 	documentTranslation,
+	outboundEmail,
 	requester
 } from '../db/schema';
 import { issueMagicLink } from '../identity/magic-link';
@@ -291,6 +292,8 @@ export async function decideRequest(
 			return { status: 'info_requested', grantId: null, active: false };
 		}
 
+		await withdrawPendingQuestions(tx, request.id);
+
 		if (input.decision === 'deny') {
 			await tx
 				.update(accessRequest)
@@ -383,6 +386,33 @@ export async function decideRequest(
 }
 
 /**
+ * Settles every question about this request that is still waiting to be sent,
+ * the way `purgeRequester` settles a pending row: out of the drain's reach, and
+ * the payload — the question's only copy — gone with it.
+ *
+ * A deployment without `SMTP_URL` keeps a question queued indefinitely, and one
+ * that configures a mail server later drains everything still pending. Without
+ * this, a requester approved or denied months ago would then be asked a
+ * question about that request. In the decision's transaction, so a decision
+ * that rolls back withdraws nothing.
+ *
+ * `last_error` stays empty. The column's CHECK admits a closed set of send
+ * failures and the purge's marker, and this is neither: no send was attempted.
+ */
+async function withdrawPendingQuestions(tx: Db, requestId: string): Promise<void> {
+	await tx
+		.update(outboundEmail)
+		.set({ status: 'failed', payload: {} })
+		.where(
+			and(
+				eq(outboundEmail.template, 'request_question'),
+				eq(outboundEmail.status, 'pending'),
+				sql`${outboundEmail.payload}->>'requestId' = ${requestId}`
+			)
+		);
+}
+
+/**
  * Where the requester's answer to a question goes: the staff member who asked,
  * else the deployment's staff notification address, else nowhere.
  *
@@ -411,17 +441,20 @@ export function questionReplyTo(
  * which a requester purge leaves in place and egress ships. `purgeRequester`
  * blanks the payload, and the retention sweep does once the mail is settled.
  * `replyTo` is omitted rather than empty when there is none, so the drain and
- * the template read one condition.
+ * the template read one condition. `requestId` is what a decision finds the
+ * mail by, to withdraw it if it has not gone out — an address would also match
+ * a question about the same person's other request.
  */
 export async function queueQuestion(
 	db: Db,
-	input: { to: string; locale: string; question: string; replyTo: string | null }
+	input: { requestId: string; to: string; locale: string; question: string; replyTo: string | null }
 ): Promise<void> {
 	await enqueueEmail(db, {
 		to: input.to,
 		template: 'request_question',
 		locale: input.locale,
 		payload: {
+			requestId: input.requestId,
 			question: input.question,
 			...(input.replyTo ? { replyTo: input.replyTo } : {})
 		}

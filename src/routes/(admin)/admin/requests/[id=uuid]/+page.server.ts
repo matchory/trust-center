@@ -283,6 +283,7 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 			// answer comes back by email to a person, never into the app.
 			if (decided.status === 'info_requested') {
 				await queueQuestion(tx, {
+					requestId: request.id,
 					to: request.email,
 					locale: request.requesterLocale,
 					question,

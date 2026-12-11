@@ -276,3 +276,36 @@ describe('send a question', () => {
 		});
 	});
 });
+
+describe('deciding a request', () => {
+	// With no `SMTP_URL` a queued question waits for a mail server that may be
+	// configured months later; it must not then ask about a request long decided.
+	it.each([
+		['deny', 'denied'],
+		['approve', 'approved']
+	] as const)('%s withdraws a question still waiting to be sent', async (action, status) => {
+		const decided = await pendingRequest();
+		const other = await pendingRequest();
+		for (const { requestId } of [decided, other]) {
+			expect(
+				await submit('requestInfo', requestId, { question: 'Which entity?', questionAskedAt: '' })
+			).toMatchObject({ kind: 'redirect' });
+		}
+		expect((await questionMails(decided.email)).map((row) => row.status)).toEqual(['pending']);
+
+		expect(await submit(action, decided.requestId, { tiers: 'request', termDays: '30' })).toEqual({
+			kind: 'done'
+		});
+		expect((await requestRow(decided.requestId)).status).toBe(status);
+
+		// Settled as a purge settles one: out of the drain's reach, and the
+		// question's only copy gone with it.
+		const [withdrawn] = await questionMails(decided.email);
+		expect(withdrawn).toMatchObject({ status: 'failed', lastError: null, attempts: 0 });
+		expect(withdrawn!.payload).toEqual({});
+
+		// Somebody else's open request keeps its question.
+		const [kept] = await questionMails(other.email);
+		expect(kept).toMatchObject({ status: 'pending', payload: { question: 'Which entity?' } });
+	});
+});

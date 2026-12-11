@@ -74,7 +74,7 @@ async function askAndDrain(replyTo: string | null, locale = 'en') {
 	const to = `requester-${randomUUID()}@acme.example`;
 	recipients.push(to);
 
-	await queueQuestion(db, { to, locale, question: QUESTION, replyTo });
+	await queueQuestion(db, { requestId: randomUUID(), to, locale, question: QUESTION, replyTo });
 
 	const [row] = await db.select().from(outboundEmail).where(eq(outboundEmail.to, to));
 	const mailer = capturingMailer();
@@ -172,7 +172,7 @@ describe('a requester purge', () => {
 			locales: ['de', 'en'],
 			acceptanceScope: 'person'
 		});
-		await queueQuestion(db, { to: email, locale: 'en', question, replyTo: null });
+		await queueQuestion(db, { requestId, to: email, locale: 'en', question, replyTo: null });
 
 		const copies = async () => {
 			const pattern = `%${question}%`;

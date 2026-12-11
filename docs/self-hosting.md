@@ -400,6 +400,10 @@ reply code where there was one, such as `recipient_rejected (550 5.1.1)`:
 | `other` | Anything else. |
 | `requester purged` | Stopped before sending because the person was purged. |
 
+A failed row with no `last_error` and no attempts is a question from "Send a
+question" that was withdrawn unsent, because its request was approved or denied
+first.
+
 The server's own sentence is never stored: a bounce names the recipient, and
 this column is outside what a purge erases. The database refuses any other
 value. For the full wording, ask the mail provider for its log of the message.
