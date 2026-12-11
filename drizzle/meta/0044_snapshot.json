@@ -5609,6 +5609,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "kind": {
           "name": "kind",
           "type": "text",
@@ -5674,6 +5680,37 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "oauth_token_parent_idx": {
+          "name": "oauth_token_parent_idx",
+          "columns": [
+            {
+              "expression": "parent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "oauth_token_unspent_expires_idx": {
+          "name": "oauth_token_unspent_expires_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"oauth_token\".\"used_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -5683,6 +5720,19 @@
           "tableTo": "oauth_grant",
           "columnsFrom": [
             "grant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "oauth_token_parent_id_oauth_token_id_fk": {
+          "name": "oauth_token_parent_id_oauth_token_id_fk",
+          "tableFrom": "oauth_token",
+          "tableTo": "oauth_token",
+          "columnsFrom": [
+            "parent_id"
           ],
           "columnsTo": [
             "id"
