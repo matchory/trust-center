@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { MarkdownNotInSubset, parseAgreementBody } from '../../../markdown/subset';
 import { translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import { groupByKey } from '../../collections';
@@ -11,9 +12,14 @@ import {
 	createVersion,
 	getTemplate,
 	listTemplates,
+	publishVersion,
+	retireVersion,
 	setTemplateTranslation,
+	setVersionBody,
 	templateSchema,
 	updateTemplate,
+	VersionImmutable,
+	VersionIncomplete,
 	type AdminTemplateDetail
 } from '../../nda/templates';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
@@ -21,7 +27,10 @@ import { OpError } from '../errors';
 import {
 	expectedUpdatedAt,
 	lockCurrent,
+	pinUpdatedAt,
 	readTranslationInput,
+	textField,
+	TRANSLATION_MAX,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -241,11 +250,236 @@ export const createAgreementVersion = defineOperation({
 	}
 });
 
+/** One version as `agreements.get` shows it, which is what a version's operations return. */
+async function versionShape(db: Db, templateId: string, versionId: string) {
+	const version = (await adminShape(db, templateId)).versions.find(
+		(entry) => entry.id === versionId
+	);
+	if (!version) throw new OpError('not_found');
+	return version;
+}
+
+/**
+ * The version, locked, with what an agent's mode and a pending action's
+ * description are decided from. `of` the version only: the join reads the
+ * template's slug and has no business holding its row against an edit.
+ */
+async function lockedVersion(db: Db, versionId: string) {
+	const [row] = await db
+		.select({
+			templateId: ndaTemplateVersion.templateId,
+			version: ndaTemplateVersion.version,
+			effectiveFrom: ndaTemplateVersion.effectiveFrom,
+			firstAcceptedAt: ndaTemplateVersion.firstAcceptedAt,
+			retiredAt: ndaTemplateVersion.retiredAt,
+			updatedAt: ndaTemplateVersion.updatedAt,
+			slug: ndaTemplate.slug
+		})
+		.from(ndaTemplateVersion)
+		.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
+		.where(eq(ndaTemplateVersion.id, versionId))
+		.for('update', { of: ndaTemplateVersion });
+	return row ?? null;
+}
+
+type LockedVersion = Awaited<ReturnType<typeof lockedVersion>>;
+
+/**
+ * The version a publish or retire runs on, checked against what the caller
+ * saw when it sent one. Either is optional: the console's buttons send none,
+ * and a pending action always carries the server's own (`pinUpdatedAt`).
+ */
+async function versionFor(
+	ctx: OpContext,
+	input: { versionId: string; expectedUpdatedAt?: string }
+) {
+	if (input.expectedUpdatedAt) {
+		await lockCurrent(ctx.db, ndaTemplateVersion, input.versionId, input.expectedUpdatedAt);
+	}
+	const row = await lockedVersion(ctx.db, input.versionId);
+	if (!row) throw new OpError('not_found');
+	return row;
+}
+
+const versionInput = z.object({
+	versionId: z.string().uuid(),
+	expectedUpdatedAt: expectedUpdatedAt.optional()
+});
+
+export const setAgreementBody = defineOperation({
+	name: 'agreements.set_body',
+	summary:
+		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out or empty is unchanged. The text of a published version waits for your person; a version somebody has accepted cannot change.",
+	role: 'approver',
+	input: z.object({
+		versionId: z.string().uuid(),
+		expectedUpdatedAt,
+		bodies: z.record(z.string(), textField(TRANSLATION_MAX))
+	}),
+	output: versionAdmin,
+	current: (ctx, input) => lockedVersion(ctx.db, input.versionId),
+	// The next requester signs whatever a published version says, retired or
+	// not (spec §The table): the owner's decision is that its text waits for
+	// the person. A draft is shown to nobody. An accepted version is refused
+	// for everyone by `run`, so it is not put to a person who could only
+	// confirm a refusal; a missing one is `run`'s not-found for the same reason.
+	agent: (_input, current: LockedVersion) =>
+		current?.effectiveFrom && !current.firstAcceptedAt ? 'confirm' : 'allowed',
+	describe: (_input, current) =>
+		`Change the text of version ${current!.version} of the agreement ${current!.slug}, which requesters are asked to sign`,
+	// The version moves with its text, so a change confirmed after another
+	// one fails as stale rather than overwriting what the person never read.
+	pin: pinUpdatedAt,
+	run: async (ctx, input) => {
+		await lockCurrent(ctx.db, ndaTemplateVersion, input.versionId, input.expectedUpdatedAt);
+		const { locales } = getConfig();
+		const unknown = Object.keys(input.bodies).find((locale) => !locales.includes(locale));
+		if (unknown) {
+			throw new OpError('invalid', {
+				field: 'bodies',
+				locale: unknown,
+				detail: `locale ${unknown} is not enabled`
+			});
+		}
+		// `firstAcceptedAt` is set by acceptance without moving `updated_at`, so a
+		// pending change confirmed after somebody signed passes the version check
+		// above and is refused here, under the row's lock.
+		const row = (await lockedVersion(ctx.db, input.versionId))!;
+		if (row.firstAcceptedAt) {
+			throw new OpError('precondition', { field: 'body', detail: 'immutable' });
+		}
+
+		const submitted = locales
+			.map((locale) => ({ locale, body: (input.bodies[locale] ?? '').trim() }))
+			.filter((entry) => entry.body.length > 0);
+		// Every body is checked before any is written, so a bad second locale
+		// leaves no first one behind under a refusal.
+		for (const entry of submitted) {
+			try {
+				parseAgreementBody(entry.body);
+			} catch (cause) {
+				if (cause instanceof MarkdownNotInSubset) {
+					throw new OpError('invalid', {
+						field: 'body',
+						locale: entry.locale,
+						detail: cause.nodeType
+					});
+				}
+				throw cause;
+			}
+		}
+		for (const entry of submitted) {
+			try {
+				await setVersionBody(ctx.db, input.versionId, entry.locale, entry.body);
+			} catch (cause) {
+				if (cause instanceof VersionImmutable) {
+					throw new OpError('precondition', { field: 'body', detail: 'immutable' });
+				}
+				throw cause;
+			}
+		}
+
+		await recordEvent(ctx.db, {
+			action: 'nda_template_version.updated',
+			...audited(ctx, 'nda_template_version', input.versionId),
+			meta: {
+				locales: submitted.map((entry) => entry.locale),
+				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+			}
+		});
+		return versionShape(ctx.db, row.templateId, input.versionId);
+	}
+});
+
+export const publishAgreementVersion = defineOperation({
+	name: 'agreements.publish_version',
+	summary:
+		'Publish a version once it has a text in every enabled locale: requesters are asked to sign it from then on. Waits for your person.',
+	role: 'approver',
+	input: versionInput,
+	output: versionAdmin,
+	current: (ctx, input) => lockedVersion(ctx.db, input.versionId),
+	// Publishing decides what every requester from now on signs (spec §The
+	// table). A version that is missing or already published is refused by
+	// `run` for everyone, so there is nothing to put to a person.
+	agent: (_input, current: LockedVersion) =>
+		current && !current.effectiveFrom ? 'confirm' : 'allowed',
+	describe: (_input, current) =>
+		`Publish version ${current!.version} of the agreement ${current!.slug}: requesters are asked to sign it from now on`,
+	// The text confirmed is the text published: a body changed in between
+	// moves the version and fails the confirmation as stale.
+	pin: pinUpdatedAt,
+	run: async (ctx, input) => {
+		const row = await versionFor(ctx, input);
+		// `publishVersion` would only move `effective_from` later, which can
+		// reorder which version `effectiveVersion` puts in force.
+		if (row.effectiveFrom) {
+			throw new OpError('precondition', { field: 'publish', detail: 'already-published' });
+		}
+		try {
+			await publishVersion(ctx.db, input.versionId, getConfig().locales);
+		} catch (cause) {
+			if (cause instanceof VersionIncomplete) {
+				throw new OpError('precondition', { field: 'publish', detail: 'incomplete' });
+			}
+			throw cause;
+		}
+		await recordEvent(ctx.db, {
+			action: 'nda_template_version.published',
+			...audited(ctx, 'nda_template_version', input.versionId),
+			meta: ctx.confirmedVia ? { confirmedVia: ctx.confirmedVia } : {}
+		});
+		return versionShape(ctx.db, row.templateId, input.versionId);
+	}
+});
+
+export const retireAgreementVersion = defineOperation({
+	name: 'agreements.retire_version',
+	summary:
+		'Retire a published version: requesters are no longer asked to sign it, and the version published before it is in force again if it is complete. Waits for your person.',
+	role: 'approver',
+	destructive: true,
+	input: versionInput,
+	output: versionAdmin,
+	current: (ctx, input) => lockedVersion(ctx.db, input.versionId),
+	// Retiring changes what requesters are asked to sign, and can leave them
+	// with nothing to sign at all (spec §The table). A version that is
+	// missing, a draft, or already retired is refused or left as it is by
+	// `run` for everyone, so there is nothing to put to a person.
+	agent: (_input, current: LockedVersion) =>
+		current?.effectiveFrom && !current.retiredAt ? 'confirm' : 'allowed',
+	describe: (_input, current) =>
+		`Retire version ${current!.version} of the agreement ${current!.slug}: requesters are no longer asked to sign it`,
+	pin: pinUpdatedAt,
+	run: async (ctx, input) => {
+		const row = await versionFor(ctx, input);
+		if (!row.effectiveFrom) {
+			throw new OpError('precondition', { field: 'retire', detail: 'not-published' });
+		}
+		// Already retired: a double submit, or a form from a stale tab. Nothing
+		// changed, so the append-only log records nothing.
+		if (await retireVersion(ctx.db, row.templateId, input.versionId)) {
+			await recordEvent(ctx.db, {
+				action: 'nda_template_version.retired',
+				...audited(ctx, 'nda_template_version', input.versionId),
+				meta: {
+					version: row.version,
+					...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+				}
+			});
+		}
+		return versionShape(ctx.db, row.templateId, input.versionId);
+	}
+});
+
 export const AGREEMENT_OPERATIONS = [
 	listAgreements,
 	getAgreement,
 	createAgreement,
 	updateAgreement,
 	setAgreementTranslations,
-	createAgreementVersion
+	createAgreementVersion,
+	setAgreementBody,
+	publishAgreementVersion,
+	retireAgreementVersion
 ];

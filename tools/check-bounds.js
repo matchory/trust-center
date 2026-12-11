@@ -261,7 +261,16 @@ export const CHECKS = [
 		id: 'template_id',
 		locale: true,
 		fields: ['agreements.set_translations:translations.*.*']
-	}))
+	})),
+	// A version's text, one row per locale, as `agreements.set_body` writes it.
+	{
+		table: 'nda_template_body',
+		column: 'body_md',
+		bound: TRANSLATION_MAX,
+		id: 'version_id',
+		locale: true,
+		fields: ['agreements.set_body:bodies.*']
+	}
 ];
 
 /**

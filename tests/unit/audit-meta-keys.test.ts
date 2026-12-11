@@ -267,6 +267,12 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
+		file: 'src/lib/server/ops/content/agreements.ts',
+		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
+		keys: ['confirmedVia'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
 		file: 'src/lib/server/content/documents.ts',
 		expr: 'input.confirmedVia && { confirmedVia: input.confirmedVia }',
 		keys: ['confirmedVia'],

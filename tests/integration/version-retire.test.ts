@@ -52,10 +52,14 @@ afterAll(async () => {
 async function retire(templateId: string, versionId: string): Promise<unknown> {
 	const { actions } =
 		await import('../../src/routes/(admin)/admin/agreements/[id=uuid]/versions/[versionId=uuid]/+page.server');
-	const event = fakeRequestEvent({
-		params: { id: templateId, versionId },
-		locals: { staff: { id: staffId } } as never
-	});
+	const event = {
+		...fakeRequestEvent({
+			params: { id: templateId, versionId },
+			locals: { staff: { id: staffId } } as never
+		}),
+		// The button's form, which posts nothing but itself.
+		request: new Request('https://trust.example.com/', { method: 'POST', body: new FormData() })
+	};
 	try {
 		return await (actions.retire as (event: unknown) => Promise<unknown>)(event);
 	} catch (cause) {

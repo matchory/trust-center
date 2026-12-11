@@ -56,6 +56,7 @@
 </section>
 
 <form method="POST" action="?/saveBody" use:enhance={guardSubmit} class="mb-6 grid gap-6">
+	<input type="hidden" name="expectedUpdatedAt" value={data.version.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-6">
 			{#each data.locales as locale (locale)}
