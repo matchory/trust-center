@@ -2,13 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { apiToken, auditEvent, scimUser, staffUser } from '../../src/lib/server/db/schema';
+import {
+	apiToken,
+	auditEvent,
+	oauthClient,
+	oauthGrant,
+	scimUser,
+	staffUser
+} from '../../src/lib/server/db/schema';
 import { createToken } from '../../src/lib/server/api/tokens';
 import {
 	createStaffSession,
 	upsertStaffUser,
 	validateStaffSession
 } from '../../src/lib/server/auth/session';
+import { createGrant } from '../../src/lib/server/oauth/grants';
 import { ScimError } from '../../src/lib/server/scim/protocol';
 import {
 	createScimUser,
@@ -25,6 +33,7 @@ let minter: string;
 
 const staffIds: string[] = [];
 const scimIds: string[] = [];
+const clientIds: string[] = [];
 
 beforeAll(async () => {
 	const url = process.env.TEST_DATABASE_URL;
@@ -50,6 +59,9 @@ beforeAll(async () => {
  */
 afterAll(async () => {
 	if (scimIds.length > 0) await db.delete(scimUser).where(inArray(scimUser.id, scimIds));
+	// A grant names its person and its client, neither with a cascade.
+	await db.delete(oauthGrant).where(inArray(oauthGrant.staffUserId, staffIds));
+	if (clientIds.length > 0) await db.delete(oauthClient).where(inArray(oauthClient.id, clientIds));
 	await db.delete(apiToken).where(eq(apiToken.id, actor.tokenId));
 	await db.delete(staffUser).where(inArray(staffUser.id, staffIds));
 	await close();
@@ -100,6 +112,36 @@ async function eventsFor(staffId: string) {
 }
 
 const uniqueName = () => `${randomUUID()}@acme.example`;
+
+/** An agent the staff member connected. */
+async function connectAgent(staffId: string): Promise<string> {
+	const [client] = await db
+		.insert(oauthClient)
+		.values({
+			clientIdUrl: `https://agent.example/client.json?${randomUUID()}`,
+			host: 'agent.example',
+			metadata: {},
+			fetchedAt: new Date(),
+			cacheUntil: new Date()
+		})
+		.returning();
+	clientIds.push(client!.id);
+	return createGrant(db, {
+		staffId,
+		clientId: client!.id,
+		clientHost: 'agent.example',
+		resource: 'https://trust.example.com/mcp'
+	});
+}
+
+async function grantState(grantId: string) {
+	const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, grantId));
+	const events = await db
+		.select({ actorType: auditEvent.actorType, meta: auditEvent.meta })
+		.from(auditEvent)
+		.where(and(eq(auditEvent.action, 'oauth_grant.revoked'), eq(auditEvent.subjectId, grantId)));
+	return { revokedAt: row!.revokedAt, events };
+}
 
 describe('deactivation', () => {
 	it('ends a linked staff member’s live session on the next request', async () => {
@@ -161,6 +203,34 @@ describe('deactivation', () => {
 		);
 
 		expect((await eventsFor(member.id)).map((event) => event.action)).toEqual(['staff.disabled']);
+	});
+
+	// `disabled_at` already stops the agent's next call; the grant ends too, so
+	// that letting the person back in does not bring their agents back with them.
+	it('ends the staff member’s agent connections, and a reactivation revives none', async () => {
+		const name = uniqueName();
+		const record = await provision(name);
+		const member = await staff(name);
+		const grantId = await connectAgent(member.id);
+
+		await deactivate(record.id);
+
+		const ended = await grantState(grantId);
+		expect(ended.revokedAt).not.toBeNull();
+		expect(ended.events).toEqual([
+			{
+				actorType: 'system',
+				meta: {
+					clientHost: 'agent.example',
+					resource: 'https://trust.example.com/mcp',
+					reason: 'scim_deactivated'
+				}
+			}
+		]);
+
+		await reactivate(record.id);
+
+		expect((await grantState(grantId)).revokedAt).toEqual(ended.revokedAt);
 	});
 
 	it('leaves alone a row another record has claimed', async () => {
