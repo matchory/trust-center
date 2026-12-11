@@ -442,6 +442,11 @@ describe('certification operations', () => {
 			code: 'invalid',
 			field: 'position'
 		});
+		// A slug is quoted in the description a person confirms.
+		expect(await refused({ slug: 'a'.repeat(201) })).toMatchObject({
+			code: 'invalid',
+			field: 'slug'
+		});
 		expect(
 			await caught(
 				run('certifications.create', inConsole(id), {
