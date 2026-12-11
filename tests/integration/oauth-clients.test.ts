@@ -99,6 +99,50 @@ describe('resolveClient', () => {
 		expect(calls).toHaveLength(1);
 	});
 
+	// The name and homepage are the client's own claims, shown on the consent
+	// page: a bidirectional override could make one read as another, a control
+	// character could break the line, and an unbounded name could crowd the page.
+	it('keeps a name and homepage fit to show, and stores them so', async () => {
+		const url = clientUrl();
+		const name = `\u202eGood\u202c Agent\u0007\u2066x\u2069${'y'.repeat(200)}`;
+		const { fetchDocument } = serving(
+			document(url, { client_name: name, client_uri: 'https://agent.example/about' })
+		);
+
+		const client = await resolveClient(db, url, {
+			fetchDocument,
+			resolveHost: async () => [PUBLIC]
+		});
+
+		expect(client.name).toMatch(/^Good Agentx(y)+$/);
+		expect(Array.from(client.name!).length).toBe(80);
+		expect(client.homepage).toBe('https://agent.example/about');
+		const [row] = await db.select().from(oauthClient).where(eq(oauthClient.clientIdUrl, url));
+		expect(row!.metadata).toMatchObject({
+			client_name: client.name,
+			client_uri: 'https://agent.example/about'
+		});
+	});
+
+	it.each([
+		['a name of nothing but control characters', { client_name: '\u0000\u202e\u0009' }],
+		['a homepage that is not https', { client_uri: 'http://agent.example/' }],
+		['a homepage that is not a URL', { client_uri: 'about the agent' }],
+		['a homepage with credentials', { client_uri: 'https://user:pw@agent.example/' }]
+	])('shows nothing for %s', async (_name, overrides) => {
+		const url = clientUrl();
+		const { fetchDocument } = serving(document(url, overrides));
+
+		const client = await resolveClient(db, url, {
+			fetchDocument,
+			resolveHost: async () => [PUBLIC]
+		});
+
+		expect(client.host).toBe(new URL(url).host);
+		if ('client_name' in overrides) expect(client.name).toBeNull();
+		if ('client_uri' in overrides) expect(client.homepage).toBeNull();
+	});
+
 	it('refuses http', async () => {
 		const url = clientUrl().replace('https:', 'http:');
 		const { fetchDocument } = serving({});
@@ -462,6 +506,7 @@ describe('sweepUnusedClients', () => {
 				clientId: granted,
 				clientHost: 'agent.example',
 				resource: 'https://trust.example.com/mcp',
+				consentedRole: 'admin',
 				revokedAt: new Date()
 			})
 			.returning({ id: oauthGrant.id });
@@ -486,6 +531,7 @@ describe('assertRedirectAllowed', () => {
 		clientIdUrl: 'https://agent.example/client.json',
 		host: 'agent.example',
 		name: null,
+		homepage: null,
 		redirectUris: ['https://agent.example/callback', 'http://127.0.0.1/callback']
 	};
 

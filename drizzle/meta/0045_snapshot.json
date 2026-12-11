@@ -1,5 +1,5 @@
 {
-  "id": "0441fe7b-ee04-467e-96ed-485203434d6b",
+  "id": "5e3f76e5-835d-4969-83ee-2531d98daa42",
   "prevId": "2b5781d9-2262-44b7-bca9-154342609a9c",
   "version": "7",
   "dialect": "postgresql",
@@ -5544,6 +5544,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "consented_role": {
+          "name": "consented_role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -5594,7 +5600,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "oauth_grant_consented_role_check": {
+          "name": "oauth_grant_consented_role_check",
+          "value": "\"oauth_grant\".\"consented_role\" IN ('admin', 'approver')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.oauth_token": {

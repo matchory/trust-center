@@ -30,7 +30,12 @@ test.beforeAll(async () => {
 		.values({
 			clientIdUrl,
 			host,
-			metadata: { client_id: clientIdUrl, client_name: 'Claude Code', redirect_uris: [REDIRECT] },
+			metadata: {
+				client_id: clientIdUrl,
+				client_name: 'Claude Code',
+				client_uri: `https://${host}/about`,
+				redirect_uris: [REDIRECT]
+			},
 			fetchedAt: new Date(),
 			cacheUntil: new Date(Date.now() + 3_600_000)
 		})
@@ -65,15 +70,28 @@ function query(state: string) {
 	}).toString();
 }
 
-test('consent page leads with the client host and states the role', async ({ page }) => {
+test('consent page names the client, where approving leads, and the role', async ({ page }) => {
 	await signInAsAdmin(page);
 	await page.goto(`/en/admin/oauth/consent?${query('s1')}`);
 
-	await expect(page.getByTestId('consent-heading')).toHaveText(`${host} wants to act as you`);
-	// The client's own name is secondary: it is the client's claim, the host is not.
-	await expect(page.getByTestId('consent-client-name')).toHaveText(
-		'It calls itself “Claude Code”.'
+	// The client as its document declares itself, with its homepage.
+	await expect(page.getByTestId('consent-heading')).toContainText(
+		/^Claude Code wants to access (this trust center|the trust center of .+)$/
 	);
+	await expect(page.getByTestId('consent-client-name')).toHaveText('Claude Code');
+	const homepage = page.getByTestId('consent-homepage');
+	await expect(homepage).toHaveAttribute('href', `https://${host}/about`);
+	await expect(homepage).toHaveAttribute('rel', 'noopener noreferrer nofollow');
+	await expect(homepage).toHaveAttribute('target', '_blank');
+	// What the client cannot choose: the destination in bold, both addresses in full.
+	const destination = page.getByTestId('consent-redirect-host');
+	await expect(destination).toHaveText('127.0.0.1:53682');
+	expect(await destination.evaluate((node) => node.tagName)).toBe('STRONG');
+	await expect(page.getByTestId('consent-destination')).toContainText(
+		'After approval you will be redirected to 127.0.0.1:53682. Only approve if you recognise and trust this destination.'
+	);
+	await expect(page.getByTestId('consent-redirect-uri')).toHaveText(REDIRECT);
+	await expect(page.getByTestId('consent-client-id')).toHaveText(clientIdUrl);
 	await expect(page.getByTestId('consent-resource')).toHaveText(
 		'It connects through the MCP server.'
 	);
@@ -125,7 +143,7 @@ test('authorize without a staff session goes through sign-in and back to consent
 	if (await idpConsent.isVisible().catch(() => false)) await idpConsent.click();
 
 	await expect(page).toHaveURL(/\/admin\/oauth\/consent\?/, { timeout: 20_000 });
-	await expect(page.getByTestId('consent-heading')).toContainText(host);
+	await expect(page.getByTestId('consent-client-id')).toContainText(host);
 });
 
 test('a consent form not issued to this session is refused', async ({ page, request }) => {

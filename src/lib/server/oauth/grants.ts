@@ -2,7 +2,9 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import { oauthGrant, staffUser } from '../db/schema';
+import type { Role } from '../ops/define';
 import { rejectGrantPendingActions } from '../ops/pending';
+import { lowerRole } from '../ops/run';
 
 /**
  * A person's consent for one client to act as them against one resource
@@ -10,7 +12,15 @@ import { rejectGrantPendingActions } from '../ops/pending';
  */
 export async function createGrant(
 	db: Db,
-	input: { staffId: string; clientId: string; clientHost: string; resource: string; ip?: string }
+	input: {
+		staffId: string;
+		clientId: string;
+		clientHost: string;
+		resource: string;
+		/** The role the consent page showed, which is the most the agent acts with. */
+		consentedRole: Role;
+		ip?: string;
+	}
 ): Promise<string> {
 	const [row] = await db
 		.insert(oauthGrant)
@@ -18,7 +28,8 @@ export async function createGrant(
 			staffUserId: input.staffId,
 			clientId: input.clientId,
 			clientHost: input.clientHost,
-			resource: input.resource
+			resource: input.resource,
+			consentedRole: input.consentedRole
 		})
 		.returning({ id: oauthGrant.id });
 	await recordEvent(db, {
@@ -111,19 +122,23 @@ export interface GrantRow {
 	staffName: string;
 	clientHost: string;
 	resource: string;
+	/** What the agent acts with now: the lower of the consented role and the person's. */
+	role: Role;
 	createdAt: Date;
 	lastUsedAt: Date | null;
 }
 
 /** Live grants, a person's own or (no `staffId`) everyone's, newest first. */
 export async function listGrants(db: Db, input: { staffId?: string } = {}): Promise<GrantRow[]> {
-	return db
+	const rows = await db
 		.select({
 			id: oauthGrant.id,
 			staffUserId: oauthGrant.staffUserId,
 			staffName: staffUser.name,
 			clientHost: oauthGrant.clientHost,
 			resource: oauthGrant.resource,
+			consentedRole: oauthGrant.consentedRole,
+			staffRole: staffUser.role,
 			createdAt: oauthGrant.createdAt,
 			lastUsedAt: oauthGrant.lastUsedAt
 		})
@@ -136,6 +151,10 @@ export async function listGrants(db: Db, input: { staffId?: string } = {}): Prom
 			)
 		)
 		.orderBy(desc(oauthGrant.createdAt));
+	return rows.map(({ consentedRole, staffRole, ...row }) => ({
+		...row,
+		role: lowerRole(consentedRole as Role, staffRole as Role)
+	}));
 }
 
 /** The grant's person, for a revocation's authorisation. */

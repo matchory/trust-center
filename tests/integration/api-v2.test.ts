@@ -120,7 +120,8 @@ async function connected(resource = `${BASE}/api/v2`) {
 		staffId,
 		clientId: clientRowId,
 		clientHost: 'agent.example',
-		resource
+		resource,
+		consentedRole: 'admin'
 	});
 	grants.push(grantId);
 	const verifier = randomBytes(32).toString('base64url');
@@ -141,13 +142,21 @@ async function connected(resource = `${BASE}/api/v2`) {
 /** The route, called as SvelteKit calls it. */
 async function route(
 	operation: string,
-	init: { token?: string; body?: unknown; raw?: string; contentType?: string; method?: string }
+	init: {
+		token?: string;
+		body?: unknown;
+		raw?: string;
+		contentType?: string;
+		method?: string;
+		ua?: string;
+	}
 ): Promise<{ status: number; headers: Headers; body: unknown }> {
 	const { POST, GET } = await import('../../src/routes/api/v2/[operation]/+server');
 	const headers: Record<string, string> = {
 		'content-type': init.contentType ?? 'application/json'
 	};
 	if (init.token) headers.authorization = `Bearer ${init.token}`;
+	if (init.ua) headers['user-agent'] = init.ua;
 	const method = init.method ?? 'POST';
 	const request = new Request(`${BASE}/api/v2/${operation}`, {
 		method,
@@ -313,6 +322,25 @@ describe('/api/v2', () => {
 		});
 	});
 
+	// The approver connected it; promoted since, they have not consented to more.
+	it('a promotion after consent leaves an admin-only call a 403', async () => {
+		const { db, schema } = await modules();
+		const agent = await connected();
+		await db
+			.update(schema.staffUser)
+			.set({ role: 'admin' })
+			.where(eq(schema.staffUser.id, agent.staffId));
+		await db
+			.update(schema.oauthGrant)
+			.set({ consentedRole: 'approver' })
+			.where(eq(schema.oauthGrant.id, agent.grantId));
+
+		const { status, body } = await route('test_api.admin_only', { token: agent.token, body: {} });
+
+		expect(status).toBe(403);
+		expect(body).toMatchObject({ code: 'forbidden' });
+	});
+
 	it('a disabled person’s token is a 401', async () => {
 		const { db, schema } = await modules();
 		const agent = await connected();
@@ -411,5 +439,145 @@ describe('/api/v2/openapi.json', () => {
 			.sort();
 		expect(Object.keys(document.paths).sort()).toEqual(expected);
 		expect(document.paths['/test_api.admin_only']!.post['x-required-role']).toBe('admin');
+	});
+
+	// What the document says must be what the route does: each answer a POST
+	// to an operation can get, an empty body where the route reads one as `{}`,
+	// and how to connect.
+	it('states the answers, the body and the connection as the route has them', async () => {
+		const { openApiDocument } = await import('../../src/lib/server/ops/openapi');
+		const { getOperation, listOperations } = await import('../../src/lib/server/ops/index');
+		const document = openApiDocument(BASE, listOperations()) as unknown as {
+			paths: Record<
+				string,
+				{ post: { requestBody: { required: boolean }; responses: Record<string, unknown> } }
+			>;
+			components: { securitySchemes: { oauth: { description: string } } };
+		};
+
+		for (const [path, { post }] of Object.entries(document.paths)) {
+			expect(Object.keys(post.responses).sort(), path).toEqual(
+				['200', '202', '400', '401', '403', '404', '409', '413', '415', '429'].sort()
+			);
+			const op = getOperation(path.slice(1))!;
+			expect(post.requestBody.required, path).toBe(!op.input.safeParse({}).success);
+		}
+		expect(document.paths['/test_api.admin_only']!.post.requestBody.required).toBe(false);
+		expect(document.paths['/controls.create']!.post.requestBody.required).toBe(true);
+
+		const { description } = document.components.securitySchemes.oauth;
+		expect(description).toContain(`exactly one \`resource\`, \`${BASE}/api/v2\``);
+		expect(description).toContain('Client ID Metadata Document');
+	});
+
+	// The route answers an empty body as `{}`; the document says it may be empty.
+	it('an operation that takes nothing is called with an empty body', async () => {
+		const { token } = await connected();
+		const { status } = await route('controls.list', { token });
+		expect(status).toBe(200);
+	});
+});
+
+/**
+ * A bearer token this server issued, refused (operations spec §Audit): worth
+ * a record, as a refused code or refresh token is, and bounded as those are.
+ * A string it never issued says nothing about any connection and records
+ * nothing.
+ */
+describe('a refused bearer token', () => {
+	async function refusals(ua: string) {
+		const { db, schema } = await modules();
+		return db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'oauth_grant.access_token_refused'),
+					eq(schema.auditEvent.ua, ua)
+				)
+			);
+	}
+	async function expire(grantId: string) {
+		const { db, schema } = await modules();
+		await db
+			.update(schema.oauthToken)
+			.set({ expiresAt: new Date(Date.now() - 1000) })
+			.where(and(eq(schema.oauthToken.grantId, grantId), eq(schema.oauthToken.kind, 'access')));
+	}
+
+	it.each([
+		['access_expired', async (agent: { grantId: string }) => expire(agent.grantId)],
+		[
+			'grant_revoked',
+			async (agent: { grantId: string }) => {
+				const { db, schema } = await modules();
+				await db
+					.update(schema.oauthGrant)
+					.set({ revokedAt: new Date() })
+					.where(eq(schema.oauthGrant.id, agent.grantId));
+			}
+		],
+		[
+			'person_disabled',
+			async (agent: { staffId: string }) => {
+				const { db, schema } = await modules();
+				await db
+					.update(schema.staffUser)
+					.set({ disabledAt: new Date() })
+					.where(eq(schema.staffUser.id, agent.staffId));
+			}
+		]
+	] as const)('is recorded with the reason %s', async (reason, spoil) => {
+		const agent = await connected();
+		await spoil(agent);
+		const ua = `refused-${randomUUID()}`;
+
+		const { status } = await route('controls.list', { token: agent.token, body: {}, ua });
+
+		expect(status).toBe(401);
+		expect(await refusals(ua)).toMatchObject([
+			{
+				actorType: 'system',
+				subjectType: 'oauth_grant',
+				subjectId: agent.grantId,
+				ip: '203.0.113.9',
+				meta: { clientHost: 'agent.example', reason }
+			}
+		]);
+	});
+
+	it('is recorded with the reason wrong_resource for a token for /mcp', async () => {
+		const agent = await connected(`${BASE}/mcp`);
+		const ua = `refused-${randomUUID()}`;
+
+		expect((await route('controls.list', { token: agent.token, body: {}, ua })).status).toBe(401);
+
+		expect(await refusals(ua)).toMatchObject([
+			{ subjectId: agent.grantId, meta: { clientHost: 'agent.example', reason: 'wrong_resource' } }
+		]);
+	});
+
+	it('records nothing for a string this server never issued', async () => {
+		const agent = await connected();
+		await expire(agent.grantId);
+		const ua = `refused-${randomUUID()}`;
+
+		expect((await route('controls.list', { token: 'tca_forged', body: {}, ua })).status).toBe(401);
+		expect((await route('controls.list', { token: agent.token, body: {}, ua })).status).toBe(401);
+
+		// The forged one came first; only the issued one is in the log.
+		expect(await refusals(ua)).toMatchObject([{ subjectId: agent.grantId }]);
+	});
+
+	it('records at most five an hour for one connection', async () => {
+		const agent = await connected();
+		await expire(agent.grantId);
+		const ua = `refused-${randomUUID()}`;
+
+		for (let i = 0; i < 7; i++) {
+			expect((await route('controls.list', { token: agent.token, body: {}, ua })).status).toBe(401);
+		}
+
+		expect(await refusals(ua)).toHaveLength(5);
 	});
 });

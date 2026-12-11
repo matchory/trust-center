@@ -295,6 +295,9 @@ test('an event made through an agent names the agent beside the person', async (
 	await gotoAdmin(page, `/en/admin/audit?action=${action}`);
 	const row = page.locator('tbody tr').first();
 	await expect(row).toContainText('through agent claude.ai');
+	// The sentence names the agent, not the person in person.
+	await expect(row.getByTestId(/^audit-subject-/)).toContainText('(claude.ai)');
+	await expect(row.getByTestId(/^audit-subject-/)).toContainText('the agent of');
 	await page.locator('[data-testid^="audit-details-"]').first().locator('summary').click();
 	await expect(page.locator('[data-testid$="-expanded"]').first()).toContainText(
 		"the IP address and browser are those of the agent's connection"

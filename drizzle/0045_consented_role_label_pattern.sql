@@ -1,3 +1,7 @@
+-- Hand-extended: a grant made before this column existed has no record of the role its consent page showed. It is backfilled with the lower role, so no existing connection gains anything; one that acted as admin acts as approver until its person connects it again.
+ALTER TABLE "oauth_grant" ADD COLUMN "consented_role" text;--> statement-breakpoint
+UPDATE "oauth_grant" SET "consented_role" = 'approver';--> statement-breakpoint
+ALTER TABLE "oauth_grant" ALTER COLUMN "consented_role" SET NOT NULL;--> statement-breakpoint
 -- Hand-written: rows written before the constraint are put in normal form
 -- first. Where a normal and a non-normal spelling of one fact (pattern and
 -- label) both exist, normalising would collide with
@@ -17,4 +21,5 @@ WHERE "duplicate"."label_id" = "kept"."label_id"
 		OR ("kept"."asserted_at", "kept"."id") < ("duplicate"."asserted_at", "duplicate"."id")
 	);--> statement-breakpoint
 UPDATE "domain_label" SET "pattern" = lower(btrim("pattern")) WHERE "pattern" <> lower(btrim("pattern"));--> statement-breakpoint
-ALTER TABLE "domain_label" ADD CONSTRAINT "domain_label_pattern_normal" CHECK ("domain_label"."pattern" = lower(btrim("domain_label"."pattern")));
+ALTER TABLE "domain_label" ADD CONSTRAINT "domain_label_pattern_normal" CHECK ("domain_label"."pattern" = lower(btrim("domain_label"."pattern")));--> statement-breakpoint
+ALTER TABLE "oauth_grant" ADD CONSTRAINT "oauth_grant_consented_role_check" CHECK ("oauth_grant"."consented_role" IN ('admin', 'approver'));

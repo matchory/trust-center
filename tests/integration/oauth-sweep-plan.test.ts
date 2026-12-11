@@ -51,7 +51,8 @@ beforeAll(async () => {
 		staffId,
 		clientId: client!.id,
 		clientHost: 'agent.example',
-		resource: 'https://trust.example.com/mcp'
+		resource: 'https://trust.example.com/mcp',
+		consentedRole: 'admin'
 	});
 	fixture = { staffId, clientId: client!.id, grantId };
 });

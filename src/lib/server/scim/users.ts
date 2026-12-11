@@ -1,6 +1,7 @@
 import { and, asc, count, eq, isNull, ne, sql } from 'drizzle-orm';
 import { scimUser, staffSession, staffUser } from '../db/schema';
 import { recordEvent } from '../audit';
+import { revokeStaffGrants } from '../oauth/grants';
 import { applyPatch, ScimError, USER_SCHEMA } from './protocol';
 import type { UserFields, UserFilter } from './protocol';
 import type { Db } from '../db';
@@ -104,6 +105,10 @@ async function enforce(
 				.update(staffSession)
 				.set({ revokedAt: new Date() })
 				.where(and(eq(staffSession.staffUserId, staff.id), isNull(staffSession.revokedAt)));
+			// Ended, not only refused while `disabled_at` is set: a reactivation
+			// lets the person back in, and must not bring their agents back with
+			// them. In this transaction, so a deactivation that rolls back ends none.
+			await revokeStaffGrants(tx as unknown as Db, { staffId: staff.id, reason });
 
 			if (staff.disabledAt !== null) continue;
 		} else {

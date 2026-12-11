@@ -74,3 +74,14 @@ test('with agents off, no spelling of an agent path reaches its route', async ({
 		expect(response.status(), `${method} ${path}`).toBe(404);
 	}
 });
+
+test('with agents off, a preflight to an agent path is a 404 with no CORS header', async ({
+	request
+}) => {
+	const response = await request.fetch('/mcp', {
+		method: 'OPTIONS',
+		headers: { origin: 'https://agent-ui.example', 'access-control-request-method': 'POST' }
+	});
+	expect(response.status()).toBe(404);
+	expect(response.headers()['access-control-allow-origin']).toBeUndefined();
+});

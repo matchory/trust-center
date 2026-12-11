@@ -47,9 +47,19 @@ export const oauthGrant = pgTable(
 		resource: text('resource').notNull(),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
-		revokedAt: timestamp('revoked_at', { withTimezone: true })
+		revokedAt: timestamp('revoked_at', { withTimezone: true }),
+		/**
+		 * The role the consent page said the agent would act with. The agent acts
+		 * with the lower of this and the person's role at the time of each call,
+		 * so a promotion reaches an agent only through a new consent, and a
+		 * demotion at once. No default: a grant states what was consented to.
+		 */
+		consentedRole: text('consented_role').notNull()
 	},
-	(table) => [index('oauth_grant_staff_user_idx').on(table.staffUserId)]
+	(table) => [
+		index('oauth_grant_staff_user_idx').on(table.staffUserId),
+		check('oauth_grant_consented_role_check', sql`${table.consentedRole} IN ('admin', 'approver')`)
+	]
 );
 
 export const OAUTH_TOKEN_KINDS = ['code', 'access', 'refresh'] as const;

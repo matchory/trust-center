@@ -8,8 +8,9 @@ import { clientIp } from '#lib/server/http/client-ip.ts';
 import { mcpMaxBodyBytes } from '#lib/server/mcp/limits.ts';
 import { buildMcpServer } from '#lib/server/mcp/server.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
-import { verifyAccessToken } from '#lib/server/oauth/tokens.ts';
+import { recordTokenRefusal, verifyAccessToken } from '#lib/server/oauth/tokens.ts';
 import type { Role } from '#lib/server/ops/define.ts';
+import { lowerRole } from '#lib/server/ops/run.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
@@ -58,12 +59,17 @@ export const POST: RequestHandler = async (event) => {
 	const bearer = /^Bearer ([^ ]+)$/i.exec(header)?.[1];
 	if (!bearer) return unauthorized();
 
+	const caller = {
+		ip: clientIp(event) ?? undefined,
+		ua: request.headers.get('user-agent') ?? undefined
+	};
 	let who: Awaited<ReturnType<typeof verifyAccessToken>>;
 	try {
 		who = await verifyAccessToken(db, bearer, `${config.baseUrl}/mcp`);
 	} catch (cause) {
-		if (cause instanceof OAuthError) return unauthorized('invalid_token');
-		throw cause;
+		if (!(cause instanceof OAuthError)) throw cause;
+		await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
+		return unauthorized('invalid_token');
 	}
 
 	// Read here, once, and handed to the transport parsed: it answers a batch of
@@ -94,23 +100,28 @@ export const POST: RequestHandler = async (event) => {
 	}
 	if (malformed) return rpcError(400, -32700, 'Parse error: Invalid JSON');
 
-	// The role for the tool list; `runOperation` reads it again on every call.
+	// The role for the tool list, capped by the consent as `runOperation` caps
+	// it again on every call.
 	const [person] = await db
 		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
 		.from(staffUser)
 		.where(eq(staffUser.id, who.staffId));
-	if (!person || person.disabledAt) return unauthorized('invalid_token');
+	if (!person || person.disabledAt) {
+		const cause = new OAuthError('invalid_token', 'person disabled');
+		await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
+		return unauthorized('invalid_token');
+	}
 
 	const server = buildMcpServer({
 		db,
 		actor: {
 			staffId: who.staffId,
-			role: person.role as Role,
+			role: lowerRole(person.role as Role, who.consentedRole),
 			via: { kind: 'oauth', grantId: who.grantId, clientHost: who.clientHost }
 		},
 		locale: config.defaultLocale,
-		ip: clientIp(event) ?? undefined,
-		ua: request.headers.get('user-agent') ?? undefined
+		ip: caller.ip,
+		ua: caller.ua
 	});
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,

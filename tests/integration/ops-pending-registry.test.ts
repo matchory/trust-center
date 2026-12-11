@@ -67,7 +67,8 @@ it('confirms a real controls.update with only ops/pending loaded', async () => {
 			staffUserId: staffId,
 			clientId: client!.id,
 			clientHost: 'agent.example',
-			resource: 'x'
+			resource: 'x',
+			consentedRole: 'admin'
 		})
 		.returning();
 	cleanup.push(() => db.delete(schema.oauthGrant).where(eq(schema.oauthGrant.id, grant!.id)));

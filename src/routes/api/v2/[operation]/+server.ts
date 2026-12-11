@@ -6,7 +6,7 @@ import { staffUser } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { mcpMaxBodyBytes } from '#lib/server/mcp/limits.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
-import { verifyAccessToken } from '#lib/server/oauth/tokens.ts';
+import { recordTokenRefusal, verifyAccessToken } from '#lib/server/oauth/tokens.ts';
 import { getOperation } from '#lib/server/ops/index.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
 import { OP_ERROR_STATUS } from '#lib/server/ops/http.ts';
@@ -50,12 +50,17 @@ export const POST: RequestHandler = async (event) => {
 	const bearer = /^Bearer ([^ ]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
 	if (!bearer) return unauthorized();
 
+	const caller = {
+		ip: clientIp(event) ?? undefined,
+		ua: request.headers.get('user-agent') ?? undefined
+	};
 	let who: Awaited<ReturnType<typeof verifyAccessToken>>;
 	try {
 		who = await verifyAccessToken(db, bearer, `${config.baseUrl}/api/v2`);
 	} catch (cause) {
-		if (cause instanceof OAuthError) return unauthorized('invalid_token');
-		throw cause;
+		if (!(cause instanceof OAuthError)) throw cause;
+		await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
+		return unauthorized('invalid_token');
 	}
 
 	// The same allowance as `/mcp`, in its own bucket. A grant is for one
@@ -72,7 +77,11 @@ export const POST: RequestHandler = async (event) => {
 		.select({ disabledAt: staffUser.disabledAt })
 		.from(staffUser)
 		.where(eq(staffUser.id, who.staffId));
-	if (!person || person.disabledAt) return unauthorized('invalid_token');
+	if (!person || person.disabledAt) {
+		const cause = new OAuthError('invalid_token', 'person disabled');
+		await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
+		return unauthorized('invalid_token');
+	}
 
 	const op = getOperation(params.operation);
 	if (!op) return json(new OpError('not_found', { detail: 'no such operation' }).toJSON(), 404);
@@ -97,8 +106,7 @@ export const POST: RequestHandler = async (event) => {
 		staffId: who.staffId,
 		via: { kind: 'oauth' as const, grantId: who.grantId, clientHost: who.clientHost }
 	};
-	const ip = clientIp(event) ?? undefined;
-	const ua = request.headers.get('user-agent') ?? undefined;
+	const { ip, ua } = caller;
 	try {
 		const output = await runOperation(op, actor, input, {
 			db,

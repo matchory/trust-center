@@ -164,8 +164,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'pending_action.failed': ['operation', 'confirmedVia', 'error'],
 	// --- Agents' grants (src/lib/server/oauth/grants.ts) ---------------------
 	// The client's host and the resource, never a token. `reason` on a
-	// revocation the server made itself: `code_reused`, `refresh_reused`, or
-	// `scim_inactive` for a sign-in refused as deactivated.
+	// revocation the server made itself: `code_reused`, `refresh_reused`,
+	// `scim_inactive` for a sign-in refused as deactivated, `no_role` for one
+	// refused for want of a group, `scim_deactivated` for a SCIM deactivation.
 	'oauth_grant.created': ['clientHost', 'resource'],
 	'oauth_grant.revoked': ['clientHost', 'resource', 'reason'],
 	// A spent refresh token's one extra set inside the grace period
@@ -182,6 +183,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'oauth_grant.code_exchange_refused': ['clientHost', 'reason'],
 	'oauth_grant.token_refreshed': ['clientHost'],
 	'oauth_grant.refresh_refused': ['clientHost', 'reason'],
+	// An access token this server issued, refused at `/mcp` or `/api/v2`
+	// (src/lib/server/oauth/tokens.ts `recordTokenRefusal`); the same keys.
+	'oauth_grant.access_token_refused': ['clientHost', 'reason'],
 	// An agent's call to an operation its person's role or the operation's
 	// agent mode refuses (src/lib/server/mcp/server.ts).
 	'mcp.call_refused': ['operation', 'clientHost'],

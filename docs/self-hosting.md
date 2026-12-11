@@ -2327,7 +2327,12 @@ maps, such as emails and names, are accepted and ignored.
 
 Staff can connect an AI agent, such as Claude Code, to the console through the
 Model Context Protocol. The agent acts **as the person who connected it, with
-that person's full role**, and the audit log names both.
+the role the consent page named**, and the audit log names both. If the
+person's role changes later, the agent acts with the lower of the two: a
+demotion reaches it at once, and a promotion only once the person connects it
+again. The Agents page shows the role each connection acts with. A connection
+made before the consented role was recorded is counted as an approver's: an
+admin whose agent needs more connects it again.
 
 ### Turning it on
 
@@ -2343,15 +2348,32 @@ agent runs: from the person's machine for a local client.
 Add `<BASE_URL>/mcp` to the client as a remote MCP server. The client finds
 this deployment's authorization server on its own, and sends the person to a
 consent page in the console (signing them in first if needed). The page names
-the client **by the host of its metadata document**, which its operator cannot
-choose freely; the name the client gives itself is shown only underneath.
-**Allow** connects it; **Deny** connects nothing.
+the client as its metadata document declares itself, with a link to the
+homepage the document names; both are the client's own claim, with control and
+direction-changing characters removed. Beneath them it says, in bold, which
+host approving sends the person to, and shows the full redirect address and
+the client's id (the address of its metadata document) — what tells two
+clients on one host apart. It shows no logo: the console loads no image from
+another site. **Approve** connects it; **Cancel** connects nothing.
 
 A client identifies itself with a Client ID Metadata Document: its client id is
 the HTTPS URL of a JSON document about it. This deployment fetches that document
 itself, only from public addresses, with a 16 KiB and three-second limit, and
 caches it for between five minutes and a day. There is no dynamic client
 registration, so a client that needs one cannot connect.
+
+### Clients in a browser
+
+A client that runs in a web page on another origin can connect too. The
+discovery documents (`/.well-known/oauth-authorization-server` and
+`/.well-known/oauth-protected-resource/*`), `/oauth/token`, `/oauth/revoke`,
+`/mcp` and `/api/v2` (its OpenAPI document included) answer any origin
+(`Access-Control-Allow-Origin: *`) and answer its preflight. None of them reads
+a cookie, and none ever allows credentials, so a page gains nothing from its
+visitor being signed in to the console. The authorization endpoint, the
+consent page and every console and portal page send no CORS header at all. If
+your reverse proxy (§8) adds or strips CORS headers, leave these paths to the
+application.
 
 ### What an agent can do
 
@@ -2419,15 +2441,20 @@ serves integrations with API tokens (§15), and this one acts as a person.
   field at fault where there is one: 400 `invalid`, 403 `forbidden`, 404
   `not_found`, 409 `conflict` or `precondition`. A request that waits for its
   person answers **202** `confirmation_required` with the pending action's id.
-  No answer is cached.
+  The route's own refusals carry `{"error": …}` instead: 401 without a token
+  this API accepts, 413 for a body over the limit, 415 for one that is not
+  `application/json`, and 429 past `MCP_RATE_LIMIT_PER_MINUTE`. An operation
+  that needs no input may be called with an empty body. No answer is cached.
 
 ### How long a connection lasts, and ending one
 
 A connected agent keeps working until its person's last sign-in is older than
 `AGENT_SIGNIN_MAX_AGE_DAYS` (seven by default); then the person signs in again
 and reconnects it. Signing in also re-reads their role from your identity
-provider, so a demotion reaches the agent at the latest by then. Disabling a
-person, through SCIM (§15) or otherwise, stops their agent on its next call.
+provider, so a demotion reaches the agent at the latest by then. Deactivating
+a person through SCIM (§15) ends their connections at once, and reactivating
+them later does not bring any back. A sign-in refused because the person is no
+longer in either group (§4) ends their connections too.
 
 **Disconnect** on the Agents page ends a connection at once, and rejects
 anything it was still waiting on. Each person sees and ends their own; an admin
@@ -2445,8 +2472,19 @@ the agent.
 
 ### In the audit log
 
-An event made through an agent reads as the person, followed by "through agent"
-and the client's host. Its IP address and browser are those of the agent's
+An event made through an agent names the person followed by "through agent"
+and the client's host, and its sentence is the agent's: "the agent of
+l.reiter (claude.ai) renewed its tokens", "the agent of l.reiter (claude.ai)
+updated control mfa". Its IP address and browser are those of the agent's
 connection, not of the person. The archive carries both as format version 2
 (§13).
+
+A credential this server issued that is turned away is recorded too, with the
+system as the actor, the reason, and the address it came from: a refused
+sign-in code or renewal at `/oauth/token`, and an access token refused at
+`/mcp` or `/api/v2` because it expired, its connection ended, it is for the
+other of the two, or its person is disabled. For one connection, at most five
+refusals an hour are recorded at the token endpoint and five at `/mcp` and
+`/api/v2`, so a client retrying cannot fill the log. A token this server never
+issued is answered the same way and recorded nowhere.
 

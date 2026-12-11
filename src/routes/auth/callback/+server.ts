@@ -1,4 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import {
 	completeLogin,
@@ -18,6 +19,7 @@ import {
 } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { staffUser } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { revokeStaffGrants } from '#lib/server/oauth/grants.ts';
 import { reconcileLogin } from '#lib/server/scim/users.ts';
@@ -134,6 +136,16 @@ export const GET: RequestHandler = async (event) => {
 			ua,
 			meta: { oidcSub: sub, email, groups }
 		});
+		// The row this sign-in would have updated, by the key `upsertStaffUser`
+		// writes it under: the IdP's verified subject, never the address, which
+		// the IdP may hand to somebody else. A person removed from every group
+		// has no role left to lend an agent, and `disabled_at`, the one thing a
+		// refresh and `/mcp` read, is not set by this refusal.
+		const [known] = await db
+			.select({ id: staffUser.id })
+			.from(staffUser)
+			.where(eq(staffUser.oidcSub, sub));
+		if (known) await revokeStaffGrants(db, { staffId: known.id, reason: 'no_role' });
 		error(403, 'Your account is not a member of a group authorised to use this trust center.');
 	}
 

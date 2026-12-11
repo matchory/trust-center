@@ -108,20 +108,31 @@ afterAll(async () => {
 	}
 });
 
-/** A connected agent for a fresh approver: their grant and an access token. */
-async function connected() {
+type Role = 'admin' | 'approver';
+
+/**
+ * A connected agent for a fresh person, an approver unless `role` says
+ * otherwise, who consented to the role they hold: their grant and an access
+ * token. `staffId` connects another agent for a person who already has one.
+ */
+async function connected(input: { role?: Role; staffId?: string } = {}) {
 	const { db, schema, createGrant, issueCode, exchangeCode } = await modules();
-	const staffId = await seedStaff(db);
-	staff.push(staffId);
+	const staffId = input.staffId ?? (await seedStaff(db));
+	if (!input.staffId) staff.push(staffId);
 	await db
 		.update(schema.staffUser)
-		.set({ lastLoginAt: new Date() })
+		.set({ lastLoginAt: new Date(), ...(input.role && { role: input.role }) })
+		.where(eq(schema.staffUser.id, staffId));
+	const [person] = await db
+		.select({ role: schema.staffUser.role })
+		.from(schema.staffUser)
 		.where(eq(schema.staffUser.id, staffId));
 	const grantId = await createGrant(db, {
 		staffId,
 		clientId: clientRowId,
 		clientHost: 'agent.example',
-		resource: `${BASE}/mcp`
+		resource: `${BASE}/mcp`,
+		consentedRole: person!.role as Role
 	});
 	grants.push(grantId);
 	const verifier = randomBytes(32).toString('base64url');
@@ -196,6 +207,53 @@ describe('/mcp', () => {
 		);
 		expect(response.status).toBe(401);
 		expect(response.headers.get('www-authenticate')).toMatch(/error="invalid_token"/);
+	});
+
+	// As at the JSON API: a token this server issued is recorded when refused,
+	// a string it never issued is not.
+	it('a refused token this server issued is recorded, a forged one is not', async () => {
+		const { db, schema } = await modules();
+		const agent = await connected();
+		await db
+			.update(schema.oauthToken)
+			.set({ expiresAt: new Date(Date.now() - 1000) })
+			.where(
+				and(eq(schema.oauthToken.grantId, agent.grantId), eq(schema.oauthToken.kind, 'access'))
+			);
+		const ua = `refused-${randomUUID()}`;
+		const call = (token: string) =>
+			route(
+				new Request(`${BASE}/mcp`, {
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${token}`,
+						'content-type': 'application/json',
+						'user-agent': ua
+					},
+					body: '{}'
+				})
+			);
+
+		expect((await call('tca_forged')).status).toBe(401);
+		expect((await call(agent.token)).status).toBe(401);
+
+		const events = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'oauth_grant.access_token_refused'),
+					eq(schema.auditEvent.ua, ua)
+				)
+			);
+		expect(events).toMatchObject([
+			{
+				actorType: 'system',
+				subjectId: agent.grantId,
+				ip: '203.0.113.9',
+				meta: { clientHost: 'agent.example', reason: 'access_expired' }
+			}
+		]);
 	});
 
 	it('tools/list for an approver lists controls_* and answers_*', async () => {
@@ -328,6 +386,64 @@ describe('/mcp', () => {
 			meta: { operation: 'test_mcp.admin_only' }
 		});
 		await sdk.close();
+	});
+
+	describe('the role a person consented to', () => {
+		async function setRole(staffId: string, role: Role) {
+			const { db, schema } = await modules();
+			await db.update(schema.staffUser).set({ role }).where(eq(schema.staffUser.id, staffId));
+		}
+		/** The role the Agents page shows the connection acting with. */
+		async function shownRole(agent: { staffId: string; grantId: string }) {
+			const { db } = await modules();
+			const { listGrants } = await import('../../src/lib/server/oauth/grants');
+			const rows = await listGrants(db, { staffId: agent.staffId });
+			return rows.find((row) => row.id === agent.grantId)?.role;
+		}
+		async function adminOnly(token: string) {
+			const sdk = await client(token);
+			const names = (await sdk.listTools()).tools.map((tool) => tool.name);
+			const result = await sdk.callTool({ name: 'test_mcp_admin_only', arguments: {} });
+			await sdk.close();
+			return { listed: names.includes('test_mcp_admin_only'), result };
+		}
+
+		it('a promotion gives an existing agent nothing', async () => {
+			const agent = await connected({ role: 'approver' });
+			await setRole(agent.staffId, 'admin');
+
+			const { listed, result } = await adminOnly(agent.token);
+
+			expect(result.isError).toBe(true);
+			expect(parsed(result)).toMatchObject({ code: 'forbidden' });
+			expect(listed).toBe(false);
+			expect(await shownRole(agent)).toBe('approver');
+		});
+
+		it('a demotion reaches an existing agent at once', async () => {
+			const agent = await connected({ role: 'admin' });
+			expect((await adminOnly(agent.token)).listed).toBe(true);
+			await setRole(agent.staffId, 'approver');
+
+			const { listed, result } = await adminOnly(agent.token);
+
+			expect(result.isError).toBe(true);
+			expect(parsed(result)).toMatchObject({ code: 'forbidden' });
+			expect(listed).toBe(false);
+			expect(await shownRole(agent)).toBe('approver');
+		});
+
+		it('a consent given after a promotion acts with the new role', async () => {
+			const first = await connected({ role: 'approver' });
+			await setRole(first.staffId, 'admin');
+
+			const again = await connected({ staffId: first.staffId });
+			const { listed, result } = await adminOnly(again.token);
+
+			expect(result.isError).toBeFalsy();
+			expect(listed).toBe(true);
+			expect(await shownRole(again)).toBe('admin');
+		});
 	});
 
 	it('an unknown tool is an error, not a crash', async () => {

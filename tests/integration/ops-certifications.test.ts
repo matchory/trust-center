@@ -83,7 +83,8 @@ async function agentOf(staffId: string) {
 			staffUserId: staffId,
 			clientId: client!.id,
 			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp'
+			resource: 'https://trust.example.com/mcp',
+			consentedRole: 'admin'
 		})
 		.returning({ id: schema.oauthGrant.id });
 	grants.push(grant!.id);

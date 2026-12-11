@@ -91,7 +91,8 @@ async function setup(resource = MCP) {
 		staffId,
 		clientId: client!.id,
 		clientHost: 'agent.example',
-		resource
+		resource,
+		consentedRole: 'admin'
 	});
 	grants.push(grantId);
 	return { staffId, grantId, clientIdUrl: client!.clientIdUrl, resource };
@@ -257,7 +258,8 @@ describe('authorization codes', () => {
 		expect(await verifyAccessToken(db, tokens.access_token, MCP)).toEqual({
 			staffId: context.staffId,
 			grantId: context.grantId,
-			clientHost: 'agent.example'
+			clientHost: 'agent.example',
+			consentedRole: 'admin'
 		});
 	});
 
@@ -959,6 +961,7 @@ describe('consent', () => {
 				clientIdUrl: client!.clientIdUrl,
 				host: 'agent.example',
 				name: null,
+				homepage: null,
 				redirectUris: [REDIRECT]
 			},
 			redirectUri: REDIRECT,
@@ -983,13 +986,17 @@ describe('consent', () => {
 
 		// Both at once, as a double click sends them, then once more.
 		const codes = await Promise.all([
-			approveAuthorization(db, request(codeVerifier), { staffId }),
-			approveAuthorization(db, request(codeVerifier), { staffId })
+			approveAuthorization(db, request(codeVerifier), { staffId, role: 'approver' }),
+			approveAuthorization(db, request(codeVerifier), { staffId, role: 'approver' })
 		]);
-		codes.push(await approveAuthorization(db, request(codeVerifier), { staffId }));
+		codes.push(
+			await approveAuthorization(db, request(codeVerifier), { staffId, role: 'approver' })
+		);
 
 		const rows = await grantsOf();
 		expect(rows).toHaveLength(1);
+		const [grant] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, rows[0]!.id));
+		expect(grant!.consentedRole).toBe('approver');
 		const created = await db
 			.select()
 			.from(auditEvent)
@@ -1019,7 +1026,10 @@ describe('consent', () => {
 	it('the same form submitted again after its code lapsed is a new grant, with its event', async () => {
 		const { staffId, request, grantsOf } = await consentRequest();
 		const codeVerifier = verifier();
-		const first = await approveAuthorization(db, request(codeVerifier), { staffId });
+		const first = await approveAuthorization(db, request(codeVerifier), {
+			staffId,
+			role: 'approver'
+		});
 		const lapse = (ms: number) =>
 			db
 				.update(oauthToken)
@@ -1028,7 +1038,7 @@ describe('consent', () => {
 
 		// About to lapse, but not yet: still the same consent.
 		await lapse(5000);
-		await approveAuthorization(db, request(codeVerifier), { staffId });
+		await approveAuthorization(db, request(codeVerifier), { staffId, role: 'approver' });
 		expect(await grantsOf()).toHaveLength(1);
 
 		// Every code of that consent lapsed: a consent of its own.
@@ -1041,7 +1051,7 @@ describe('consent', () => {
 					(await grantsOf()).map((row) => row.id)
 				)
 			);
-		await approveAuthorization(db, request(codeVerifier), { staffId });
+		await approveAuthorization(db, request(codeVerifier), { staffId, role: 'approver' });
 
 		const rows = await grantsOf();
 		expect(rows).toHaveLength(2);
@@ -1063,8 +1073,8 @@ describe('consent', () => {
 	it('another request from the same client is another grant', async () => {
 		const { staffId, request, grantsOf } = await consentRequest();
 
-		await approveAuthorization(db, request(verifier()), { staffId });
-		await approveAuthorization(db, request(verifier()), { staffId });
+		await approveAuthorization(db, request(verifier()), { staffId, role: 'approver' });
+		await approveAuthorization(db, request(verifier()), { staffId, role: 'approver' });
 
 		expect(await grantsOf()).toHaveLength(2);
 	});

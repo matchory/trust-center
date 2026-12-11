@@ -271,7 +271,8 @@ it("lists an agent's pending action only while MCP is on", async () => {
 			staffUserId: staffId,
 			clientId: client!.id,
 			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp'
+			resource: 'https://trust.example.com/mcp',
+			consentedRole: 'admin'
 		})
 		.returning({ id: oauthGrant.id });
 	agentRows.grants.push(grant!.id);

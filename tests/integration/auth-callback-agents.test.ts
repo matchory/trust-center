@@ -95,17 +95,21 @@ async function person(overrides: { disabledAt?: Date } = {}) {
 		staffId: row!.id,
 		clientId: client!.id,
 		clientHost: 'agent.example',
-		resource: `${BASE}/mcp`
+		resource: `${BASE}/mcp`,
+		consentedRole: 'admin'
 	});
 	return { id: row!.id, sub, username, email: row!.email, grantId };
 }
 
-async function signIn(who: { sub: string; username: string; email: string }) {
+async function signIn(
+	who: { sub: string; username: string; email: string },
+	groups: string[] = ['trust-center-admins']
+) {
 	claims = {
 		sub: who.sub,
 		email: who.email,
 		name: 'A Person',
-		groups: ['trust-center-admins'],
+		groups,
 		preferred_username: who.username
 	};
 	const { GET } = await import('../../src/routes/auth/callback/+server');
@@ -199,5 +203,45 @@ describe('the sign-in callback and a person’s agents', () => {
 			actorType: 'system',
 			meta: { clientHost: 'agent.example', reason: 'scim_inactive' }
 		});
+	});
+
+	// Removed from every group at the IdP: the sign-in is refused before any
+	// row is written, but the row it would have written is the one the subject
+	// already names, and its agents must not outlive the person's access.
+	it('a sign-in refused for want of a role ends the person’s agents', async () => {
+		const { db, schema } = await modules();
+		const who = await person();
+		const other = await person();
+
+		expect(await signIn(who, ['somewhere-else'])).toMatchObject({ status: 403 });
+
+		expect((await after(who)).revokedAt).not.toBeNull();
+		const events = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'oauth_grant.revoked'),
+					eq(schema.auditEvent.subjectId, who.grantId)
+				)
+			);
+		expect(events).toHaveLength(1);
+		expect(events[0]).toMatchObject({
+			actorType: 'system',
+			meta: { clientHost: 'agent.example', reason: 'no_role' }
+		});
+		expect((await after(other)).revokedAt).toBeNull();
+	});
+
+	it('a sign-in refused for want of a role by someone never seen ends nothing', async () => {
+		const who = await person();
+
+		const answer = await signIn(
+			{ sub: `sub-${randomUUID()}`, username: 'nobody', email: who.email },
+			[]
+		);
+
+		expect(answer).toMatchObject({ status: 403 });
+		expect((await after(who)).revokedAt).toBeNull();
 	});
 });
