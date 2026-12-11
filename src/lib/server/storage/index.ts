@@ -74,8 +74,10 @@ export function getStorage(): StorageAdapter {
  * region or key stops a deploy instead of waiting to be found at the first
  * upload. A write rather than a `HEAD`: a bucket `HEAD` needs `s3:ListBucket`,
  * and without that permission a `HEAD` on a missing object answers 403, the
- * same as bad credentials. The adapter needs only get, put and delete on
- * objects, and this check asks for no more.
+ * same as bad credentials. The request path needs only get, put and delete
+ * on objects, and this check asks for no more. `storage:sweep` also lists
+ * (`s3:ListBucket`); that is not probed here, because a key without it serves
+ * every request correctly and only the daily sweep fails, which logs why.
  */
 export async function verifyStorage(storage: StorageAdapter, bucket: string): Promise<void> {
 	try {

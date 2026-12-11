@@ -286,11 +286,16 @@ so the container needs no volume and can be replaced or moved freely.
   *not found*, so a document whose file has gone missing fails with a server
   error rather than a plain "not found", and the error looks the same as wrong
   credentials.
-- **One deployment per bucket or prefix.** The sweep deletes every object
-  older than a day that this deployment's database does not name. Two
-  deployments sharing a bucket under the same prefix delete each other's
-  files, and so does one started against an empty or a different database:
-  to it, every file is one no row names.
+- **One deployment per bucket or prefix, and one database per store.** The
+  sweep deletes objects older than a day that this deployment's database does
+  not name. Two deployments sharing a bucket under the same prefix, or a
+  `STORAGE_DIR`, would delete each other's files, and so would one started
+  against an empty or a different database, or a database restored without
+  its files: to it, those files are ones no row names. It guards against the
+  last three: a run that finds the database naming none of the old files, or
+  more than 100 unnamed, deletes nothing and logs `storage:sweep` at level
+  `error`. Under that bound it cannot tell, so restore the database and the
+  files from the same moment.
 - **Checked at startup.** The app writes a one-byte object and deletes it
   again before it serves anything. If either fails, it logs
   `Storage check failed for bucket "…"` with the HTTP status (or `timeout`,
@@ -474,7 +479,7 @@ no scheduler to configure.
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
-| `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. At most 1,000 per run, recorded in the audit log as one event with the count. It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
+| `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
 than one replica is safe: a second instance whose tick overlaps skips that round

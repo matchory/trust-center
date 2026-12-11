@@ -165,10 +165,28 @@ describe('sweepStorage', () => {
 		expect(await sweepEvents()).toBe(before);
 	});
 
-	it('deletes no more than its limit in one run', async () => {
-		for (let index = 0; index < 3; index += 1) await object(2 * DAY);
+	it('deletes nothing when the database names none of the old objects', async () => {
+		// A deployment started against an empty or another database: to it,
+		// every file is one no row names.
+		const kept = [await object(2 * DAY), await object(2 * DAY)];
 
-		expect(await sweepStorage(db, storage, { limit: 2 })).toBe(2);
-		expect(await sweepStorage(db, storage, { limit: 2 })).toBe(1);
+		expect(await sweepStorage(db, storage)).toBe(0);
+		for (const key of kept) expect(await storage.stat(key)).not.toBeNull();
+	});
+
+	it('deletes nothing when more objects are unnamed than leftovers explain', async () => {
+		const byFile = await object(2 * DAY);
+		await namedByFile(byFile);
+		const kept = [await object(2 * DAY), await object(2 * DAY), await object(2 * DAY)];
+		const before = await sweepEvents();
+
+		// A database restored without its files names fewer than the store holds.
+		expect(await sweepStorage(db, storage, { maxUnnamed: 2 })).toBe(0);
+		for (const key of kept) expect(await storage.stat(key)).not.toBeNull();
+		expect(await sweepEvents()).toBe(before);
+
+		// The same store, within the bound, is swept.
+		expect(await sweepStorage(db, storage, { maxUnnamed: 3 })).toBe(3);
+		expect(await storage.stat(byFile)).not.toBeNull();
 	});
 });
