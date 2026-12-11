@@ -130,14 +130,6 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		expr: 'action',
 		actions: ['event_endpoint.created', 'event_endpoint.updated', 'event_endpoint.deleted'],
 		note: 'recordEndpointEvent’s `action` parameter, whose type annotation is these three.'
-	},
-	{
-		file: 'src/lib/server/admin/actions.ts',
-		expr: '`${opts.type}.deleted`',
-		actions: [],
-		note:
-			'removeAction, which no route calls: every content type whose deletion reads nothing ' +
-			'first deletes through its operation now. A new caller adds the action it writes here.'
 	}
 ];
 

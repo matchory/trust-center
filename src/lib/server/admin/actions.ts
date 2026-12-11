@@ -1,7 +1,6 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import type { ActionFailure, RequestEvent } from '@sveltejs/kit';
 import type { z } from 'zod';
-import { localizePath } from '../../i18n/locale';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import { getDb } from '../db/instance';
@@ -288,44 +287,5 @@ export function saveTranslationsAction(opts: SaveTranslationsOptions) {
 		});
 
 		return { saved: true };
-	};
-}
-
-interface RemoveOptions {
-	/** Action prefix, e.g. `'answer'` → `answer.deleted`. */
-	type: string;
-	/** Audit subject type, when it differs from the action prefix (see `SaveMetaOptions`). */
-	subjectType?: string;
-	/** Deletes the row and says whether one went. */
-	remove: (db: Db, id: string) => Promise<boolean>;
-	/** Locale-free path of the list the editor returns to. */
-	redirectTo: string;
-}
-
-/**
- * delete → recordEvent → back to the list, for a content type whose deletion
- * needs nothing read first. The event is written only when a row went: the log
- * is append-only, so a second submit of the same form, or a POST from a stale
- * tab, must not add a deletion that did not happen. Either way the operator
- * lands on the list, where the record is not.
- *
- * Rules and groups do not use this: they read the row before deleting it,
- * because the audit event is where its content survives.
- */
-export function removeAction(opts: RemoveOptions) {
-	return async (event: AdminEvent) => {
-		const db = getDb();
-
-		if (await opts.remove(db, event.params.id)) {
-			await recordEvent(db, {
-				action: `${opts.type}.deleted`,
-				actor: { type: 'staff', id: event.locals.staff!.id },
-				subjectType: opts.subjectType ?? opts.type,
-				subjectId: event.params.id,
-				ip: clientIp(event) ?? undefined
-			});
-		}
-
-		redirect(303, localizePath(opts.redirectTo, event.locals.locale));
 	};
 }
