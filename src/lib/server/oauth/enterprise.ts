@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { decodeJwt } from 'jose';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
@@ -123,9 +123,24 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 	const client = await resolveClient(db, CLAUDE_CLIENT_ID, { ...input.clientFetch, now });
 
 	return db.transaction(async (tx) => {
-		// First, and in this transaction: the same assertion presented twice at
-		// once waits here on the other's uncommitted row and finds it spent, and
-		// an exchange that fails later leaves its id unspent.
+		// The person first, as a consent's approval and a SCIM deactivation lock
+		// them, and always before any grant row, in the order that deactivation
+		// takes them, so the two cannot deadlock. A deactivation in flight either
+		// waits for this grant to commit and then revokes it, or committed first
+		// and is seen here: checked outside, it could revoke the live grants and
+		// miss the one this exchange is about to create.
+		const [person] = await tx
+			.select({ disabledAt: staffUser.disabledAt })
+			.from(staffUser)
+			.where(eq(staffUser.id, staffId))
+			.for('update');
+		if (!person || person.disabledAt !== null) {
+			throw new OAuthError('access_denied', 'person disabled');
+		}
+
+		// In this transaction: the same assertion presented twice at once waits
+		// here on the other's uncommitted row and finds it spent, and an exchange
+		// that fails later leaves its id unspent.
 		const spent = await tx
 			.insert(oauthAssertionJti)
 			.values({ issuer: verified.issuer, jti: verified.jti, expiresAt: verified.expiresAt })
@@ -133,11 +148,10 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 			.returning({ jti: oauthAssertionJti.jti });
 		if (spent.length === 0) throw new OAuthError('invalid_grant', 'assertion already used');
 
-		const identity = and(
+		const connection = and(
 			eq(oauthGrant.staffUserId, staffId),
 			eq(oauthGrant.clientId, client.id),
-			eq(oauthGrant.resource, verified.resource),
-			eq(oauthGrant.issuer, verified.issuer)
+			eq(oauthGrant.resource, verified.resource)
 		);
 		// Revocation sticks (spec §Revocation sticks): the latest issuer grant,
 		// read here and locked, not before the transaction. Read earlier, a
@@ -145,16 +159,14 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 		// this exchange would mint a fresh one, undoing it. Locked, a revocation
 		// either commits first and is seen (Postgres re-reads a locked row's
 		// newest version), or waits and ends the grant this token belongs to.
-		// Consent grants (null issuer) are outside it: revoking one is about the
-		// consent, not about what the organisation's Claude may do.
+		// Of any issuer: a person who revoked Claude did not mean only the one
+		// organisation, and a second trusted one must not reconnect it. Consent
+		// grants (null issuer) are outside it: revoking one is about the consent,
+		// not about what the organisation's Claude may do.
 		const [latest] = await tx
-			.select({
-				id: oauthGrant.id,
-				revokedAt: oauthGrant.revokedAt,
-				reallowedAt: oauthGrant.reallowedAt
-			})
+			.select({ revokedAt: oauthGrant.revokedAt, reallowedAt: oauthGrant.reallowedAt })
 			.from(oauthGrant)
-			.where(identity)
+			.where(and(connection, isNotNull(oauthGrant.issuer)))
 			.orderBy(desc(oauthGrant.createdAt), desc(oauthGrant.id))
 			.limit(1)
 			.for('no key update');
@@ -162,10 +174,18 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 			throw new OAuthError('access_denied', 'revoked in the trust center');
 		}
 
-		let grantId = latest && !latest.revokedAt ? latest.id : undefined;
+		// Reused and created per issuer, as the live-grant index keys them.
+		const identity = and(connection, eq(oauthGrant.issuer, verified.issuer));
+		const [live] = await tx
+			.select({ id: oauthGrant.id })
+			.from(oauthGrant)
+			.where(and(identity, isNull(oauthGrant.revokedAt)))
+			.for('no key update');
+
+		let grantId = live?.id;
 		if (!grantId) {
-			// Two first exchanges at once both find nothing to lock; the live-grant
-			// index makes the second insert wait for the first and then do nothing.
+			// The person's lock already serialises two first exchanges; the
+			// live-grant index is what holds if that ever stops being so.
 			const [created] = await tx
 				.insert(oauthGrant)
 				.values({
@@ -197,14 +217,14 @@ async function exchange(db: Db, input: ExchangeInput): Promise<AccessTokenRespon
 				});
 			} else {
 				// The racing exchange's grant, committed by now.
-				const [live] = await tx
+				const [raced] = await tx
 					.select({ id: oauthGrant.id })
 					.from(oauthGrant)
 					.where(and(identity, isNull(oauthGrant.revokedAt)))
 					.for('no key update');
 				// Revoked in the moment between its commit and this read.
-				if (!live) throw new OAuthError('access_denied', 'revoked in the trust center');
-				grantId = live.id;
+				if (!raced) throw new OAuthError('access_denied', 'revoked in the trust center');
+				grantId = raced.id;
 			}
 		}
 

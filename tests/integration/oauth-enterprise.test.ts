@@ -36,7 +36,9 @@ const API = `${BASE}/api/v2`;
 // another run's leftovers can never read as this one's.
 const ISS = `https://identity.anthropic.com/issuers/test-${randomUUID()}`;
 const OTHER_ISS = `https://identity.anthropic.com/issuers/other-${randomUUID()}`;
-issuers.push(ISS, OTHER_ISS);
+// The sweep's rows only, so no exchange's spent id is counted among them.
+const SWEEP_ISS = `https://identity.anthropic.com/issuers/sweep-${randomUUID()}`;
+issuers.push(ISS, OTHER_ISS, SWEEP_ISS);
 
 let key: { privateKey: CryptoKey; jwk: JWK };
 const keys = async () => ({ keys: [key.jwk] });
@@ -472,6 +474,47 @@ describe('exchangeAssertion', () => {
 			await onlyGrant(id);
 		});
 
+		it('when a SCIM deactivation lands while the exchange is under way', async () => {
+			const { id, email } = await person();
+			// No grant yet, so the deactivation has nothing to revoke: only the
+			// exchange's own check can stop the grant it is about to create.
+			const deactivatingFirst = new Proxy(db, {
+				get(inner, property) {
+					if (property === 'transaction') {
+						return async (run: (tx: Db) => Promise<unknown>) => {
+							await inner
+								.update(staffUser)
+								.set({ disabledAt: new Date() })
+								.where(eq(staffUser.id, id));
+							await revokeStaffGrants(inner, { staffId: id, reason: 'scim_deactivated' });
+							return inner.transaction((tx) => run(tx as unknown as Db));
+						};
+					}
+					const value = Reflect.get(inner, property, inner);
+					return typeof value === 'function' ? value.bind(inner) : value;
+				}
+			});
+
+			expect(await refusal(exchange(await assertion(email), {}, deactivatingFirst))).toMatchObject({
+				code: 'access_denied',
+				description: 'person disabled'
+			});
+			await db.update(staffUser).set({ disabledAt: null }).where(eq(staffUser.id, id));
+			expect((await grantsOf(id)).filter((row) => row.revokedAt === null)).toEqual([]);
+		});
+
+		it('across trusted issuers', async () => {
+			const { id, email } = await person();
+			const both = { trustedIssuers: [ISS, OTHER_ISS] };
+			await exchange(await assertion(email), both);
+			await revokeGrant(db, { grantId: (await onlyGrant(id)).id, byStaffId: id });
+
+			expect(
+				await refusal(exchange(await assertion(email, { iss: OTHER_ISS }), both))
+			).toMatchObject({ code: 'access_denied', description: 'revoked in the trust center' });
+			await onlyGrant(id);
+		});
+
 		it('after a SCIM disable and re-enable', async () => {
 			const { id, email } = await person();
 			await exchange(await assertion(email));
@@ -546,15 +589,15 @@ describe('exchangeAssertion', () => {
 		const expired = `expired-${randomUUID()}`;
 		const live = `live-${randomUUID()}`;
 		await db.insert(oauthAssertionJti).values([
-			{ issuer: OTHER_ISS, jti: expired, expiresAt: new Date(now.getTime() - 1000) },
-			{ issuer: OTHER_ISS, jti: live, expiresAt: new Date(now.getTime() + 60_000) }
+			{ issuer: SWEEP_ISS, jti: expired, expiresAt: new Date(now.getTime() - 1000) },
+			{ issuer: SWEEP_ISS, jti: live, expiresAt: new Date(now.getTime() + 60_000) }
 		]);
 		await sweepOAuthTokens(db, now);
 
 		const left = await db
 			.select({ jti: oauthAssertionJti.jti })
 			.from(oauthAssertionJti)
-			.where(eq(oauthAssertionJti.issuer, OTHER_ISS));
+			.where(eq(oauthAssertionJti.issuer, SWEEP_ISS));
 		expect(left).toEqual([{ jti: live }]);
 	});
 });
