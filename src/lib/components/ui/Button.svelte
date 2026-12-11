@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
+	import { submitGuard } from '#lib/admin/submit-guard.svelte.ts';
 
 	// The anchor attributes are narrowed to those the button type does not
 	// already claim. A plain intersection makes `type` the intersection of
@@ -47,6 +48,12 @@
 			' disabled:border-line disabled:bg-panel-muted disabled:text-ink-faint' +
 			(className ? ` ${className}` : '')
 	);
+
+	// A button that submits is unavailable while a guarded form on the page is
+	// still saving: its own form would be sent with a version about to change
+	// (see `guardSubmit`). Only ever true in the browser, so the page a server
+	// renders, and one without JavaScript, is the same as it was.
+	let held = $derived((rest.type ?? 'submit') === 'submit' && submitGuard.busy);
 </script>
 
 {#if href}
@@ -60,7 +67,13 @@
 		{@render children()}
 	</a>
 {:else}
-	<button data-variant={variant} data-size={size} {...rest as HTMLButtonAttributes} class={classes}>
+	<button
+		data-variant={variant}
+		data-size={size}
+		{...rest as HTMLButtonAttributes}
+		disabled={Boolean(rest.disabled) || held}
+		class={classes}
+	>
 		{@render children()}
 	</button>
 {/if}

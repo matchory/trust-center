@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import FileDropzone from '#lib/components/ui/FileDropzone.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
+	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -12,7 +14,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import Ban from '@lucide/svelte/icons/ban';
 	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
-	import { FONT_WEIGHTS } from '#lib/content-types.ts';
+	import { FONT_WEIGHTS, HOME_LEAD_MAX, HOME_TITLE_MAX } from '#lib/content-types.ts';
 	import { contrastRatio, WCAG_AA_TEXT } from '#lib/contrast.ts';
 	import { formatDateTime, formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -52,6 +54,14 @@
 	// below).
 	let ratio = $derived(contrastRatio(primary, surface));
 	let passes = $derived(ratio >= WCAG_AA_TEXT);
+
+	// Both fields are optional, so "missing" here means "shows the product's
+	// own text", which is what the chip's count tells the operator.
+	const homeCompleteness = (locale: string) => ({
+		missing: [data.branding.homeTitle[locale], data.branding.homeLead[locale]].filter((v) => !v)
+			.length,
+		total: 2
+	});
 </script>
 
 <PageHeader title={m.admin_branding()} />
@@ -100,6 +110,32 @@
 					<Input type="email" name="contactEmail" value={data.branding.contactEmail ?? ''} />
 				</Field>
 			</div>
+		</Panel>
+
+		<Panel title={m.admin_branding_home()}>
+			<LocaleTabs locales={data.locales} initial={data.locale} completeness={homeCompleteness}>
+				{#snippet children(locale)}
+					<div class="grid gap-4">
+						<Field label={m.admin_branding_home_title()} hint={m.admin_branding_home_title_hint()}>
+							<Input
+								data-testid="branding-home-title-{locale}"
+								name="homeTitle.{locale}"
+								maxlength={HOME_TITLE_MAX}
+								value={data.branding.homeTitle[locale] ?? ''}
+							/>
+						</Field>
+						<Field label={m.admin_branding_home_lead()} hint={m.admin_branding_home_lead_hint()}>
+							<Textarea
+								data-testid="branding-home-lead-{locale}"
+								name="homeLead.{locale}"
+								rows={3}
+								maxlength={HOME_LEAD_MAX}
+								value={data.branding.homeLead[locale] ?? ''}
+							/>
+						</Field>
+					</div>
+				{/snippet}
+			</LocaleTabs>
 		</Panel>
 
 		<Panel title={m.admin_branding_colours()}>

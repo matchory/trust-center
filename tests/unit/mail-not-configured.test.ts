@@ -56,7 +56,11 @@ async function load(url: string | undefined) {
 }
 
 describe('mail with no SMTP_URL', () => {
-	it('refuses to build an adapter, with a named error', async () => {
+	// Its own budget: the first `load` in the file is the cold import of the
+	// mail and jobs graphs through Vite's module runner, and it took 2.2 to 4.7s
+	// with other suites running beside it. The later cases reuse the transform
+	// cache and take tens of milliseconds, so only this one needs the allowance.
+	it('refuses to build an adapter, with a named error', { timeout: 20_000 }, async () => {
 		const { mail } = await load(undefined);
 
 		expect(() => mail.getMailer()).toThrowError(mail.MailNotConfigured);

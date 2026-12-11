@@ -231,6 +231,18 @@ describe('the default ramps in app.css', () => {
 		}
 	});
 
+	// The equality above holds for any derivation, a greying one included, so the
+	// dark values are also pinned as literals. Lifted by blending toward white the
+	// default teal was `#7f99a5`, a blue-grey; lifted on a grey with its offset
+	// scaled (`withLuminance`) it keeps the brand's hue at the same luminance.
+	it('lift the default teal into the dark band without greying it', () => {
+		expect(root.get('--ui-dark-accent')).toBe('#2fa1c0');
+		expect(root.get('--ui-dark-accent-hover')).toBe('#37badc');
+		expect(root.get('--ui-dark-accent-surface')).toBe('#08303b');
+		expect(root.get('--ui-dark-action')).toBe('#2fa1c0');
+		expect(root.get('--ui-dark-action-hover')).toBe('#37badc');
+	});
+
 	it('give the action the values actionRamp derives with no action colour set', () => {
 		const ramp = actionRamp(parseBranding({}))!;
 
