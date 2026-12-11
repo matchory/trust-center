@@ -1,12 +1,16 @@
 <script lang="ts" generics="Row extends { id: string }">
-	import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight } from '@lucide/svelte';
+	import { enhance } from '$app/forms';
+	import { ArrowDown, ArrowUp, ArrowUpDown, ArrowRight, ChevronRight } from '@lucide/svelte';
 	import { createTable, type SortingState } from '@tanstack/svelte-table';
 	import {
 		columnDefsFrom,
 		TABLE_FEATURES,
 		HIDE_BELOW,
-		type AdminColumn
+		type AdminColumn,
+		type RowAction
 	} from '#lib/admin/table.ts';
+	import Button from '#lib/components/ui/Button.svelte';
+	import RowMenu from '#lib/components/admin/RowMenu.svelte';
 	import SegmentedFilter from '#lib/components/ui/SegmentedFilter.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -25,7 +29,8 @@
 		expand = null,
 		aside = null,
 		rowClass = () => '',
-		density = 'default'
+		density = 'default',
+		actions = null
 	}: {
 		rows: readonly Row[];
 		columns: readonly AdminColumn<NoInfer<Row>>[];
@@ -113,6 +118,14 @@
 		 * third that matches neither.
 		 */
 		density?: 'default' | 'dense';
+		/**
+		 * A trailing column of what an operator can do to each row
+		 * (`REDESIGN-ROW-AFFORDANCES`): A1's and A2's `Review` / `Open →`, A4's
+		 * `…`. One shape for every screen, decided here by count — a row with one
+		 * action shows it as itself, a row with several shows a `…` menu, a row
+		 * with none shows nothing. Absent, the table has no such column.
+		 */
+		actions?: ((row: Row) => readonly RowAction[]) | null;
 	} = $props();
 
 	let query = $state('');
@@ -194,7 +207,7 @@
 	// The toggle column counts. Every `colspan` below is this rather than
 	// `columns.length`, which was right only while the table had no column of
 	// its own.
-	let columnSpan = $derived(columns.length + (expand ? 1 : 0));
+	let columnSpan = $derived(columns.length + (expand ? 1 : 0) + (actions ? 1 : 0));
 
 	// One predicate for both placements, so a bar can never render in neither.
 	let hasBar = $derived(Boolean(segments || searchText || aside));
@@ -202,7 +215,80 @@
 	// Row-invariant, so it resolves once rather than once per row — the audit
 	// log renders a hundred of them.
 	let revealClass = $derived(expand ? 'reveals-next:table-row' : '');
+
+	// The record an action is about, for a screen reader: out of its row, a
+	// column of "Review" is the same link over and over. A composed label rather
+	// than a hidden span beside the text: whitespace between the two ends up in
+	// the accessible name ("Open : …"). It starts with the visible text, so what
+	// a person sees is still what they can say to voice control.
+	const named = (item: RowAction) => (item.context ? `${item.label}: ${item.context}` : undefined);
 </script>
+
+<!-- A row's only action, drawn as itself. `secondary` for a button, never
+     `primary`: A10 allows one filled button per page, and a column of them is a
+     column of them. -->
+{#snippet lone(item: RowAction)}
+	{#if 'href' in item}
+		{#if item.kind === 'button'}
+			<Button
+				href={item.href}
+				size="sm"
+				variant="secondary"
+				data-testid={item.testId}
+				aria-label={named(item)}
+			>
+				{item.label}
+			</Button>
+		{:else}
+			<a
+				href={item.href}
+				data-testid={item.testId}
+				aria-label={named(item)}
+				class="inline-flex items-center gap-1 text-sm text-accent underline-offset-4 hover:underline"
+			>
+				{item.label}
+				<ArrowRight size={14} aria-hidden="true" />
+			</a>
+		{/if}
+	{:else}
+		<form method="POST" action={item.action} use:enhance class="inline">
+			{#each Object.entries(item.fields) as [name, value] (name)}
+				<input type="hidden" {name} {value} />
+			{/each}
+			<Button
+				size="sm"
+				variant={item.tone === 'danger' ? 'danger' : 'secondary'}
+				data-testid={item.testId}
+				aria-label={named(item)}
+			>
+				{item.label}
+			</Button>
+		</form>
+	{/if}
+{/snippet}
+
+<!-- One entry of the `…` menu. `RowMenu` pads its direct children, so a form
+     gives its padding to the button inside it, which then fills the entry. -->
+{#snippet menuItem(item: RowAction)}
+	{#if 'href' in item}
+		<a href={item.href} data-testid={item.testId} aria-label={named(item)}>{item.label}</a>
+	{:else}
+		<form method="POST" action={item.action} use:enhance class="!p-0">
+			{#each Object.entries(item.fields) as [name, value] (name)}
+				<input type="hidden" {name} {value} />
+			{/each}
+			<button
+				data-testid={item.testId}
+				aria-label={named(item)}
+				class="w-full cursor-pointer px-3 py-2 text-left {item.tone === 'danger'
+					? 'text-danger'
+					: ''}"
+			>
+				{item.label}
+			</button>
+		</form>
+	{/if}
+{/snippet}
 
 {#snippet bar()}
 	<div
@@ -286,6 +372,13 @@
 						{/if}
 					</th>
 				{/each}
+				{#if actions}
+					<!-- A1, A2 and A4 draw no heading over the action column; a table
+					     still needs one for a screen reader to say what the cells are. -->
+					<th class="{CELL_X[density]} py-2.5">
+						<span class="sr-only">{m.admin_row_actions_header()}</span>
+					</th>
+				{/if}
 			</tr>
 		</thead>
 		<tbody>
@@ -322,6 +415,18 @@
 							{:else if cell}{@render cell(row.original, column.key)}{/if}
 						</td>
 					{/each}
+					{#if actions}
+						{@const list = actions(row.original)}
+						<td class="{CELL_PADDING[density]} text-right align-middle whitespace-nowrap">
+							{#if list.length === 1}
+								{@render lone(list[0]!)}
+							{:else if list.length > 1}
+								<RowMenu testId="{testIdPrefix}-actions-{row.id}">
+									{#each list as item (item.testId)}{@render menuItem(item)}{/each}
+								</RowMenu>
+							{/if}
+						</td>
+					{/if}
 				</tr>
 				{#if expand}
 					<!-- Hidden until the row above is open. `display: none` rather than

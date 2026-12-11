@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import IdentityCell from '#lib/components/admin/IdentityCell.svelte';
 	import GrantStateBadge from '#lib/components/admin/GrantStateBadge.svelte';
 	import Notice from '#lib/components/ui/Notice.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -27,13 +27,12 @@
 {#snippet requesterCell(row: Row)}
 	<!-- A9 sheds Firma and Erteilt below md "into the detail view", and this is
 	     the link to it (spec §7.4). -->
-	<a
+	<IdentityCell
+		primary={row.email}
+		secondary={row.name}
+		name={row.name}
 		href={localizePath(`/admin/grants/${row.id}`, data.locale)}
-		class="font-medium underline underline-offset-4"
-	>
-		{row.email}
-	</a>
-	<span class="ml-2 text-sm text-ink-muted">{row.name}</span>
+	/>
 {/snippet}
 
 {#snippet companyCell(row: Row)}{row.company}{/snippet}
@@ -79,18 +78,6 @@
 				{m.admin_grant_revoked_on({ date: formatDay(row.revokedAt, data.locale) })}
 			</span>
 		{/if}
-		<!-- Only an active grant: revoking an expired one changes nothing a
-		     download path reads, and offering it suggests otherwise. `danger`,
-		     because A10 makes destructive outlined until pressed — so it can never
-		     be hit by muscle memory aimed at the filled Invite button above. -->
-		{#if row.state === 'active'}
-			<form method="POST" action="?/revoke" use:enhance>
-				<input type="hidden" name="grantId" value={row.id} />
-				<Button variant="danger" size="sm" data-testid="grant-revoke-{row.id}">
-					{m.admin_revoke()}
-				</Button>
-			</form>
-		{/if}
 	</div>
 {/snippet}
 
@@ -122,6 +109,30 @@
 	activeSegment={data.segment}
 	rowClass={(row) => (row.revokedAt ? 'line-through decoration-1' : '')}
 	hasProblem={(row) => row.blocked.length > 0}
+	actions={(row) => [
+		{
+			label: m.admin_row_open(),
+			href: localizePath(`/admin/grants/${row.id}`, data.locale),
+			testId: `grant-open-${row.id}`,
+			context: row.email
+		},
+		// Only an active grant: revoking an expired one changes nothing a
+		// download path reads, and offering it suggests otherwise. Behind A4's
+		// `…` with Open, so ending somebody's access is never one stray click
+		// from a row's badge; red in the menu for the same reason.
+		...(row.state === 'active'
+			? [
+					{
+						label: m.admin_revoke(),
+						action: '?/revoke',
+						fields: { grantId: row.id },
+						tone: 'danger' as const,
+						testId: `grant-revoke-${row.id}`,
+						context: row.email
+					}
+				]
+			: [])
+	]}
 	columns={[
 		{
 			key: 'requester',

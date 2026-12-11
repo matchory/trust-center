@@ -234,8 +234,10 @@ describe('audit log', () => {
 	});
 
 	it('rejects truncation, which row-level delete triggers do not catch', async () => {
-		expect(await rejectionCause(db.execute(sql`TRUNCATE TABLE "audit_event"`))).toMatch(
-			/cannot be truncated/
+		// CASCADE, or the foreign key from `audit_event_xid` refuses first and the
+		// trigger this test is about never runs.
+		expect(await rejectionCause(db.execute(sql`TRUNCATE TABLE "audit_event" CASCADE`))).toMatch(
+			/audit_event is append-only: the table cannot be truncated/
 		);
 	});
 

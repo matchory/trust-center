@@ -1,17 +1,22 @@
 import { execFileSync } from 'node:child_process';
+import { createSocket, type Socket } from 'node:dgram';
+import { lookup } from 'node:dns/promises';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { oauthClient } from '../../src/lib/server/db/schema';
+import { oauthClient, oauthGrant, staffUser } from '../../src/lib/server/db/schema';
+import { seedStaff } from '../setup/fixtures';
 import {
 	assertRedirectAllowed,
+	resolveAll,
 	resolveClient,
+	sweepUnusedClients,
 	type DocumentResponse
 } from '../../src/lib/server/oauth/clients';
 import { fetchPinned, isPublicAddress } from '../../src/lib/server/oauth/fetch-guard';
@@ -167,6 +172,60 @@ describe('resolveClient', () => {
 		).toMatchObject({ code: 'invalid_client' });
 	});
 
+	// The endpoint is unauthenticated, so what a refusal says is what a stranger
+	// learns about this server's network: whether a name resolves, where to,
+	// whether a port answers and with what. One sentence for all of it; the
+	// difference goes to the log.
+	it('says the same thing however reaching the document failed', async () => {
+		const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const failing = (opts: Parameters<typeof resolveClient>[2]) => {
+			const url = clientUrl();
+			return refusal(resolveClient(db, url, opts)).then((error) => ({
+				code: error.code,
+				description: (error as unknown as { description: string }).description
+			}));
+		};
+		try {
+			const { fetchDocument } = serving({});
+			const answers = [
+				await failing({
+					fetchDocument,
+					resolveHost: async () => {
+						throw Object.assign(new Error('queryA ENOTFOUND intranet.corp'), { code: 'ENOTFOUND' });
+					}
+				}),
+				await failing({ fetchDocument, resolveHost: async () => [] }),
+				await failing({ fetchDocument, resolveHost: async () => ['10.0.0.5'] }),
+				await failing({
+					resolveHost: async () => [PUBLIC],
+					fetchDocument: async () => {
+						throw new Error('connect ECONNREFUSED 93.184.216.34:443');
+					}
+				}),
+				await failing({
+					resolveHost: async () => [PUBLIC],
+					fetchDocument: serving({}, { status: 503 }).fetchDocument
+				})
+			];
+
+			expect(answers[0]).toEqual({
+				code: 'invalid_client',
+				description: 'client metadata document could not be fetched'
+			});
+			for (const answer of answers) expect(answer).toEqual(answers[0]);
+
+			// What was withheld is in the log, once per refusal.
+			const lines = logged.mock.calls.map(([line]) => String(line));
+			expect(lines).toHaveLength(answers.length);
+			expect(lines[0]).toContain('ENOTFOUND');
+			expect(lines[2]).toContain('10.0.0.5');
+			expect(lines[3]).toContain('ECONNREFUSED');
+			expect(lines[4]).toContain('503');
+		} finally {
+			logged.mockRestore();
+		}
+	});
+
 	it('refuses a redirect or an error status', async () => {
 		const url = clientUrl();
 		const { fetchDocument } = serving(document(url), { status: 302 });
@@ -205,6 +264,219 @@ describe('resolveClient', () => {
 			now: new Date(start.getTime() + 25 * 60 * 60_000)
 		});
 		expect(year.calls).toHaveLength(2);
+	});
+});
+
+/**
+ * A nameserver on loopback that answers an A or AAAA question from `records`,
+ * with no data for a family it has nothing for, or not at all when `silent`.
+ */
+async function nameserver(
+	records: { A?: string; AAAA?: string },
+	silent = false
+): Promise<{ address: string; questions: number[]; close: () => void }> {
+	const socket: Socket = createSocket('udp4');
+	const questions: number[] = [];
+	socket.on('message', (query, from) => {
+		// Header (12 bytes), then the one question: a name ending in a zero byte,
+		// a type and a class.
+		let end = 12;
+		while (query[end] !== 0) end += query[end]! + 1;
+		const type = query.readUInt16BE(end + 1);
+		questions.push(type);
+		if (silent) return;
+
+		const data =
+			type === 1 && records.A
+				? Buffer.from(records.A.split('.').map(Number))
+				: type === 28 && records.AAAA
+					? Buffer.from(
+							records.AAAA.split(':').flatMap((group) => {
+								const value = parseInt(group, 16);
+								return [value >> 8, value & 0xff];
+							})
+						)
+					: null;
+		const header = Buffer.from(query.subarray(0, 12));
+		header.writeUInt16BE(0x8180, 2);
+		header.writeUInt16BE(data ? 1 : 0, 6);
+		header.writeUInt16BE(0, 8);
+		header.writeUInt16BE(0, 10);
+		const parts = [header, query.subarray(12, end + 5)];
+		if (data) {
+			// The name as a pointer back to the question, then type, class IN, a
+			// ttl and the address.
+			const answer = Buffer.alloc(12);
+			answer.writeUInt16BE(0xc00c, 0);
+			answer.writeUInt16BE(type, 2);
+			answer.writeUInt16BE(1, 4);
+			answer.writeUInt32BE(60, 6);
+			answer.writeUInt16BE(data.length, 10);
+			parts.push(answer, data);
+		}
+		socket.send(Buffer.concat(parts), from.port, from.address);
+	});
+	socket.bind(0, '127.0.0.1');
+	await once(socket, 'listening');
+	return {
+		address: `127.0.0.1:${socket.address().port}`,
+		questions,
+		close: () => socket.close()
+	};
+}
+
+describe('resolveAll', () => {
+	it('returns the addresses of both families', async () => {
+		const server = await nameserver({ A: PUBLIC, AAAA: '2606:2800:220:1:248:1893:25c8:1946' });
+		try {
+			expect((await resolveAll('agent.example', { servers: [server.address] })).sort()).toEqual(
+				['2606:2800:220:1:248:1893:25c8:1946', PUBLIC].sort()
+			);
+			expect(server.questions.sort()).toEqual([1, 28]);
+		} finally {
+			server.close();
+		}
+	});
+
+	it('returns one family when the host has no record of the other', async () => {
+		const server = await nameserver({ A: PUBLIC });
+		try {
+			expect(await resolveAll('agent.example', { servers: [server.address] })).toEqual([PUBLIC]);
+		} finally {
+			server.close();
+		}
+	});
+
+	// A public A record does not make the host public: the connection is pinned
+	// to one address, but a host that also answers with a private one is refused.
+	it.each([
+		['a private AAAA beside a public A', { A: PUBLIC, AAAA: 'fd00:0:0:0:0:0:0:1' }],
+		['a private A beside a public AAAA', { A: '10.0.0.5', AAAA: '2606:2800:220:1:0:0:0:1' }]
+	])('a client whose host has %s is refused', async (_name, records) => {
+		const server = await nameserver(records);
+		const url = clientUrl();
+		const { calls, fetchDocument } = serving(document(url));
+		try {
+			expect(
+				await refusal(
+					resolveClient(db, url, {
+						fetchDocument,
+						resolveHost: (host) => resolveAll(host, { servers: [server.address] })
+					})
+				)
+			).toMatchObject({ code: 'invalid_client' });
+			// Both families were asked, so the refusal is the vetting's.
+			expect(server.questions.sort()).toEqual([1, 28]);
+			expect(calls).toHaveLength(0);
+		} finally {
+			server.close();
+		}
+	});
+
+	it('a client whose host has no address in either family is refused', async () => {
+		const server = await nameserver({});
+		const url = clientUrl();
+		const { calls, fetchDocument } = serving(document(url));
+		try {
+			expect(
+				await refusal(
+					resolveClient(db, url, {
+						fetchDocument,
+						resolveHost: (host) => resolveAll(host, { servers: [server.address] })
+					})
+				)
+			).toMatchObject({ code: 'invalid_client' });
+			expect(server.questions.sort()).toEqual([1, 28]);
+			expect(calls).toHaveLength(0);
+		} finally {
+			server.close();
+		}
+	});
+
+	it('answers for an address written as the host without asking anyone', async () => {
+		const server = await nameserver({ A: PUBLIC }, true);
+		try {
+			expect(await resolveAll('10.0.0.5', { servers: [server.address] })).toEqual(['10.0.0.5']);
+			expect(server.questions).toHaveLength(0);
+		} finally {
+			server.close();
+		}
+	});
+
+	// More slow lookups than libuv has threads. `dns.lookup` runs on that pool,
+	// and a timeout that only stops waiting leaves each one holding a thread, so
+	// every file read and every other lookup in the process waits behind them.
+	it('gives up on a silent nameserver, and holds nothing while it waits', async () => {
+		const server = await nameserver({}, true);
+		try {
+			const started = Date.now();
+			const slow = Array.from({ length: 8 }, (_, i) =>
+				resolveAll(`slow-${i}.example`, { servers: [server.address], timeoutMs: 1500 }).then(
+					() => 'resolved',
+					() => 'refused'
+				)
+			);
+			// The pool is free while all eight are outstanding.
+			await lookup('localhost');
+			expect(Date.now() - started).toBeLessThan(1000);
+
+			expect(await Promise.all(slow)).toEqual(Array(8).fill('refused'));
+			expect(server.questions.length).toBeGreaterThanOrEqual(16);
+			expect(Date.now() - started).toBeLessThan(3000);
+		} finally {
+			server.close();
+		}
+	});
+});
+
+// Anyone who asks `/oauth/authorize` about a client makes a row for it, and
+// most are never consented to.
+describe('sweepUnusedClients', () => {
+	const DAY = 86_400_000;
+
+	async function client(fetchedAt: Date): Promise<string> {
+		const [row] = await db
+			.insert(oauthClient)
+			.values({
+				clientIdUrl: clientUrl(),
+				host: 'agent.example',
+				metadata: {},
+				fetchedAt,
+				cacheUntil: new Date(fetchedAt.getTime() + 300_000)
+			})
+			.returning({ id: oauthClient.id });
+		return row!.id;
+	}
+
+	it('deletes a client nobody consented to, a day after it was last fetched', async () => {
+		const stale = await client(new Date(Date.now() - DAY - 60_000));
+		const recent = await client(new Date(Date.now() - DAY + 60_000));
+		// Consented to once, and the grant since ended: grants are never deleted
+		// and name their client, so the client stays.
+		const granted = await client(new Date(Date.now() - 30 * DAY));
+		const staffId = await seedStaff(db);
+		const [grant] = await db
+			.insert(oauthGrant)
+			.values({
+				staffUserId: staffId,
+				clientId: granted,
+				clientHost: 'agent.example',
+				resource: 'https://trust.example.com/mcp',
+				revokedAt: new Date()
+			})
+			.returning({ id: oauthGrant.id });
+		try {
+			await sweepUnusedClients(db);
+
+			const left = await db
+				.select({ id: oauthClient.id })
+				.from(oauthClient)
+				.where(inArray(oauthClient.id, [stale, recent, granted]));
+			expect(left.map((row) => row.id).sort()).toEqual([recent, granted].sort());
+		} finally {
+			await db.delete(oauthGrant).where(eq(oauthGrant.id, grant!.id));
+			await db.delete(staffUser).where(eq(staffUser.id, staffId));
+		}
 	});
 });
 

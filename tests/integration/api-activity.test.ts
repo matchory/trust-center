@@ -7,6 +7,7 @@ import {
 	readActivity,
 	serializeActivityPage
 } from '../../src/lib/server/api/activity';
+import { rejectionCause } from '../helpers/db';
 import { awaitHorizon } from '../helpers/horizon';
 import { writeAcrossDigitBoundary } from '../helpers/seq-boundary';
 
@@ -163,6 +164,87 @@ describe('activity window', () => {
 		}
 	});
 
+	it('delivers a row that commits after a page already passed a higher seq', async () => {
+		// The case a `seq` keyset gets wrong for good (SEQ-ORDER-GAPS' shape, and
+		// fan-out's second failure mode). `first` belongs to the oldest
+		// transaction but takes the higher seq; `second` commits first with the
+		// lower seq while a third transaction holds the horizon between them. The
+		// page in that moment delivers `first` and must not deliver `second`, and
+		// the next page, from that page's cursor, must.
+		const marker = `late-${crypto.randomUUID()}`;
+		const url = process.env.TEST_DATABASE_URL!;
+		const older = createDb(url);
+		const holder = createDb(url);
+
+		let release!: () => void;
+		const released = new Promise<void>((resolve) => (release = resolve));
+		let holding: Promise<void> | undefined;
+
+		try {
+			await older.db.transaction(async (tx) => {
+				// An id now, so this transaction is the oldest of the three.
+				await tx.execute(sql`SELECT pg_current_xact_id()`);
+
+				await new Promise<void>((started) => {
+					holding = holder.db.transaction(async (hold) => {
+						await hold.execute(sql`SELECT pg_current_xact_id()`);
+						started();
+						await released;
+					});
+				});
+
+				await recordEvent(db, { action: `${marker}.second`, actor: { type: 'system', id: null } });
+				await tx.execute(sql`
+					INSERT INTO audit_event (actor_type, action) VALUES ('system', ${`${marker}.first`})
+				`);
+			});
+
+			const [first] = (await db.execute(sql`
+				SELECT action, seq::text AS seq FROM audit_event
+				WHERE action LIKE ${`${marker}%`} ORDER BY audit_event.seq
+			`)) as unknown as { action: string }[];
+			// The premise: the late row really does have the lower seq.
+			expect(first!.action).toBe(`${marker}.second`);
+
+			const page = await readActivity(db, { cursor: null, action: marker });
+			expect(page.events.map((event) => event.action)).toEqual([`${marker}.first`]);
+
+			release();
+			await holding;
+			await awaitHorizon(db);
+
+			const next = await readActivity(db, { cursor: decodeCursor(page.cursor), action: marker });
+			expect(next.events.map((event) => event.action)).toEqual([`${marker}.second`]);
+		} finally {
+			release();
+			await holding;
+			await older.close();
+			await holder.close();
+		}
+	});
+
+	it('does not deliver an event again when a purge rewrites it', async () => {
+		// The keyset's transaction id is stored at insert. `xmin` moved with every
+		// UPDATE, so an erasure clearing `ip` put the row back in front of every
+		// consumer's cursor; nothing the erasure changes is published.
+		const marker = `purged-${crypto.randomUUID()}`;
+		await recordEvent(db, {
+			action: `${marker}.event`,
+			actor: { type: 'system', id: null },
+			ip: '198.51.100.9'
+		});
+
+		await awaitHorizon(db);
+		const page = await readActivity(db, { cursor: null, action: marker });
+		expect(page.events).toHaveLength(1);
+
+		await db.execute(sql`UPDATE audit_event SET ip = NULL WHERE action = ${`${marker}.event`}`);
+		await awaitHorizon(db);
+
+		const next = await readActivity(db, { cursor: decodeCursor(page.cursor), action: marker });
+		expect(next.events).toEqual([]);
+	});
+
 	it('pages without repeating or skipping', async () => {
 		const marker = `paging-${crypto.randomUUID()}`;
 		for (let index = 0; index < 25; index++) {
@@ -246,6 +328,50 @@ describe('activity window', () => {
 		await awaitHorizon(db);
 		const page = await readActivity(db, { cursor: null, limit: 100_000 });
 		expect(page.events.length).toBeLessThanOrEqual(500);
+	});
+});
+
+// The keyset's transaction ids. Only the trigger on `audit_event` writes them,
+// and nothing may change one afterwards: an id chosen by a caller, or moved
+// later, could put an event below a consumer's cursor, where it is never read.
+describe('audit_event_xid', () => {
+	it('records the inserting transaction, the same id as xmin', async () => {
+		// The same number a cursor keyed on `xmin` carried, which is what lets
+		// one issued before this table existed resume where it left off.
+		const marker = `xid-${crypto.randomUUID()}`;
+		await recordEvent(db, { action: marker, actor: { type: 'system', id: null } });
+
+		const [row] = (await db.execute(sql`
+			SELECT x.xid::text AS xid, e.xmin::text AS xmin
+			FROM audit_event e JOIN audit_event_xid x ON x.seq = e.seq
+			WHERE e.action = ${marker}
+		`)) as unknown as { xid: string; xmin: string }[];
+
+		expect(row!.xid).toBe(row!.xmin);
+	});
+
+	it('refuses a row written directly, and any change to one', async () => {
+		const marker = `xid-${crypto.randomUUID()}`;
+		await recordEvent(db, { action: marker, actor: { type: 'system', id: null } });
+		const [row] = (await db.execute(sql`
+			SELECT seq::text AS seq FROM audit_event WHERE action = ${marker}
+		`)) as unknown as { seq: string }[];
+		const seq = BigInt(row!.seq);
+
+		expect(
+			await rejectionCause(
+				db.execute(sql`INSERT INTO audit_event_xid (xid, seq) VALUES (1, ${seq})`)
+			)
+		).toContain('written only by the insert trigger');
+		expect(
+			await rejectionCause(db.execute(sql`UPDATE audit_event_xid SET xid = 1 WHERE seq = ${seq}`))
+		).toContain('append-only');
+		expect(
+			await rejectionCause(db.execute(sql`DELETE FROM audit_event_xid WHERE seq = ${seq}`))
+		).toContain('append-only');
+		expect(await rejectionCause(db.execute(sql`TRUNCATE audit_event_xid`))).toContain(
+			'append-only'
+		);
 	});
 });
 

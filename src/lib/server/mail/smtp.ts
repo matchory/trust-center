@@ -9,6 +9,7 @@ export function createSmtpMailer(url: string): MailAdapter {
 			const info = await transport.sendMail({
 				to: mail.to,
 				from: mail.from,
+				replyTo: mail.replyTo,
 				subject: mail.subject,
 				text: mail.text,
 				attachments: mail.attachments?.map((attachment) => ({

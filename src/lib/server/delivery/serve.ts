@@ -304,6 +304,54 @@ export async function deliverGatedFile(
 }
 
 /**
+ * One published public-tier file, read whole and untouched, not yet recorded:
+ * the public pack's counterpart of `deliverGatedFile`. The tier is fixed here
+ * rather than taken from the caller, because there is exactly one tier a
+ * request without a session may be handed. `null` wherever the public route
+ * answers 404.
+ */
+export async function deliverPublicFile(db: Db, fileId: string): Promise<DeliveredFile | null> {
+	if (!isUuid(fileId)) return null;
+
+	const row = await findFile(db, fileId, ['public']);
+	if (!row) return null;
+
+	let bytes: Uint8Array;
+
+	try {
+		// The same span as the single public download, buffered here because a
+		// file has to be whole before it goes into the archive.
+		bytes = await withSpan(
+			'document deliver',
+			{
+				'document.tier': row.tier,
+				'document.watermarked': false,
+				'document.size_bytes': row.sizeBytes
+			},
+			async (): Promise<Uint8Array> =>
+				new Uint8Array(await new Response(await getStorage().stream(row.storageKey)).arrayBuffer())
+		);
+	} catch (cause) {
+		if (cause instanceof StorageObjectNotFound) return null;
+		throw cause;
+	}
+
+	return {
+		fileId: row.fileId,
+		documentId: row.documentId,
+		filename: row.filename,
+		contentType: row.contentType,
+		bytes,
+		audit: {
+			locale: row.locale,
+			version: row.version,
+			sha256: row.sha256,
+			tier: 'public'
+		}
+	};
+}
+
+/**
  * The `document.downloaded` event for one delivered file. Written before the
  * body is returned so a download cannot complete unrecorded. `meta` carries no
  * personal data: spec §10 confines that to ip, ua, and actor_id.

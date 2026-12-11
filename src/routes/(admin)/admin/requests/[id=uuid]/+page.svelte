@@ -136,6 +136,15 @@
 			<dd>{data.request.reason}</dd>
 		{/if}
 
+		<!-- The confirmation a follow-up question otherwise lacks: the status
+		     already read "waiting for information" before it was sent. -->
+		{#if data.request.questionAskedAt}
+			<dt>{m.admin_request_question_asked_at()}</dt>
+			<dd data-testid="request-detail-question-asked">
+				{formatDateTime(data.request.questionAskedAt, data.locale)}
+			</dd>
+		{/if}
+
 		{#if data.request.decidedAt}
 			<dt>{m.admin_decided_at()}</dt>
 			<dd>{formatDate(data.request.decidedAt, data.locale)}</dd>
@@ -171,9 +180,15 @@
 
 {#if form?.field}
 	<p data-testid="decision-error" class="mb-4 max-w-prose text-sm text-danger">
-		{form.message === 'unrenderable'
-			? m.admin_requirement_unrenderable()
-			: m.admin_decision_error()}
+		{form.message === 'too-long'
+			? m.admin_decision_question_too_long()
+			: form.field === 'question'
+				? m.admin_decision_question_required()
+				: form.message === 'unrenderable'
+					? m.admin_requirement_unrenderable()
+					: form.message === 'question-not-current'
+						? m.admin_decision_question_not_current()
+						: m.admin_decision_error()}
 	</p>
 {/if}
 
@@ -350,17 +365,45 @@
 					<span class="text-sm text-ink-muted">{m.admin_decision_request_info_hint()}</span>
 				{/snippet}
 				<div class="grid gap-3">
-					<!-- Kept in the body rather than folded into the note above, because
-					     A3 draws a branch that mails the requester and this one does not
-					     (`REQUEST-INFO-BRANCH`). An operator must not read "Ask for more
-					     information" as "a question was sent". -->
-					<p class="text-sm text-ink-muted">{m.admin_decision_request_info_outofband()}</p>
+					<!-- Its own box, not the reason field beside the scope: that one is
+					     what a denial sends. Not `required` either — one form serves all
+					     three submits, and a required box here would block Approve. -->
+					<!-- What this page saw, so a second submit of it — a double click,
+					     or a tab opened before a colleague asked — sends nothing. -->
+					<input
+						type="hidden"
+						name="questionAskedAt"
+						value={data.request.questionAskedAt?.toISOString() ?? ''}
+					/>
+					<label class="block">
+						<span class="mb-1 block text-sm font-medium">{m.admin_decision_question()}</span>
+						<Textarea
+							name="question"
+							rows={3}
+							maxlength={2000}
+							value={form?.question ?? ''}
+							class="w-full"
+							data-testid="decision-question"
+						/>
+					</label>
+					<!-- What happens, stated for this deployment: whether a mail goes at
+					     all, and where the answer lands. Nothing comes back into the
+					     console, and the rail says so rather than implying it does. -->
+					<p data-testid="decision-question-hint" class="text-sm text-ink-muted">
+						{#if data.mailOff}
+							{m.admin_decision_request_info_mail_off()}
+						{:else if data.questionReplyTo}
+							{m.admin_decision_request_info_sends({ address: data.questionReplyTo })}
+						{:else}
+							{m.admin_decision_request_info_sends_no_reply()}
+						{/if}
+					</p>
 					<Button
 						variant="secondary"
 						formaction="?/requestInfo"
 						data-testid="decision-request-info"
 					>
-						{m.admin_decision_request_info()}
+						{m.admin_decision_send_question()}
 					</Button>
 				</div>
 			</Panel>

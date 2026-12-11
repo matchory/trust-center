@@ -16,14 +16,19 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
 	optionalDate,
 	optionalText,
-	webAddress,
+	pinUpdatedAt,
+	positionField,
 	publishOnly,
 	readTranslationInput,
+	SHORT_TEXT_MAX,
+	textField,
 	translationsInput,
+	webAddress,
 	withIsoUpdatedAt
 } from './shared';
 
@@ -117,10 +122,10 @@ export const createSubprocessorOp = defineOperation({
 	uniqueField: 'slug',
 	input: z.object({
 		slug: slugField,
-		name: z.string().trim().min(1),
-		legalEntity: z.string().trim().min(1),
+		name: textField(SHORT_TEXT_MAX).trim().min(1),
+		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
-		region: z.string().trim().min(1)
+		region: textField(SHORT_TEXT_MAX).trim().min(1)
 	}),
 	output: subprocessorAdmin,
 	run: async (ctx, input) => {
@@ -152,13 +157,13 @@ export const updateSubprocessorOp = defineOperation({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
 		slug: slugField,
-		name: z.string().trim().min(1),
-		legalEntity: z.string().trim().min(1),
+		name: textField(SHORT_TEXT_MAX).trim().min(1),
+		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
-		region: z.string().trim().min(1),
-		position: z.number().int(),
+		region: textField(SHORT_TEXT_MAX).trim().min(1),
+		position: positionField,
 		published: z.boolean(),
-		hostingProvider: optionalText,
+		hostingProvider: optionalText(SHORT_TEXT_MAX),
 		dpaUrl: webAddress,
 		startedAt: optionalDate,
 		endedAt: optionalDate
@@ -266,7 +271,11 @@ export const deleteSubprocessorOp = defineOperation({
 	// what visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: subprocessor.slug, published: subprocessor.published })
+			.select({
+				slug: subprocessor.slug,
+				published: subprocessor.published,
+				updatedAt: subprocessor.updatedAt
+			})
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id))
 			// Locked: the runner decides the mode from this in the delete's own
@@ -276,9 +285,13 @@ export const deleteSubprocessorOp = defineOperation({
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current) => `Delete the published subprocessor ${current?.slug ?? input.id}`,
-	input: byId,
+	pin: pinUpdatedAt,
+	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
+		if (input.expectedUpdatedAt) {
+			await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+		}
 		if (!(await deleteSubprocessor(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'subprocessor.deleted',

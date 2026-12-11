@@ -73,6 +73,19 @@ export async function gotoAdmin(page: Page, path: string) {
  * click can outrun the action. Wait for the POST to come back before asserting
  * on anything the action wrote.
  *
+ * The response is not the end of a submit either. The enhanced form then
+ * reloads the page's data and applies the result, and until it has, the page
+ * shows what it showed before: on a versioned editor a second submit in between
+ * carries the old `expectedUpdatedAt` and is refused as stale. A page whose
+ * forms use `guardSubmit` marks the root element `data-submitting` from the
+ * submit to the end of that reload, so this also waits for the mark to go. It
+ * is set before the request leaves, so it cannot be missed by looking after
+ * the response.
+ *
+ * A page with bare `use:enhance` forms never sets the mark, and for those this
+ * still returns on the response: assert on what the action wrote, as a locator
+ * that arrives, before acting on the page again.
+ *
  * Here rather than in a spec for the same reason as `signInAs`: Playwright
  * refuses to let one test file import another, so each spec that needed this
  * was inlining its own copy.
@@ -84,22 +97,7 @@ export async function submitAndWait(page: Page, testId: string, action: string) 
 		),
 		page.getByTestId(testId).click()
 	]);
-}
-
-/**
- * `submitAndWait` for a save on a document's page that the next step publishes
- * after. The publish carries the version the page shows (`expectedUpdatedAt`),
- * and the page shows the new one only once the enhanced form has reloaded its
- * data, which is after the response: a publish clicked in between is refused
- * as stale. So this waits for the publish form's version to move.
- */
-export async function saveDocumentAndWait(page: Page, testId: string, action: string) {
-	const version = page
-		.locator('form[action="?/setStatus"] input[name="expectedUpdatedAt"]')
-		.first();
-	const before = await version.inputValue();
-	await submitAndWait(page, testId, action);
-	await expect(version).not.toHaveValue(before);
+	await page.waitForFunction(() => !('submitting' in document.documentElement.dataset));
 }
 
 /**
@@ -207,7 +205,7 @@ export async function seedRequestForAgreement(
 
 	// Membership is edited from the document, per Phase 3a.
 	await page.getByTestId(`document-group-${groupSlug}`).check();
-	await saveDocumentAndWait(page, 'document-save', '?/saveMeta');
+	await submitAndWait(page, 'document-save', '?/saveMeta');
 	await submitAndWait(page, 'document-publish', '?/setStatus');
 
 	// 5. The prospect submits for that one document, on a domain no rule

@@ -23,6 +23,12 @@ export interface OutgoingMail {
 	from: string;
 	subject: string;
 	text: string;
+	/**
+	 * Where a reply goes, when that is somebody other than `from`. Only the
+	 * question a staff member asks a requester sets it: the answer is meant for a
+	 * person, and the sending address may be one nobody reads.
+	 */
+	replyTo?: string;
 	/** Resolved bytes, not keys: by this point storage has already been read. */
 	attachments?: readonly { filename: string; contentType: string; content: Uint8Array }[];
 }

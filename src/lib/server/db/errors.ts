@@ -20,3 +20,18 @@ export function pgErrorCode(cause: unknown): string | undefined {
 
 	return undefined;
 }
+
+/**
+ * The constraint a failed query violated, read from the same two levels as
+ * `pgErrorCode`. postgres-js names it `constraint_name`; it is the name in the
+ * migration, which Postgres truncates to 63 characters.
+ */
+export function pgConstraintName(cause: unknown): string | undefined {
+	for (const candidate of [cause, (cause as { cause?: unknown })?.cause]) {
+		if (typeof candidate !== 'object' || candidate === null) continue;
+		const name = (candidate as { constraint_name?: unknown }).constraint_name;
+		if (typeof name === 'string') return name;
+	}
+
+	return undefined;
+}

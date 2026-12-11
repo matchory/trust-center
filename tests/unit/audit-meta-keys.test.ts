@@ -92,6 +92,18 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'subprocessors.update, naming its event exactly as the console editor does.'
 	},
 	{
+		file: 'src/lib/server/oauth/tokens.ts',
+		expr: 'action',
+		actions: ['oauth_grant.code_exchanged', 'oauth_grant.token_refreshed'],
+		note: 'recordIssued’s `action` parameter, whose type annotation is these two.'
+	},
+	{
+		file: 'src/lib/server/oauth/tokens.ts',
+		expr: "input.kind === 'code' ? 'oauth_grant.code_exchange_refused' : 'oauth_grant.refresh_refused'",
+		actions: ['oauth_grant.code_exchange_refused', 'oauth_grant.refresh_refused'],
+		note: 'recordTokenRefusal: a refused code or a refused refresh token.'
+	},
+	{
 		file: 'src/lib/server/access/verify.ts',
 		expr: '`access_request.${status}`',
 		actions: ['access_request.pending', 'access_request.approved', 'access_request.denied'],
@@ -99,7 +111,7 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	},
 	{
 		file: 'src/routes/(admin)/admin/requests/[id=uuid]/+page.server.ts',
-		expr: '`access_request.${outcome.status}`',
+		expr: '`access_request.${decided.status}`',
 		actions: ['access_request.approved', 'access_request.denied', 'access_request.info_requested'],
 		note: 'decideRequest’s three outcomes. `unverified` and `pending` are not decisions.'
 	},

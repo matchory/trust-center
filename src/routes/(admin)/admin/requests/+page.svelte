@@ -1,10 +1,12 @@
 <script lang="ts">
 	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import IdentityCell from '#lib/components/admin/IdentityCell.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import RequestStateBadge from '#lib/components/admin/RequestStateBadge.svelte';
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '#lib/admin-types.ts';
+	import { requestRowAction } from '#lib/admin/request-row.ts';
 	import { formatDateTime } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -45,13 +47,12 @@
      the column's width is set by the longest of the two strings rather than by
      the address alone. -->
 {#snippet requesterCell(row: Row)}
-	<a
+	<IdentityCell
+		primary={row.email}
+		secondary="{row.name} · {row.company}"
+		name={row.name}
 		href={localizePath(`/admin/requests/${row.id}`, data.locale)}
-		class="font-medium underline underline-offset-4"
-	>
-		{row.email}
-	</a>
-	<div class="text-sm text-ink-muted">{row.name} · {row.company}</div>
+	/>
 {/snippet}
 
 <!-- A2 shows the *domain*, not the company, and mono because it is an
@@ -118,6 +119,7 @@
 		href: `${localizePath('/admin/requests', data.locale)}?segment=${value}`
 	}))}
 	activeSegment={data.segment}
+	actions={(row) => [requestRowAction(row, data.locale, 'request')]}
 	columns={[
 		{
 			key: 'requester',

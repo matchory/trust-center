@@ -9,6 +9,7 @@ import {
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { eq, inArray } from 'drizzle-orm';
+import { patternMatches } from '../../src/lib/server/access/rules';
 import { rejectionCause } from '../helpers/db';
 import { seedStaff } from '../setup/fixtures';
 import {
@@ -241,5 +242,53 @@ describe('labelIdsForDomain', () => {
 		});
 
 		expect(await labelIdsForDomain(db, `${base}.example`)).toEqual([]);
+	});
+
+	// The query narrows to candidate patterns; this pins that it narrows to
+	// nothing less than the whole-table read it replaced. The reference is that
+	// read, written out: every row, through `patternMatches`.
+	it('returns what a whole-table read through patternMatches returns', async () => {
+		const base = randomUUID().slice(0, 8);
+		const assertedBy = await seedApiToken();
+		const patterns = [
+			`${base}.example`,
+			`*.${base}.example`,
+			`eu.${base}.example`,
+			`*.eu.${base}.example`,
+			`a.b.${base}.example`,
+			`*.b.${base}.example`,
+			`evil${base}.example`,
+			`*.evil${base}.example`,
+			`*.${base.slice(1)}.example`,
+			`${base}.example.org`
+		];
+		for (const pattern of patterns) {
+			const labelId = await newLabel({ key: `eq-${randomUUID().slice(0, 8)}`, description: null });
+			await db.insert(domainLabel).values({ pattern, labelId, assertedBy });
+		}
+
+		const everything = await db
+			.select({ pattern: domainLabel.pattern, labelId: domainLabel.labelId })
+			.from(domainLabel);
+		const domains = [
+			`${base}.example`,
+			`eu.${base}.example`,
+			`x.eu.${base}.example`,
+			`a.b.${base}.example`,
+			`EU.${base.toUpperCase()}.Example`,
+			`evil${base}.example`,
+			`x.evil${base}.example`,
+			`${base}.example.org`,
+			`nothing-${base}.example`
+		];
+
+		for (const domain of domains) {
+			const expected = new Set(
+				everything.filter((row) => patternMatches(row.pattern, domain)).map((row) => row.labelId)
+			);
+			expect(new Set(await labelIdsForDomain(db, domain)), domain).toEqual(expected);
+		}
+		// Not vacuous: the fixtures do match, and more than one pattern at once.
+		expect((await labelIdsForDomain(db, `a.b.${base}.example`)).length).toBe(3);
 	});
 });

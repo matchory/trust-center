@@ -70,7 +70,10 @@ export const actions: Actions = {
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'grantId' });
 
 		const db = getDb();
-		await revokeGrant(db, parsed.data, event.locals.staff!.id);
+		// The log is append-only, so the event is written only for a revocation
+		// that happened: a double submit, or a form from a stale tab, must not
+		// add a second one for a grant that was already revoked.
+		if (!(await revokeGrant(db, parsed.data, event.locals.staff!.id))) return { revoked: true };
 
 		// Nothing derived from the requester: spec §10 keeps their personal data
 		// out of meta, and the grant id already names the row.

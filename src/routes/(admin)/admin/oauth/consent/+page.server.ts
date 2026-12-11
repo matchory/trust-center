@@ -1,16 +1,16 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { error, redirect } from '@sveltejs/kit';
+import { recordEvent } from '#lib/server/audit/index.ts';
 import { SESSION_COOKIE } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import {
+	approveAuthorization,
 	AuthorizeError,
 	redirectWith,
 	validateAuthorizeRequest
 } from '#lib/server/oauth/authorize.ts';
-import { createGrant } from '#lib/server/oauth/grants.ts';
-import { issueCode } from '#lib/server/oauth/tokens.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -47,7 +47,21 @@ async function validated(
 	}
 }
 
+/**
+ * The layout's guard, repeated here because it does not cover this file: a
+ * page's load runs beside its layout's, not after it, and an action runs
+ * before either. Without it a caller with no session has this server look a
+ * host up, fetch its document and store a client, as often as they ask.
+ */
+function requireStaff(locals: App.Locals, url: URL): NonNullable<App.Locals['staff']> {
+	if (!locals.staff) {
+		redirect(303, `/auth/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
+	}
+	return locals.staff;
+}
+
 export const load: PageServerLoad = async ({ url, cookies, locals }) => {
+	const staff = requireStaff(locals, url);
 	// The action URL repeats the request (`?<request>&/approve`), so the page a
 	// POST renders still has it; SvelteKit's `/approve` key is not part of it.
 	const params = new URLSearchParams(url.search);
@@ -63,7 +77,7 @@ export const load: PageServerLoad = async ({ url, cookies, locals }) => {
 		clientName: authorize.client.name,
 		// A grant is for one resource; the person should know which they open.
 		resource: authorize.resource.endsWith('/api/v2') ? ('api' as const) : ('mcp' as const),
-		role: locals.staff!.role,
+		role: staff.role,
 		// The consent says when the connection ends, and the sign-in window is one way.
 		signInDays: getConfig().mcp.agentSignInMaxAgeDays,
 		request,
@@ -72,6 +86,7 @@ export const load: PageServerLoad = async ({ url, cookies, locals }) => {
 };
 
 async function decide(event: Parameters<Actions[string]>[0]) {
+	requireStaff(event.locals, event.url);
 	const form = await event.request.formData();
 	const request = String(form.get('request') ?? '');
 	if (!tokenMatches(event.cookies.get(SESSION_COOKIE), request, String(form.get('token') ?? ''))) {
@@ -92,18 +107,9 @@ export const actions: Actions = {
 		const result = await decide(event);
 		if ('location' in result) return { location: result.location };
 		const authorize = result.ok;
-		const db = getDb();
-		const grantId = await createGrant(db, {
+		const code = await approveAuthorization(getDb(), authorize, {
 			staffId: event.locals.staff!.id,
-			clientId: authorize.client.id,
-			clientHost: authorize.client.host,
-			resource: authorize.resource,
 			ip: clientIp(event) ?? undefined
-		});
-		const code = await issueCode(db, {
-			grantId,
-			codeChallenge: authorize.codeChallenge,
-			redirectUri: authorize.redirectUri
 		});
 		return { location: redirectWith(authorize.redirectUri, { code }, authorize.state) };
 	},
@@ -111,6 +117,15 @@ export const actions: Actions = {
 	deny: async (event) => {
 		const result = await decide(event);
 		if ('location' in result) return { location: result.location };
+		// A refusal is a decision about who may act for this person, as much as
+		// the consent is: recorded as theirs, with no grant to point at.
+		await recordEvent(getDb(), {
+			action: 'oauth_grant.denied',
+			actor: { type: 'staff', id: event.locals.staff!.id },
+			subjectType: 'oauth_grant',
+			ip: clientIp(event) ?? undefined,
+			meta: { clientHost: result.ok.client.host, resource: result.ok.resource }
+		});
 		return {
 			location: redirectWith(
 				result.ok.redirectUri,

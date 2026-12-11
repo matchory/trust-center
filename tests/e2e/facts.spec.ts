@@ -225,9 +225,10 @@ test('refuses a pattern longer than a DNS name', async ({ page, request }) => {
 
 	// `RULE_PATTERN` bounds the shape and not the size, and this pattern
 	// satisfies it: length is the only thing refusing it. Unbounded, a
-	// `facts:write` token could store megabyte patterns in `domain_label` —
-	// the table `labelIdsForDomain` reads whole, in process, on every
-	// magic-link verification.
+	// `facts:write` token could store megabyte patterns in `domain_label`,
+	// which the console's facts page lists whole; and `labelIdsForDomain`
+	// looks up nothing for a domain past this length on the strength of no
+	// stored pattern being longer.
 	const response = await request.put('/api/v1/facts', {
 		headers: { authorization: `Bearer ${token}` },
 		data: { pattern: `${'a'.repeat(260)}.example`, labels: [key] }

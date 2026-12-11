@@ -324,6 +324,86 @@ docker run --rm \
 
 Restoring is the same in reverse, with the application stopped.
 
+### After a restore, or a move to another database server
+
+Whenever the app's database was loaded from a dump (`pg_dump`, then `psql` or
+`pg_restore`) or moved to another Postgres server by logical replication, run
+one more command before you start the app again:
+
+```bash
+docker compose run --rm app tools/rebuild-activity-ids.js
+```
+
+`/api/v1/activity` (§14) orders events by the number Postgres gave the
+transaction that wrote each one. Those numbers count up per database server, and
+a dump or a replicated copy keeps the old server's numbers while the new server
+counts on from its own. When the new server's count is lower, none of the
+restored events can be read in order, and every new event is numbered below
+them. The command gives every event a number that fits this server, in the
+order the events were written, and changes nothing when the numbers already
+fit, so running it when it was not needed, or twice, is harmless. It prints
+which of the two it did. It needs only `DATABASE_URL`; from a checkout the same
+is `pnpm db:rebuild-activity-ids`.
+
+**If you forget.** The app checks the numbers when it starts, after its
+migrations, and again when `/api/v1/activity` is first asked. While they do not
+fit, it logs an error naming this command, and the endpoint answers `503` with
+the same explanation instead of a log with the restored events missing from it.
+Everything else keeps working. Run the command and the endpoint serves again; no
+restart is needed. With `RUN_MIGRATIONS=false` there is no check at start, only
+the one on first use.
+
+**Run it with the app stopped.** The command locks the audit log while it works.
+If the app is running and another transaction holds the log, it waits five
+seconds, then stops with `could not lock the audit log` and changes nothing:
+stop the app, or run it again. A rebuild that does run is written to the audit
+log as one `activity_ids.rebuilt` event by the system, carrying the number of
+events it renumbered.
+
+`pg_upgrade` and a physical backup (a copy of the data directory,
+`pg_basebackup`, a volume snapshot) keep the server's own count, so the numbers
+fit and the command reports nothing to rebuild. A dump taken before this version
+has no such numbers yet: the command says there is nothing to rebuild, and the
+migration that adds them derives them from the restored events when it runs.
+
+**Going back in time: add `--force`.** When what you restored is older than the
+database it replaces (last night's dump, a volume snapshot, point-in-time
+recovery, a failover to a replica that had fallen behind), run
+
+```bash
+docker compose run --rm app tools/rebuild-activity-ids.js --force
+```
+
+Events written after the backup are gone, and API consumers hold cursors that
+point past the end of what was restored. Nothing in the database records that,
+and after a physical restore the numbers fit, so neither the command nor the
+check at start can see it. `--force` renumbers regardless, which is what makes
+every cursor issued so far invalid. Without it, the app refuses only the cursors
+that still lie ahead of the server's count when they are next presented; one
+presented after the count has passed it is accepted, and that consumer never
+sees the events written in between.
+
+**Restoring data only, into a database the app has already set up.** Dump with
+`pg_dump --data-only --disable-triggers --exclude-schema=drizzle`, load it as a
+database superuser (the `trustcenter` user of the bundled `compose.yaml` is
+one), then run the command above. Left on, the triggers stop the load at
+`audit_event_xid` with `audit_event_xid is written only by the insert trigger on
+audit_event`: only the database itself writes that table, and it already did so
+while `audit_event` loaded. `--exclude-schema=drizzle` leaves out the record of
+applied migrations, which the database you load into already has. If the
+database you load into has itself been through a rebuild, the load stops at
+`audit_event_xid_generation` with a duplicate key: empty that table first
+(`TRUNCATE audit_event_xid_generation`).
+
+**What an API consumer must do.** Every rebuild, forced or not, makes the
+cursors issued before it invalid: `/api/v1/activity` answers them with `400` and
+a message saying to start again without a cursor, and the consumer does that.
+A backup also lacks the events written after it was taken, and their `seq`
+numbers are given to new events again, so a consumer holding events from before
+a restore must not assume that an event with a `seq` it already holds is one it
+has seen. After a move the command reports as needing no rebuild, nothing was
+lost and cursors stay valid.
+
 The audit log is append-only at the database level: `DELETE`, `TRUNCATE`, and
 any `UPDATE` other than clearing `ip`, `ua`, and `actor_id` are refused by
 triggers. A restore that expects to prune it will fail.
@@ -349,7 +429,7 @@ migrations enabled first — the server applies them before it starts serving:
 
 ```bash
 # Apply migrations once, then exit. Nothing starts serving.
-docker compose run --rm --entrypoint node app tools/migrate.js
+docker compose run --rm app tools/migrate.js
 
 # Then the replicas, migrations off.
 RUN_MIGRATIONS=false docker compose up -d --scale app=3
@@ -373,7 +453,7 @@ no scheduler to configure.
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions. |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
-| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, and deletes unconfirmed subscriptions whose confirmation token has expired. |
+| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
@@ -399,6 +479,10 @@ reply code where there was one, such as `recipient_rejected (550 5.1.1)`:
 | `attachment_missing` | The attached file was gone at send time, usually after a purge. |
 | `other` | Anything else. |
 | `requester purged` | Stopped before sending because the person was purged. |
+
+A failed row with no `last_error` and no attempts is a question from "Send a
+question" that was withdrawn unsent, because its request was approved or denied
+first.
 
 The server's own sentence is never stored: a bounce names the recipient, and
 this column is outside what a purge erases. The database refuses any other
@@ -654,7 +738,8 @@ setting.
 | Field | What a visitor sees | When you set nothing |
 | ----- | ------------------- | -------------------- |
 | Organisation name | In the header and footer when there is no logo, and in the home page title, "How {name} protects your data". Up to 120 characters. | "Trust Center", and the title reads "How we protect your data". |
-| Primary colour (the accent) | Links, the focus ring, the current navigation entry, status pills and the tinted bands. It is darkened automatically where needed so text and the focus ring stay readable. | A deep teal-blue, `#1c6b80`. |
+| Home page heading and introduction | The home page's main heading and the paragraph under it, which is also the page's description for search engines. Set per language; up to 120 and 400 characters. | The portal's own heading and paragraph in that language. |
+| Primary colour (the accent) | Links, the focus ring, the current navigation entry, status pills and the tinted bands. It is darkened automatically where needed so text and the focus ring stay readable, and lightened in dark mode, keeping its hue. | A deep teal-blue, `#1c6b80`. |
 | Main button colour | The background of the one main button on each screen, such as "Request access". It is never darkened; the text on it is your text colour or white, whichever reads better. | The primary colour. |
 | Background and text colour | The page ground and body text in the light colour scheme. The footer is drawn in your text colour. | White and near-black. |
 | Corners | Crisp (4 px) or soft (8 px) rounding on cards, buttons and fields. Status pills are always round. | Soft. |
@@ -755,10 +840,34 @@ Each address and each person may build ten archives an hour.
 
 **Size memory for two archives at once.** An archive is built in memory, with
 the watermarked files and the ZIP side by side, so one peaks at roughly twice
-the 200 MB ceiling. Each container builds at most two at a time, about 800 MB
-on top of its ordinary use; a third request in that moment is sent back to the
-page, which asks the person to try again shortly or download the files one by
-one.
+the 200 MB ceiling, and it stays in memory until the download has finished.
+Each container holds at most two at a time, being built or being sent, about
+800 MB on top of its ordinary use; a third request in that moment is sent back
+to the page, which asks the person to try again shortly or download the files
+one by one. A download that is not read gives its place up after the time a
+1 Mbit/s line needs for it plus half a minute, about 28 minutes at 200 MB, and
+is cut off.
+
+### "Download all public documents"
+
+The home page offers the public documents as one ZIP file, at
+`/{locale}/documents/pack`, whenever at least one of them has a file to offer
+and the files together stay within the ceiling below. The archive holds one file per public document: the one in the visitor's
+language or, where there is none, the one in the default language. A document
+with a file in neither is left out, as it has no download on the documents page
+either. No sign-in is needed. The files are the ones the single downloads serve,
+untouched, and each is recorded in the audit log as its own download, with no
+person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
+container holds one public archive at a time, in a slot of its own, from the
+moment it is built until its download has finished or run out of the same time
+limit; a visitor who asks meanwhile is sent back to the home page and asked to
+try again shortly. Visitors without an account can therefore never keep a
+signed-in person's "Download all" waiting, and with both kinds at their limit a
+container holds about 1.2 GB for archives. Each address may build ten an hour;
+an IPv6 address is counted by its /64 network. The response is `no-store` and
+sets no cookie: every download is recorded, so no cache may answer in its
+place, and `robots.txt` keeps crawlers from fetching it. A `HEAD` request
+builds and records nothing.
 
 ## 8. Reverse proxy
 
@@ -1500,6 +1609,10 @@ the restored cluster's current position. Until you do, the sink ships nothing
 and the admin panel's oldest-pending age grows, which is the intended behaviour
 — a loud stop is the point.
 
+The inbound API needs its own step after the same operations, and its consumers
+need to start over: see *After a restore, or a move to another database server*
+in §6.
+
 ### When a shipment fails
 
 There is no attempt ceiling and no auto-disable. A sink that cannot be reached
@@ -1810,7 +1923,7 @@ curl -sS https://trust.example.com/api/v1/activity \
       "meta": { "tiers": ["request"] }
     }
   ],
-  "cursor": "MTQ3Mjo4MjEz"
+  "cursor": "MDoxNDcyOjgyMTM"
 }
 ```
 
@@ -1822,6 +1935,10 @@ Three query parameters, all optional:
   400 rather than silently treated as "start from the beginning". A response
   whose `events` is empty carries `cursor: null` — keep using the last cursor
   you were given.
+  A cursor stops being valid when the operator restores the database from a
+  backup or moves it to another server and its events are renumbered (§6). It
+  is then rejected with 400 and a message saying so: start again without one,
+  and expect events you have already seen.
 - `action` — a prefix filter. `action=access_grant` matches
   `access_grant.created` and `access_grant.revoked`.
 - `limit` — 1 to 500, default 100. A value above the cap is clamped, not
@@ -1832,7 +1949,10 @@ revoked or expired — deliberately one answer, because distinguishing them tell
 a caller which credentials nearly worked — `403` for a valid token without the
 capability, `400` for an unusable `cursor` or `limit`, and `429` when a token
 exceeds its per-minute budget — `API_RATE_LIMIT_PER_MINUTE`, 120 by default; see
-*The rate limit* above. Responses are `no-store` and set no cookie.
+*The rate limit* above. `GET /api/v1/activity` also answers `503` while the
+database has been restored or moved and the operator has not yet run the
+command in §6: nothing is wrong with the request, and it succeeds unchanged once
+they have. Responses are `no-store` and set no cookie.
 
 **The contract is additive.** New action names appear whenever this product
 grows a feature, without a `/v2` and without warning. A consumer must ignore
@@ -2216,10 +2336,18 @@ includes setting its status and uploading and deleting its files.
     document that is not public;
   - changing a document's status (publishing, archiving, returning it to draft),
     always;
-  - uploading or deleting a file of a published document.
+  - uploading or deleting a file of a published document;
+  - changing the position or slug of a published posture statement while more
+    than six are published: the portal shows the first six, so the order
+    decides which.
 
-  A request to publish or withdraw, or to change a document's tier or groups,
-  must change nothing else, so what the person confirms is exactly what it says.
+  A request to publish or withdraw, to change a document's tier or groups, or
+  to move such a posture statement, must change nothing else, so what the
+  person confirms is exactly what it says. A request is confirmed against the
+  record as it was when the agent asked: if the record changed since, or a
+  file was added to or deleted from the document, confirming it fails and
+  nothing is done. One connection may leave 50 requests waiting; a further one
+  is refused until some are decided.
 - **Some deletes are refused outright.** An agent cannot delete a published
   document: it first asks for the status change to be confirmed, then deletes.
   A control group that still holds controls and a document category that still
@@ -2232,7 +2360,8 @@ includes setting its status and uploading and deleting its files.
   show an "Audited by" line.
 - **No silent overwrites.** An agent sends the version it last read with every
   change; if somebody changed the record since, the change is refused.
-- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute.
+- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute; each
+  message of a batch sent in one request counts as one.
 
 ### The JSON API
 
@@ -2266,6 +2395,16 @@ person, through SCIM (§15) or otherwise, stops their agent on its next call.
 **Disconnect** on the Agents page ends a connection at once, and rejects
 anything it was still waiting on. Each person sees and ends their own; an admin
 sees and ends anyone's.
+
+The server ends a connection itself when its credentials turn up in two hands.
+An agent in use renews its access every fifteen minutes with a credential that
+works once; one presented again more than ten seconds after it was used ends
+the connection. Within those ten seconds it is answered a second time, because
+a client whose calls find their access expired together renews twice at once.
+Such a client goes on with one of the two answers. If both are renewed, two
+parties hold the connection, and it ends then. Either way the audit log records
+the connection ended by the system, with the reason, and the person reconnects
+the agent.
 
 ### In the audit log
 

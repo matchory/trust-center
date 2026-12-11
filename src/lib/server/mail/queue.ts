@@ -108,6 +108,10 @@ export async function drainOutbox(
 					mailer.send({
 						to: row.to,
 						from,
+						// From the payload, like the attachments: the template reads the same
+						// value to decide whether its copy may say "reply to this email", so
+						// the header and the sentence cannot disagree.
+						replyTo: typeof row.payload.replyTo === 'string' ? row.payload.replyTo : undefined,
 						subject: rendered.subject,
 						text: rendered.text,
 						attachments

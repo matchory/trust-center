@@ -217,6 +217,22 @@ describe('certification operations', () => {
 		expect(current.position).toBe(1);
 	});
 
+	// The console marks the field that named the missing row, not the form.
+	it('a certificate document that does not exist is invalid on certificateDocumentId', async () => {
+		const id = await person();
+		const created = await newCertification(inConsole(id));
+
+		expect(
+			await caught(
+				run(
+					'certifications.update',
+					inConsole(id),
+					updateInput(created, { certificateDocumentId: randomUUID() })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'certificateDocumentId' });
+	});
+
 	it('taken slug is a conflict on slug', async () => {
 		const id = await person();
 		const first = await newCertification(inConsole(id));
@@ -360,5 +376,109 @@ describe('certification operations', () => {
 			actorGrantId: agent.via.grantId,
 			meta: { confirmedVia: 'console' }
 		});
+	});
+
+	it('a pending delete fails as stale once the certification changed, and deletes nothing', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newCertification(inConsole(id));
+		const published = (await run(
+			'certifications.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminCertification;
+		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
+		const renamed = (await run(
+			'certifications.update',
+			agent,
+			updateInput(published, { published: true, slug: junk })
+		)) as AdminCertification;
+
+		// A version the agent sends is not the one kept: the server's own read is.
+		const refusal = (await caught(
+			run('certifications.delete', agent, {
+				id: created.id,
+				expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
+			})
+		)) as { code: string; pendingActionId: string };
+		expect(refusal).toMatchObject({ code: 'confirmation_required' });
+		const [waiting] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(waiting).toMatchObject({
+			description: `Delete the published certification ${junk}`,
+			input: { id: created.id, expectedUpdatedAt: renamed.updatedAt }
+		});
+
+		await run(
+			'certifications.update',
+			agent,
+			updateInput(renamed, { published: true, slug: created.slug })
+		);
+
+		const result = await confirmPendingAction(db, {
+			id: waiting!.id,
+			staffId: id,
+			via: 'console'
+		});
+		expect(result).toMatchObject({
+			outcome: 'failed',
+			error: { code: 'conflict', field: 'expectedUpdatedAt' }
+		});
+		expect(await run('certifications.get', agent, { id: created.id })).toMatchObject({
+			slug: created.slug,
+			published: true
+		});
+		expect(await events('certification.deleted', created.id)).toHaveLength(0);
+	});
+
+	// What Postgres would refuse, or store without limit, is refused before it
+	// is asked (see controls.update).
+	it('a framework, a position and an issuer beyond their bounds, and a NUL, are invalid', async () => {
+		const id = await person();
+		const created = await newCertification(inConsole(id));
+		const refused = async (overrides: Record<string, unknown>) =>
+			caught(run('certifications.update', inConsole(id), updateInput(created, overrides)));
+
+		expect(await refused({ framework: 'x'.repeat(201) })).toMatchObject({
+			code: 'invalid',
+			field: 'framework'
+		});
+		expect(await refused({ issuer: 'x'.repeat(201) })).toMatchObject({
+			code: 'invalid',
+			field: 'issuer'
+		});
+		expect(await refused({ issuer: 'T\u0000V' })).toMatchObject({
+			code: 'invalid',
+			field: 'issuer'
+		});
+		expect(await refused({ position: 3_000_000_000 })).toMatchObject({
+			code: 'invalid',
+			field: 'position'
+		});
+		// A slug is quoted in the description a person confirms.
+		expect(await refused({ slug: 'a'.repeat(201) })).toMatchObject({
+			code: 'invalid',
+			field: 'slug'
+		});
+		expect(
+			await caught(
+				run('certifications.create', inConsole(id), {
+					slug: `ops-cert-${randomUUID().slice(0, 8)}`,
+					framework: 'x'.repeat(201),
+					issuer: null
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'framework' });
+		// At the bound it is stored.
+		expect(
+			await run(
+				'certifications.update',
+				inConsole(id),
+				updateInput(created, { framework: 'x'.repeat(200) })
+			)
+		).toMatchObject({ framework: 'x'.repeat(200) });
 	});
 });

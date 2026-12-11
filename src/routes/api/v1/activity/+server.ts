@@ -1,6 +1,12 @@
 import { error } from '@sveltejs/kit';
 import { getDb } from '#lib/server/db/instance.ts';
-import { decodeCursor, readActivity, serializeActivityPage } from '#lib/server/api/activity.ts';
+import {
+	ActivityIdsUnfit,
+	CursorSuperseded,
+	decodeCursor,
+	readActivity,
+	serializeActivityPage
+} from '#lib/server/api/activity.ts';
 import { API_HEADERS, requireToken } from '#lib/server/api/guard.ts';
 import { recordRead } from '#lib/server/api/reads.ts';
 import type { RequestHandler } from './$types';
@@ -24,6 +30,24 @@ export const GET: RequestHandler = async (event) => {
 		cursor,
 		action: event.url.searchParams.get('action') ?? undefined,
 		limit
+	}).catch((cause: unknown) => {
+		// A 400 like the malformed cursor above, and for its reason: the consumer
+		// has to be told to start over, because every quiet answer loses events.
+		if (cause instanceof CursorSuperseded) {
+			error(
+				400,
+				'stale cursor: the activity ids were rebuilt or the database restored since it was issued; start again without a cursor'
+			);
+		}
+		// Nothing the consumer can do, and not a fault to retry past: the
+		// operator has a command to run (docs/self-hosting.md §6).
+		if (cause instanceof ActivityIdsUnfit) {
+			error(
+				503,
+				'the activity log is unavailable: the database was restored or moved and its activity ids have not been rebuilt (tools/rebuild-activity-ids.js)'
+			);
+		}
+		throw cause;
 	});
 
 	await recordRead(db, { tokenId: token.id, events: page.events });

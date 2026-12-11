@@ -48,8 +48,21 @@ export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C
 	current?: (ctx: OpContext, input: z.infer<I>) => Promise<C>;
 	/** The pending action's description, as the person will read it. */
 	describe?: (input: z.infer<I>, current: C) => string;
+	/**
+	 * The input a pending action stores, when the server adds to what the
+	 * agent sent: the version of the row `describe` read, so that confirming a
+	 * description the row no longer matches fails as stale. It must parse with
+	 * `input`, because confirming runs it through the same schema.
+	 */
+	pin?: (input: z.infer<I>, current: C) => z.infer<I>;
 	/** The input field a unique violation is reported on, as a `conflict`. */
 	uniqueField?: string;
+	/**
+	 * The input field a missing foreign-key target (23503) is reported on, by
+	 * the constraint's name as the migration wrote it, so the console marks the
+	 * field that named the missing row rather than the form's fallback.
+	 */
+	foreignKeyFields?: Record<string, string>;
 	input: I;
 	output: O;
 	/** The business logic. It writes its own audit event, with `actorToAudit`. */

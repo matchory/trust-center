@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { createGroup } from '../../src/lib/server/access/groups';
 import { createRule, deleteRule } from '../../src/lib/server/access/rules';
 import { submitRequest } from '../../src/lib/server/access/requests';
@@ -12,6 +12,7 @@ import {
 	accessGrantDocument,
 	accessGrantNda,
 	accessRequest,
+	auditEvent,
 	documentCategory,
 	document,
 	outboundEmail
@@ -190,6 +191,149 @@ test('a denial records a reason, mints no grant, and mails the requester', async
 		(row) => row.template === 'request_denied'
 	);
 	expect(mail).toHaveLength(1);
+});
+
+test('a question is mailed to the requester and the request stays open', async ({ page }) => {
+	// `REQUEST-INFO-BRANCH`. The rail says what happens on this deployment —
+	// whether a mail goes at all, and where the answer lands — and the queued
+	// mail carries the question and the reply address the rail named.
+	const { requestId, email } = await pendingRequest();
+	const question = 'Über welche Gesellschaft wird der Vertrag geschlossen?';
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
+
+	// An empty question is refused, and the refusal arrives — an absence
+	// assertion on the status would pass whatever the server did.
+	await page.getByTestId('decision-request-info').click();
+	await expect(page.getByTestId('decision-error')).toHaveText(
+		'Schreiben Sie die Frage, die die anfragende Person beantworten soll.'
+	);
+	await expect(page.getByTestId('request-detail-status')).not.toHaveText('Rückfrage gestellt');
+
+	const hint = (await page.getByTestId('decision-question-hint').textContent()) ?? '';
+	// One of the two sentences the rail has for a staff member with an address:
+	// where the answer lands, or that the question waits for a mail server.
+	expect(hint.trim()).toMatch(
+		/^(Schickt Ihre Frage per E-Mail an die anfragende Person\. Die Antwort geht an \S+, nicht in diese Konsole\.|Es ist kein Mailserver eingerichtet \(SMTP_URL\), daher wird die Frage jetzt nicht per E-Mail verschickt\. Sie bleibt in der Warteschlange .+)$/
+	);
+
+	await page.getByTestId('decision-question').fill(question);
+	await page.getByTestId('decision-request-info').click();
+
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Rückfrage gestellt');
+	// Redirected back to the request, so the address bar holds no action and a
+	// reload is a GET rather than a second question.
+	await expect(page).toHaveURL(new RegExp(`/de/admin/requests/${requestId}$`));
+	// Still undecided, so the rail is still there for the decision itself.
+	await expect(page.getByTestId('decision-approve')).toBeVisible();
+
+	await page.reload();
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Rückfrage gestellt');
+
+	const questions = (
+		await db.select().from(outboundEmail).where(eq(outboundEmail.to, email))
+	).filter((row) => row.template === 'request_question');
+	expect(questions, 'one question, however often the page is reloaded').toHaveLength(1);
+	const [mail] = questions;
+	const payload = mail!.payload as { question: string; replyTo?: string };
+	expect(payload.question).toBe(question);
+
+	// A staff record always carries the address the IdP released, so the asker
+	// is the reply address here; the rail must have named it unless mail is off.
+	expect(payload.replyTo).toBeTruthy();
+	if (!hint.includes('SMTP_URL')) expect(hint).toContain(payload.replyTo!);
+
+	expect(
+		await db.select().from(accessGrant).where(eq(accessGrant.requestId, requestId))
+	).toHaveLength(0);
+});
+
+test('two submits of one question form send it once, and a later question is still sent', async ({
+	page
+}) => {
+	// A double click on the native POST, or a colleague's tab opened before the
+	// question went out, must not mail the requester twice; a follow-up asked
+	// from the page as it now stands is a question of its own.
+	const { requestId, email } = await pendingRequest();
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
+
+	const counts = async () => ({
+		mails: (await db.select().from(outboundEmail).where(eq(outboundEmail.to, email))).filter(
+			(row) => row.template === 'request_question'
+		).length,
+		events: (
+			await db
+				.select({ id: auditEvent.id })
+				.from(auditEvent)
+				.where(
+					and(
+						eq(auditEvent.subjectId, requestId),
+						eq(auditEvent.action, 'access_request.info_requested')
+					)
+				)
+		).length
+	});
+
+	// The form as this page rendered it, posted twice at once, neither waiting
+	// for the other's answer. Accepting HTML, as a browser's native POST does,
+	// or SvelteKit answers the redirect as JSON with a 200.
+	const seen = await page.locator('input[name="questionAskedAt"]').inputValue();
+	const submit = () =>
+		page.request.post(`/de/admin/requests/${requestId}?/requestInfo`, {
+			form: { question: 'Erste Frage?', questionAskedAt: seen },
+			headers: { origin: new URL(page.url()).origin, accept: 'text/html' },
+			maxRedirects: 0
+		});
+	const statuses = (await Promise.all([submit(), submit()])).map((response) => response.status());
+	// One was asked and redirected back to the request; the other was refused.
+	expect(statuses.sort()).toEqual([303, 409]);
+	expect(await counts()).toEqual({ mails: 1, events: 1 });
+
+	// This tab still holds the form from before the question: it is the older tab.
+	await page.getByTestId('decision-question').fill('Zweite Frage?');
+	await page.getByTestId('decision-request-info').click();
+	await expect(page.getByTestId('decision-error')).toHaveText(/^Nicht gesendet:/);
+	// The refusal renders the request as it stands, so the question that did go
+	// out is on the page.
+	await expect(page.getByTestId('request-detail-question-asked')).toBeVisible();
+	expect(await counts()).toEqual({ mails: 1, events: 1 });
+
+	// Asked again from that page, it is deliberate, and it is sent — with the
+	// text the refusal handed back, which nobody should have to type twice.
+	await expect(page.getByTestId('decision-question')).toHaveValue('Zweite Frage?');
+	await page.getByTestId('decision-request-info').click();
+	await expect(page).toHaveURL(new RegExp(`/de/admin/requests/${requestId}$`));
+	expect(await counts()).toEqual({ mails: 2, events: 2 });
+});
+
+test('a queue row says whether there is work behind it, and leads there', async ({ page }) => {
+	// `REDESIGN-ROW-AFFORDANCES`, A2: `Review` on a row waiting for a person,
+	// `Open →` on a decided one, and an initials avatar beside the requester.
+	const { requestId } = await pendingRequest();
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/requests');
+
+	const row = page.getByTestId(`request-${requestId}`);
+	// `E2E Person`, drawn as its initials and hidden from a screen reader.
+	await expect(row.locator('[aria-hidden="true"]', { hasText: /^\s*EP\s*$/ })).toBeVisible();
+
+	const review = page.getByTestId(`request-open-${requestId}`);
+	await expect(review).toHaveText(/^Prüfen/);
+	// Outlined, never filled: A10's one filled button per page.
+	await expect(review).toHaveAttribute('data-variant', 'secondary');
+
+	await review.click();
+	await expect(page).toHaveURL(new RegExp(`/de/admin/requests/${requestId}$`));
+
+	await page.getByTestId('decision-approve').click();
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Angenommen');
+
+	await gotoAdmin(page, '/de/admin/requests?segment=decided');
+	await expect(page.getByTestId(`request-open-${requestId}`)).toHaveText(/^Öffnen/);
 });
 
 test('a decided request offers no second decision', async ({ page }) => {

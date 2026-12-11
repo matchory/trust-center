@@ -28,23 +28,30 @@ export interface RateLimitResult {
  * Counters live in Postgres rather than in memory because multi-replica is a
  * supported deployment (RUN_MIGRATIONS=false exists for it), and a per-replica
  * counter is not a limit.
+ *
+ * `cost` is for a limit on how much one caller does rather than on how often it
+ * asks — fifty invitations in one submit count as fifty. A refused attempt has
+ * still been counted, as every attempt is.
  */
 export async function consumeRateLimit(
 	db: Db,
-	input: { key: string; limit: number; windowSeconds: number }
+	input: { key: string; limit: number; windowSeconds: number; cost?: number }
 ): Promise<RateLimitResult> {
+	// What this call spends: one, unless one request carries several units of
+	// what the limit counts (a batch of MCP messages, a list of invitations).
+	const cost = input.cost ?? 1;
 	const window = sql`make_interval(secs => ${input.windowSeconds})`;
 
 	const rows = await db
 		.insert(rateLimit)
-		.values({ key: input.key, windowStart: sql`now()`, count: 1 })
+		.values({ key: input.key, windowStart: sql`now()`, count: cost })
 		.onConflictDoUpdate({
 			target: rateLimit.key,
 			set: {
 				windowStart: sql`CASE WHEN ${rateLimit.windowStart} + ${window} <= now()
 				                      THEN now() ELSE ${rateLimit.windowStart} END`,
 				count: sql`CASE WHEN ${rateLimit.windowStart} + ${window} <= now()
-				                THEN 1 ELSE ${rateLimit.count} + 1 END`
+				                THEN ${cost} ELSE ${rateLimit.count} + ${cost} END`
 			}
 		})
 		.returning({

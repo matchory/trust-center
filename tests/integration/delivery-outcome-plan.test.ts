@@ -57,6 +57,10 @@ it('reads the newest delivery per endpoint in index order, without a sort', asyn
 		// when the index cannot deliver the order.
 		await tx.unsafe('ANALYZE event_delivery');
 		await tx.unsafe('SET LOCAL enable_sort = off');
+		// A separate switch: with only `enable_sort` off, the planner may still
+		// pick another index plus an Incremental Sort when the statistics favour
+		// it, and the test then fails on whichever plan won that run.
+		await tx.unsafe('SET LOCAL enable_incremental_sort = off');
 		const rows = await tx.unsafe(`EXPLAIN ${statement.query}`, statement.params as never[]);
 		return rows.map((row) => row['QUERY PLAN']).join('\n');
 	});
