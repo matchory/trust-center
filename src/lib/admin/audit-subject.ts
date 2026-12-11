@@ -98,6 +98,8 @@ export const AUDIT_VERB_SENTENCE = {
 	archived: m.audit_sentence_archived,
 	asserted: m.audit_sentence_asserted,
 	call_refused: m.audit_sentence_call_refused,
+	code_exchange_refused: m.audit_sentence_code_exchange_refused,
+	code_exchanged: m.audit_sentence_code_exchanged,
 	confirmed: m.audit_sentence_confirmed,
 	created: m.audit_sentence_created,
 	deleted: m.audit_sentence_deleted,
@@ -115,6 +117,7 @@ export const AUDIT_VERB_SENTENCE = {
 	published: m.audit_sentence_published,
 	purged: m.audit_sentence_purged,
 	recorded: m.audit_sentence_recorded,
+	refresh_refused: m.audit_sentence_refresh_refused,
 	rejected: m.audit_sentence_rejected,
 	requested: m.audit_sentence_requested,
 	response_time_set: m.audit_sentence_response_time_set,
@@ -126,6 +129,7 @@ export const AUDIT_VERB_SENTENCE = {
 	signed_out: m.audit_sentence_signed_out,
 	submitted: m.audit_sentence_submitted,
 	succeeded: m.audit_sentence_succeeded,
+	token_refreshed: m.audit_sentence_token_refreshed,
 	topics_changed: m.audit_sentence_topics_changed,
 	unsubscribed: m.audit_sentence_unsubscribed,
 	updated: m.audit_sentence_updated,
@@ -359,7 +363,19 @@ const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale)
 	missing_username: m.audit_reason_missing_username,
 	disabled: m.audit_reason_disabled,
 	scim_deactivated: m.audit_reason_scim_deactivated,
-	scim_reactivated: m.audit_reason_scim_reactivated
+	scim_reactivated: m.audit_reason_scim_reactivated,
+	// The token endpoint's refusals (`REFUSAL_REASONS` in oauth/tokens.ts).
+	code_reused: m.audit_reason_code_reused,
+	refresh_reused: m.audit_reason_refresh_reused,
+	grant_revoked: m.audit_reason_grant_revoked,
+	code_expired: m.audit_reason_code_expired,
+	refresh_expired: m.audit_reason_refresh_expired,
+	wrong_client: m.audit_reason_wrong_client,
+	wrong_redirect: m.audit_reason_wrong_redirect,
+	wrong_resource: m.audit_reason_wrong_resource,
+	wrong_verifier: m.audit_reason_wrong_verifier,
+	person_disabled: m.audit_reason_person_disabled,
+	sign_in_lapsed: m.audit_reason_sign_in_lapsed
 };
 
 function reasonClause(reason: string, options?: MessageLocale): string {
@@ -496,6 +512,19 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'api_token.revoked': { kind: 'api_token', name: lookup },
 	'oauth_grant.created': { kind: 'oauth_grant', name: meta('clientHost') },
 	'oauth_grant.revoked': { kind: 'oauth_grant', name: meta('clientHost') },
+	'oauth_grant.denied': { kind: 'oauth_grant', name: meta('clientHost') },
+	'oauth_grant.code_exchanged': { kind: 'oauth_grant', name: meta('clientHost') },
+	'oauth_grant.code_exchange_refused': {
+		kind: 'oauth_grant',
+		name: meta('clientHost'),
+		detail: 'reason'
+	},
+	'oauth_grant.token_refreshed': { kind: 'oauth_grant', name: meta('clientHost') },
+	'oauth_grant.refresh_refused': {
+		kind: 'oauth_grant',
+		name: meta('clientHost'),
+		detail: 'reason'
+	},
 	'mcp.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
 	'pending_action.confirmed': { kind: 'pending_action', name: meta('operation') },
 	'pending_action.rejected': { kind: 'pending_action', name: meta('operation') },

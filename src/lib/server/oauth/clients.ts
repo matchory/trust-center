@@ -1,7 +1,8 @@
-import { lookup } from 'node:dns/promises';
-import { eq } from 'drizzle-orm';
+import { Resolver } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { oauthClient } from '../db/schema';
+import { oauthClient, oauthGrant } from '../db/schema';
 import { OAuthError } from './errors';
 import { fetchPinned, isPublicAddress, type PinnedResponse } from './fetch-guard';
 
@@ -31,21 +32,44 @@ const MAX_CACHE_MS = 24 * 60 * 60_000;
 /** A resolver that answers slowly is refused like a slow document. */
 const LOOKUP_TIMEOUT_MS = 3000;
 
-async function resolveAll(host: string): Promise<string[]> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Every address of `host`, in both families. Asked of the nameservers directly
+ * rather than through `dns.lookup`: that call runs on libuv's four-thread pool
+ * and cannot be cancelled, so four slow lookups, which anyone can cause by
+ * naming a client_id on a slow nameserver, would hold up every file read and
+ * every other lookup in the process long after their own timeout. The price is
+ * that `/etc/hosts` is not read: a client's host must be in the DNS.
+ *
+ * `servers` exists for the tests, which run a nameserver of their own.
+ */
+export async function resolveAll(
+	host: string,
+	opts: { servers?: string[]; timeoutMs?: number } = {}
+): Promise<string[]> {
+	// A resolver looks an address up as if it were a name; `lookup` returned it.
+	if (isIP(host)) return [host];
+
+	const resolver = new Resolver({ timeout: 1000, tries: 2 });
+	if (opts.servers) resolver.setServers(opts.servers);
+	// One deadline for both questions and every retry: `cancel` rejects what is
+	// still outstanding.
+	const deadline = setTimeout(() => resolver.cancel(), opts.timeoutMs ?? LOOKUP_TIMEOUT_MS);
+	// A host with addresses in one family only is ordinary; any other failure
+	// of either question refuses the host, since the family that failed is the
+	// one whose addresses went unchecked.
+	const orNone = (cause: NodeJS.ErrnoException): string[] => {
+		if (cause.code === 'ENODATA') return [];
+		throw cause;
+	};
 	try {
-		const entries = await Promise.race([
-			lookup(host, { all: true }),
-			new Promise<never>((_, reject) => {
-				timer = setTimeout(
-					() => reject(new Error(`resolving ${host} took more than ${LOOKUP_TIMEOUT_MS} ms`)),
-					LOOKUP_TIMEOUT_MS
-				);
-			})
+		const [v4, v6] = await Promise.all([
+			resolver.resolve4(host).catch(orNone),
+			resolver.resolve6(host).catch(orNone)
 		]);
-		return entries.map((entry) => entry.address);
+		return [...v4, ...v6];
 	} finally {
-		clearTimeout(timer);
+		clearTimeout(deadline);
+		resolver.cancel();
 	}
 }
 
@@ -84,18 +108,26 @@ export async function resolveClient(
 		.where(eq(oauthClient.clientIdUrl, clientIdUrl));
 	if (cached && cached.cacheUntil > now) return fromRow(cached.id, clientIdUrl, cached);
 
+	// One answer for every way of not reaching the document. This runs for
+	// anyone who names a client_id, and a resolver's or a socket's own words
+	// (which name resolves, to what, which port refuses) would let them map
+	// whatever this server can see. The difference goes to the log.
+	const unreachable = (detail: string): OAuthError => {
+		console.warn(
+			JSON.stringify({ level: 'warn', scope: 'oauth', host: url.hostname, message: detail })
+		);
+		return new OAuthError('invalid_client', 'client metadata document could not be fetched');
+	};
+
 	let addresses: string[];
 	try {
 		addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
 	} catch (cause) {
 		// A host that does not resolve is the client's problem, said as one, not a 500.
-		throw new OAuthError(
-			'invalid_client',
-			`client_id's host could not be resolved: ${(cause as Error).message}`
-		);
+		throw unreachable(`host could not be resolved: ${(cause as Error).message}`);
 	}
 	if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
-		throw new OAuthError('invalid_client', 'client_id does not resolve to public addresses only');
+		throw unreachable(`host does not resolve to public addresses only: ${addresses.join(', ')}`);
 	}
 
 	let response: DocumentResponse;
@@ -105,14 +137,9 @@ export async function resolveClient(
 			addresses[0]!
 		);
 	} catch (cause) {
-		throw new OAuthError(
-			'invalid_client',
-			`client metadata document could not be fetched: ${(cause as Error).message}`
-		);
+		throw unreachable(`document could not be fetched: ${(cause as Error).message}`);
 	}
-	if (response.status !== 200) {
-		throw new OAuthError('invalid_client', `client metadata document answered ${response.status}`);
-	}
+	if (response.status !== 200) throw unreachable(`document answered ${response.status}`);
 
 	const metadata = parseDocument(response.body, clientIdUrl);
 	const cacheUntil = new Date(now.getTime() + cacheLifetime(response.cacheControl));
@@ -127,6 +154,23 @@ export async function resolveClient(
 		})
 		.returning();
 	return fromRow(row!.id, clientIdUrl, row!);
+}
+
+/**
+ * Deletes clients nobody consented to, a day after their document was last
+ * fetched. Asking `/oauth/authorize` about a client is enough to store one,
+ * and that endpoint is open to anyone. A client with a grant stays, however
+ * old and whether or not the grant is live: grants are never deleted and name
+ * their client. A day is the longest a document is cached for, so nothing
+ * deleted here would have been served without a fresh fetch.
+ */
+export async function sweepUnusedClients(db: Db): Promise<void> {
+	await db.delete(oauthClient).where(
+		sql`${oauthClient.fetchedAt} < now() - make_interval(hours => 24)
+			    AND NOT EXISTS (
+				    SELECT 1 FROM ${oauthGrant} WHERE ${oauthGrant.clientId} = ${oauthClient.id}
+			    )`
+	);
 }
 
 interface ClientDocument {

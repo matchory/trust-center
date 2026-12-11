@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { CONTROL_STATUSES } from '../../../content-types';
+import { CONTROL_STATUSES, SHOWN_CONTROL_STATUSES } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
@@ -18,8 +18,12 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	deleteInput,
 	expectedUpdatedAt,
+	idListField,
 	lockCurrent,
+	pinUpdatedAt,
+	positionField,
 	readTranslationInput,
 	sameSet,
 	translationsInput,
@@ -55,6 +59,10 @@ async function adminShape(db: Db, id: string) {
 	if (!row) throw new OpError('not_found');
 	return withIsoUpdatedAt(row);
 }
+
+/** `shownControl()`'s status clause, over a value rather than a column. */
+const shownStatus = (status: string) =>
+	(SHOWN_CONTROL_STATUSES as readonly string[]).includes(status);
 
 /** The audit fields every event of an operation carries besides its meta. */
 const audited = (ctx: OpContext, id: string) => ({
@@ -116,7 +124,7 @@ export const createControlOp = defineOperation({
 export const updateControlOp = defineOperation({
 	name: 'controls.update',
 	summary:
-		"Change a control's slug, group, status, position, published flag and evidence (the complete set of document ids).",
+		"Change a control's slug, group, status, position, published flag and evidence (the complete set of document ids). Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change.",
 	role: 'approver',
 	uniqueField: 'slug',
 	input: z.object({
@@ -125,15 +133,18 @@ export const updateControlOp = defineOperation({
 		slug: slugField,
 		groupId: z.string().uuid(),
 		status: z.enum(CONTROL_STATUSES),
-		position: z.number().int(),
+		position: positionField,
 		published: z.boolean(),
-		evidence: z.array(z.string().uuid())
+		evidence: idListField
 	}),
 	output: controlAdmin,
 	// Publishing or withdrawing is a person's decision (spec §Agent modes), and
 	// what they confirm must be exactly what the description says: a publish
 	// that also rewrites the control is refused, so the agent makes its other
-	// changes first (they need nobody) and asks for the publish alone.
+	// changes first (they need nobody) and asks for the publish alone. The
+	// portal shows a control that is published and in a shown status
+	// (`shownControl`), so on a published control a status crossing that line
+	// withdraws or shows it as the flag does, and is decided the same way.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -153,25 +164,36 @@ export const updateControlOp = defineOperation({
 		return { ...row, evidence: evidence.map((item) => item.documentId) };
 	},
 	agent: (input, current) => {
-		if (!current || input.published === current.published) return 'allowed';
+		if (!current) return 'allowed';
+		const publishing = input.published !== current.published;
+		const crossing = current.published && shownStatus(input.status) !== shownStatus(current.status);
+		if (!publishing && !crossing) return 'allowed';
 		const sameEvidence = sameSet(input.evidence, current.evidence);
-		const onlyPublished =
+		const nothingElse =
 			input.slug === current.slug &&
 			input.groupId === current.groupId &&
-			input.status === current.status &&
+			(!publishing || input.status === current.status) &&
 			input.position === current.position &&
 			sameEvidence;
-		if (!onlyPublished) {
+		if (!nothingElse) {
 			throw new OpError('invalid', {
-				field: 'published',
-				detail:
-					'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
+				field: publishing ? 'published' : 'status',
+				detail: publishing
+					? 'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
+					: 'a status that shows or hides a published control must change nothing else; save the other changes first, then ask for the status alone'
 			});
 		}
 		return 'confirm';
 	},
-	describe: (input, current) =>
-		`${input.published ? 'Publish' : 'Withdraw'} the control ${current?.slug ?? input.slug}`,
+	describe: (input, current) => {
+		const slug = current?.slug ?? input.slug;
+		if (!current || input.published !== current.published) {
+			return `${input.published ? 'Publish' : 'Withdraw'} the control ${slug}`;
+		}
+		return `Set the published control ${slug} to ${input.status.replace('_', ' ')}, which ${
+			shownStatus(input.status) ? 'shows it on' : 'takes it off'
+		} the portal`;
+	},
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
 		const { id, evidence } = input;
@@ -238,7 +260,7 @@ export const deleteControlOp = defineOperation({
 	// visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: control.slug, published: control.published })
+			.select({ slug: control.slug, published: control.published, updatedAt: control.updatedAt })
 			.from(control)
 			.where(eq(control.id, input.id))
 			// Locked: the runner decides the mode from this in the delete's own
@@ -248,9 +270,13 @@ export const deleteControlOp = defineOperation({
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current) => `Delete the published control ${current?.slug ?? input.id}`,
-	input: byId,
+	pin: pinUpdatedAt,
+	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
+		if (input.expectedUpdatedAt) {
+			await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
+		}
 		if (!(await deleteControl(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'control.deleted',

@@ -373,7 +373,7 @@ no scheduler to configure.
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions. |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
-| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, and deletes unconfirmed subscriptions whose confirmation token has expired. |
+| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
@@ -2232,7 +2232,8 @@ includes setting its status and uploading and deleting its files.
   show an "Audited by" line.
 - **No silent overwrites.** An agent sends the version it last read with every
   change; if somebody changed the record since, the change is refused.
-- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute.
+- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute; each
+  message of a batch sent in one request counts as one.
 
 ### How long a connection lasts, and ending one
 

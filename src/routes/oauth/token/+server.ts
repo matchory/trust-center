@@ -1,7 +1,8 @@
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
-import { exchangeCode, refresh } from '#lib/server/oauth/tokens.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
+import { exchangeCode, recordTokenRefusal, refresh } from '#lib/server/oauth/tokens.ts';
 import type { RequestHandler } from './$types';
 
 /** RFC 6749 §5.1: token responses are never cached. */
@@ -20,7 +21,8 @@ function oauthError(code: string, description: string): Response {
  * to the client are the proof). The resource defaults to `/mcp`, the only one
  * in phase 1a, for a client that does not repeat it here.
  */
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async (event) => {
+	const { request } = event;
 	let form: FormData;
 	try {
 		form = await request.formData();
@@ -33,6 +35,12 @@ export const POST: RequestHandler = async ({ request }) => {
 	};
 	const clientIdUrl = field('client_id');
 	const resource = field('resource') ?? `${getConfig().baseUrl}/mcp`;
+	const caller = {
+		ip: clientIp(event) ?? undefined,
+		ua: request.headers.get('user-agent') ?? undefined
+	};
+	// What was presented, for the event of a refusal (`recordTokenRefusal`).
+	let presented: { kind: 'code' | 'refresh'; token: string } | null = null;
 
 	try {
 		switch (field('grant_type')) {
@@ -46,12 +54,14 @@ export const POST: RequestHandler = async ({ request }) => {
 						'code, code_verifier, redirect_uri and client_id are required'
 					);
 				}
+				presented = { kind: 'code', token: code };
 				const tokens = await exchangeCode(getDb(), {
 					code,
 					codeVerifier,
 					redirectUri,
 					clientIdUrl,
-					resource
+					resource,
+					caller
 				});
 				return Response.json(tokens, { headers: NO_STORE });
 			}
@@ -60,7 +70,8 @@ export const POST: RequestHandler = async ({ request }) => {
 				if (!refreshToken || !clientIdUrl) {
 					return oauthError('invalid_request', 'refresh_token and client_id are required');
 				}
-				const tokens = await refresh(getDb(), { refreshToken, clientIdUrl, resource });
+				presented = { kind: 'refresh', token: refreshToken };
+				const tokens = await refresh(getDb(), { refreshToken, clientIdUrl, resource, caller });
 				return Response.json(tokens, { headers: NO_STORE });
 			}
 			default:
@@ -70,7 +81,8 @@ export const POST: RequestHandler = async ({ request }) => {
 				);
 		}
 	} catch (cause) {
-		if (cause instanceof OAuthError) return oauthError(cause.code, cause.description);
-		throw cause;
+		if (!(cause instanceof OAuthError)) throw cause;
+		if (presented) await recordTokenRefusal(getDb(), { ...presented, cause, caller });
+		return oauthError(cause.code, cause.description);
 	}
 };
