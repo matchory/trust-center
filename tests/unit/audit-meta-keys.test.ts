@@ -99,7 +99,7 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	},
 	{
 		file: 'src/routes/(admin)/admin/requests/[id=uuid]/+page.server.ts',
-		expr: '`access_request.${outcome.status}`',
+		expr: '`access_request.${decided.status}`',
 		actions: ['access_request.approved', 'access_request.denied', 'access_request.info_requested'],
 		note: 'decideRequest’s three outcomes. `unverified` and `pending` are not decisions.'
 	},
