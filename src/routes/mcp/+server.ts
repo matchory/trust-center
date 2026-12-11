@@ -1,3 +1,4 @@
+import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { eq } from 'drizzle-orm';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -32,6 +33,14 @@ function unauthorized(error?: string): Response {
 	});
 }
 
+/** A refusal in the transport's own shape, for a body it is never handed. */
+function rpcError(status: number, code: number, message: string): Response {
+	return new Response(JSON.stringify({ jsonrpc: '2.0', error: { code, message }, id: null }), {
+		status,
+		headers: { ...NO_STORE, 'content-type': 'application/json' }
+	});
+}
+
 /**
  * MCP over Streamable HTTP, stateless (operations spec §Transports): every
  * request carries its token, is checked on its own, and is answered by a
@@ -56,10 +65,25 @@ export const POST: RequestHandler = async (event) => {
 		throw cause;
 	}
 
+	// Read here, once, and handed to the transport parsed: it answers a batch of
+	// up to a hundred messages in one request, and the limit is on calls, so each
+	// message has to be counted before any of them runs. The transport's own
+	// answers for a body it would not have taken are kept.
+	const body = await readRequestBody(request);
+	if (body.tooLarge) return rpcError(413, -32000, 'Payload Too Large');
+	let message: unknown;
+	let malformed = false;
+	try {
+		message = JSON.parse(body.text);
+	} catch {
+		malformed = true;
+	}
+
 	const limited = await consumeRateLimit(db, {
 		key: rateLimitKey('mcp:grant', who.grantId),
 		limit: config.mcp.rateLimitPerMinute,
-		windowSeconds: 60
+		windowSeconds: 60,
+		cost: Array.isArray(message) ? Math.max(1, message.length) : 1
 	});
 	if (!limited.allowed) {
 		return new Response(JSON.stringify({ error: 'rate_limited' }), {
@@ -67,6 +91,7 @@ export const POST: RequestHandler = async (event) => {
 			headers: { ...NO_STORE, 'content-type': 'application/json', 'retry-after': '60' }
 		});
 	}
+	if (malformed) return rpcError(400, -32700, 'Parse error: Invalid JSON');
 
 	// The role for the tool list; `runOperation` reads it again on every call.
 	const [person] = await db
@@ -91,7 +116,7 @@ export const POST: RequestHandler = async (event) => {
 		enableJsonResponse: true
 	});
 	await server.connect(transport);
-	const response = await transport.handleRequest(request);
+	const response = await transport.handleRequest(request, { parsedBody: message });
 	response.headers.set('cache-control', 'no-store');
 	return response;
 };

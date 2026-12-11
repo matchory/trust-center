@@ -346,4 +346,58 @@ describe('/mcp', () => {
 		for (let i = 0; i < RATE_LIMIT; i++) expect((await call()).status).not.toBe(429);
 		expect((await call()).status).toBe(429);
 	});
+
+	// The transport takes up to a hundred messages in one request, so a limit
+	// counted per request is a limit a hundred times the one configured.
+	it('each message of a batch counts against the limit', async () => {
+		const { token } = await connected();
+		const post = (body: unknown) =>
+			route(
+				new Request(`${BASE}/mcp`, {
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${token}`,
+						'content-type': 'application/json',
+						accept: 'application/json, text/event-stream'
+					},
+					body: JSON.stringify(body)
+				})
+			);
+		const ping = (id: number) => ({ jsonrpc: '2.0', id, method: 'ping' });
+
+		// One short of the allowance in a single request: answered, every one.
+		const batch = await post(Array.from({ length: RATE_LIMIT - 1 }, (_, i) => ping(i + 1)));
+		expect(batch.status).toBe(200);
+		expect(await batch.json()).toHaveLength(RATE_LIMIT - 1);
+
+		expect((await post(ping(100))).status).toBe(200);
+		expect((await post(ping(101))).status).toBe(429);
+	});
+
+	it('a body that is not JSON is a parse error, and is counted once', async () => {
+		const { token } = await connected();
+		const post = (body: string) =>
+			route(
+				new Request(`${BASE}/mcp`, {
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${token}`,
+						'content-type': 'application/json',
+						accept: 'application/json, text/event-stream'
+					},
+					body
+				})
+			);
+
+		const response = await post('{not json');
+		expect(response.status).toBe(400);
+		expect(await response.json()).toMatchObject({ error: { code: -32700 } });
+
+		for (let i = 1; i < RATE_LIMIT; i++) {
+			expect((await post(JSON.stringify({ jsonrpc: '2.0', id: i, method: 'ping' }))).status).toBe(
+				200
+			);
+		}
+		expect((await post('{not json')).status).toBe(429);
+	});
 });

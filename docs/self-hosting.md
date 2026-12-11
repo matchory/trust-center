@@ -2210,7 +2210,8 @@ FAQ answers**, with the same checks the console applies.
   confirms is exactly what it says.
 - **No silent overwrites.** An agent sends the version it last read with every
   change; if somebody changed the record since, the change is refused.
-- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute.
+- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute; each
+  message of a batch sent in one request counts as one.
 
 ### How long a connection lasts, and ending one
 
