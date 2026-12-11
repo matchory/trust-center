@@ -73,34 +73,31 @@ export async function gotoAdmin(page: Page, path: string) {
  * click can outrun the action. Wait for the POST to come back before asserting
  * on anything the action wrote.
  *
- * On a versioned editor the response is not the end of it. A successful save
- * moves the record's `updated_at`, and the page shows the new version only once
- * the enhanced form has reloaded its data, after the response. A second submit
- * in between carries the old version and is refused as stale, and the first
- * save's result, applied last, then replaces whatever the second one said. So
- * when the form carries `expectedUpdatedAt` and the save succeeded, this also
- * waits for that value to move (or for the form to go, when the save removed it).
+ * The response is not the end of a submit either. The enhanced form then
+ * reloads the page's data and applies the result, and until it has, the page
+ * shows what it showed before: on a versioned editor a second submit in between
+ * carries the old `expectedUpdatedAt` and is refused as stale. A page whose
+ * forms use `guardSubmit` marks the root element `data-submitting` from the
+ * submit to the end of that reload, so this also waits for the mark to go. It
+ * is set before the request leaves, so it cannot be missed by looking after
+ * the response.
+ *
+ * A page with bare `use:enhance` forms never sets the mark, and for those this
+ * still returns on the response: assert on what the action wrote, as a locator
+ * that arrives, before acting on the page again.
  *
  * Here rather than in a spec for the same reason as `signInAs`: Playwright
  * refuses to let one test file import another, so each spec that needed this
  * was inlining its own copy.
  */
 export async function submitAndWait(page: Page, testId: string, action: string) {
-	const button = page.getByTestId(testId);
-	const version = button.locator('xpath=ancestor::form[1]//input[@name="expectedUpdatedAt"]');
-	const before = (await version.count()) === 1 ? await version.inputValue() : null;
-	const [response] = await Promise.all([
+	await Promise.all([
 		page.waitForResponse(
 			(response) => response.request().method() === 'POST' && response.url().includes(action)
 		),
-		button.click()
+		page.getByTestId(testId).click()
 	]);
-	if (before === null) return;
-	const result = (await response.json().catch(() => null)) as { type?: string } | null;
-	if (result?.type !== 'success') return;
-	await expect
-		.poll(async () => (await version.count()) === 0 || (await version.inputValue()) !== before)
-		.toBe(true);
+	await page.waitForFunction(() => !('submitting' in document.documentElement.dataset));
 }
 
 /**
