@@ -2,15 +2,13 @@ import { eq, like } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
-	answer,
-	answerCategory,
-	answerCategoryTranslation,
 	auditEvent,
 	certification,
 	control,
 	postureStatement
 } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 
 const suffix = Date.now().toString(36);
 
@@ -21,6 +19,7 @@ if (!databaseUrl) {
 
 let db: Db;
 let closeDb: () => Promise<void>;
+const answerCategories: string[] = [];
 
 test.beforeAll(() => {
 	({ db, close: closeDb } = createDb(databaseUrl));
@@ -32,9 +31,7 @@ test.afterAll(async () => {
 	await db.delete(postureStatement).where(like(postureStatement.slug, `hosting-${suffix}%`));
 	await db.delete(certification).where(eq(certification.slug, `soc-2-${suffix}`));
 	await db.delete(control).where(like(control.slug, `taken-%-${suffix}`));
-	// The answer before its category, which is RESTRICT while it holds one.
-	await db.delete(answer).where(eq(answer.slug, `faq-${suffix}`));
-	await db.delete(answerCategory).where(eq(answerCategory.slug, `infrastructure-${suffix}`));
+	await deleteAnswerCategories(db, answerCategories);
 	await closeDb();
 });
 
@@ -230,14 +227,13 @@ test('an admin can publish a subprocessor and see it on the portal', async ({ pa
 });
 
 test('an answer stays off the FAQ until it is published on the public tier', async ({ page }) => {
-	const [category] = await db
-		.insert(answerCategory)
-		.values({ slug: `infrastructure-${suffix}` })
-		.returning({ id: answerCategory.id });
-	await db.insert(answerCategoryTranslation).values([
-		{ categoryId: category!.id, locale: 'de', name: `Infrastruktur ${suffix}` },
-		{ categoryId: category!.id, locale: 'en', name: `Infrastructure ${suffix}` }
-	]);
+	answerCategories.push(
+		// The slug is fixed: the portal's section is found by it below.
+		await insertAnswerCategory(db, `infrastructure-${suffix}`, {
+			slug: `infrastructure-${suffix}`,
+			names: { de: `Infrastruktur ${suffix}`, en: `Infrastructure ${suffix}` }
+		})
+	);
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/faq/new');

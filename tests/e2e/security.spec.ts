@@ -3,9 +3,6 @@ import { and, eq, gte } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessRule,
-	answer,
-	answerCategory,
-	answerCategoryTranslation,
 	auditEvent,
 	documentCategory,
 	document,
@@ -21,6 +18,7 @@ import {
 } from '../../src/lib/server/content/documents';
 import { createAnswer, setAnswerTranslation } from '../../src/lib/server/content/answers';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
+import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is not set — see .env.example');
@@ -29,6 +27,7 @@ const JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
 
 let db: Db;
 let closeDb: () => Promise<void>;
+let answerCategoryId: string | undefined;
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
@@ -54,20 +53,13 @@ test.beforeAll(async () => {
 	// An empty section answers 404 (portal design spec §6.1), and the cookie case
 	// below asserts `/de/faq` renders: it needs a public answer of its own rather
 	// than whichever spec happened to publish one first.
-	const [answerCategoryRow] = await db
-		.insert(answerCategory)
-		.values({ slug: 'security-fixture' })
-		.returning({ id: answerCategory.id });
-	await db.insert(answerCategoryTranslation).values(
-		['de', 'en'].map((locale) => ({
-			categoryId: answerCategoryRow!.id,
-			locale,
-			name: 'Security fixture'
-		}))
-	);
+	answerCategoryId = await insertAnswerCategory(db, 'security-fixture', {
+		slug: 'security-fixture',
+		names: { de: 'Security fixture', en: 'Security fixture' }
+	});
 	const answerId = await createAnswer(db, {
 		slug: 'security-fixture-answer',
-		categoryId: answerCategoryRow!.id,
+		categoryId: answerCategoryId,
 		published: true,
 		tier: 'public'
 	});
@@ -113,8 +105,7 @@ test.afterAll(async () => {
 		await db.delete(document).where(eq(document.slug, 'gated-fixture'));
 		await db.delete(document).where(eq(document.slug, 'nda-fixture'));
 		await db.delete(documentCategory).where(eq(documentCategory.slug, 'security-fixture'));
-		await db.delete(answer).where(eq(answer.slug, 'security-fixture-answer'));
-		await db.delete(answerCategory).where(eq(answerCategory.slug, 'security-fixture'));
+		if (answerCategoryId) await deleteAnswerCategories(db, [answerCategoryId]);
 	} finally {
 		await closeDb();
 	}

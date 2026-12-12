@@ -437,15 +437,27 @@ describe('answer framework mappings', () => {
 			expectedUpdatedAt: one.updatedAt,
 			refs: [{ framework: 'hecvat', ref: 'APPL-12' }]
 		});
+		const before = (await run('answers.set_framework_refs', inConsole(id), {
+			id: two.id,
+			expectedUpdatedAt: two.updatedAt,
+			refs: [{ framework: 'caiq-v4', ref: 'IAM-02' }]
+		})) as Shape;
 		expect(
 			await caught(
 				run('answers.set_framework_refs', inConsole(id), {
 					id: two.id,
-					expectedUpdatedAt: two.updatedAt,
+					expectedUpdatedAt: before.updatedAt,
 					refs: [{ framework: 'hecvat', ref: 'APPL-12' }]
 				})
 			)
 		).toMatchObject({ code: 'invalid', field: 'refs', detail: 'duplicate' });
+
+		// Refused whole: the holder keeps its ref, and the replace took nothing
+		// from the answer it was meant for.
+		const refsOf = async (answerId: string) =>
+			((await run('answers.get', inConsole(id), { id: answerId })) as Shape).frameworkRefs;
+		expect(await refsOf(one.id)).toEqual([{ framework: 'hecvat', ref: 'APPL-12' }]);
+		expect(await refsOf(two.id)).toEqual([{ framework: 'caiq-v4', ref: 'IAM-02' }]);
 	});
 
 	it('refuses a ref that is not a framework question number, and an unknown framework', async () => {
