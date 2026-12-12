@@ -356,11 +356,78 @@ describe('answer operations', () => {
 			)
 		).toMatchObject({ code: 'confirmation_required' });
 		// A published answer's other fields stay the agent's to edit.
-		await run(
+		const edited = (await run(
 			'answers.update',
 			agent,
 			updateInput(published, { tier: 'nda', published: true, position: 9 })
+		)) as AdminAnswer & { position: number };
+		expect(edited).toMatchObject({ position: 9, tier: 'nda', published: true });
+	});
+
+	it('an agent changing only the owner or review interval of a published answer is applied', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newAnswer(inConsole(id));
+		const published = (await run(
+			'answers.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminAnswer;
+
+		const edited = (await run(
+			'answers.update',
+			agent,
+			updateInput(published, { published: true, ownerStaffId: id, reviewIntervalDays: 30 })
+		)) as AdminAnswer & { ownerStaffId: string | null; reviewIntervalDays: number | null };
+		expect(edited).toMatchObject({ published: true, ownerStaffId: id, reviewIntervalDays: 30 });
+	});
+
+	it('a tier change waits with the sentence a person reads, and confirming applies it', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newAnswer(inConsole(id));
+		let current = (await run(
+			'answers.update',
+			inConsole(id),
+			updateInput(created, { published: true, tier: 'nda' })
+		)) as AdminAnswer;
+		const label = created.slug;
+
+		// nda -> request, request -> public, public -> nda: one case of each wording.
+		const cases = [
+			['request', `Move the published FAQ answer ${label} from the nda tier to request`],
+			['public', `Make the published FAQ answer ${label} public`],
+			['nda', `Take the published FAQ answer ${label} out of the public tier, to nda`]
+		] as const;
+		for (const [tier, sentence] of cases) {
+			const refusal = (await caught(
+				run('answers.update', agent, updateInput(current, { published: true, tier }))
+			)) as { code: string; pendingActionId: string };
+			expect(refusal.code).toBe('confirmation_required');
+			const [pending] = await db
+				.select({ description: schema.pendingAction.description })
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+			expect(pending!.description).toBe(sentence);
+
+			const confirmed = await confirmPendingAction(db, {
+				id: refusal.pendingActionId,
+				staffId: id,
+				via: 'console'
+			});
+			expect(confirmed.outcome).toBe('confirmed');
+			current = (await run('answers.get', inConsole(id), { id: created.id })) as AdminAnswer;
+			expect(current.tier).toBe(tier);
+		}
+
+		const confirmedEvents = (await events('answer.updated', created.id)).filter(
+			(event) => (event.meta as { confirmedVia?: string }).confirmedVia === 'console'
 		);
+		const published = await events('answer.published', created.id);
+		// Two of the three landed on a gated tier (updated); the public one is `published`.
+		expect(confirmedEvents).toHaveLength(2);
+		expect(published[0]!.meta).toMatchObject({ tier: 'public', confirmedVia: 'console' });
 	});
 
 	it('changing the tier of a published answer along with anything else is refused on tier', async () => {

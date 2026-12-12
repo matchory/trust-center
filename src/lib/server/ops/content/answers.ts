@@ -232,7 +232,12 @@ export const updateAnswerOp = defineOperation({
 	describe: (input, current) => {
 		const label = current?.label ?? input.slug;
 		if (current && input.published === current.published && input.tier !== current.tier) {
-			return `Change the FAQ answer ${label} from ${current.tier} to ${input.tier}`;
+			// The sentence a person reads on the Agents page; as for documents.
+			if (input.tier === 'public') return `Make the published FAQ answer ${label} public`;
+			if (current.tier === 'public') {
+				return `Take the published FAQ answer ${label} out of the public tier, to ${input.tier}`;
+			}
+			return `Move the published FAQ answer ${label} from the ${current.tier} tier to ${input.tier}`;
 		}
 		return `${input.published ? 'Publish' : 'Withdraw'} the FAQ answer ${label}`;
 	},
