@@ -1,13 +1,20 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
-import type { AnswerTier } from '../../content-types';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { type AnswerState, answerState } from '../../answers/state';
+import { DEFAULT_REVIEW_INTERVAL_DAYS, type AnswerTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
+import { getConfig } from '../config';
 import type { Db } from '../db';
 import {
 	answer,
 	answerCategory,
 	answerCategoryTranslation,
+	answerOutcome,
+	answerReference,
 	answerTranslation,
+	certification,
+	control,
+	document,
 	staffUser
 } from '../db/schema';
 
@@ -146,13 +153,64 @@ export interface AdminAnswer {
 	reviewIntervalDays: number | null;
 	reviewedAt: Date | null;
 	autoSendApprovedAt: Date | null;
+	state: AnswerState;
 	translations: { locale: string; question: string; answer: string }[];
 	questions: Record<string, string>;
 	/** What an operation's `expectedUpdatedAt` is compared with. */
 	updatedAt: Date;
 }
 
-export async function listAnswersForAdmin(db: Db): Promise<AdminAnswer[]> {
+/**
+ * How many of each answer's references still point at something: a control, a
+ * document or a certification that has been deleted leaves its row behind
+ * (`target_id` is no foreign key, there being three target tables), and a
+ * dangling row is not a citation. Answers with none are absent from the map.
+ */
+export async function countAnswerReferences(
+	db: Db,
+	answerIds: string[]
+): Promise<Map<string, number>> {
+	if (answerIds.length === 0) return new Map();
+	const rows = await db
+		.select({ answerId: answerReference.answerId, count: sql<number>`count(*)::int` })
+		.from(answerReference)
+		.where(
+			and(
+				inArray(answerReference.answerId, answerIds),
+				sql`(
+					(${answerReference.kind} = 'control' AND EXISTS (SELECT 1 FROM ${control} WHERE ${control.id} = ${answerReference.targetId}))
+					OR (${answerReference.kind} = 'document' AND EXISTS (SELECT 1 FROM ${document} WHERE ${document.id} = ${answerReference.targetId}))
+					OR (${answerReference.kind} = 'certification' AND EXISTS (SELECT 1 FROM ${certification} WHERE ${certification.id} = ${answerReference.targetId}))
+				)`
+			)
+		)
+		.groupBy(answerReference.answerId);
+	return new Map(rows.map((row) => [row.answerId, row.count]));
+}
+
+/**
+ * Outcome counts per answer. A buyer's own agent is never counted
+ * (`buyer_agent`): acceptance measures what this organisation's people and
+ * agents did with the answer, not what a counterparty's did.
+ */
+async function countAnswerOutcomes(db: Db, answerIds: string[]) {
+	const rows = await db
+		.select({
+			answerId: answerOutcome.answerId,
+			outcome: answerOutcome.outcome,
+			count: sql<number>`count(*)::int`
+		})
+		.from(answerOutcome)
+		.where(and(inArray(answerOutcome.answerId, answerIds), ne(answerOutcome.source, 'buyer_agent')))
+		.groupBy(answerOutcome.answerId, answerOutcome.outcome);
+	const counts = new Map<string, Record<string, number>>();
+	for (const row of rows) {
+		counts.set(row.answerId, { ...counts.get(row.answerId), [row.outcome]: row.count });
+	}
+	return counts;
+}
+
+export async function listAnswersForAdmin(db: Db, now = new Date()): Promise<AdminAnswer[]> {
 	const rows = await db
 		.select({ answer })
 		.from(answer)
@@ -175,9 +233,22 @@ export async function listAnswersForAdmin(db: Db): Promise<AdminAnswer[]> {
 			)
 		);
 	const byAnswer = groupByKey(translations, (row) => row.answerId);
+	const ids = rows.map(({ answer: row }) => row.id);
+	const [outcomes, references] = await Promise.all([
+		countAnswerOutcomes(db, ids),
+		countAnswerReferences(db, ids)
+	]);
+	const { defaultLocale } = getConfig();
 
 	return rows.map(({ answer: row }) => {
 		const mine = byAnswer.get(row.id) ?? [];
+		const seen = outcomes.get(row.id) ?? {};
+		// The answer's length in the default locale; an answer not yet written in
+		// it is measured by its longest translation, so it is not called thin for
+		// a missing locale alone.
+		const text =
+			mine.find((item) => item.locale === defaultLocale)?.answer.length ??
+			Math.max(0, ...mine.map((item) => item.answer.length));
 		return {
 			id: row.id,
 			slug: row.slug,
@@ -189,6 +260,18 @@ export async function listAnswersForAdmin(db: Db): Promise<AdminAnswer[]> {
 			reviewIntervalDays: row.reviewIntervalDays,
 			reviewedAt: row.reviewedAt,
 			autoSendApprovedAt: row.autoSendApprovedAt,
+			state: answerState({
+				accepted: seen.accepted ?? 0,
+				edited: seen.edited ?? 0,
+				rejectedAnswer: seen.rejected_answer ?? 0,
+				reviewedAt: row.reviewedAt,
+				reviewIntervalDays: row.reviewIntervalDays ?? DEFAULT_REVIEW_INTERVAL_DAYS,
+				answerLength: text,
+				references: references.get(row.id) ?? 0,
+				published: row.published,
+				autoSendApprovedAt: row.autoSendApprovedAt,
+				now
+			}),
 			translations: mine.map((item) => ({
 				locale: item.locale,
 				question: item.question,
@@ -257,6 +340,10 @@ export async function updateAnswer(
 		position: number;
 		ownerStaffId: string | null;
 		reviewIntervalDays: number | null;
+		reviewedAt: Date;
+		reviewedByStaffId: string | null;
+		autoSendApprovedAt: Date | null;
+		autoSendApprovedByStaffId: string | null;
 	}>
 ): Promise<boolean> {
 	const changed = await db

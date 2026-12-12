@@ -693,4 +693,217 @@ describe('an answer is named by its question', () => {
 		const [event] = await events('answer.deleted', created.id);
 		expect(event?.meta).toEqual({ name });
 	});
+
+	describe('review and auto-send', () => {
+		async function sentence(id: string) {
+			const { db, schema } = await modules();
+			const [pending] = await db
+				.select({ description: schema.pendingAction.description })
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, id));
+			return pending!.description;
+		}
+
+		it("an agent's mark_reviewed waits with a sentence a person can read; a person's applies", async () => {
+			const { db, confirmPendingAction } = await modules();
+			const id = await person();
+			const agent = await agentOf(id);
+			const created = await newAnswer(inConsole(id));
+
+			const refusal = (await caught(
+				run('answers.mark_reviewed', agent, {
+					id: created.id,
+					expectedUpdatedAt: created.updatedAt
+				})
+			)) as { code: string; pendingActionId: string };
+			expect(refusal.code).toBe('confirmation_required');
+			expect(await sentence(refusal.pendingActionId)).toBe(
+				`Mark the FAQ answer ${created.slug} as reviewed`
+			);
+			expect(
+				((await run('answers.get', inConsole(id), { id: created.id })) as { reviewedAt: unknown })
+					.reviewedAt
+			).toBeNull();
+
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' });
+			const [event] = await events('answer.reviewed', created.id);
+			expect(event!.meta).toMatchObject({ confirmedVia: 'console' });
+
+			const before = Date.now();
+			const own = (await run('answers.mark_reviewed', inConsole(id), {
+				id: created.id,
+				expectedUpdatedAt: (
+					(await run('answers.get', inConsole(id), { id: created.id })) as AdminAnswer
+				).updatedAt
+			})) as { reviewedAt: string; state: { freshness: string } };
+			expect(Date.parse(own.reviewedAt)).toBeGreaterThanOrEqual(before - 1000);
+			expect(own.state.freshness).toBe('fresh');
+			expect(await events('answer.reviewed', created.id)).toHaveLength(2);
+		});
+
+		it('mark_reviewed with a stale version is a conflict, and nothing waits', async () => {
+			const id = await person();
+			const agent = await agentOf(id);
+			const created = await newAnswer(inConsole(id));
+			await run('answers.update', inConsole(id), updateInput(created, { position: 9 }));
+			expect(
+				await caught(
+					run('answers.mark_reviewed', agent, {
+						id: created.id,
+						expectedUpdatedAt: created.updatedAt
+					})
+				)
+			).toMatchObject({ code: 'conflict' });
+		});
+
+		it('set_auto_send on an unpublished answer is invalid on approved', async () => {
+			const id = await person();
+			const created = await newAnswer(inConsole(id));
+			expect(
+				await caught(
+					run('answers.set_auto_send', inConsole(id), {
+						id: created.id,
+						expectedUpdatedAt: created.updatedAt,
+						approved: true
+					})
+				)
+			).toMatchObject({ code: 'invalid', field: 'approved' });
+			expect(
+				await caught(
+					run('answers.set_auto_send', await agentOf(id), {
+						id: created.id,
+						expectedUpdatedAt: created.updatedAt,
+						approved: true
+					})
+				)
+			).toMatchObject({ code: 'invalid', field: 'approved' });
+		});
+
+		it('auto-send approval and revocation wait for an agent, apply for a person, and are audited', async () => {
+			const { db, confirmPendingAction } = await modules();
+			const id = await person();
+			const agent = await agentOf(id);
+			const created = await newAnswer(inConsole(id));
+			let current = (await run(
+				'answers.update',
+				inConsole(id),
+				updateInput(created, { published: true })
+			)) as AdminAnswer;
+
+			const refusal = (await caught(
+				run('answers.set_auto_send', agent, {
+					id: created.id,
+					expectedUpdatedAt: current.updatedAt,
+					approved: true
+				})
+			)) as { code: string; pendingActionId: string };
+			expect(refusal.code).toBe('confirmation_required');
+			expect(await sentence(refusal.pendingActionId)).toBe(
+				`Approve the FAQ answer ${created.slug} for sending without review`
+			);
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' });
+			const [approved] = await events('answer.auto_send_approved', created.id);
+			expect(approved!.meta).toMatchObject({ confirmedVia: 'console' });
+
+			current = (await run('answers.get', inConsole(id), { id: created.id })) as AdminAnswer;
+			expect(
+				(current as unknown as { autoSendApprovedAt: string }).autoSendApprovedAt
+			).not.toBeNull();
+
+			const revoke = (await caught(
+				run('answers.set_auto_send', agent, {
+					id: created.id,
+					expectedUpdatedAt: current.updatedAt,
+					approved: false
+				})
+			)) as { code: string; pendingActionId: string };
+			expect(await sentence(revoke.pendingActionId)).toBe(
+				`Stop sending the FAQ answer ${created.slug} without review`
+			);
+
+			const off = (await run('answers.set_auto_send', inConsole(id), {
+				id: created.id,
+				expectedUpdatedAt: current.updatedAt,
+				approved: false
+			})) as { autoSendApprovedAt: string | null };
+			expect(off.autoSendApprovedAt).toBeNull();
+			expect(await events('answer.auto_send_revoked', created.id)).toHaveLength(1);
+
+			// Already off: nothing is written, so no second event.
+			await run('answers.set_auto_send', inConsole(id), {
+				id: created.id,
+				expectedUpdatedAt: (
+					(await run('answers.get', inConsole(id), { id: created.id })) as AdminAnswer
+				).updatedAt,
+				approved: false
+			});
+			expect(await events('answer.auto_send_revoked', created.id)).toHaveLength(1);
+		});
+
+		it('editing the text does not move reviewedAt', async () => {
+			const id = await person();
+			const created = await newAnswer(inConsole(id));
+			const reviewed = (await run('answers.mark_reviewed', inConsole(id), {
+				id: created.id,
+				expectedUpdatedAt: created.updatedAt
+			})) as AdminAnswer & { reviewedAt: string };
+			const edited = (await run('answers.set_translations', inConsole(id), {
+				id: created.id,
+				expectedUpdatedAt: reviewed.updatedAt,
+				translations: { en: { question: 'Do you encrypt?', answer: 'Yes, at rest.' } }
+			})) as { reviewedAt: string };
+			expect(edited.reviewedAt).toBe(reviewed.reviewedAt);
+		});
+
+		it('state counts staff and agent outcomes, not buyer_agent, and references that still exist', async () => {
+			const { db, schema } = await modules();
+			const id = await person();
+			const created = await newAnswer(inConsole(id));
+			await run('answers.set_translations', inConsole(id), {
+				id: created.id,
+				expectedUpdatedAt: created.updatedAt,
+				translations: { de: { question: 'Frage?', answer: 'Antwort' } }
+			});
+			const row = (outcome: string, source: string) => ({
+				answerId: created.id,
+				locale: 'en',
+				question: 'q',
+				normalized: 'q',
+				outcome,
+				source
+			});
+			await db
+				.insert(schema.answerOutcome)
+				.values([
+					row('accepted', 'staff'),
+					row('accepted', 'agent'),
+					row('edited', 'staff'),
+					row('rejected_answer', 'staff'),
+					row('rejected_match', 'staff'),
+					row('rejected_answer', 'buyer_agent')
+				]);
+			// One reference to a control that exists, one to nothing.
+			const [control] = await db.select({ id: schema.control.id }).from(schema.control).limit(1);
+			if (control) {
+				await db.insert(schema.answerReference).values({
+					answerId: created.id,
+					kind: 'control',
+					targetId: control.id
+				});
+			}
+			await db
+				.insert(schema.answerReference)
+				.values({ answerId: created.id, kind: 'document', targetId: randomUUID() });
+
+			const shape = (await run('answers.get', inConsole(id), { id: created.id })) as {
+				state: { accepted: number; offered: number; references: number; detail: string };
+			};
+			expect(shape.state).toMatchObject({
+				accepted: 2,
+				offered: 4,
+				references: control ? 1 : 0,
+				detail: 'thin'
+			});
+		});
+	});
 });

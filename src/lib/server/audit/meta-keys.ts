@@ -266,6 +266,11 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'reviewIntervalDays',
 		'confirmedVia'
 	],
+	// Review and auto-send approval: who and when are the row's own columns and
+	// the event's actor; `confirmedVia` when a person confirmed an agent's.
+	'answer.reviewed': ['name', 'confirmedVia'],
+	'answer.auto_send_approved': ['name', 'confirmedVia'],
+	'answer.auto_send_revoked': ['name', 'confirmedVia'],
 	'answer.translation.updated': ['name', 'locales'],
 	'answer.deleted': ['name', 'confirmedVia'],
 

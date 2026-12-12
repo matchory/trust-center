@@ -8,6 +8,8 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteAnswerOp,
+	markAnswerReviewed,
+	setAnswerAutoSend,
 	setAnswerTranslations,
 	updateAnswerOp
 } from '#lib/server/ops/content/answers.ts';
@@ -50,6 +52,23 @@ export const actions: Actions = {
 				: null
 		}),
 		fallbackField: 'slug'
+	}),
+
+	markReviewed: formAction(markAnswerReviewed, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt')
+		}),
+		fallbackField: 'expectedUpdatedAt'
+	}),
+
+	setAutoSend: formAction(setAnswerAutoSend, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			approved: form.get('approved') === 'true'
+		}),
+		fallbackField: 'approved'
 	}),
 
 	saveTranslations: formAction(setAnswerTranslations, {

@@ -13,6 +13,7 @@
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import { ANSWER_TIERS, DEFAULT_REVIEW_INTERVAL_DAYS } from '#lib/content-types.ts';
+	import { formatDay } from '#lib/format.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { tierLabel } from '#lib/portal/words.ts';
@@ -22,6 +23,28 @@
 
 	const translationFor = (locale: string) =>
 		data.answer.translations.find((translation) => translation.locale === locale) ?? null;
+
+	const state = $derived(data.answer.state);
+	const stateParts = $derived.by(() => {
+		const reviewed = data.answer.reviewedAt
+			? { date: formatDay(data.answer.reviewedAt, data.locale) }
+			: null;
+		return [
+			state.offered > 0
+				? m.admin_answer_state_accepted({ accepted: state.accepted, offered: state.offered })
+				: m.admin_answer_state_not_offered(),
+			reviewed === null
+				? m.admin_answer_state_never_reviewed()
+				: state.freshness === 'fresh'
+					? m.admin_answer_state_fresh(reviewed)
+					: state.freshness === 'due'
+						? m.admin_answer_state_due(reviewed)
+						: m.admin_answer_state_stale(reviewed),
+			m.admin_answer_state_cites({ count: state.references }),
+			...(state.detail === 'thin' ? [m.admin_answer_state_thin()] : []),
+			...(state.detail === 'long' ? [m.admin_answer_state_long()] : [])
+		];
+	});
 
 	const completenessFor = (locale: string) => {
 		const translation = translationFor(locale);
@@ -48,7 +71,44 @@
 				{data.answer.published ? m.admin_content_state_published() : m.admin_content_state_draft()}
 			</Badge>
 		</dd>
+		<dt>{m.admin_answer_state()}</dt>
+		<dd data-testid="answer-state">{stateParts.join(' · ')}</dd>
 	</DescriptionList>
+</div>
+
+<!-- Both change what the answer may be used for, so a page loaded before a
+     newer edit is refused rather than overwriting it. -->
+<div class="mb-8 grid max-w-lg gap-3">
+	<form method="POST" action="?/markReviewed" use:enhance={guardSubmit}>
+		<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
+		<Button data-testid="answer-mark-reviewed">{m.admin_answer_mark_reviewed()}</Button>
+	</form>
+
+	<form method="POST" action="?/setAutoSend" use:enhance={guardSubmit} class="grid gap-2">
+		<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
+		<input type="hidden" name="approved" value={String(data.answer.autoSendApprovedAt === null)} />
+		<Button
+			data-testid="answer-auto-send"
+			class="justify-self-start"
+			disabled={data.answer.autoSendApprovedAt === null && !data.answer.published}
+		>
+			{data.answer.autoSendApprovedAt === null
+				? m.admin_answer_auto_send_approve()
+				: m.admin_answer_auto_send_revoke()}
+		</Button>
+		<p class="text-sm text-ink-muted" data-testid="answer-auto-send-note">
+			{#if data.answer.autoSendApprovedAt === null}
+				{#if !data.answer.published}{m.admin_answer_auto_send_unpublished()}{/if}
+			{:else if state.autoSend}
+				{m.admin_answer_auto_send_counting()}
+			{:else}
+				{m.admin_answer_auto_send_not_counting()}
+			{/if}
+		</p>
+		{#if form?.field === 'approved'}
+			<p role="alert" class="text-sm text-danger">{m.admin_error_auto_send_unpublished()}</p>
+		{/if}
+	</form>
 </div>
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">

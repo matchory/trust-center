@@ -51,6 +51,15 @@ const answerAdmin = z.object({
 	reviewIntervalDays: z.number().nullable(),
 	reviewedAt: z.string().nullable(),
 	autoSendApprovedAt: z.string().nullable(),
+	state: z.object({
+		accepted: z.number(),
+		offered: z.number(),
+		freshness: z.enum(['never_reviewed', 'fresh', 'due', 'stale']),
+		detail: z.enum(['thin', 'ok', 'long']),
+		references: z.number(),
+		autoSend: z.boolean(),
+		attention: z.number()
+	}),
 	translations: z.array(z.object({ locale: z.string(), question: z.string(), answer: z.string() })),
 	questions: z.record(z.string(), z.string()),
 	updatedAt: z.string()
@@ -271,6 +280,110 @@ export const updateAnswerOp = defineOperation({
 	}
 });
 
+/** What a person confirms for review and auto-send: the answer, read as they read it. */
+async function stateCurrent(ctx: OpContext, id: string) {
+	const [row] = await ctx.db
+		.select({
+			slug: answer.slug,
+			published: answer.published,
+			autoSendApprovedAt: answer.autoSendApprovedAt,
+			updatedAt: answer.updatedAt
+		})
+		.from(answer)
+		.where(eq(answer.id, id))
+		// Locked: the runner decides the mode from this in the operation's own
+		// transaction, so "already approved" cannot change between the two reads.
+		.for('update');
+	if (!row) return null;
+	return { ...row, label: named(await questionsOf(ctx.db, id), ctx.locale, row.slug) };
+}
+
+export const markAnswerReviewed = defineOperation({
+	name: 'answers.mark_reviewed',
+	title: 'Set answer as reviewed',
+	summary:
+		'Record that someone has read this FAQ answer and it still holds. It waits for your person to confirm it: a review is a claim made in their name. Editing the text does not count as a review.',
+	role: 'approver',
+	current: (ctx, input) => stateCurrent(ctx, input.id),
+	agent: 'confirm',
+	describe: (input, current) => `Mark the FAQ answer ${current?.label ?? input.id} as reviewed`,
+	input: z.object({ id: z.string().uuid(), expectedUpdatedAt }),
+	output: answerAdmin,
+	pin: pinUpdatedAt,
+	run: async (ctx, input) => {
+		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
+		await updateAnswer(ctx.db, input.id, {
+			reviewedAt: new Date(),
+			reviewedByStaffId: ctx.actor.staffId
+		});
+		const shape = await adminShape(ctx.db, input.id);
+		await recordEvent(ctx.db, {
+			action: 'answer.reviewed',
+			...audited(ctx, input.id),
+			meta: {
+				name: auditName(shape.questions),
+				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+			}
+		});
+		return shape;
+	}
+});
+
+const UNPUBLISHED_APPROVAL = new OpError('invalid', {
+	field: 'approved',
+	detail: 'an unpublished answer cannot be approved for sending without review; publish it first'
+});
+
+export const setAnswerAutoSend = defineOperation({
+	name: 'answers.set_auto_send',
+	title: 'Set answer auto-send approval',
+	summary:
+		'Approve this FAQ answer for sending without review, or take that approval back. It waits for your person to confirm it, unless the answer is already in that state. Only a published answer can be approved, and the approval counts only while its review is not stale.',
+	role: 'approver',
+	current: (ctx, input) => stateCurrent(ctx, input.id),
+	agent: (input, current) => {
+		if (!current) return 'allowed';
+		// Refused before anything waits, so no person is asked to confirm what
+		// could never be applied.
+		if (input.approved && !current.published) throw UNPUBLISHED_APPROVAL;
+		return input.approved === (current.autoSendApprovedAt !== null) ? 'allowed' : 'confirm';
+	},
+	describe: (input, current) => {
+		const label = current?.label ?? input.id;
+		return input.approved
+			? `Approve the FAQ answer ${label} for sending without review`
+			: `Stop sending the FAQ answer ${label} without review`;
+	},
+	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, approved: z.boolean() }),
+	output: answerAdmin,
+	pin: pinUpdatedAt,
+	run: async (ctx, input) => {
+		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
+		const [row] = await ctx.db
+			.select({ published: answer.published, approvedAt: answer.autoSendApprovedAt })
+			.from(answer)
+			.where(eq(answer.id, input.id));
+		if (input.approved && !row!.published) throw UNPUBLISHED_APPROVAL;
+		// Already in that state: nothing is written and, the log being
+		// append-only, no event either.
+		if (input.approved === (row!.approvedAt !== null)) return adminShape(ctx.db, input.id);
+		await updateAnswer(ctx.db, input.id, {
+			autoSendApprovedAt: input.approved ? new Date() : null,
+			autoSendApprovedByStaffId: input.approved ? ctx.actor.staffId : null
+		});
+		const shape = await adminShape(ctx.db, input.id);
+		await recordEvent(ctx.db, {
+			action: input.approved ? 'answer.auto_send_approved' : 'answer.auto_send_revoked',
+			...audited(ctx, input.id),
+			meta: {
+				name: auditName(shape.questions),
+				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+			}
+		});
+		return shape;
+	}
+});
+
 export const setAnswerTranslations = defineOperation({
 	name: 'answers.set_translations',
 	title: 'Set answer translations',
@@ -347,6 +460,8 @@ export const ANSWER_OPERATIONS = [
 	getAnswer,
 	createAnswerOp,
 	updateAnswerOp,
+	markAnswerReviewed,
+	setAnswerAutoSend,
 	setAnswerTranslations,
 	deleteAnswerOp
 ];
