@@ -7,9 +7,18 @@ import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.
 import { createAnswerOp } from '#lib/server/ops/content/answers.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async () => ({
-	categories: await listAnswerCategories(getDb())
-});
+// `?question=…&locale=…` is how an unanswered question (the attention page)
+// arrives: the field of that locale is pre-filled. A locale nobody enabled falls
+// back to the default, so a stale link still opens a form that can be saved.
+export const load: PageServerLoad = async ({ url }) => {
+	const { locales, defaultLocale } = getConfig();
+	const asked = url.searchParams.get('locale');
+	return {
+		categories: await listAnswerCategories(getDb()),
+		formLocale: asked !== null && locales.includes(asked) ? asked : defaultLocale,
+		question: url.searchParams.get('question') ?? ''
+	};
+};
 
 export const actions: Actions = {
 	// `answers.create`: publishing is not offered here, so an answer starts
@@ -17,7 +26,7 @@ export const actions: Actions = {
 	// page that it should.
 	default: formAction(createAnswerOp, {
 		read: (form) => ({
-			translations: translationsFromForm(form, [getConfig().defaultLocale], ['question', 'answer']),
+			translations: translationsFromForm(form, getConfig().locales, ['question', 'answer']),
 			categoryId: form.get('categoryId'),
 			tier: form.get('tier') ?? undefined
 		}),

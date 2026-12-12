@@ -13,7 +13,7 @@
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import { ANSWER_TIERS, DEFAULT_REVIEW_INTERVAL_DAYS, FRAMEWORKS } from '#lib/content-types.ts';
-	import { formatDay } from '#lib/format.ts';
+	import { stateParts } from '#lib/answers/state-parts.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { tierLabel } from '#lib/portal/words.ts';
@@ -25,26 +25,7 @@
 		data.answer.translations.find((translation) => translation.locale === locale) ?? null;
 
 	const state = $derived(data.answer.state);
-	const stateParts = $derived.by(() => {
-		const reviewed = data.answer.reviewedAt
-			? { date: formatDay(data.answer.reviewedAt, data.locale) }
-			: null;
-		return [
-			state.offered > 0
-				? m.admin_answer_state_accepted({ accepted: state.accepted, offered: state.offered })
-				: m.admin_answer_state_not_offered(),
-			reviewed === null
-				? m.admin_answer_state_never_reviewed()
-				: state.freshness === 'fresh'
-					? m.admin_answer_state_fresh(reviewed)
-					: state.freshness === 'due'
-						? m.admin_answer_state_due(reviewed)
-						: m.admin_answer_state_stale(reviewed),
-			m.admin_answer_state_cites({ count: state.references }),
-			...(state.detail === 'thin' ? [m.admin_answer_state_thin()] : []),
-			...(state.detail === 'long' ? [m.admin_answer_state_long()] : [])
-		];
-	});
+	const parts = $derived(stateParts(state, data.answer.reviewedAt, data.locale));
 
 	const FRAMEWORK_NAMES = { 'caiq-v4': 'CAIQ v4', hecvat: 'HECVAT' } as const;
 	const referenceGroups = $derived([
@@ -87,7 +68,7 @@
 			</Badge>
 		</dd>
 		<dt>{m.admin_answer_state()}</dt>
-		<dd data-testid="answer-state">{stateParts.join(' · ')}</dd>
+		<dd data-testid="answer-state">{parts.join(' · ')}</dd>
 	</DescriptionList>
 </div>
 

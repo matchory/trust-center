@@ -26,7 +26,7 @@
 >
 	<Field
 		label={m.admin_question()}
-		hint={m.admin_create_locale_hint({ language: endonym(data.defaultLocale) })}
+		hint={m.admin_create_locale_hint({ language: endonym(data.formLocale) })}
 		error={form?.field === 'question'
 			? m.admin_error_required()
 			: form?.field === 'slug'
@@ -35,14 +35,19 @@
 					: m.admin_error_slug_from_name()
 				: null}
 	>
-		<Input data-testid="answer-question" name="question.{data.defaultLocale}" required />
+		<Input
+			data-testid="answer-question"
+			name="question.{data.formLocale}"
+			value={data.question}
+			required
+		/>
 	</Field>
 
 	<Field
 		label={m.admin_answer()}
 		error={form?.field === 'answer' ? m.admin_error_required() : null}
 	>
-		<Textarea data-testid="answer-answer" name="answer.{data.defaultLocale}" required />
+		<Textarea data-testid="answer-answer" name="answer.{data.formLocale}" required />
 	</Field>
 
 	<!-- The one way this field fails: the category was deleted after the page

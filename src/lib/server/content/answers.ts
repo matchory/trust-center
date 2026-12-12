@@ -476,6 +476,24 @@ export async function listAnswersForAdmin(
 }
 
 /**
+ * The answers to look at first: the ones whose state ranks highest, ties by
+ * slug so the list does not shuffle between loads. Capped, because the list is
+ * a place to start, not an inventory (that is the FAQ list).
+ */
+export async function listAnswersNeedingAttention(
+	db: Db,
+	now = new Date()
+): Promise<AdminAnswer[]> {
+	const answers = await listAnswersForAdmin(db, now);
+	return answers
+		.sort(
+			(a, b) =>
+				b.state.attention - a.state.attention || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0)
+		)
+		.slice(0, 50);
+}
+
+/**
  * The people an answer may be given to: everyone who can sign in, plus the
  * current owner even once disabled, so the select can still show who it is.
  */
