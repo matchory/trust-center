@@ -5,16 +5,20 @@ import {
 	accessGrantGroup,
 	accessGrantTier,
 	accessGroup,
+	accessGroupTranslation,
 	accessRequest,
 	accessRequestDocument,
 	auditEvent,
 	document,
+	documentTranslation,
 	ndaAcceptance,
 	ndaTemplate,
+	ndaTemplateTranslation,
 	ndaTemplateVersion,
 	requester
 } from '../db/schema';
 import { groupByKey } from '../collections';
+import { getConfig } from '../config';
 import type { Db } from '../db';
 import type { AnalyticsWindow } from '../../analytics-types';
 import type { ScopeTier } from '../../access-types';
@@ -55,11 +59,35 @@ export const COMPANY_DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9
  * that no longer exists. `concat` rather than `||` so the expression is never
  * null — a null reaching the report's `escapeInline` would make the document
  * ungenerable for exactly the company it is about.
+ *
+ * Named by its title in the default locale, else its slug: a person reads a
+ * document by its title everywhere (12 Dec 2026), and the report, one document
+ * with no reader's locale to pick, takes the default as the content events'
+ * recorded names do. The title arrives by `titleOfDocument`'s join.
  */
 const documentName = sql<string>`coalesce(
+	${documentTranslation.title},
 	${document.slug},
 	concat('deleted document ', ${auditEvent.meta}->>'documentId')
 )`;
+
+/**
+ * `documentName` without the title, for the console's rankings: they key and
+ * group on it, so it must name one document only, which a title does not (two
+ * documents may share one), and the insights page names each by its title in
+ * the reader's locale from this key.
+ */
+const documentKey = sql<string>`coalesce(
+	${document.slug},
+	concat('deleted document ', ${auditEvent.meta}->>'documentId')
+)`;
+
+/** The default locale's title of the joined document, for `documentName`. */
+const titleOfDocument = () =>
+	and(
+		eq(documentTranslation.documentId, document.id),
+		eq(documentTranslation.locale, getConfig().defaultLocale)
+	);
 
 /** The join every download read uses. See `documentName` for why it is left. */
 const documentOfEvent = sql`${document.id}::text = ${auditEvent.meta}->>'documentId'`;
@@ -93,13 +121,13 @@ export async function downloads(
 				// has to agree with them (spec §4.1's disclosure names erasure as the
 				// reason a download can be missing — a deleted document must not
 				// become a second, unnamed reason).
-				slug: documentName,
+				slug: documentKey,
 				count: sql<number>`count(*)::int`
 			})
 			.from(auditEvent)
 			.leftJoin(document, documentOfEvent)
 			.where(and(eq(auditEvent.action, 'document.downloaded'), gte(auditEvent.at, since)))
-			.groupBy(documentName)
+			.groupBy(documentKey)
 			.orderBy(desc(sql`count(*)`))
 			.limit(10)
 	]);
@@ -171,15 +199,19 @@ export async function demand(
 ): Promise<{ slug: string; requests: number }[]> {
 	const since = windowStart(days);
 
-	return db
-		.select({ slug: document.slug, requests: sql<number>`count(*)::int` })
-		.from(accessRequestDocument)
-		.innerJoin(accessRequest, eq(accessRequest.id, accessRequestDocument.requestId))
-		.innerJoin(document, eq(document.id, accessRequestDocument.documentId))
-		.where(gte(accessRequest.createdAt, since))
-		.groupBy(document.slug)
-		.orderBy(desc(sql`count(*)`))
-		.limit(10);
+	return (
+		db
+			// The slug, as `downloads` ranks by `documentKey`: the page keys on it and
+			// names each document by its title in the reader's locale.
+			.select({ slug: document.slug, requests: sql<number>`count(*)::int` })
+			.from(accessRequestDocument)
+			.innerJoin(accessRequest, eq(accessRequest.id, accessRequestDocument.requestId))
+			.innerJoin(document, eq(document.id, accessRequestDocument.documentId))
+			.where(gte(accessRequest.createdAt, since))
+			.groupBy(document.slug)
+			.orderBy(desc(sql`count(*)`))
+			.limit(10)
+	);
 }
 
 export type CompanyDetail = {
@@ -224,6 +256,11 @@ export type CompanyDetail = {
 	}[];
 	downloads: {
 		slug: string;
+		/**
+		 * What tells two rows apart: `slug` is a title two documents may share, and
+		 * a "Download all" writes its events in one transaction, so at one `at`.
+		 */
+		documentId: string;
 		at: Date;
 		version: number | null;
 		requesterId: string;
@@ -319,6 +356,7 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 		db
 			.select({
 				slug: documentName,
+				documentId: sql<string>`${auditEvent.meta}->>'documentId'`,
 				at: auditEvent.at,
 				version: sql<number | null>`(${auditEvent.meta}->>'version')::int`,
 				// Text, not a foreign key — `auditEvent.actorId` names no `references()`,
@@ -329,6 +367,7 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 			})
 			.from(auditEvent)
 			.leftJoin(document, documentOfEvent)
+			.leftJoin(documentTranslation, titleOfDocument())
 			// `actor_type` and `actor_id` together, which is how `purge.ts` states
 			// event ownership — and the two modules must agree, because the erasure
 			// boundary *is* the claim that purge reaches everything analytics
@@ -371,13 +410,21 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 				id: ndaAcceptance.id,
 				acceptedAt: ndaAcceptance.acceptedAt,
 				typedName: ndaAcceptance.typedName,
-				templateSlug: ndaTemplate.slug,
+				// The agreement's default-locale name, else its slug, as documents are named.
+				templateSlug: sql<string>`coalesce(${ndaTemplateTranslation.name}, ${ndaTemplate.slug})`,
 				version: ndaTemplateVersion.version,
 				templateSha256: ndaAcceptance.templateSha256
 			})
 			.from(ndaAcceptance)
 			.innerJoin(ndaTemplateVersion, eq(ndaTemplateVersion.id, ndaAcceptance.versionId))
 			.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
+			.leftJoin(
+				ndaTemplateTranslation,
+				and(
+					eq(ndaTemplateTranslation.templateId, ndaTemplate.id),
+					eq(ndaTemplateTranslation.locale, getConfig().defaultLocale)
+				)
+			)
 			.where(inArray(ndaAcceptance.requesterId, ids))
 			.orderBy(desc(ndaAcceptance.acceptedAt))
 	]);
@@ -387,9 +434,8 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 	// empty-id guard: `inArray(col, [])` renders as `false`, so a domain with no
 	// grants asks three questions that correctly return nothing.
 	//
-	// Named by slug, not by the translated name in `access_group_translation`:
-	// the report is one English document with no locale to pick, and it already
-	// names documents by slug for the same reason.
+	// Named by the default locale's name, else the slug, as `documentName`
+	// names documents: the report has no reader's locale to pick.
 	const grantIds = grantRows.map((grant) => grant.id);
 	const [tierRows, groupRows, documentRows] = await Promise.all([
 		db
@@ -398,11 +444,21 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 			.where(inArray(accessGrantTier.grantId, grantIds))
 			.orderBy(asc(accessGrantTier.tier)),
 		db
-			.select({ grantId: accessGrantGroup.grantId, slug: accessGroup.slug })
+			.select({
+				grantId: accessGrantGroup.grantId,
+				slug: sql<string>`coalesce(${accessGroupTranslation.name}, ${accessGroup.slug})`
+			})
 			.from(accessGrantGroup)
 			.innerJoin(accessGroup, eq(accessGroup.id, accessGrantGroup.groupId))
+			.leftJoin(
+				accessGroupTranslation,
+				and(
+					eq(accessGroupTranslation.groupId, accessGroup.id),
+					eq(accessGroupTranslation.locale, getConfig().defaultLocale)
+				)
+			)
 			.where(inArray(accessGrantGroup.grantId, grantIds))
-			.orderBy(asc(accessGroup.slug)),
+			.orderBy(asc(sql`coalesce(${accessGroupTranslation.name}, ${accessGroup.slug})`)),
 		db
 			.select({ grantId: accessGrantDocument.grantId, count: sql<number>`count(*)::int` })
 			.from(accessGrantDocument)

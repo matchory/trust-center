@@ -412,6 +412,8 @@ export async function deleteDocument(
 		actor: AuditActor;
 		ip: string | undefined;
 		ua?: string;
+		/** The title as it read, for the event: the row is gone once it is written. */
+		name?: string;
 	}
 ): Promise<string[]> {
 	const files = await db
@@ -428,7 +430,7 @@ export async function deleteDocument(
 		subjectId: input.id,
 		ip: input.ip,
 		ua: input.ua,
-		meta: { files: files.length }
+		meta: { name: input.name, files: files.length }
 	});
 	return files.map((file) => file.storageKey);
 }

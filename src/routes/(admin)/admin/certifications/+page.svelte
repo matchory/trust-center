@@ -41,7 +41,6 @@
 			>
 				{item.framework}
 			</a>
-			<span class="ml-2 font-mono text-sm text-ink-muted">{item.slug}</span>
 		{:else if key === 'issuer'}{item.issuer ?? '—'}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}{/if}
 	{/snippet}

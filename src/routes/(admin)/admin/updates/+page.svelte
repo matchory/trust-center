@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
@@ -41,9 +42,8 @@
 				href={localizePath(`/admin/updates/${post.id}`, data.locale)}
 				class="font-medium underline underline-offset-4"
 			>
-				{post.titles[data.locale] ?? post.titles[data.defaultLocale] ?? post.slug}
+				{nameOf(post.titles, data.locale, data.defaultLocale) ?? post.slug}
 			</a>
-			<span class="ml-2 font-mono text-sm text-ink-muted">{post.slug}</span>
 		{:else if key === 'kind'}{updateKindLabel(post.kind)}
 		{:else if key === 'publishedAt'}
 			{post.publishedAt ? formatDate(post.publishedAt, data.locale) : '—'}

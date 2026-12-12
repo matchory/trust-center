@@ -20,11 +20,10 @@ const names = (form: FormData) =>
 export const actions: Actions = {
 	create: formAction(createControlGroupOp, {
 		read: (form) => ({
-			slug: form.get('slug'),
 			position: Number(form.get('position') ?? 0),
 			translations: names(form)
 		}),
-		fallbackField: 'slug'
+		fallbackField: 'name'
 	}),
 
 	update: formAction(updateControlGroupOp, {

@@ -6,26 +6,32 @@ import { awaitHydration } from '../helpers/hydration';
 test('an operator creates an agreement and names it in both locales', async ({ page }) => {
 	await signInAsAdmin(page);
 
-	const slug = `mutual-${Date.now()}`;
+	const stamp = Date.now();
 	await gotoAdmin(page, '/admin/agreements/new');
-	await page.getByTestId('agreement-slug').fill(slug);
+	await page.getByTestId('agreement-name').fill(`Gegenseitige Geheimhaltung ${stamp}`);
 	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
 
 	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
+	// The name given on create is the German one, and the address is made from it.
+	await expect(page.getByTestId('agreement-name-de')).toHaveValue(
+		`Gegenseitige Geheimhaltung ${stamp}`
+	);
+	await expect(page.locator('input[name="slug"]')).toHaveValue(
+		`gegenseitige-geheimhaltung-${stamp}`
+	);
 
-	await page.getByTestId('agreement-name-de').fill('Gegenseitige Geheimhaltung');
 	await page.getByTestId('agreement-name-en').fill('Mutual NDA');
 	await submitAndWait(page, 'agreement-save-translations', '?/saveTranslations');
 
 	await gotoAdmin(page, '/admin/agreements');
-	await expect(page.getByText('Gegenseitige Geheimhaltung')).toBeVisible();
+	await expect(page.getByText(`Gegenseitige Geheimhaltung ${stamp}`)).toBeVisible();
 });
 
 test('a description without its name is refused under the name, not dropped', async ({ page }) => {
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/admin/agreements/new');
-	await page.getByTestId('agreement-slug').fill(`nameless-${Date.now()}`);
+	await page.getByTestId('agreement-name').fill(`nameless-${Date.now()}`);
 	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
 	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
 	await awaitHydration(page);
@@ -40,9 +46,8 @@ test('a description without its name is refused under the name, not dropped', as
 test('a new agreement has no effective version', async ({ page }) => {
 	await signInAsAdmin(page);
 
-	const slug = `draft-${Date.now()}`;
 	await gotoAdmin(page, '/admin/agreements/new');
-	await page.getByTestId('agreement-slug').fill(slug);
+	await page.getByTestId('agreement-name').fill(`draft-${Date.now()}`);
 	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
 
 	// The blocked reason §5.2 requires: an agreement nobody can be asked to sign

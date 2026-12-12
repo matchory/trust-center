@@ -594,3 +594,82 @@ describe('update operations', () => {
 		}
 	});
 });
+
+// The console names things, it does not slug them (12 Dec 2026): an update is
+// created from its title, and every sentence about it quotes the title.
+describe('an update is named by its title', () => {
+	const title = () => `Planned maintenance ${randomUUID().slice(0, 8)}`;
+
+	it('a create with a title and no slug makes the slug from the default-locale title', async () => {
+		const id = await person();
+		const name = title();
+		const created = (await run('updates.create', inConsole(id), {
+			kind: 'advisory',
+			translations: {
+				de: { title: name, body: 'Text.' },
+				en: { title: `${name} (en)`, body: 'Text.' }
+			}
+		})) as AdminUpdate & { titles: Record<string, string> };
+		posts.push(created.id);
+
+		expect(created.slug).toBe(name.toLowerCase().replace(/ /g, '-'));
+		expect(created.titles).toEqual({ de: name, en: `${name} (en)` });
+		const [event] = await events('update.created', created.id);
+		expect(event?.meta).toMatchObject({ slug: created.slug, name });
+	});
+
+	it('a second update with the same title gets the next free slug', async () => {
+		const id = await person();
+		const name = title();
+		const input = { kind: 'advisory', translations: { de: { title: name, body: 'Text.' } } };
+		const first = (await run('updates.create', inConsole(id), input)) as AdminUpdate;
+		const second = (await run('updates.create', inConsole(id), input)) as AdminUpdate;
+		posts.push(first.id, second.id);
+
+		expect(second.slug).toBe(`${first.slug}-2`);
+	});
+
+	it('a create with neither a slug nor a title is invalid on slug', async () => {
+		const id = await person();
+		expect(await caught(run('updates.create', inConsole(id), { kind: 'advisory' }))).toMatchObject({
+			code: 'invalid',
+			field: 'slug'
+		});
+	});
+
+	it('the sentence a person confirms quotes the title, not the slug', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const name = title();
+		const created = (await run('updates.create', agent, {
+			kind: 'advisory',
+			translations: {
+				de: { title: `${name} (de)`, body: 'Text.' },
+				en: { title: name, body: 'Text.' }
+			}
+		})) as AdminUpdate;
+		posts.push(created.id);
+
+		const refusal = (await caught(
+			run('updates.update', agent, updateInput(created, { publishedAt: PAST }))
+		)) as { pendingActionId: string };
+		// The caller's locale is `en` (see `run`).
+		expect((await pending(refusal.pendingActionId)).description).toBe(
+			`Publish the update “${name}” on 2026-12-01 09:30 UTC; from then it can appear on the portal, and subscribers to advisory updates may be emailed about it`
+		);
+	});
+
+	it('the delete event names the update as it read', async () => {
+		const id = await person();
+		const name = title();
+		const created = (await run('updates.create', inConsole(id), {
+			kind: 'advisory',
+			translations: { de: { title: name, body: 'Text.' } }
+		})) as AdminUpdate;
+		posts.push(created.id);
+
+		await run('updates.delete', inConsole(id), { id: created.id });
+		const [event] = await events('update.deleted', created.id);
+		expect(event?.meta).toEqual({ name });
+	});
+});

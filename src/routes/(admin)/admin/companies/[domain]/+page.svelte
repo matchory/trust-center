@@ -62,10 +62,12 @@
 				<!-- Keyed on the requester too: `at` truncates to milliseconds, so two
 				     people at one company downloading one document in the same
 				     millisecond produced a duplicate key, which Svelte 5 throws on.
+				     On the document's id, not its name: two documents may share a
+				     title, and "Download all" records every file at one `at`.
 				     The time is the whole point of this panel (spec §4: which
 				     documents, and *when*), so it is rendered to the second — two
 				     downloads on one day must not read as one. -->
-				{#each data.detail.downloads as download (`${download.requesterId}-${download.slug}-${download.at.toISOString()}`)}
+				{#each data.detail.downloads as download (`${download.requesterId}-${download.documentId}-${download.at.toISOString()}`)}
 					<dt>{download.slug}</dt>
 					<dd>
 						{download.requesterName} · {formatDateTime(download.at, data.locale)}

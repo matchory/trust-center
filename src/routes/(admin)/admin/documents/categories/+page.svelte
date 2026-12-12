@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { languageName } from '#lib/i18n/locale.ts';
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -10,10 +12,6 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	// The missing language named in the reader's own: "in German", "auf Deutsch".
-	const languageName = (locale: string) =>
-		new Intl.DisplayNames([data.locale], { type: 'language' }).of(locale) ?? locale;
 </script>
 
 <PageHeader title={m.admin_categories()} />
@@ -29,22 +27,18 @@
 <form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid gap-3">
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_slug()}>
-				<Input data-testid="category-slug" name="slug" required />
-			</Field>
-
 			{#each data.locales as locale (locale)}
 				<Field label={`${m.admin_name()} (${locale})`}>
 					<Input data-testid="category-name-{locale}" name="name.{locale}" />
 				</Field>
 			{/each}
 
-			{#if form?.field === 'slug'}
-				<p data-testid="error-slug" class="text-sm text-danger">{m.admin_error_slug()}</p>
-			{/if}
-			{#if form?.field === 'name'}
+			<!-- `slug` when no locale had a name to make the address from. -->
+			{#if form?.field === 'name' || form?.field === 'slug'}
 				<p data-testid="error-category-name" class="text-sm text-danger">
-					{m.admin_category_name_required({ language: languageName(form.locale ?? '') })}
+					{m.admin_category_name_required({
+						language: languageName(form.locale ?? data.defaultLocale, data.locale)
+					})}
 				</p>
 			{/if}
 
@@ -66,8 +60,9 @@
 			>
 				<input type="hidden" name="id" value={category.id} />
 				<input type="hidden" name="expectedUpdatedAt" value={category.updatedAt.toISOString()} />
-				<span class="font-medium">{category.names[data.locale] ?? category.slug}</span>
-				<span class="font-mono text-sm text-ink-muted">{category.slug}</span>
+				<span class="font-medium">
+					{nameOf(category.names, data.locale, data.defaultLocale) ?? category.slug}
+				</span>
 
 				{#each data.locales as locale (locale)}
 					<Field label={locale}>
@@ -84,7 +79,9 @@
 			</form>
 			{#if form?.field === `name.${category.id}`}
 				<p data-testid="error-category-name-{category.slug}" class="mt-2 text-sm text-danger">
-					{m.admin_category_name_required({ language: languageName(form.locale ?? '') })}
+					{m.admin_category_name_required({
+						language: languageName(form.locale ?? data.defaultLocale, data.locale)
+					})}
 				</p>
 			{/if}
 			{#if Object.keys(category.names).length === 0}

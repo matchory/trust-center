@@ -18,21 +18,22 @@
 	use:enhance={guardSubmit}
 	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
 >
-	<Field label={m.admin_slug()}>
-		<Input data-testid="certification-slug" name="slug" required />
-	</Field>
-
-	<Field label={m.admin_framework()}>
+	<Field
+		label={m.admin_framework()}
+		error={form?.field === 'framework'
+			? m.admin_error_required()
+			: form?.field === 'slug'
+				? form.message === 'duplicate'
+					? m.admin_error_slug_taken()
+					: m.admin_error_slug_from_name()
+				: null}
+	>
 		<Input data-testid="certification-framework" name="framework" required />
 	</Field>
 
 	<Field label={m.admin_issuer()}>
 		<Input data-testid="certification-issuer" name="issuer" />
 	</Field>
-
-	{#if form?.field === 'slug'}
-		<p data-testid="error-slug" class="text-sm text-danger">{m.admin_error_slug()}</p>
-	{/if}
 
 	<Button variant="primary" data-testid="certification-create" class="justify-self-start">
 		{m.admin_new()}

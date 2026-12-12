@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SlugField from '#lib/components/admin/SlugField.svelte';
 	import { enhance } from '$app/forms';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -27,7 +28,7 @@
 	};
 </script>
 
-<PageHeader title={data.answer.slug} />
+<PageHeader title={data.breadcrumb} />
 
 <!-- Either form refused because the record changed since this page loaded:
      a person's edit, or their agent's, landed first. -->
@@ -52,9 +53,7 @@
 	<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_slug()}>
-				<Input name="slug" value={data.answer.slug} />
-			</Field>
+			<SlugField value={data.answer.slug} {form} />
 
 			<Field label={m.admin_category()}>
 				<Input name="category" value={data.answer.category} />

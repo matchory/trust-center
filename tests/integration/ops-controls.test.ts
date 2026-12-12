@@ -775,3 +775,85 @@ describe('control operations', () => {
 		expect(await events('control.deleted', created.id)).toHaveLength(1);
 	});
 });
+
+// The console names things, it does not slug them (12 Dec 2026): a control is
+// created from its title, and every sentence about it quotes the title.
+describe('a control is named by its title', () => {
+	const title = () => `Encrypted backups ${randomUUID().slice(0, 8)}`;
+
+	it('a create with a title and no slug makes the slug from the default-locale title', async () => {
+		const id = await person();
+		const name = title();
+		const created = (await run('controls.create', inConsole(id), {
+			groupId,
+			translations: { de: { title: name }, en: { title: `${name} (en)` } }
+		})) as AdminControl & { titles: Record<string, string> };
+		controls.push(created.id);
+
+		expect(created.slug).toBe(name.toLowerCase().replace(/ /g, '-'));
+		expect(created.titles).toEqual({ de: name, en: `${name} (en)` });
+		const [event] = await events('control.created', created.id);
+		expect(event?.meta).toMatchObject({ slug: created.slug, name });
+	});
+
+	it('a second control with the same title gets the next free slug', async () => {
+		const id = await person();
+		const name = title();
+		const first = (await run('controls.create', inConsole(id), {
+			groupId,
+			translations: { de: { title: name } }
+		})) as AdminControl;
+		const second = (await run('controls.create', inConsole(id), {
+			groupId,
+			translations: { de: { title: name } }
+		})) as AdminControl;
+		controls.push(first.id, second.id);
+
+		expect(second.slug).toBe(`${first.slug}-2`);
+	});
+
+	it('a create with neither a slug nor a title is invalid on slug', async () => {
+		const id = await person();
+		expect(await caught(run('controls.create', inConsole(id), { groupId }))).toMatchObject({
+			code: 'invalid',
+			field: 'slug'
+		});
+	});
+
+	it('the sentence a person confirms quotes the title, not the slug', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const name = title();
+		const created = (await run('controls.create', agent, {
+			groupId,
+			status: 'implemented',
+			translations: { de: { title: `${name} (de)` }, en: { title: name } }
+		})) as AdminControl;
+		controls.push(created.id);
+
+		const refusal = (await caught(
+			run('controls.update', agent, updateInput(created, { published: true, position: 0 }))
+		)) as { pendingActionId: string };
+		const { db, schema } = await modules();
+		const [pending] = await db
+			.select({ description: schema.pendingAction.description })
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		// The caller's locale is `en` (see `run`).
+		expect(pending?.description).toBe(`Publish the control “${name}”`);
+	});
+
+	it('the delete event names the control as it read', async () => {
+		const id = await person();
+		const name = title();
+		const created = (await run('controls.create', inConsole(id), {
+			groupId,
+			translations: { de: { title: name } }
+		})) as AdminControl;
+		controls.push(created.id);
+
+		await run('controls.delete', inConsole(id), { id: created.id });
+		const [event] = await events('control.deleted', created.id);
+		expect(event?.meta).toEqual({ name });
+	});
+});

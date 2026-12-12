@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -244,7 +245,9 @@
 								value={group.id}
 								data-testid="decision-group-{group.slug}"
 							/>
-							<span>{group.names[data.locale] ?? group.slug}</span>
+							<span>
+								{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
+							</span>
 						</label>
 					{/each}
 				</fieldset>
@@ -267,7 +270,9 @@
 						     nothing at all. -->
 							<input type="hidden" name="requirements" value={row.id} />
 
-							<p class="text-sm font-medium">{row.names[data.locale] ?? row.slug}</p>
+							<p class="text-sm font-medium">
+								{nameOf(row.names, data.locale, data.defaultLocale) ?? row.slug}
+							</p>
 
 							{#if row.effectiveVersionNumber === null}
 								<p class="mt-1 text-sm text-warn">

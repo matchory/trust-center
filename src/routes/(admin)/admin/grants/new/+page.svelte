@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -209,7 +210,7 @@
 							value={group.id}
 							data-testid="invite-group-{group.slug}"
 						/>
-						<span>{group.names[data.locale] ?? group.slug}</span>
+						<span>{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}</span>
 					</label>
 				{/each}
 			</fieldset>

@@ -155,19 +155,19 @@ export async function seedRequestForAgreement(
 	email: string;
 }> {
 	const stamp = `${Date.now()}-${randomUUID().slice(0, 8)}`;
-	const agreementSlug = `nda-${stamp}`;
+	// The console makes an agreement's and a document's address from the name
+	// it is created with, so these are what those names produce.
+	const agreementSlug = `vereinbarung-${stamp}`;
 	const groupSlug = `pack-${stamp}`;
-	const categorySlug = `cat-${stamp}`;
 	const documentSlug = `doc-${stamp}`;
 
 	// 1. An agreement, named so the approver's requirement list is readable.
 	await gotoAdmin(page, '/de/admin/agreements/new');
-	await page.getByTestId('agreement-slug').fill(agreementSlug);
+	await page.getByTestId('agreement-name').fill(`Vereinbarung ${stamp}`);
 	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
 	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
 	const agreementUrl = page.url();
 
-	await page.getByTestId('agreement-name-de').fill(`Vereinbarung ${stamp}`);
 	await page.getByTestId('agreement-name-en').fill(`Agreement ${stamp}`);
 	await submitAndWait(page, 'agreement-save-translations', '?/saveTranslations');
 
@@ -193,13 +193,12 @@ export async function seedRequestForAgreement(
 
 	// 4. A published `request`-tier document filed into that group.
 	await gotoAdmin(page, '/de/admin/documents/categories');
-	await page.getByTestId('category-slug').fill(categorySlug);
 	await page.getByTestId('category-name-de').fill(`Kategorie ${stamp}`);
 	await page.getByTestId('category-name-en').fill(`Category ${stamp}`);
 	await submitAndWait(page, 'category-create', '?/create');
 
 	await gotoAdmin(page, '/de/admin/documents/new');
-	await page.getByTestId('document-slug').fill(documentSlug);
+	await page.getByTestId('document-title').fill(documentSlug);
 	await page.getByTestId('document-category').selectOption({ label: `Kategorie ${stamp}` });
 	await page.getByTestId('document-tier').selectOption('request');
 	await submitAndWait(page, 'document-create', '/admin/documents/new');
@@ -294,7 +293,7 @@ export async function draftVersion(page: Page): Promise<string> {
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/admin/agreements/new');
-	await page.getByTestId('agreement-slug').fill(`draft-${Date.now()}-${randomUUID().slice(0, 8)}`);
+	await page.getByTestId('agreement-name').fill(`draft-${Date.now()}-${randomUUID().slice(0, 8)}`);
 	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
 
 	// `submitAndWait` only waits for the POST response, not the client-side

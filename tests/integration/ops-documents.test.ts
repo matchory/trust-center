@@ -742,3 +742,120 @@ describe('document operations', () => {
 		).toMatchObject({ code: 'invalid', field: 'groupIds' });
 	});
 });
+
+// The console names things, it does not slug them (12 Dec 2026): a document is
+// created from its title, and every sentence about it quotes the title.
+describe('a document is named by its title', () => {
+	const title = () => `Penetration test report ${randomUUID().slice(0, 8)}`;
+
+	it('a create with a title and no slug makes the slug from the default-locale title', async () => {
+		const id = await person();
+		const name = title();
+		const created = (await run('documents.create', inConsole(id), {
+			categoryId: await newCategory(),
+			tier: 'request',
+			translations: { de: { title: name, summary: 'Kurz' }, en: { title: `${name} (en)` } }
+		})) as AdminDocument & { titles: Record<string, string> };
+		documents.push(created.id);
+
+		expect(created.slug).toBe(name.toLowerCase().replace(/ /g, '-'));
+		expect(created.titles).toEqual({ de: name, en: `${name} (en)` });
+		expect(created.translations).toContainEqual({ locale: 'de', title: name, summary: 'Kurz' });
+		const [event] = await events('document.created', created.id);
+		expect(event?.meta).toEqual({ slug: created.slug, name, tier: 'request' });
+	});
+
+	it('a second document with the same title gets the next free slug', async () => {
+		const id = await person();
+		const name = title();
+		const categoryId = await newCategory();
+		const first = (await run('documents.create', inConsole(id), {
+			categoryId,
+			tier: 'public',
+			translations: { de: { title: name } }
+		})) as AdminDocument;
+		const second = (await run('documents.create', inConsole(id), {
+			categoryId,
+			tier: 'public',
+			translations: { de: { title: name } }
+		})) as AdminDocument;
+		documents.push(first.id, second.id);
+
+		expect(second.slug).toBe(`${first.slug}-2`);
+	});
+
+	it('a create with neither a slug nor a title is invalid on slug', async () => {
+		const id = await person();
+		expect(
+			await caught(
+				run('documents.create', inConsole(id), { categoryId: await newCategory(), tier: 'public' })
+			)
+		).toMatchObject({ code: 'invalid', field: 'slug' });
+	});
+
+	it('the sentence a person confirms quotes the title, not the slug', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const name = title();
+		const created = (await run('documents.create', agent, {
+			categoryId: await newCategory(),
+			tier: 'request',
+			translations: { de: { title: `${name} (de)` }, en: { title: name } }
+		})) as AdminDocument;
+		documents.push(created.id);
+
+		const refusal = (await caught(
+			run('documents.set_status', agent, {
+				id: created.id,
+				expectedUpdatedAt: created.updatedAt,
+				status: 'published'
+			})
+		)) as { pendingActionId: string };
+		const { db, schema } = await modules();
+		const [pending] = await db
+			.select({ description: schema.pendingAction.description })
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		// The caller's locale is `en` (see `run`).
+		expect(pending?.description).toBe(`Publish the document “${name}”`);
+	});
+
+	it('the update and translation events name the document as it reads', async () => {
+		const id = await person();
+		const name = title();
+		const created = (await run('documents.create', inConsole(id), {
+			categoryId: await newCategory(),
+			tier: 'public',
+			translations: { de: { title: name } }
+		})) as AdminDocument;
+		documents.push(created.id);
+
+		const renamed = (await run('documents.set_translations', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			translations: { de: { title: `${name} v2` } }
+		})) as AdminDocument;
+		const [translated] = await events('document.translation.updated', created.id);
+		expect(translated?.meta).toEqual({ name: `${name} v2`, locales: ['de'] });
+
+		await run('documents.update', inConsole(id), updateInput(renamed, { position: 4 }));
+		const [updated] = await events('document.updated', created.id);
+		expect(updated?.meta).toMatchObject({ slug: created.slug, name: `${name} v2`, position: 4 });
+	});
+
+	it('the delete event names the document as it read, beside its file count', async () => {
+		const id = await person();
+		const name = title();
+		const created = (await run('documents.create', inConsole(id), {
+			categoryId: await newCategory(),
+			tier: 'request',
+			translations: { de: { title: name } }
+		})) as AdminDocument;
+
+		expect(await run('documents.delete', inConsole(id), { id: created.id })).toEqual({
+			deleted: true
+		});
+		const [event] = await events('document.deleted', created.id);
+		expect(event?.meta).toEqual({ name, files: 0 });
+	});
+});

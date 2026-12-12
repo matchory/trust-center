@@ -91,6 +91,11 @@ export function endonym(locale: string): string {
 	return new Intl.DisplayNames([locale], { type: 'language' }).of(locale) ?? locale;
 }
 
+/** A locale named in the reader's language: "German" to an English reader, "Deutsch" to a German one. */
+export function languageName(locale: string, readerLocale: string): string {
+	return new Intl.DisplayNames([readerLocale], { type: 'language' }).of(locale) ?? locale;
+}
+
 export type LocaleRoute =
 	| { kind: 'localized'; locale: string; path: string }
 	| { kind: 'unprefixed'; path: string }

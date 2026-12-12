@@ -138,7 +138,7 @@ describe('control group operations', () => {
 		expect(event).toMatchObject({
 			actorId: id,
 			subjectType: 'control_group',
-			meta: { slug: created.slug }
+			meta: { slug: created.slug, name: 'Access' }
 		});
 	});
 
@@ -171,7 +171,7 @@ describe('control group operations', () => {
 		expect(updated.names.en).toBeUndefined();
 		const [event] = await events('control_group.updated', created.id);
 		expect(event).toMatchObject({ actorId: id, subjectType: 'control_group' });
-		expect(event!.meta).toBeNull();
+		expect(event!.meta).toEqual({ name: 'Zugriff' });
 	});
 
 	it('a locale with a description and no name is skipped, as the console always did', async () => {
@@ -324,5 +324,56 @@ describe('control group operations', () => {
 				})
 			)
 		).toMatchObject({ code: 'invalid', field: 'position' });
+	});
+});
+
+// The console names things, it does not slug them (12 Dec 2026): a group is
+// created from its name, and its events name it.
+describe('a control group is named by its name', () => {
+	const unique = () => `Access control ${randomUUID().slice(0, 8)}`;
+	const create = (actor: Actor, translations: Record<string, Record<string, string>>) =>
+		run('control_groups.create', actor, { translations }) as Promise<AdminGroup>;
+
+	it('a create with no slug makes the slug from the default-locale name', async () => {
+		const id = await person();
+		const name = unique();
+		const created = await create(inConsole(id), {
+			de: { name, description: '' },
+			en: { name: `${name} (en)`, description: '' }
+		});
+		groups.push(created.id);
+
+		expect(created.slug).toBe(name.toLowerCase().replace(/ /g, '-'));
+		const [event] = await events('control_group.created', created.id);
+		expect(event?.meta).toEqual({ slug: created.slug, name });
+	});
+
+	it('a second group with the same name gets the next free slug', async () => {
+		const id = await person();
+		const name = unique();
+		const first = await create(inConsole(id), { de: { name } });
+		const second = await create(inConsole(id), { de: { name } });
+		groups.push(first.id, second.id);
+
+		expect(second.slug).toBe(`${first.slug}-2`);
+	});
+
+	it('a create with neither a slug nor a name is invalid on slug', async () => {
+		const id = await person();
+		expect(await caught(create(inConsole(id), {}))).toMatchObject({
+			code: 'invalid',
+			field: 'slug'
+		});
+	});
+
+	it('the delete event names the group as it read', async () => {
+		const id = await person();
+		const name = unique();
+		const created = await create(inConsole(id), { de: { name } });
+		groups.push(created.id);
+
+		await run('control_groups.delete', inConsole(id), { id: created.id });
+		const [event] = await events('control_group.deleted', created.id);
+		expect(event?.meta).toEqual({ name });
 	});
 });

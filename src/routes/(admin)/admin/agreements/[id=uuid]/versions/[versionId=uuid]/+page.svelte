@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import AgreementBody from '#lib/components/AgreementBody.svelte';
@@ -32,7 +33,7 @@
 	title={m.admin_agreement_version_heading({ version: data.version.version })}
 	back={{
 		href: localizePath(`/admin/agreements/${data.template.id}`, data.locale),
-		label: data.template.names[data.locale] ?? data.template.slug
+		label: nameOf(data.template.names, data.locale, data.defaultLocale) ?? data.template.slug
 	}}
 />
 

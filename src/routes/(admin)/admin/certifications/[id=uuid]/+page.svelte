@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SlugField from '#lib/components/admin/SlugField.svelte';
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -37,8 +39,6 @@
 	</p>
 {/if}
 
-<p class="mb-8 font-mono text-sm text-ink-muted">{data.certification.slug}</p>
-
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
 	<!-- The version this page loaded: saving over a newer one is refused
 	     rather than silently overwriting it (operations spec §Operations). -->
@@ -49,9 +49,7 @@
 	/>
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_slug()}>
-				<Input name="slug" value={data.certification.slug} />
-			</Field>
+			<SlugField value={data.certification.slug} {form} />
 
 			<Field label={m.admin_framework()}>
 				<Input name="framework" value={data.certification.framework} />
@@ -79,7 +77,7 @@
 					<option value="">—</option>
 					{#each data.documents as doc (doc.id)}
 						<option value={doc.id} selected={doc.id === data.certification.certificateDocumentId}>
-							{doc.titles[data.locale] ?? doc.slug}
+							{nameOf(doc.titles, data.locale, data.defaultLocale) ?? doc.slug}
 						</option>
 					{/each}
 				</Select>

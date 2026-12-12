@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
@@ -39,9 +40,8 @@
 				href={localizePath(`/admin/faq/${item.id}`, data.locale)}
 				class="font-medium underline underline-offset-4"
 			>
-				{item.questions[data.locale] ?? item.questions[data.defaultLocale] ?? item.slug}
+				{nameOf(item.questions, data.locale, data.defaultLocale) ?? item.slug}
 			</a>
-			<span class="ml-2 font-mono text-sm text-ink-muted">{item.slug}</span>
 		{:else if key === 'category'}{item.category}
 		{:else if key === 'visibility'}{item.visibility}{/if}
 	{/snippet}

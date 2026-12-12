@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SlugField from '#lib/components/admin/SlugField.svelte';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -31,7 +32,7 @@
 	const dateTimeValue = (date: Date | null) => (date ? date.toISOString().slice(0, 16) : '');
 </script>
 
-<PageHeader title={data.post.slug} />
+<PageHeader title={data.breadcrumb} />
 
 <!-- Any of the page's forms refused because the update changed since this
      page loaded: a person's edit, or their agent's, landed first. -->
@@ -56,9 +57,7 @@
 	<input type="hidden" name="expectedUpdatedAt" value={data.post.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_slug()}>
-				<Input name="slug" value={data.post.slug} />
-			</Field>
+			<SlugField value={data.post.slug} {form} />
 
 			<Field label={m.admin_kind()}>
 				<Select data-testid="update-kind" name="kind">

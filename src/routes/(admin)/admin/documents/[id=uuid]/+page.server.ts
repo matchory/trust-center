@@ -1,4 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { nameOf, namesFrom } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { documentGroupIds, listGroups } from '#lib/server/access/groups.ts';
 import { documentGrantCount } from '#lib/server/access/grants.ts';
@@ -25,7 +26,7 @@ import type { Actions, PageServerLoad } from './$types';
 
 const ALLOWED_UPLOAD_TYPES = ['application/pdf'] as const;
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
 	const doc = await getDocumentForAdmin(db, params.id);
 	if (!doc) error(404, 'Document not found');
@@ -42,7 +43,9 @@ export const load: PageServerLoad = async ({ params }) => {
 
 	return {
 		document: doc,
-		breadcrumb: doc.slug,
+		breadcrumb:
+			nameOf(namesFrom(doc.translations, 'title'), locals.locale, getConfig().defaultLocale) ??
+			doc.slug,
 		categories,
 		groups,
 		groupIds,

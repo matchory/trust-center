@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import IdentityCell from '#lib/components/admin/IdentityCell.svelte';
 	import RequestStateBadge from '#lib/components/admin/RequestStateBadge.svelte';
@@ -154,7 +155,7 @@
 								     a German console would read English (spec §8.2). -->
 								{#if item.kind === 'blocked-grant'}
 									{m.admin_overview_item_blocked({
-										name: item.names[data.locale] ?? item.slug
+										name: nameOf(item.names, data.locale, data.defaultLocale) ?? item.slug
 									})}
 								{:else if item.kind === 'audit-sink-backlog'}
 									{m.admin_overview_item_sink({

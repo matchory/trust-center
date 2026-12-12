@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { nameOf } from '#lib/admin/names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { getTemplate } from '#lib/server/nda/templates.ts';
@@ -15,7 +16,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	if (!template) error(404, 'Agreement not found');
 	return {
 		template,
-		breadcrumb: template.names[locals.locale] ?? template.slug,
+		breadcrumb: nameOf(template.names, locals.locale, getConfig().defaultLocale) ?? template.slug,
 		locales: getConfig().locales
 	};
 };

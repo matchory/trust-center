@@ -604,3 +604,87 @@ describe('posture statement operations', () => {
 		}
 	});
 });
+
+// The console names things, it does not slug them (12 Dec 2026): a posture
+// statement is created from its label, and every sentence about it quotes it.
+describe('a posture statement is named by its label', () => {
+	const label = () => `Data stays in the EU ${randomUUID().slice(0, 8)}`;
+
+	it('a create with a label and no slug makes the slug from the default-locale label', async () => {
+		const id = await person();
+		const name = label();
+		const created = (await run('posture.create', inConsole(id), {
+			translations: {
+				de: { label: name, statement: 'Immer.' },
+				en: { label: `${name} (en)`, statement: 'Always.' }
+			}
+		})) as AdminPosture & { translations: { locale: string; label: string }[] };
+		statements.push(created.id);
+
+		expect(created.slug).toBe(name.toLowerCase().replace(/ /g, '-'));
+		expect(created.translations).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ locale: 'de', label: name }),
+				expect.objectContaining({ locale: 'en', label: `${name} (en)` })
+			])
+		);
+		const [event] = await events('posture.created', created.id);
+		expect(event?.meta).toMatchObject({ slug: created.slug, name });
+	});
+
+	it('a second statement with the same label gets the next free slug', async () => {
+		const id = await person();
+		const name = label();
+		const input = { translations: { de: { label: name, statement: 'Immer.' } } };
+		const first = (await run('posture.create', inConsole(id), input)) as AdminPosture;
+		const second = (await run('posture.create', inConsole(id), input)) as AdminPosture;
+		statements.push(first.id, second.id);
+
+		expect(second.slug).toBe(`${first.slug}-2`);
+	});
+
+	it('a create with neither a slug nor a label is invalid on slug', async () => {
+		const id = await person();
+		expect(await caught(run('posture.create', inConsole(id), {}))).toMatchObject({
+			code: 'invalid',
+			field: 'slug'
+		});
+	});
+
+	it('the sentence a person confirms quotes the label, not the slug', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const name = label();
+		const created = (await run('posture.create', agent, {
+			translations: {
+				de: { label: `${name} (de)`, statement: 'Immer.' },
+				en: { label: name, statement: 'Always.' }
+			}
+		})) as AdminPosture;
+		statements.push(created.id);
+
+		const refusal = (await caught(
+			run('posture.update', agent, updateInput(created, { published: true }))
+		)) as { pendingActionId: string };
+		const { db, schema } = await modules();
+		const [pending] = await db
+			.select({ description: schema.pendingAction.description })
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		// The caller's locale is `en` (see `run`).
+		expect(pending?.description).toBe(`Publish the posture statement “${name}”`);
+	});
+
+	it('the delete event names the statement as it read', async () => {
+		const id = await person();
+		const name = label();
+		const created = (await run('posture.create', inConsole(id), {
+			translations: { de: { label: name, statement: 'Immer.' } }
+		})) as AdminPosture;
+		statements.push(created.id);
+
+		await run('posture.delete', inConsole(id), { id: created.id });
+		const [event] = await events('posture.deleted', created.id);
+		expect(event?.meta).toEqual({ name });
+	});
+});

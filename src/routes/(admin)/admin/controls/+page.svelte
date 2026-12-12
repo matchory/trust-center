@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -47,9 +48,8 @@
 				href={localizePath(`/admin/controls/${item.id}`, data.locale)}
 				class="font-medium underline underline-offset-4"
 			>
-				{item.titles[data.locale] ?? item.titles[data.defaultLocale] ?? item.slug}
+				{nameOf(item.titles, data.locale, data.defaultLocale) ?? item.slug}
 			</a>
-			<span class="ml-2 font-mono text-sm text-ink-muted">{item.slug}</span>
 		{:else if key === 'group'}{groupName(item.groupId)}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}
 		{:else if key === 'status'}

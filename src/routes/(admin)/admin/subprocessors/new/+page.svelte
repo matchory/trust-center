@@ -18,11 +18,16 @@
 	use:enhance={guardSubmit}
 	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
 >
-	<Field label={m.admin_slug()}>
-		<Input data-testid="subprocessor-slug" name="slug" required invalid={form?.field === 'slug'} />
-	</Field>
-
-	<Field label={m.admin_name()}>
+	<Field
+		label={m.admin_name()}
+		error={form?.field === 'name'
+			? m.admin_error_required()
+			: form?.field === 'slug'
+				? form.message === 'duplicate'
+					? m.admin_error_slug_taken()
+					: m.admin_error_slug_from_name()
+				: null}
+	>
 		<Input data-testid="subprocessor-name" name="name" required />
 	</Field>
 
@@ -43,10 +48,6 @@
 	<Field label={m.subprocessors_region()}>
 		<Input data-testid="subprocessor-region" name="region" required placeholder="EU" />
 	</Field>
-
-	{#if form?.field === 'slug'}
-		<p data-testid="error-slug" class="text-sm text-danger">{m.admin_error_slug()}</p>
-	{/if}
 
 	<Button variant="primary" data-testid="subprocessor-create" class="justify-self-start">
 		{m.admin_new()}

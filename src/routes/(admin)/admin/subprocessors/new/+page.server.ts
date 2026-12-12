@@ -7,7 +7,6 @@ import type { Actions } from './$types';
 export const actions: Actions = {
 	default: formAction(createSubprocessorOp, {
 		read: (form) => ({
-			slug: form.get('slug'),
 			name: form.get('name'),
 			legalEntity: form.get('legalEntity'),
 			// The operation takes the code as written; the console is the lenient
@@ -20,6 +19,6 @@ export const actions: Actions = {
 				303,
 				localizePath(`/admin/subprocessors/${(result as { id: string }).id}`, event.locals.locale)
 			),
-		fallbackField: 'slug'
+		fallbackField: 'name'
 	})
 };

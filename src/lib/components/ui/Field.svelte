@@ -5,11 +5,13 @@
 		label,
 		hint = null,
 		error = null,
+		errorTestId,
 		children
 	}: {
 		label: string;
 		hint?: string | null;
 		error?: string | null;
+		errorTestId?: string;
 		children: import('svelte').Snippet;
 	} = $props();
 </script>
@@ -22,7 +24,7 @@
 	{@render children()}
 	{#if hint}<span class="text-sm text-ink-muted">{hint}</span>{/if}
 	{#if error}
-		<span class="flex items-center gap-1 text-sm text-danger">
+		<span data-testid={errorTestId} class="flex items-center gap-1 text-sm text-danger">
 			<CircleAlert size={13} class="shrink-0" aria-hidden="true" />
 			{error}
 		</span>

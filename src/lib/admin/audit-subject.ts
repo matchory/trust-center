@@ -424,8 +424,12 @@ function listOf(value: unknown): string {
  * permits the event to hold.
  */
 export type NameSource =
-	/** `meta[key]`, frozen at write time. 39 of the 91 actions. */
-	| { readonly from: 'meta'; readonly key: string }
+	/**
+	 * `meta[key]`, frozen at write time, else `meta[fallback]`: the content
+	 * types record their `name` since 12 Dec 2026 and their `slug` before, and
+	 * the log is append-only, so an older event reads by the slug it carries.
+	 */
+	| { readonly from: 'meta'; readonly key: string; readonly fallback?: string }
 	/** `subject_id` is already the name: a company domain, a settings key. */
 	| { readonly from: 'id' }
 	/** Resolved server-side, because §10 forbids the event to carry it. */
@@ -460,7 +464,12 @@ export const LOOKUP_KINDS: ReadonlySet<SubjectKind> = new Set([
 	'document_file'
 ]);
 
-const meta = (key: string) => ({ from: 'meta', key }) as const;
+const meta = (key: string, fallback?: string) =>
+	({ from: 'meta', key, ...(fallback && { fallback }) }) as const;
+/** A content item: its name as it read on the day, or its slug on an event from before names. */
+const named = meta('name', 'slug');
+/** An action that never carried the slug: the name, or the noun alone on an older event. */
+const nameOnly = meta('name');
 const id = { from: 'id' } as const;
 const lookup = { from: 'lookup' } as const;
 const none = { from: 'none' } as const;
@@ -567,70 +576,71 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// The one content family worth a probe: `document.downloaded` and
 	// `document_file.*` are the rows §9.4's `info` tone exists for — "who
 	// exported what" — and their `meta` carries a uuid rather than a name.
-	// `document.deleted` is `none` because the row is gone; every other document
+	// `document.deleted` reads the title its event recorded, because the row is
+	// gone (nothing, on an event from before titles); every other document
 	// action resolves, including a file's, through `meta.documentId`.
-	'document.created': { kind: 'document', name: meta('slug') },
-	'document.updated': { kind: 'document', name: meta('slug') },
+	'document.created': { kind: 'document', name: named },
+	'document.updated': { kind: 'document', name: named },
 	'document.translation.updated': { kind: 'document', name: lookup, detail: 'locales' },
 	'document.published': { kind: 'document', name: lookup },
 	'document.archived': { kind: 'document', name: lookup },
 	'document.unpublished': { kind: 'document', name: lookup },
-	'document.deleted': { kind: 'document', name: none },
+	'document.deleted': { kind: 'document', name: nameOnly },
 	'document.downloaded': { kind: 'document_file', name: lookup, detail: 'version' },
 	'document_file.uploaded': { kind: 'document_file', name: lookup, detail: 'filename' },
 	'document_file.deleted': { kind: 'document_file', name: lookup },
 	// The storage sweep: no row named the objects, so there is nothing to name.
 	'stored_object.deleted': { kind: 'stored_object', name: none, detail: 'objectCount' },
-	'document_category.created': { kind: 'document_category', name: meta('slug') },
-	'document_category.updated': { kind: 'document_category', name: none },
-	'document_category.deleted': { kind: 'document_category', name: none },
+	'document_category.created': { kind: 'document_category', name: named },
+	'document_category.updated': { kind: 'document_category', name: nameOnly },
+	'document_category.deleted': { kind: 'document_category', name: nameOnly },
 
 	// --- FAQ answers ---------------------------------------------------------
-	'answer.created': { kind: 'answer', name: meta('slug') },
-	'answer.updated': { kind: 'answer', name: meta('slug') },
-	'answer.published': { kind: 'answer', name: meta('slug') },
-	'answer.translation.updated': { kind: 'answer', name: none, detail: 'locales' },
-	'answer.deleted': { kind: 'answer', name: none },
+	'answer.created': { kind: 'answer', name: named },
+	'answer.updated': { kind: 'answer', name: named },
+	'answer.published': { kind: 'answer', name: named },
+	'answer.translation.updated': { kind: 'answer', name: nameOnly, detail: 'locales' },
+	'answer.deleted': { kind: 'answer', name: nameOnly },
 
 	// --- Certifications ------------------------------------------------------
-	'certification.created': { kind: 'certification', name: meta('slug') },
-	'certification.updated': { kind: 'certification', name: meta('slug') },
-	'certification.published': { kind: 'certification', name: meta('slug') },
-	'certification.translation.updated': { kind: 'certification', name: none, detail: 'locales' },
-	'certification.deleted': { kind: 'certification', name: none },
+	'certification.created': { kind: 'certification', name: named },
+	'certification.updated': { kind: 'certification', name: named },
+	'certification.published': { kind: 'certification', name: named },
+	'certification.translation.updated': { kind: 'certification', name: nameOnly, detail: 'locales' },
+	'certification.deleted': { kind: 'certification', name: nameOnly },
 
 	// --- Controls ------------------------------------------------------------
-	'control.created': { kind: 'control', name: meta('slug') },
-	'control.updated': { kind: 'control', name: meta('slug') },
-	'control.published': { kind: 'control', name: meta('slug') },
-	'control.translation.updated': { kind: 'control', name: none, detail: 'locales' },
-	'control.deleted': { kind: 'control', name: none },
-	'control_group.created': { kind: 'control_group', name: meta('slug') },
-	'control_group.updated': { kind: 'control_group', name: none },
-	'control_group.deleted': { kind: 'control_group', name: none },
+	'control.created': { kind: 'control', name: named },
+	'control.updated': { kind: 'control', name: named },
+	'control.published': { kind: 'control', name: named },
+	'control.translation.updated': { kind: 'control', name: nameOnly, detail: 'locales' },
+	'control.deleted': { kind: 'control', name: nameOnly },
+	'control_group.created': { kind: 'control_group', name: named },
+	'control_group.updated': { kind: 'control_group', name: nameOnly },
+	'control_group.deleted': { kind: 'control_group', name: nameOnly },
 
 	// --- Posture statements --------------------------------------------------
-	'posture.created': { kind: 'posture_statement', name: meta('slug') },
-	'posture.updated': { kind: 'posture_statement', name: meta('slug') },
-	'posture.published': { kind: 'posture_statement', name: meta('slug') },
-	'posture.translation.updated': { kind: 'posture_statement', name: none, detail: 'locales' },
-	'posture.deleted': { kind: 'posture_statement', name: none },
+	'posture.created': { kind: 'posture_statement', name: named },
+	'posture.updated': { kind: 'posture_statement', name: named },
+	'posture.published': { kind: 'posture_statement', name: named },
+	'posture.translation.updated': { kind: 'posture_statement', name: nameOnly, detail: 'locales' },
+	'posture.deleted': { kind: 'posture_statement', name: nameOnly },
 
 	// --- Subprocessors -------------------------------------------------------
-	'subprocessor.created': { kind: 'subprocessor', name: meta('slug') },
-	'subprocessor.updated': { kind: 'subprocessor', name: meta('slug') },
-	'subprocessor.published': { kind: 'subprocessor', name: meta('slug') },
-	'subprocessor.translation.updated': { kind: 'subprocessor', name: none, detail: 'locales' },
-	'subprocessor.deleted': { kind: 'subprocessor', name: none },
+	'subprocessor.created': { kind: 'subprocessor', name: named },
+	'subprocessor.updated': { kind: 'subprocessor', name: named },
+	'subprocessor.published': { kind: 'subprocessor', name: named },
+	'subprocessor.translation.updated': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },
+	'subprocessor.deleted': { kind: 'subprocessor', name: nameOnly },
 
 	// --- Update posts --------------------------------------------------------
 	// The action reads `update.*` while the subject type is `update_post`; the
 	// noun follows the subject, as it does everywhere else.
-	'update.created': { kind: 'update_post', name: meta('slug') },
-	'update.updated': { kind: 'update_post', name: meta('slug') },
-	'update.published': { kind: 'update_post', name: meta('slug') },
-	'update.translation.updated': { kind: 'update_post', name: none, detail: 'locales' },
-	'update.deleted': { kind: 'update_post', name: none },
+	'update.created': { kind: 'update_post', name: named },
+	'update.updated': { kind: 'update_post', name: named },
+	'update.published': { kind: 'update_post', name: named },
+	'update.translation.updated': { kind: 'update_post', name: nameOnly, detail: 'locales' },
+	'update.deleted': { kind: 'update_post', name: nameOnly },
 
 	// --- NDA templates -------------------------------------------------------
 	// `nda_record.downloaded` is the one row whose noun deliberately parts from
@@ -640,9 +650,9 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	//
 	// `nda_acceptance.recorded` is `none` because its actor is the person who
 	// signed: "l.kaya@trumpf.example recorded a signature" says it once.
-	'nda_template.created': { kind: 'nda_template', name: meta('slug') },
-	'nda_template.updated': { kind: 'nda_template', name: meta('slug') },
-	'nda_template.translation.updated': { kind: 'nda_template', name: none, detail: 'locales' },
+	'nda_template.created': { kind: 'nda_template', name: named },
+	'nda_template.updated': { kind: 'nda_template', name: named },
+	'nda_template.translation.updated': { kind: 'nda_template', name: nameOnly, detail: 'locales' },
 	'nda_template_version.created': { kind: 'nda_template_version', name: meta('version') },
 	'nda_template_version.updated': {
 		kind: 'nda_template_version',
@@ -877,7 +887,9 @@ function subjectPhrase(
 	}
 
 	if (spec.name.from === 'meta') {
-		const value = metaOf(row.meta)[spec.name.key];
+		const recorded = metaOf(row.meta);
+		const value =
+			recorded[spec.name.key] ?? (spec.name.fallback ? recorded[spec.name.fallback] : undefined);
 		return value === undefined || value === null
 			? noun.bare(undefined, options)
 			: noun.named({ name: String(value) }, options);

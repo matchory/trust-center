@@ -156,7 +156,7 @@ describe('document category operations', () => {
 		expect(event).toMatchObject({
 			actorId: id,
 			subjectType: 'document_category',
-			meta: { slug: created.slug }
+			meta: { slug: created.slug, name: 'Verträge' }
 		});
 	});
 
@@ -208,7 +208,7 @@ describe('document category operations', () => {
 		expect(updated).toMatchObject({ position: 3, names: { de: 'Zertifikate' } });
 		const [event] = await events('document_category.updated', created.id);
 		expect(event).toMatchObject({ actorId: id, subjectType: 'document_category' });
-		expect(event!.meta).toBeNull();
+		expect(event!.meta).toEqual({ name: 'Zertifikate' });
 	});
 
 	it('update without a default-locale name is invalid naming the locale and changes nothing', async () => {
@@ -363,5 +363,56 @@ describe('document category operations', () => {
 				})
 			)
 		).toMatchObject({ code: 'invalid', field: 'position' });
+	});
+});
+
+// The console names things, it does not slug them (12 Dec 2026): a category
+// is created from its name, and its events name it.
+describe('a document category is named by its name', () => {
+	const unique = () => `Verträge ${randomUUID().slice(0, 8)}`;
+	const create = (actor: Actor, translations: Record<string, Record<string, string>>) =>
+		run('document_categories.create', actor, { translations }) as Promise<AdminCategory>;
+
+	it('a create with no slug makes the slug from the default-locale name', async () => {
+		const id = await person();
+		const name = unique();
+		const created = await create(inConsole(id), {
+			de: { name },
+			en: { name: `Contracts ${name.slice(-8)}` }
+		});
+		categories.push(created.id);
+
+		expect(created.slug).toBe(`vertrage-${name.slice(-8)}`);
+		const [event] = await events('document_category.created', created.id);
+		expect(event?.meta).toEqual({ slug: created.slug, name });
+	});
+
+	it('a second category with the same name gets the next free slug', async () => {
+		const id = await person();
+		const name = unique();
+		const first = await create(inConsole(id), { de: { name } });
+		const second = await create(inConsole(id), { de: { name } });
+		categories.push(first.id, second.id);
+
+		expect(second.slug).toBe(`${first.slug}-2`);
+	});
+
+	it('a create with neither a slug nor a name is invalid on slug', async () => {
+		const id = await person();
+		expect(await caught(create(inConsole(id), {}))).toMatchObject({
+			code: 'invalid',
+			field: 'slug'
+		});
+	});
+
+	it('the delete event names the category as it read', async () => {
+		const id = await person();
+		const name = unique();
+		const created = await create(inConsole(id), { de: { name } });
+		categories.push(created.id);
+
+		await run('document_categories.delete', inConsole(id), { id: created.id });
+		const [event] = await events('document_category.deleted', created.id);
+		expect(event?.meta).toEqual({ name });
 	});
 });

@@ -66,21 +66,23 @@ async function categoryBySlug(slug: string) {
 }
 
 it('refuses a new category with no name in the default locale, and creates nothing', async () => {
-	const slug = `unnamed-${randomUUID().slice(0, 8)}`;
+	const stamp = randomUUID().slice(0, 8);
 
 	// A name in another locale is not enough: a German visitor would not see it.
-	const result = await submit('create', { slug, 'name.de': '  ', 'name.en': 'Reports' });
+	// The English name would make the address, so that is where a row would be.
+	const result = await submit('create', { 'name.de': '  ', 'name.en': `Reports ${stamp}` });
 
 	expect(result).toMatchObject({ status: 400, data: { field: 'name', locale: 'de' } });
-	expect(await categoryBySlug(slug)).toBeUndefined();
+	expect(await categoryBySlug(`reports-${stamp}`)).toBeUndefined();
 });
 
 it('creates a category named in the default locale', async () => {
-	const slug = `named-${randomUUID().slice(0, 8)}`;
+	// The form asks for no slug: the address is made from the default-locale name.
+	const stamp = randomUUID().slice(0, 8);
 
-	expect(await submit('create', { slug, 'name.de': 'Berichte' })).toEqual({ saved: true });
+	expect(await submit('create', { 'name.de': `Berichte ${stamp}` })).toEqual({ saved: true });
 
-	const row = await categoryBySlug(slug);
+	const row = await categoryBySlug(`berichte-${stamp}`);
 	expect(row).toBeDefined();
 	seeded.categories.push(row!.id);
 });

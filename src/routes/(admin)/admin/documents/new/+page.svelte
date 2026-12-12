@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -7,6 +8,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import { DOCUMENT_TIERS } from '#lib/content-types.ts';
+	import { endonym } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -20,8 +22,18 @@
 	use:enhance={guardSubmit}
 	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
 >
-	<Field label={m.admin_slug()}>
-		<Input data-testid="document-slug" name="slug" required />
+	<Field
+		label={m.admin_title()}
+		hint={m.admin_create_locale_hint({ language: endonym(data.defaultLocale) })}
+		error={form?.field === 'title'
+			? m.admin_error_required()
+			: form?.field === 'slug'
+				? form.message === 'duplicate'
+					? m.admin_error_slug_taken()
+					: m.admin_error_slug_from_name()
+				: null}
+	>
+		<Input data-testid="document-title" name="title.{data.defaultLocale}" required />
 	</Field>
 
 	<!-- The one way this field fails: the category was deleted after the page
@@ -32,7 +44,9 @@
 	>
 		<Select data-testid="document-category" name="categoryId" required>
 			{#each data.categories as category (category.id)}
-				<option value={category.id}>{category.names[data.locale] ?? category.slug}</option>
+				<option value={category.id}>
+					{nameOf(category.names, data.locale, data.defaultLocale) ?? category.slug}
+				</option>
 			{/each}
 		</Select>
 	</Field>
@@ -44,10 +58,6 @@
 			{/each}
 		</Select>
 	</Field>
-
-	{#if form?.field === 'slug'}
-		<p data-testid="error-slug" class="text-sm text-danger">{m.admin_error_slug()}</p>
-	{/if}
 
 	<Button variant="primary" data-testid="document-create" class="justify-self-start">
 		{m.admin_new()}

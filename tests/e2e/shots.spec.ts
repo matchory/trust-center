@@ -190,13 +190,12 @@ async function seedPlainDocument(page: Page): Promise<string> {
 	const stamp = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
 
 	await gotoAdmin(page, '/de/admin/documents/categories');
-	await page.getByTestId('category-slug').fill(`plain-${stamp}`);
 	await page.getByTestId('category-name-de').fill(`Berichte ${stamp}`);
 	await page.getByTestId('category-name-en').fill(`Reports ${stamp}`);
 	await submitAndWait(page, 'category-create', '?/create');
 
 	await gotoAdmin(page, '/de/admin/documents/new');
-	await page.getByTestId('document-slug').fill(`pentest-${stamp}`);
+	await page.getByTestId('document-title').fill(`Pentest ${stamp}`);
 	await page.getByTestId('document-category').selectOption({ label: `Berichte ${stamp}` });
 	await page.getByTestId('document-tier').selectOption('request');
 	await submitAndWait(page, 'document-create', '/admin/documents/new');

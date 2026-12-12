@@ -1,4 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { nameOf } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import {
 	deleteGroup,
@@ -25,7 +26,11 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const group = await getGroup(db, params.id);
 	if (!group) error(404, 'Group not found');
 	const templates = await listTemplates(db, getConfig().locales);
-	return { group, breadcrumb: group.names[locals.locale] ?? group.slug, templates };
+	return {
+		group,
+		breadcrumb: nameOf(group.names, locals.locale, getConfig().defaultLocale) ?? group.slug,
+		templates
+	};
 };
 
 export const actions: Actions = {

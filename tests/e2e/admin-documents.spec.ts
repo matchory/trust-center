@@ -4,6 +4,13 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb } from '../../src/lib/server/db';
 import { documentCategory } from '../../src/lib/server/db/schema';
+import {
+	createCategory,
+	createDocument as insertDocument,
+	setCategoryTranslation,
+	setDocumentTranslation,
+	updateDocument
+} from '../../src/lib/server/content/documents';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 // Unique per run so repeated local runs against the shared dev database do not
@@ -19,14 +26,14 @@ const suffix = Date.now().toString(36);
  */
 async function createDocument(page: Page, slug: string, tier?: string): Promise<void> {
 	await gotoAdmin(page, '/de/admin/documents/categories');
-	await page.getByTestId('category-slug').fill(`cat-${slug}`);
 	await page.getByTestId('category-name-de').fill(`Kategorie ${slug}`);
 	await page.getByTestId('category-name-en').fill(`Category ${slug}`);
 	await page.getByTestId('category-create').click();
-	await expect(page.getByTestId(`category-row-cat-${slug}`)).toBeVisible();
+	await expect(page.getByTestId(`category-row-kategorie-${slug}`)).toBeVisible();
 
 	await gotoAdmin(page, '/de/admin/documents/new');
-	await page.getByTestId('document-slug').fill(slug);
+	// The title makes the address, so a lower-case hex title is also the slug.
+	await page.getByTestId('document-title').fill(slug);
 	await page.getByTestId('document-category').selectOption({ label: `Kategorie ${slug}` });
 	// The create form carries the tier too, so a case needing a document that
 	// does *not* start at the default gets one in the same POST rather than
@@ -45,14 +52,14 @@ test('a category is refused without a name in the default locale', async ({ page
 	const slug = `unnamed-${suffix}`;
 
 	await gotoAdmin(page, '/de/admin/documents/categories');
-	await page.getByTestId('category-slug').fill(slug);
 	await page.getByTestId('category-name-en').fill('Reports');
 	await submitAndWait(page, 'category-create', '?/create');
 	await expect(page.getByTestId('error-category-name')).toBeVisible();
 
-	await page.getByTestId('category-name-de').fill('Berichte');
+	// The German name is also what the address is made from.
+	await page.getByTestId('category-name-de').fill(slug);
 	await submitAndWait(page, 'category-create', '?/create');
-	await expect(page.getByTestId(`category-row-${slug}`)).toContainText('Berichte');
+	await expect(page.getByTestId(`category-row-${slug}`)).toContainText(slug);
 
 	// Clearing the name on the row is refused too, under that row.
 	await page.getByTestId(`category-${slug}-name-de`).fill('');
@@ -87,19 +94,21 @@ test('an admin can create a category, a document, and publish it', async ({ page
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/documents/categories');
-	await page.getByTestId('category-slug').fill(`cat-${suffix}`);
-	await page.getByTestId('category-name-de').fill('Zertifikate');
+	await page.getByTestId('category-name-de').fill(`Zertifikate ${suffix}`);
 	await page.getByTestId('category-name-en').fill('Certificates');
 	await page.getByTestId('category-create').click();
-	await expect(page.getByTestId(`category-row-cat-${suffix}`)).toContainText('Zertifikate');
+	await expect(page.getByTestId(`category-row-zertifikate-${suffix}`)).toContainText(
+		`Zertifikate ${suffix}`
+	);
 
 	await gotoAdmin(page, '/de/admin/documents/new');
-	await page.getByTestId('document-slug').fill(`doc-${suffix}`);
-	await page.getByTestId('document-category').selectOption({ label: 'Zertifikate' });
+	await page.getByTestId('document-title').fill(`doc-${suffix}`);
+	await page.getByTestId('document-category').selectOption({ label: `Zertifikate ${suffix}` });
 	await page.getByTestId('document-create').click();
 
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 
+	// A rename keeps the address the title gave it on create.
 	await page.getByTestId('translation-title-de').fill('ISO 27001 Zertifikat');
 	// Waited for, not just clicked: the save moves the document's updated_at, and
 	// a publish sent before the page shows it carries the old one and is refused.
@@ -124,27 +133,59 @@ test('an admin can create a category, a document, and publish it', async ({ page
 test('a document with no translation in any served locale stays off the portal', async ({
 	page
 }) => {
-	await signInAsAdmin(page);
+	// The console can no longer make one: its create form asks for the title.
+	// A row saved before it did still can be, so it is written directly, beside
+	// a titled sibling in the same category whose arrival shows the list has
+	// rendered before the untitled one's absence is read.
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl)
+		throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
+	const { db, close } = createDb(databaseUrl);
+	const categoryId = await createCategory(db, { slug: `untitled-cat-${suffix}`, position: 99 });
 
-	await gotoAdmin(page, '/de/admin/documents/new');
-	await page.getByTestId('document-slug').fill(`untitled-${suffix}`);
-	await page.getByTestId('document-category').selectOption({ index: 0 });
-	await page.getByTestId('document-create').click();
-	await page.getByTestId('document-publish').click();
+	try {
+		await setCategoryTranslation(db, categoryId, 'de', { name: `Ohne Titel ${suffix}` });
+		const titled = await insertDocument(db, {
+			slug: `titled-${suffix}`,
+			categoryId,
+			tier: 'public'
+		});
+		await setDocumentTranslation(db, titled, 'de', { title: `Mit Titel ${suffix}`, summary: null });
+		await updateDocument(db, titled, { status: 'published' });
+		const untitled = await insertDocument(db, {
+			slug: `untitled-${suffix}`,
+			categoryId,
+			tier: 'public'
+		});
+		await updateDocument(db, untitled, { status: 'published' });
 
-	await page.goto('/de/documents');
-	await expect(page.getByTestId(`document-untitled-${suffix}`)).toHaveCount(0);
+		await page.goto('/de/documents');
+		await expect(page.getByTestId(`document-titled-${suffix}`)).toBeVisible();
+		await expect(page.getByTestId(`document-untitled-${suffix}`)).toHaveCount(0);
+	} finally {
+		// Deleting the category cascades to both documents.
+		await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
+		await close();
+	}
 });
 
-test('rejects a slug that is not URL-safe', async ({ page }) => {
+test('a new document takes its address from its title, and a taken one the next number', async ({
+	page
+}) => {
+	// Nobody types a slug on create any more. Accents are dropped rather than the
+	// letter, and a second document of the same title is not refused.
+	const title = `Prüfbericht Größe ${suffix}`;
 	await signInAsAdmin(page);
 
-	await gotoAdmin(page, '/de/admin/documents/new');
-	await page.getByTestId('document-slug').fill('Not A Slug');
-	await page.getByTestId('document-category').selectOption({ index: 0 });
-	await page.getByTestId('document-create').click();
-
-	await expect(page.getByTestId('error-slug')).toBeVisible();
+	for (const expected of [`prufbericht-grosse-${suffix}`, `prufbericht-grosse-${suffix}-2`]) {
+		await gotoAdmin(page, '/de/admin/documents/new');
+		await page.getByTestId('document-title').fill(title);
+		await page.getByTestId('document-category').selectOption({ index: 0 });
+		await page.getByTestId('document-create').click();
+		await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
+		await expect(page.locator('input[name="slug"]')).toHaveValue(expected);
+		await expect(page.getByTestId('translation-title-de')).toHaveValue(title);
+	}
 });
 
 test('the editor shows both locales at once, and who can see the document', async ({ page }) => {

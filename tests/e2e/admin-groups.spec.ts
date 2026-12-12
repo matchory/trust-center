@@ -57,13 +57,12 @@ test.describe('admin access groups', () => {
 		const suffix = Date.now().toString(36);
 
 		await gotoAdmin(page, '/admin/documents/categories');
-		await page.getByTestId('category-slug').fill(`cat-${suffix}`);
-		await page.getByTestId('category-name-de').fill('Zertifikate');
+		await page.getByTestId('category-name-de').fill(`Zertifikate ${suffix}`);
 		await submitAndWait(page, 'category-create', '?/create');
 
 		await gotoAdmin(page, '/admin/documents/new');
-		await page.getByTestId('document-slug').fill(`doc-${suffix}`);
-		await page.getByTestId('document-category').selectOption({ label: 'Zertifikate' });
+		await page.getByTestId('document-title').fill(`doc-${suffix}`);
+		await page.getByTestId('document-category').selectOption({ label: `Zertifikate ${suffix}` });
 		await page.getByTestId('document-create').click();
 		await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 

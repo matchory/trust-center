@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SlugField from '#lib/components/admin/SlugField.svelte';
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -16,7 +18,7 @@
 </script>
 
 <PageHeader
-	title={data.template.names[data.locale] ?? data.template.slug}
+	title={nameOf(data.template.names, data.locale, data.defaultLocale) ?? data.template.slug}
 	back={{ href: localizePath('/admin/agreements', data.locale), label: m.nav_agreements() }}
 />
 
@@ -55,9 +57,7 @@
 	<input type="hidden" name="expectedUpdatedAt" value={data.template.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_agreement_slug()}>
-				<Input name="slug" value={data.template.slug} required class="font-mono" />
-			</Field>
+			<SlugField value={data.template.slug} {form} required />
 			<Button class="justify-self-start">{m.admin_save()}</Button>
 		</div>
 	</Panel>

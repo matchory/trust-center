@@ -115,6 +115,13 @@ describe('the audit subject map', () => {
 			if (spec.name.from === 'meta' && !declared.includes(spec.name.key)) {
 				bad.push(`${action} reads meta.${spec.name.key}`);
 			}
+			if (
+				spec.name.from === 'meta' &&
+				spec.name.fallback &&
+				!declared.includes(spec.name.fallback)
+			) {
+				bad.push(`${action} falls back to meta.${spec.name.fallback}`);
+			}
 			if (spec.detail && !declared.includes(DETAIL[spec.detail].metaKey)) {
 				bad.push(`${action} details on meta.${DETAIL[spec.detail].metaKey}`);
 			}
@@ -185,6 +192,24 @@ describe('the audit sentence', () => {
 				EN
 			)
 		).toBe('l.reiter created access rule *.acme.example');
+	});
+
+	it('names a content item by the name it had, and an older event by its slug', () => {
+		// The console names things, it does not slug them (12 Dec 2026). The log is
+		// append-only, so events written before carry only the slug, and still read.
+		const control = (meta: Record<string, unknown>) =>
+			auditSubjectSentence(
+				row({ action: 'control.updated', subjectType: 'control', meta }),
+				STAFF,
+				EN
+			);
+		expect(control({ name: 'Encrypted backups', slug: 'encrypted-backups' })).toContain(
+			'Encrypted backups'
+		);
+		expect(control({ name: 'Encrypted backups', slug: 'encrypted-backups' })).not.toContain(
+			'encrypted-backups'
+		);
+		expect(control({ slug: 'encrypted-backups' })).toContain('encrypted-backups');
 	});
 
 	it('says `erased requester` rather than the blanked address', () => {

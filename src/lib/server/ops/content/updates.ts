@@ -14,15 +14,20 @@ import {
 	type AdminUpdate
 } from '../../content/updates';
 import type { Db } from '../../db';
-import { updatePost, updatePostSubprocessor } from '../../db/schema';
+import { updatePost, updatePostSubprocessor, updatePostTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	auditName,
+	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
 	idListField,
 	lockCurrent,
+	named,
+	namesFromInput,
+	namesOf,
 	pinUpdatedAt,
 	readTranslationInput,
 	sameSet,
@@ -59,6 +64,22 @@ async function adminShape(db: Db, id: string) {
 	const row = await getUpdateForAdmin(db, id);
 	if (!row) throw new OpError('not_found');
 	return withIsoDates(row);
+}
+
+/** An update's title per locale: the name a person reads it by. */
+const titlesOf = (db: Db, id: string) =>
+	namesOf(db, updatePostTranslation.postId, updatePostTranslation.title, id);
+
+const TRANSLATED = { required: ['title', 'body'] } as const;
+
+async function writeTranslations(
+	db: Db,
+	id: string,
+	values: Map<string, Record<string, string | null>>
+) {
+	for (const [locale, entry] of values) {
+		await setUpdateTranslation(db, id, locale, { title: entry.title!, body: entry.body! });
+	}
 }
 
 /**
@@ -112,20 +133,29 @@ export const createUpdateOp = defineOperation({
 	name: 'updates.create',
 	title: 'Create update',
 	summary:
-		'Create a draft update with no publication date. Give it a title and body with updates.set_translations.',
+		'Create a draft update with no publication date, with its title and body per locale. Without a slug, one is made from the title in the default locale.',
 	role: 'approver',
 	// A post is a draft until somebody dates it, and the create form has no
 	// date: creating one shows nobody anything.
 	agent: 'allowed',
 	uniqueField: 'slug',
-	input: z.object({ slug: slugField, kind: z.enum(UPDATE_KINDS) }),
+	input: z.object({
+		slug: slugField.optional(),
+		kind: z.enum(UPDATE_KINDS),
+		translations: translationsInput.optional()
+	}),
 	output: updateAdmin,
 	run: async (ctx, input) => {
-		const id = await createUpdate(ctx.db, input);
+		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
+		const titles = namesFromInput(values, 'title');
+		const name = auditName(titles);
+		const slug = await createSlug(ctx.db, updatePost.slug, input.slug, name);
+		const id = await createUpdate(ctx.db, { slug, kind: input.kind });
+		await writeTranslations(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'update.created',
 			...audited(ctx, id),
-			meta: { slug: input.slug, kind: input.kind }
+			meta: { slug, name, kind: input.kind }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -171,7 +201,8 @@ export const updateUpdateOp = defineOperation({
 		return {
 			...row,
 			publishedAt: row.publishedAt?.toISOString() ?? null,
-			subprocessorIds: links.map((link) => link.subprocessorId)
+			subprocessorIds: links.map((link) => link.subprocessorId),
+			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug)
 		};
 	},
 	// A publication date is a person's decision (spec §The table): setting one
@@ -205,15 +236,15 @@ export const updateUpdateOp = defineOperation({
 	// yet been told of it, once it is live: "may be emailed" is what holds on
 	// every deployment, with or without a mail server.
 	describe: (input, current) => {
-		const slug = current?.slug ?? input.slug;
+		const label = current?.label ?? input.slug;
 		if (current && sameInstant(input.publishedAt, current.publishedAt)) {
-			return `Move the update ${slug} from ${current.kind} to ${input.kind} updates; subscribers to ${input.kind} updates may be emailed about it`;
+			return `Move the update ${label} from ${current.kind} to ${input.kind} updates; subscribers to ${input.kind} updates may be emailed about it`;
 		}
-		if (input.publishedAt === null) return `Withdraw the update ${slug} from the portal`;
+		if (input.publishedAt === null) return `Withdraw the update ${label} from the portal`;
 		if (current?.publishedAt) {
-			return `Move the update ${slug} to ${readable(input.publishedAt)}; subscribers to ${input.kind} updates may be emailed about it again`;
+			return `Move the update ${label} to ${readable(input.publishedAt)}; subscribers to ${input.kind} updates may be emailed about it again`;
 		}
-		return `Publish the update ${slug} on ${readable(input.publishedAt)}; from then it can appear on the portal, and subscribers to ${input.kind} updates may be emailed about it`;
+		return `Publish the update ${label} on ${readable(input.publishedAt)}; from then it can appear on the portal, and subscribers to ${input.kind} updates may be emailed about it`;
 	},
 	// An update's version moves with any edit, so a publish confirmed after the
 	// post changed fails as stale rather than publishing what nobody read.
@@ -233,6 +264,7 @@ export const updateUpdateOp = defineOperation({
 			publishedAt: publishedAt?.toISOString() ?? null,
 			subprocessorIds: input.subprocessorIds
 		};
+		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction(
 				'update',
@@ -240,9 +272,13 @@ export const updateUpdateOp = defineOperation({
 				(data) => data.publishedAt !== null && Date.parse(data.publishedAt) <= ctx.now.getTime()
 			),
 			...audited(ctx, input.id),
-			meta: { ...meta, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
+			meta: {
+				...meta,
+				name: auditName(shape.titles),
+				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+			}
 		});
-		return adminShape(ctx.db, input.id);
+		return shape;
 	}
 });
 
@@ -257,20 +293,16 @@ export const setUpdateTranslations = defineOperation({
 	output: updateAdmin,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, { required: ['title', 'body'] });
-		for (const [locale, entry] of values) {
-			await setUpdateTranslation(ctx.db, input.id, locale, {
-				title: entry.title!,
-				body: entry.body!
-			});
-		}
+		const values = readTranslationInput(input.translations, TRANSLATED);
+		await writeTranslations(ctx.db, input.id, values);
 		await updateUpdate(ctx.db, input.id, {});
+		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('update'),
 			...audited(ctx, input.id),
-			meta: { locales: [...values.keys()] }
+			meta: { name: auditName(shape.titles), locales: [...values.keys()] }
 		});
-		return adminShape(ctx.db, input.id);
+		return shape;
 	}
 });
 
@@ -296,13 +328,16 @@ export const deleteUpdateOp = defineOperation({
 			// Locked: the runner decides the mode from this in the delete's own
 			// transaction, so a date cannot slip in between.
 			.for('update');
-		return row
-			? { ...row, scheduled: row.publishedAt !== null && row.publishedAt > ctx.now }
-			: null;
+		if (!row) return null;
+		return {
+			...row,
+			scheduled: row.publishedAt !== null && row.publishedAt > ctx.now,
+			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug)
+		};
 	},
 	agent: (_input, current) => (current?.publishedAt ? 'confirm' : 'allowed'),
 	describe: (input, current) =>
-		`Delete the ${current?.scheduled ? 'scheduled' : 'published'} update ${current?.slug ?? input.id}`,
+		`Delete the ${current?.scheduled ? 'scheduled' : 'published'} update ${current?.label ?? input.id}`,
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
@@ -310,13 +345,17 @@ export const deleteUpdateOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
 		}
+		// Read before the row goes: the event names what was deleted, as it read.
+		const name = auditName(await titlesOf(ctx.db, input.id));
 		if (!(await deleteUpdate(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'update.deleted',
 			...audited(ctx, input.id),
-			// Only a confirmed delete has anything to say: a console delete keeps the
-			// event without meta.
-			meta: ctx.confirmedVia ? { confirmedVia: ctx.confirmedVia } : undefined
+			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
+			meta:
+				name || ctx.confirmedVia
+					? { name, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
+					: undefined
 		});
 		return { deleted: true as const };
 	}
