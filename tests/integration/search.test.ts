@@ -4,9 +4,11 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { searchPortal } from '../../src/lib/server/content/search';
+import { insertAnswerCategory } from '../helpers/answers';
 import { schema, type Db } from '../../src/lib/server/db';
 import {
 	answer,
+	answerCategory,
 	answerTranslation,
 	control,
 	controlGroup,
@@ -32,6 +34,7 @@ const made = {
 	documents: [] as string[],
 	groups: [] as string[],
 	answers: [] as string[],
+	answerCategories: [] as string[],
 	subprocessors: [] as string[],
 	updates: [] as string[]
 };
@@ -52,6 +55,7 @@ const search = (q: string, locale = 'en') => searchPortal(db, { q, locale, defau
 type Pair = Partial<Record<'en' | 'de', string>>;
 
 let categoryId: string;
+let answerCategoryId: string;
 let groupId: string;
 
 async function addDocument(
@@ -112,10 +116,18 @@ async function addControl(
 	return row!;
 }
 
-async function addAnswer(slugBase: string, options: { visibility: string; q: Pair; a: Pair }) {
+async function addAnswer(
+	slugBase: string,
+	options: { published: boolean; tier: 'public' | 'request'; q: Pair; a: Pair }
+) {
 	const [row] = await db
 		.insert(answer)
-		.values({ slug: `${slugBase}-${run}`, category: 'security', visibility: options.visibility })
+		.values({
+			slug: `${slugBase}-${run}`,
+			categoryId: answerCategoryId,
+			published: options.published,
+			tier: options.tier
+		})
 		.returning({ id: answer.id, slug: answer.slug });
 	made.answers.push(row!.id);
 	for (const locale of ['en', 'de'] as const) {
@@ -205,6 +217,9 @@ beforeAll(async () => {
 		.insert(documentCategoryTranslation)
 		.values({ categoryId, locale: 'en', name: 'Reports' });
 
+	answerCategoryId = await insertAnswerCategory(db, `search-${run}`);
+	made.answerCategories.push(answerCategoryId);
+
 	const [group] = await db
 		.insert(controlGroup)
 		.values({ slug: `search-${run}` })
@@ -221,6 +236,10 @@ afterAll(async () => {
 		await db.delete(subprocessor).where(inArray(subprocessor.id, made.subprocessors));
 	}
 	if (made.answers.length) await db.delete(answer).where(inArray(answer.id, made.answers));
+	// After the answers: a category that still holds one is RESTRICT.
+	if (made.answerCategories.length) {
+		await db.delete(answerCategory).where(inArray(answerCategory.id, made.answerCategories));
+	}
 	if (made.groups.length)
 		await db.delete(controlGroup).where(inArray(controlGroup.id, made.groups));
 	if (made.documents.length) await db.delete(document).where(inArray(document.id, made.documents));
@@ -279,14 +298,21 @@ describe('hostile input', () => {
 });
 
 describe('what is public', () => {
-	it('never returns a draft or archived document, an internal answer, a scheduled update, an unpublished subprocessor or a control that does not apply', async () => {
+	it('never returns a draft or archived document, an unpublished or gated answer, a scheduled update, an unpublished subprocessor or a control that does not apply', async () => {
 		const word = token('hidden');
 		await addDocument('draft', { status: 'draft', title: { en: `Draft ${word}` } });
 		await addDocument('archived', { status: 'archived', title: { en: `Archived ${word}` } });
 		await addAnswer('internal', {
-			visibility: 'internal',
+			published: false,
+			tier: 'public',
 			q: { en: `Internal ${word}?` },
 			a: { en: 'No.' }
+		});
+		await addAnswer('gated', {
+			published: true,
+			tier: 'request',
+			q: { en: `Gated ${word}?` },
+			a: { en: 'Only on request.' }
 		});
 		await addUpdate('scheduled', {
 			publishedAt: new Date(Date.now() + 86_400_000),
@@ -328,7 +354,8 @@ describe('what is public', () => {
 		});
 		const ctl = await addControl('ctl', { title: { en: `Control ${word}` } });
 		const ans = await addAnswer('ans', {
-			visibility: 'public',
+			published: true,
+			tier: 'public',
 			q: { en: 'Question?' },
 			a: { en: `The answer mentions ${word}.` }
 		});

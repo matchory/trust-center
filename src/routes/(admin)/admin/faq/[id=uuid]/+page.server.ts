@@ -2,6 +2,7 @@ import { error, redirect } from '@sveltejs/kit';
 import { nameOf, namesFrom } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
 import { getAnswerForAdmin } from '#lib/server/content/answers.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
@@ -13,10 +14,15 @@ import {
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
-	const item = await getAnswerForAdmin(getDb(), params.id);
+	const db = getDb();
+	const [item, categories] = await Promise.all([
+		getAnswerForAdmin(db, params.id),
+		listAnswerCategories(db)
+	]);
 	if (!item) error(404, 'Answer not found');
 	return {
 		answer: item,
+		categories,
 		breadcrumb:
 			nameOf(namesFrom(item.translations, 'question'), locals.locale, getConfig().defaultLocale) ??
 			item.slug
@@ -31,8 +37,9 @@ export const actions: Actions = {
 			id: event.params.id,
 			expectedUpdatedAt: form.get('expectedUpdatedAt'),
 			slug: form.get('slug'),
-			category: form.get('category'),
-			visibility: form.get('visibility'),
+			categoryId: form.get('categoryId'),
+			published: form.get('published') === 'on',
+			tier: form.get('tier'),
 			position: Number(form.get('position') ?? 0)
 		}),
 		fallbackField: 'slug'

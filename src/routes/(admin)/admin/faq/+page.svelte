@@ -5,6 +5,7 @@
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -12,8 +13,18 @@
 	let columns = $derived([
 		{ key: 'question', header: m.admin_question() },
 		{ key: 'category', header: m.admin_category() },
-		{ key: 'visibility', header: m.admin_visibility() }
+		{ key: 'published', header: m.admin_published() },
+		{ key: 'tier', header: m.admin_tier() }
 	]);
+
+	let categoryNames = $derived(
+		new Map(
+			data.categories.map((category) => [
+				category.id,
+				nameOf(category.names, data.locale, data.defaultLocale) ?? category.slug
+			])
+		)
+	);
 </script>
 
 <PageHeader title={m.nav_faq()}>
@@ -32,7 +43,8 @@
 	rows={data.answers}
 	{columns}
 	testIdPrefix="faq"
-	searchText={(item) => [item.slug, item.category, ...Object.values(item.questions)].join(' ')}
+	searchText={(item) =>
+		[item.slug, categoryNames.get(item.categoryId), ...Object.values(item.questions)].join(' ')}
 >
 	{#snippet cell(item, key)}
 		{#if key === 'question'}
@@ -42,7 +54,8 @@
 			>
 				{nameOf(item.questions, data.locale, data.defaultLocale) ?? item.slug}
 			</a>
-		{:else if key === 'category'}{item.category}
-		{:else if key === 'visibility'}{item.visibility}{/if}
+		{:else if key === 'category'}{categoryNames.get(item.categoryId)}
+		{:else if key === 'published'}{item.published ? '✓' : '—'}
+		{:else if key === 'tier'}{tierLabel(item.tier, 'list')}{/if}
 	{/snippet}
 </DataTable>

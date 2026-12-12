@@ -43,7 +43,7 @@ async function inEmptyPortal(body: (tx: Db) => Promise<void>): Promise<void> {
 			await tx.update(certification).set({ published: false });
 			await tx.update(control).set({ published: false });
 			await tx.update(subprocessor).set({ published: false });
-			await tx.update(answer).set({ visibility: 'internal' });
+			await tx.update(answer).set({ published: false });
 			await tx.update(postureStatement).set({ published: false });
 			await tx.update(updatePost).set({ publishedAt: null });
 			await body(tx as unknown as Db);

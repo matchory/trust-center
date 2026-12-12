@@ -69,7 +69,7 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	},
 	{
 		file: 'src/lib/server/ops/content/answers.ts',
-		expr: "resolveMetaAction('answer', meta, (data) => data.visibility === 'public')",
+		expr: "resolveMetaAction('answer', meta, (d) => d.published && d.tier === 'public')",
 		actions: ['answer.updated', 'answer.published'],
 		note: 'answers.update, naming its event exactly as the console editor does.'
 	},
@@ -173,7 +173,7 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	{
 		file: 'src/lib/server/ops/content/answers.ts',
 		expr: 'meta',
-		keys: ['slug', 'category', 'visibility', 'position'],
+		keys: ['slug', 'categoryId', 'published', 'tier', 'position'],
 		note: 'answers.update spreads its parsed input minus id and expectedUpdatedAt.'
 	},
 	{

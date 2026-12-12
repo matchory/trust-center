@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
 
 /**
@@ -23,6 +24,8 @@ beforeAll(async () => {
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'ops-answers-'))
 	});
+	const { db } = await modules();
+	categoryId = await insertAnswerCategory(db, 'ops-answers');
 });
 
 async function modules() {
@@ -39,10 +42,15 @@ const staff: string[] = [];
 const grants: string[] = [];
 const clients: string[] = [];
 const answers: string[] = [];
+let categoryId: string;
 
 afterAll(async () => {
 	const { db, schema } = await modules();
 	if (answers.length > 0) await db.delete(schema.answer).where(inArray(schema.answer.id, answers));
+	// After the answers: a category that still holds one is RESTRICT.
+	if (categoryId) {
+		await db.delete(schema.answerCategory).where(eq(schema.answerCategory.id, categoryId));
+	}
 	if (grants.length > 0) {
 		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
 		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
@@ -110,12 +118,18 @@ async function caught(promise: Promise<unknown>) {
 	throw new Error('expected a refusal');
 }
 
-type AdminAnswer = { id: string; slug: string; updatedAt: string; visibility: string };
+type AdminAnswer = {
+	id: string;
+	slug: string;
+	updatedAt: string;
+	published: boolean;
+	tier: string;
+};
 
 async function newAnswer(actor: Actor): Promise<AdminAnswer> {
 	const created = (await run('answers.create', actor, {
 		slug: `ops-answer-${randomUUID().slice(0, 8)}`,
-		category: 'Hosting'
+		categoryId
 	})) as AdminAnswer;
 	answers.push(created.id);
 	return created;
@@ -134,24 +148,28 @@ function updateInput(current: AdminAnswer, overrides: Record<string, unknown> = 
 		id: current.id,
 		expectedUpdatedAt: current.updatedAt,
 		slug: current.slug,
-		category: 'Hosting',
-		visibility: 'internal',
+		categoryId,
+		published: false,
+		tier: 'request',
 		position: 2,
 		...overrides
 	};
 }
 
 describe('answer operations', () => {
-	it('create writes answer.created and starts internal', async () => {
+	it('create writes answer.created and starts unpublished on the request tier', async () => {
 		const id = await person();
 		const created = await newAnswer(inConsole(id));
 
-		expect(created.visibility).toBe('internal');
+		expect(created).toMatchObject({ published: false, tier: 'request' });
 		const [event] = await events('answer.created', created.id);
-		expect(event).toMatchObject({ actorId: id, meta: { slug: created.slug, category: 'Hosting' } });
+		expect(event).toMatchObject({
+			actorId: id,
+			meta: { slug: created.slug, categoryId, tier: 'request' }
+		});
 	});
 
-	it('update writes answer.updated, and answer.published once public, as the console does', async () => {
+	it('update writes answer.updated, and answer.published once published on the public tier, as the console does', async () => {
 		const id = await person();
 		const created = await newAnswer(inConsole(id));
 
@@ -160,12 +178,22 @@ describe('answer operations', () => {
 			inConsole(id),
 			updateInput(created)
 		)) as AdminAnswer;
-		await run('answers.update', inConsole(id), updateInput(updated, { visibility: 'public' }));
+		const gated = (await run(
+			'answers.update',
+			inConsole(id),
+			updateInput(updated, { published: true })
+		)) as AdminAnswer;
+		await run(
+			'answers.update',
+			inConsole(id),
+			updateInput(gated, { published: true, tier: 'public' })
+		);
 
-		expect(await events('answer.updated', created.id)).toHaveLength(1);
+		// Published on a gated tier is not on the public FAQ, so it is an update.
+		expect(await events('answer.updated', created.id)).toHaveLength(2);
 		const [published] = await events('answer.published', created.id);
 		expect(published).toMatchObject({
-			meta: { slug: created.slug, category: 'Hosting', visibility: 'public', position: 2 }
+			meta: { slug: created.slug, categoryId, published: true, tier: 'public', position: 2 }
 		});
 	});
 
@@ -179,7 +207,7 @@ describe('answer operations', () => {
 		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
 	});
 
-	it('a position outside the column and a NUL in the category are invalid, not faults', async () => {
+	it('a position outside the column is invalid, not a fault', async () => {
 		const id = await person();
 		const created = await newAnswer(inConsole(id));
 
@@ -188,45 +216,26 @@ describe('answer operations', () => {
 				run('answers.update', inConsole(id), updateInput(created, { position: -3_000_000_000 }))
 			)
 		).toMatchObject({ code: 'invalid', field: 'position' });
-		expect(
-			await caught(
-				run('answers.update', inConsole(id), updateInput(created, { category: 'Host\u0000ing' }))
-			)
-		).toMatchObject({ code: 'invalid', field: 'category' });
-		expect(
-			await caught(
-				run('answers.create', inConsole(id), {
-					slug: `ops-answer-${randomUUID().slice(0, 8)}`,
-					category: 'Host\u0000ing'
-				})
-			)
-		).toMatchObject({ code: 'invalid', field: 'category' });
 	});
 
-	it('a category beyond its bound is invalid', async () => {
+	it('a category that does not exist is invalid on categoryId', async () => {
 		const id = await person();
 		const created = await newAnswer(inConsole(id));
+		const missing = randomUUID();
 
 		expect(
 			await caught(
-				run('answers.update', inConsole(id), updateInput(created, { category: 'x'.repeat(201) }))
+				run('answers.update', inConsole(id), updateInput(created, { categoryId: missing }))
 			)
-		).toMatchObject({ code: 'invalid', field: 'category' });
+		).toMatchObject({ code: 'invalid', field: 'categoryId' });
 		expect(
 			await caught(
 				run('answers.create', inConsole(id), {
 					slug: `ops-answer-${randomUUID().slice(0, 8)}`,
-					category: 'x'.repeat(201)
+					categoryId: missing
 				})
 			)
-		).toMatchObject({ code: 'invalid', field: 'category' });
-		expect(
-			await run(
-				'answers.update',
-				inConsole(id),
-				updateInput(created, { category: 'x'.repeat(200) })
-			)
-		).toMatchObject({ category: 'x'.repeat(200) });
+		).toMatchObject({ code: 'invalid', field: 'categoryId' });
 	});
 
 	it('taken slug is a conflict on slug', async () => {
@@ -242,7 +251,7 @@ describe('answer operations', () => {
 	// A change that waits, sent with a version the agent read before somebody
 	// else's edit, is a conflict at once: queued, it would take a pending slot
 	// and fail only when the person confirms it (`pinUpdatedAt`).
-	it('making an answer public with a stale version is a conflict, and nothing waits', async () => {
+	it('publishing an answer with a stale version is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
 		const agent = await agentOf(id);
@@ -253,7 +262,7 @@ describe('answer operations', () => {
 					'answers.update',
 					agent,
 					updateInput(created, {
-						visibility: 'public',
+						published: true,
 						position: 0,
 						expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
 					})
@@ -270,14 +279,14 @@ describe('answer operations', () => {
 		expect(waiting).toEqual([]);
 	});
 
-	it('making an answer public through an agent needs confirmation; an internal edit runs', async () => {
+	it('publishing an answer through an agent needs confirmation; an unpublished edit runs', async () => {
 		const id = await person();
 		const agent = await agentOf(id);
 		const created = await newAnswer(agent);
 
 		expect(
 			await caught(
-				run('answers.update', agent, updateInput(created, { visibility: 'public', position: 0 }))
+				run('answers.update', agent, updateInput(created, { published: true, position: 0 }))
 			)
 		).toMatchObject({ code: 'confirmation_required' });
 		await run('answers.update', agent, updateInput(created, { position: 4 }));
@@ -285,30 +294,31 @@ describe('answer operations', () => {
 		expect(event).toMatchObject({ actorId: id, actorClientHost: 'agent.example' });
 	});
 
-	it('making an answer public through an agent while changing anything else is refused', async () => {
+	it('publishing an answer through an agent while changing anything else is refused', async () => {
 		const id = await person();
 		const agent = await agentOf(id);
 		const created = await newAnswer(agent);
 
-		expect(
-			await caught(
-				run(
-					'answers.update',
-					agent,
-					updateInput(created, { visibility: 'public', slug: `${created.slug}-x` })
+		for (const other of [
+			{ slug: `${created.slug}-x`, position: 0 },
+			{ tier: 'public', position: 0 }
+		]) {
+			expect(
+				await caught(
+					run('answers.update', agent, updateInput(created, { published: true, ...other }))
 				)
-			)
-		).toMatchObject({ code: 'invalid' });
+			).toMatchObject({ code: 'invalid', field: 'published' });
+		}
 	});
 
-	it('deleting a public answer through an agent needs confirmation', async () => {
+	it('deleting a published answer through an agent needs confirmation', async () => {
 		const id = await person();
 		const agent = await agentOf(id);
 		const created = await newAnswer(inConsole(id));
 		await run(
 			'answers.update',
 			inConsole(id),
-			updateInput(created, { visibility: 'public', position: 0 })
+			updateInput(created, { published: true, position: 0 })
 		);
 
 		const refusal = (await caught(run('answers.delete', agent, { id: created.id }))) as {
@@ -344,13 +354,13 @@ describe('answer operations', () => {
 		const published = (await run(
 			'answers.update',
 			inConsole(id),
-			updateInput(created, { visibility: 'public' })
+			updateInput(created, { published: true })
 		)) as AdminAnswer;
 		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
 		const renamed = (await run(
 			'answers.update',
 			agent,
-			updateInput(published, { visibility: 'public', slug: junk })
+			updateInput(published, { published: true, slug: junk })
 		)) as AdminAnswer;
 
 		const refusal = (await caught(run('answers.delete', agent, { id: created.id }))) as {
@@ -363,14 +373,14 @@ describe('answer operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(waiting).toMatchObject({
-			description: `Delete the public FAQ answer ${junk}`,
+			description: `Delete the published FAQ answer ${junk}`,
 			input: { id: created.id, expectedUpdatedAt: renamed.updatedAt }
 		});
 
 		await run(
 			'answers.update',
 			agent,
-			updateInput(renamed, { visibility: 'public', slug: created.slug })
+			updateInput(renamed, { published: true, slug: created.slug })
 		);
 
 		expect(
@@ -381,7 +391,7 @@ describe('answer operations', () => {
 		});
 		expect(await run('answers.get', agent, { id: created.id })).toMatchObject({
 			slug: created.slug,
-			visibility: 'public'
+			published: true
 		});
 		expect(await events('answer.deleted', created.id)).toHaveLength(0);
 	});
@@ -407,7 +417,9 @@ describe('answer operations', () => {
 
 		expect(await run('answers.get', inConsole(id), { id: created.id })).toMatchObject({
 			id: created.id,
-			category: 'Hosting',
+			categoryId,
+			published: false,
+			tier: 'request',
 			updatedAt: created.updatedAt
 		});
 		expect(await run('answers.delete', inConsole(id), { id: created.id })).toEqual({
@@ -426,7 +438,7 @@ describe('an answer is named by its question', () => {
 		const id = await person();
 		const name = question();
 		const created = (await run('answers.create', inConsole(id), {
-			category: 'Hosting',
+			categoryId,
 			translations: {
 				de: { question: name, answer: 'In Frankfurt.' },
 				en: { question: `${name} (en)`, answer: 'In Frankfurt.' }
@@ -444,7 +456,7 @@ describe('an answer is named by its question', () => {
 		const id = await person();
 		const name = question();
 		const input = {
-			category: 'Hosting',
+			categoryId,
 			translations: { de: { question: name, answer: 'In Frankfurt.' } }
 		};
 		const first = (await run('answers.create', inConsole(id), input)) as AdminAnswer;
@@ -456,9 +468,10 @@ describe('an answer is named by its question', () => {
 
 	it('a create with neither a slug nor a question is invalid on slug', async () => {
 		const id = await person();
-		expect(
-			await caught(run('answers.create', inConsole(id), { category: 'Hosting' }))
-		).toMatchObject({ code: 'invalid', field: 'slug' });
+		expect(await caught(run('answers.create', inConsole(id), { categoryId }))).toMatchObject({
+			code: 'invalid',
+			field: 'slug'
+		});
 	});
 
 	it('the sentence a person confirms quotes the question, not the slug', async () => {
@@ -466,7 +479,7 @@ describe('an answer is named by its question', () => {
 		const agent = await agentOf(id);
 		const name = question();
 		const created = (await run('answers.create', agent, {
-			category: 'Hosting',
+			categoryId,
 			translations: {
 				de: { question: `${name} (de)`, answer: 'In Frankfurt.' },
 				en: { question: name, answer: 'In Frankfurt.' }
@@ -475,7 +488,7 @@ describe('an answer is named by its question', () => {
 		answers.push(created.id);
 
 		const refusal = (await caught(
-			run('answers.update', agent, updateInput(created, { visibility: 'public', position: 0 }))
+			run('answers.update', agent, updateInput(created, { published: true, position: 0 }))
 		)) as { pendingActionId: string };
 		const { db, schema } = await modules();
 		const [pending] = await db
@@ -490,7 +503,7 @@ describe('an answer is named by its question', () => {
 		const id = await person();
 		const name = question();
 		const created = (await run('answers.create', inConsole(id), {
-			category: 'Hosting',
+			categoryId,
 			translations: { de: { question: name, answer: 'In Frankfurt.' } }
 		})) as AdminAnswer;
 		answers.push(created.id);

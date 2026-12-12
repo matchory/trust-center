@@ -16,8 +16,26 @@ export type ControlStatus = (typeof CONTROL_STATUSES)[number];
  */
 export const SHOWN_CONTROL_STATUSES = ['implemented', 'in_progress', 'planned'] as const;
 export type ShownControlStatus = (typeof SHOWN_CONTROL_STATUSES)[number];
-export const ANSWER_VISIBILITIES = ['public', 'internal'] as const;
-export type AnswerVisibility = (typeof ANSWER_VISIBILITIES)[number];
+/**
+ * An answer's tiers are the documents' tiers, so "who may read this" means one
+ * thing across the portal. There is no `internal` tier: an answer nobody has
+ * published is staff-only whatever its tier says.
+ */
+export const ANSWER_TIERS = DOCUMENT_TIERS;
+export type AnswerTier = DocumentTier;
+export const ANSWER_OUTCOMES = ['accepted', 'edited', 'rejected_match', 'rejected_answer'] as const;
+export type AnswerOutcome = (typeof ANSWER_OUTCOMES)[number];
+/**
+ * Who recorded an outcome. `buyer_agent` is unused until a buyer's agent can
+ * ask; it is here so that needs no migration, and it never counts towards
+ * acceptance.
+ */
+export const OUTCOME_SOURCES = ['staff', 'agent', 'buyer_agent'] as const;
+export const VARIANT_SOURCES = ['staff', 'agent', 'import'] as const;
+export const FRAMEWORKS = ['caiq-v4', 'hecvat'] as const;
+export type Framework = (typeof FRAMEWORKS)[number];
+export const ANSWER_REFERENCE_KINDS = ['control', 'document', 'certification'] as const;
+export const DEFAULT_REVIEW_INTERVAL_DAYS = 365;
 export const UPDATE_KINDS = ['document', 'subprocessor', 'certification', 'advisory'] as const;
 export type UpdateKind = (typeof UPDATE_KINDS)[number];
 export const POSTURE_STATUSES = ['none', 'current', 'on_request'] as const;

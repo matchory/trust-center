@@ -429,9 +429,9 @@ const ROUTES: {
 		visit: async ({ page }) => {
 			const ids = seed!.answers.publicIds;
 			const where = inArray(answer.id, ids);
-			await db.update(answer).set({ visibility: 'internal' }).where(where);
+			await db.update(answer).set({ published: false }).where(where);
 			const undo = async () => {
-				await db.update(answer).set({ visibility: 'public' }).where(where);
+				await db.update(answer).set({ published: true }).where(where);
 			};
 			try {
 				const response = await page.goto('/en/faq');

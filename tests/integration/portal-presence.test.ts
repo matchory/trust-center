@@ -16,6 +16,7 @@ import {
 	updatePostTranslation
 } from '../../src/lib/server/db/schema';
 import { presentSections } from '../../src/lib/server/content/presence';
+import { insertAnswerCategory } from '../helpers/answers';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -44,7 +45,7 @@ async function inEmptyPortal(body: (tx: Db) => Promise<void>): Promise<void> {
 			await tx.update(document).set({ status: 'draft' });
 			await tx.update(control).set({ published: false });
 			await tx.update(subprocessor).set({ published: false });
-			await tx.update(answer).set({ visibility: 'internal' });
+			await tx.update(answer).set({ published: false });
 			await tx.update(updatePost).set({ publishedAt: null });
 			// A transaction is a database for every query presentSections makes; the
 			// types differ only in the pool handle it never touches.
@@ -142,8 +143,9 @@ describe('presentSections', () => {
 				.insert(answer)
 				.values({
 					slug: `presence-${crypto.randomUUID()}`,
-					category: 'security',
-					visibility: 'public'
+					categoryId: await insertAnswerCategory(tx, 'presence'),
+					published: true,
+					tier: 'public'
 				})
 				.returning({ id: answer.id });
 			await tx

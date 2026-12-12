@@ -1,8 +1,9 @@
-import { asc, eq, inArray } from 'drizzle-orm';
-import type { AnswerVisibility } from '../../content-types';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import type { AnswerTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
+import { groupByKey } from '../collections';
 import type { Db } from '../db';
-import { answer, answerTranslation } from '../db/schema';
+import { answer, answerCategory, answerCategoryTranslation, answerTranslation } from '../db/schema';
 
 export interface PublicAnswer {
 	id: string;
@@ -14,13 +15,19 @@ export interface PublicAnswer {
 }
 
 export interface PublicAnswerGroup {
-	category: string;
+	slug: string;
+	name: string;
+	isFallback: boolean;
 	answers: PublicAnswer[];
 }
 
-/** The only visibility the portal shows; exported for the search, which must agree with the list. */
+/**
+ * What the portal shows; exported for search, presence and last-updated,
+ * which must agree with the list. Published on the public tier: an answer on a
+ * gated tier is published for those granted it, never for the public page.
+ */
 export function publicAnswer() {
-	return eq(answer.visibility, 'public');
+	return and(eq(answer.published, true), eq(answer.tier, 'public'));
 }
 
 export async function listPublicAnswers(
@@ -28,56 +35,94 @@ export async function listPublicAnswers(
 	opts: { locale: string; defaultLocale: string }
 ): Promise<PublicAnswerGroup[]> {
 	const rows = await db
-		.select()
+		.select({
+			id: answer.id,
+			slug: answer.slug,
+			categoryId: answer.categoryId,
+			categorySlug: answerCategory.slug
+		})
 		.from(answer)
+		.innerJoin(answerCategory, eq(answerCategory.id, answer.categoryId))
 		.where(publicAnswer())
-		.orderBy(asc(answer.category), asc(answer.position), asc(answer.slug));
+		.orderBy(
+			asc(answerCategory.position),
+			asc(answerCategory.slug),
+			asc(answer.position),
+			asc(answer.slug)
+		);
 
 	if (rows.length === 0) return [];
 
-	const translations = await db
-		.select()
-		.from(answerTranslation)
-		.where(
-			inArray(
-				answerTranslation.answerId,
-				rows.map((row) => row.id)
+	const categoryIds = [...new Set(rows.map((row) => row.categoryId))];
+	const [names, translations] = await Promise.all([
+		db
+			.select()
+			.from(answerCategoryTranslation)
+			.where(inArray(answerCategoryTranslation.categoryId, categoryIds)),
+		db
+			.select()
+			.from(answerTranslation)
+			.where(
+				inArray(
+					answerTranslation.answerId,
+					rows.map((row) => row.id)
+				)
 			)
-		);
+	]);
+	const namesByCategory = groupByKey(names, (row) => row.categoryId);
+	const slugByCategory = new Map(rows.map((row) => [row.categoryId, row.categorySlug]));
+	const translationsByAnswer = groupByKey(translations, (row) => row.answerId);
 
 	const groups: PublicAnswerGroup[] = [];
 
-	for (const row of rows) {
-		const mine = translations.filter((item) => item.answerId === row.id);
-
-		const question = pickTranslation(
-			mine.map((item) => ({ locale: item.locale, value: item.question })),
+	for (const categoryId of categoryIds) {
+		// A category with no name in any locale has no heading to stand under;
+		// its answers are not shown rather than shown under a slug.
+		const name = pickTranslation(
+			(namesByCategory.get(categoryId) ?? []).map((row) => ({
+				locale: row.locale,
+				value: row.name
+			})),
 			opts.locale,
 			opts.defaultLocale
 		);
-		if (!question) continue;
+		if (!name) continue;
 
-		const body = pickTranslation(
-			mine.map((item) => ({ locale: item.locale, value: item.answer })),
-			opts.locale,
-			opts.defaultLocale
-		);
-		if (!body) continue;
+		const group: PublicAnswerGroup = {
+			slug: slugByCategory.get(categoryId)!,
+			name: name.value,
+			isFallback: name.isFallback,
+			answers: []
+		};
 
-		let group = groups.find((candidate) => candidate.category === row.category);
-		if (!group) {
-			group = { category: row.category, answers: [] };
-			groups.push(group);
+		for (const row of rows.filter((candidate) => candidate.categoryId === categoryId)) {
+			const mine = translationsByAnswer.get(row.id) ?? [];
+
+			const question = pickTranslation(
+				mine.map((item) => ({ locale: item.locale, value: item.question })),
+				opts.locale,
+				opts.defaultLocale
+			);
+			if (!question) continue;
+
+			const body = pickTranslation(
+				mine.map((item) => ({ locale: item.locale, value: item.answer })),
+				opts.locale,
+				opts.defaultLocale
+			);
+			if (!body) continue;
+
+			group.answers.push({
+				id: row.id,
+				slug: row.slug,
+				question: question.value,
+				answer: body.value,
+				translationLocale: question.locale,
+				isTranslationFallback: question.isFallback
+			});
 		}
 
-		group.answers.push({
-			id: row.id,
-			slug: row.slug,
-			question: question.value,
-			answer: body.value,
-			translationLocale: question.locale,
-			isTranslationFallback: question.isFallback
-		});
+		if (group.answers.length > 0) groups.push(group);
 	}
 
 	return groups;
@@ -86,8 +131,9 @@ export async function listPublicAnswers(
 export interface AdminAnswer {
 	id: string;
 	slug: string;
-	category: string;
-	visibility: AnswerVisibility;
+	categoryId: string;
+	published: boolean;
+	tier: AnswerTier;
 	position: number;
 	translations: { locale: string; question: string; answer: string }[];
 	questions: Record<string, string>;
@@ -97,9 +143,15 @@ export interface AdminAnswer {
 
 export async function listAnswersForAdmin(db: Db): Promise<AdminAnswer[]> {
 	const rows = await db
-		.select()
+		.select({ answer })
 		.from(answer)
-		.orderBy(asc(answer.category), asc(answer.position), asc(answer.slug));
+		.innerJoin(answerCategory, eq(answerCategory.id, answer.categoryId))
+		.orderBy(
+			asc(answerCategory.position),
+			asc(answerCategory.slug),
+			asc(answer.position),
+			asc(answer.slug)
+		);
 	if (rows.length === 0) return [];
 
 	const translations = await db
@@ -108,17 +160,19 @@ export async function listAnswersForAdmin(db: Db): Promise<AdminAnswer[]> {
 		.where(
 			inArray(
 				answerTranslation.answerId,
-				rows.map((row) => row.id)
+				rows.map(({ answer: row }) => row.id)
 			)
 		);
+	const byAnswer = groupByKey(translations, (row) => row.answerId);
 
-	return rows.map((row) => {
-		const mine = translations.filter((item) => item.answerId === row.id);
+	return rows.map(({ answer: row }) => {
+		const mine = byAnswer.get(row.id) ?? [];
 		return {
 			id: row.id,
 			slug: row.slug,
-			category: row.category,
-			visibility: row.visibility as AnswerVisibility,
+			categoryId: row.categoryId,
+			published: row.published,
+			tier: row.tier as AnswerTier,
 			position: row.position,
 			translations: mine.map((item) => ({
 				locale: item.locale,
@@ -137,14 +191,21 @@ export async function getAnswerForAdmin(db: Db, id: string): Promise<AdminAnswer
 
 export async function createAnswer(
 	db: Db,
-	input: { slug: string; category: string; visibility?: AnswerVisibility; position?: number }
+	input: {
+		slug: string;
+		categoryId: string;
+		published?: boolean;
+		tier?: AnswerTier;
+		position?: number;
+	}
 ): Promise<string> {
 	const [row] = await db
 		.insert(answer)
 		.values({
 			slug: input.slug,
-			category: input.category,
-			visibility: input.visibility ?? 'internal',
+			categoryId: input.categoryId,
+			published: input.published ?? false,
+			tier: input.tier ?? 'request',
 			position: input.position ?? 0
 		})
 		.returning({ id: answer.id });
@@ -158,8 +219,9 @@ export async function updateAnswer(
 	id: string,
 	input: Partial<{
 		slug: string;
-		category: string;
-		visibility: AnswerVisibility;
+		categoryId: string;
+		published: boolean;
+		tier: AnswerTier;
 		position: number;
 	}>
 ): Promise<boolean> {

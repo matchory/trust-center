@@ -440,9 +440,9 @@ const CASES: {
 		name: 'not found',
 		visit: async ({ page }) => {
 			const ids = seed!.answers.publicIds;
-			await db.update(answer).set({ visibility: 'internal' }).where(inArray(answer.id, ids));
+			await db.update(answer).set({ published: false }).where(inArray(answer.id, ids));
 			const undo = async () => {
-				await db.update(answer).set({ visibility: 'public' }).where(inArray(answer.id, ids));
+				await db.update(answer).set({ published: true }).where(inArray(answer.id, ids));
 			};
 			try {
 				const response = await page.goto('/en/faq');

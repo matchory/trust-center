@@ -9,13 +9,21 @@ import {
 describe('resolveMetaAction', () => {
 	it('records the published action when the predicate holds', () => {
 		expect(
-			resolveMetaAction('answer', { visibility: 'public' }, (d) => d.visibility === 'public')
+			resolveMetaAction(
+				'answer',
+				{ published: true, tier: 'public' },
+				(d) => d.published && d.tier === 'public'
+			)
 		).toBe('answer.published');
 	});
 
 	it('records the updated action otherwise', () => {
 		expect(
-			resolveMetaAction('answer', { visibility: 'internal' }, (d) => d.visibility === 'public')
+			resolveMetaAction(
+				'answer',
+				{ published: true, tier: 'request' },
+				(d) => d.published && d.tier === 'public'
+			)
 		).toBe('answer.updated');
 	});
 

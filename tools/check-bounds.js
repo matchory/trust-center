@@ -124,12 +124,6 @@ export const CHECKS = [
 
 	// --- Short text (SHORT_TEXT_MAX) -----------------------------------------
 	{
-		table: 'answer',
-		column: 'category',
-		bound: SHORT_TEXT_MAX,
-		fields: ['answers.create:category', 'answers.update:category']
-	},
-	{
 		table: 'certification',
 		column: 'framework',
 		bound: SHORT_TEXT_MAX,

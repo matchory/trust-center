@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import SlugField from '#lib/components/admin/SlugField.svelte';
 	import { enhance } from '$app/forms';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -11,9 +12,10 @@
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
-	import { ANSWER_VISIBILITIES } from '#lib/content-types.ts';
+	import { ANSWER_TIERS } from '#lib/content-types.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -40,9 +42,11 @@
 
 <div class="mb-8">
 	<DescriptionList>
-		<dt>{m.admin_visibility()}</dt>
+		<dt>{m.admin_status()}</dt>
 		<dd>
-			<Badge data-testid="answer-visibility-badge">{data.answer.visibility}</Badge>
+			<Badge data-testid="answer-published-badge">
+				{data.answer.published ? m.admin_content_state_published() : m.admin_content_state_draft()}
+			</Badge>
 		</dd>
 	</DescriptionList>
 </div>
@@ -55,15 +59,36 @@
 		<div class="grid gap-3">
 			<SlugField value={data.answer.slug} {form} />
 
-			<Field label={m.admin_category()}>
-				<Input name="category" value={data.answer.category} />
+			<!-- The one way this field fails: the category was deleted after the page
+			     loaded, and the operation names the field (`foreignKeyFields`). -->
+			<Field
+				label={m.admin_category()}
+				error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}
+			>
+				<Select data-testid="answer-category" name="categoryId" required>
+					{#each data.categories as category (category.id)}
+						<option value={category.id} selected={category.id === data.answer.categoryId}>
+							{nameOf(category.names, data.locale, data.defaultLocale) ?? category.slug}
+						</option>
+					{/each}
+				</Select>
 			</Field>
 
-			<Field label={m.admin_visibility()}>
-				<Select data-testid="answer-visibility" name="visibility">
-					{#each ANSWER_VISIBILITIES as visibility (visibility)}
-						<option value={visibility} selected={visibility === data.answer.visibility}>
-							{visibility}
+			<label class="flex items-center gap-2 text-sm">
+				<input
+					type="checkbox"
+					name="published"
+					data-testid="answer-published"
+					checked={data.answer.published}
+				/>
+				{m.admin_published()}
+			</label>
+
+			<Field label={m.admin_tier()}>
+				<Select data-testid="answer-tier" name="tier">
+					{#each ANSWER_TIERS as tier (tier)}
+						<option value={tier} selected={tier === data.answer.tier}>
+							{tierLabel(tier, 'list')}
 						</option>
 					{/each}
 				</Select>

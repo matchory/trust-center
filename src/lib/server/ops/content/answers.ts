@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { ANSWER_VISIBILITIES } from '../../../content-types';
+import { ANSWER_TIERS } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
@@ -28,23 +28,23 @@ import {
 	pinUpdatedAt,
 	positionField,
 	readTranslationInput,
-	SHORT_TEXT_MAX,
-	textField,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
 
 /**
  * The FAQ editor's actions as operations (operations spec §Operations), one
- * to one with `admin/faq/*`. An answer is public when its visibility is
- * `public`; that is the change an agent must have confirmed.
+ * to one with `admin/faq/*`. Publishing or withdrawing an answer is the
+ * change an agent must have confirmed; an unpublished answer is staff-only
+ * whatever its tier.
  */
 
 const answerAdmin = z.object({
 	id: z.string(),
 	slug: z.string(),
-	category: z.string(),
-	visibility: z.enum(ANSWER_VISIBILITIES),
+	categoryId: z.string(),
+	published: z.boolean(),
+	tier: z.enum(ANSWER_TIERS),
 	position: z.number(),
 	translations: z.array(z.object({ locale: z.string(), question: z.string(), answer: z.string() })),
 	questions: z.record(z.string(), z.string()),
@@ -89,7 +89,7 @@ const audited = (ctx: OpContext, id: string) => ({
 export const listAnswers = defineOperation({
 	name: 'answers.list',
 	title: 'List answers',
-	summary: 'List every FAQ answer, public or internal, with its translations.',
+	summary: 'List every FAQ answer, published or not, with its translations.',
 	role: 'approver',
 	readOnly: true,
 	agent: 'allowed',
@@ -114,15 +114,17 @@ export const createAnswerOp = defineOperation({
 	name: 'answers.create',
 	title: 'Create answer',
 	summary:
-		'Create an internal FAQ answer in a category, with its question and answer per locale. Without a slug, one is made from the question in the default locale.',
+		'Create an unpublished FAQ answer in a category, with its tier (default request) and its question and answer per locale. Without a slug, one is made from the question in the default locale.',
 	role: 'approver',
-	// An answer starts internal (the console's create form offers no
-	// visibility), so creating one needs nobody's confirmation.
+	// An answer starts unpublished (the console's create form offers no
+	// publish), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
+	foreignKeyFields: { answer_category_id_answer_category_id_fk: 'categoryId' },
 	input: z.object({
 		slug: slugField.optional(),
-		category: textField(SHORT_TEXT_MAX).trim().min(1),
+		categoryId: z.string().uuid(),
+		tier: z.enum(ANSWER_TIERS).default('request'),
 		translations: translationsInput.optional()
 	}),
 	output: answerAdmin,
@@ -131,12 +133,16 @@ export const createAnswerOp = defineOperation({
 		const questions = namesFromInput(values, 'question');
 		const name = auditName(questions);
 		const slug = await createSlug(ctx.db, answer.slug, input.slug, name);
-		const id = await createAnswer(ctx.db, { slug, category: input.category });
+		const id = await createAnswer(ctx.db, {
+			slug,
+			categoryId: input.categoryId,
+			tier: input.tier
+		});
 		await writeTranslations(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'answer.created',
 			...audited(ctx, id),
-			meta: { slug, name, category: input.category }
+			meta: { slug, name, categoryId: input.categoryId, tier: input.tier }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -145,27 +151,31 @@ export const createAnswerOp = defineOperation({
 export const updateAnswerOp = defineOperation({
 	name: 'answers.update',
 	title: 'Update answer',
-	summary: "Change an FAQ answer's slug, category, visibility (public or internal) and position.",
+	summary:
+		"Change an FAQ answer's slug, category, published flag, tier and position. Publishing or withdrawing waits for your person to confirm it.",
 	role: 'approver',
 	uniqueField: 'slug',
+	foreignKeyFields: { answer_category_id_answer_category_id_fk: 'categoryId' },
 	input: z.object({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
 		slug: slugField,
-		category: textField(SHORT_TEXT_MAX).trim().min(1),
-		visibility: z.enum(ANSWER_VISIBILITIES),
+		categoryId: z.string().uuid(),
+		published: z.boolean(),
+		tier: z.enum(ANSWER_TIERS),
 		position: positionField
 	}),
 	output: answerAdmin,
-	// Making an answer public or internal is a person's decision, and what they
-	// confirm must be exactly that: a change of visibility that also rewrites
-	// the answer is refused (see controls.update).
+	// Publishing or withdrawing an answer is a person's decision, and what they
+	// confirm must be exactly that: a publish that also rewrites the answer is
+	// refused (see controls.update).
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
 				slug: answer.slug,
-				category: answer.category,
-				visibility: answer.visibility,
+				categoryId: answer.categoryId,
+				published: answer.published,
+				tier: answer.tier,
 				position: answer.position,
 				updatedAt: answer.updatedAt
 			})
@@ -175,24 +185,23 @@ export const updateAnswerOp = defineOperation({
 		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (input, current) => {
-		if (!current || (input.visibility === 'public') === (current.visibility === 'public')) {
-			return 'allowed';
-		}
+		if (!current || input.published === current.published) return 'allowed';
 		if (
 			input.slug !== current.slug ||
-			input.category !== current.category ||
+			input.categoryId !== current.categoryId ||
+			input.tier !== current.tier ||
 			input.position !== current.position
 		) {
 			throw new OpError('invalid', {
-				field: 'visibility',
+				field: 'published',
 				detail:
-					'changing visibility must change nothing else; save the other changes first, then ask for the visibility change alone'
+					'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
 			});
 		}
 		return 'confirm';
 	},
 	describe: (input, current) =>
-		`${input.visibility === 'public' ? 'Publish' : 'Withdraw'} the FAQ answer ${current?.label ?? input.slug}`,
+		`${input.published ? 'Publish' : 'Withdraw'} the FAQ answer ${current?.label ?? input.slug}`,
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
@@ -201,14 +210,15 @@ export const updateAnswerOp = defineOperation({
 		const { id } = input;
 		const meta = {
 			slug: input.slug,
-			category: input.category,
-			visibility: input.visibility,
+			categoryId: input.categoryId,
+			published: input.published,
+			tier: input.tier,
 			position: input.position
 		};
 		await updateAnswer(ctx.db, id, meta);
 		const shape = await adminShape(ctx.db, id);
 		await recordEvent(ctx.db, {
-			action: resolveMetaAction('answer', meta, (data) => data.visibility === 'public'),
+			action: resolveMetaAction('answer', meta, (d) => d.published && d.tier === 'public'),
 			...audited(ctx, id),
 			meta: {
 				...meta,
@@ -251,13 +261,13 @@ export const deleteAnswerOp = defineOperation({
 	name: 'answers.delete',
 	title: 'Delete answer',
 	summary:
-		'Delete an FAQ answer and its translations. Deleting a public one waits for your person to confirm it.',
+		'Delete an FAQ answer and its translations. Deleting a published one waits for your person to confirm it.',
 	role: 'approver',
 	destructive: true,
-	// Deleting a public answer takes it off the portal (see controls.delete).
+	// Deleting a published answer takes it from its readers (see controls.delete).
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
-			.select({ slug: answer.slug, visibility: answer.visibility, updatedAt: answer.updatedAt })
+			.select({ slug: answer.slug, published: answer.published, updatedAt: answer.updatedAt })
 			.from(answer)
 			.where(eq(answer.id, input.id))
 			// Locked: the runner decides the mode from this in the delete's own
@@ -266,8 +276,8 @@ export const deleteAnswerOp = defineOperation({
 		if (!row) return null;
 		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
-	agent: (_input, current) => (current?.visibility === 'public' ? 'confirm' : 'allowed'),
-	describe: (input, current) => `Delete the public FAQ answer ${current?.label ?? input.id}`,
+	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
+	describe: (input, current) => `Delete the published FAQ answer ${current?.label ?? input.id}`,
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),

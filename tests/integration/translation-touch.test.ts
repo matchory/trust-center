@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { insertAnswerCategory } from '../helpers/answers';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
@@ -31,7 +32,12 @@ beforeAll(async () => {
 });
 
 let staffId: string;
-const created = { documents: [] as string[], categories: [] as string[], answers: [] as string[] };
+const created = {
+	documents: [] as string[],
+	categories: [] as string[],
+	answers: [] as string[],
+	answerCategories: [] as string[]
+};
 
 async function modules() {
 	const { getDb } = await import('../../src/lib/server/db/instance');
@@ -54,6 +60,10 @@ afterAll(async () => {
 		await db.delete(schema.documentCategory).where(eq(schema.documentCategory.id, id));
 	}
 	for (const id of created.answers) await db.delete(schema.answer).where(eq(schema.answer.id, id));
+	// After the answers: a category that still holds one is RESTRICT.
+	for (const id of created.answerCategories) {
+		await db.delete(schema.answerCategory).where(eq(schema.answerCategory.id, id));
+	}
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
@@ -119,12 +129,15 @@ it('moves a document’s date when only its translation changed', async () => {
 
 it('moves an answer’s date when only its translation changed', async () => {
 	const { db, schema } = await modules();
+	const categoryId = await insertAnswerCategory(db, 'touch');
+	created.answerCategories.push(categoryId);
 	const [row] = await db
 		.insert(schema.answer)
 		.values({
 			slug: `touch-${crypto.randomUUID().slice(0, 8)}`,
-			category: 'general',
-			visibility: 'public',
+			categoryId,
+			published: true,
+			tier: 'public',
 			updatedAt: PAST
 		})
 		.returning({ id: schema.answer.id });

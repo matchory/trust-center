@@ -63,9 +63,9 @@
 {#if data.groups.length === 0}
 	<p data-testid="faq-empty" class="text-ink-muted">{m.portal_questions_empty()}</p>
 {:else}
-	{#each data.groups as group (group.category)}
-		<section class="mb-12" data-testid="faq-category-{group.category}">
-			<h2 class="mb-4 p-group">{group.category}</h2>
+	{#each data.groups as group (group.slug)}
+		<section class="mb-12" data-testid="faq-category-{group.slug}">
+			<h2 class="mb-4 p-group">{group.name}</h2>
 
 			<div class="p-card divide-y divide-line overflow-hidden bg-panel">
 				{#each group.answers as item (item.id)}
