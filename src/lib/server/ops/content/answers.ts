@@ -157,7 +157,11 @@ const audited = (ctx: OpContext, id: string) => ({
 /** Locale check shared by the operations that take a questionnaire's locale. */
 function enabledLocale(locale: string) {
 	if (!getConfig().locales.includes(locale)) {
-		throw new OpError('invalid', { locale, detail: `locale ${locale} is not enabled` });
+		throw new OpError('invalid', {
+			field: 'locale',
+			locale,
+			detail: `locale ${locale} is not enabled`
+		});
 	}
 }
 
@@ -448,15 +452,11 @@ export const setAnswerAutoSend = defineOperation({
 	output: answerAdmin,
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
-		const [row] = await ctx.db
-			.select({ published: answer.published, approvedAt: answer.autoSendApprovedAt })
-			.from(answer)
-			.where(eq(answer.id, input.id));
-		if (input.approved && !row!.published) throw UNPUBLISHED_APPROVAL;
+		const row = await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
+		if (input.approved && !row.published) throw UNPUBLISHED_APPROVAL;
 		// Already in that state: nothing is written and, the log being
 		// append-only, no event either.
-		if (input.approved === (row!.approvedAt !== null)) return adminShape(ctx, input.id);
+		if (input.approved === (row.autoSendApprovedAt !== null)) return adminShape(ctx, input.id);
 		await updateAnswer(ctx.db, input.id, {
 			autoSendApprovedAt: input.approved ? new Date() : null,
 			autoSendApprovedByStaffId: input.approved ? ctx.actor.staffId : null
@@ -474,7 +474,17 @@ export const setAnswerAutoSend = defineOperation({
 	}
 });
 
+/**
+ * Counted under a lock on the answer, so two adds at once cannot both read one
+ * below the cap and pass it together. `no key update` serialises the adders
+ * without blocking the key-share locks other rows' foreign keys take.
+ */
 async function countAnswerVariants(db: Db, answerId: string): Promise<number> {
+	await db
+		.select({ id: answer.id })
+		.from(answer)
+		.where(eq(answer.id, answerId))
+		.for('no key update');
 	const [row] = await db
 		.select({ n: count() })
 		.from(answerVariant)
@@ -659,7 +669,7 @@ export const searchAnswersOp = defineOperation({
 export const recordAnswerOutcomeOp = defineOperation({
 	name: 'answers.record_outcome',
 	title: 'Record answer outcome',
-	summary: `Report what happened to a library answer for one questionnaire question: accepted, edited (used after a change), rejected_match (the answer does not fit this question; it is then left out of search for it until a later accepted or edited outcome, or a phrasing staff add, for the same question) or rejected_answer (it fits but is wrong or out of date). An accepted or edited answer keeps the question as another phrasing of it (while the answer has fewer than ${VARIANTS_MAX}) and closes a reported gap for it.`,
+	summary: `Report what happened to a library answer for one questionnaire question: accepted, edited (used after a change), rejected_match (the answer does not fit this question; it is then left out of search for it until a later accepted or edited outcome, or a phrasing staff add, for the same question; a phrasing staff already had does not count until it is deleted and added again) or rejected_answer (it fits but is wrong or out of date). An accepted or edited answer keeps the question as another phrasing of it (while the answer has fewer than ${VARIANTS_MAX}) and closes a reported gap for it.`,
 	role: 'approver',
 	// A signal about the library, not a change to anything a visitor reads.
 	agent: 'allowed',
@@ -956,7 +966,10 @@ export const importAnswersOp = defineOperation({
 			.select({ answerId: answerVariant.answerId, normalized: answerVariant.normalized })
 			.from(answerVariant)
 			.where(eq(answerVariant.locale, input.locale));
-		for (const row of variants) known.set(row.normalized, row.answerId);
+		// A canonical question names its own answer, not one it is a variant of.
+		for (const row of variants) {
+			if (!known.has(row.normalized)) known.set(row.normalized, row.answerId);
+		}
 
 		const result = { created: 0, duplicate: 0, conflict: 0, empty: 0 };
 		// Named after the loop, in one read for every conflict listed.

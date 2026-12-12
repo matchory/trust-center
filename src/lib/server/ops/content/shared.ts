@@ -49,21 +49,24 @@ export const expectedUpdatedAt = z.iso.datetime({ offset: true });
  * the millisecond, the precision the admin shape reports: `updated_at` holds
  * microseconds when the database's clock wrote it, and the driver drops them.
  */
-export async function lockCurrent(
+export async function lockCurrent<T extends Versioned>(
 	db: Db,
-	table: Versioned,
+	table: T,
 	id: string,
 	expected: string
-): Promise<void> {
-	const [row] = await db
-		.select({ updatedAt: table.updatedAt })
-		.from(table)
+): Promise<T['$inferSelect']> {
+	// The row is returned so a caller that decides on it reads what it locked
+	// rather than reading it a second time.
+	const [row] = (await db
+		.select()
+		.from(table as Versioned)
 		.where(eq(table.id, id))
-		.for('update');
+		.for('update')) as T['$inferSelect'][];
 	if (!row) throw new OpError('not_found');
 	if (row.updatedAt.getTime() !== Date.parse(expected)) {
 		throw new OpError('conflict', { field: 'expectedUpdatedAt' });
 	}
+	return row;
 }
 
 /**
