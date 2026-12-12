@@ -41,7 +41,7 @@ const letters = () =>
 		''
 	);
 
-type Text = Partial<Record<'en' | 'de', { question: string; answer: string }>>;
+type Text = Partial<Record<'en' | 'de' | 'fr', { question: string; answer: string }>>;
 
 async function addAnswer(
 	text: Text,
@@ -198,6 +198,38 @@ describe('searchLibrary', () => {
 		expect(
 			(await search(rejected, { locale: 'de', defaultLocale: 'en' })).map((row) => row.answerId)
 		).toContain(id);
+	});
+
+	it("a buyer agent's rejected_match never excludes an answer", async () => {
+		// Buyer-agent outcomes only ever affect ranking; unlinking a match is more than ranking.
+		const word = token('buyer');
+		const question = `Do you ${word} things?`;
+		const id = await addAnswer({ en: { question, answer: 'We do.' } });
+		await db.insert(answerOutcome).values({
+			answerId: id,
+			locale: 'en',
+			question,
+			normalized: normalizeQuestion(question),
+			outcome: 'rejected_match',
+			source: 'buyer_agent'
+		});
+
+		expect((await search(question)).map((row) => row.answerId)).toContain(id);
+	});
+
+	it('a framework-mapped answer with neither locale is still returned, in whatever it has', async () => {
+		const id = await addAnswer({ fr: { question: 'Chiffrez-vous ?', answer: 'Oui.' } });
+		const ref = `${letters()}-09`;
+		await db.insert(answerFrameworkRef).values({ framework: 'hecvat', ref, answerId: id });
+
+		const found = await search(token('nomatch'), {
+			defaultLocale: 'de',
+			framework: { framework: 'hecvat', ref }
+		});
+
+		expect(found).toMatchObject([
+			{ answerId: id, matchedOn: 'framework', locale: 'fr', isFallback: true }
+		]);
 	});
 
 	it('publishedOnly hides drafts', async () => {

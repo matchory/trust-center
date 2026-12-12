@@ -1,7 +1,12 @@
-import { eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { normalizeQuestion } from '../../../answers/normalize';
-import { ANSWER_REFERENCE_KINDS, ANSWER_TIERS, FRAMEWORKS } from '../../../content-types';
+import {
+	ANSWER_OUTCOMES,
+	ANSWER_REFERENCE_KINDS,
+	ANSWER_TIERS,
+	FRAMEWORKS
+} from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import { MATCHED_ON, searchLibrary } from '../../content/answer-library';
@@ -20,7 +25,13 @@ import {
 	updateAnswer
 } from '../../content/answers';
 import type { Db } from '../../db';
-import { answer, answerTranslation } from '../../db/schema';
+import {
+	answer,
+	answerGap,
+	answerOutcome,
+	answerTranslation,
+	answerVariant
+} from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { getConfig } from '../../config';
@@ -597,6 +608,178 @@ export const searchAnswersOp = defineOperation({
 	}
 });
 
+/** Locale check shared by the operations that take a questionnaire's locale. */
+function enabledLocale(locale: string) {
+	if (!getConfig().locales.includes(locale)) {
+		throw new OpError('invalid', { locale, detail: `locale ${locale} is not enabled` });
+	}
+}
+
+/**
+ * The longest variant `answers.add_variant` takes; a longer question is still
+ * recorded as an outcome but is not worth keeping as a phrasing.
+ */
+const VARIANT_MAX = 500;
+
+export const recordAnswerOutcomeOp = defineOperation({
+	name: 'answers.record_outcome',
+	title: 'Create answer outcome',
+	summary:
+		'Report what happened to a library answer for one questionnaire question: accepted, edited (used after a change), rejected_match (the answer does not fit this question; it is then left out of search for it) or rejected_answer (it fits but is wrong or out of date). An accepted or edited answer keeps the question as another phrasing of it and closes a reported gap for it.',
+	role: 'approver',
+	// A signal about the library, not a change to anything a visitor reads.
+	agent: 'allowed',
+	input: z.object({
+		answerId: z.string().uuid(),
+		locale: z.string().min(1),
+		question: textField(2000).trim().min(1),
+		outcome: z.enum(ANSWER_OUTCOMES)
+	}),
+	output: z.object({ id: z.string(), variantAdded: z.boolean() }),
+	run: async (ctx, input) => {
+		enabledLocale(input.locale);
+		const normalized = normalizeQuestion(input.question);
+		// An outcome is a signal, not a decision, so it is no audit event: the row
+		// carries its actor. The source is by who asked; `buyer_agent` is M5's.
+		const source = ctx.actor.via.kind === 'oauth' ? 'agent' : 'staff';
+		const [outcome] = await ctx.db
+			.insert(answerOutcome)
+			.values({
+				answerId: input.answerId,
+				locale: input.locale,
+				question: input.question,
+				normalized,
+				outcome: input.outcome,
+				source,
+				staffUserId: ctx.actor.staffId
+			})
+			.returning({ id: answerOutcome.id });
+		// A question of punctuation alone has no phrasing to keep or gap to close.
+		if (!normalized) return { id: outcome!.id, variantAdded: false };
+
+		if (input.outcome === 'rejected_match') {
+			await ctx.db
+				.delete(answerVariant)
+				.where(
+					and(
+						eq(answerVariant.answerId, input.answerId),
+						eq(answerVariant.locale, input.locale),
+						eq(answerVariant.normalized, normalized)
+					)
+				);
+			return { id: outcome!.id, variantAdded: false };
+		}
+		if (input.outcome === 'rejected_answer') return { id: outcome!.id, variantAdded: false };
+
+		await ctx.db
+			.delete(answerGap)
+			.where(and(eq(answerGap.locale, input.locale), eq(answerGap.normalized, normalized)));
+		if (input.question.length > VARIANT_MAX) return { id: outcome!.id, variantAdded: false };
+		const canonical = await ctx.db
+			.select({ question: answerTranslation.question })
+			.from(answerTranslation)
+			.where(
+				and(
+					eq(answerTranslation.answerId, input.answerId),
+					eq(answerTranslation.locale, input.locale)
+				)
+			);
+		if (canonical.some((row) => normalizeQuestion(row.question) === normalized)) {
+			return { id: outcome!.id, variantAdded: false };
+		}
+		const variantAdded = await addAnswerVariant(ctx.db, {
+			answerId: input.answerId,
+			locale: input.locale,
+			question: input.question,
+			normalized,
+			source
+		});
+		return { id: outcome!.id, variantAdded };
+	},
+	// An id that names no answer is the foreign key's refusal, said as one.
+	foreignKeyFields: { answer_outcome_answer_id_answer_id_fk: 'answerId' }
+});
+
+export const reportAnswerGapOp = defineOperation({
+	name: 'answers.report_gap',
+	title: 'Create answer gap',
+	summary:
+		'Report a questionnaire question the library had no answer for. The same question (regardless of case, spacing and a trailing question mark) is counted, not listed again, so staff see which gaps recur.',
+	role: 'approver',
+	agent: 'allowed',
+	input: z.object({ locale: z.string().min(1), question: textField(2000).trim().min(1) }),
+	output: z.object({ id: z.string(), count: z.number() }),
+	run: async (ctx, input) => {
+		enabledLocale(input.locale);
+		const normalized = normalizeQuestion(input.question);
+		if (!normalized) throw new OpError('invalid', { field: 'question', detail: 'required' });
+		const [gap] = await ctx.db
+			.insert(answerGap)
+			.values({ locale: input.locale, question: input.question, normalized })
+			.onConflictDoUpdate({
+				target: [answerGap.locale, answerGap.normalized],
+				set: { count: sql`${answerGap.count} + 1`, lastAt: sql`now()` }
+			})
+			.returning({ id: answerGap.id, count: answerGap.count });
+		return gap!;
+	}
+});
+
+export const dismissAnswerGapOp = defineOperation({
+	name: 'answers.dismiss_gap',
+	title: 'Delete answer gap',
+	summary:
+		'Remove a reported gap, because it is answered elsewhere or not worth answering. Asking the question again reports it anew.',
+	role: 'approver',
+	agent: 'allowed',
+	input: z.object({ id: z.string().uuid() }),
+	output: z.object({ deleted: z.literal(true) }),
+	run: async (ctx, input) => {
+		const removed = await ctx.db
+			.delete(answerGap)
+			.where(eq(answerGap.id, input.id))
+			.returning({ id: answerGap.id });
+		if (removed.length === 0) throw new OpError('not_found');
+		return { deleted: true as const };
+	}
+});
+
+export const listAnswerGapsOp = defineOperation({
+	name: 'answers.list_gaps',
+	title: 'List answer gaps',
+	summary:
+		'The questionnaire questions the library had no answer for, most often asked first (then most recently), at most 200.',
+	role: 'approver',
+	readOnly: true,
+	agent: 'allowed',
+	input: z.object({}),
+	output: z.array(
+		z.object({
+			id: z.string(),
+			locale: z.string(),
+			question: z.string(),
+			count: z.number(),
+			firstAt: z.string(),
+			lastAt: z.string()
+		})
+	),
+	run: async (ctx) => {
+		const rows = await ctx.db
+			.select()
+			.from(answerGap)
+			.orderBy(desc(answerGap.count), desc(answerGap.lastAt), answerGap.id)
+			.limit(200);
+		return rows.map((row) => ({
+			id: row.id,
+			locale: row.locale,
+			question: row.question,
+			count: row.count,
+			firstAt: row.firstAt.toISOString(),
+			lastAt: row.lastAt.toISOString()
+		}));
+	}
+});
+
 export const setAnswerTranslations = defineOperation({
 	name: 'answers.set_translations',
 	title: 'Set answer translations',
@@ -672,6 +855,10 @@ export const ANSWER_OPERATIONS = [
 	listAnswers,
 	getAnswer,
 	searchAnswersOp,
+	recordAnswerOutcomeOp,
+	reportAnswerGapOp,
+	dismissAnswerGapOp,
+	listAnswerGapsOp,
 	createAnswerOp,
 	updateAnswerOp,
 	markAnswerReviewed,

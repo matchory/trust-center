@@ -11,7 +11,7 @@ import {
 	answerVariant
 } from '../db/schema';
 import { answerStates } from './answers';
-import { indexable, translationOf } from './search';
+import { indexable } from './search';
 
 export const MATCHED_ON = ['framework', 'question', 'variant', 'text'] as const;
 export type MatchedOn = (typeof MATCHED_ON)[number];
@@ -81,8 +81,8 @@ interface Row extends Record<string, string> {
  * The library answers for one questionnaire question, best first: the answer
  * mapped to the framework question, then an exact match on the canonical
  * question, then on a variant, then full-text over question and variants
- * (weight A) and answer (weight B). An answer someone rejected for this very
- * question is left out. Ties go to the answer needing less attention; the
+ * (weight A) and answer (weight B). An answer staff or an agent rejected for
+ * this very question is left out (a buyer agent's verdict only ever ranks). Ties go to the answer needing less attention; the
  * state is shown, never used to decide.
  *
  * One statement; the question reaches SQL only as bound parameters. Each
@@ -105,7 +105,6 @@ export async function searchLibrary(
 	const question = input.question.replace(/[\p{Cc}\s]+/gu, ' ').trim();
 	const exact = normalizeQuestion(question);
 	const stemming = STEMMING[input.locale];
-	const locales = { locale: input.locale, defaultLocale: input.defaultLocale };
 
 	// The question as `indexable` leaves it, so one pasted blob cannot have
 	// Postgres refuse a word with a NOTICE.
@@ -141,6 +140,10 @@ export async function searchLibrary(
 		: sql`false`;
 	const published = input.publishedOnly ? sql`AND ${answer.published}` : sql``;
 
+	// The translation is the requested locale's, else the default's. A framework
+	// mapping is the one match that does not depend on the answer's words, so
+	// that match alone also falls back to any translation (`isFallback` says so)
+	// rather than leaving a mapped answer out for want of a locale.
 	// `rank()` gives tied rows one place, so every row tied with the last one
 	// kept is returned and the attention tiebreak below can choose among them.
 	// The left join on `q` evaluates no @@ when the question had no word.
@@ -160,21 +163,29 @@ export async function searchLibrary(
 					AS priority,
 				coalesce(ts_rank_cd(v.vec, q.tsq), 0) AS score
 			FROM ${answer}
-			${translationOf(answerTranslation, answerTranslation.answerId, answerTranslation.locale, answer.id, locales)}
+			CROSS JOIN LATERAL (
+				SELECT ${byFramework} AS by_framework, ${byQuestion} AS by_question, ${byVariant} AS by_variant
+			) m
+			CROSS JOIN LATERAL (
+				SELECT * FROM ${answerTranslation}
+				WHERE ${answerTranslation.answerId} = ${answer.id}
+					AND (${answerTranslation.locale} IN (${input.locale}, ${input.defaultLocale}) OR m.by_framework)
+				ORDER BY (${answerTranslation.locale} = ${input.locale}) DESC,
+					(${answerTranslation.locale} = ${input.defaultLocale}) DESC, ${answerTranslation.locale}
+				LIMIT 1
+			) t
 			CROSS JOIN LATERAL (
 				SELECT string_agg(${answerVariant.question}, ' ' ORDER BY ${answerVariant.createdAt}, ${answerVariant.id}) AS text
 				FROM ${answerVariant}
 				WHERE ${answerVariant.answerId} = ${answer.id} AND ${answerVariant.locale} = t.locale
 			) variants
 			CROSS JOIN LATERAL (SELECT ${vector} AS vec) v
-			CROSS JOIN LATERAL (
-				SELECT ${byFramework} AS by_framework, ${byQuestion} AS by_question, ${byVariant} AS by_variant
-			) m
 			LEFT JOIN q ON v.vec @@ q.tsq
 			WHERE (m.by_framework OR m.by_question OR m.by_variant OR q.tsq IS NOT NULL)
 				AND NOT EXISTS (SELECT 1 FROM ${answerOutcome}
 					WHERE ${answerOutcome.answerId} = ${answer.id}
 						AND ${answerOutcome.outcome} = 'rejected_match'
+						AND ${answerOutcome.source} IN ('staff', 'agent')
 						AND ${answerOutcome.locale} = ${input.locale}
 						AND ${answerOutcome.normalized} = ${exact})
 				${published}
@@ -194,7 +205,11 @@ export async function searchLibrary(
 	);
 
 	return known
-		.map((row) => ({ row, score: Number(row.score), state: states.get(row.id)! }))
+		.flatMap((row) => {
+			// An answer deleted between the two statements has no state: it is gone, not an error.
+			const state = states.get(row.id);
+			return state ? [{ row, score: Number(row.score), state }] : [];
+		})
 		.sort(
 			(a, b) =>
 				Number(a.row.priority) - Number(b.row.priority) ||

@@ -190,6 +190,18 @@ export const CHECKS = [
 		fields: ['answers.add_variant:question']
 	},
 	{
+		table: 'answer_outcome',
+		column: 'question',
+		bound: 2000,
+		fields: ['answers.record_outcome:question']
+	},
+	{
+		table: 'answer_gap',
+		column: 'question',
+		bound: 2000,
+		fields: ['answers.report_gap:question']
+	},
+	{
 		table: 'answer_reference',
 		column: 'answer_id',
 		bound: 20,
