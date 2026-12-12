@@ -131,6 +131,29 @@ export const ID_LIST_MAX = 200;
 export const URL_MAX = 2_000;
 
 /**
+ * A questionnaire's question, as search, an outcome, a gap and an import take
+ * it, and as the new-answer form is pre-filled with it.
+ */
+export const QUESTION_MAX = 2_000;
+/**
+ * The longest variant `answers.add_variant` takes; a longer question is still
+ * recorded as an outcome but is not worth keeping as a phrasing.
+ */
+export const VARIANT_QUESTION_MAX = 500;
+/**
+ * The most variants one answer holds. Search folds an answer's variants into
+ * one tsvector, and past Postgres' 1 MB limit for one every search fails, not
+ * just this answer's; 200 of at most 500 characters stays well under it.
+ * Counted, not locked: two adds at once can pass it by one, which the bound in
+ * `searchLibrary` absorbs.
+ */
+export const VARIANTS_MAX = 200;
+/** The most controls, documents and certifications one answer cites. */
+export const ANSWER_REFERENCES_MAX = 20;
+/** The most framework questions one answer is mapped to. */
+export const FRAMEWORK_REFS_MAX = 50;
+
+/**
  * Free text for a `text` column, up to `max` characters. No NUL, which the
  * column cannot hold (22021): the same reasoning as `positionField`.
  */

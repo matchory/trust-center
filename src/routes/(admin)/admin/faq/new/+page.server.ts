@@ -5,12 +5,12 @@ import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
 import { createAnswerOp } from '#lib/server/ops/content/answers.ts';
+import { QUESTION_MAX } from '#lib/server/ops/content/shared.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // `?question=…&locale=…` is how an unanswered question (the attention page)
 // arrives: the field of that locale is pre-filled. A locale nobody enabled falls
 // back to the default, so a stale link still opens a form that can be saved.
-const QUESTION_MAX = 2000;
 
 export const load: PageServerLoad = async ({ url }) => {
 	const { locales, defaultLocale } = getConfig();

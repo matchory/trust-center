@@ -3,7 +3,7 @@ import { nameOf, namesFrom } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
-import { getAnswerForAdmin, listAnswerOwners } from '#lib/server/content/answers.ts';
+import { getAnswerForAdmin, listAnswerOwners, ownersFor } from '#lib/server/content/answers.ts';
 import { listCertificationsForAdmin } from '#lib/server/content/certifications.ts';
 import { listControlsForAdmin } from '#lib/server/content/controls.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
@@ -20,23 +20,25 @@ import {
 	setAnswerTranslations,
 	updateAnswerOp
 } from '#lib/server/ops/content/answers.ts';
+import { VARIANT_QUESTION_MAX } from '#lib/server/ops/content/shared.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
-	const [item, categories, controls, documents, certifications] = await Promise.all([
+	const [item, categories, controls, documents, certifications, staff] = await Promise.all([
 		getAnswerForAdmin(db, params.id, locals.locale),
 		listAnswerCategories(db),
 		listControlsForAdmin(db),
 		listDocumentsForAdmin(db),
-		listCertificationsForAdmin(db)
+		listCertificationsForAdmin(db),
+		listAnswerOwners(db)
 	]);
 	if (!item) error(404, 'Answer not found');
-	const owners = await listAnswerOwners(db, item.ownerStaffId);
 	return {
 		answer: item,
 		categories,
-		owners,
+		owners: ownersFor(staff, item.ownerStaffId),
+		variantQuestionMax: VARIANT_QUESTION_MAX,
 		// What an answer may cite, named as the reader reads each (the control
 		// evidence select's pattern); a certification's name is its framework.
 		referenceChoices: {

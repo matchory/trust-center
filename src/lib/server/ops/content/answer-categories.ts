@@ -58,10 +58,6 @@ const audited = (ctx: OpContext, id: string) => ({
 	ua: ctx.ua
 });
 
-/** A category's name per locale: what a person reads it by. */
-const namesOfCategory = (db: Db, id: string) =>
-	namesOf(db, answerCategoryTranslation.categoryId, answerCategoryTranslation.name, id);
-
 /** A locale with an empty name is skipped; one with a name is written. */
 const readNames = (translations: Record<string, Record<string, string>>) =>
 	readTranslationInput(translations, { required: ['name'] });
@@ -88,8 +84,6 @@ async function writeNames(db: Db, id: string, values: ReturnType<typeof readName
 	}
 }
 
-const names = { translations: translationsInput };
-
 export const listAnswerCategoriesOp = defineOperation({
 	name: 'answer_categories.list',
 	title: 'List FAQ categories',
@@ -110,7 +104,11 @@ export const createAnswerCategoryOp = defineOperation({
 	role: 'approver',
 	agent: 'allowed',
 	uniqueField: 'slug',
-	input: z.object({ slug: slugField.optional(), position: positionField.default(0), ...names }),
+	input: z.object({
+		slug: slugField.optional(),
+		position: positionField.default(0),
+		translations: translationsInput
+	}),
 	output: categoryAdmin,
 	run: async (ctx, input) => {
 		const values = readNames(input.translations);
@@ -139,7 +137,7 @@ export const updateAnswerCategoryOp = defineOperation({
 		expectedUpdatedAt,
 		// Omitted is unchanged: the console's form has no position input.
 		position: positionField.optional(),
-		...names
+		translations: translationsInput
 	}),
 	output: categoryAdmin,
 	run: async (ctx, input) => {
@@ -169,7 +167,14 @@ export const deleteAnswerCategoryOp = defineOperation({
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
 		// Read before the row goes: the event names what was deleted, as it read.
-		const name = auditName(await namesOfCategory(ctx.db, input.id));
+		const name = auditName(
+			await namesOf(
+				ctx.db,
+				answerCategoryTranslation.categoryId,
+				answerCategoryTranslation.name,
+				input.id
+			)
+		);
 		// `answer.category_id` is RESTRICT: the database refuses a category that
 		// still holds answers, as 23001 (an explicit RESTRICT) or 23503, like
 		// `deleteGroup`. Said here as the field, so the form names it.

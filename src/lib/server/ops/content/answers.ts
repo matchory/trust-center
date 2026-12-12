@@ -1,4 +1,4 @@
-import { and, count, desc, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { normalizeQuestion } from '../../../answers/normalize';
 import {
@@ -39,19 +39,25 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { getConfig } from '../../config';
 import { OpError } from '../errors';
 import {
+	ANSWER_REFERENCES_MAX,
 	auditName,
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
+	FRAMEWORK_REFS_MAX,
 	lockCurrent,
 	named,
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
 	positionField,
+	QUESTION_MAX,
 	readTranslationInput,
 	textField,
+	TRANSLATION_MAX,
 	translationsInput,
+	VARIANT_QUESTION_MAX,
+	VARIANTS_MAX,
 	withIsoUpdatedAt
 } from './shared';
 
@@ -148,6 +154,21 @@ const audited = (ctx: OpContext, id: string) => ({
 	ip: ctx.ip,
 	ua: ctx.ua
 });
+
+/** Locale check shared by the operations that take a questionnaire's locale. */
+function enabledLocale(locale: string) {
+	if (!getConfig().locales.includes(locale)) {
+		throw new OpError('invalid', { locale, detail: `locale ${locale} is not enabled` });
+	}
+}
+
+/** Who wrote a variant or an outcome: an agent through its grant, else the person. */
+const sourceOf = (ctx: OpContext) => (ctx.actor.via.kind === 'oauth' ? 'agent' : 'staff');
+
+/** A set with each key once, the later item kept where the first one stood. */
+const dedupeBy = <T>(items: T[], key: (item: T) => string): T[] => [
+	...new Map(items.map((item) => [key(item), item])).values()
+];
 
 export const listAnswers = defineOperation({
 	name: 'answers.list',
@@ -267,7 +288,7 @@ export const updateAnswerOp = defineOperation({
 			input.position === current.position &&
 			input.ownerStaffId === current.ownerStaffId &&
 			input.reviewIntervalDays === current.reviewIntervalDays &&
-			(publishChanges ? input.tier === current.tier : true);
+			(!publishChanges || input.tier === current.tier);
 		if (!alone) {
 			throw new OpError('invalid', {
 				field: publishChanges ? 'published' : 'tier',
@@ -432,15 +453,6 @@ export const setAnswerAutoSend = defineOperation({
 	}
 });
 
-/**
- * The most variants one answer holds. Search folds an answer's variants into
- * one tsvector, and past Postgres' 1 MB limit for one every search fails, not
- * just this answer's; 200 of at most 500 characters stays well under it.
- * Counted, not locked: two adds at once can pass it by one, which the bound in
- * `searchLibrary` absorbs.
- */
-const VARIANTS_MAX = 200;
-
 async function countAnswerVariants(db: Db, answerId: string): Promise<number> {
 	const [row] = await db
 		.select({ n: count() })
@@ -452,24 +464,18 @@ async function countAnswerVariants(db: Db, answerId: string): Promise<number> {
 export const addAnswerVariantOp = defineOperation({
 	name: 'answers.add_variant',
 	title: 'Create answer question variant',
-	summary:
-		"Record another way this answer's question is asked, in a locale (up to 500 characters; an answer holds at most 200). It is matched without regard to case, spacing and a trailing question mark, so a variant that only differs in those is refused as a duplicate.",
+	summary: `Record another way this answer's question is asked, in a locale (up to ${VARIANT_QUESTION_MAX} characters; an answer holds at most ${VARIANTS_MAX}). It is matched without regard to case, spacing and a trailing question mark, so a variant that only differs in those is refused as a duplicate.`,
 	role: 'approver',
 	// A variant only helps find the answer; nothing a visitor reads changes.
 	agent: 'allowed',
 	input: z.object({
 		id: z.string().uuid(),
 		locale: z.string().min(1),
-		question: textField(500).trim().min(1)
+		question: textField(VARIANT_QUESTION_MAX).trim().min(1)
 	}),
 	output: answerAdmin,
 	run: async (ctx, input) => {
-		if (!getConfig().locales.includes(input.locale)) {
-			throw new OpError('invalid', {
-				locale: input.locale,
-				detail: `locale ${input.locale} is not enabled`
-			});
-		}
+		enabledLocale(input.locale);
 		const normalized = normalizeQuestion(input.question);
 		if (!normalized) throw new OpError('invalid', { field: 'question', detail: 'required' });
 		if ((await countAnswerVariants(ctx.db, input.id)) >= VARIANTS_MAX) {
@@ -483,7 +489,7 @@ export const addAnswerVariantOp = defineOperation({
 			locale: input.locale,
 			question: input.question,
 			normalized,
-			source: ctx.actor.via.kind === 'oauth' ? 'agent' : 'staff'
+			source: sourceOf(ctx)
 		});
 		if (!added) throw new OpError('invalid', { field: 'question', detail: 'duplicate' });
 		const shape = await adminShape(ctx, input.id);
@@ -522,8 +528,7 @@ export const deleteAnswerVariantOp = defineOperation({
 export const setAnswerReferencesOp = defineOperation({
 	name: 'answers.set_references',
 	title: 'Set answer references',
-	summary:
-		'Replace the controls, documents and certifications this FAQ answer cites (the complete set, at most 20; an empty set clears it). Each target must exist.',
+	summary: `Replace the controls, documents and certifications this FAQ answer cites (the complete set, at most ${ANSWER_REFERENCES_MAX}; an empty set clears it). Each target must exist.`,
 	role: 'approver',
 	agent: 'allowed',
 	input: z.object({
@@ -531,15 +536,13 @@ export const setAnswerReferencesOp = defineOperation({
 		expectedUpdatedAt,
 		references: z
 			.array(z.object({ kind: z.enum(ANSWER_REFERENCE_KINDS), targetId: z.string().uuid() }))
-			.max(20)
+			.max(ANSWER_REFERENCES_MAX)
 	}),
 	output: answerAdmin,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		// The same target twice is one citation.
-		const references = [
-			...new Map(input.references.map((item) => [`${item.kind}:${item.targetId}`, item])).values()
-		];
+		const references = dedupeBy(input.references, (item) => `${item.kind}:${item.targetId}`);
 		if (await missingReferenceTargets(ctx.db, references)) {
 			throw new OpError('invalid', {
 				field: 'references',
@@ -561,8 +564,7 @@ export const setAnswerReferencesOp = defineOperation({
 export const setAnswerFrameworkRefsOp = defineOperation({
 	name: 'answers.set_framework_refs',
 	title: 'Set answer framework mappings',
-	summary:
-		'Replace the framework questions (CAIQ v4 or HECVAT, such as EKM-01 or DATA-04.1) this FAQ answer answers: the complete set, at most 50. A question can be mapped to one answer only.',
+	summary: `Replace the framework questions (CAIQ v4 or HECVAT, such as EKM-01 or DATA-04.1) this FAQ answer answers: the complete set, at most ${FRAMEWORK_REFS_MAX}. A question can be mapped to one answer only.`,
 	role: 'approver',
 	agent: 'allowed',
 	input: z.object({
@@ -575,14 +577,12 @@ export const setAnswerFrameworkRefsOp = defineOperation({
 					ref: frameworkRefField
 				})
 			)
-			.max(50)
+			.max(FRAMEWORK_REFS_MAX)
 	}),
 	output: answerAdmin,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
-		const refs = [
-			...new Map(input.refs.map((item) => [`${item.framework}:${item.ref}`, item])).values()
-		];
+		const refs = dedupeBy(input.refs, (item) => `${item.framework}:${item.ref}`);
 		// Every answer's rows were deleted and rewritten in this transaction, so a
 		// refusal here rolls the whole replacement back.
 		if (!(await setAnswerFrameworkRefs(ctx.db, input.id, refs))) {
@@ -622,7 +622,7 @@ export const searchAnswersOp = defineOperation({
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({
-		question: textField(2000).trim().min(1),
+		question: textField(QUESTION_MAX).trim().min(1),
 		locale: z.string().min(1),
 		framework: z.object({ framework: z.enum(FRAMEWORKS), ref: frameworkRefField }).optional(),
 		limit: z.number().int().min(1).max(20).default(5),
@@ -630,42 +630,22 @@ export const searchAnswersOp = defineOperation({
 	}),
 	output: z.array(libraryCandidate),
 	run: async (ctx, input) => {
-		const { locales, defaultLocale } = getConfig();
-		if (!locales.includes(input.locale)) {
-			throw new OpError('invalid', {
-				locale: input.locale,
-				detail: `locale ${input.locale} is not enabled`
-			});
-		}
-		return searchLibrary(ctx.db, { ...input, defaultLocale });
+		enabledLocale(input.locale);
+		return searchLibrary(ctx.db, { ...input, defaultLocale: getConfig().defaultLocale });
 	}
 });
-
-/** Locale check shared by the operations that take a questionnaire's locale. */
-function enabledLocale(locale: string) {
-	if (!getConfig().locales.includes(locale)) {
-		throw new OpError('invalid', { locale, detail: `locale ${locale} is not enabled` });
-	}
-}
-
-/**
- * The longest variant `answers.add_variant` takes; a longer question is still
- * recorded as an outcome but is not worth keeping as a phrasing.
- */
-const VARIANT_MAX = 500;
 
 export const recordAnswerOutcomeOp = defineOperation({
 	name: 'answers.record_outcome',
 	title: 'Create answer outcome',
-	summary:
-		'Report what happened to a library answer for one questionnaire question: accepted, edited (used after a change), rejected_match (the answer does not fit this question; it is then left out of search for it until a later accepted or edited outcome, or a phrasing staff add, for the same question) or rejected_answer (it fits but is wrong or out of date). An accepted or edited answer keeps the question as another phrasing of it (while the answer has fewer than 200) and closes a reported gap for it.',
+	summary: `Report what happened to a library answer for one questionnaire question: accepted, edited (used after a change), rejected_match (the answer does not fit this question; it is then left out of search for it until a later accepted or edited outcome, or a phrasing staff add, for the same question) or rejected_answer (it fits but is wrong or out of date). An accepted or edited answer keeps the question as another phrasing of it (while the answer has fewer than ${VARIANTS_MAX}) and closes a reported gap for it.`,
 	role: 'approver',
 	// A signal about the library, not a change to anything a visitor reads.
 	agent: 'allowed',
 	input: z.object({
 		answerId: z.string().uuid(),
 		locale: z.string().min(1),
-		question: textField(2000).trim().min(1),
+		question: textField(QUESTION_MAX).trim().min(1),
 		outcome: z.enum(ANSWER_OUTCOMES)
 	}),
 	output: z.object({ id: z.string(), variantAdded: z.boolean() }),
@@ -674,7 +654,7 @@ export const recordAnswerOutcomeOp = defineOperation({
 		const normalized = normalizeQuestion(input.question);
 		// An outcome is a signal, not a decision, so it is no audit event: the row
 		// carries its actor. The source is by who asked; `buyer_agent` is M5's.
-		const source = ctx.actor.via.kind === 'oauth' ? 'agent' : 'staff';
+		const source = sourceOf(ctx);
 		const [outcome] = await ctx.db
 			.insert(answerOutcome)
 			.values({
@@ -687,8 +667,9 @@ export const recordAnswerOutcomeOp = defineOperation({
 				staffUserId: ctx.actor.staffId
 			})
 			.returning({ id: answerOutcome.id });
+		const none = { id: outcome!.id, variantAdded: false };
 		// A question of punctuation alone has no phrasing to keep or gap to close.
-		if (!normalized) return { id: outcome!.id, variantAdded: false };
+		if (!normalized) return none;
 
 		if (input.outcome === 'rejected_match') {
 			// Only a phrasing an agent added goes with the rejection: one staff wrote
@@ -705,32 +686,31 @@ export const recordAnswerOutcomeOp = defineOperation({
 						eq(answerVariant.source, 'agent')
 					)
 				);
-			return { id: outcome!.id, variantAdded: false };
+			return none;
 		}
-		if (input.outcome === 'rejected_answer') return { id: outcome!.id, variantAdded: false };
+		if (input.outcome === 'rejected_answer') return none;
 
 		await ctx.db
 			.delete(answerGap)
 			.where(and(eq(answerGap.locale, input.locale), eq(answerGap.normalized, normalized)));
-		if (input.question.length > VARIANT_MAX) return { id: outcome!.id, variantAdded: false };
-		const canonical = await ctx.db
-			.select({ question: answerTranslation.question })
-			.from(answerTranslation)
-			.where(
-				and(
-					eq(answerTranslation.answerId, input.answerId),
-					eq(answerTranslation.locale, input.locale)
-				)
-			);
-		if (canonical.some((row) => normalizeQuestion(row.question) === normalized)) {
-			return { id: outcome!.id, variantAdded: false };
-		}
+		if (input.question.length > VARIANT_QUESTION_MAX) return none;
+		const [canonical, variants] = await Promise.all([
+			ctx.db
+				.select({ question: answerTranslation.question })
+				.from(answerTranslation)
+				.where(
+					and(
+						eq(answerTranslation.answerId, input.answerId),
+						eq(answerTranslation.locale, input.locale)
+					)
+				),
+			countAnswerVariants(ctx.db, input.answerId)
+		]);
+		if (canonical.some((row) => normalizeQuestion(row.question) === normalized)) return none;
 		// At the cap the outcome still counts; only the phrasing is not kept. An
 		// outcome is a signal an agent may send for every question it meets, and
 		// refusing it would lose the signal to protect a list that is full.
-		if ((await countAnswerVariants(ctx.db, input.answerId)) >= VARIANTS_MAX) {
-			return { id: outcome!.id, variantAdded: false };
-		}
+		if (variants >= VARIANTS_MAX) return none;
 		const variantAdded = await addAnswerVariant(ctx.db, {
 			answerId: input.answerId,
 			locale: input.locale,
@@ -751,7 +731,7 @@ export const reportAnswerGapOp = defineOperation({
 		'Report a questionnaire question the library had no answer for. The same question (regardless of case, spacing and a trailing question mark) is counted, not listed again, so staff see which gaps recur.',
 	role: 'approver',
 	agent: 'allowed',
-	input: z.object({ locale: z.string().min(1), question: textField(2000).trim().min(1) }),
+	input: z.object({ locale: z.string().min(1), question: textField(QUESTION_MAX).trim().min(1) }),
 	output: z.object({ id: z.string(), count: z.number() }),
 	run: async (ctx, input) => {
 		enabledLocale(input.locale);
@@ -903,8 +883,7 @@ const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 export const importAnswersOp = defineOperation({
 	name: 'answers.import',
 	title: 'Create answers from questionnaire rows',
-	summary:
-		'Import rows of a past questionnaire (question and answer, up to 2000) as unpublished draft answers in a category, at a tier (default request), in one locale. A row whose question the library already has is never overwritten: it is a duplicate when the answer is the same, a conflict when it differs, and the conflicts are listed. With dryRun nothing is written and the result is what a real run would give.',
+	summary: `Import rows of a past questionnaire (question and answer, up to ${IMPORT_ROWS_MAX}) as unpublished draft answers in a category, at a tier (default request), in one locale. A row whose question the library already has is never overwritten: it is a duplicate when the answer is the same, a conflict when it differs, and the conflicts are listed. With dryRun nothing is written and the result is what a real run would give.`,
 	role: 'approver',
 	// Everything it creates is unpublished, which is the same reason
 	// answers.create needs no confirmation.
@@ -919,8 +898,8 @@ export const importAnswersOp = defineOperation({
 				z.object({
 					row: z.number().int(),
 					// A NUL from a csv would otherwise reach Postgres as a 22021 fault.
-					question: textField(2000),
-					answer: textField(20000)
+					question: textField(QUESTION_MAX),
+					answer: textField(TRANSLATION_MAX)
 				})
 			)
 			.min(1)
@@ -962,7 +941,6 @@ export const importAnswersOp = defineOperation({
 			.where(eq(answerVariant.locale, input.locale));
 		for (const row of variants) known.set(row.normalized, row.answerId);
 
-		const slugs = new Map<string, string>();
 		const result = {
 			created: 0,
 			duplicate: 0,
@@ -993,17 +971,9 @@ export const importAnswersOp = defineOperation({
 					continue;
 				}
 				result.conflict++;
+				// Named after the loop, in one read for every conflict listed.
 				if (result.conflicts.length < CONFLICTS_SHOWN) {
-					let slug = slugs.get(answerId);
-					if (slug === undefined) {
-						const [found] = await ctx.db
-							.select({ slug: answer.slug })
-							.from(answer)
-							.where(eq(answer.id, answerId));
-						slug = found?.slug ?? '';
-						slugs.set(answerId, slug);
-					}
-					result.conflicts.push({ row: row.row, answerId, slug });
+					result.conflicts.push({ row: row.row, answerId, slug: '' });
 				}
 				continue;
 			}
@@ -1032,6 +1002,14 @@ export const importAnswersOp = defineOperation({
 					imported: true
 				}
 			});
+		}
+		if (result.conflicts.length > 0) {
+			const found = await ctx.db
+				.select({ id: answer.id, slug: answer.slug })
+				.from(answer)
+				.where(inArray(answer.id, [...new Set(result.conflicts.map((item) => item.answerId))]));
+			const slugs = new Map(found.map((row) => [row.id, row.slug]));
+			for (const item of result.conflicts) item.slug = slugs.get(item.answerId) ?? '';
 		}
 		return result;
 	}

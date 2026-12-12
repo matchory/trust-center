@@ -3,6 +3,7 @@ import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import {
 	IMPORT_ROWS_MAX,
 	INFLATED_MAX_MB,
+	isColumn,
 	readSheetRows,
 	SheetTooLarge,
 	SheetUnreadable,
@@ -11,18 +12,15 @@ import {
 import { getConfig } from '#lib/server/config/index.ts';
 import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
-import { formFailure } from '#lib/server/ops/adapters/form.ts';
+import { formFailure, runConsoleOperation } from '#lib/server/ops/adapters/form.ts';
 import { importAnswersOp } from '#lib/server/ops/content/answers.ts';
-import { NUL_REFUSAL } from '#lib/server/ops/content/shared.ts';
+import { NUL_REFUSAL, QUESTION_MAX, TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
-import { runOperation } from '#lib/server/ops/run.ts';
 import { readUpload, UploadRejected } from '#lib/server/upload.ts';
-import { ANSWER_TIERS } from '#lib/content-types.ts';
+import { isAnswerTier } from '#lib/content-types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const MB = 1024 * 1024;
-const COLUMN = /^[A-Za-z]{1,3}$/;
 
 /**
  * Five megabytes hold far more rows than the import takes, and never more than
@@ -49,12 +47,14 @@ export const load: PageServerLoad = async () => ({
 	locales: getConfig().locales,
 	maxMb: Math.floor(maxBytes() / MB),
 	unpackedMaxMb: INFLATED_MAX_MB,
-	maxRows: IMPORT_ROWS_MAX
+	maxRows: IMPORT_ROWS_MAX,
+	questionMax: QUESTION_MAX,
+	answerMax: TRANSLATION_MAX
 });
 
 /**
  * The import is a multipart upload, which the console's form adapter cannot carry, so it is
- * hand-written over `runOperation`: the checks, the transaction and the audit
+ * hand-written over `runConsoleOperation`: the checks, the transaction and the audit
  * events are the ones an agent's `answers.import` runs. The page's fields come
  * back with a failure and a result alike, so a dry run's next step is choosing
  * the file again and not typing everything again.
@@ -76,14 +76,12 @@ export const actions: Actions = {
 		const refuse = (field: string, message: string, status = 400) =>
 			fail<AdminActionFailure & { values: typeof values }>(status, { field, message, values });
 
-		if (!COLUMN.test(values.questionColumn)) return refuse('questionColumn', 'column');
-		if (!COLUMN.test(values.answerColumn)) return refuse('answerColumn', 'column');
+		if (!isColumn(values.questionColumn)) return refuse('questionColumn', 'column');
+		if (!isColumn(values.answerColumn)) return refuse('answerColumn', 'column');
 		if (!/^\d{1,4}$/.test(values.skipRows) || Number(values.skipRows) > 1000) {
 			return refuse('skipRows', 'skip');
 		}
-		if (!(ANSWER_TIERS as readonly string[]).includes(values.tier)) {
-			return refuse('tier', 'tier');
-		}
+		if (!isAnswerTier(values.tier)) return refuse('tier', 'tier');
 
 		let upload;
 		try {
@@ -119,18 +117,13 @@ export const actions: Actions = {
 		if (rows.length === 0) return refuse('file', 'no-rows');
 
 		try {
-			const result = await runOperation(
-				importAnswersOp,
-				{ staffId: event.locals.staff!.id, via: { kind: 'console' } },
-				{
-					categoryId: values.categoryId,
-					locale: values.locale,
-					tier: values.tier,
-					rows,
-					dryRun: values.dryRun
-				},
-				{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
-			);
+			const result = await runConsoleOperation(event, importAnswersOp, {
+				categoryId: values.categoryId,
+				locale: values.locale,
+				tier: values.tier,
+				rows,
+				dryRun: values.dryRun
+			});
 			return { result, dryRun: values.dryRun, values };
 		} catch (cause) {
 			if (cause instanceof OpError && cause.code === 'invalid') {

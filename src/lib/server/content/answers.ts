@@ -97,6 +97,7 @@ export async function listPublicAnswers(
 	const namesByCategory = groupByKey(names, (row) => row.categoryId);
 	const slugByCategory = new Map(rows.map((row) => [row.categoryId, row.categorySlug]));
 	const translationsByAnswer = groupByKey(translations, (row) => row.answerId);
+	const rowsByCategory = groupByKey(rows, (row) => row.categoryId);
 
 	const groups: PublicAnswerGroup[] = [];
 
@@ -121,7 +122,7 @@ export async function listPublicAnswers(
 			answers: []
 		};
 
-		for (const row of rows.filter((candidate) => candidate.categoryId === categoryId)) {
+		for (const row of rowsByCategory.get(categoryId) ?? []) {
 			const mine = translationsByAnswer.get(row.id) ?? [];
 
 			const question = pickTranslation(
@@ -225,33 +226,44 @@ async function listAnswerReferences(
 		.from(answerReference)
 		.where(and(inArray(answerReference.answerId, answerIds), liveReference()))
 		.orderBy(asc(answerReference.kind), asc(answerReference.targetId));
+	if (rows.length === 0) return [];
 	const idsOf = (kind: string) =>
 		rows.filter((row) => row.kind === kind).map((row) => row.targetId);
+	const controlIds = idsOf('control');
+	const documentIds = idsOf('document');
+	const certificationIds = idsOf('certification');
+	// A kind nothing cites is not asked for.
 	const [controls, documents, certifications] = await Promise.all([
-		db
-			.select({
-				id: controlTranslation.controlId,
-				locale: controlTranslation.locale,
-				name: controlTranslation.title
-			})
-			.from(controlTranslation)
-			.where(inArray(controlTranslation.controlId, idsOf('control'))),
-		db
-			.select({
-				id: documentTranslation.documentId,
-				locale: documentTranslation.locale,
-				name: documentTranslation.title
-			})
-			.from(documentTranslation)
-			.where(inArray(documentTranslation.documentId, idsOf('document'))),
-		db
-			.select({
-				id: certification.id,
-				slug: certification.slug,
-				framework: certification.framework
-			})
-			.from(certification)
-			.where(inArray(certification.id, idsOf('certification')))
+		controlIds.length === 0
+			? []
+			: db
+					.select({
+						id: controlTranslation.controlId,
+						locale: controlTranslation.locale,
+						name: controlTranslation.title
+					})
+					.from(controlTranslation)
+					.where(inArray(controlTranslation.controlId, controlIds)),
+		documentIds.length === 0
+			? []
+			: db
+					.select({
+						id: documentTranslation.documentId,
+						locale: documentTranslation.locale,
+						name: documentTranslation.title
+					})
+					.from(documentTranslation)
+					.where(inArray(documentTranslation.documentId, documentIds)),
+		certificationIds.length === 0
+			? []
+			: db
+					.select({
+						id: certification.id,
+						slug: certification.slug,
+						framework: certification.framework
+					})
+					.from(certification)
+					.where(inArray(certification.id, certificationIds))
 	]);
 	const names = (translations: { id: string; locale: string; name: string }[]) => {
 		const byId = groupByKey(translations, (row) => row.id);
@@ -384,15 +396,18 @@ export async function answerStates(
 	);
 }
 
+/** Every answer, or only those in `ids`: one answer's read is the same shape, not a scan. */
 export async function listAnswersForAdmin(
 	db: Db,
 	now = new Date(),
-	locale = getConfig().defaultLocale
+	locale = getConfig().defaultLocale,
+	ids?: string[]
 ): Promise<AdminAnswer[]> {
 	const rows = await db
 		.select({ answer })
 		.from(answer)
 		.innerJoin(answerCategory, eq(answerCategory.id, answer.categoryId))
+		.where(ids ? inArray(answer.id, ids) : undefined)
 		.orderBy(
 			asc(answerCategory.position),
 			asc(answerCategory.slug),
@@ -401,32 +416,24 @@ export async function listAnswersForAdmin(
 		);
 	if (rows.length === 0) return [];
 
-	const translations = await db
-		.select()
-		.from(answerTranslation)
-		.where(
-			inArray(
-				answerTranslation.answerId,
-				rows.map(({ answer: row }) => row.id)
-			)
-		);
-	const byAnswer = groupByKey(translations, (row) => row.answerId);
-	const ids = rows.map(({ answer: row }) => row.id);
+	const selected = rows.map(({ answer: row }) => row.id);
 	const { defaultLocale } = getConfig();
-	const [outcomes, references, variants, frameworkRefs] = await Promise.all([
-		countAnswerOutcomes(db, ids),
-		listAnswerReferences(db, ids, locale, defaultLocale),
+	const [translations, outcomes, references, variants, frameworkRefs] = await Promise.all([
+		db.select().from(answerTranslation).where(inArray(answerTranslation.answerId, selected)),
+		countAnswerOutcomes(db, selected),
+		listAnswerReferences(db, selected, locale, defaultLocale),
 		db
 			.select()
 			.from(answerVariant)
-			.where(inArray(answerVariant.answerId, ids))
+			.where(inArray(answerVariant.answerId, selected))
 			.orderBy(asc(answerVariant.createdAt), asc(answerVariant.id)),
 		db
 			.select()
 			.from(answerFrameworkRef)
-			.where(inArray(answerFrameworkRef.answerId, ids))
+			.where(inArray(answerFrameworkRef.answerId, selected))
 			.orderBy(asc(answerFrameworkRef.framework), asc(answerFrameworkRef.ref))
 	]);
+	const byAnswer = groupByKey(translations, (row) => row.answerId);
 	const variantsByAnswer = groupByKey(variants, (row) => row.answerId);
 	const referencesByAnswer = groupByKey(references, (row) => row.answerId);
 	const frameworkRefsByAnswer = groupByKey(frameworkRefs, (row) => row.answerId);
@@ -500,17 +507,25 @@ export async function listAnswersNeedingAttention(
 /**
  * The people an answer may be given to: everyone who can sign in, plus the
  * current owner even once disabled, so the select can still show who it is.
+ * Read without the answer, so the page can ask for both at once; `ownersFor`
+ * applies the owner.
  */
 export async function listAnswerOwners(
-	db: Db,
-	currentOwnerId: string | null = null
-): Promise<{ id: string; name: string }[]> {
+	db: Db
+): Promise<{ id: string; name: string; disabled: boolean }[]> {
 	const rows = await db
 		.select({ id: staffUser.id, name: staffUser.name, disabledAt: staffUser.disabledAt })
 		.from(staffUser)
 		.orderBy(asc(staffUser.name));
-	return rows
-		.filter((row) => !row.disabledAt || row.id === currentOwnerId)
+	return rows.map(({ id, name, disabledAt }) => ({ id, name, disabled: disabledAt !== null }));
+}
+
+export function ownersFor(
+	staff: { id: string; name: string; disabled: boolean }[],
+	currentOwnerId: string | null
+): { id: string; name: string }[] {
+	return staff
+		.filter((row) => !row.disabled || row.id === currentOwnerId)
 		.map(({ id, name }) => ({ id, name }));
 }
 
@@ -519,7 +534,8 @@ export async function getAnswerForAdmin(
 	id: string,
 	locale?: string
 ): Promise<AdminAnswer | null> {
-	return (await listAnswersForAdmin(db, new Date(), locale)).find((row) => row.id === id) ?? null;
+	const [row] = await listAnswersForAdmin(db, new Date(), locale, [id]);
+	return row ?? null;
 }
 
 export async function createAnswer(
@@ -598,18 +614,20 @@ export async function missingReferenceTargets(
 	references: { kind: AnswerReferenceKind; targetId: string }[]
 ): Promise<boolean> {
 	const table = { control, document, certification } as const;
-	for (const kind of ['control', 'document', 'certification'] as const) {
-		const ids = [
-			...new Set(references.filter((item) => item.kind === kind).map((item) => item.targetId))
-		];
-		if (ids.length === 0) continue;
-		const found = await db
-			.select({ id: table[kind].id })
-			.from(table[kind])
-			.where(inArray(table[kind].id, ids));
-		if (found.length !== ids.length) return true;
-	}
-	return false;
+	const missing = await Promise.all(
+		(['control', 'document', 'certification'] as const).map(async (kind) => {
+			const ids = [
+				...new Set(references.filter((item) => item.kind === kind).map((item) => item.targetId))
+			];
+			if (ids.length === 0) return false;
+			const found = await db
+				.select({ id: table[kind].id })
+				.from(table[kind])
+				.where(inArray(table[kind].id, ids));
+			return found.length !== ids.length;
+		})
+	);
+	return missing.includes(true);
 }
 
 /** The complete set, replaced: an empty one clears it. */

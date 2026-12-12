@@ -130,6 +130,8 @@ export const answerOutcome = pgTable(
 			'answer_outcome_outcome_check',
 			sql`${table.outcome} IN ('accepted', 'edited', 'rejected_match', 'rejected_answer')`
 		),
+		// `buyer_agent` is unused until a buyer's agent can ask; it is here so that
+		// needs no migration, and it never counts towards acceptance.
 		check('answer_outcome_source_check', sql`${table.source} IN ('staff', 'agent', 'buyer_agent')`)
 	]
 );

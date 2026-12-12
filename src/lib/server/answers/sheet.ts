@@ -96,8 +96,11 @@ function cellText(cell: ExcelJS.Cell): string {
 	return cell.text.trim();
 }
 
+/** A column as a spreadsheet names it: one to three letters, either case. */
+export const isColumn = (letters: string) => /^[A-Za-z]{1,3}$/.test(letters);
+
 function columnNumber(letters: string): number {
-	if (!/^[A-Za-z]{1,3}$/.test(letters)) {
+	if (!isColumn(letters)) {
 		throw new SheetUnreadable(`"${letters}" is not a column letter`);
 	}
 	let n = 0;

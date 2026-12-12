@@ -139,7 +139,7 @@ function prefixTerm(query: string): { head: string; word: string } | null {
  * `pickTranslation` applies in code, and it is what keeps a row from appearing
  * twice, once per locale.
  */
-export function translationOf(
+function translationOf(
 	table: PgTable,
 	foreignKey: PgColumn,
 	locale: PgColumn,

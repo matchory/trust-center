@@ -1,7 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { normalizeQuestion } from '../../answers/normalize';
 import type { AnswerState } from '../../answers/state';
-import { ANSWER_TIERS, type AnswerTier, type Framework } from '../../content-types';
+import { type AnswerTier, type Framework, isAnswerTier } from '../../content-types';
 import type { Db } from '../db';
 import {
 	answer,
@@ -82,6 +82,7 @@ interface Row extends Record<string, string> {
 	answer: string;
 	locale: string;
 	is_fallback: string;
+	matched_on: MatchedOn;
 	priority: string;
 	score: string;
 }
@@ -171,6 +172,8 @@ export async function searchLibrary(
 			SELECT ${answer.id}::text AS id, ${answer.slug} AS slug, ${answer.tier} AS tier,
 				${answer.published}::text AS published, t.question AS question, t.answer AS answer,
 				t.locale AS locale, (t.locale <> ${input.locale})::text AS is_fallback,
+				CASE WHEN m.by_framework THEN 'framework' WHEN m.by_question THEN 'question'
+					WHEN m.by_variant THEN 'variant' ELSE 'text' END AS matched_on,
 				CASE WHEN m.by_framework THEN 1 WHEN m.by_question THEN 2 WHEN m.by_variant THEN 3 ELSE 4 END
 					AS priority,
 				coalesce(ts_rank_cd(v.vec, q.tsq), 0) AS score
@@ -213,14 +216,14 @@ export async function searchLibrary(
 								AND v.created_at > r.at))
 				${published}
 		)
-		SELECT id, slug, tier, published, question, answer, locale, is_fallback,
+		SELECT id, slug, tier, published, question, answer, locale, is_fallback, matched_on,
 			priority::text AS priority, score::text AS score
 		FROM (SELECT *, rank() OVER (ORDER BY priority, score DESC) AS place FROM hits) ranked
 		WHERE place <= ${input.limit}
 	`)) as unknown as Row[];
 
 	// A tier this code does not know is dropped rather than cast.
-	const known = rows.filter((row) => (ANSWER_TIERS as readonly string[]).includes(row.tier));
+	const known = rows.filter((row) => isAnswerTier(row.tier));
 	const states = await answerStates(
 		db,
 		known.map((row) => row.id),
@@ -250,7 +253,7 @@ export async function searchLibrary(
 			isFallback: row.is_fallback === 'true',
 			tier: row.tier as AnswerTier,
 			published: row.published === 'true',
-			matchedOn: MATCHED_ON[Number(row.priority) - 1]!,
+			matchedOn: row.matched_on,
 			rank: score,
 			state
 		}));

@@ -78,13 +78,6 @@ The specs they cite are not in the repository; the entry is the record.
   narrow it first. Deliberate: a library is hundreds of answers, not millions, and one statement
   keeps the ranking in one place. It waits for a library where a call is measurably slow.
 
-- **`ANSWER-ADMIN-SHAPE-SCAN` — reading one answer for the console reads the whole library.**
-  `getAnswerForAdmin` filters `listAnswersForAdmin`, and every answer operation returns its output
-  through it, so one save reads every answer, its translations and its state (M1 Task 4). Fine at
-  hundreds of answers; import makes thousands likely. It waits for a library where a save is
-  measurably slow. What to do: a single-id read that computes the same shape for one row, with a
-  test that the two agree.
-
 - **`ANSWER-EXACT-COLLATION` — a non-ASCII canonical question can lose its exact match.** Search
   normalises the canonical question in SQL, and `lower()` folds only ASCII when the database's
   collation is C, so `ÜBERMITTLUNG` stays upper case where `normalizeQuestion` folds it, and the

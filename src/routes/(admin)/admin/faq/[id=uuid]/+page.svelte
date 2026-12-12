@@ -12,7 +12,12 @@
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
-	import { ANSWER_TIERS, DEFAULT_REVIEW_INTERVAL_DAYS, FRAMEWORKS } from '#lib/content-types.ts';
+	import {
+		ANSWER_TIERS,
+		DEFAULT_REVIEW_INTERVAL_DAYS,
+		FRAMEWORK_NAMES,
+		FRAMEWORKS
+	} from '#lib/content-types.ts';
 	import { stateParts } from '#lib/answers/state-parts.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -27,7 +32,6 @@
 	const state = $derived(data.answer.state);
 	const parts = $derived(stateParts(state, data.answer.reviewedAt, data.locale));
 
-	const FRAMEWORK_NAMES = { 'caiq-v4': 'CAIQ v4', hecvat: 'HECVAT' } as const;
 	const referenceGroups = $derived([
 		{ kind: 'control', label: m.admin_answer_reference_controls() },
 		{ kind: 'document', label: m.admin_answer_reference_documents() },
@@ -259,7 +263,9 @@
 			<form method="POST" action="?/addVariant" use:enhance={guardSubmit} class="grid gap-2">
 				<Field
 					label={m.admin_question()}
-					error={form?.field === 'question' ? m.admin_error_variant() : null}
+					error={form?.field === 'question'
+						? m.admin_error_variant({ max: data.variantQuestionMax })
+						: null}
 				>
 					<div class="flex gap-2">
 						<Select name="locale" data-testid="answer-variant-locale">
@@ -269,7 +275,7 @@
 						</Select>
 						<Input
 							name="question"
-							maxlength={500}
+							maxlength={data.variantQuestionMax}
 							required
 							class="flex-1"
 							data-testid="answer-variant-question"

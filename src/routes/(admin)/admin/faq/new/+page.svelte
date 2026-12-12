@@ -34,7 +34,7 @@
 	     reported in another locale cannot be created from that locale alone. The
 	     reported question's own locale is added when it differs. -->
 	{#each locales as locale (locale)}
-		{@const own = locale === data.defaultLocale ? 'answer' : 'gap'}
+		{@const suffix = locale === data.defaultLocale ? '' : '-gap'}
 		{@const failed = (form?.locale ?? data.defaultLocale) === locale}
 		<Field
 			label={locales.length > 1 ? `${m.admin_question()} (${endonym(locale)})` : m.admin_question()}
@@ -50,7 +50,7 @@
 					: null}
 		>
 			<Input
-				data-testid="answer-question{own === 'gap' ? '-gap' : ''}"
+				data-testid="answer-question{suffix}"
 				name="question.{locale}"
 				value={locale === data.formLocale ? data.question : ''}
 				required
@@ -61,11 +61,7 @@
 			label={locales.length > 1 ? `${m.admin_answer()} (${endonym(locale)})` : m.admin_answer()}
 			error={form?.field === 'answer' && failed ? m.admin_error_required() : null}
 		>
-			<Textarea
-				data-testid="answer-answer{own === 'gap' ? '-gap' : ''}"
-				name="answer.{locale}"
-				required
-			/>
+			<Textarea data-testid="answer-answer{suffix}" name="answer.{locale}" required />
 		</Field>
 	{/each}
 

@@ -23,17 +23,16 @@ export type ShownControlStatus = (typeof SHOWN_CONTROL_STATUSES)[number];
  */
 export const ANSWER_TIERS = DOCUMENT_TIERS;
 export type AnswerTier = DocumentTier;
+export const isAnswerTier = (value: string): value is AnswerTier =>
+	(ANSWER_TIERS as readonly string[]).includes(value);
 export const ANSWER_OUTCOMES = ['accepted', 'edited', 'rejected_match', 'rejected_answer'] as const;
-export type AnswerOutcome = (typeof ANSWER_OUTCOMES)[number];
-/**
- * Who recorded an outcome. `buyer_agent` is unused until a buyer's agent can
- * ask; it is here so that needs no migration, and it never counts towards
- * acceptance.
- */
-export const OUTCOME_SOURCES = ['staff', 'agent', 'buyer_agent'] as const;
-export const VARIANT_SOURCES = ['staff', 'agent', 'import'] as const;
 export const FRAMEWORKS = ['caiq-v4', 'hecvat'] as const;
 export type Framework = (typeof FRAMEWORKS)[number];
+/** Each framework's own name, a proper name and so the same in every locale. */
+export const FRAMEWORK_NAMES: Record<Framework, string> = {
+	'caiq-v4': 'CAIQ v4',
+	hecvat: 'HECVAT'
+};
 export const ANSWER_REFERENCE_KINDS = ['control', 'document', 'certification'] as const;
 export type AnswerReferenceKind = (typeof ANSWER_REFERENCE_KINDS)[number];
 export const DEFAULT_REVIEW_INTERVAL_DAYS = 365;
