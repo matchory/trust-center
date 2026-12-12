@@ -81,9 +81,10 @@ The specs they cite are not in the repository; the entry is the record.
 - **`ANSWER-EXACT-COLLATION` — a non-ASCII canonical question can lose its exact match.** Search
   normalises the canonical question in SQL, and `lower()` folds only ASCII when the database's
   collation is C, so `ÜBERMITTLUNG` stays upper case where `normalizeQuestion` folds it, and the
-  answer is found by its words instead of ranked as an exact match. Variants are stored normalised and are not affected. It
-  waits because the text match still finds the answer, only lower. What to do: store a normalised
-  question on `answer_translation`, written by the same `normalizeQuestion`, and compare on it.
+  answer is found by its words instead of ranked as an exact match. Variants are stored normalised
+  and are not affected. It waits because the text match still finds the answer, only lower. What to
+  do: store a normalised question on `answer_translation`, written by the same `normalizeQuestion`,
+  and compare on it.
 
 - **`M2-ANSWER-NOTES` — two things M2 (inquiries) must settle before it sends anything.**
   - The questionnaire export must pass imported text through `src/lib/server/csv.ts`'s formula

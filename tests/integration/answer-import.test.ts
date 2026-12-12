@@ -236,6 +236,22 @@ describe('answers.import', () => {
 		expect((await counts()).answers).toBe(before.answers + 1);
 	});
 
+	it('names the answer whose canonical question it is, not one it is a variant of', async () => {
+		const question = `Do you run a bug bounty ${suffix}?`;
+		const canonicalId = await existing(question, 'Yes, on a public platform.');
+		// Another answer holds the same question as a variant; loaded last, it
+		// once decided which answer a row was compared with.
+		const otherId = await existing(`Security research programme ${suffix}`, 'No.', question);
+
+		const same = await importRows([{ row: 2, question, answer: 'Yes, on a public platform.' }], {
+			dryRun: true
+		});
+		expect(same).toMatchObject({ duplicate: 1, conflict: 0 });
+		const differs = await importRows([{ row: 2, question, answer: 'Not yet.' }], { dryRun: true });
+		expect(differs.conflicts).toEqual([expect.objectContaining({ answerId: canonicalId })]);
+		expect(differs.conflicts[0]?.answerId).not.toBe(otherId);
+	});
+
 	it('refuses 2001 rows, a NUL, a locale nobody enabled and a category that does not exist', async () => {
 		const { runOperation, getOperation } = await modules();
 		const refusal = async (input: Record<string, unknown>) => {
@@ -262,7 +278,7 @@ describe('answers.import', () => {
 			answer: 'a'
 		}));
 		expect(await refusal({ rows: many })).toMatchObject({ code: 'invalid', field: 'rows' });
-		expect(await refusal({ locale: 'fr' })).toMatchObject({ code: 'invalid' });
+		expect(await refusal({ locale: 'fr' })).toMatchObject({ code: 'invalid', field: 'locale' });
 		// A NUL from a csv is refused as input, not left to fault in Postgres.
 		expect(
 			await refusal({ dryRun: false, rows: [{ row: 1, question: 'q\u0000', answer: 'a' }] })

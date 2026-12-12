@@ -67,7 +67,7 @@ function anyWord(config: SQL, text: SQL): SQL {
 /**
  * The most of an answer's variants search reads, in characters: the cap on
  * variants (200 of at most 500) times their length. The cap is counted when one
- * is added, so a race, or data from before it, can pass it; this bound is what
+ * is added, so data from before it can pass it; this bound is what
  * keeps the aggregate under Postgres' 1 MB limit for one tsvector, past which
  * every search fails, not just this answer's.
  */
@@ -209,11 +209,11 @@ export async function searchLibrary(
 								AND later.outcome IN ('accepted', 'edited')
 								AND later.source IN ('staff', 'agent')
 								AND later.at > r.at)
-						AND NOT EXISTS (SELECT 1 FROM ${answerVariant} v
-							WHERE v.answer_id = r.answer_id AND v.locale = r.locale
-								AND v.normalized = r.normalized
-								AND v.source = 'staff'
-								AND v.created_at > r.at))
+						AND NOT EXISTS (SELECT 1 FROM ${answerVariant} sv
+							WHERE sv.answer_id = r.answer_id AND sv.locale = r.locale
+								AND sv.normalized = r.normalized
+								AND sv.source = 'staff'
+								AND sv.created_at > r.at))
 				${published}
 		)
 		SELECT id, slug, tier, published, question, answer, locale, is_fallback, matched_on,
@@ -241,7 +241,7 @@ export async function searchLibrary(
 				Number(a.row.priority) - Number(b.row.priority) ||
 				b.score - a.score ||
 				a.state.attention - b.state.attention ||
-				a.row.id.localeCompare(b.row.id)
+				(a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0)
 		)
 		.slice(0, input.limit)
 		.map(({ row, score, state }) => ({
