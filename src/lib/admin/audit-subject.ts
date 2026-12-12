@@ -52,6 +52,7 @@ export const SUBJECT_KINDS = [
 	'access_request',
 	'access_rule',
 	'answer',
+	'answer_category',
 	'api_token',
 	'audit_export',
 	'certification',
@@ -177,6 +178,10 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 	},
 	access_rule: { named: m.audit_subject_access_rule_named, bare: m.audit_subject_access_rule },
 	answer: { named: m.audit_subject_answer_named, bare: m.audit_subject_answer },
+	answer_category: {
+		named: m.audit_subject_answer_category_named,
+		bare: m.audit_subject_answer_category
+	},
 	api_token: { named: m.audit_subject_api_token_named, bare: m.audit_subject_api_token },
 	oauth_grant: {
 		named: m.audit_subject_oauth_grant_named,
@@ -596,6 +601,9 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document_category.deleted': { kind: 'document_category', name: nameOnly },
 
 	// --- FAQ answers ---------------------------------------------------------
+	'answer_category.created': { kind: 'answer_category', name: named },
+	'answer_category.updated': { kind: 'answer_category', name: nameOnly },
+	'answer_category.deleted': { kind: 'answer_category', name: nameOnly },
 	'answer.created': { kind: 'answer', name: named },
 	'answer.updated': { kind: 'answer', name: named },
 	'answer.published': { kind: 'answer', name: named },

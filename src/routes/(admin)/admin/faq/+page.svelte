@@ -29,6 +29,9 @@
 
 <PageHeader title={m.nav_faq()}>
 	{#snippet actions()}
+		<Button href={localizePath('/admin/faq/categories', data.locale)}>
+			{m.admin_categories()}
+		</Button>
 		<Button
 			variant="primary"
 			href={localizePath('/admin/faq/new', data.locale)}

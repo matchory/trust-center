@@ -6,6 +6,7 @@ import { getConfig } from '../../config';
 import type { Db } from '../../db';
 import {
 	answer,
+	answerCategory,
 	certification,
 	control,
 	controlGroup,
@@ -27,6 +28,7 @@ type Versioned =
 	| typeof answer
 	| typeof controlGroup
 	| typeof documentCategory
+	| typeof answerCategory
 	| typeof certification
 	| typeof subprocessor
 	| typeof postureStatement

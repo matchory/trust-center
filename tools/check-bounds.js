@@ -236,6 +236,23 @@ export const CHECKS = [
 			'document_categories.update:translations.*.*'
 		]
 	},
+	{
+		table: 'answer_category_translation',
+		column: 'name',
+		bound: TRANSLATION_MAX,
+		id: 'category_id',
+		locale: true,
+		fields: [
+			'answer_categories.create:translations.*.*',
+			'answer_categories.update:translations.*.*'
+		]
+	},
+	{
+		table: 'answer_category',
+		column: 'slug',
+		bound: SLUG_MAX,
+		fields: ['answer_categories.create:slug']
+	},
 	...translations('document', 'document_id', ['title', 'summary']),
 	...translations('posture_statement', 'statement_id', ['label', 'statement']),
 	...translations('subprocessor', 'subprocessor_id', ['purpose', 'data_categories']),

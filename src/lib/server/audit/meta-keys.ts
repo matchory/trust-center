@@ -237,6 +237,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'document_category.deleted': ['name'],
 
 	// --- FAQ answers ---------------------------------------------------------
+	'answer_category.created': ['name', 'slug'],
+	'answer_category.updated': ['name'],
+	'answer_category.deleted': ['name'],
 	'answer.created': ['name', 'slug', 'categoryId', 'tier'],
 	// `confirmedVia` when a person confirmed an agent's publish or withdrawal
 	// (operations spec §Agent modes).
