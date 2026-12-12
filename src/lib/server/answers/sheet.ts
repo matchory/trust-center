@@ -163,6 +163,11 @@ function cellText(cell: ExcelJS.Cell): string {
 /** A column as a spreadsheet names it: one to three letters, either case. */
 export const isColumn = (letters: string) => /^[A-Za-z]{1,3}$/.test(letters);
 
+export const SKIP_ROWS_MAX = 1000;
+
+/** Rows to skip above the first question, as the form sends them: a whole number. */
+export const isSkipRows = (text: string) => /^\d{1,4}$/.test(text) && Number(text) <= SKIP_ROWS_MAX;
+
 function columnNumber(letters: string): number {
 	if (!isColumn(letters)) {
 		throw new SheetUnreadable(`"${letters}" is not a column letter`);

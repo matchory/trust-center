@@ -5,9 +5,11 @@ import {
 	IMPORT_ROWS_MAX,
 	INFLATED_MAX_MB,
 	isColumn,
+	isSkipRows,
 	readSheetRows,
 	SheetTooLarge,
 	SheetUnreadable,
+	SKIP_ROWS_MAX,
 	WorkbookTooLarge
 } from '#lib/server/answers/sheet.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -17,7 +19,6 @@ import { formFailure, runConsoleOperation } from '#lib/server/ops/adapters/form.
 import { importAnswersOp } from '#lib/server/ops/content/answers.ts';
 import { QUESTION_MAX, TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
 import { readUpload, UploadRejected } from '#lib/server/upload.ts';
-import { isAnswerTier } from '#lib/content-types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const MB = 1024 * 1024;
@@ -48,6 +49,7 @@ export const load: PageServerLoad = async () => ({
 	maxMb: Math.floor(maxBytes() / MB),
 	unpackedMaxMb: INFLATED_MAX_MB,
 	maxRows: IMPORT_ROWS_MAX,
+	skipMax: SKIP_ROWS_MAX,
 	questionMax: QUESTION_MAX,
 	answerMax: TRANSLATION_MAX
 });
@@ -78,10 +80,8 @@ export const actions: Actions = {
 
 		if (!isColumn(values.questionColumn)) return refuse('questionColumn', 'column');
 		if (!isColumn(values.answerColumn)) return refuse('answerColumn', 'column');
-		if (!/^\d{1,4}$/.test(values.skipRows) || Number(values.skipRows) > 1000) {
-			return refuse('skipRows', 'skip');
-		}
-		if (!isAnswerTier(values.tier)) return refuse('tier', 'tier');
+		if (!isSkipRows(values.skipRows)) return refuse('skipRows', 'skip');
+		// The tier is the operation's to refuse, as it does for an agent.
 
 		let upload;
 		try {

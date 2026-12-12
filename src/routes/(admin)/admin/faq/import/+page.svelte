@@ -20,7 +20,7 @@
 
 	const errors: Record<string, () => string> = {
 		column: () => m.admin_import_error_column(),
-		skip: () => m.admin_import_error_skip(),
+		skip: () => m.admin_import_error_skip({ max: data.skipMax }),
 		type: () => m.admin_import_error_type(),
 		unreadable: () => m.admin_import_error_unreadable(),
 		encoding: () => m.admin_import_error_encoding(),
@@ -38,6 +38,10 @@
 		form && 'field' in form && form.field === field
 			? (errors[form.message ?? '']?.() ?? form.message ?? m.admin_import_error_file())
 			: null;
+	// A select's value the operation refused: a locale disabled since the page
+	// loaded, or a value no option offers.
+	const refusedChoice = (field: string) =>
+		form && 'field' in form && form.field === field ? m.admin_error_choose_listed() : null;
 </script>
 
 <PageHeader title={m.admin_import_title()} />
@@ -112,7 +116,7 @@
 		</Field>
 	</div>
 
-	<Field label={m.admin_import_locale()} error={errorFor('locale')}>
+	<Field label={m.admin_import_locale()} error={refusedChoice('locale')}>
 		<Select name="locale" data-testid="import-locale">
 			{#each data.locales as locale (locale)}
 				<option value={locale} selected={locale === (values?.locale ?? data.defaultLocale)}>
@@ -135,7 +139,7 @@
 		</Select>
 	</Field>
 
-	<Field label={m.admin_tier()}>
+	<Field label={m.admin_tier()} error={refusedChoice('tier')}>
 		<Select name="tier" data-testid="import-tier">
 			{#each ANSWER_TIERS as tier (tier)}
 				<option value={tier} selected={tier === (values?.tier ?? 'request')}>
