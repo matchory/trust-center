@@ -164,4 +164,6 @@ jobs:
           \`\`\`
           EOF
           )
-          gh release create "$TAG" --verify-tag --generate-notes "${prerelease[@]}" --notes "$notes"
+          # This job has no checkout (it only assembles the index), so gh cannot
+          # find the repository from a working tree and must be told.
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${prerelease[@]}" --notes "$notes"
