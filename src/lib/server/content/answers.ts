@@ -478,7 +478,8 @@ export async function listAnswersForAdmin(
 /**
  * The answers to look at first: the ones whose state ranks highest, ties by
  * slug so the list does not shuffle between loads. Capped, because the list is
- * a place to start, not an inventory (that is the FAQ list).
+ * a place to start, not an inventory (that is the FAQ list). Reads and ranks
+ * the whole library, so it is for one console page, not a hot path.
  */
 export async function listAnswersNeedingAttention(
 	db: Db,

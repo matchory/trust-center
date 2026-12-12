@@ -10,13 +10,16 @@ import type { Actions, PageServerLoad } from './$types';
 // `?question=…&locale=…` is how an unanswered question (the attention page)
 // arrives: the field of that locale is pre-filled. A locale nobody enabled falls
 // back to the default, so a stale link still opens a form that can be saved.
+const QUESTION_MAX = 2000;
+
 export const load: PageServerLoad = async ({ url }) => {
 	const { locales, defaultLocale } = getConfig();
 	const asked = url.searchParams.get('locale');
 	return {
 		categories: await listAnswerCategories(getDb()),
 		formLocale: asked !== null && locales.includes(asked) ? asked : defaultLocale,
-		question: url.searchParams.get('question') ?? ''
+		// Bounded like the field it fills: a link is typed by anyone.
+		question: (url.searchParams.get('question') ?? '').slice(0, QUESTION_MAX)
 	};
 };
 

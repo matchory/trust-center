@@ -15,6 +15,12 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	const locales = $derived(
+		data.formLocale === data.defaultLocale
+			? [data.defaultLocale]
+			: [data.defaultLocale, data.formLocale]
+	);
 </script>
 
 <PageHeader title={m.admin_new()} />
@@ -24,31 +30,44 @@
 	use:enhance={guardSubmit}
 	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
 >
-	<Field
-		label={m.admin_question()}
-		hint={m.admin_create_locale_hint({ language: endonym(data.formLocale) })}
-		error={form?.field === 'question'
-			? m.admin_error_required()
-			: form?.field === 'slug'
-				? form.message === 'duplicate'
-					? m.admin_error_slug_taken()
-					: m.admin_error_slug_from_name()
-				: null}
-	>
-		<Input
-			data-testid="answer-question"
-			name="question.{data.formLocale}"
-			value={data.question}
-			required
-		/>
-	</Field>
+	<!-- The default locale always: the slug is made from its question, so an answer
+	     reported in another locale cannot be created from that locale alone. The
+	     reported question's own locale is added when it differs. -->
+	{#each locales as locale (locale)}
+		{@const own = locale === data.defaultLocale ? 'answer' : 'gap'}
+		{@const failed = (form?.locale ?? data.defaultLocale) === locale}
+		<Field
+			label={locales.length > 1 ? `${m.admin_question()} (${endonym(locale)})` : m.admin_question()}
+			hint={locales.length === 1
+				? m.admin_create_locale_hint({ language: endonym(locale) })
+				: undefined}
+			error={form?.field === 'question' && failed
+				? m.admin_error_required()
+				: form?.field === 'slug' && locale === data.defaultLocale
+					? form.message === 'duplicate'
+						? m.admin_error_slug_taken()
+						: m.admin_error_slug_from_name()
+					: null}
+		>
+			<Input
+				data-testid="answer-question{own === 'gap' ? '-gap' : ''}"
+				name="question.{locale}"
+				value={locale === data.formLocale ? data.question : ''}
+				required
+			/>
+		</Field>
 
-	<Field
-		label={m.admin_answer()}
-		error={form?.field === 'answer' ? m.admin_error_required() : null}
-	>
-		<Textarea data-testid="answer-answer" name="answer.{data.formLocale}" required />
-	</Field>
+		<Field
+			label={locales.length > 1 ? `${m.admin_answer()} (${endonym(locale)})` : m.admin_answer()}
+			error={form?.field === 'answer' && failed ? m.admin_error_required() : null}
+		>
+			<Textarea
+				data-testid="answer-answer{own === 'gap' ? '-gap' : ''}"
+				name="answer.{locale}"
+				required
+			/>
+		</Field>
+	{/each}
 
 	<!-- The one way this field fails: the category was deleted after the page
 	     loaded, and the operation names the field (`foreignKeyFields`). -->
