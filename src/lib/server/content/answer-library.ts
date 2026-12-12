@@ -64,6 +64,15 @@ function anyWord(config: SQL, text: SQL): SQL {
 		THEN replace(plainto_tsquery(${config}, ${text})::text, '&', '|')::tsquery END`;
 }
 
+/**
+ * The most of an answer's variants search reads, in characters: the cap on
+ * variants (200 of at most 500) times their length. The cap is counted when one
+ * is added, so a race, or data from before it, can pass it; this bound is what
+ * keeps the aggregate under Postgres' 1 MB limit for one tsvector, past which
+ * every search fails, not just this answer's.
+ */
+const VARIANT_TEXT_MAX = 100_000;
+
 interface Row extends Record<string, string> {
 	id: string;
 	slug: string;
@@ -82,8 +91,11 @@ interface Row extends Record<string, string> {
  * mapped to the framework question, then an exact match on the canonical
  * question, then on a variant, then full-text over question and variants
  * (weight A) and answer (weight B). An answer staff or an agent rejected for
- * this very question is left out (a buyer agent's verdict only ever ranks). Ties go to the answer needing less attention; the
- * state is shown, never used to decide.
+ * this very question is left out, until something later says it fits: an
+ * accepted or edited outcome from staff or an agent, or a phrasing staff add
+ * (the latest word wins, so a rejection is never a life sentence). A buyer
+ * agent's outcome is not read here at all. Ties go to the answer needing less
+ * attention; the state is shown, never used to decide.
  *
  * One statement; the question reaches SQL only as bound parameters. Each
  * answer is one row (its translation is the one `translationOf` picks, its
@@ -175,19 +187,30 @@ export async function searchLibrary(
 				LIMIT 1
 			) t
 			CROSS JOIN LATERAL (
-				SELECT string_agg(${answerVariant.question}, ' ' ORDER BY ${answerVariant.createdAt}, ${answerVariant.id}) AS text
+				SELECT left(string_agg(${answerVariant.question}, ' ' ORDER BY ${answerVariant.createdAt}, ${answerVariant.id}), ${VARIANT_TEXT_MAX}::int) AS text
 				FROM ${answerVariant}
 				WHERE ${answerVariant.answerId} = ${answer.id} AND ${answerVariant.locale} = t.locale
 			) variants
 			CROSS JOIN LATERAL (SELECT ${vector} AS vec) v
 			LEFT JOIN q ON v.vec @@ q.tsq
 			WHERE (m.by_framework OR m.by_question OR m.by_variant OR q.tsq IS NOT NULL)
-				AND NOT EXISTS (SELECT 1 FROM ${answerOutcome}
-					WHERE ${answerOutcome.answerId} = ${answer.id}
-						AND ${answerOutcome.outcome} = 'rejected_match'
-						AND ${answerOutcome.source} IN ('staff', 'agent')
-						AND ${answerOutcome.locale} = ${input.locale}
-						AND ${answerOutcome.normalized} = ${exact})
+				AND NOT EXISTS (SELECT 1 FROM ${answerOutcome} r
+					WHERE r.answer_id = ${answer.id}
+						AND r.outcome = 'rejected_match'
+						AND r.source IN ('staff', 'agent')
+						AND r.locale = ${input.locale}
+						AND r.normalized = ${exact}
+						AND NOT EXISTS (SELECT 1 FROM ${answerOutcome} later
+							WHERE later.answer_id = r.answer_id AND later.locale = r.locale
+								AND later.normalized = r.normalized
+								AND later.outcome IN ('accepted', 'edited')
+								AND later.source IN ('staff', 'agent')
+								AND later.at > r.at)
+						AND NOT EXISTS (SELECT 1 FROM ${answerVariant} v
+							WHERE v.answer_id = r.answer_id AND v.locale = r.locale
+								AND v.normalized = r.normalized
+								AND v.source = 'staff'
+								AND v.created_at > r.at))
 				${published}
 		)
 		SELECT id, slug, tier, published, question, answer, locale, is_fallback,

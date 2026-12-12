@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { normalizeQuestion } from '../../../answers/normalize';
 import {
@@ -424,11 +424,28 @@ export const setAnswerAutoSend = defineOperation({
 	}
 });
 
+/**
+ * The most variants one answer holds. Search folds an answer's variants into
+ * one tsvector, and past Postgres' 1 MB limit for one every search fails, not
+ * just this answer's; 200 of at most 500 characters stays well under it.
+ * Counted, not locked: two adds at once can pass it by one, which the bound in
+ * `searchLibrary` absorbs.
+ */
+const VARIANTS_MAX = 200;
+
+async function countAnswerVariants(db: Db, answerId: string): Promise<number> {
+	const [row] = await db
+		.select({ n: count() })
+		.from(answerVariant)
+		.where(eq(answerVariant.answerId, answerId));
+	return row?.n ?? 0;
+}
+
 export const addAnswerVariantOp = defineOperation({
 	name: 'answers.add_variant',
 	title: 'Create answer question variant',
 	summary:
-		"Record another way this answer's question is asked, in a locale (up to 500 characters). It is matched without regard to case, spacing and a trailing question mark, so a variant that only differs in those is refused as a duplicate.",
+		"Record another way this answer's question is asked, in a locale (up to 500 characters; an answer holds at most 200). It is matched without regard to case, spacing and a trailing question mark, so a variant that only differs in those is refused as a duplicate.",
 	role: 'approver',
 	// A variant only helps find the answer; nothing a visitor reads changes.
 	agent: 'allowed',
@@ -447,6 +464,12 @@ export const addAnswerVariantOp = defineOperation({
 		}
 		const normalized = normalizeQuestion(input.question);
 		if (!normalized) throw new OpError('invalid', { field: 'question', detail: 'required' });
+		if ((await countAnswerVariants(ctx.db, input.id)) >= VARIANTS_MAX) {
+			throw new OpError('invalid', {
+				field: 'question',
+				detail: `this answer already has ${VARIANTS_MAX} variants; delete one first`
+			});
+		}
 		const added = await addAnswerVariant(ctx.db, {
 			answerId: input.id,
 			locale: input.locale,
@@ -627,7 +650,7 @@ export const recordAnswerOutcomeOp = defineOperation({
 	name: 'answers.record_outcome',
 	title: 'Create answer outcome',
 	summary:
-		'Report what happened to a library answer for one questionnaire question: accepted, edited (used after a change), rejected_match (the answer does not fit this question; it is then left out of search for it) or rejected_answer (it fits but is wrong or out of date). An accepted or edited answer keeps the question as another phrasing of it and closes a reported gap for it.',
+		'Report what happened to a library answer for one questionnaire question: accepted, edited (used after a change), rejected_match (the answer does not fit this question; it is then left out of search for it until a later accepted or edited outcome, or a phrasing staff add, for the same question) or rejected_answer (it fits but is wrong or out of date). An accepted or edited answer keeps the question as another phrasing of it (while the answer has fewer than 200) and closes a reported gap for it.',
 	role: 'approver',
 	// A signal about the library, not a change to anything a visitor reads.
 	agent: 'allowed',
@@ -660,13 +683,18 @@ export const recordAnswerOutcomeOp = defineOperation({
 		if (!normalized) return { id: outcome!.id, variantAdded: false };
 
 		if (input.outcome === 'rejected_match') {
+			// Only a phrasing an agent added goes with the rejection: one staff wrote
+			// or imported is their claim, and deleting it here would leave no audit
+			// event for it. Search leaves the answer out for this question either
+			// way, until something later says otherwise (`searchLibrary`).
 			await ctx.db
 				.delete(answerVariant)
 				.where(
 					and(
 						eq(answerVariant.answerId, input.answerId),
 						eq(answerVariant.locale, input.locale),
-						eq(answerVariant.normalized, normalized)
+						eq(answerVariant.normalized, normalized),
+						eq(answerVariant.source, 'agent')
 					)
 				);
 			return { id: outcome!.id, variantAdded: false };
@@ -687,6 +715,12 @@ export const recordAnswerOutcomeOp = defineOperation({
 				)
 			);
 		if (canonical.some((row) => normalizeQuestion(row.question) === normalized)) {
+			return { id: outcome!.id, variantAdded: false };
+		}
+		// At the cap the outcome still counts; only the phrasing is not kept. An
+		// outcome is a signal an agent may send for every question it meets, and
+		// refusing it would lose the signal to protect a list that is full.
+		if ((await countAnswerVariants(ctx.db, input.answerId)) >= VARIANTS_MAX) {
 			return { id: outcome!.id, variantAdded: false };
 		}
 		const variantAdded = await addAnswerVariant(ctx.db, {

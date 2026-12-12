@@ -229,28 +229,32 @@ describe('answers.record_outcome', () => {
 		expect(await variantsOf(answerId)).toHaveLength(0);
 	});
 
-	it('rejected_match removes the variant, and search then leaves the pair out', async () => {
-		const id = await person();
+	/** Searches for `question` in English and says whether `answerId` is among the results. */
+	async function found(answerId: string, question: string) {
+		const { db, searchLibrary } = await modules();
+		const rows = await searchLibrary(db, {
+			question,
+			locale: 'en',
+			defaultLocale: 'de',
+			limit: 20,
+			publishedOnly: false
+		});
+		return rows.some((row) => row.answerId === answerId);
+	}
+
+	it("rejected_match removes an agent's variant, and search then leaves the pair out", async () => {
+		const agent = await agentOf(await person());
 		const answerId = await newAnswer();
 		const question = ask('Do you wrap backups');
-		await run('answers.record_outcome', inConsole(id), {
+		await run('answers.record_outcome', agent, {
 			answerId,
 			locale: 'en',
 			question,
 			outcome: 'accepted'
 		});
-		const { db, searchLibrary } = await modules();
-		const search = () =>
-			searchLibrary(db, {
-				question,
-				locale: 'en',
-				defaultLocale: 'de',
-				limit: 20,
-				publishedOnly: false
-			});
-		expect((await search()).map((row) => row.answerId)).toContain(answerId);
+		expect(await found(answerId, question)).toBe(true);
 
-		await run('answers.record_outcome', inConsole(id), {
+		await run('answers.record_outcome', agent, {
 			answerId,
 			locale: 'en',
 			question,
@@ -258,7 +262,104 @@ describe('answers.record_outcome', () => {
 		});
 
 		expect(await variantsOf(answerId)).toHaveLength(0);
-		expect((await search()).map((row) => row.answerId)).not.toContain(answerId);
+		expect(await found(answerId, question)).toBe(false);
+	});
+
+	it('rejected_match keeps a staff variant, and search still leaves the pair out', async () => {
+		const id = await person();
+		const answerId = await newAnswer();
+		const question = ask('Do you shred old disks');
+		await run('answers.add_variant', inConsole(id), { id: answerId, locale: 'en', question });
+
+		await run('answers.record_outcome', await agentOf(id), {
+			answerId,
+			locale: 'en',
+			question,
+			outcome: 'rejected_match'
+		});
+
+		const variants = await variantsOf(answerId);
+		expect(variants).toHaveLength(1);
+		expect(variants[0]!.source).toBe('staff');
+		expect(await found(answerId, question)).toBe(false);
+	});
+
+	it('a later accepted outcome brings a rejected answer back for that question', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const answerId = await newAnswer();
+		const question = ask('Do you rotate tapes');
+		await run('answers.record_outcome', agent, {
+			answerId,
+			locale: 'en',
+			question,
+			outcome: 'rejected_match'
+		});
+		expect(await found(answerId, question)).toBe(false);
+
+		await run('answers.record_outcome', inConsole(id), {
+			answerId,
+			locale: 'en',
+			question,
+			outcome: 'accepted'
+		});
+		expect(await found(answerId, question)).toBe(true);
+	});
+
+	it('a staff variant added after the rejection brings the answer back', async () => {
+		const id = await person();
+		const answerId = await newAnswer();
+		const question = ask('Do you vault keys');
+		await run('answers.record_outcome', await agentOf(id), {
+			answerId,
+			locale: 'en',
+			question,
+			outcome: 'rejected_match'
+		});
+		expect(await found(answerId, question)).toBe(false);
+
+		await run('answers.add_variant', inConsole(id), { id: answerId, locale: 'en', question });
+		expect(await found(answerId, question)).toBe(true);
+	});
+
+	it('at 200 variants add_variant is refused and an outcome keeps no phrasing', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const answerId = await newAnswer();
+		await db.insert(schema.answerVariant).values(
+			Array.from({ length: 200 }, (_, i) => ({
+				answerId,
+				locale: 'en',
+				question: `Filler ${i}`,
+				normalized: `filler ${i}`,
+				source: 'staff'
+			}))
+		);
+
+		expect(
+			await caught(
+				run('answers.add_variant', inConsole(id), {
+					id: answerId,
+					locale: 'en',
+					question: ask('One too many')
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'question' });
+
+		const question = ask('Still counted');
+		const result = (await run('answers.record_outcome', inConsole(id), {
+			answerId,
+			locale: 'en',
+			question,
+			outcome: 'accepted'
+		})) as { id: string; variantAdded: boolean };
+		expect(result.variantAdded).toBe(false);
+		const [row] = await db
+			.select()
+			.from(schema.answerOutcome)
+			.where(eq(schema.answerOutcome.id, result.id));
+		expect(row?.outcome).toBe('accepted');
+		expect(await variantsOf(answerId)).toHaveLength(200);
 	});
 
 	it('rejected_answer lowers acceptance, rejected_match does not, buyer_agent counts for neither', async () => {
