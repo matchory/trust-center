@@ -1,6 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import {
+	CsvNotUtf8,
 	IMPORT_ROWS_MAX,
 	INFLATED_MAX_MB,
 	isColumn,
@@ -109,6 +110,7 @@ export const actions: Actions = {
 		} catch (cause) {
 			if (cause instanceof SheetTooLarge) return refuse('file', 'too-many-rows');
 			if (cause instanceof WorkbookTooLarge) return refuse('file', 'unpacked');
+			if (cause instanceof CsvNotUtf8) return refuse('file', 'encoding');
 			// Only the parser runs here, so whatever it throws is a file it could
 			// not read; a missing sheet is the one reason worth naming.
 			if (cause instanceof SheetUnreadable) return refuse('sheet', 'sheet');

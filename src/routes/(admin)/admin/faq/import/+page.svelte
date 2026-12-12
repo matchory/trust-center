@@ -23,6 +23,7 @@
 		skip: () => m.admin_import_error_skip(),
 		type: () => m.admin_import_error_type(),
 		unreadable: () => m.admin_import_error_unreadable(),
+		encoding: () => m.admin_import_error_encoding(),
 		unpacked: () => m.admin_import_error_unpacked({ max: data.unpackedMaxMb }),
 		sheet: () => m.admin_import_error_sheet(),
 		'no-rows': () => m.admin_import_error_no_rows(),

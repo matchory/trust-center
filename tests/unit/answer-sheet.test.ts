@@ -2,6 +2,8 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import {
+	CsvNotUtf8,
+	csvDelimiter,
 	readSheetRows,
 	SheetTooLarge,
 	WorkbookRefused,
@@ -96,6 +98,45 @@ describe('readSheetRows', () => {
 			{ row: 1, question: 'Do you, really, encrypt?', answer: 'Yes.\nAlways.' },
 			{ row: 2, question: 'Second', answer: 'Said "no"' }
 		]);
+	});
+
+	it("reads German Excel's semicolon csv, a comma inside a field included", async () => {
+		const rows = await readSheetRows(
+			csv('Frage;Antwort\nVerschlüsseln Sie Daten?;Ja, mit AES-256, im Ruhezustand.\n'),
+			'csv',
+			{ ...OPTS, skipRows: 1 }
+		);
+		expect(rows).toEqual([
+			{ row: 2, question: 'Verschlüsseln Sie Daten?', answer: 'Ja, mit AES-256, im Ruhezustand.' }
+		]);
+	});
+
+	it('reads a tab-separated csv', async () => {
+		const text = 'Question\tAnswer\nQ1\tYes, always.\nQ2\tNo; never.\n';
+		expect(await readSheetRows(csv(text), 'csv', { ...OPTS, skipRows: 1 })).toEqual([
+			{ row: 2, question: 'Q1', answer: 'Yes, always.' },
+			{ row: 3, question: 'Q2', answer: 'No; never.' }
+		]);
+	});
+
+	it('takes the delimiter from the first non-empty line, outside quotes, a comma when tied', () => {
+		expect(csvDelimiter('\n\n"a;b;c",d,e\nx;y;z;w')).toBe(',');
+		expect(csvDelimiter('"a,b,c";d')).toBe(';');
+		expect(csvDelimiter('one cell')).toBe(',');
+		expect(csvDelimiter('a;b,c')).toBe(',');
+	});
+
+	it("drops the BOM Excel's CSV UTF-8 starts with", async () => {
+		const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...csv('Question;Answer\n')]);
+		expect(await readSheetRows(bytes, 'csv', OPTS)).toEqual([
+			{ row: 1, question: 'Question', answer: 'Answer' }
+		]);
+	});
+
+	it('refuses a csv that is not UTF-8, such as Windows-1252', async () => {
+		// "Gerät;Ja" with the ä as 0xE4, as German Excel's plain "CSV" saves it.
+		const bytes = new Uint8Array([...csv('Ger'), 0xe4, ...csv('t;Ja\n')]);
+		await expect(readSheetRows(bytes, 'csv', OPTS)).rejects.toBeInstanceOf(CsvNotUtf8);
 	});
 
 	it('keeps csv cells as written, numbers and dates included', async () => {

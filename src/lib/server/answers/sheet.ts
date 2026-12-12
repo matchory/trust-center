@@ -65,6 +65,42 @@ async function assertInflatedWithinBounds(bytes: Uint8Array): Promise<void> {
 /** The named sheet is not in the workbook, or a column is not a column letter. */
 export class SheetUnreadable extends Error {}
 
+/**
+ * A csv that is not UTF-8: Excel's plain "CSV" is the machine's code page
+ * (Windows-1252 in Germany). Refused rather than guessed, since a guess turns
+ * every umlaut into another letter in an answer that is then sent out; the page
+ * tells the person to save the file as "CSV UTF-8".
+ */
+export class CsvNotUtf8 extends Error {}
+
+const DELIMITERS = [',', ';', '\t'] as const;
+
+/**
+ * The delimiter of a csv: whichever of comma, semicolon and tab its first
+ * non-empty line holds most often outside quotes, a comma when none or tied.
+ * Excel writes semicolons where the decimal mark is a comma (German, French),
+ * and read with commas a whole German questionnaire is one column.
+ */
+export function csvDelimiter(text: string): (typeof DELIMITERS)[number] {
+	const counts = { ',': 0, ';': 0, '\t': 0 };
+	let quoted = false;
+	let content = false;
+	for (const char of text) {
+		if (char === '"') {
+			quoted = !quoted;
+			content = true;
+		} else if (quoted) {
+			continue;
+		} else if (char === '\n' || char === '\r') {
+			if (content) break;
+		} else {
+			if (char in counts) counts[char as keyof typeof counts]++;
+			if (char !== ' ') content = true;
+		}
+	}
+	return DELIMITERS.reduce((best, next) => (counts[next] > counts[best] ? next : best));
+}
+
 export interface SheetOptions {
 	/** Sheet name; the first sheet when absent. A csv has only one. */
 	sheet?: string;
@@ -131,8 +167,17 @@ export async function readSheetRows(
 		await book.xlsx.load(bytes as unknown as ExcelJS.Buffer);
 		sheet = opts.sheet ? book.getWorksheet(opts.sheet) : book.worksheets[0];
 	} else {
-		sheet = await book.csv.read(Readable.from(Buffer.from(bytes)), {
-			map: (value: unknown) => value
+		let text: string;
+		try {
+			// Strict, and the BOM Excel's "CSV UTF-8" starts with is dropped (the
+			// decoder's default), so it is not read into the first header cell.
+			text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+		} catch {
+			throw new CsvNotUtf8('this csv is not UTF-8');
+		}
+		sheet = await book.csv.read(Readable.from(Buffer.from(text)), {
+			map: (value: unknown) => value,
+			parserOptions: { delimiter: csvDelimiter(text) }
 		});
 	}
 	if (!sheet) throw new SheetUnreadable('there is no such sheet');

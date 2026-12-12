@@ -681,6 +681,7 @@
 	"admin_import_error_file": "Wählen Sie eine xlsx- oder csv-Datei.",
 	"admin_import_error_type": "Nur .xlsx- und .csv-Dateien können importiert werden.",
 	"admin_import_error_unreadable": "Diese Datei konnte nicht als Tabelle gelesen werden.",
+	"admin_import_error_encoding": "Diese csv ist nicht als UTF-8 gespeichert, daher lassen sich einige ihrer Zeichen nicht lesen. Speichern Sie sie erneut als „CSV UTF-8“ (in Excel: Speichern unter, dann diesen Dateityp) und importieren Sie sie erneut.",
 	"admin_import_error_unpacked": "Diese Arbeitsmappe ist entpackt größer als {max} MB, mehr als ein Import liest. Speichern Sie das Blatt mit den Fragen als eigene Arbeitsmappe oder als csv.",
 	"admin_import_error_sheet": "Die Datei hat kein Blatt mit diesem Namen.",
 	"admin_import_error_no_rows": "Es gibt keine Zeilen mit Frage oder Antwort.",

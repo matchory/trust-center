@@ -681,6 +681,7 @@
 	"admin_import_error_file": "Choose an xlsx or csv file.",
 	"admin_import_error_type": "Only .xlsx and .csv files can be imported.",
 	"admin_import_error_unreadable": "This file could not be read as a spreadsheet.",
+	"admin_import_error_encoding": "This csv is not saved as UTF-8, so some of its characters cannot be read. Save it again as “CSV UTF-8” (in Excel: Save As, then that file type) and import it again.",
 	"admin_import_error_unpacked": "This workbook unpacks to more than {max} MB, more than one import reads. Save the sheet with the questions as a workbook of its own, or as a csv.",
 	"admin_import_error_sheet": "The file has no sheet with that name.",
 	"admin_import_error_no_rows": "There are no rows with a question or an answer.",
