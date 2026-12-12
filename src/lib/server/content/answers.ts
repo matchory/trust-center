@@ -3,7 +3,13 @@ import type { AnswerTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import type { Db } from '../db';
-import { answer, answerCategory, answerCategoryTranslation, answerTranslation } from '../db/schema';
+import {
+	answer,
+	answerCategory,
+	answerCategoryTranslation,
+	answerTranslation,
+	staffUser
+} from '../db/schema';
 
 export interface PublicAnswer {
 	id: string;
@@ -135,6 +141,11 @@ export interface AdminAnswer {
 	published: boolean;
 	tier: AnswerTier;
 	position: number;
+	ownerStaffId: string | null;
+	/** Null is the default interval (`DEFAULT_REVIEW_INTERVAL_DAYS`). */
+	reviewIntervalDays: number | null;
+	reviewedAt: Date | null;
+	autoSendApprovedAt: Date | null;
 	translations: { locale: string; question: string; answer: string }[];
 	questions: Record<string, string>;
 	/** What an operation's `expectedUpdatedAt` is compared with. */
@@ -174,6 +185,10 @@ export async function listAnswersForAdmin(db: Db): Promise<AdminAnswer[]> {
 			published: row.published,
 			tier: row.tier as AnswerTier,
 			position: row.position,
+			ownerStaffId: row.ownerStaffId,
+			reviewIntervalDays: row.reviewIntervalDays,
+			reviewedAt: row.reviewedAt,
+			autoSendApprovedAt: row.autoSendApprovedAt,
 			translations: mine.map((item) => ({
 				locale: item.locale,
 				question: item.question,
@@ -183,6 +198,23 @@ export async function listAnswersForAdmin(db: Db): Promise<AdminAnswer[]> {
 			updatedAt: row.updatedAt
 		};
 	});
+}
+
+/**
+ * The people an answer may be given to: everyone who can sign in, plus the
+ * current owner even once disabled, so the select can still show who it is.
+ */
+export async function listAnswerOwners(
+	db: Db,
+	currentOwnerId: string | null = null
+): Promise<{ id: string; name: string }[]> {
+	const rows = await db
+		.select({ id: staffUser.id, name: staffUser.name, disabledAt: staffUser.disabledAt })
+		.from(staffUser)
+		.orderBy(asc(staffUser.name));
+	return rows
+		.filter((row) => !row.disabledAt || row.id === currentOwnerId)
+		.map(({ id, name }) => ({ id, name }));
 }
 
 export async function getAnswerForAdmin(db: Db, id: string): Promise<AdminAnswer | null> {
@@ -223,6 +255,8 @@ export async function updateAnswer(
 		published: boolean;
 		tier: AnswerTier;
 		position: number;
+		ownerStaffId: string | null;
+		reviewIntervalDays: number | null;
 	}>
 ): Promise<boolean> {
 	const changed = await db

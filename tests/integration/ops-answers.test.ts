@@ -152,6 +152,8 @@ function updateInput(current: AdminAnswer, overrides: Record<string, unknown> = 
 		published: false,
 		tier: 'request',
 		position: 2,
+		ownerStaffId: null,
+		reviewIntervalDays: null,
 		...overrides
 	};
 }
@@ -308,6 +310,118 @@ describe('answer operations', () => {
 					run('answers.update', agent, updateInput(created, { published: true, ...other }))
 				)
 			).toMatchObject({ code: 'invalid', field: 'published' });
+		}
+	});
+
+	it('confirming an agent publish publishes it, as the person', async () => {
+		const { confirmPendingAction, db } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newAnswer(agent);
+		const refusal = (await caught(
+			run('answers.update', agent, updateInput(created, { published: true, position: 0 }))
+		)) as { code: string; pendingActionId: string };
+		expect(refusal.code).toBe('confirmation_required');
+
+		await confirmPendingAction(db, {
+			id: refusal.pendingActionId,
+			staffId: id,
+			via: 'console'
+		});
+
+		const [event] = await events('answer.updated', created.id);
+		expect(event).toMatchObject({ meta: { published: true, confirmedVia: 'console' } });
+	});
+
+	it('changing the tier of an unpublished answer through an agent runs; of a published one needs confirmation', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newAnswer(inConsole(id));
+
+		const moved = (await run(
+			'answers.update',
+			agent,
+			updateInput(created, { tier: 'nda' })
+		)) as AdminAnswer;
+		expect(moved.tier).toBe('nda');
+
+		const published = (await run(
+			'answers.update',
+			inConsole(id),
+			updateInput(moved, { tier: 'nda', published: true })
+		)) as AdminAnswer;
+		expect(
+			await caught(
+				run('answers.update', agent, updateInput(published, { tier: 'public', published: true }))
+			)
+		).toMatchObject({ code: 'confirmation_required' });
+		// A published answer's other fields stay the agent's to edit.
+		await run(
+			'answers.update',
+			agent,
+			updateInput(published, { tier: 'nda', published: true, position: 9 })
+		);
+	});
+
+	it('changing the tier of a published answer along with anything else is refused on tier', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newAnswer(inConsole(id));
+		const published = (await run(
+			'answers.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminAnswer;
+
+		expect(
+			await caught(
+				run(
+					'answers.update',
+					agent,
+					updateInput(published, { published: true, tier: 'public', slug: `${created.slug}-x` })
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'tier' });
+	});
+
+	it('owner and review interval are saved, audited and cleared with null', async () => {
+		const id = await person();
+		const created = await newAnswer(inConsole(id));
+
+		const set = (await run(
+			'answers.update',
+			inConsole(id),
+			updateInput(created, { ownerStaffId: id, reviewIntervalDays: 90 })
+		)) as AdminAnswer & { ownerStaffId: string | null; reviewIntervalDays: number | null };
+		expect(set).toMatchObject({ ownerStaffId: id, reviewIntervalDays: 90 });
+		const [event] = await events('answer.updated', created.id);
+		expect(event).toMatchObject({ meta: { ownerStaffId: id, reviewIntervalDays: 90 } });
+
+		const cleared = (await run('answers.update', inConsole(id), updateInput(set))) as typeof set;
+		expect(cleared).toMatchObject({ ownerStaffId: null, reviewIntervalDays: null });
+	});
+
+	it('an owner who does not exist is invalid on ownerStaffId', async () => {
+		const id = await person();
+		const created = await newAnswer(inConsole(id));
+
+		expect(
+			await caught(
+				run('answers.update', inConsole(id), updateInput(created, { ownerStaffId: randomUUID() }))
+			)
+		).toMatchObject({ code: 'invalid', field: 'ownerStaffId' });
+	});
+
+	it('a review interval outside 1 to 1095 is invalid', async () => {
+		const id = await person();
+		const created = await newAnswer(inConsole(id));
+
+		for (const reviewIntervalDays of [0, 1096]) {
+			expect(
+				await caught(
+					run('answers.update', inConsole(id), updateInput(created, { reviewIntervalDays }))
+				)
+			).toMatchObject({ code: 'invalid', field: 'reviewIntervalDays' });
 		}
 	});
 

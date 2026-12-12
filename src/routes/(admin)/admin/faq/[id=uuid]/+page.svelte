@@ -12,7 +12,7 @@
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
-	import { ANSWER_TIERS } from '#lib/content-types.ts';
+	import { ANSWER_TIERS, DEFAULT_REVIEW_INTERVAL_DAYS } from '#lib/content-types.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { tierLabel } from '#lib/portal/words.ts';
@@ -96,6 +96,38 @@
 
 			<Field label={m.admin_position()}>
 				<Input name="position" type="number" value={data.answer.position} />
+			</Field>
+
+			<Field
+				label={m.admin_answer_owner()}
+				error={form?.field === 'ownerStaffId' ? m.admin_error_missing_owner() : null}
+			>
+				<Select data-testid="answer-owner" name="ownerStaffId">
+					<option value="" selected={data.answer.ownerStaffId === null}>
+						{m.admin_answer_no_owner()}
+					</option>
+					{#each data.owners as owner (owner.id)}
+						<option value={owner.id} selected={owner.id === data.answer.ownerStaffId}>
+							{owner.name}
+						</option>
+					{/each}
+				</Select>
+			</Field>
+
+			<Field
+				label={m.admin_answer_review_interval()}
+				hint={m.admin_answer_review_interval_hint({ days: DEFAULT_REVIEW_INTERVAL_DAYS })}
+				error={form?.field === 'reviewIntervalDays' ? m.admin_error_review_interval() : null}
+			>
+				<Input
+					data-testid="answer-review-interval"
+					name="reviewIntervalDays"
+					type="number"
+					min="1"
+					max="1095"
+					placeholder={String(DEFAULT_REVIEW_INTERVAL_DAYS)}
+					value={data.answer.reviewIntervalDays ?? ''}
+				/>
 			</Field>
 
 			<Button variant="primary" data-testid="answer-save-meta" class="justify-self-start">

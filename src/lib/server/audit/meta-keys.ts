@@ -241,9 +241,20 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'answer_category.updated': ['name'],
 	'answer_category.deleted': ['name'],
 	'answer.created': ['name', 'slug', 'categoryId', 'tier'],
-	// `confirmedVia` when a person confirmed an agent's publish or withdrawal
-	// (operations spec §Agent modes).
-	'answer.updated': ['name', 'slug', 'categoryId', 'published', 'tier', 'position', 'confirmedVia'],
+	// `confirmedVia` when a person confirmed an agent's publish, withdrawal or
+	// tier change of a published answer (operations spec §Agent modes).
+	// `ownerStaffId` is a staff id, not requester data.
+	'answer.updated': [
+		'name',
+		'slug',
+		'categoryId',
+		'published',
+		'tier',
+		'position',
+		'ownerStaffId',
+		'reviewIntervalDays',
+		'confirmedVia'
+	],
 	'answer.published': [
 		'name',
 		'slug',
@@ -251,6 +262,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'published',
 		'tier',
 		'position',
+		'ownerStaffId',
+		'reviewIntervalDays',
 		'confirmedVia'
 	],
 	'answer.translation.updated': ['name', 'locales'],

@@ -4,6 +4,7 @@ import { ANSWER_TIERS } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
+	type AdminAnswer,
 	createAnswer,
 	deleteAnswer,
 	getAnswerForAdmin,
@@ -46,6 +47,10 @@ const answerAdmin = z.object({
 	published: z.boolean(),
 	tier: z.enum(ANSWER_TIERS),
 	position: z.number(),
+	ownerStaffId: z.string().nullable(),
+	reviewIntervalDays: z.number().nullable(),
+	reviewedAt: z.string().nullable(),
+	autoSendApprovedAt: z.string().nullable(),
 	translations: z.array(z.object({ locale: z.string(), question: z.string(), answer: z.string() })),
 	questions: z.record(z.string(), z.string()),
 	updatedAt: z.string()
@@ -53,10 +58,19 @@ const answerAdmin = z.object({
 
 const byId = z.object({ id: z.string().uuid() });
 
+/** The admin shape's dates are Dates for the console; an operation's output is JSON. */
+function jsonShape(row: AdminAnswer) {
+	return {
+		...withIsoUpdatedAt(row),
+		reviewedAt: row.reviewedAt?.toISOString() ?? null,
+		autoSendApprovedAt: row.autoSendApprovedAt?.toISOString() ?? null
+	};
+}
+
 async function adminShape(db: Db, id: string) {
 	const row = await getAnswerForAdmin(db, id);
 	if (!row) throw new OpError('not_found');
-	return withIsoUpdatedAt(row);
+	return jsonShape(row);
 }
 
 /** An answer's question per locale: the name a person reads it by. */
@@ -95,7 +109,7 @@ export const listAnswers = defineOperation({
 	agent: 'allowed',
 	input: z.object({}),
 	output: z.array(answerAdmin),
-	run: async (ctx) => (await listAnswersForAdmin(ctx.db)).map(withIsoUpdatedAt)
+	run: async (ctx) => (await listAnswersForAdmin(ctx.db)).map(jsonShape)
 });
 
 export const getAnswer = defineOperation({
@@ -152,10 +166,13 @@ export const updateAnswerOp = defineOperation({
 	name: 'answers.update',
 	title: 'Update answer',
 	summary:
-		"Change an FAQ answer's slug, category, published flag, tier and position. Publishing or withdrawing waits for your person to confirm it.",
+		"Change an FAQ answer's slug, category, published flag, tier, position, owner and review interval (days, 1 to 1095; null for the default). Publishing, withdrawing, or changing the tier of a published answer waits for your person to confirm it.",
 	role: 'approver',
 	uniqueField: 'slug',
-	foreignKeyFields: { answer_category_id_answer_category_id_fk: 'categoryId' },
+	foreignKeyFields: {
+		answer_category_id_answer_category_id_fk: 'categoryId',
+		answer_owner_staff_id_staff_user_id_fk: 'ownerStaffId'
+	},
 	input: z.object({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
@@ -163,12 +180,14 @@ export const updateAnswerOp = defineOperation({
 		categoryId: z.string().uuid(),
 		published: z.boolean(),
 		tier: z.enum(ANSWER_TIERS),
-		position: positionField
+		position: positionField,
+		ownerStaffId: z.string().uuid().nullable(),
+		reviewIntervalDays: z.number().int().min(1).max(1095).nullable()
 	}),
 	output: answerAdmin,
-	// Publishing or withdrawing an answer is a person's decision, and what they
-	// confirm must be exactly that: a publish that also rewrites the answer is
-	// refused (see controls.update).
+	// Publishing or withdrawing an answer, or moving a published one to another
+	// tier, is a person's decision, and what they confirm must be exactly that:
+	// one that also rewrites the answer is refused (see controls.update).
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -177,6 +196,8 @@ export const updateAnswerOp = defineOperation({
 				published: answer.published,
 				tier: answer.tier,
 				position: answer.position,
+				ownerStaffId: answer.ownerStaffId,
+				reviewIntervalDays: answer.reviewIntervalDays,
 				updatedAt: answer.updatedAt
 			})
 			.from(answer)
@@ -185,23 +206,36 @@ export const updateAnswerOp = defineOperation({
 		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (input, current) => {
-		if (!current || input.published === current.published) return 'allowed';
-		if (
-			input.slug !== current.slug ||
-			input.categoryId !== current.categoryId ||
-			input.tier !== current.tier ||
-			input.position !== current.position
-		) {
+		if (!current) return 'allowed';
+		const publishChanges = input.published !== current.published;
+		// An unpublished answer's tier is staff-only bookkeeping; a published
+		// one's decides who is given it.
+		const tierChanges = input.published && current.published && input.tier !== current.tier;
+		if (!publishChanges && !tierChanges) return 'allowed';
+		const alone =
+			input.slug === current.slug &&
+			input.categoryId === current.categoryId &&
+			input.position === current.position &&
+			input.ownerStaffId === current.ownerStaffId &&
+			input.reviewIntervalDays === current.reviewIntervalDays &&
+			(publishChanges ? input.tier === current.tier : true);
+		if (!alone) {
 			throw new OpError('invalid', {
-				field: 'published',
-				detail:
-					'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
+				field: publishChanges ? 'published' : 'tier',
+				detail: publishChanges
+					? 'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
+					: 'changing the tier of a published answer must change nothing else; save the other changes first, then ask for the tier alone'
 			});
 		}
 		return 'confirm';
 	},
-	describe: (input, current) =>
-		`${input.published ? 'Publish' : 'Withdraw'} the FAQ answer ${current?.label ?? input.slug}`,
+	describe: (input, current) => {
+		const label = current?.label ?? input.slug;
+		if (current && input.published === current.published && input.tier !== current.tier) {
+			return `Change the FAQ answer ${label} from ${current.tier} to ${input.tier}`;
+		}
+		return `${input.published ? 'Publish' : 'Withdraw'} the FAQ answer ${label}`;
+	},
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
@@ -213,7 +247,9 @@ export const updateAnswerOp = defineOperation({
 			categoryId: input.categoryId,
 			published: input.published,
 			tier: input.tier,
-			position: input.position
+			position: input.position,
+			ownerStaffId: input.ownerStaffId,
+			reviewIntervalDays: input.reviewIntervalDays
 		};
 		await updateAnswer(ctx.db, id, meta);
 		const shape = await adminShape(ctx.db, id);

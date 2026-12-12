@@ -58,7 +58,9 @@
 				{nameOf(item.questions, data.locale, data.defaultLocale) ?? item.slug}
 			</a>
 		{:else if key === 'category'}{categoryNames.get(item.categoryId)}
-		{:else if key === 'published'}{item.published ? '✓' : '—'}
+		{:else if key === 'published'}{item.published
+				? m.admin_published_yes()
+				: m.admin_published_no()}
 		{:else if key === 'tier'}{tierLabel(item.tier, 'list')}{/if}
 	{/snippet}
 </DataTable>
