@@ -1,4 +1,5 @@
 <script lang="ts">
+	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import { languageName } from '#lib/i18n/locale.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
@@ -18,11 +19,7 @@
 
 <!-- A row refused because it changed since this page loaded: one notice for
      the list, whichever row was saved. -->
-{#if form?.message === 'stale'}
-	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
-		{m.admin_error_stale()}
-	</p>
-{/if}
+<StaleNotice {form} />
 
 <form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid gap-3">
 	<Panel>

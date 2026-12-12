@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { slugError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
@@ -27,11 +28,7 @@
 		hint={m.admin_create_locale_hint({ language: endonym(data.defaultLocale) })}
 		error={form?.field === 'title'
 			? m.admin_error_required()
-			: form?.field === 'slug'
-				? form.message === 'duplicate'
-					? m.admin_error_slug_taken()
-					: m.admin_error_slug_from_name()
-				: null}
+			: slugError(form, m.admin_error_slug_from_name())}
 	>
 		<Input data-testid="document-title" name="title.{data.defaultLocale}" required />
 	</Field>
