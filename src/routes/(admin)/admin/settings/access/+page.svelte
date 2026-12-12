@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -46,7 +47,7 @@
 					</option>
 					{#each data.templates as template (template.id)}
 						<option value={template.id} selected={template.id === data.defaultTemplateId}>
-							{template.names[data.locale] ?? template.names[data.defaultLocale] ?? template.slug}
+							{nameOf(template.names, data.locale, data.defaultLocale) ?? template.slug}
 						</option>
 					{/each}
 				</Select>

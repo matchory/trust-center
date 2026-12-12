@@ -29,6 +29,7 @@ import {
 	expectedUpdatedAt,
 	lockCurrent,
 	named,
+	namesFromInput,
 	namesOf,
 	optionalText,
 	pinUpdatedAt,
@@ -71,14 +72,7 @@ async function adminShape(db: Db, id: string) {
 
 /** A posture statement's label per locale: the name a person reads it by. */
 const labelsOf = (db: Db, id: string) =>
-	namesOf(
-		db,
-		postureStatementTranslation,
-		postureStatementTranslation.statementId,
-		postureStatementTranslation.locale,
-		postureStatementTranslation.label,
-		id
-	);
+	namesOf(db, postureStatementTranslation.statementId, postureStatementTranslation.label, id);
 
 const TRANSLATED = { required: ['label', 'statement'] } as const;
 
@@ -154,20 +148,15 @@ export const createPostureOp = defineOperation({
 	output: postureAdmin,
 	run: async (ctx, input) => {
 		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
-		const labels = Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.label!]));
-		const slug = await createSlug(
-			ctx.db,
-			postureStatement,
-			postureStatement.slug,
-			input.slug,
-			auditName(labels)
-		);
+		const labels = namesFromInput(values, 'label');
+		const name = auditName(labels);
+		const slug = await createSlug(ctx.db, postureStatement.slug, input.slug, name);
 		const id = await createPosture(ctx.db, { slug });
 		await writeTranslations(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'posture.created',
 			...audited(ctx, id),
-			meta: { slug, name: auditName(labels) }
+			meta: { slug, name }
 		});
 		return adminShape(ctx.db, id);
 	}

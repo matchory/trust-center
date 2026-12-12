@@ -26,6 +26,7 @@ import {
 	idListField,
 	lockCurrent,
 	named,
+	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
 	readTranslationInput,
@@ -67,14 +68,7 @@ async function adminShape(db: Db, id: string) {
 
 /** An update's title per locale: the name a person reads it by. */
 const titlesOf = (db: Db, id: string) =>
-	namesOf(
-		db,
-		updatePostTranslation,
-		updatePostTranslation.postId,
-		updatePostTranslation.locale,
-		updatePostTranslation.title,
-		id
-	);
+	namesOf(db, updatePostTranslation.postId, updatePostTranslation.title, id);
 
 const TRANSLATED = { required: ['title', 'body'] } as const;
 
@@ -153,20 +147,15 @@ export const createUpdateOp = defineOperation({
 	output: updateAdmin,
 	run: async (ctx, input) => {
 		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
-		const titles = Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.title!]));
-		const slug = await createSlug(
-			ctx.db,
-			updatePost,
-			updatePost.slug,
-			input.slug,
-			auditName(titles)
-		);
+		const titles = namesFromInput(values, 'title');
+		const name = auditName(titles);
+		const slug = await createSlug(ctx.db, updatePost.slug, input.slug, name);
 		const id = await createUpdate(ctx.db, { slug, kind: input.kind });
 		await writeTranslations(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'update.created',
 			...audited(ctx, id),
-			meta: { slug, name: auditName(titles), kind: input.kind }
+			meta: { slug, name, kind: input.kind }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -275,6 +264,7 @@ export const updateUpdateOp = defineOperation({
 			publishedAt: publishedAt?.toISOString() ?? null,
 			subprocessorIds: input.subprocessorIds
 		};
+		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction(
 				'update',
@@ -284,11 +274,11 @@ export const updateUpdateOp = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				...meta,
-				name: auditName(await titlesOf(ctx.db, input.id)),
+				name: auditName(shape.titles),
 				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
 			}
 		});
-		return adminShape(ctx.db, input.id);
+		return shape;
 	}
 });
 
@@ -306,12 +296,13 @@ export const setUpdateTranslations = defineOperation({
 		const values = readTranslationInput(input.translations, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateUpdate(ctx.db, input.id, {});
+		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('update'),
 			...audited(ctx, input.id),
-			meta: { name: auditName(await titlesOf(ctx.db, input.id)), locales: [...values.keys()] }
+			meta: { name: auditName(shape.titles), locales: [...values.keys()] }
 		});
-		return adminShape(ctx.db, input.id);
+		return shape;
 	}
 });
 

@@ -19,6 +19,7 @@ import {
 	createSlug,
 	expectedUpdatedAt,
 	lockCurrent,
+	namesFromInput,
 	namesOf,
 	positionField,
 	readTranslationInput,
@@ -59,14 +60,7 @@ const audited = (ctx: OpContext, id: string) => ({
 
 /** A category's name per locale: what a person reads it by. */
 const namesOfCategory = (db: Db, id: string) =>
-	namesOf(
-		db,
-		documentCategoryTranslation,
-		documentCategoryTranslation.categoryId,
-		documentCategoryTranslation.locale,
-		documentCategoryTranslation.name,
-		id
-	);
+	namesOf(db, documentCategoryTranslation.categoryId, documentCategoryTranslation.name, id);
 
 /** A locale with an empty name is skipped; one with a name is written. */
 const readNames = (translations: Record<string, Record<string, string>>) =>
@@ -119,16 +113,8 @@ export const createDocumentCategoryOp = defineOperation({
 	output: categoryAdmin,
 	run: async (ctx, input) => {
 		const values = readNames(input.translations);
-		const name = auditName(
-			Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.name!]))
-		);
-		const slug = await createSlug(
-			ctx.db,
-			documentCategory,
-			documentCategory.slug,
-			input.slug,
-			name
-		);
+		const name = auditName(namesFromInput(values, 'name'));
+		const slug = await createSlug(ctx.db, documentCategory.slug, input.slug, name);
 		const id = await createCategory(ctx.db, { slug, position: input.position });
 		await writeNames(ctx.db, id, values);
 		await recordEvent(ctx.db, {
@@ -161,12 +147,13 @@ export const updateDocumentCategoryOp = defineOperation({
 			...(input.position !== undefined && { position: input.position })
 		});
 		await writeNames(ctx.db, input.id, readNames(input.translations));
+		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: 'document_category.updated',
 			...audited(ctx, input.id),
-			meta: { name: auditName(await namesOfCategory(ctx.db, input.id)) }
+			meta: { name: auditName(shape.names) }
 		});
-		return adminShape(ctx.db, input.id);
+		return shape;
 	}
 });
 

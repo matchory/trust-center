@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { languageName } from '#lib/i18n/locale.ts';
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -43,10 +45,7 @@
 			{#if form?.field === 'name' || form?.field === 'slug'}
 				<p data-testid="error-group-name" class="text-sm text-danger">
 					{m.admin_category_name_required({
-						language:
-							new Intl.DisplayNames([data.locale], { type: 'language' }).of(
-								form.locale ?? data.defaultLocale
-							) ?? data.defaultLocale
+						language: languageName(form.locale ?? data.defaultLocale, data.locale)
 					})}
 				</p>
 			{/if}
@@ -70,7 +69,7 @@
 				<input type="hidden" name="id" value={group.id} />
 				<input type="hidden" name="expectedUpdatedAt" value={group.updatedAt.toISOString()} />
 				<span class="font-medium">
-					{group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug}
+					{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
 				</span>
 
 				{#each data.locales as locale (locale)}

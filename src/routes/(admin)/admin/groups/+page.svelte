@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -44,7 +45,7 @@
 				href={localizePath(`/admin/groups/${group.id}`, data.locale)}
 				class="font-medium underline"
 			>
-				{group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug}
+				{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
 			</a>
 			<span data-testid="group-member-count" class="text-sm text-ink-muted">
 				{m.admin_group_members_count({ count: group.documentCount })}

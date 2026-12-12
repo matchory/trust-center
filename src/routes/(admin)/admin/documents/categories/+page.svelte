@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { languageName } from '#lib/i18n/locale.ts';
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -10,10 +12,6 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	// The missing language named in the reader's own: "in German", "auf Deutsch".
-	const languageName = (locale: string) =>
-		new Intl.DisplayNames([data.locale], { type: 'language' }).of(locale) ?? locale;
 </script>
 
 <PageHeader title={m.admin_categories()} />
@@ -39,7 +37,7 @@
 			{#if form?.field === 'name' || form?.field === 'slug'}
 				<p data-testid="error-category-name" class="text-sm text-danger">
 					{m.admin_category_name_required({
-						language: languageName(form.locale ?? data.defaultLocale)
+						language: languageName(form.locale ?? data.defaultLocale, data.locale)
 					})}
 				</p>
 			{/if}
@@ -63,7 +61,7 @@
 				<input type="hidden" name="id" value={category.id} />
 				<input type="hidden" name="expectedUpdatedAt" value={category.updatedAt.toISOString()} />
 				<span class="font-medium">
-					{category.names[data.locale] ?? category.names[data.defaultLocale] ?? category.slug}
+					{nameOf(category.names, data.locale, data.defaultLocale) ?? category.slug}
 				</span>
 
 				{#each data.locales as locale (locale)}
@@ -81,7 +79,9 @@
 			</form>
 			{#if form?.field === `name.${category.id}`}
 				<p data-testid="error-category-name-{category.slug}" class="mt-2 text-sm text-danger">
-					{m.admin_category_name_required({ language: languageName(form.locale ?? '') })}
+					{m.admin_category_name_required({
+						language: languageName(form.locale ?? data.defaultLocale, data.locale)
+					})}
 				</p>
 			{/if}
 			{#if Object.keys(category.names).length === 0}

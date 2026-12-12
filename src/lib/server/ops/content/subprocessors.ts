@@ -20,11 +20,11 @@ import {
 	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
-	named,
 	optionalDate,
 	optionalText,
 	pinUpdatedAt,
 	positionField,
+	quoted,
 	readTranslationInput,
 	SHORT_TEXT_MAX,
 	textField,
@@ -74,12 +74,6 @@ async function adminShape(db: Db, id: string) {
 	if (!row) throw new OpError('not_found');
 	return withDays(row);
 }
-
-/**
- * A subprocessor's name, which is not translated, so it is keyed by no locale
- * in particular and `named` reads it for every one.
- */
-const nameOnly = (name: string) => ({ any: name });
 
 /** The name of one subprocessor, or null when there is no such row. */
 async function nameOf(db: Db, id: string) {
@@ -165,7 +159,7 @@ export const createSubprocessorOp = defineOperation({
 	output: subprocessorAdmin,
 	run: async (ctx, input) => {
 		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
-		const slug = await createSlug(ctx.db, subprocessor, subprocessor.slug, input.slug, input.name);
+		const slug = await createSlug(ctx.db, subprocessor.slug, input.slug, input.name);
 		const id = await createSubprocessor(ctx.db, {
 			slug,
 			name: input.name,
@@ -249,7 +243,7 @@ export const updateSubprocessorOp = defineOperation({
 					...row,
 					startedAt: day(row.startedAt),
 					endedAt: day(row.endedAt),
-					label: named(nameOnly(row.name), ctx.locale, row.slug)
+					label: quoted(row.name, row.slug)
 				}
 			: null;
 	},
@@ -358,7 +352,7 @@ export const deleteSubprocessorOp = defineOperation({
 			// transaction, so a publish cannot slip in between.
 			.for('update');
 		if (!row) return null;
-		return { ...row, label: named(nameOnly(row.name), ctx.locale, row.slug) };
+		return { ...row, label: quoted(row.name, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current) => `Delete the published subprocessor ${current?.label ?? input.id}`,

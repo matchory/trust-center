@@ -23,7 +23,13 @@
 	<Field
 		label={m.admin_posture_label()}
 		hint={m.admin_create_locale_hint({ language: endonym(data.defaultLocale) })}
-		error={form?.field === 'label' ? m.admin_error_required() : null}
+		error={form?.field === 'label'
+			? m.admin_error_required()
+			: form?.field === 'slug'
+				? form.message === 'duplicate'
+					? m.admin_error_slug_taken()
+					: m.admin_error_slug_from_name()
+				: null}
 	>
 		<Input data-testid="posture-label" name="label.{data.defaultLocale}" required />
 	</Field>

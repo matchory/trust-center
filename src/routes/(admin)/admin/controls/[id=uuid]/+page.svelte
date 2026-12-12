@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SlugField from '#lib/components/admin/SlugField.svelte';
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -63,17 +65,7 @@
 	<input type="hidden" name="expectedUpdatedAt" value={data.control.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
-			<Field
-				label={m.admin_slug()}
-				hint={m.admin_slug_hint()}
-				error={form?.field === 'slug'
-					? form.message === 'duplicate'
-						? m.admin_error_slug_taken()
-						: m.admin_error_slug()
-					: null}
-			>
-				<Input name="slug" value={data.control.slug} />
-			</Field>
+			<SlugField value={data.control.slug} {form} />
 
 			<!-- A group or an evidence document fails one way: it was deleted
 			     after the page loaded, and the operation names the field
@@ -85,7 +77,7 @@
 				<Select name="groupId">
 					{#each data.groups as group (group.id)}
 						<option value={group.id} selected={group.id === data.control.groupId}>
-							{group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug}
+							{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
 						</option>
 					{/each}
 				</Select>
@@ -118,7 +110,7 @@
 				<Select name="evidence" multiple size={5} data-testid="control-evidence">
 					{#each data.documents as doc (doc.id)}
 						<option value={doc.id} selected={data.control.evidenceDocumentIds.includes(doc.id)}>
-							{doc.titles[data.locale] ?? doc.titles[data.defaultLocale] ?? doc.slug}
+							{nameOf(doc.titles, data.locale, data.defaultLocale) ?? doc.slug}
 						</option>
 					{/each}
 				</Select>

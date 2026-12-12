@@ -29,6 +29,7 @@ import {
 	idListField,
 	lockCurrent,
 	named,
+	namesFromInput,
 	namesOf,
 	optionalDate,
 	pinUpdatedAt,
@@ -109,14 +110,7 @@ async function adminShape(db: Db, id: string) {
 
 /** A document's title per locale: the name a person reads it by. */
 const titlesOf = (db: Db, id: string) =>
-	namesOf(
-		db,
-		documentTranslation,
-		documentTranslation.documentId,
-		documentTranslation.locale,
-		documentTranslation.title,
-		id
-	);
+	namesOf(db, documentTranslation.documentId, documentTranslation.title, id);
 
 const TRANSLATED = { required: ['title'], optional: ['summary'] } as const;
 
@@ -187,8 +181,9 @@ export const createDocumentOp = defineOperation({
 	output: documentAdmin,
 	run: async (ctx, input) => {
 		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
-		const titles = Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.title!]));
-		const slug = await createSlug(ctx.db, document, document.slug, input.slug, auditName(titles));
+		const titles = namesFromInput(values, 'title');
+		const name = auditName(titles);
+		const slug = await createSlug(ctx.db, document.slug, input.slug, name);
 		const id = await createDocument(ctx.db, {
 			slug,
 			categoryId: input.categoryId,
@@ -198,7 +193,7 @@ export const createDocumentOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'document.created',
 			...audited(ctx, id),
-			meta: { slug, name: auditName(titles), tier: input.tier }
+			meta: { slug, name, tier: input.tier }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -307,12 +302,13 @@ export const updateDocumentOp = defineOperation({
 		await setDocumentGroups(ctx.db, input.id, groupIds);
 		// Always `document.updated`: publication is `set_status`'s business, and
 		// deriving it here as well would emit `document.published` on a slug edit.
+		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: 'document.updated',
 			...audited(ctx, input.id),
 			meta: {
 				slug,
-				name: auditName(await titlesOf(ctx.db, input.id)),
+				name: auditName(shape.titles),
 				categoryId,
 				tier,
 				position,
@@ -320,7 +316,7 @@ export const updateDocumentOp = defineOperation({
 				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
 			}
 		});
-		return adminShape(ctx.db, input.id);
+		return shape;
 	}
 });
 
@@ -338,12 +334,13 @@ export const setDocumentTranslations = defineOperation({
 		const values = readTranslationInput(input.translations, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateDocument(ctx.db, input.id, {});
+		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('document'),
 			...audited(ctx, input.id),
-			meta: { name: auditName(await titlesOf(ctx.db, input.id)), locales: [...values.keys()] }
+			meta: { name: auditName(shape.titles), locales: [...values.keys()] }
 		});
-		return adminShape(ctx.db, input.id);
+		return shape;
 	}
 });
 

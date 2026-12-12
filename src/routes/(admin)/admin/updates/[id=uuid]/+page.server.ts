@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { nameIn } from '#lib/admin/names.ts';
+import { nameOf, namesFrom } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -27,13 +27,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	if (!item) error(404, 'Update not found');
 	return {
 		post: item,
-		breadcrumb: nameIn(
-			item.translations,
-			'title',
-			locals.locale,
-			getConfig().defaultLocale,
-			item.slug
-		),
+		breadcrumb:
+			nameOf(namesFrom(item.translations, 'title'), locals.locale, getConfig().defaultLocale) ??
+			item.slug,
 		subprocessors
 	};
 };

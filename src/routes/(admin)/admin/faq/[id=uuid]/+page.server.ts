@@ -1,5 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
-import { nameIn } from '#lib/admin/names.ts';
+import { nameOf, namesFrom } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getAnswerForAdmin } from '#lib/server/content/answers.ts';
@@ -17,13 +17,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	if (!item) error(404, 'Answer not found');
 	return {
 		answer: item,
-		breadcrumb: nameIn(
-			item.translations,
-			'question',
-			locals.locale,
-			getConfig().defaultLocale,
+		breadcrumb:
+			nameOf(namesFrom(item.translations, 'question'), locals.locale, getConfig().defaultLocale) ??
 			item.slug
-		)
 	};
 };
 

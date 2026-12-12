@@ -1,5 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { nameIn } from '#lib/admin/names.ts';
+import { nameOf, namesFrom } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { documentGroupIds, listGroups } from '#lib/server/access/groups.ts';
 import { documentGrantCount } from '#lib/server/access/grants.ts';
@@ -43,13 +43,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	return {
 		document: doc,
-		breadcrumb: nameIn(
-			doc.translations,
-			'title',
-			locals.locale,
-			getConfig().defaultLocale,
-			doc.slug
-		),
+		breadcrumb:
+			nameOf(namesFrom(doc.translations, 'title'), locals.locale, getConfig().defaultLocale) ??
+			doc.slug,
 		categories,
 		groups,
 		groupIds,

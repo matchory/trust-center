@@ -43,6 +43,7 @@ const detail: CompanyDetail = {
 	downloads: [
 		{
 			slug: 'soc2',
+			documentId: 'd1',
 			at: new Date('2026-01-04'),
 			version: 2,
 			requesterId: 'r1',
@@ -326,6 +327,7 @@ describe('reportBody', () => {
 			downloads: [
 				{
 					slug: 'soc2',
+					documentId: 'd1',
 					at: new Date('2026-01-04'),
 					version: 2,
 					requesterId: 'r1',

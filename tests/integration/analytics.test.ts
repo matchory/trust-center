@@ -482,7 +482,8 @@ describe('companyDetail', () => {
 	// reader's locale, so it takes the default one (`de` here).
 	it('names documents, groups and agreements by their default-locale name', async () => {
 		const person = await seedRequester();
-		const docId = await seedDocument(`analytics-named-${randomUUID()}`);
+		const docSlug = `analytics-named-${randomUUID()}`;
+		const docId = await seedDocument(docSlug);
 		const title = `Sicherheitskonzept ${randomUUID().slice(0, 8)}`;
 		await db.insert(documentTranslation).values([
 			{ documentId: docId, locale: 'de', title },
@@ -505,7 +506,9 @@ describe('companyDetail', () => {
 		await db.insert(accessRequestDocument).values({ requestId: request, documentId: docId });
 
 		const asked = await demand(db, 30);
-		expect(asked.find((row) => row.slug === title)?.requests).toBe(1);
+		// The ranking keys on the slug, which a title is not unique enough to be;
+		// the insights page names it from there.
+		expect(asked.find((row) => row.slug === docSlug)?.requests).toBe(1);
 		const detail = await companyDetail(db, 'acme.example');
 		expect(detail.grants.find((row) => row.id === grantId)?.groupSlugs).toEqual([groupName]);
 		expect(detail.acceptances.map((row) => row.templateSlug)).toContain(templateName);

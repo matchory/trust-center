@@ -5,6 +5,8 @@ import {
 	auditSubjectSentence,
 	type AuditNames
 } from '#lib/admin/audit-subject.ts';
+import { nameOf } from '#lib/admin/names.ts';
+import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import {
 	accessGrant,
@@ -84,8 +86,7 @@ export async function resolveAuditNames(
 		probeStaff(db, ids.staff),
 		probeRequesters(db, ids.requester),
 		probeTokens(db, ids.api_token),
-		probeDocuments(db, ids.document),
-		probeFiles(db, ids.document_file),
+		probeDocumentsAndFiles(db, ids.document, ids.document_file),
 		probeThroughRequester(db, 'access_request', ids.access_request),
 		probeThroughRequester(db, 'access_grant', ids.access_grant)
 	]);
@@ -180,11 +181,35 @@ async function probeTokens(db: Db, ids: Set<string>): Promise<AuditNames> {
 	return Object.fromEntries(rows.map((row) => [`api_token:${row.id}`, named(row.name)]));
 }
 
-async function probeDocuments(db: Db, ids: Set<string>): Promise<AuditNames> {
+/**
+ * Documents and files together, because both name a document by its title:
+ * one pass over the union of their document ids rather than one per probe.
+ * A file is keyed by the file id the row's subject names but *resolved* by the
+ * document id its `meta` carries, which travels with it as one string so the
+ * probe stays a single `IN` over documents rather than a join to a table the
+ * file may have already left.
+ */
+async function probeDocumentsAndFiles(
+	db: Db,
+	documentIds: Set<string>,
+	pairs: Set<string>
+): Promise<AuditNames> {
+	const filesByDocument = groupByKey(
+		[...pairs].map((pair) => pair.split(':') as [string, string]),
+		([, documentId]) => documentId
+	);
+	const ids = new Set([...documentIds, ...filesByDocument.keys()]);
 	if (empty(ids)) return {};
 
 	const titles = await documentTitles(db, [...ids]);
-	return Object.fromEntries([...titles].map(([id, title]) => [`document:${id}`, named(title)]));
+	const names: AuditNames = {};
+	for (const [documentId, title] of titles) {
+		if (documentIds.has(documentId)) names[`document:${documentId}`] = named(title);
+		for (const [fileId] of filesByDocument.get(documentId) ?? []) {
+			names[`document_file:${fileId}`] = named(title);
+		}
+	}
+	return names;
 }
 
 /**
@@ -209,40 +234,14 @@ async function documentTitles(db: Db, ids: readonly string[]): Promise<Map<strin
 			.where(inArray(documentTranslation.documentId, [...ids]))
 	]);
 	const { defaultLocale } = getConfig();
-	const titles = new Map<string, string>();
-	for (const row of rows) {
-		const own = translations.filter((entry) => entry.id === row.id);
-		const title = (own.find((entry) => entry.locale === defaultLocale) ?? own[0])?.title;
-		titles.set(row.id, title ?? row.slug);
-	}
-	return titles;
-}
-
-/**
- * A file, keyed by the file id the row's subject names but *resolved* by the
- * document id its `meta` carries. The pair travels as one string so the probe
- * stays a single `IN` over documents rather than a join to a table the file may
- * have already left.
- */
-async function probeFiles(db: Db, pairs: Set<string>): Promise<AuditNames> {
-	if (empty(pairs)) return {};
-
-	const byDocument = new Map<string, string[]>();
-	for (const pair of pairs) {
-		const [fileId, documentId] = pair.split(':') as [string, string];
-		byDocument.set(documentId, [...(byDocument.get(documentId) ?? []), fileId]);
-	}
-
-	const titles = await documentTitles(db, [...byDocument.keys()]);
-
-	const names: AuditNames = {};
-	for (const [documentId, title] of titles) {
-		for (const fileId of byDocument.get(documentId) ?? []) {
-			names[`document_file:${fileId}`] = named(title);
-		}
-	}
-
-	return names;
+	const byDocument = groupByKey(translations, (entry) => entry.id);
+	return new Map(
+		rows.map((row) => {
+			const own = byDocument.get(row.id) ?? [];
+			const titles = Object.fromEntries(own.map((entry) => [entry.locale, entry.title]));
+			return [row.id, nameOf(titles, defaultLocale, defaultLocale) ?? row.slug];
+		})
+	);
 }
 
 /**

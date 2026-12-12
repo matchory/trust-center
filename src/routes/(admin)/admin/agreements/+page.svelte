@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -31,7 +32,7 @@
 	rows={data.templates}
 	{columns}
 	testIdPrefix="agreement"
-	searchText={(row) => [row.slug, row.names[data.locale] ?? ''].join(' ')}
+	searchText={(row) => [row.slug, ...Object.values(row.names)].join(' ')}
 >
 	{#snippet cell(row, key)}
 		{#if key === 'name'}
@@ -39,7 +40,7 @@
 				href={localizePath(`/admin/agreements/${row.id}`, data.locale)}
 				class="font-medium underline underline-offset-4"
 			>
-				{row.names[data.locale] ?? row.names[data.defaultLocale] ?? row.slug}
+				{nameOf(row.names, data.locale, data.defaultLocale) ?? row.slug}
 			</a>
 		{:else if key === 'status'}
 			{#if row.effectiveVersionNumber !== null}

@@ -1,5 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
-import { nameIn } from '#lib/admin/names.ts';
+import { nameOf, namesFrom } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getControlForAdmin, listControlGroups } from '#lib/server/content/controls.ts';
@@ -21,13 +21,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const [groups, documents] = await Promise.all([listControlGroups(db), listDocumentsForAdmin(db)]);
 	return {
 		control: item,
-		breadcrumb: nameIn(
-			item.translations,
-			'title',
-			locals.locale,
-			getConfig().defaultLocale,
-			item.slug
-		),
+		breadcrumb:
+			nameOf(namesFrom(item.translations, 'title'), locals.locale, getConfig().defaultLocale) ??
+			item.slug,
 		groups,
 		documents
 	};

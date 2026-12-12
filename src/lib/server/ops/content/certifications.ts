@@ -20,12 +20,12 @@ import {
 	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
-	named,
 	optionalDate,
 	optionalText,
 	pinUpdatedAt,
 	positionField,
 	publishOnly,
+	quoted,
 	readTranslationInput,
 	SHORT_TEXT_MAX,
 	textField,
@@ -68,12 +68,6 @@ async function adminShape(db: Db, id: string) {
 		validUntil: day(row.validUntil)
 	};
 }
-
-/**
- * A certification's name: its framework, which is not translated, so it is
- * keyed by no locale in particular and `named` reads it for every one.
- */
-const frameworkName = (framework: string) => ({ any: framework });
 
 /** The framework of one certification, or null when there is no such row. */
 async function frameworkOf(db: Db, id: string) {
@@ -153,13 +147,7 @@ export const createCertificationOp = defineOperation({
 	output: certificationAdmin,
 	run: async (ctx, input) => {
 		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
-		const slug = await createSlug(
-			ctx.db,
-			certification,
-			certification.slug,
-			input.slug,
-			input.framework
-		);
+		const slug = await createSlug(ctx.db, certification.slug, input.slug, input.framework);
 		const id = await createCertification(ctx.db, {
 			slug,
 			framework: input.framework,
@@ -223,7 +211,7 @@ export const updateCertificationOp = defineOperation({
 					...row,
 					validFrom: day(row.validFrom),
 					validUntil: day(row.validUntil),
-					label: named(frameworkName(row.framework), ctx.locale, row.slug)
+					label: quoted(row.framework, row.slug)
 				}
 			: null;
 	},
@@ -317,7 +305,7 @@ export const deleteCertificationOp = defineOperation({
 			// transaction, so a publish cannot slip in between.
 			.for('update');
 		if (!row) return null;
-		return { ...row, label: named(frameworkName(row.framework), ctx.locale, row.slug) };
+		return { ...row, label: quoted(row.framework, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current) => `Delete the published certification ${current?.label ?? input.id}`,

@@ -18,6 +18,7 @@ import {
 	createSlug,
 	expectedUpdatedAt,
 	lockCurrent,
+	namesFromInput,
 	namesOf,
 	positionField,
 	readTranslationInput,
@@ -68,14 +69,7 @@ const audited = (ctx: OpContext, id: string) => ({
 
 /** A group's name per locale: what a person reads it by. */
 const namesOfGroup = (db: Db, id: string) =>
-	namesOf(
-		db,
-		controlGroupTranslation,
-		controlGroupTranslation.groupId,
-		controlGroupTranslation.locale,
-		controlGroupTranslation.name,
-		id
-	);
+	namesOf(db, controlGroupTranslation.groupId, controlGroupTranslation.name, id);
 
 /** A locale with an empty name is skipped; one with a name is written. */
 const readNames = (translations: Record<string, Record<string, string>>) =>
@@ -116,10 +110,8 @@ export const createControlGroupOp = defineOperation({
 	output: groupAdmin,
 	run: async (ctx, input) => {
 		const values = readNames(input.translations);
-		const name = auditName(
-			Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.name!]))
-		);
-		const slug = await createSlug(ctx.db, controlGroup, controlGroup.slug, input.slug, name);
+		const name = auditName(namesFromInput(values, 'name'));
+		const slug = await createSlug(ctx.db, controlGroup.slug, input.slug, name);
 		const id = await createControlGroup(ctx.db, { slug, position: input.position });
 		await writeNames(ctx.db, id, values);
 		await recordEvent(ctx.db, {
@@ -152,12 +144,13 @@ export const updateControlGroupOp = defineOperation({
 			...(input.position !== undefined && { position: input.position })
 		});
 		await writeNames(ctx.db, input.id, readNames(input.translations));
+		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: 'control_group.updated',
 			...audited(ctx, input.id),
-			meta: { name: auditName(await namesOfGroup(ctx.db, input.id)) }
+			meta: { name: auditName(shape.names) }
 		});
-		return adminShape(ctx.db, input.id);
+		return shape;
 	}
 });
 

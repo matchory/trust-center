@@ -18,6 +18,7 @@ import {
 	updatePost
 } from '../../db/schema';
 import { freeSlug, slugFrom } from '../../slug';
+import { nameOf } from '#lib/admin/names.ts';
 import { OpError } from '../errors';
 
 /** The content tables whose rows an operation updates under `expectedUpdatedAt`. */
@@ -255,23 +256,33 @@ export function publishOnly<I extends object, C extends object>(
 /**
  * An item's name per locale, from its translation table: what a person reads
  * an item by, which the slug is not (the console names things, it does not
- * slug them).
+ * slug them). The table is the owner column's own.
  */
 export async function namesOf(
 	db: Db,
-	table: PgTable,
 	owner: PgColumn,
-	locale: PgColumn,
 	field: PgColumn,
 	id: string
 ): Promise<Record<string, string>> {
-	const rows = await db.select({ locale, name: field }).from(table).where(eq(owner, id));
+	const table = owner.table as PgTable & { locale: PgColumn };
+	const rows = await db
+		.select({ locale: table.locale, name: field })
+		.from(table)
+		.where(eq(owner, id));
 	return Object.fromEntries(rows.map((row) => [row.locale as string, row.name as string]));
 }
 
-/** The name for `locale`, else the default locale's, else any, else null. */
+/** `{ locale: field }` from a create's or `set_translations`' parsed input. */
+export function namesFromInput(
+	values: Map<string, Record<string, string | null>>,
+	field: string
+): Record<string, string> {
+	return Object.fromEntries([...values].map(([locale, entry]) => [locale, entry[field] ?? '']));
+}
+
+/** The name for `locale` by the console's one rule (`nameOf`). */
 export function nameFor(names: Record<string, string>, locale: string): string | null {
-	return names[locale] ?? names[getConfig().defaultLocale] ?? Object.values(names)[0] ?? null;
+	return nameOf(names, locale, getConfig().defaultLocale);
 }
 
 /**
@@ -280,18 +291,42 @@ export function nameFor(names: Record<string, string>, locale: string): string |
  * name is read in the caller's locale and stays in that one.
  */
 export function named(names: Record<string, string>, locale: string, slug: string): string {
-	const name = nameFor(names, locale);
-	return name === null ? slug : `\u201c${name}\u201d`;
+	return quoted(nameFor(names, locale), slug);
+}
+
+/** How much of a name a pending action's sentence quotes. */
+const QUOTED_MAX = 80;
+
+/**
+ * `named` for a type whose name is one untranslated column (a framework, a company).
+ *
+ * The agent asking may have written the name itself, freely, and the sentence
+ * is what the person confirms. So the name is one line, bounded, stripped of
+ * bidi controls that would reorder the sentence around it, and cannot close
+ * its own quotes: otherwise a title could carry a second sentence of its own.
+ */
+export function quoted(name: string | null, slug: string): string {
+	if (!name) return slug;
+	const line = name
+		.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+		.replace(/[\s\u0000-\u001f\u007f]+/g, ' ')
+		.replace(/[\u201c\u201d]/g, '"')
+		.trim();
+	const chars = [...line];
+	const shown =
+		chars.length > QUOTED_MAX ? `${chars.slice(0, QUOTED_MAX).join('').trimEnd()}\u2026` : line;
+	return shown ? `\u201c${shown}\u201d` : slug;
 }
 
 /**
  * The name an audit event records beside the slug: the default locale's, as
  * it read on the day, bounded like any short text. Staff-written content,
- * never a requester's data, so the meta invariant holds.
+ * never a requester's data, so the meta invariant holds. The cut never leaves
+ * half a surrogate pair: `meta` is jsonb, and Postgres refuses a lone one.
  */
 export function auditName(names: Record<string, string>): string | undefined {
 	const name = nameFor(names, getConfig().defaultLocale);
-	return name === null ? undefined : name.slice(0, SHORT_TEXT_MAX);
+	return name === null ? undefined : name.slice(0, SHORT_TEXT_MAX).replace(/[\ud800-\udbff]$/, '');
 }
 
 /**
@@ -301,7 +336,6 @@ export function auditName(names: Record<string, string>): string | undefined {
  */
 export async function createSlug(
 	db: Db,
-	table: PgTable,
 	column: PgColumn,
 	given: string | undefined,
 	name: string | null | undefined
@@ -314,5 +348,5 @@ export async function createSlug(
 			detail: `give a slug, or a name in the default locale (${getConfig().defaultLocale}) to make one from`
 		});
 	}
-	return freeSlug(db, table, column, base);
+	return freeSlug(db, column, base);
 }

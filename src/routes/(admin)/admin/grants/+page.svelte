@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import IdentityCell from '#lib/components/admin/IdentityCell.svelte';
@@ -197,7 +198,7 @@
 				data-testid="grant-blocked-{row.id}"
 			>
 				{m.admin_grant_blocked({
-					name: blocked.names[data.locale] ?? blocked.names[data.defaultLocale] ?? blocked.slug,
+					name: nameOf(blocked.names, data.locale, data.defaultLocale) ?? blocked.slug,
 					locales:
 						blocked.locales.length > 0
 							? ` (${m.admin_agreement_blocked_locales({ locales: blocked.locales.join(', ') })})`

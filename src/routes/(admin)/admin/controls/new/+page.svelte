@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -24,7 +25,13 @@
 	<Field
 		label={m.admin_title()}
 		hint={m.admin_create_locale_hint({ language: endonym(data.defaultLocale) })}
-		error={form?.field === 'title' ? m.admin_error_required() : null}
+		error={form?.field === 'title'
+			? m.admin_error_required()
+			: form?.field === 'slug'
+				? form.message === 'duplicate'
+					? m.admin_error_slug_taken()
+					: m.admin_error_slug_from_name()
+				: null}
 	>
 		<Input data-testid="control-title" name="title.{data.defaultLocale}" required />
 	</Field>
@@ -38,7 +45,7 @@
 		<Select data-testid="control-group" name="groupId" required>
 			{#each data.groups as group (group.id)}
 				<option value={group.id}>
-					{group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug}
+					{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
 				</option>
 			{/each}
 		</Select>

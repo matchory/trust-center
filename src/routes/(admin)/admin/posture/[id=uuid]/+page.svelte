@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SlugField from '#lib/components/admin/SlugField.svelte';
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -60,9 +62,7 @@
 	<input type="hidden" name="expectedUpdatedAt" value={data.statement.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_slug()} hint={m.admin_slug_hint()}>
-				<Input name="slug" value={data.statement.slug} />
-			</Field>
+			<SlugField value={data.statement.slug} {form} />
 
 			<Field label={m.admin_posture_status()} hint={m.admin_posture_status_hint()}>
 				<Select name="status" data-testid="posture-status">
@@ -95,7 +95,7 @@
 						<option value="">—</option>
 						{#each data.documents as doc (doc.id)}
 							<option value={doc.id} selected={doc.id === data.statement.linkDocumentId}>
-								{doc.titles[data.locale] ?? doc.titles[data.defaultLocale] ?? doc.slug}
+								{nameOf(doc.titles, data.locale, data.defaultLocale) ?? doc.slug}
 							</option>
 						{/each}
 					</Select>
@@ -142,12 +142,6 @@
 			<Field label={m.admin_posture_position()} hint={m.admin_posture_position_hint()}>
 				<Input name="position" type="number" value={data.statement.position} />
 			</Field>
-
-			{#if form?.field === 'slug'}
-				<p data-testid="error-slug" class="text-sm text-danger">
-					{form.message === 'duplicate' ? m.admin_error_slug_taken() : m.admin_error_slug()}
-				</p>
-			{/if}
 
 			<Button variant="primary" data-testid="posture-save-meta" class="justify-self-start">
 				{m.admin_save()}

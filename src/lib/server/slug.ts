@@ -54,10 +54,10 @@ export function slugFrom(text: string): string {
  * between this read and the insert: the unique index refuses it as a conflict
  * on `slug`, which is the honest answer to a race this rare.
  */
-export async function freeSlug(db: Db, table: PgTable, column: PgColumn, base: string) {
+export async function freeSlug(db: Db, column: PgColumn, base: string) {
 	const rows = await db
 		.select({ slug: column })
-		.from(table)
+		.from(column.table as PgTable)
 		.where(or(eq(column, base), like(column, `${base}-%`)));
 	const taken = new Set(rows.map((row) => row.slug as string));
 	if (!taken.has(base)) return base;

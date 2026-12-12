@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SlugField from '#lib/components/admin/SlugField.svelte';
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -274,17 +276,7 @@
 			<input type="hidden" name="expectedUpdatedAt" value={data.document.updatedAt.toISOString()} />
 			<Panel>
 				<div class="grid gap-3">
-					<Field
-						label={m.admin_slug()}
-						hint={m.admin_slug_hint()}
-						error={form?.field === 'slug'
-							? form.message === 'duplicate'
-								? m.admin_error_slug_taken()
-								: m.admin_error_slug()
-							: null}
-					>
-						<Input name="slug" value={data.document.slug} />
-					</Field>
+					<SlugField value={data.document.slug} {form} />
 
 					<!-- A category or a group fails one way: it was deleted after the
 					     page loaded, and the operation names the field
@@ -296,9 +288,7 @@
 						<Select name="categoryId">
 							{#each data.categories as category (category.id)}
 								<option value={category.id} selected={category.id === data.document.categoryId}>
-									{category.names[data.locale] ??
-										category.names[data.defaultLocale] ??
-										category.slug}
+									{nameOf(category.names, data.locale, data.defaultLocale) ?? category.slug}
 								</option>
 							{/each}
 						</Select>
@@ -329,7 +319,7 @@
 									value={group.id}
 									checked={data.groupIds.includes(group.id)}
 								/>
-								{group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug}
+								{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
 							</label>
 						{/each}
 						{#if data.groups.length === 0}
@@ -380,7 +370,7 @@
 						groupNames={Object.fromEntries(
 							data.groups.map((group) => [
 								group.id,
-								group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug
+								nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug
 							])
 						)}
 					/>

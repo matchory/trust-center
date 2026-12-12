@@ -20,7 +20,13 @@
 >
 	<Field
 		label={m.admin_framework()}
-		error={form?.field === 'framework' ? m.admin_error_required() : null}
+		error={form?.field === 'framework'
+			? m.admin_error_required()
+			: form?.field === 'slug'
+				? form.message === 'duplicate'
+					? m.admin_error_slug_taken()
+					: m.admin_error_slug_from_name()
+				: null}
 	>
 		<Input data-testid="certification-framework" name="framework" required />
 	</Field>

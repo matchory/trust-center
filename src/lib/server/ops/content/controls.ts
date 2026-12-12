@@ -25,6 +25,7 @@ import {
 	idListField,
 	lockCurrent,
 	named,
+	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
 	positionField,
@@ -70,14 +71,7 @@ const shownStatus = (status: string) =>
 
 /** A control's title per locale: the name a person reads it by. */
 const titlesOf = (db: Db, id: string) =>
-	namesOf(
-		db,
-		controlTranslation,
-		controlTranslation.controlId,
-		controlTranslation.locale,
-		controlTranslation.title,
-		id
-	);
+	namesOf(db, controlTranslation.controlId, controlTranslation.title, id);
 
 const TRANSLATED = { required: ['title'], optional: ['description'] } as const;
 
@@ -147,8 +141,9 @@ export const createControlOp = defineOperation({
 	output: controlAdmin,
 	run: async (ctx, input) => {
 		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
-		const titles = Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.title!]));
-		const slug = await createSlug(ctx.db, control, control.slug, input.slug, auditName(titles));
+		const titles = namesFromInput(values, 'title');
+		const name = auditName(titles);
+		const slug = await createSlug(ctx.db, control.slug, input.slug, name);
 		const id = await createControl(ctx.db, {
 			slug,
 			groupId: input.groupId,
@@ -158,7 +153,7 @@ export const createControlOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'control.created',
 			...audited(ctx, id),
-			meta: { slug, name: auditName(titles) }
+			meta: { slug, name }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -264,17 +259,18 @@ export const updateControlOp = defineOperation({
 		await updateControl(ctx.db, id, meta);
 		// The complete set every time, as the console submits it.
 		await setControlEvidence(ctx.db, id, evidence);
+		const shape = await adminShape(ctx.db, id);
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction('control', meta, (data) => data.published),
 			...audited(ctx, id),
 			meta: {
 				...meta,
-				name: auditName(await titlesOf(ctx.db, id)),
+				name: auditName(shape.titles),
 				evidenceIds: evidence,
 				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
 			}
 		});
-		return adminShape(ctx.db, id);
+		return shape;
 	}
 });
 
@@ -292,12 +288,13 @@ export const setControlTranslations = defineOperation({
 		const values = readTranslationInput(input.translations, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateControl(ctx.db, input.id, {});
+		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('control'),
 			...audited(ctx, input.id),
-			meta: { name: auditName(await titlesOf(ctx.db, input.id)), locales: [...values.keys()] }
+			meta: { name: auditName(shape.titles), locales: [...values.keys()] }
 		});
-		return adminShape(ctx.db, input.id);
+		return shape;
 	}
 });
 

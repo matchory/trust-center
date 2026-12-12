@@ -21,7 +21,13 @@
 			<Field
 				label={m.admin_name()}
 				hint={m.admin_create_locale_hint({ language: endonym(data.defaultLocale) })}
-				error={form?.field === 'name' ? m.admin_error_required() : null}
+				error={form?.field === 'name'
+					? m.admin_error_required()
+					: form?.field === 'slug'
+						? form.message === 'duplicate'
+							? m.admin_error_slug_taken()
+							: m.admin_error_slug_from_name()
+						: null}
 			>
 				<Input data-testid="agreement-name" name="name.{data.defaultLocale}" required />
 			</Field>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SlugField from '#lib/components/admin/SlugField.svelte';
+	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -47,17 +49,7 @@
 	/>
 	<Panel>
 		<div class="grid gap-3">
-			<Field
-				label={m.admin_slug()}
-				hint={m.admin_slug_hint()}
-				error={form?.field === 'slug'
-					? form.message === 'duplicate'
-						? m.admin_error_slug_taken()
-						: m.admin_error_slug()
-					: null}
-			>
-				<Input name="slug" value={data.certification.slug} />
-			</Field>
+			<SlugField value={data.certification.slug} {form} />
 
 			<Field label={m.admin_framework()}>
 				<Input name="framework" value={data.certification.framework} />
@@ -85,7 +77,7 @@
 					<option value="">—</option>
 					{#each data.documents as doc (doc.id)}
 						<option value={doc.id} selected={doc.id === data.certification.certificateDocumentId}>
-							{doc.titles[data.locale] ?? doc.titles[data.defaultLocale] ?? doc.slug}
+							{nameOf(doc.titles, data.locale, data.defaultLocale) ?? doc.slug}
 						</option>
 					{/each}
 				</Select>

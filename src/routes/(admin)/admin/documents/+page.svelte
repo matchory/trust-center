@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { nameOf } from '#lib/admin/names.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -49,7 +50,7 @@
 				href={localizePath(`/admin/documents/${doc.id}`, data.locale)}
 				class="font-medium underline underline-offset-4"
 			>
-				{doc.titles[data.locale] ?? doc.titles[data.defaultLocale] ?? doc.slug}
+				{nameOf(doc.titles, data.locale, data.defaultLocale) ?? doc.slug}
 			</a>
 		{:else if key === 'category'}{categoryName(doc.categoryId)}
 		{:else if key === 'tier'}{tierLabel(doc.tier, 'list')}

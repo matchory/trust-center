@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SlugField from '#lib/components/admin/SlugField.svelte';
 	import { enhance } from '$app/forms';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -42,17 +43,7 @@
 	<input type="hidden" name="expectedUpdatedAt" value={data.subprocessor.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
-			<Field
-				label={m.admin_slug()}
-				hint={m.admin_slug_hint()}
-				error={form?.field === 'slug'
-					? form.message === 'duplicate'
-						? m.admin_error_slug_taken()
-						: m.admin_error_slug()
-					: null}
-			>
-				<Input name="slug" value={data.subprocessor.slug} />
-			</Field>
+			<SlugField value={data.subprocessor.slug} {form} />
 
 			<Field label={m.admin_name()}>
 				<Input name="name" value={data.subprocessor.name} />

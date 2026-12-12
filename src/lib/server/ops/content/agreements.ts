@@ -37,6 +37,7 @@ import {
 	expectedUpdatedAt,
 	lockCurrent,
 	named,
+	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
 	readTranslationInput,
@@ -113,14 +114,7 @@ async function adminShape(db: Db, id: string) {
 
 /** A template's name per locale: what a requester and the console read it by. */
 const namesOfTemplate = (db: Db, id: string) =>
-	namesOf(
-		db,
-		ndaTemplateTranslation,
-		ndaTemplateTranslation.templateId,
-		ndaTemplateTranslation.locale,
-		ndaTemplateTranslation.name,
-		id
-	);
+	namesOf(db, ndaTemplateTranslation.templateId, ndaTemplateTranslation.name, id);
 
 /**
  * The names and descriptions a call writes, per locale. With the name the
@@ -210,20 +204,15 @@ export const createAgreement = defineOperation({
 	output: templateAdmin,
 	run: async (ctx, input) => {
 		const values = readTranslations(input.translations ?? {});
-		const names = Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.name!]));
-		const slug = await createSlug(
-			ctx.db,
-			ndaTemplate,
-			ndaTemplate.slug,
-			input.slug,
-			auditName(names)
-		);
+		const names = namesFromInput(values, 'name');
+		const name = auditName(names);
+		const slug = await createSlug(ctx.db, ndaTemplate.slug, input.slug, name);
 		const id = await createTemplate(ctx.db, { slug });
 		await writeTranslations(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'nda_template.created',
 			...audited(ctx, 'nda_template', id),
-			meta: { slug, name: auditName(names) }
+			meta: { slug, name }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -243,12 +232,13 @@ export const updateAgreement = defineOperation({
 		await updateTemplate(ctx.db, input.id, { slug: input.slug });
 		// A template has no published state, so the console's `saveMetaAction`
 		// always named this `.updated`.
+		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: 'nda_template.updated',
 			...audited(ctx, 'nda_template', input.id),
-			meta: { slug: input.slug, name: auditName(await namesOfTemplate(ctx.db, input.id)) }
+			meta: { slug: input.slug, name: auditName(shape.names) }
 		});
-		return adminShape(ctx.db, input.id);
+		return shape;
 	}
 });
 
@@ -265,15 +255,16 @@ export const setAgreementTranslations = defineOperation({
 		await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
 		const values = readTranslations(input.translations);
 		await writeTranslations(ctx.db, input.id, values);
+		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('nda_template'),
 			...audited(ctx, 'nda_template', input.id),
 			meta: {
-				name: auditName(await namesOfTemplate(ctx.db, input.id)),
+				name: auditName(shape.names),
 				locales: [...values.keys()]
 			}
 		});
-		return adminShape(ctx.db, input.id);
+		return shape;
 	}
 });
 
@@ -324,7 +315,7 @@ async function versionShape(db: Db, templateId: string, versionId: string) {
  * label is the template's name in the caller's locale, which the description
  * quotes.
  */
-async function lockedVersion(db: Db, versionId: string, locale: string) {
+async function lockedVersion(db: Db, versionId: string) {
 	const [row] = await db
 		.select({
 			templateId: ndaTemplateVersion.templateId,
@@ -339,11 +330,22 @@ async function lockedVersion(db: Db, versionId: string, locale: string) {
 		.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
 		.where(eq(ndaTemplateVersion.id, versionId))
 		.for('update', { of: ndaTemplateVersion });
-	if (!row) return null;
-	return { ...row, label: named(await namesOfTemplate(db, row.templateId), locale, row.slug) };
+	return row ?? null;
 }
 
-type LockedVersion = Awaited<ReturnType<typeof lockedVersion>>;
+/**
+ * The locked version with the agreement's name its pending action quotes. Only
+ * `current` needs it: `describe` is its one reader, so the runs that relock the
+ * version do not read the names again.
+ */
+async function labelledVersion(ctx: OpContext, versionId: string) {
+	const row = await lockedVersion(ctx.db, versionId);
+	if (!row) return null;
+	const names = await namesOfTemplate(ctx.db, row.templateId);
+	return { ...row, label: named(names, ctx.locale, row.slug) };
+}
+
+type LockedVersion = Awaited<ReturnType<typeof labelledVersion>>;
 
 /**
  * The version a publish or retire runs on, checked against what the caller
@@ -358,7 +360,7 @@ async function versionFor(
 	if (input.expectedUpdatedAt) {
 		await lockCurrent(ctx.db, ndaTemplateVersion, input.versionId, input.expectedUpdatedAt);
 	}
-	const row = await lockedVersion(ctx.db, input.versionId, ctx.locale);
+	const row = await lockedVersion(ctx.db, input.versionId);
 	if (!row) throw new OpError('not_found');
 	return row;
 }
@@ -417,7 +419,7 @@ export const setAgreementBody = defineOperation({
 		bodies: z.record(z.string(), textField(AGREEMENT_BODY_MAX))
 	}),
 	output: versionAdmin,
-	current: (ctx, input) => lockedVersion(ctx.db, input.versionId, ctx.locale),
+	current: (ctx, input) => labelledVersion(ctx, input.versionId),
 	// The next requester signs whatever a published version says, retired or
 	// not (spec §The table): the owner's decision is that its text waits for
 	// the person. A draft is shown to nobody, and a call with no text changes
@@ -441,7 +443,7 @@ export const setAgreementBody = defineOperation({
 		// `firstAcceptedAt` is set by acceptance without moving `updated_at`, so a
 		// pending change confirmed after somebody signed passes the version check
 		// above and is refused here, under the row's lock.
-		const row = (await lockedVersion(ctx.db, input.versionId, ctx.locale))!;
+		const row = (await lockedVersion(ctx.db, input.versionId))!;
 		if (row.firstAcceptedAt) {
 			throw new OpError('precondition', { field: 'body', detail: 'immutable' });
 		}
@@ -478,7 +480,7 @@ export const publishAgreementVersion = defineOperation({
 	input: versionInput,
 	output: versionAdmin,
 	current: async (ctx, input) => {
-		const row = await lockedVersion(ctx.db, input.versionId, ctx.locale);
+		const row = await labelledVersion(ctx, input.versionId);
 		if (!row) return null;
 		const bodies = await ctx.db
 			.select({ locale: ndaTemplateBody.locale })
@@ -531,7 +533,7 @@ export const retireAgreementVersion = defineOperation({
 	destructive: true,
 	input: versionInput,
 	output: versionAdmin,
-	current: (ctx, input) => lockedVersion(ctx.db, input.versionId, ctx.locale),
+	current: (ctx, input) => labelledVersion(ctx, input.versionId),
 	// Retiring changes what requesters are asked to sign, and can leave them
 	// with nothing to sign at all (spec §The table). A version that is
 	// missing, a draft, or already retired is refused or left as it is by

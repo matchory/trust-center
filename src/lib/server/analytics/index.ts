@@ -63,12 +63,21 @@ export const COMPANY_DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9
  * Named by its title in the default locale, else its slug: a person reads a
  * document by its title everywhere (12 Dec 2026), and the report, one document
  * with no reader's locale to pick, takes the default as the content events'
- * recorded names do. The title arrives by `titleOfDocument`'s join rather than
- * a subquery here, because this expression is also grouped by, and a locale
- * bound twice is two parameters Postgres will not call the same expression.
+ * recorded names do. The title arrives by `titleOfDocument`'s join.
  */
 const documentName = sql<string>`coalesce(
 	${documentTranslation.title},
+	${document.slug},
+	concat('deleted document ', ${auditEvent.meta}->>'documentId')
+)`;
+
+/**
+ * `documentName` without the title, for the console's rankings: they key and
+ * group on it, so it must name one document only, which a title does not (two
+ * documents may share one), and the insights page names each by its title in
+ * the reader's locale from this key.
+ */
+const documentKey = sql<string>`coalesce(
 	${document.slug},
 	concat('deleted document ', ${auditEvent.meta}->>'documentId')
 )`;
@@ -112,14 +121,13 @@ export async function downloads(
 				// has to agree with them (spec §4.1's disclosure names erasure as the
 				// reason a download can be missing — a deleted document must not
 				// become a second, unnamed reason).
-				slug: documentName,
+				slug: documentKey,
 				count: sql<number>`count(*)::int`
 			})
 			.from(auditEvent)
 			.leftJoin(document, documentOfEvent)
-			.leftJoin(documentTranslation, titleOfDocument())
 			.where(and(eq(auditEvent.action, 'document.downloaded'), gte(auditEvent.at, since)))
-			.groupBy(documentName)
+			.groupBy(documentKey)
 			.orderBy(desc(sql`count(*)`))
 			.limit(10)
 	]);
@@ -191,19 +199,19 @@ export async function demand(
 ): Promise<{ slug: string; requests: number }[]> {
 	const since = windowStart(days);
 
-	return db
-		.select({
-			slug: sql<string>`coalesce(${documentTranslation.title}, ${document.slug})`,
-			requests: sql<number>`count(*)::int`
-		})
-		.from(accessRequestDocument)
-		.innerJoin(accessRequest, eq(accessRequest.id, accessRequestDocument.requestId))
-		.innerJoin(document, eq(document.id, accessRequestDocument.documentId))
-		.leftJoin(documentTranslation, titleOfDocument())
-		.where(gte(accessRequest.createdAt, since))
-		.groupBy(document.id, documentTranslation.title)
-		.orderBy(desc(sql`count(*)`))
-		.limit(10);
+	return (
+		db
+			// The slug, as `downloads` ranks by `documentKey`: the page keys on it and
+			// names each document by its title in the reader's locale.
+			.select({ slug: document.slug, requests: sql<number>`count(*)::int` })
+			.from(accessRequestDocument)
+			.innerJoin(accessRequest, eq(accessRequest.id, accessRequestDocument.requestId))
+			.innerJoin(document, eq(document.id, accessRequestDocument.documentId))
+			.where(gte(accessRequest.createdAt, since))
+			.groupBy(document.slug)
+			.orderBy(desc(sql`count(*)`))
+			.limit(10)
+	);
 }
 
 export type CompanyDetail = {
@@ -248,6 +256,11 @@ export type CompanyDetail = {
 	}[];
 	downloads: {
 		slug: string;
+		/**
+		 * What tells two rows apart: `slug` is a title two documents may share, and
+		 * a "Download all" writes its events in one transaction, so at one `at`.
+		 */
+		documentId: string;
 		at: Date;
 		version: number | null;
 		requesterId: string;
@@ -343,6 +356,7 @@ export async function companyDetail(db: Db, domain: string): Promise<CompanyDeta
 		db
 			.select({
 				slug: documentName,
+				documentId: sql<string>`${auditEvent.meta}->>'documentId'`,
 				at: auditEvent.at,
 				version: sql<number | null>`(${auditEvent.meta}->>'version')::int`,
 				// Text, not a foreign key — `auditEvent.actorId` names no `references()`,

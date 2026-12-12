@@ -18,7 +18,16 @@
 	use:enhance={guardSubmit}
 	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
 >
-	<Field label={m.admin_name()} error={form?.field === 'name' ? m.admin_error_required() : null}>
+	<Field
+		label={m.admin_name()}
+		error={form?.field === 'name'
+			? m.admin_error_required()
+			: form?.field === 'slug'
+				? form.message === 'duplicate'
+					? m.admin_error_slug_taken()
+					: m.admin_error_slug_from_name()
+				: null}
+	>
 		<Input data-testid="subprocessor-name" name="name" required />
 	</Field>
 
