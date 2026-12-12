@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { slugError } from '#lib/admin/form-failures.ts';
 	import { enhance } from '$app/forms';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
@@ -43,10 +44,8 @@
 				: undefined}
 			error={form?.field === 'question' && failed
 				? m.admin_error_required()
-				: form?.field === 'slug' && locale === data.defaultLocale
-					? form.message === 'duplicate'
-						? m.admin_error_slug_taken()
-						: m.admin_error_slug_from_name()
+				: locale === data.defaultLocale
+					? slugError(form, m.admin_error_slug_from_name())
 					: null}
 		>
 			<Input
