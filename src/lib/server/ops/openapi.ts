@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AnyOperation } from './define';
+import { OP_ERROR_REASONS } from './errors';
 import { OP_ERROR_STATUS } from './http';
 
 const ERROR = { $ref: '#/components/schemas/OpError' };
@@ -120,6 +121,7 @@ export function openApiDocument(baseUrl: string, operations: AnyOperation[]) {
 						field: { type: 'string' },
 						locale: { type: 'string' },
 						detail: { type: 'string' },
+						reason: { type: 'string', enum: [...OP_ERROR_REASONS] },
 						pendingActionId: { type: 'string', format: 'uuid' }
 					}
 				}

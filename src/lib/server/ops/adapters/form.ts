@@ -3,8 +3,18 @@ import type { z } from 'zod';
 import type { AdminActionFailure } from '../../admin/actions';
 import { clientIp } from '../../http/client-ip';
 import type { AnyOperation, Operation } from '../define';
-import { OpError } from '../errors';
+import { OpError, type OpErrorReason } from '../errors';
 import { runOperation } from '../run';
+
+/**
+ * An input's refusal reason as the console's pages name it in `message`, for
+ * the reasons a page words. A list past its bound (`too_many`) is not one yet,
+ * so it stays the field's plain refusal, as before reasons existed.
+ */
+const CONSOLE_REASON: Partial<Record<OpErrorReason, string>> = {
+	too_long: 'too-long',
+	nul: 'nul'
+};
 
 /**
  * An operation's failure, as the console has always said it (operations spec
@@ -24,7 +34,9 @@ export function formFailure(
 			// input is named `evidence`, not `evidence.0`.
 			return fail<AdminActionFailure>(400, {
 				field: cause.field?.split('.')[0] || fallbackField,
-				...(cause.locale !== undefined && { locale: cause.locale })
+				...(cause.locale !== undefined && { locale: cause.locale }),
+				...(cause.reason &&
+					CONSOLE_REASON[cause.reason] && { message: CONSOLE_REASON[cause.reason] })
 			});
 		case 'conflict': {
 			const field = cause.field ?? fallbackField;
