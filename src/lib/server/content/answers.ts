@@ -40,6 +40,8 @@ export interface PublicAnswer {
 export interface PublicAnswerGroup {
 	slug: string;
 	name: string;
+	/** The locale the name is written in, for the fallback notice. */
+	nameLocale: string;
 	isFallback: boolean;
 	answers: PublicAnswer[];
 }
@@ -114,6 +116,7 @@ export async function listPublicAnswers(
 		const group: PublicAnswerGroup = {
 			slug: slugByCategory.get(categoryId)!,
 			name: name.value,
+			nameLocale: name.locale,
 			isFallback: name.isFallback,
 			answers: []
 		};

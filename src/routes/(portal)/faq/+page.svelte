@@ -65,7 +65,10 @@
 {:else}
 	{#each data.groups as group (group.slug)}
 		<section class="mb-12" data-testid="faq-category-{group.slug}">
-			<h2 class="mb-4 p-group">{group.name}</h2>
+			<h2 class="mb-4 flex flex-wrap items-baseline gap-x-3 p-group">
+				{group.name}
+				{#if group.isFallback}<FallbackNotice locale={group.nameLocale} />{/if}
+			</h2>
 
 			<div class="p-card divide-y divide-line overflow-hidden bg-panel">
 				{#each group.answers as item (item.id)}
