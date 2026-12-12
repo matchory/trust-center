@@ -1,7 +1,12 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { readSheetRows, SheetTooLarge, WorkbookRefused } from '../../src/lib/server/answers/sheet';
+import {
+	readSheetRows,
+	SheetTooLarge,
+	WorkbookRefused,
+	WorkbookTooLarge
+} from '../../src/lib/server/answers/sheet';
 
 const OPTS = { questionColumn: 'A', answerColumn: 'B', skipRows: 0, maxRows: 2000 };
 
@@ -128,10 +133,17 @@ describe('readSheetRows', () => {
 
 	it('refuses a workbook that inflates past the cap, by counting what it inflates to', async () => {
 		const zip = new JSZip();
-		// 60 MB of zeros deflate to about 60 KB, whatever size the zip declares.
-		zip.file('bomb.bin', Buffer.alloc(60 * 1024 * 1024), { compression: 'DEFLATE' });
+		// 11 MB of zeros deflate to about 11 KB, whatever size the zip declares.
+		zip.file('bomb.bin', Buffer.alloc(11 * 1024 * 1024), { compression: 'DEFLATE' });
 		const bomb = new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
 		expect(bomb.length).toBeLessThan(1024 * 1024);
-		await expect(readSheetRows(bomb, 'xlsx', OPTS)).rejects.toThrow(WorkbookRefused);
+		await expect(readSheetRows(bomb, 'xlsx', OPTS)).rejects.toThrow(WorkbookTooLarge);
+	});
+
+	it('refuses a workbook of more than a thousand parts, however small', async () => {
+		const zip = new JSZip();
+		for (let i = 0; i < 1001; i++) zip.file(`part${i}.xml`, '<x/>');
+		const bytes = new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
+		await expect(readSheetRows(bytes, 'xlsx', OPTS)).rejects.toThrow(WorkbookRefused);
 	});
 });

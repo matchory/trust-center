@@ -680,6 +680,7 @@
 	"admin_import_error_file": "Wählen Sie eine xlsx- oder csv-Datei.",
 	"admin_import_error_type": "Nur .xlsx- und .csv-Dateien können importiert werden.",
 	"admin_import_error_unreadable": "Diese Datei konnte nicht als Tabelle gelesen werden.",
+	"admin_import_error_unpacked": "Diese Arbeitsmappe ist entpackt größer als {max} MB, mehr als ein Import liest. Speichern Sie das Blatt mit den Fragen als eigene Arbeitsmappe oder als csv.",
 	"admin_import_error_sheet": "Die Datei hat kein Blatt mit diesem Namen.",
 	"admin_import_error_no_rows": "Es gibt keine Zeilen mit Frage oder Antwort.",
 	"admin_import_error_too_many": "Zu viele Zeilen: Es lassen sich höchstens {max} auf einmal importieren.",

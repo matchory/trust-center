@@ -2,9 +2,11 @@ import { fail } from '@sveltejs/kit';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import {
 	IMPORT_ROWS_MAX,
+	INFLATED_MAX_MB,
 	readSheetRows,
 	SheetTooLarge,
-	SheetUnreadable
+	SheetUnreadable,
+	WorkbookTooLarge
 } from '#lib/server/answers/sheet.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
@@ -45,6 +47,7 @@ export const load: PageServerLoad = async () => ({
 	categories: await listAnswerCategories(getDb()),
 	locales: getConfig().locales,
 	maxMb: Math.floor(maxBytes() / MB),
+	unpackedMaxMb: INFLATED_MAX_MB,
 	maxRows: IMPORT_ROWS_MAX
 });
 
@@ -106,6 +109,7 @@ export const actions: Actions = {
 			});
 		} catch (cause) {
 			if (cause instanceof SheetTooLarge) return refuse('file', 'too-many-rows');
+			if (cause instanceof WorkbookTooLarge) return refuse('file', 'unpacked');
 			// Only the parser runs here, so whatever it throws is a file it could
 			// not read; a missing sheet is the one reason worth naming.
 			if (cause instanceof SheetUnreadable) return refuse('sheet', 'sheet');

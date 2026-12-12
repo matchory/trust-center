@@ -5,19 +5,30 @@ import JSZip from 'jszip';
 /** More non-empty rows than the import takes in one go; the caller says how many it allows. */
 export class SheetTooLarge extends Error {}
 
-/** The file is not a workbook this server will open (not a zip, or one built to exhaust memory). */
+/** The file is not a workbook this server will open (not a zip, or one of thousands of parts). */
 export class WorkbookRefused extends Error {}
+
+/**
+ * The workbook unpacks to more than `INFLATED_MAX_MB`. Its own class so the
+ * page can say so: told the file "could not be read", a person would retry the
+ * same file instead of splitting it.
+ */
+export class WorkbookTooLarge extends Error {}
 
 /** What one import takes: the operation's bound and the page's, one number. */
 export const IMPORT_ROWS_MAX = 2000;
 
 /**
- * Inflated bytes a workbook may hold in all. A 5 MB upload can be a zip bomb
- * that inflates about a thousandfold, and exceljs inflates every entry fully
- * into memory before it reads a cell; the single-container server would be
- * killed, not refused. A real questionnaire is well under 10 MB inflated.
+ * Inflated megabytes a workbook may hold in all. A 5 MB upload can be a zip
+ * bomb that inflates about a thousandfold, and exceljs inflates every entry
+ * fully into memory before it reads a cell; the single-container server would
+ * be killed, not refused. The cap is on the heap exceljs builds, not on the
+ * bytes: measured, it holds about thirty times what it inflates (10 MB took
+ * about 300 MB of heap, 45 MB took 1.42 GB), so 10 MB is what one import may
+ * cost a small container. A real questionnaire is well under it.
  */
-const INFLATED_MAX = 50 * 1024 * 1024;
+export const INFLATED_MAX_MB = 10;
+const INFLATED_MAX = INFLATED_MAX_MB * 1024 * 1024;
 /** A workbook has tens of entries (parts, sheets, styles); thousands is not one. */
 const ENTRIES_MAX = 1000;
 
@@ -42,7 +53,7 @@ async function assertInflatedWithinBounds(bytes: Uint8Array): Promise<void> {
 				total += chunk.length;
 				if (total > INFLATED_MAX) {
 					(stream as Readable).destroy();
-					reject(new WorkbookRefused('too large once unpacked'));
+					reject(new WorkbookTooLarge('too large once unpacked'));
 				}
 			});
 			stream.on('end', resolve);

@@ -1,4 +1,5 @@
 import { eq, like } from 'drizzle-orm';
+import JSZip from 'jszip';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -175,4 +176,23 @@ test('a questionnaire is checked first, then imported as unpublished drafts', as
 		await db.delete(answer).where(eq(answer.categoryId, category!.id));
 		await db.delete(answerCategory).where(eq(answerCategory.id, category!.id));
 	}
+});
+
+test('a workbook that unpacks past the bound is refused with that reason', async ({ page }) => {
+	// Eleven megabytes of zeros deflate to a few kilobytes: the upload is small,
+	// what it unpacks to is not, and that is what the page has to say.
+	const zip = new JSZip();
+	zip.file('xl/bomb.bin', Buffer.alloc(11 * 1024 * 1024), { compression: 'DEFLATE' });
+	const buffer = await zip.generateAsync({ type: 'nodebuffer' });
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/faq/import');
+	await page.getByTestId('import-file').setInputFiles({
+		name: 'questionnaire.xlsx',
+		mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+		buffer
+	});
+	await page.getByTestId('import-submit').click();
+	await expect(page.getByTestId('import-file-error')).toContainText(
+		'This workbook unpacks to more than 10 MB'
+	);
 });
