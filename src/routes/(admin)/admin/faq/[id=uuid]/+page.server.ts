@@ -4,12 +4,19 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
 import { getAnswerForAdmin, listAnswerOwners } from '#lib/server/content/answers.ts';
+import { listCertificationsForAdmin } from '#lib/server/content/certifications.ts';
+import { listControlsForAdmin } from '#lib/server/content/controls.ts';
+import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
 import {
+	addAnswerVariantOp,
 	deleteAnswerOp,
+	deleteAnswerVariantOp,
 	markAnswerReviewed,
 	setAnswerAutoSend,
+	setAnswerFrameworkRefsOp,
+	setAnswerReferencesOp,
 	setAnswerTranslations,
 	updateAnswerOp
 } from '#lib/server/ops/content/answers.ts';
@@ -17,9 +24,12 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
-	const [item, categories] = await Promise.all([
-		getAnswerForAdmin(db, params.id),
-		listAnswerCategories(db)
+	const [item, categories, controls, documents, certifications] = await Promise.all([
+		getAnswerForAdmin(db, params.id, locals.locale),
+		listAnswerCategories(db),
+		listControlsForAdmin(db),
+		listDocumentsForAdmin(db),
+		listCertificationsForAdmin(db)
 	]);
 	if (!item) error(404, 'Answer not found');
 	const owners = await listAnswerOwners(db, item.ownerStaffId);
@@ -27,6 +37,17 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		answer: item,
 		categories,
 		owners,
+		// What an answer may cite, named as the reader reads each (the control
+		// evidence select's pattern); a certification's name is its framework.
+		referenceChoices: {
+			control: controls.map((row) => ({ id: row.id, names: row.titles, slug: row.slug })),
+			document: documents.map((row) => ({ id: row.id, names: row.titles, slug: row.slug })),
+			certification: certifications.map((row) => ({
+				id: row.id,
+				names: { [locals.locale]: row.framework },
+				slug: row.slug
+			}))
+		},
 		breadcrumb:
 			nameOf(namesFrom(item.translations, 'question'), locals.locale, getConfig().defaultLocale) ??
 			item.slug
@@ -78,6 +99,50 @@ export const actions: Actions = {
 			translations: translationsFromForm(form, getConfig().locales, ['question', 'answer'])
 		}),
 		fallbackField: 'question'
+	}),
+
+	addVariant: formAction(addAnswerVariantOp, {
+		read: (form, event) => ({
+			id: event.params.id,
+			locale: form.get('locale'),
+			question: form.get('question')
+		}),
+		fallbackField: 'question'
+	}),
+
+	deleteVariant: formAction(deleteAnswerVariantOp, {
+		read: (form, event) => ({ id: event.params.id, variantId: form.get('variantId') }),
+		fallbackField: 'question'
+	}),
+
+	saveReferences: formAction(setAnswerReferencesOp, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			// The complete set every time, so an empty selection clears it. Each
+			// value is `kind:id`; the operation parses the id as a uuid.
+			references: form.getAll('reference').map((value) => {
+				const [kind, ...id] = String(value).split(':');
+				return { kind, targetId: id.join(':') };
+			})
+		}),
+		fallbackField: 'references'
+	}),
+
+	saveFrameworkRefs: formAction(setAnswerFrameworkRefsOp, {
+		read: (form, event) => {
+			const frameworks = form.getAll('framework');
+			return {
+				id: event.params.id,
+				expectedUpdatedAt: form.get('expectedUpdatedAt'),
+				// Paired by position; a row left blank is no mapping.
+				refs: form
+					.getAll('ref')
+					.map((ref, index) => ({ framework: frameworks[index], ref: String(ref).trim() }))
+					.filter((item) => item.ref !== '')
+			};
+		},
+		fallbackField: 'refs'
 	}),
 
 	// Either way the operator lands on the list.

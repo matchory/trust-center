@@ -1,6 +1,12 @@
-import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { type AnswerState, answerState } from '../../answers/state';
-import { DEFAULT_REVIEW_INTERVAL_DAYS, type AnswerTier } from '../../content-types';
+import { nameOf } from '../../admin/names';
+import {
+	DEFAULT_REVIEW_INTERVAL_DAYS,
+	type AnswerReferenceKind,
+	type AnswerTier,
+	type Framework
+} from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
@@ -9,12 +15,16 @@ import {
 	answer,
 	answerCategory,
 	answerCategoryTranslation,
+	answerFrameworkRef,
 	answerOutcome,
 	answerReference,
 	answerTranslation,
+	answerVariant,
 	certification,
 	control,
+	controlTranslation,
 	document,
+	documentTranslation,
 	staffUser
 } from '../db/schema';
 
@@ -154,6 +164,10 @@ export interface AdminAnswer {
 	reviewedAt: Date | null;
 	autoSendApprovedAt: Date | null;
 	state: AnswerState;
+	variants: { id: string; locale: string; question: string; source: string }[];
+	/** Only references whose target still exists, named in the reader's locale. */
+	references: { kind: AnswerReferenceKind; targetId: string; label: string }[];
+	frameworkRefs: { framework: Framework; ref: string }[];
 	translations: { locale: string; question: string; answer: string }[];
 	questions: Record<string, string>;
 	/** What an operation's `expectedUpdatedAt` is compared with. */
@@ -161,11 +175,20 @@ export interface AdminAnswer {
 }
 
 /**
- * How many of each answer's references still point at something: a control, a
- * document or a certification that has been deleted leaves its row behind
- * (`target_id` is no foreign key, there being three target tables), and a
- * dangling row is not a citation. Answers with none are absent from the map.
+ * A reference whose target still exists: a control, a document or a
+ * certification that has been deleted leaves its row behind (`target_id` is no
+ * foreign key, there being three target tables), and a dangling row is not a
+ * citation.
  */
+function liveReference(): SQL {
+	return sql`(
+		(${answerReference.kind} = 'control' AND EXISTS (SELECT 1 FROM ${control} WHERE ${control.id} = ${answerReference.targetId}))
+		OR (${answerReference.kind} = 'document' AND EXISTS (SELECT 1 FROM ${document} WHERE ${document.id} = ${answerReference.targetId}))
+		OR (${answerReference.kind} = 'certification' AND EXISTS (SELECT 1 FROM ${certification} WHERE ${certification.id} = ${answerReference.targetId}))
+	)`;
+}
+
+/** How many of each answer's references still point at something; answers with none are absent. */
 export async function countAnswerReferences(
 	db: Db,
 	answerIds: string[]
@@ -174,18 +197,84 @@ export async function countAnswerReferences(
 	const rows = await db
 		.select({ answerId: answerReference.answerId, count: sql<number>`count(*)::int` })
 		.from(answerReference)
-		.where(
-			and(
-				inArray(answerReference.answerId, answerIds),
-				sql`(
-					(${answerReference.kind} = 'control' AND EXISTS (SELECT 1 FROM ${control} WHERE ${control.id} = ${answerReference.targetId}))
-					OR (${answerReference.kind} = 'document' AND EXISTS (SELECT 1 FROM ${document} WHERE ${document.id} = ${answerReference.targetId}))
-					OR (${answerReference.kind} = 'certification' AND EXISTS (SELECT 1 FROM ${certification} WHERE ${certification.id} = ${answerReference.targetId}))
-				)`
-			)
-		)
+		.where(and(inArray(answerReference.answerId, answerIds), liveReference()))
 		.groupBy(answerReference.answerId);
 	return new Map(rows.map((row) => [row.answerId, row.count]));
+}
+
+/**
+ * The references that still point at something, named for a person: a control
+ * or document by its title in their locale (else the default's, else any), a
+ * certification by its framework, which is its one untranslated name.
+ */
+async function listAnswerReferences(
+	db: Db,
+	answerIds: string[],
+	locale: string,
+	defaultLocale: string
+) {
+	const rows = await db
+		.select({
+			answerId: answerReference.answerId,
+			kind: answerReference.kind,
+			targetId: answerReference.targetId
+		})
+		.from(answerReference)
+		.where(and(inArray(answerReference.answerId, answerIds), liveReference()))
+		.orderBy(asc(answerReference.kind), asc(answerReference.targetId));
+	const idsOf = (kind: string) =>
+		rows.filter((row) => row.kind === kind).map((row) => row.targetId);
+	const [controls, documents, certifications] = await Promise.all([
+		db
+			.select({
+				id: controlTranslation.controlId,
+				locale: controlTranslation.locale,
+				name: controlTranslation.title
+			})
+			.from(controlTranslation)
+			.where(inArray(controlTranslation.controlId, idsOf('control'))),
+		db
+			.select({
+				id: documentTranslation.documentId,
+				locale: documentTranslation.locale,
+				name: documentTranslation.title
+			})
+			.from(documentTranslation)
+			.where(inArray(documentTranslation.documentId, idsOf('document'))),
+		db
+			.select({
+				id: certification.id,
+				slug: certification.slug,
+				framework: certification.framework
+			})
+			.from(certification)
+			.where(inArray(certification.id, idsOf('certification')))
+	]);
+	const names = (translations: { id: string; locale: string; name: string }[]) => {
+		const byId = groupByKey(translations, (row) => row.id);
+		return (id: string) =>
+			nameOf(
+				Object.fromEntries((byId.get(id) ?? []).map((row) => [row.locale, row.name])),
+				locale,
+				defaultLocale
+			);
+	};
+	const control_ = names(controls);
+	const document_ = names(documents);
+	const certificationNames = new Map(
+		certifications.map((row) => [row.id, row.framework || row.slug])
+	);
+	return rows.map((row) => ({
+		answerId: row.answerId,
+		kind: row.kind as AnswerReferenceKind,
+		targetId: row.targetId,
+		label:
+			(row.kind === 'control'
+				? control_(row.targetId)
+				: row.kind === 'document'
+					? document_(row.targetId)
+					: certificationNames.get(row.targetId)) ?? row.targetId
+	}));
 }
 
 /**
@@ -210,7 +299,11 @@ async function countAnswerOutcomes(db: Db, answerIds: string[]) {
 	return counts;
 }
 
-export async function listAnswersForAdmin(db: Db, now = new Date()): Promise<AdminAnswer[]> {
+export async function listAnswersForAdmin(
+	db: Db,
+	now = new Date(),
+	locale = getConfig().defaultLocale
+): Promise<AdminAnswer[]> {
 	const rows = await db
 		.select({ answer })
 		.from(answer)
@@ -234,11 +327,24 @@ export async function listAnswersForAdmin(db: Db, now = new Date()): Promise<Adm
 		);
 	const byAnswer = groupByKey(translations, (row) => row.answerId);
 	const ids = rows.map(({ answer: row }) => row.id);
-	const [outcomes, references] = await Promise.all([
-		countAnswerOutcomes(db, ids),
-		countAnswerReferences(db, ids)
-	]);
 	const { defaultLocale } = getConfig();
+	const [outcomes, references, variants, frameworkRefs] = await Promise.all([
+		countAnswerOutcomes(db, ids),
+		listAnswerReferences(db, ids, locale, defaultLocale),
+		db
+			.select()
+			.from(answerVariant)
+			.where(inArray(answerVariant.answerId, ids))
+			.orderBy(asc(answerVariant.createdAt), asc(answerVariant.id)),
+		db
+			.select()
+			.from(answerFrameworkRef)
+			.where(inArray(answerFrameworkRef.answerId, ids))
+			.orderBy(asc(answerFrameworkRef.framework), asc(answerFrameworkRef.ref))
+	]);
+	const variantsByAnswer = groupByKey(variants, (row) => row.answerId);
+	const referencesByAnswer = groupByKey(references, (row) => row.answerId);
+	const frameworkRefsByAnswer = groupByKey(frameworkRefs, (row) => row.answerId);
 
 	return rows.map(({ answer: row }) => {
 		const mine = byAnswer.get(row.id) ?? [];
@@ -267,11 +373,26 @@ export async function listAnswersForAdmin(db: Db, now = new Date()): Promise<Adm
 				reviewedAt: row.reviewedAt,
 				reviewIntervalDays: row.reviewIntervalDays ?? DEFAULT_REVIEW_INTERVAL_DAYS,
 				answerLength: text,
-				references: references.get(row.id) ?? 0,
+				references: (referencesByAnswer.get(row.id) ?? []).length,
 				published: row.published,
 				autoSendApprovedAt: row.autoSendApprovedAt,
 				now
 			}),
+			variants: (variantsByAnswer.get(row.id) ?? []).map((item) => ({
+				id: item.id,
+				locale: item.locale,
+				question: item.question,
+				source: item.source
+			})),
+			references: (referencesByAnswer.get(row.id) ?? []).map(({ kind, targetId, label }) => ({
+				kind,
+				targetId,
+				label
+			})),
+			frameworkRefs: (frameworkRefsByAnswer.get(row.id) ?? []).map((item) => ({
+				framework: item.framework as Framework,
+				ref: item.ref
+			})),
 			translations: mine.map((item) => ({
 				locale: item.locale,
 				question: item.question,
@@ -300,8 +421,12 @@ export async function listAnswerOwners(
 		.map(({ id, name }) => ({ id, name }));
 }
 
-export async function getAnswerForAdmin(db: Db, id: string): Promise<AdminAnswer | null> {
-	return (await listAnswersForAdmin(db)).find((row) => row.id === id) ?? null;
+export async function getAnswerForAdmin(
+	db: Db,
+	id: string,
+	locale?: string
+): Promise<AdminAnswer | null> {
+	return (await listAnswersForAdmin(db, new Date(), locale)).find((row) => row.id === id) ?? null;
 }
 
 export async function createAnswer(
@@ -372,4 +497,88 @@ export async function setAnswerTranslation(
 			target: [answerTranslation.answerId, answerTranslation.locale],
 			set: values
 		});
+}
+
+/** Whether any target names nothing: the set's own check, since `target_id` has no foreign key. */
+export async function missingReferenceTargets(
+	db: Db,
+	references: { kind: AnswerReferenceKind; targetId: string }[]
+): Promise<boolean> {
+	const table = { control, document, certification } as const;
+	for (const kind of ['control', 'document', 'certification'] as const) {
+		const ids = [
+			...new Set(references.filter((item) => item.kind === kind).map((item) => item.targetId))
+		];
+		if (ids.length === 0) continue;
+		const found = await db
+			.select({ id: table[kind].id })
+			.from(table[kind])
+			.where(inArray(table[kind].id, ids));
+		if (found.length !== ids.length) return true;
+	}
+	return false;
+}
+
+/** The complete set, replaced: an empty one clears it. */
+export async function setAnswerReferences(
+	db: Db,
+	answerId: string,
+	references: { kind: AnswerReferenceKind; targetId: string }[]
+): Promise<void> {
+	await db.delete(answerReference).where(eq(answerReference.answerId, answerId));
+	if (references.length > 0) {
+		await db.insert(answerReference).values(references.map((item) => ({ answerId, ...item })));
+	}
+}
+
+/**
+ * The complete set, replaced. Returns false, writing nothing that survives the
+ * caller's transaction, when a ref is already mapped to another answer: one
+ * answer per framework question, the key being the question.
+ */
+export async function setAnswerFrameworkRefs(
+	db: Db,
+	answerId: string,
+	refs: { framework: Framework; ref: string }[]
+): Promise<boolean> {
+	await db.delete(answerFrameworkRef).where(eq(answerFrameworkRef.answerId, answerId));
+	if (refs.length === 0) return true;
+	const written = await db
+		.insert(answerFrameworkRef)
+		.values(refs.map((item) => ({ answerId, ...item })))
+		.onConflictDoNothing()
+		.returning({ ref: answerFrameworkRef.ref });
+	return written.length === refs.length;
+}
+
+/** False when the variant is already there (same answer, locale and normalised question). */
+export async function addAnswerVariant(
+	db: Db,
+	input: {
+		answerId: string;
+		locale: string;
+		question: string;
+		normalized: string;
+		source: 'staff' | 'agent' | 'import';
+	}
+): Promise<boolean> {
+	const written = await db
+		.insert(answerVariant)
+		.values(input)
+		.onConflictDoNothing()
+		.returning({ id: answerVariant.id });
+	return written.length > 0;
+}
+
+/** The deleted variant's locale, or null when this answer has no such variant. */
+export async function deleteAnswerVariant(
+	db: Db,
+	answerId: string,
+	variantId: string
+): Promise<string | null> {
+	const [row] = await db
+		.delete(answerVariant)
+		.where(and(eq(answerVariant.id, variantId), eq(answerVariant.answerId, answerId)))
+		.returning({ locale: answerVariant.locale });
+	return row?.locale ?? null;
 }

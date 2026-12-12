@@ -29,6 +29,7 @@ export const AUDIT_VERB_TONE = {
 	approved: 'ok',
 	asserted: 'ok',
 	auto_send_approved: 'ok',
+	variant_added: 'ok',
 	// Claude collected an access token with an identity assertion.
 	assertion_exchanged: 'ok',
 	// An agent collected the tokens its person consented to.
@@ -92,6 +93,9 @@ export const AUDIT_VERB_TONE = {
 	refresh_reissued: 'neutral',
 	requested: 'neutral',
 	reviewed: 'neutral',
+	references_set: 'neutral',
+	framework_refs_set: 'neutral',
+	variant_deleted: 'neutral',
 	response_time_set: 'neutral',
 	sign_in_requested: 'neutral',
 	signed_out: 'neutral',

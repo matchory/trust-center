@@ -182,6 +182,28 @@ export const CHECKS = [
 		fields: ['documents.upload_file:filename']
 	},
 
+	// --- Answer library: a variant's question, and the lists an answer cites ----
+	{
+		table: 'answer_variant',
+		column: 'question',
+		bound: 500,
+		fields: ['answers.add_variant:question']
+	},
+	{
+		table: 'answer_reference',
+		column: 'answer_id',
+		bound: 20,
+		count: true,
+		fields: ['answers.set_references:references']
+	},
+	{
+		table: 'answer_framework_ref',
+		column: 'answer_id',
+		bound: 50,
+		count: true,
+		fields: ['answers.set_framework_refs:refs']
+	},
+
 	// --- Lists of ids (ID_LIST_MAX) ------------------------------------------
 	{
 		table: 'control_evidence',

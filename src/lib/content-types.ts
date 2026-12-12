@@ -35,6 +35,7 @@ export const VARIANT_SOURCES = ['staff', 'agent', 'import'] as const;
 export const FRAMEWORKS = ['caiq-v4', 'hecvat'] as const;
 export type Framework = (typeof FRAMEWORKS)[number];
 export const ANSWER_REFERENCE_KINDS = ['control', 'document', 'certification'] as const;
+export type AnswerReferenceKind = (typeof ANSWER_REFERENCE_KINDS)[number];
 export const DEFAULT_REVIEW_INTERVAL_DAYS = 365;
 export const UPDATE_KINDS = ['document', 'subprocessor', 'certification', 'advisory'] as const;
 export type UpdateKind = (typeof UPDATE_KINDS)[number];

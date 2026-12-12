@@ -271,6 +271,13 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'answer.reviewed': ['name', 'confirmedVia'],
 	'answer.auto_send_approved': ['name', 'confirmedVia'],
 	'answer.auto_send_revoked': ['name', 'confirmedVia'],
+	// Variants, references and framework mappings: the question text and the
+	// targets are the rows' own; the event says which answer, in which locale,
+	// and how many.
+	'answer.variant_added': ['name', 'locale'],
+	'answer.variant_deleted': ['name', 'locale'],
+	'answer.references_set': ['name', 'count'],
+	'answer.framework_refs_set': ['name', 'count'],
 	'answer.translation.updated': ['name', 'locales'],
 	'answer.deleted': ['name', 'confirmedVia'],
 

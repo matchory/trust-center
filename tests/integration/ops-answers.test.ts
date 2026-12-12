@@ -882,15 +882,20 @@ describe('an answer is named by its question', () => {
 					row('rejected_match', 'staff'),
 					row('rejected_answer', 'buyer_agent')
 				]);
-			// One reference to a control that exists, one to nothing.
-			const [control] = await db.select({ id: schema.control.id }).from(schema.control).limit(1);
-			if (control) {
-				await db.insert(schema.answerReference).values({
-					answerId: created.id,
-					kind: 'control',
-					targetId: control.id
-				});
-			}
+			// One reference to a control this test creates, one to nothing.
+			const [group] = await db
+				.insert(schema.controlGroup)
+				.values({ slug: `ops-answers-group-${randomUUID().slice(0, 8)}` })
+				.returning({ id: schema.controlGroup.id });
+			const [control] = await db
+				.insert(schema.control)
+				.values({ slug: `ops-answers-control-${randomUUID().slice(0, 8)}`, groupId: group!.id })
+				.returning({ id: schema.control.id });
+			await db.insert(schema.answerReference).values({
+				answerId: created.id,
+				kind: 'control',
+				targetId: control!.id
+			});
 			await db
 				.insert(schema.answerReference)
 				.values({ answerId: created.id, kind: 'document', targetId: randomUUID() });
@@ -901,9 +906,11 @@ describe('an answer is named by its question', () => {
 			expect(shape.state).toMatchObject({
 				accepted: 2,
 				offered: 4,
-				references: control ? 1 : 0,
+				references: 1,
 				detail: 'thin'
 			});
+			// The control goes with its group; its reference row stays, dangling.
+			await db.delete(schema.controlGroup).where(eq(schema.controlGroup.id, group!.id));
 		});
 	});
 });

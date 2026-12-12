@@ -1,11 +1,17 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { ANSWER_TIERS } from '../../../content-types';
+import { normalizeQuestion } from '../../../answers/normalize';
+import { ANSWER_REFERENCE_KINDS, ANSWER_TIERS, FRAMEWORKS } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
 	type AdminAnswer,
+	addAnswerVariant,
 	createAnswer,
+	deleteAnswerVariant,
+	missingReferenceTargets,
+	setAnswerFrameworkRefs,
+	setAnswerReferences,
 	deleteAnswer,
 	getAnswerForAdmin,
 	listAnswersForAdmin,
@@ -16,6 +22,7 @@ import type { Db } from '../../db';
 import { answer, answerTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
+import { getConfig } from '../../config';
 import { OpError } from '../errors';
 import {
 	auditName,
@@ -29,6 +36,7 @@ import {
 	pinUpdatedAt,
 	positionField,
 	readTranslationInput,
+	textField,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -60,6 +68,13 @@ const answerAdmin = z.object({
 		autoSend: z.boolean(),
 		attention: z.number()
 	}),
+	variants: z.array(
+		z.object({ id: z.string(), locale: z.string(), question: z.string(), source: z.string() })
+	),
+	references: z.array(
+		z.object({ kind: z.enum(ANSWER_REFERENCE_KINDS), targetId: z.string(), label: z.string() })
+	),
+	frameworkRefs: z.array(z.object({ framework: z.enum(FRAMEWORKS), ref: z.string() })),
 	translations: z.array(z.object({ locale: z.string(), question: z.string(), answer: z.string() })),
 	questions: z.record(z.string(), z.string()),
 	updatedAt: z.string()
@@ -76,8 +91,8 @@ function jsonShape(row: AdminAnswer) {
 	};
 }
 
-async function adminShape(db: Db, id: string) {
-	const row = await getAnswerForAdmin(db, id);
+async function adminShape(ctx: OpContext, id: string) {
+	const row = await getAnswerForAdmin(ctx.db, id, ctx.locale);
 	if (!row) throw new OpError('not_found');
 	return jsonShape(row);
 }
@@ -130,7 +145,7 @@ export const getAnswer = defineOperation({
 	agent: 'allowed',
 	input: byId,
 	output: answerAdmin,
-	run: async (ctx, input) => adminShape(ctx.db, input.id)
+	run: async (ctx, input) => adminShape(ctx, input.id)
 });
 
 export const createAnswerOp = defineOperation({
@@ -167,7 +182,7 @@ export const createAnswerOp = defineOperation({
 			...audited(ctx, id),
 			meta: { slug, name, categoryId: input.categoryId, tier: input.tier }
 		});
-		return adminShape(ctx.db, id);
+		return adminShape(ctx, id);
 	}
 });
 
@@ -266,7 +281,7 @@ export const updateAnswerOp = defineOperation({
 			reviewIntervalDays: input.reviewIntervalDays
 		};
 		await updateAnswer(ctx.db, id, meta);
-		const shape = await adminShape(ctx.db, id);
+		const shape = await adminShape(ctx, id);
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction('answer', meta, (d) => d.published && d.tier === 'public'),
 			...audited(ctx, id),
@@ -316,7 +331,7 @@ export const markAnswerReviewed = defineOperation({
 			reviewedAt: new Date(),
 			reviewedByStaffId: ctx.actor.staffId
 		});
-		const shape = await adminShape(ctx.db, input.id);
+		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {
 			action: 'answer.reviewed',
 			...audited(ctx, input.id),
@@ -366,12 +381,12 @@ export const setAnswerAutoSend = defineOperation({
 		if (input.approved && !row!.published) throw UNPUBLISHED_APPROVAL;
 		// Already in that state: nothing is written and, the log being
 		// append-only, no event either.
-		if (input.approved === (row!.approvedAt !== null)) return adminShape(ctx.db, input.id);
+		if (input.approved === (row!.approvedAt !== null)) return adminShape(ctx, input.id);
 		await updateAnswer(ctx.db, input.id, {
 			autoSendApprovedAt: input.approved ? new Date() : null,
 			autoSendApprovedByStaffId: input.approved ? ctx.actor.staffId : null
 		});
-		const shape = await adminShape(ctx.db, input.id);
+		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {
 			action: input.approved ? 'answer.auto_send_approved' : 'answer.auto_send_revoked',
 			...audited(ctx, input.id),
@@ -379,6 +394,150 @@ export const setAnswerAutoSend = defineOperation({
 				name: auditName(shape.questions),
 				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
 			}
+		});
+		return shape;
+	}
+});
+
+export const addAnswerVariantOp = defineOperation({
+	name: 'answers.add_variant',
+	title: 'Create answer question variant',
+	summary:
+		"Record another way this answer's question is asked, in a locale (up to 500 characters). It is matched without regard to case, spacing and a trailing question mark, so a variant that only differs in those is refused as a duplicate.",
+	role: 'approver',
+	// A variant only helps find the answer; nothing a visitor reads changes.
+	agent: 'allowed',
+	input: z.object({
+		id: z.string().uuid(),
+		locale: z.string().min(1),
+		question: textField(500).trim().min(1)
+	}),
+	output: answerAdmin,
+	run: async (ctx, input) => {
+		if (!getConfig().locales.includes(input.locale)) {
+			throw new OpError('invalid', {
+				locale: input.locale,
+				detail: `locale ${input.locale} is not enabled`
+			});
+		}
+		const normalized = normalizeQuestion(input.question);
+		if (!normalized) throw new OpError('invalid', { field: 'question', detail: 'required' });
+		const added = await addAnswerVariant(ctx.db, {
+			answerId: input.id,
+			locale: input.locale,
+			question: input.question,
+			normalized,
+			source: ctx.actor.via.kind === 'oauth' ? 'agent' : 'staff'
+		});
+		if (!added) throw new OpError('invalid', { field: 'question', detail: 'duplicate' });
+		const shape = await adminShape(ctx, input.id);
+		await recordEvent(ctx.db, {
+			action: 'answer.variant_added',
+			...audited(ctx, input.id),
+			meta: { name: auditName(shape.questions), locale: input.locale }
+		});
+		return shape;
+	},
+	// An id that names no answer is the foreign key's refusal, said as one.
+	foreignKeyFields: { answer_variant_answer_id_answer_id_fk: 'id' }
+});
+
+export const deleteAnswerVariantOp = defineOperation({
+	name: 'answers.delete_variant',
+	title: 'Delete answer question variant',
+	summary: 'Remove one question variant from an FAQ answer.',
+	role: 'approver',
+	agent: 'allowed',
+	input: z.object({ id: z.string().uuid(), variantId: z.string().uuid() }),
+	output: answerAdmin,
+	run: async (ctx, input) => {
+		const locale = await deleteAnswerVariant(ctx.db, input.id, input.variantId);
+		if (locale === null) throw new OpError('not_found');
+		const shape = await adminShape(ctx, input.id);
+		await recordEvent(ctx.db, {
+			action: 'answer.variant_deleted',
+			...audited(ctx, input.id),
+			meta: { name: auditName(shape.questions), locale }
+		});
+		return shape;
+	}
+});
+
+export const setAnswerReferencesOp = defineOperation({
+	name: 'answers.set_references',
+	title: 'Set answer references',
+	summary:
+		'Replace the controls, documents and certifications this FAQ answer cites (the complete set, at most 20; an empty set clears it). Each target must exist.',
+	role: 'approver',
+	agent: 'allowed',
+	input: z.object({
+		id: z.string().uuid(),
+		expectedUpdatedAt,
+		references: z
+			.array(z.object({ kind: z.enum(ANSWER_REFERENCE_KINDS), targetId: z.string().uuid() }))
+			.max(20)
+	}),
+	output: answerAdmin,
+	run: async (ctx, input) => {
+		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
+		// The same target twice is one citation.
+		const references = [
+			...new Map(input.references.map((item) => [`${item.kind}:${item.targetId}`, item])).values()
+		];
+		if (await missingReferenceTargets(ctx.db, references)) {
+			throw new OpError('invalid', {
+				field: 'references',
+				detail: 'it refers to something that does not exist'
+			});
+		}
+		await setAnswerReferences(ctx.db, input.id, references);
+		await updateAnswer(ctx.db, input.id, {});
+		const shape = await adminShape(ctx, input.id);
+		await recordEvent(ctx.db, {
+			action: 'answer.references_set',
+			...audited(ctx, input.id),
+			meta: { name: auditName(shape.questions), count: references.length }
+		});
+		return shape;
+	}
+});
+
+export const setAnswerFrameworkRefsOp = defineOperation({
+	name: 'answers.set_framework_refs',
+	title: 'Set answer framework mappings',
+	summary:
+		'Replace the framework questions (CAIQ v4 or HECVAT, such as EKM-01 or DATA-04.1) this FAQ answer answers: the complete set, at most 50. A question can be mapped to one answer only.',
+	role: 'approver',
+	agent: 'allowed',
+	input: z.object({
+		id: z.string().uuid(),
+		expectedUpdatedAt,
+		refs: z
+			.array(
+				z.object({
+					framework: z.enum(FRAMEWORKS),
+					ref: z.string().regex(/^[A-Za-z&]{2,6}-\d{2}(\.\d{1,2})?$/)
+				})
+			)
+			.max(50)
+	}),
+	output: answerAdmin,
+	run: async (ctx, input) => {
+		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
+		const refs = [
+			...new Map(input.refs.map((item) => [`${item.framework}:${item.ref}`, item])).values()
+		];
+		// Every answer's rows were deleted and rewritten in this transaction, so a
+		// refusal here rolls the whole replacement back.
+		if (!(await setAnswerFrameworkRefs(ctx.db, input.id, refs))) {
+			throw new OpError('invalid', { field: 'refs', detail: 'duplicate' });
+		}
+		await updateAnswer(ctx.db, input.id, {});
+		const shape = await adminShape(ctx, input.id);
+		await recordEvent(ctx.db, {
+			action: 'answer.framework_refs_set',
+			...audited(ctx, input.id),
+			meta: { name: auditName(shape.questions), count: refs.length }
 		});
 		return shape;
 	}
@@ -398,7 +557,7 @@ export const setAnswerTranslations = defineOperation({
 		const values = readTranslationInput(input.translations, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateAnswer(ctx.db, input.id, {});
-		const shape = await adminShape(ctx.db, input.id);
+		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('answer'),
 			...audited(ctx, input.id),
@@ -463,5 +622,9 @@ export const ANSWER_OPERATIONS = [
 	markAnswerReviewed,
 	setAnswerAutoSend,
 	setAnswerTranslations,
+	addAnswerVariantOp,
+	deleteAnswerVariantOp,
+	setAnswerReferencesOp,
+	setAnswerFrameworkRefsOp,
 	deleteAnswerOp
 ];

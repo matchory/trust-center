@@ -12,7 +12,7 @@
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
-	import { ANSWER_TIERS, DEFAULT_REVIEW_INTERVAL_DAYS } from '#lib/content-types.ts';
+	import { ANSWER_TIERS, DEFAULT_REVIEW_INTERVAL_DAYS, FRAMEWORKS } from '#lib/content-types.ts';
 	import { formatDay } from '#lib/format.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -45,6 +45,21 @@
 			...(state.detail === 'long' ? [m.admin_answer_state_long()] : [])
 		];
 	});
+
+	const FRAMEWORK_NAMES = { 'caiq-v4': 'CAIQ v4', hecvat: 'HECVAT' } as const;
+	const referenceGroups = $derived([
+		{ kind: 'control', label: m.admin_answer_reference_controls() },
+		{ kind: 'document', label: m.admin_answer_reference_documents() },
+		{ kind: 'certification', label: m.admin_answer_reference_certifications() }
+	] as const);
+	const isCited = (kind: string, id: string) =>
+		data.answer.references.some((item) => item.kind === kind && item.targetId === id);
+	// The saved mappings, then two blank rows to add to; blank rows are no mapping.
+	const frameworkRows = $derived([
+		...data.answer.frameworkRefs,
+		{ framework: FRAMEWORKS[0], ref: '' },
+		{ framework: FRAMEWORKS[0], ref: '' }
+	]);
 
 	const completenessFor = (locale: string) => {
 		const translation = translationFor(locale);
@@ -233,6 +248,134 @@
 	<Button variant="primary" data-testid="translation-save" class="mt-3">
 		{m.admin_save()}
 	</Button>
+</form>
+
+<section class="mb-8 max-w-lg" data-testid="answer-variants">
+	<h2 class="mb-2 text-sm font-semibold">{m.admin_answer_variants()}</h2>
+	<Panel>
+		<div class="grid gap-3">
+			{#if data.answer.variants.length === 0}
+				<p class="text-sm text-ink-muted">{m.admin_answer_variants_empty()}</p>
+			{/if}
+			{#each data.answer.variants as variant (variant.id)}
+				<form
+					method="POST"
+					action="?/deleteVariant"
+					use:enhance={guardSubmit}
+					class="flex items-center gap-2"
+				>
+					<input type="hidden" name="variantId" value={variant.id} />
+					<Badge>{variant.locale}</Badge>
+					<span class="flex-1 text-sm" data-testid="answer-variant-{variant.id}">
+						{variant.question}
+					</span>
+					<Button variant="danger" data-testid="answer-variant-delete-{variant.id}">
+						{m.admin_delete()}
+					</Button>
+				</form>
+			{/each}
+
+			<form method="POST" action="?/addVariant" use:enhance={guardSubmit} class="grid gap-2">
+				<Field
+					label={m.admin_question()}
+					error={form?.field === 'question' ? m.admin_error_variant() : null}
+				>
+					<div class="flex gap-2">
+						<Select name="locale" data-testid="answer-variant-locale">
+							{#each data.locales as locale (locale)}
+								<option value={locale} selected={locale === data.locale}>{locale}</option>
+							{/each}
+						</Select>
+						<Input
+							name="question"
+							maxlength={500}
+							required
+							class="flex-1"
+							data-testid="answer-variant-question"
+						/>
+					</div>
+				</Field>
+				<Button class="justify-self-start" data-testid="answer-variant-add">
+					{m.admin_answer_variant_add()}
+				</Button>
+			</form>
+		</div>
+	</Panel>
+</section>
+
+<form
+	method="POST"
+	action="?/saveReferences"
+	use:enhance={guardSubmit}
+	class="mb-8 grid max-w-lg gap-3"
+>
+	<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
+	<Panel>
+		<div class="grid gap-3">
+			<!-- One way this fails: a target deleted after the page loaded, which the
+			     operation names as `references`. -->
+			<Field
+				label={m.admin_answer_references()}
+				error={form?.field === 'references' ? m.admin_error_missing_reference() : null}
+			>
+				<Select name="reference" multiple size={8} data-testid="answer-references">
+					{#each referenceGroups as group (group.kind)}
+						<optgroup label={group.label}>
+							{#each data.referenceChoices[group.kind] as choice (choice.id)}
+								<option value="{group.kind}:{choice.id}" selected={isCited(group.kind, choice.id)}>
+									{nameOf(choice.names, data.locale, data.defaultLocale) ?? choice.slug}
+								</option>
+							{/each}
+						</optgroup>
+					{/each}
+				</Select>
+			</Field>
+			<Button variant="primary" data-testid="answer-save-references" class="justify-self-start">
+				{m.admin_save()}
+			</Button>
+		</div>
+	</Panel>
+</form>
+
+<form
+	method="POST"
+	action="?/saveFrameworkRefs"
+	use:enhance={guardSubmit}
+	class="mb-8 grid max-w-lg gap-3"
+>
+	<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
+	<Panel>
+		<div class="grid gap-3">
+			<Field
+				label={m.admin_answer_framework_refs()}
+				hint={m.admin_answer_framework_refs_hint()}
+				error={form?.field === 'refs' ? m.admin_error_framework_refs() : null}
+			>
+				<div class="grid gap-2">
+					{#each frameworkRows as row, index (index)}
+						<div class="flex gap-2">
+							<Select name="framework" aria-label={m.admin_framework()}>
+								{#each FRAMEWORKS as framework (framework)}
+									<option value={framework} selected={framework === row.framework}>
+										{FRAMEWORK_NAMES[framework]}
+									</option>
+								{/each}
+							</Select>
+							<Input
+								name="ref"
+								value={row.ref}
+								placeholder="EKM-01"
+								data-testid="answer-framework-ref-{index}"
+							/>
+						</div>
+					{/each}
+				</div>
+			</Field>
+			<Button variant="primary" data-testid="answer-save-framework-refs" class="justify-self-start">
+				{m.admin_save()}
+			</Button>
+		</div>
+	</Panel>
 </form>
 
 <form method="POST" action="?/remove" use:enhance={guardSubmit} class="mt-10">
