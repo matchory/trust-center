@@ -102,16 +102,16 @@ export async function listPublicAnswers(
 	const groups: PublicAnswerGroup[] = [];
 
 	for (const categoryId of categoryIds) {
-		// A category with no name in any locale has no heading to stand under;
-		// its answers are not shown rather than shown under a slug.
-		const name = pickTranslation(
-			(namesByCategory.get(categoryId) ?? []).map((row) => ({
-				locale: row.locale,
-				value: row.name
-			})),
-			opts.locale,
-			opts.defaultLocale
-		);
+		// The reader's name, else the default locale's, else one in any locale,
+		// marked as a fallback like the default's: search and section presence
+		// count every published public answer (`publicAnswer()`), so the page must
+		// not drop one for its heading's language. Only a category with no name
+		// at all, which neither the console nor an operation saves, has none.
+		const named = (namesByCategory.get(categoryId) ?? [])
+			.map((row) => ({ locale: row.locale, value: row.name }))
+			.sort((a, b) => (a.locale < b.locale ? -1 : a.locale > b.locale ? 1 : 0));
+		const picked = pickTranslation(named, opts.locale, opts.defaultLocale);
+		const name = picked ?? (named[0] ? { ...named[0], isFallback: true } : null);
 		if (!name) continue;
 
 		const group: PublicAnswerGroup = {

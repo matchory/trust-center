@@ -252,6 +252,38 @@ describe('answers', () => {
 		]);
 	});
 
+	it('lists the answers of a category named only in another locale, under that name as a fallback', async () => {
+		// Neither the reader's locale nor the default: search and presence count
+		// the answer, so the page must not drop it for its heading.
+		const elsewhere = await category('elsewhere', 0, { fr: 'Général' });
+		const id = await createAnswer(db, {
+			slug: 'named-elsewhere',
+			categoryId: elsewhere.id,
+			published: true,
+			tier: 'public'
+		});
+		await setAnswerTranslation(db, id, 'de', { question: 'Wer?', answer: 'Wir.' });
+
+		const groups = await listPublicAnswers(db, { locale: 'en', defaultLocale: 'de' });
+		expect(
+			groups.map(({ slug, name, nameLocale, isFallback, answers }) => ({
+				slug,
+				name,
+				nameLocale,
+				isFallback,
+				answers: answers.map((item) => item.slug)
+			}))
+		).toEqual([
+			{
+				slug: elsewhere.slug,
+				name: 'Général',
+				nameLocale: 'fr',
+				isFallback: true,
+				answers: ['named-elsewhere']
+			}
+		]);
+	});
+
 	it('shows only what is published on the public tier', async () => {
 		const { id: categoryId } = await category('general', 0, { de: 'Allgemein' });
 		// Unpublished is the default; published on a gated tier is for those
