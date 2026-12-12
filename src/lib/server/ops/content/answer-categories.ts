@@ -179,7 +179,7 @@ export const deleteAnswerCategoryOp = defineOperation({
 		} catch (cause) {
 			const code = pgErrorCode(cause);
 			if (code === '23001' || code === '23503') {
-				throw new OpError('invalid', { field: 'id', detail: 'category has answers' });
+				throw new OpError('precondition', { field: 'id', detail: 'category has answers' });
 			}
 			throw cause;
 		}

@@ -277,7 +277,7 @@ describe('answer category operations', () => {
 
 		expect(
 			await caught(run('answer_categories.delete', inConsole(id), { id: created.id }))
-		).toMatchObject({ code: 'invalid', field: 'id' });
+		).toMatchObject({ code: 'precondition', field: 'id' });
 
 		expect(await current(inConsole(id), created.id)).toBeDefined();
 		const kept = await db
