@@ -288,7 +288,15 @@ export const updateAnswerOp = defineOperation({
 			}
 			return `Move the published FAQ answer ${label} from the ${current.tier} tier to ${input.tier}`;
 		}
-		return `${input.published ? 'Publish' : 'Withdraw'} the FAQ answer ${label}`;
+		if (!input.published) return `Withdraw the FAQ answer ${label}`;
+		// Publishing a public-tier answer opens it to every visitor, which the
+		// person must be able to tell from the wording alone: an unpublished
+		// answer's tier changes without confirmation, so the tier it is published
+		// at may be one an agent chose. A publish changes nothing else, so the
+		// input's tier is the one it is published at.
+		return input.tier === 'public'
+			? `Publish the FAQ answer ${label} to every visitor`
+			: `Publish the FAQ answer ${label}`;
 	},
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
@@ -392,7 +400,7 @@ export const setAnswerAutoSend = defineOperation({
 		const label = current?.label ?? input.id;
 		return input.approved
 			? `Approve the FAQ answer ${label} for sending without review`
-			: `Stop sending the FAQ answer ${label} without review`;
+			: `Withdraw the approval to send the FAQ answer ${label} without review`;
 	},
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, approved: z.boolean() }),
 	output: answerAdmin,
@@ -910,8 +918,9 @@ export const importAnswersOp = defineOperation({
 			.array(
 				z.object({
 					row: z.number().int(),
-					question: z.string().max(2000),
-					answer: z.string().max(20000)
+					// A NUL from a csv would otherwise reach Postgres as a 22021 fault.
+					question: textField(2000),
+					answer: textField(20000)
 				})
 			)
 			.min(1)

@@ -27,7 +27,8 @@
 		sheet: () => m.admin_import_error_sheet(),
 		'no-rows': () => m.admin_import_error_no_rows(),
 		'too-many-rows': () => m.admin_import_error_too_many({ max: data.maxRows }),
-		'too-long': () => m.admin_import_error_too_long()
+		'too-long': () => m.admin_import_error_too_long(),
+		nul: () => m.admin_import_error_nul()
 	};
 	// A field's refusal: a code the page words itself, or the server's own text
 	// for an upload it refused (too large, no file).

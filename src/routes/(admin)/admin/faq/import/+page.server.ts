@@ -14,6 +14,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { formFailure } from '#lib/server/ops/adapters/form.ts';
 import { importAnswersOp } from '#lib/server/ops/content/answers.ts';
+import { NUL_REFUSAL } from '#lib/server/ops/content/shared.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
 import { runOperation } from '#lib/server/ops/run.ts';
 import { readUpload, UploadRejected } from '#lib/server/upload.ts';
@@ -134,8 +135,11 @@ export const actions: Actions = {
 		} catch (cause) {
 			if (cause instanceof OpError && cause.code === 'invalid') {
 				const field = cause.field?.split('.')[0];
-				// A cell past the operation's bounds is the only way rows fail.
-				if (field === 'rows') return refuse('rows', 'too-long');
+				// A cell past the operation's bounds, or holding a NUL, is the only way
+				// rows fail; the two are told apart so the page says which.
+				if (field === 'rows') {
+					return refuse('rows', cause.detail === NUL_REFUSAL ? 'nul' : 'too-long');
+				}
 			}
 			const failure = formFailure(cause, 'file');
 			return fail<AdminActionFailure & { values: typeof values }>(failure.status, {

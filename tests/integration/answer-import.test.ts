@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { and, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { insertAnswerCategory } from '../helpers/answers';
+import { NUL_REFUSAL } from '../../src/lib/server/ops/content/shared';
 import { seedStaff } from '../setup/fixtures';
 
 /**
@@ -235,7 +236,7 @@ describe('answers.import', () => {
 		expect((await counts()).answers).toBe(before.answers + 1);
 	});
 
-	it('refuses 2001 rows, a locale nobody enabled and a category that does not exist', async () => {
+	it('refuses 2001 rows, a NUL, a locale nobody enabled and a category that does not exist', async () => {
 		const { runOperation, getOperation } = await modules();
 		const refusal = async (input: Record<string, unknown>) => {
 			try {
@@ -262,6 +263,10 @@ describe('answers.import', () => {
 		}));
 		expect(await refusal({ rows: many })).toMatchObject({ code: 'invalid', field: 'rows' });
 		expect(await refusal({ locale: 'fr' })).toMatchObject({ code: 'invalid' });
+		// A NUL from a csv is refused as input, not left to fault in Postgres.
+		expect(
+			await refusal({ dryRun: false, rows: [{ row: 1, question: 'q\u0000', answer: 'a' }] })
+		).toMatchObject({ code: 'invalid', field: 'rows.0.question', detail: NUL_REFUSAL });
 		expect(await refusal({ categoryId: randomUUID() })).toMatchObject({
 			code: 'invalid',
 			field: 'categoryId'

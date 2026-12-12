@@ -680,6 +680,36 @@ describe('an answer is named by its question', () => {
 		expect(pending?.description).toBe(`Publish the FAQ answer “${name}”`);
 	});
 
+	it('publishing a public-tier answer says it opens it to every visitor', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const name = question();
+		const created = (await run('answers.create', agent, {
+			categoryId,
+			translations: { en: { question: name, answer: 'In Frankfurt.' } }
+		})) as AdminAnswer;
+		answers.push(created.id);
+
+		// An unpublished answer's tier is the agent's to set without asking, so
+		// the publish sentence is the one place the person learns of it.
+		const moved = (await run(
+			'answers.update',
+			agent,
+			updateInput(created, { tier: 'public' })
+		)) as AdminAnswer;
+		expect(moved.tier).toBe('public');
+
+		const refusal = (await caught(
+			run('answers.update', agent, updateInput(moved, { tier: 'public', published: true }))
+		)) as { pendingActionId: string };
+		const { db, schema } = await modules();
+		const [pending] = await db
+			.select({ description: schema.pendingAction.description })
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(pending?.description).toBe(`Publish the FAQ answer “${name}” to every visitor`);
+	});
+
 	it('the delete event names the answer as it read', async () => {
 		const id = await person();
 		const name = question();
@@ -818,7 +848,7 @@ describe('an answer is named by its question', () => {
 				})
 			)) as { code: string; pendingActionId: string };
 			expect(await sentence(revoke.pendingActionId)).toBe(
-				`Stop sending the FAQ answer ${created.slug} without review`
+				`Withdraw the approval to send the FAQ answer ${created.slug} without review`
 			);
 
 			const off = (await run('answers.set_auto_send', inConsole(id), {
