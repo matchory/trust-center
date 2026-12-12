@@ -40,6 +40,9 @@ const SEED: Seed[] = [
 	{ slug: 'odd', category: '***', visibility: 'internal' }
 ];
 
+/** A distinct past edit per row, so a backfill from the wrong row or from now() shows. */
+const lastEdited = (position: number) => `2025-0${position + 1}-15T10:00:00Z`;
+
 beforeAll(async () => {
 	const shared = process.env.TEST_DATABASE_URL;
 	if (!shared) throw new Error('TEST_DATABASE_URL not set by global setup');
@@ -67,8 +70,8 @@ beforeAll(async () => {
 
 	for (const [position, row] of SEED.entries()) {
 		await db.execute(sql`
-			INSERT INTO answer (slug, category, visibility, position)
-			VALUES (${row.slug}, ${row.category}, ${row.visibility}, ${position})
+			INSERT INTO answer (slug, category, visibility, position, updated_at)
+			VALUES (${row.slug}, ${row.category}, ${row.visibility}, ${position}, ${lastEdited(position)})
 		`);
 	}
 
@@ -157,6 +160,24 @@ describe('the answer library migration', () => {
 			slug: string;
 		}[];
 		expect(new Set(slugs.map((row) => row.slug)).size).toBe(slugs.length);
+	});
+
+	it("dates each answer's content from its last edit, not from the upgrade", async () => {
+		// Read as text: db.execute applies no type parsers (CLAUDE.md).
+		const rows = (await db.execute(sql`
+			SELECT slug, content_changed_at = updated_at AS same,
+				to_char(content_changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at
+			FROM answer
+		`)) as unknown as { slug: string; same: boolean; at: string }[];
+		expect(rows).toHaveLength(SEED.length);
+		for (const row of rows) {
+			const position = SEED.findIndex((seed) => seed.slug === row.slug);
+			expect({ slug: row.slug, same: row.same, at: row.at }).toEqual({
+				slug: row.slug,
+				same: true,
+				at: lastEdited(position)
+			});
+		}
 	});
 
 	it('keeps the order the portal grouped by', async () => {

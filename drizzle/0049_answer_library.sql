@@ -146,4 +146,10 @@ CREATE INDEX "answer_category_idx" ON "answer" USING btree ("category_id");--> s
 ALTER TABLE "answer" DROP COLUMN "category";--> statement-breakpoint
 ALTER TABLE "answer" DROP COLUMN "visibility";--> statement-breakpoint
 ALTER TABLE "answer" ADD CONSTRAINT "answer_tier_check" CHECK ("answer"."tier" IN ('public', 'request', 'nda'));--> statement-breakpoint
-ALTER TABLE "answer" ADD CONSTRAINT "answer_review_interval_check" CHECK ("answer"."review_interval_days" BETWEEN 1 AND 1095);
+ALTER TABLE "answer" ADD CONSTRAINT "answer_review_interval_check" CHECK ("answer"."review_interval_days" BETWEEN 1 AND 1095);--> statement-breakpoint
+ALTER TABLE "answer" ADD COLUMN "content_changed_at" timestamp with time zone DEFAULT now() NOT NULL;--> statement-breakpoint
+-- Hand-written: an answer written before the column was last changed, as far
+-- as anything recorded says, when its row was. now() would date every existing
+-- answer to the upgrade: the portal's "Last updated" would move for a change
+-- nobody made.
+UPDATE "answer" SET "content_changed_at" = "updated_at";

@@ -74,6 +74,7 @@ const answerStateShape = z.object({
 	freshness: z.enum(['never_reviewed', 'fresh', 'due', 'stale']),
 	detail: z.enum(['thin', 'ok', 'long']),
 	references: z.number(),
+	changedSinceReview: z.boolean(),
 	autoSend: z.boolean(),
 	attention: z.number()
 });
@@ -325,6 +326,16 @@ export const updateAnswerOp = defineOperation({
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const { id } = input;
+		const [before] = await ctx.db
+			.select({ published: answer.published, tier: answer.tier, categoryId: answer.categoryId })
+			.from(answer)
+			.where(eq(answer.id, id));
+		// What a reader of the answer sees: where it stands, whether it is shown,
+		// and to whom. Slug, position, owner and interval are not.
+		const contentChanged =
+			before!.published !== input.published ||
+			before!.tier !== input.tier ||
+			before!.categoryId !== input.categoryId;
 		const meta = {
 			slug: input.slug,
 			categoryId: input.categoryId,
@@ -334,7 +345,10 @@ export const updateAnswerOp = defineOperation({
 			ownerStaffId: input.ownerStaffId,
 			reviewIntervalDays: input.reviewIntervalDays
 		};
-		await updateAnswer(ctx.db, id, meta);
+		await updateAnswer(ctx.db, id, {
+			...meta,
+			...(contentChanged && { contentChangedAt: new Date() })
+		});
 		const shape = await adminShape(ctx, id);
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction('answer', meta, (d) => d.published && d.tier === 'public'),
@@ -407,7 +421,7 @@ export const setAnswerAutoSend = defineOperation({
 	name: 'answers.set_auto_send',
 	title: 'Set answer auto-send approval',
 	summary:
-		'Approve this FAQ answer for sending without review, or take that approval back. It waits for your person to confirm it, unless the answer is already in that state. Only a published answer can be approved, and the approval counts only while its review is not stale.',
+		'Approve this FAQ answer for sending without review, or take that approval back. It waits for your person to confirm it, unless the answer is already in that state. Only a published answer can be approved, and the approval counts only while the answer is published, its review is not stale, and its text, tier and category have not changed since that review.',
 	role: 'approver',
 	current: (ctx, input) => stateCurrent(ctx, input.id),
 	agent: (input, current) => {
@@ -817,7 +831,7 @@ export const setAnswerTranslations = defineOperation({
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const values = readTranslationInput(input.translations, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
-		await updateAnswer(ctx.db, input.id, {});
+		await updateAnswer(ctx.db, input.id, { contentChangedAt: new Date() });
 		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('answer'),

@@ -2133,6 +2133,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "content_changed_at": {
+          "name": "content_changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {

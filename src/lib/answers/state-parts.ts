@@ -20,6 +20,7 @@ export function stateParts(state: AnswerState, reviewedAt: Date | null, locale: 
 				: state.freshness === 'due'
 					? m.admin_answer_state_due(reviewed)
 					: m.admin_answer_state_stale(reviewed),
+		...(state.changedSinceReview ? [m.admin_answer_state_changed()] : []),
 		m.admin_answer_state_cites({ count: state.references }),
 		...(state.detail === 'thin' ? [m.admin_answer_state_thin()] : []),
 		...(state.detail === 'long' ? [m.admin_answer_state_long()] : [])

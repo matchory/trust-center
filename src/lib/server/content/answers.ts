@@ -322,7 +322,7 @@ async function countAnswerOutcomes(db: Db, answerIds: string[]) {
 function stateOf(
 	row: Pick<
 		typeof answer.$inferSelect,
-		'reviewedAt' | 'reviewIntervalDays' | 'published' | 'autoSendApprovedAt'
+		'reviewedAt' | 'reviewIntervalDays' | 'published' | 'autoSendApprovedAt' | 'contentChangedAt'
 	>,
 	seen: Record<string, number>,
 	references: number,
@@ -346,6 +346,7 @@ function stateOf(
 		references,
 		published: row.published,
 		autoSendApprovedAt: row.autoSendApprovedAt,
+		contentChangedAt: row.contentChangedAt,
 		now
 	});
 }
@@ -365,7 +366,8 @@ export async function answerStates(
 				reviewedAt: answer.reviewedAt,
 				reviewIntervalDays: answer.reviewIntervalDays,
 				published: answer.published,
-				autoSendApprovedAt: answer.autoSendApprovedAt
+				autoSendApprovedAt: answer.autoSendApprovedAt,
+				contentChangedAt: answer.contentChangedAt
 			})
 			.from(answer)
 			.where(inArray(answer.id, answerIds)),
@@ -555,7 +557,10 @@ export async function createAnswer(
 			categoryId: input.categoryId,
 			published: input.published ?? false,
 			tier: input.tier ?? 'request',
-			position: input.position ?? 0
+			position: input.position ?? 0,
+			// The app's clock, as a review's is: the two are compared
+			// (`answerState`), and the database's clock need not agree with it.
+			contentChangedAt: new Date()
 		})
 		.returning({ id: answer.id });
 
@@ -578,6 +583,8 @@ export async function updateAnswer(
 		reviewedByStaffId: string | null;
 		autoSendApprovedAt: Date | null;
 		autoSendApprovedByStaffId: string | null;
+		/** Something a reader sees changed: the text, publication, tier or category. */
+		contentChangedAt: Date;
 	}>
 ): Promise<boolean> {
 	const changed = await db

@@ -101,6 +101,8 @@
 				{#if !data.answer.published}{m.admin_answer_auto_send_unpublished()}{/if}
 			{:else if state.autoSend}
 				{m.admin_answer_auto_send_counting()}
+			{:else if data.answer.published && state.changedSinceReview}
+				{m.admin_answer_auto_send_changed()}
 			{:else}
 				{m.admin_answer_auto_send_not_counting()}
 			{/if}

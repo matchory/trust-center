@@ -121,6 +121,7 @@ async function caught(promise: Promise<unknown>) {
 type AdminAnswer = {
 	id: string;
 	slug: string;
+	position: number;
 	updatedAt: string;
 	published: boolean;
 	tier: string;
@@ -868,6 +869,86 @@ describe('an answer is named by its question', () => {
 				approved: false
 			});
 			expect(await events('answer.auto_send_revoked', created.id)).toHaveLength(1);
+		});
+
+		type Shaped = AdminAnswer & {
+			reviewIntervalDays: number | null;
+			state: { autoSend: boolean; changedSinceReview: boolean };
+		};
+
+		/** Published, written, reviewed and approved for sending without review, by a person. */
+		async function approvedAnswer(id: string, question: string): Promise<Shaped> {
+			const created = await newAnswer(inConsole(id));
+			let current = (await run('answers.set_translations', inConsole(id), {
+				id: created.id,
+				expectedUpdatedAt: created.updatedAt,
+				translations: { en: { question, answer: 'Yes, everything is encrypted at rest.' } }
+			})) as Shaped;
+			current = (await run(
+				'answers.update',
+				inConsole(id),
+				updateInput(current, { published: true })
+			)) as Shaped;
+			current = (await run('answers.mark_reviewed', inConsole(id), {
+				id: created.id,
+				expectedUpdatedAt: current.updatedAt
+			})) as Shaped;
+			current = (await run('answers.set_auto_send', inConsole(id), {
+				id: created.id,
+				expectedUpdatedAt: current.updatedAt,
+				approved: true
+			})) as Shaped;
+			expect(current.state.autoSend).toBe(true);
+			return current;
+		}
+
+		it('an approval stops counting once an agent changes the text, until a person reviews it again', async () => {
+			const { db, confirmPendingAction } = await modules();
+			const id = await person();
+			const agent = await agentOf(id);
+			const question = `Do you encrypt backups ${randomUUID()}?`;
+			const approved = await approvedAnswer(id, question);
+			const search = async () => {
+				const [found] = (await run('answers.search', agent, {
+					question,
+					locale: 'en',
+					publishedOnly: true
+				})) as { answerId: string; state: Shaped['state'] }[];
+				expect(found!.answerId).toBe(approved.id);
+				return found!.state;
+			};
+			expect(await search()).toMatchObject({ autoSend: true, changedSinceReview: false });
+
+			// References are not what a reader of the answer sees: nothing changes.
+			const referenced = (await run('answers.set_references', agent, {
+				id: approved.id,
+				expectedUpdatedAt: approved.updatedAt,
+				references: []
+			})) as Shaped;
+			expect(referenced.state.autoSend).toBe(true);
+
+			const edited = (await run('answers.set_translations', agent, {
+				id: approved.id,
+				expectedUpdatedAt: referenced.updatedAt,
+				translations: { en: { question, answer: 'Yes, and backups too, with keys we hold.' } }
+			})) as Shaped;
+			expect(edited.state).toMatchObject({ autoSend: false, changedSinceReview: true });
+			expect(await search()).toMatchObject({ autoSend: false, changedSinceReview: true });
+			const read = (await run('answers.get', inConsole(id), { id: approved.id })) as Shaped & {
+				autoSendApprovedAt: string | null;
+			};
+			// The approval itself stands; it only does not count.
+			expect(read.autoSendApprovedAt).not.toBeNull();
+			expect(read.state.autoSend).toBe(false);
+
+			// An agent's review waits for the person, and counts once confirmed.
+			const refusal = (await caught(
+				run('answers.mark_reviewed', agent, { id: approved.id, expectedUpdatedAt: read.updatedAt })
+			)) as { code: string; pendingActionId: string };
+			expect(refusal.code).toBe('confirmation_required');
+			expect(await search()).toMatchObject({ autoSend: false });
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' });
+			expect(await search()).toMatchObject({ autoSend: true, changedSinceReview: false });
 		});
 
 		it('editing the text does not move reviewedAt', async () => {

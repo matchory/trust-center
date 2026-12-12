@@ -6,6 +6,8 @@ export interface AnswerState {
 	freshness: 'never_reviewed' | 'fresh' | 'due' | 'stale';
 	detail: 'thin' | 'ok' | 'long';
 	references: number;
+	/** Reviewed, but the text, publication, tier or category changed since. */
+	changedSinceReview: boolean;
 	autoSend: boolean;
 	attention: number;
 }
@@ -20,6 +22,8 @@ export interface AnswerStateInput {
 	references: number;
 	published: boolean;
 	autoSendApprovedAt: Date | null;
+	/** When something a reader sees last changed (`answer.content_changed_at`). */
+	contentChangedAt: Date;
 	now: Date;
 }
 
@@ -42,12 +46,17 @@ export function answerState(input: AnswerStateInput): AnswerState {
 
 	const detail = input.answerLength < 80 ? 'thin' : input.answerLength > 2000 ? 'long' : 'ok';
 
+	const changedSinceReview =
+		input.reviewedAt !== null && input.reviewedAt.getTime() < input.contentChangedAt.getTime();
+
 	// An approval given to a text nobody has looked at for longer than its
-	// interval, or to one no visitor can see, does not count.
+	// interval, to one no visitor can see, or to one that changed after its last
+	// review (the approval was for what the reviewer read) does not count.
 	const autoSend =
 		input.autoSendApprovedAt !== null &&
 		input.published &&
-		(freshness === 'fresh' || freshness === 'due');
+		(freshness === 'fresh' || freshness === 'due') &&
+		!changedSinceReview;
 
 	const attention =
 		(freshness === 'stale' || freshness === 'never_reviewed' ? 3 : freshness === 'due' ? 1 : 0) +
@@ -61,6 +70,7 @@ export function answerState(input: AnswerStateInput): AnswerState {
 		freshness,
 		detail,
 		references: input.references,
+		changedSinceReview,
 		autoSend,
 		attention
 	};

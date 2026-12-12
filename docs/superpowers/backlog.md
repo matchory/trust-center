@@ -85,12 +85,9 @@ The specs they cite are not in the repository; the entry is the record.
   waits because the text match still finds the answer, only lower. What to do: store a normalised
   question on `answer_translation`, written by the same `normalizeQuestion`, and compare on it.
 
-- **`M2-ANSWER-NOTES` — three things M2 (inquiries) must settle before it sends anything.**
+- **`M2-ANSWER-NOTES` — two things M2 (inquiries) must settle before it sends anything.**
   - The questionnaire export must pass imported text through `src/lib/server/csv.ts`'s formula
     guard: an import keeps `=HYPERLINK(…)` verbatim by design, so the export is where it is defused.
-  - Decide whether a text change clears `autoSendApprovedAt`, or whether `answers.set_translations`
-    on an approved answer becomes `confirm`; today an agent may rewrite the text of an answer a
-    person approved for sending without review, and the approval stands.
   - `buyer_agent` outcomes must never add or delete variants: search ignores them today, and a
     buyer's agent shaping what the library matches would be a way in from outside.
 

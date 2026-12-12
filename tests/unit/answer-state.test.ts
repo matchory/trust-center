@@ -15,6 +15,8 @@ const base = {
 	references: 1,
 	published: true,
 	autoSendApprovedAt: null as Date | null,
+	// Written before any review these cases give it.
+	contentChangedAt: ago(400),
 	now
 };
 
@@ -46,6 +48,19 @@ describe('answerState', () => {
 		expect(answerState({ ...approved, reviewedAt: ago(101) }).autoSend).toBe(false);
 		expect(answerState({ ...approved, reviewedAt: null }).autoSend).toBe(false);
 		expect(answerState(base).autoSend).toBe(false);
+	});
+
+	it('auto-send needs the last review to be no older than the last change to the content', () => {
+		const approved = { ...base, autoSendApprovedAt: ago(5), reviewedAt: ago(3) };
+		const changed = answerState({ ...approved, contentChangedAt: ago(2) });
+		expect(changed).toMatchObject({ autoSend: false, changedSinceReview: true });
+		// Reviewed in the same instant as the change: the review read that text.
+		const same = answerState({ ...approved, contentChangedAt: ago(3) });
+		expect(same).toMatchObject({ autoSend: true, changedSinceReview: false });
+		const before = answerState({ ...approved, contentChangedAt: ago(4) });
+		expect(before).toMatchObject({ autoSend: true, changedSinceReview: false });
+		// Never reviewed is its own state, not a change since a review.
+		expect(answerState({ ...base, reviewedAt: null }).changedSinceReview).toBe(false);
 	});
 
 	it('attention of a never-reviewed, thin, unreferenced answer with 1 of 2 rejected is 6', () => {
