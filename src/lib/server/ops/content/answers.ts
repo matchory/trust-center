@@ -390,7 +390,7 @@ async function stateCurrent(ctx: OpContext, id: string) {
 
 export const markAnswerReviewed = defineOperation({
 	name: 'answers.mark_reviewed',
-	title: 'Set answer as reviewed',
+	title: 'Mark answer reviewed',
 	summary:
 		'Record that someone has read this FAQ answer and it still holds. It waits for your person to confirm it: a review is a claim made in their name. Editing the text does not count as a review.',
 	role: 'approver',
@@ -658,7 +658,7 @@ export const searchAnswersOp = defineOperation({
 
 export const recordAnswerOutcomeOp = defineOperation({
 	name: 'answers.record_outcome',
-	title: 'Create answer outcome',
+	title: 'Record answer outcome',
 	summary: `Report what happened to a library answer for one questionnaire question: accepted, edited (used after a change), rejected_match (the answer does not fit this question; it is then left out of search for it until a later accepted or edited outcome, or a phrasing staff add, for the same question) or rejected_answer (it fits but is wrong or out of date). An accepted or edited answer keeps the question as another phrasing of it (while the answer has fewer than ${VARIANTS_MAX}) and closes a reported gap for it.`,
 	role: 'approver',
 	// A signal about the library, not a change to anything a visitor reads.
@@ -744,7 +744,7 @@ export const recordAnswerOutcomeOp = defineOperation({
 
 export const reportAnswerGapOp = defineOperation({
 	name: 'answers.report_gap',
-	title: 'Create answer gap',
+	title: 'Report answer gap',
 	summary:
 		'Report a questionnaire question the library had no answer for. The same question (regardless of case, spacing and a trailing question mark) is counted, not listed again, so staff see which gaps recur.',
 	role: 'approver',
@@ -769,7 +769,7 @@ export const reportAnswerGapOp = defineOperation({
 
 export const dismissAnswerGapOp = defineOperation({
 	name: 'answers.dismiss_gap',
-	title: 'Delete answer gap',
+	title: 'Dismiss answer gap',
 	summary:
 		'Remove a reported gap, because it is answered elsewhere or not worth answering. Asking the question again reports it anew.',
 	role: 'approver',
@@ -899,7 +899,7 @@ const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 export const importAnswersOp = defineOperation({
 	name: 'answers.import',
-	title: 'Create answers from questionnaire rows',
+	title: 'Import questionnaire answers',
 	summary: `Import rows of a past questionnaire (question and answer, up to ${IMPORT_ROWS_MAX}) as unpublished draft answers in a category, at a tier (default request), in one locale. A row whose question the library already has is never overwritten: it is a duplicate when the answer is the same, a conflict when it differs, and the conflicts are listed. With dryRun nothing is written and the result is what a real run would give.`,
 	role: 'approver',
 	// Everything it creates is unpublished, which is the same reason
