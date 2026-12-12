@@ -902,6 +902,65 @@ describe('an answer is named by its question', () => {
 			return current;
 		}
 
+		it("an agent's review interval change on an approved answer waits, alone; on an unapproved one it applies", async () => {
+			const { db, confirmPendingAction } = await modules();
+			const id = await person();
+			const agent = await agentOf(id);
+			const question = `Is data encrypted ${randomUUID()}?`;
+			const current = await approvedAnswer(id, question);
+			const interval = { published: true, position: current.position };
+
+			// Raising it would turn an overdue review fresh, and the approval back on.
+			const refusal = (await caught(
+				run(
+					'answers.update',
+					agent,
+					updateInput(current, { ...interval, reviewIntervalDays: 1095 })
+				)
+			)) as { code: string; pendingActionId: string };
+			expect(refusal.code).toBe('confirmation_required');
+			expect(await sentence(refusal.pendingActionId)).toBe(
+				`Change how often the FAQ answer “${question}” must be reviewed, from every 365 days (the default) to every 1095 days. It is approved for sending without review, and that approval counts only while its review is not overdue`
+			);
+			const waiting = (await run('answers.get', inConsole(id), { id: current.id })) as Shaped;
+			expect(waiting.reviewIntervalDays).toBeNull();
+
+			// With anything else it is refused, not queued.
+			expect(
+				await caught(
+					run(
+						'answers.update',
+						agent,
+						updateInput(current, { ...interval, reviewIntervalDays: 30, ownerStaffId: id })
+					)
+				)
+			).toMatchObject({ code: 'invalid', field: 'reviewIntervalDays' });
+
+			const confirmed = await confirmPendingAction(db, {
+				id: refusal.pendingActionId,
+				staffId: id,
+				via: 'console'
+			});
+			expect(confirmed.outcome).toBe('confirmed');
+			const applied = (await run('answers.get', inConsole(id), { id: current.id })) as Shaped;
+			expect(applied.reviewIntervalDays).toBe(1095);
+			// Not something a reader sees: the approval still counts.
+			expect(applied.state.autoSend).toBe(true);
+
+			// Without the approval, the interval is the agent's to change.
+			const revoked = (await run('answers.set_auto_send', inConsole(id), {
+				id: current.id,
+				expectedUpdatedAt: applied.updatedAt,
+				approved: false
+			})) as Shaped;
+			const changed = (await run(
+				'answers.update',
+				agent,
+				updateInput(revoked, { ...interval, reviewIntervalDays: 30 })
+			)) as Shaped;
+			expect(changed.reviewIntervalDays).toBe(30);
+		});
+
 		it('an approval stops counting once an agent changes the text, until a person reviews it again', async () => {
 			const { db, confirmPendingAction } = await modules();
 			const id = await person();

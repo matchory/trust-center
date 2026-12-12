@@ -5,6 +5,7 @@ import {
 	ANSWER_OUTCOMES,
 	ANSWER_REFERENCE_KINDS,
 	ANSWER_TIERS,
+	DEFAULT_REVIEW_INTERVAL_DAYS,
 	FRAMEWORKS
 } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
@@ -237,7 +238,7 @@ export const updateAnswerOp = defineOperation({
 	name: 'answers.update',
 	title: 'Update answer',
 	summary:
-		"Change an FAQ answer's slug, category, published flag, tier, position, owner and review interval (days, 1 to 1095; null for the default). Publishing, withdrawing, or changing the tier of a published answer waits for your person to confirm it.",
+		"Change an FAQ answer's slug, category, published flag, tier, position, owner and review interval (days, 1 to 1095; null for the default). Publishing, withdrawing, changing the tier of a published answer, or changing the review interval of an answer approved for sending without review waits for your person to confirm it, and must be the only change in its call.",
 	role: 'approver',
 	uniqueField: 'slug',
 	foreignKeyFields: {
@@ -258,7 +259,9 @@ export const updateAnswerOp = defineOperation({
 	output: answerAdmin,
 	// Publishing or withdrawing an answer, or moving a published one to another
 	// tier, is a person's decision, and what they confirm must be exactly that:
-	// one that also rewrites the answer is refused (see controls.update).
+	// one that also rewrites the answer is refused (see controls.update). So is
+	// the review interval of an answer approved for sending without review: a
+	// longer one turns an overdue review fresh, and with it the approval back on.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -269,39 +272,64 @@ export const updateAnswerOp = defineOperation({
 				position: answer.position,
 				ownerStaffId: answer.ownerStaffId,
 				reviewIntervalDays: answer.reviewIntervalDays,
+				autoSendApprovedAt: answer.autoSendApprovedAt,
 				updatedAt: answer.updatedAt
 			})
 			.from(answer)
-			.where(eq(answer.id, input.id));
+			.where(eq(answer.id, input.id))
+			// Locked: the runner decides the mode from this in the operation's own
+			// transaction, so an approval cannot arrive between the two reads.
+			.for('update');
 		if (!row) return null;
 		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (input, current) => {
 		if (!current) return 'allowed';
-		const publishChanges = input.published !== current.published;
+		const changed = (
+			[
+				'slug',
+				'categoryId',
+				'published',
+				'tier',
+				'position',
+				'ownerStaffId',
+				'reviewIntervalDays'
+			] as const
+		).filter((field) => input[field] !== current[field]);
 		// An unpublished answer's tier is staff-only bookkeeping; a published
 		// one's decides who is given it.
-		const tierChanges = input.published && current.published && input.tier !== current.tier;
-		if (!publishChanges && !tierChanges) return 'allowed';
-		const alone =
-			input.slug === current.slug &&
-			input.categoryId === current.categoryId &&
-			input.position === current.position &&
-			input.ownerStaffId === current.ownerStaffId &&
-			input.reviewIntervalDays === current.reviewIntervalDays &&
-			(!publishChanges || input.tier === current.tier);
-		if (!alone) {
+		const waiting = changed.includes('published')
+			? 'published'
+			: changed.includes('tier') && current.published
+				? 'tier'
+				: changed.includes('reviewIntervalDays') && current.autoSendApprovedAt !== null
+					? 'reviewIntervalDays'
+					: null;
+		if (waiting === null) return 'allowed';
+		if (changed.length > 1) {
 			throw new OpError('invalid', {
-				field: publishChanges ? 'published' : 'tier',
-				detail: publishChanges
-					? 'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
-					: 'changing the tier of a published answer must change nothing else; save the other changes first, then ask for the tier alone'
+				field: waiting,
+				detail: {
+					published:
+						'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone',
+					tier: 'changing the tier of a published answer must change nothing else; save the other changes first, then ask for the tier alone',
+					reviewIntervalDays:
+						'changing the review interval of an answer approved for sending without review must change nothing else; save the other changes first, then ask for the interval alone'
+				}[waiting]
 			});
 		}
 		return 'confirm';
 	},
 	describe: (input, current) => {
 		const label = current?.label ?? input.slug;
+		if (current && input.reviewIntervalDays !== current.reviewIntervalDays) {
+			// Waits only on an approved answer, and alone (see agent above).
+			const every = (days: number | null) =>
+				days === null
+					? `every ${DEFAULT_REVIEW_INTERVAL_DAYS} days (the default)`
+					: `every ${days} days`;
+			return `Change how often the FAQ answer ${label} must be reviewed, from ${every(current.reviewIntervalDays)} to ${every(input.reviewIntervalDays)}. It is approved for sending without review, and that approval counts only while its review is not overdue`;
+		}
 		if (current && input.published === current.published && input.tier !== current.tier) {
 			// The sentence a person reads on the Agents page; as for documents.
 			if (input.tier === 'public') return `Make the published FAQ answer ${label} public`;
