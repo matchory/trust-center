@@ -1,8 +1,55 @@
 import { Readable } from 'node:stream';
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 
 /** More non-empty rows than the import takes in one go; the caller says how many it allows. */
 export class SheetTooLarge extends Error {}
+
+/** The file is not a workbook this server will open (not a zip, or one built to exhaust memory). */
+export class WorkbookRefused extends Error {}
+
+/** What one import takes: the operation's bound and the page's, one number. */
+export const IMPORT_ROWS_MAX = 2000;
+
+/**
+ * Inflated bytes a workbook may hold in all. A 5 MB upload can be a zip bomb
+ * that inflates about a thousandfold, and exceljs inflates every entry fully
+ * into memory before it reads a cell; the single-container server would be
+ * killed, not refused. A real questionnaire is well under 10 MB inflated.
+ */
+const INFLATED_MAX = 50 * 1024 * 1024;
+/** A workbook has tens of entries (parts, sheets, styles); thousands is not one. */
+const ENTRIES_MAX = 1000;
+
+/**
+ * Counts the bytes each entry really inflates to, aborting past the cap. The
+ * sizes a zip declares are the attacker's to choose, so they are not read.
+ */
+async function assertInflatedWithinBounds(bytes: Uint8Array): Promise<void> {
+	let zip: JSZip;
+	try {
+		zip = await JSZip.loadAsync(bytes);
+	} catch {
+		throw new WorkbookRefused('this is not a workbook');
+	}
+	const entries = Object.values(zip.files).filter((entry) => !entry.dir);
+	if (entries.length > ENTRIES_MAX) throw new WorkbookRefused('too many parts');
+	let total = 0;
+	for (const entry of entries) {
+		await new Promise<void>((resolve, reject) => {
+			const stream = entry.nodeStream();
+			stream.on('data', (chunk: Buffer) => {
+				total += chunk.length;
+				if (total > INFLATED_MAX) {
+					(stream as Readable).destroy();
+					reject(new WorkbookRefused('too large once unpacked'));
+				}
+			});
+			stream.on('end', resolve);
+			stream.on('error', reject);
+		});
+	}
+}
 
 /** The named sheet is not in the workbook, or a column is not a column letter. */
 export class SheetUnreadable extends Error {}
@@ -66,6 +113,7 @@ export async function readSheetRows(
 	const book = new ExcelJS.Workbook();
 	let sheet: ExcelJS.Worksheet | undefined;
 	if (kind === 'xlsx') {
+		await assertInflatedWithinBounds(bytes);
 		await book.xlsx.load(bytes as unknown as ExcelJS.Buffer);
 		sheet = opts.sheet ? book.getWorksheet(opts.sheet) : book.worksheets[0];
 	} else {

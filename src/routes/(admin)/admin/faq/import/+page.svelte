@@ -25,7 +25,7 @@
 		unreadable: () => m.admin_import_error_unreadable(),
 		sheet: () => m.admin_import_error_sheet(),
 		'no-rows': () => m.admin_import_error_no_rows(),
-		'too-many-rows': () => m.admin_import_error_too_many({ max: 2000 }),
+		'too-many-rows': () => m.admin_import_error_too_many({ max: data.maxRows }),
 		'too-long': () => m.admin_import_error_too_long()
 	};
 	// A field's refusal: a code the page words itself, or the server's own text

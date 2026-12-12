@@ -1,6 +1,11 @@
 import { fail } from '@sveltejs/kit';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
-import { readSheetRows, SheetTooLarge, SheetUnreadable } from '#lib/server/answers/sheet.ts';
+import {
+	IMPORT_ROWS_MAX,
+	readSheetRows,
+	SheetTooLarge,
+	SheetUnreadable
+} from '#lib/server/answers/sheet.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -14,7 +19,6 @@ import { ANSWER_TIERS } from '#lib/content-types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const MB = 1024 * 1024;
-const ROWS_MAX = 2000;
 const COLUMN = /^[A-Za-z]{1,3}$/;
 
 /**
@@ -40,7 +44,8 @@ const ALLOWED_TYPES = [
 export const load: PageServerLoad = async () => ({
 	categories: await listAnswerCategories(getDb()),
 	locales: getConfig().locales,
-	maxMb: Math.floor(maxBytes() / MB)
+	maxMb: Math.floor(maxBytes() / MB),
+	maxRows: IMPORT_ROWS_MAX
 });
 
 /**
@@ -97,7 +102,7 @@ export const actions: Actions = {
 				questionColumn: values.questionColumn,
 				answerColumn: values.answerColumn,
 				skipRows: Number(values.skipRows),
-				maxRows: ROWS_MAX
+				maxRows: IMPORT_ROWS_MAX
 			});
 		} catch (cause) {
 			if (cause instanceof SheetTooLarge) return refuse('file', 'too-many-rows');

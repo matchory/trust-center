@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { readSheetRows, SheetTooLarge } from '../../src/lib/server/answers/sheet';
+import { readSheetRows, SheetTooLarge, WorkbookRefused } from '../../src/lib/server/answers/sheet';
 
 const OPTS = { questionColumn: 'A', answerColumn: 'B', skipRows: 0, maxRows: 2000 };
 
@@ -110,5 +111,27 @@ describe('readSheetRows', () => {
 			SheetTooLarge
 		);
 		expect(await readSheetRows(bytes, 'xlsx', { ...OPTS, maxRows: 3 })).toHaveLength(3);
+	});
+
+	it('imports a text cell that looks like a formula verbatim', async () => {
+		const bytes = await xlsx((sheet) => {
+			sheet.getCell('A1').value = '=1+1';
+			sheet.getCell('B1').value = '=HYPERLINK("http://x")';
+		});
+		expect(await readSheetRows(bytes, 'xlsx', OPTS)).toEqual([
+			{ row: 1, question: '=1+1', answer: '=HYPERLINK("http://x")' }
+		]);
+		expect(await readSheetRows(csv('=1+1,+2\n'), 'csv', OPTS)).toEqual([
+			{ row: 1, question: '=1+1', answer: '+2' }
+		]);
+	});
+
+	it('refuses a workbook that inflates past the cap, by counting what it inflates to', async () => {
+		const zip = new JSZip();
+		// 60 MB of zeros deflate to about 60 KB, whatever size the zip declares.
+		zip.file('bomb.bin', Buffer.alloc(60 * 1024 * 1024), { compression: 'DEFLATE' });
+		const bomb = new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
+		expect(bomb.length).toBeLessThan(1024 * 1024);
+		await expect(readSheetRows(bomb, 'xlsx', OPTS)).rejects.toThrow(WorkbookRefused);
 	});
 });

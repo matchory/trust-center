@@ -33,6 +33,7 @@ import {
 	answerTranslation,
 	answerVariant
 } from '../../db/schema';
+import { IMPORT_ROWS_MAX } from '../../answers/sheet';
 import { freeSlug, slugField, slugFrom } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { getConfig } from '../../config';
@@ -852,7 +853,6 @@ export const deleteAnswerOp = defineOperation({
 	}
 });
 
-const IMPORT_ROWS_MAX = 2000;
 const CONFLICTS_SHOWN = 50;
 
 /** Two answers are the same answer when they differ only in whitespace. */
