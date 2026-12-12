@@ -43,6 +43,23 @@ describe('formFailure maps each OpError code to the console’s failure shape', 
 		});
 	});
 
+	it('an invalid input’s reason → the message the pages word, and none for another', () => {
+		for (const [reason, message] of [
+			['too_long', 'too-long'],
+			['nul', 'nul']
+		] as const) {
+			expect(
+				formFailure(new OpError('invalid', { field: 'rows.3.question', reason }), 'file')
+			).toMatchObject({ status: 400, data: { field: 'rows', message } });
+		}
+		expect(formFailure(new OpError('invalid', { field: 'slug' }), 'slug').data).not.toHaveProperty(
+			'message'
+		);
+		expect(
+			formFailure(new OpError('invalid', { field: 'evidence', reason: 'too_many' }), 'slug').data
+		).not.toHaveProperty('message');
+	});
+
 	it('conflict on a value → 409 duplicate; on expectedUpdatedAt → 409 stale', () => {
 		expect(formFailure(new OpError('conflict', { field: 'slug' }), 'slug')).toMatchObject({
 			status: 409,

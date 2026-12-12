@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { QUESTION_MAX } from '../../src/lib/server/ops/content/shared';
 import { insertAnswerCategory } from '../helpers/answers';
-import { NUL_REFUSAL } from '../../src/lib/server/ops/content/shared';
 import { seedStaff } from '../setup/fixtures';
 
 /**
@@ -277,12 +277,19 @@ describe('answers.import', () => {
 			question: `q${i}`,
 			answer: 'a'
 		}));
-		expect(await refusal({ rows: many })).toMatchObject({ code: 'invalid', field: 'rows' });
+		expect(await refusal({ rows: many })).toMatchObject({
+			code: 'invalid',
+			field: 'rows',
+			reason: 'too_many'
+		});
+		expect(
+			await refusal({ rows: [{ row: 1, question: 'q'.repeat(QUESTION_MAX + 1), answer: 'a' }] })
+		).toMatchObject({ code: 'invalid', field: 'rows.0.question', reason: 'too_long' });
 		expect(await refusal({ locale: 'fr' })).toMatchObject({ code: 'invalid', field: 'locale' });
 		// A NUL from a csv is refused as input, not left to fault in Postgres.
 		expect(
 			await refusal({ dryRun: false, rows: [{ row: 1, question: 'q\u0000', answer: 'a' }] })
-		).toMatchObject({ code: 'invalid', field: 'rows.0.question', detail: NUL_REFUSAL });
+		).toMatchObject({ code: 'invalid', field: 'rows.0.question', reason: 'nul' });
 		expect(await refusal({ categoryId: randomUUID() })).toMatchObject({
 			code: 'invalid',
 			field: 'categoryId'

@@ -15,8 +15,7 @@ import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { formFailure, runConsoleOperation } from '#lib/server/ops/adapters/form.ts';
 import { importAnswersOp } from '#lib/server/ops/content/answers.ts';
-import { NUL_REFUSAL, QUESTION_MAX, TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
-import { OpError } from '#lib/server/ops/errors.ts';
+import { QUESTION_MAX, TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
 import { readUpload, UploadRejected } from '#lib/server/upload.ts';
 import { isAnswerTier } from '#lib/content-types.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -128,14 +127,8 @@ export const actions: Actions = {
 			});
 			return { result, dryRun: values.dryRun, values };
 		} catch (cause) {
-			if (cause instanceof OpError && cause.code === 'invalid') {
-				const field = cause.field?.split('.')[0];
-				// A cell past the operation's bounds, or holding a NUL, is the only way
-				// rows fail; the two are told apart so the page says which.
-				if (field === 'rows') {
-					return refuse('rows', cause.detail === NUL_REFUSAL ? 'nul' : 'too-long');
-				}
-			}
+			// A cell past the operation's bounds, or holding a NUL, is the only way
+			// rows fail; the reason says which, as `too-long` or `nul`.
 			const failure = formFailure(cause, 'file');
 			return fail<AdminActionFailure & { values: typeof values }>(failure.status, {
 				...failure.data,

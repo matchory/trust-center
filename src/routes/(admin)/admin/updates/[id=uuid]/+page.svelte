@@ -134,7 +134,7 @@
 	</LocaleTabs>
 
 	<!-- Outside the tabs: the locale at fault may be one the operator never opened. -->
-	{#if form?.message === 'too-long'}
+	{#if (form?.field === 'title' || form?.field === 'body') && form?.message === 'too-long'}
 		<p data-testid="translation-too-long" class="mt-3 text-sm text-danger">
 			{m.admin_translation_too_long({ locale: form.locale ?? '' })}
 		</p>
