@@ -1,20 +1,14 @@
-import { eq, like } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import JSZip from 'jszip';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
-import {
-	answer,
-	answerCategory,
-	answerCategoryTranslation,
-	answerGap,
-	answerOutcome
-} from '../../src/lib/server/db/schema';
+import { answer, answerGap, answerOutcome } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 
 // Own slugs, no counts: the `app` project runs spec files in parallel on one
 // database, so every assertion is about a row this file made.
 const suffix = Date.now().toString(36);
-const categorySlug = `attention-${suffix}`;
 const question = `Attention ${suffix}`;
 const gapQuestion = `Do you encrypt backups ${suffix}?`;
 
@@ -25,6 +19,7 @@ if (!databaseUrl) {
 
 let db: Db;
 let closeDb: () => Promise<void>;
+const categories: string[] = [];
 
 test.beforeAll(() => {
 	({ db, close: closeDb } = createDb(databaseUrl));
@@ -32,24 +27,16 @@ test.beforeAll(() => {
 
 test.afterAll(async () => {
 	await db.delete(answerGap).where(eq(answerGap.question, gapQuestion));
-	// The answer before its category, which is RESTRICT while it holds one.
-	await db.delete(answer).where(like(answer.slug, `%${suffix}%`));
-	await db.delete(answerCategory).where(eq(answerCategory.slug, categorySlug));
+	await deleteAnswerCategories(db, categories);
 	await closeDb();
 });
 
 test('an answer nobody reviewed is listed to look at, and a gap can be answered or dismissed', async ({
 	page
 }) => {
-	const [category] = await db
-		.insert(answerCategory)
-		.values({ slug: categorySlug })
-		.returning({ id: answerCategory.id });
-	await db.insert(answerCategoryTranslation).values({
-		categoryId: category!.id,
-		locale: 'en',
-		name: `Attention ${suffix}`
-	});
+	categories.push(
+		await insertAnswerCategory(db, `attention-${suffix}`, { names: { en: `Attention ${suffix}` } })
+	);
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/en/admin/faq/new');
@@ -119,15 +106,8 @@ test('an answer nobody reviewed is listed to look at, and a gap can be answered 
 });
 
 test('a questionnaire is checked first, then imported as unpublished drafts', async ({ page }) => {
-	const importCategorySlug = `import-${suffix}`;
-	const [category] = await db
-		.insert(answerCategory)
-		.values({ slug: importCategorySlug })
-		.returning({ id: answerCategory.id });
-	await db.insert(answerCategoryTranslation).values({
-		categoryId: category!.id,
-		locale: 'en',
-		name: `Import ${suffix}`
+	const categoryId = await insertAnswerCategory(db, `import-${suffix}`, {
+		names: { en: `Import ${suffix}` }
 	});
 	await signInAsAdmin(page);
 
@@ -148,9 +128,7 @@ test('a questionnaire is checked first, then imported as unpublished drafts', as
 		await expect(page.getByTestId('import-created')).toHaveText('2 would be created');
 		// The check wrote nothing: the arrival of the result is asserted above, and
 		// this reads the database for the rows it would have made.
-		expect(await db.select().from(answer).where(eq(answer.categoryId, category!.id))).toHaveLength(
-			0
-		);
+		expect(await db.select().from(answer).where(eq(answer.categoryId, categoryId))).toHaveLength(0);
 
 		await page.getByTestId('import-file').setInputFiles(upload);
 		await page.getByTestId('import-dry-run').uncheck();
@@ -163,7 +141,7 @@ test('a questionnaire is checked first, then imported as unpublished drafts', as
 		await expect(page.getByTestId('import-created')).toHaveText('0 created');
 		await expect(page.getByTestId('import-duplicate')).toContainText('2 skipped as duplicates');
 
-		const drafts = await db.select().from(answer).where(eq(answer.categoryId, category!.id));
+		const drafts = await db.select().from(answer).where(eq(answer.categoryId, categoryId));
 		expect(drafts).toHaveLength(2);
 		expect(drafts.every((draft) => !draft.published && draft.tier === 'request')).toBe(true);
 
@@ -173,8 +151,7 @@ test('a questionnaire is checked first, then imported as unpublished drafts', as
 		await expect(row).toContainText(first);
 		await expect(row).toContainText('Not published');
 	} finally {
-		await db.delete(answer).where(eq(answer.categoryId, category!.id));
-		await db.delete(answerCategory).where(eq(answerCategory.id, category!.id));
+		await deleteAnswerCategories(db, [categoryId]);
 	}
 });
 

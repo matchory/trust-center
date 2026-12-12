@@ -1065,26 +1065,29 @@ describe('an answer is named by its question', () => {
 				.insert(schema.control)
 				.values({ slug: `ops-answers-control-${randomUUID().slice(0, 8)}`, groupId: group!.id })
 				.returning({ id: schema.control.id });
-			await db.insert(schema.answerReference).values({
-				answerId: created.id,
-				kind: 'control',
-				targetId: control!.id
-			});
-			await db
-				.insert(schema.answerReference)
-				.values({ answerId: created.id, kind: 'document', targetId: randomUUID() });
+			try {
+				await db.insert(schema.answerReference).values({
+					answerId: created.id,
+					kind: 'control',
+					targetId: control!.id
+				});
+				await db
+					.insert(schema.answerReference)
+					.values({ answerId: created.id, kind: 'document', targetId: randomUUID() });
 
-			const shape = (await run('answers.get', inConsole(id), { id: created.id })) as {
-				state: { accepted: number; offered: number; references: number; detail: string };
-			};
-			expect(shape.state).toMatchObject({
-				accepted: 2,
-				offered: 4,
-				references: 1,
-				detail: 'thin'
-			});
-			// The control goes with its group; its reference row stays, dangling.
-			await db.delete(schema.controlGroup).where(eq(schema.controlGroup.id, group!.id));
+				const shape = (await run('answers.get', inConsole(id), { id: created.id })) as {
+					state: { accepted: number; offered: number; references: number; detail: string };
+				};
+				expect(shape.state).toMatchObject({
+					accepted: 2,
+					offered: 4,
+					references: 1,
+					detail: 'thin'
+				});
+			} finally {
+				// The control goes with its group; its reference row stays, dangling.
+				await db.delete(schema.controlGroup).where(eq(schema.controlGroup.id, group!.id));
+			}
 		});
 	});
 });
