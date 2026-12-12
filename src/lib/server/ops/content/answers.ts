@@ -22,9 +22,10 @@ import {
 	deleteAnswer,
 	getAnswerForAdmin,
 	listAnswersForAdmin,
-	setAnswerTranslation,
-	updateAnswer
+	updateAnswer,
+	writeAnswerTranslations
 } from '../../content/answers';
+import { dedupeBy } from '../../collections';
 import type { Db } from '../../db';
 import {
 	answer,
@@ -136,18 +137,14 @@ const questionsOf = (db: Db, id: string) =>
 
 const TRANSLATED = { required: ['question', 'answer'] } as const;
 
-async function writeTranslations(
-	db: Db,
-	id: string,
-	values: Map<string, Record<string, string | null>>
-) {
-	for (const [locale, entry] of values) {
-		await setAnswerTranslation(db, id, locale, {
-			question: entry.question!,
-			answer: entry.answer!
-		});
-	}
-}
+/** Both fields are required (`TRANSLATED`), so every locale read carries both. */
+const answerTexts = (values: Map<string, Record<string, string | null>>) =>
+	new Map(
+		[...values].map(([locale, entry]) => [
+			locale,
+			{ question: entry.question!, answer: entry.answer! }
+		])
+	);
 
 const audited = (ctx: OpContext, id: string) => ({
 	actor: actorToAudit(ctx.actor),
@@ -166,11 +163,6 @@ function enabledLocale(locale: string) {
 
 /** Who wrote a variant or an outcome: an agent through its grant, else the person. */
 const sourceOf = (ctx: OpContext) => (ctx.actor.via.kind === 'oauth' ? 'agent' : 'staff');
-
-/** A set with each key once, the later item kept where the first one stood. */
-const dedupeBy = <T>(items: T[], key: (item: T) => string): T[] => [
-	...new Map(items.map((item) => [key(item), item])).values()
-];
 
 export const listAnswers = defineOperation({
 	name: 'answers.list',
@@ -224,7 +216,7 @@ export const createAnswerOp = defineOperation({
 			categoryId: input.categoryId,
 			tier: input.tier
 		});
-		await writeTranslations(ctx.db, id, values);
+		await writeAnswerTranslations(ctx.db, id, answerTexts(values));
 		await recordEvent(ctx.db, {
 			action: 'answer.created',
 			...audited(ctx, id),
@@ -354,16 +346,6 @@ export const updateAnswerOp = defineOperation({
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const { id } = input;
-		const [before] = await ctx.db
-			.select({ published: answer.published, tier: answer.tier, categoryId: answer.categoryId })
-			.from(answer)
-			.where(eq(answer.id, id));
-		// What a reader of the answer sees: where it stands, whether it is shown,
-		// and to whom. Slug, position, owner and interval are not.
-		const contentChanged =
-			before!.published !== input.published ||
-			before!.tier !== input.tier ||
-			before!.categoryId !== input.categoryId;
 		const meta = {
 			slug: input.slug,
 			categoryId: input.categoryId,
@@ -373,10 +355,7 @@ export const updateAnswerOp = defineOperation({
 			ownerStaffId: input.ownerStaffId,
 			reviewIntervalDays: input.reviewIntervalDays
 		};
-		await updateAnswer(ctx.db, id, {
-			...meta,
-			...(contentChanged && { contentChangedAt: new Date() })
-		});
+		await updateAnswer(ctx.db, id, meta);
 		const shape = await adminShape(ctx, id);
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction('answer', meta, (d) => d.published && d.tier === 'public'),
@@ -736,23 +715,20 @@ export const recordAnswerOutcomeOp = defineOperation({
 			.delete(answerGap)
 			.where(and(eq(answerGap.locale, input.locale), eq(answerGap.normalized, normalized)));
 		if (input.question.length > VARIANT_QUESTION_MAX) return none;
-		const [canonical, variants] = await Promise.all([
-			ctx.db
-				.select({ question: answerTranslation.question })
-				.from(answerTranslation)
-				.where(
-					and(
-						eq(answerTranslation.answerId, input.answerId),
-						eq(answerTranslation.locale, input.locale)
-					)
-				),
-			countAnswerVariants(ctx.db, input.answerId)
-		]);
+		const canonical = await ctx.db
+			.select({ question: answerTranslation.question })
+			.from(answerTranslation)
+			.where(
+				and(
+					eq(answerTranslation.answerId, input.answerId),
+					eq(answerTranslation.locale, input.locale)
+				)
+			);
 		if (canonical.some((row) => normalizeQuestion(row.question) === normalized)) return none;
 		// At the cap the outcome still counts; only the phrasing is not kept. An
 		// outcome is a signal an agent may send for every question it meets, and
 		// refusing it would lose the signal to protect a list that is full.
-		if (variants >= VARIANTS_MAX) return none;
+		if ((await countAnswerVariants(ctx.db, input.answerId)) >= VARIANTS_MAX) return none;
 		const variantAdded = await addAnswerVariant(ctx.db, {
 			answerId: input.answerId,
 			locale: input.locale,
@@ -858,27 +834,7 @@ export const setAnswerTranslations = defineOperation({
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const values = readTranslationInput(input.translations, TRANSLATED);
-		// Compared with what is stored before it is written: a save that sends the
-		// same text (or no locale at all) is not a change, so it neither moves the
-		// portal's "Last updated" nor undoes the review an approval rests on.
-		const stored = await ctx.db
-			.select({
-				locale: answerTranslation.locale,
-				question: answerTranslation.question,
-				answer: answerTranslation.answer
-			})
-			.from(answerTranslation)
-			.where(eq(answerTranslation.answerId, input.id));
-		const before = new Map(stored.map((row) => [row.locale, row]));
-		const textChanged = [...values].some(([locale, entry]) => {
-			const was = before.get(locale);
-			return was?.question !== entry.question || was?.answer !== entry.answer;
-		});
-		await writeTranslations(ctx.db, input.id, values);
-		if (textChanged) {
-			const now = new Date();
-			await updateAnswer(ctx.db, input.id, { contentChangedAt: now, textChangedAt: now });
-		}
+		await writeAnswerTranslations(ctx.db, input.id, answerTexts(values));
 		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('answer'),
@@ -1002,13 +958,9 @@ export const importAnswersOp = defineOperation({
 			.where(eq(answerVariant.locale, input.locale));
 		for (const row of variants) known.set(row.normalized, row.answerId);
 
-		const result = {
-			created: 0,
-			duplicate: 0,
-			conflict: 0,
-			empty: 0,
-			conflicts: [] as { row: number; answerId: string; slug: string }[]
-		};
+		const result = { created: 0, duplicate: 0, conflict: 0, empty: 0 };
+		// Named after the loop, in one read for every conflict listed.
+		const conflicts: { row: number; answerId: string }[] = [];
 		const seen = new Set<string>();
 
 		for (const row of input.rows) {
@@ -1032,10 +984,7 @@ export const importAnswersOp = defineOperation({
 					continue;
 				}
 				result.conflict++;
-				// Named after the loop, in one read for every conflict listed.
-				if (result.conflicts.length < CONFLICTS_SHOWN) {
-					result.conflicts.push({ row: row.row, answerId, slug: '' });
-				}
+				if (conflicts.length < CONFLICTS_SHOWN) conflicts.push({ row: row.row, answerId });
 				continue;
 			}
 
@@ -1050,7 +999,11 @@ export const importAnswersOp = defineOperation({
 				categoryId: input.categoryId,
 				tier: input.tier
 			});
-			await setAnswerTranslation(ctx.db, id, input.locale, { question, answer: text });
+			await writeAnswerTranslations(
+				ctx.db,
+				id,
+				new Map([[input.locale, { question, answer: text }]])
+			);
 			await recordEvent(ctx.db, {
 				action: 'answer.created',
 				...audited(ctx, id),
@@ -1064,15 +1017,18 @@ export const importAnswersOp = defineOperation({
 				}
 			});
 		}
-		if (result.conflicts.length > 0) {
-			const found = await ctx.db
-				.select({ id: answer.id, slug: answer.slug })
-				.from(answer)
-				.where(inArray(answer.id, [...new Set(result.conflicts.map((item) => item.answerId))]));
-			const slugs = new Map(found.map((row) => [row.id, row.slug]));
-			for (const item of result.conflicts) item.slug = slugs.get(item.answerId) ?? '';
-		}
-		return result;
+		const found =
+			conflicts.length === 0
+				? []
+				: await ctx.db
+						.select({ id: answer.id, slug: answer.slug })
+						.from(answer)
+						.where(inArray(answer.id, [...new Set(conflicts.map((item) => item.answerId))]));
+		const slugs = new Map(found.map((row) => [row.id, row.slug]));
+		return {
+			...result,
+			conflicts: conflicts.map((item) => ({ ...item, slug: slugs.get(item.answerId) ?? '' }))
+		};
 	}
 });
 

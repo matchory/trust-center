@@ -75,8 +75,9 @@ export class CsvNotUtf8 extends Error {}
 
 const DELIMITERS = [',', ';', '\t'] as const;
 
-/** How many non-empty lines `csvDelimiter` reads. */
+/** How many non-empty lines `csvDelimiter` reads, and how much text at most. */
 const DELIMITER_LINES = 10;
+const DELIMITER_SCAN = 64 * 1024;
 
 /**
  * The delimiter of a csv, read from its first non-empty lines outside quotes:
@@ -92,7 +93,8 @@ export function csvDelimiter(text: string): (typeof DELIMITERS)[number] {
 	let counts = { ',': 0, ';': 0, '\t': 0 };
 	let quoted = false;
 	let content = false;
-	for (const char of text) {
+	// A csv of one long line (or none) is not walked to its end.
+	for (const char of text.slice(0, DELIMITER_SCAN)) {
 		if (char === '"') {
 			quoted = !quoted;
 			content = true;
@@ -121,19 +123,10 @@ export function csvDelimiter(text: string): (typeof DELIMITERS)[number] {
 		}
 		return { lines: Math.max(0, ...agreeing.values()), total };
 	};
-	let best: (typeof DELIMITERS)[number] = ',';
-	let bestScore = score(best);
-	for (const next of DELIMITERS) {
-		const nextScore = score(next);
-		if (
-			nextScore.lines > bestScore.lines ||
-			(nextScore.lines === bestScore.lines && nextScore.total > bestScore.total)
-		) {
-			best = next;
-			bestScore = nextScore;
-		}
-	}
-	return best;
+	// A stable sort, and the comma first in `DELIMITERS`, so it wins a tie.
+	return DELIMITERS.map((delimiter) => ({ delimiter, ...score(delimiter) })).sort(
+		(a, b) => b.lines - a.lines || b.total - a.total
+	)[0]!.delimiter;
 }
 
 export interface SheetOptions {
@@ -210,7 +203,11 @@ export async function readSheetRows(
 		} catch {
 			throw new CsvNotUtf8('this csv is not UTF-8');
 		}
-		sheet = await book.csv.read(Readable.from(Buffer.from(text)), {
+		// The bytes themselves, which the strict decode has just proved are the
+		// text, rather than the text encoded again.
+		const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+		const body = Buffer.from(bytes.buffer, bytes.byteOffset + bom, bytes.byteLength - bom);
+		sheet = await book.csv.read(Readable.from(body), {
 			map: (value: unknown) => value,
 			parserOptions: { delimiter: csvDelimiter(text) }
 		});

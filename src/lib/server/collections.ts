@@ -34,3 +34,8 @@ export function countByKey<T, K extends string>(
 	}
 	return map;
 }
+
+/** A set with each key once, the later item kept where the first one stood. */
+export function dedupeBy<T>(items: readonly T[], key: (item: T) => string): T[] {
+	return [...new Map(items.map((item) => [key(item), item])).values()];
+}

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { type AnswerState, answerState } from '../../answers/state';
 import { nameOf } from '../../admin/names';
 import {
@@ -107,11 +107,16 @@ export async function listPublicAnswers(
 		// count every published public answer (`publicAnswer()`), so the page must
 		// not drop one for its heading's language. Only a category with no name
 		// at all, which neither the console nor an operation saves, has none.
-		const named = (namesByCategory.get(categoryId) ?? [])
-			.map((row) => ({ locale: row.locale, value: row.name }))
-			.sort((a, b) => (a.locale < b.locale ? -1 : a.locale > b.locale ? 1 : 0));
+		const named = (namesByCategory.get(categoryId) ?? []).map((row) => ({
+			locale: row.locale,
+			value: row.name
+		}));
 		const picked = pickTranslation(named, opts.locale, opts.defaultLocale);
-		const name = picked ?? (named[0] ? { ...named[0], isFallback: true } : null);
+		// Sorted only here, so "any" is the same locale on every load.
+		const [first] = picked
+			? []
+			: named.sort((a, b) => (a.locale < b.locale ? -1 : a.locale > b.locale ? 1 : 0));
+		const name = picked ?? (first ? { ...first, isFallback: true } : null);
 		if (!name) continue;
 
 		const group: PublicAnswerGroup = {
@@ -229,41 +234,32 @@ async function listAnswerReferences(
 	if (rows.length === 0) return [];
 	const idsOf = (kind: string) =>
 		rows.filter((row) => row.kind === kind).map((row) => row.targetId);
-	const controlIds = idsOf('control');
-	const documentIds = idsOf('document');
-	const certificationIds = idsOf('certification');
-	// A kind nothing cites is not asked for.
+	// An empty list is drizzle's `false`, so a kind nothing cites matches nothing.
 	const [controls, documents, certifications] = await Promise.all([
-		controlIds.length === 0
-			? []
-			: db
-					.select({
-						id: controlTranslation.controlId,
-						locale: controlTranslation.locale,
-						name: controlTranslation.title
-					})
-					.from(controlTranslation)
-					.where(inArray(controlTranslation.controlId, controlIds)),
-		documentIds.length === 0
-			? []
-			: db
-					.select({
-						id: documentTranslation.documentId,
-						locale: documentTranslation.locale,
-						name: documentTranslation.title
-					})
-					.from(documentTranslation)
-					.where(inArray(documentTranslation.documentId, documentIds)),
-		certificationIds.length === 0
-			? []
-			: db
-					.select({
-						id: certification.id,
-						slug: certification.slug,
-						framework: certification.framework
-					})
-					.from(certification)
-					.where(inArray(certification.id, certificationIds))
+		db
+			.select({
+				id: controlTranslation.controlId,
+				locale: controlTranslation.locale,
+				name: controlTranslation.title
+			})
+			.from(controlTranslation)
+			.where(inArray(controlTranslation.controlId, idsOf('control'))),
+		db
+			.select({
+				id: documentTranslation.documentId,
+				locale: documentTranslation.locale,
+				name: documentTranslation.title
+			})
+			.from(documentTranslation)
+			.where(inArray(documentTranslation.documentId, idsOf('document'))),
+		db
+			.select({
+				id: certification.id,
+				slug: certification.slug,
+				framework: certification.framework
+			})
+			.from(certification)
+			.where(inArray(certification.id, idsOf('certification')))
 	]);
 	const names = (translations: { id: string; locale: string; name: string }[]) => {
 		const byId = groupByKey(translations, (row) => row.id);
@@ -509,26 +505,20 @@ export async function listAnswersNeedingAttention(
 /**
  * The people an answer may be given to: everyone who can sign in, plus the
  * current owner even once disabled, so the select can still show who it is.
- * Read without the answer, so the page can ask for both at once; `ownersFor`
- * applies the owner.
  */
 export async function listAnswerOwners(
-	db: Db
-): Promise<{ id: string; name: string; disabled: boolean }[]> {
-	const rows = await db
-		.select({ id: staffUser.id, name: staffUser.name, disabledAt: staffUser.disabledAt })
-		.from(staffUser)
-		.orderBy(asc(staffUser.name));
-	return rows.map(({ id, name, disabledAt }) => ({ id, name, disabled: disabledAt !== null }));
-}
-
-export function ownersFor(
-	staff: { id: string; name: string; disabled: boolean }[],
+	db: Db,
 	currentOwnerId: string | null
-): { id: string; name: string }[] {
-	return staff
-		.filter((row) => !row.disabled || row.id === currentOwnerId)
-		.map(({ id, name }) => ({ id, name }));
+): Promise<{ id: string; name: string }[]> {
+	return db
+		.select({ id: staffUser.id, name: staffUser.name })
+		.from(staffUser)
+		.where(
+			currentOwnerId
+				? or(isNull(staffUser.disabledAt), eq(staffUser.id, currentOwnerId))
+				: isNull(staffUser.disabledAt)
+		)
+		.orderBy(asc(staffUser.name));
 }
 
 export async function getAnswerForAdmin(
@@ -570,6 +560,12 @@ export async function createAnswer(
 	return row.id;
 }
 
+/**
+ * Moves `content_changed_at` in the same statement when what a reader sees
+ * changes: publication, tier or category, compared with the row as stored, so
+ * no caller has to read it first or remember to. Text changes are stamped by
+ * `writeAnswerTranslations`.
+ */
 export async function updateAnswer(
 	db: Db,
 	id: string,
@@ -585,15 +581,28 @@ export async function updateAnswer(
 		reviewedByStaffId: string | null;
 		autoSendApprovedAt: Date | null;
 		autoSendApprovedByStaffId: string | null;
-		/** Something a reader sees changed: the text, publication, tier or category. */
-		contentChangedAt: Date;
-		/** A question or answer text changed: what a review is of. */
-		textChangedAt: Date;
 	}>
 ): Promise<boolean> {
+	// The app's clock, as `createAnswer`'s: a review's is compared with it.
+	const now = new Date();
+	const visible = (
+		[
+			[answer.published, input.published],
+			[answer.tier, input.tier],
+			[answer.categoryId, input.categoryId]
+		] as const
+	)
+		.filter(([, value]) => value !== undefined)
+		.map(([column, value]) => sql`${column} IS DISTINCT FROM ${sql.param(value, column)}`);
 	const changed = await db
 		.update(answer)
-		.set({ ...input, updatedAt: new Date() })
+		.set({
+			...input,
+			updatedAt: now,
+			...(visible.length > 0 && {
+				contentChangedAt: sql`CASE WHEN ${sql.join(visible, sql` OR `)} THEN ${sql.param(now, answer.contentChangedAt)} ELSE ${answer.contentChangedAt} END`
+			})
+		})
 		.where(eq(answer.id, id))
 		.returning({ id: answer.id });
 	return changed.length > 0;
@@ -619,26 +628,63 @@ export async function setAnswerTranslation(
 		});
 }
 
+/**
+ * The one writer of an answer's text. Compared with what is stored first, so
+ * a save that sends the same text (or no locale at all) is not a change: only
+ * the locales that differ are written, and only then do the text and content
+ * dates move, so it neither moves the portal's "Last updated" nor undoes the
+ * review an approval rests on. Returns whether anything changed.
+ */
+export async function writeAnswerTranslations(
+	db: Db,
+	answerId: string,
+	values: Map<string, { question: string; answer: string }>
+): Promise<boolean> {
+	const stored = await db
+		.select({
+			locale: answerTranslation.locale,
+			question: answerTranslation.question,
+			answer: answerTranslation.answer
+		})
+		.from(answerTranslation)
+		.where(eq(answerTranslation.answerId, answerId));
+	const before = new Map(stored.map((row) => [row.locale, row]));
+	const changed = [...values].filter(([locale, entry]) => {
+		const was = before.get(locale);
+		return was?.question !== entry.question || was?.answer !== entry.answer;
+	});
+	if (changed.length === 0) return false;
+	for (const [locale, entry] of changed) {
+		await setAnswerTranslation(db, answerId, locale, entry);
+	}
+	// The app's clock, as `createAnswer`'s: a review's is compared with it.
+	const now = new Date();
+	await db
+		.update(answer)
+		.set({ textChangedAt: now, contentChangedAt: now, updatedAt: now })
+		.where(eq(answer.id, answerId));
+	return true;
+}
+
 /** Whether any target names nothing: the set's own check, since `target_id` has no foreign key. */
 export async function missingReferenceTargets(
 	db: Db,
 	references: { kind: AnswerReferenceKind; targetId: string }[]
 ): Promise<boolean> {
 	const table = { control, document, certification } as const;
-	const missing = await Promise.all(
-		(['control', 'document', 'certification'] as const).map(async (kind) => {
-			const ids = [
-				...new Set(references.filter((item) => item.kind === kind).map((item) => item.targetId))
-			];
-			if (ids.length === 0) return false;
-			const found = await db
-				.select({ id: table[kind].id })
-				.from(table[kind])
-				.where(inArray(table[kind].id, ids));
-			return found.length !== ids.length;
-		})
-	);
-	return missing.includes(true);
+	// One after another: this runs on an operation's transaction, one connection.
+	for (const kind of ['control', 'document', 'certification'] as const) {
+		const ids = [
+			...new Set(references.filter((item) => item.kind === kind).map((item) => item.targetId))
+		];
+		if (ids.length === 0) continue;
+		const found = await db
+			.select({ id: table[kind].id })
+			.from(table[kind])
+			.where(inArray(table[kind].id, ids));
+		if (found.length !== ids.length) return true;
+	}
+	return false;
 }
 
 /** The complete set, replaced: an empty one clears it. */
