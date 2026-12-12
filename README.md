@@ -11,7 +11,7 @@ Licensed under [AGPL-3.0-or-later](./LICENSE).
 
 - **A public trust portal** in German and English — controls, certifications, subprocessors, FAQ,
   and a changelog — that makes no third-party requests and sets no cookies.
-- **An answer library.** FAQ answers carry an owner, a review interval, a tier and framework mappings (CAIQ v4, HECVAT), and are found again for a questionnaire question by search. Past questionnaires (xlsx or csv) import as unpublished drafts, with a dry run first.
+- **An answer library.** FAQ answers carry an owner, a review interval, a tier and framework mappings (CAIQ v4, HECVAT), and are found again for a questionnaire question by search. Past questionnaires (xlsx or csv) import as unpublished drafts, with an optional dry run (on by default in the console).
 - **Gated documents.** A prospect requests access, confirms their address by magic link, and
   downloads a PDF watermarked with their name, their company, and when it was issued.
 - **Access governance.** Domain rules auto-approve, deny, or route a request to staff triage.

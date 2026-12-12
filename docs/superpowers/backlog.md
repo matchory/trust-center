@@ -78,6 +78,29 @@ The specs they cite are not in the repository; the entry is the record.
   narrow it first. Deliberate: a library is hundreds of answers, not millions, and one statement
   keeps the ranking in one place. It waits for a library where a call is measurably slow.
 
+- **`ANSWER-ADMIN-SHAPE-SCAN` — reading one answer for the console reads the whole library.**
+  `getAnswerForAdmin` filters `listAnswersForAdmin`, and every answer operation returns its output
+  through it, so one save reads every answer, its translations and its state (M1 Task 4). Fine at
+  hundreds of answers; import makes thousands likely. It waits for a library where a save is
+  measurably slow. What to do: a single-id read that computes the same shape for one row, with a
+  test that the two agree.
+
+- **`ANSWER-EXACT-COLLATION` — a non-ASCII canonical question can lose its exact match.** Search
+  normalises the canonical question in SQL, and `lower()` folds only ASCII when the database's
+  collation is C, so `ÜBERMITTLUNG` stays upper case where `normalizeQuestion` folds it, and the
+  answer is found by its words instead of ranked as an exact match. Variants are stored normalised and are not affected. It
+  waits because the text match still finds the answer, only lower. What to do: store a normalised
+  question on `answer_translation`, written by the same `normalizeQuestion`, and compare on it.
+
+- **`M2-ANSWER-NOTES` — three things M2 (inquiries) must settle before it sends anything.**
+  - The questionnaire export must pass imported text through `src/lib/server/csv.ts`'s formula
+    guard: an import keeps `=HYPERLINK(…)` verbatim by design, so the export is where it is defused.
+  - Decide whether a text change clears `autoSendApprovedAt`, or whether `answers.set_translations`
+    on an approved answer becomes `confirm`; today an agent may rewrite the text of an answer a
+    person approved for sending without review, and the approval stands.
+  - `buyer_agent` outcomes must never add or delete variants: search ignores them today, and a
+    buyer's agent shaping what the library matches would be a way in from outside.
+
 - **Phases 5, 6 and 7 of the original design**, decomposed on 2026-09-07 into four deliveries rather
   than three — `specs/2026-08-28-trust-center-design.md` §11. They were never on this list, which was
   an omission: they are the largest open work in the project.
@@ -182,6 +205,13 @@ The specs they cite are not in the repository; the entry is the record.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-12
+
+**`FAQ-CATEGORY-LOCALE` — an FAQ category was one string, shown in every locale.** Categories are a
+table with a name per locale, like document categories (2786ede4, migration `0049_answer_library`,
+which turned each distinct `answer.category` string into a category). The FAQ page shows the
+reader's locale, falls back to the default and says so on the heading.
 
 ### Closed 2026-12-11
 
