@@ -858,9 +858,27 @@ export const setAnswerTranslations = defineOperation({
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const values = readTranslationInput(input.translations, TRANSLATED);
+		// Compared with what is stored before it is written: a save that sends the
+		// same text (or no locale at all) is not a change, so it neither moves the
+		// portal's "Last updated" nor undoes the review an approval rests on.
+		const stored = await ctx.db
+			.select({
+				locale: answerTranslation.locale,
+				question: answerTranslation.question,
+				answer: answerTranslation.answer
+			})
+			.from(answerTranslation)
+			.where(eq(answerTranslation.answerId, input.id));
+		const before = new Map(stored.map((row) => [row.locale, row]));
+		const textChanged = [...values].some(([locale, entry]) => {
+			const was = before.get(locale);
+			return was?.question !== entry.question || was?.answer !== entry.answer;
+		});
 		await writeTranslations(ctx.db, input.id, values);
-		const now = new Date();
-		await updateAnswer(ctx.db, input.id, { contentChangedAt: now, textChangedAt: now });
+		if (textChanged) {
+			const now = new Date();
+			await updateAnswer(ctx.db, input.id, { contentChangedAt: now, textChangedAt: now });
+		}
 		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('answer'),

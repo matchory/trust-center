@@ -260,7 +260,18 @@ describe('portalLastUpdated', () => {
 			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
 			dated = await moved(dated);
 
-			// A text change: the approval stops counting until the next review.
+			// The same text again, or no locale at all, is no change.
+			for (const translations of [{ en: { question, answer: 'Yes, with AES-256.' } }, {}]) {
+				current = await run('answers.set_translations', {
+					id: current.id,
+					expectedUpdatedAt: current.updatedAt,
+					translations
+				});
+				expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
+				expect(await lastUpdated()).toBe(dated);
+			}
+
+			// One character is.
 			current = await run('answers.set_translations', {
 				id: current.id,
 				expectedUpdatedAt: current.updatedAt,
