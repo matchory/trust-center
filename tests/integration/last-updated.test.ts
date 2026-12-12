@@ -1,3 +1,6 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -12,6 +15,8 @@ import {
 	updatePost
 } from '../../src/lib/server/db/schema';
 import { portalLastUpdated } from '../../src/lib/server/content/last-updated';
+import { insertAnswerCategory } from '../helpers/answers';
+import { seedStaff } from '../setup/fixtures';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -106,6 +111,77 @@ describe('portalLastUpdated', () => {
 				updatedAt: at(2)
 			});
 			expect(await portalLastUpdated(tx)).toEqual(at(5));
+		});
+	});
+
+	it("moves for an answer's text, not for its review or its references", async () => {
+		Object.assign(process.env, {
+			DATABASE_URL: process.env.TEST_DATABASE_URL,
+			BASE_URL: 'https://trust.example.com',
+			LOCALES: 'de,en',
+			DEFAULT_LOCALE: 'de',
+			OIDC_ISSUER: 'https://idp.example.com',
+			OIDC_CLIENT_ID: 'trust-center',
+			OIDC_CLIENT_SECRET: 'secret',
+			OIDC_ADMIN_GROUP: 'trust-center-admins',
+			STORAGE_DIR: await mkdtemp(join(tmpdir(), 'last-updated-'))
+		});
+		const { getOperation } = await import('../../src/lib/server/ops/registry');
+		await import('../../src/lib/server/ops/index');
+		const { runOperation } = await import('../../src/lib/server/ops/run');
+
+		await inEmptyPortal(async (tx) => {
+			const actor = { staffId: await seedStaff(tx), via: { kind: 'console' as const } };
+			type Shape = { id: string; slug: string; updatedAt: string };
+			const run = async (name: string, input: unknown) =>
+				(await runOperation(getOperation(name)!, actor, input, {
+					db: tx,
+					locale: 'en'
+				})) as Shape;
+			const categoryId = await insertAnswerCategory(tx, 'last-updated');
+			const translations = (answer: string) => ({
+				en: { question: 'Is data encrypted at rest?', answer }
+			});
+
+			let current = await run('answers.create', {
+				categoryId,
+				tier: 'public',
+				translations: translations('Yes.')
+			});
+			current = await run('answers.update', {
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt,
+				slug: current.slug,
+				categoryId,
+				published: true,
+				tier: 'public',
+				position: 0,
+				ownerStaffId: null,
+				reviewIntervalDays: null
+			});
+			const published = await portalLastUpdated(tx);
+			expect(published).not.toBeNull();
+
+			// Neither is something a visitor reads.
+			current = await run('answers.mark_reviewed', {
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt
+			});
+			current = await run('answers.set_references', {
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt,
+				references: []
+			});
+			expect(Date.parse(current.updatedAt)).toBeGreaterThan(published!.getTime());
+			expect(await portalLastUpdated(tx)).toEqual(published);
+
+			current = await run('answers.set_translations', {
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt,
+				translations: translations('Yes, with AES-256.')
+			});
+			const edited = await portalLastUpdated(tx);
+			expect(edited!.getTime()).toBeGreaterThan(published!.getTime());
 		});
 	});
 
