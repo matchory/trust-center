@@ -75,14 +75,21 @@ export class CsvNotUtf8 extends Error {}
 
 const DELIMITERS = [',', ';', '\t'] as const;
 
+/** How many non-empty lines `csvDelimiter` reads. */
+const DELIMITER_LINES = 10;
+
 /**
- * The delimiter of a csv: whichever of comma, semicolon and tab its first
- * non-empty line holds most often outside quotes, a comma when none or tied.
- * Excel writes semicolons where the decimal mark is a comma (German, French),
- * and read with commas a whole German questionnaire is one column.
+ * The delimiter of a csv, read from its first non-empty lines outside quotes:
+ * whichever of comma, semicolon and tab appears the same number of times, and
+ * not zero, on the most lines; then the one appearing most often in all; then
+ * a comma. Excel writes semicolons where the decimal mark is a comma (German,
+ * French), and read with commas a whole German questionnaire is one column.
+ * One line is not enough to tell: a German header can hold a comma
+ * (`Frage;Antwort (ja, nein)`), and a title row above the header none at all.
  */
 export function csvDelimiter(text: string): (typeof DELIMITERS)[number] {
-	const counts = { ',': 0, ';': 0, '\t': 0 };
+	const lines: Record<(typeof DELIMITERS)[number], number>[] = [];
+	let counts = { ',': 0, ';': 0, '\t': 0 };
 	let quoted = false;
 	let content = false;
 	for (const char of text) {
@@ -92,13 +99,41 @@ export function csvDelimiter(text: string): (typeof DELIMITERS)[number] {
 		} else if (quoted) {
 			continue;
 		} else if (char === '\n' || char === '\r') {
-			if (content) break;
+			if (!content) continue;
+			lines.push(counts);
+			if (lines.length === DELIMITER_LINES) break;
+			counts = { ',': 0, ';': 0, '\t': 0 };
+			content = false;
 		} else {
 			if (char in counts) counts[char as keyof typeof counts]++;
 			if (char !== ' ') content = true;
 		}
 	}
-	return DELIMITERS.reduce((best, next) => (counts[next] > counts[best] ? next : best));
+	if (content && lines.length < DELIMITER_LINES) lines.push(counts);
+
+	const score = (delimiter: (typeof DELIMITERS)[number]) => {
+		const agreeing = new Map<number, number>();
+		let total = 0;
+		for (const line of lines) {
+			const n = line[delimiter];
+			total += n;
+			if (n > 0) agreeing.set(n, (agreeing.get(n) ?? 0) + 1);
+		}
+		return { lines: Math.max(0, ...agreeing.values()), total };
+	};
+	let best: (typeof DELIMITERS)[number] = ',';
+	let bestScore = score(best);
+	for (const next of DELIMITERS) {
+		const nextScore = score(next);
+		if (
+			nextScore.lines > bestScore.lines ||
+			(nextScore.lines === bestScore.lines && nextScore.total > bestScore.total)
+		) {
+			best = next;
+			bestScore = nextScore;
+		}
+	}
+	return best;
 }
 
 export interface SheetOptions {

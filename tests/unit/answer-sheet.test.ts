@@ -119,11 +119,35 @@ describe('readSheetRows', () => {
 		]);
 	});
 
-	it('takes the delimiter from the first non-empty line, outside quotes, a comma when tied', () => {
-		expect(csvDelimiter('\n\n"a;b;c",d,e\nx;y;z;w')).toBe(',');
+	it('takes the delimiter that splits most lines alike, outside quotes, a comma when tied', () => {
+		// Blank lines and delimiters inside quotes are not counted.
+		expect(csvDelimiter('\n\n"a;b;c",d,e\n"x;y",z,w\n')).toBe(',');
 		expect(csvDelimiter('"a,b,c";d')).toBe(';');
 		expect(csvDelimiter('one cell')).toBe(',');
 		expect(csvDelimiter('a;b,c')).toBe(',');
+		// One line each, alike on none: the one appearing most often.
+		expect(csvDelimiter('a,b,c\nx;y;z;w')).toBe(';');
+		// A newline inside quotes does not end the line.
+		expect(csvDelimiter('a;"b\nc,d,e"\nf;g')).toBe(';');
+	});
+
+	it('reads a German header with a comma in it as semicolon-separated', () => {
+		const text = 'Frage;Antwort (ja, nein)\nQ1;Ja\nQ2;Nein\nQ3;Ja, immer\n';
+		expect(csvDelimiter(text)).toBe(';');
+	});
+
+	it('looks past a title row without delimiters', async () => {
+		const text = 'Sicherheitsfragebogen 2026\nFrage;Antwort\nQ1;Ja\nQ2;Nein\n';
+		expect(csvDelimiter(text)).toBe(';');
+		expect(await readSheetRows(csv(text), 'csv', { ...OPTS, skipRows: 2 })).toEqual([
+			{ row: 3, question: 'Q1', answer: 'Ja' },
+			{ row: 4, question: 'Q2', answer: 'Nein' }
+		]);
+	});
+
+	it('reads no further than the first ten non-empty lines', () => {
+		const text = 'a,b\n'.repeat(10) + 'a;b;c\n'.repeat(20);
+		expect(csvDelimiter(text)).toBe(',');
 	});
 
 	it("drops the BOM Excel's CSV UTF-8 starts with", async () => {
