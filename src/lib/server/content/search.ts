@@ -139,7 +139,7 @@ function prefixTerm(query: string): { head: string; word: string } | null {
  * `pickTranslation` applies in code, and it is what keeps a row from appearing
  * twice, once per locale.
  */
-function translationOf(
+export function translationOf(
 	table: PgTable,
 	foreignKey: PgColumn,
 	locale: PgColumn,
@@ -181,7 +181,7 @@ function vectors(title: SQL, body: SQL): SQL {
  * survives; a 512-character run was never something a visitor searches for.
  * Three bounded pieces because a Postgres regex repeats at most 255 times.
  */
-function indexable(text: SQL): SQL {
+export function indexable(text: SQL): SQL {
 	return sql`regexp_replace(coalesce(${text}, ''), '\\S{255}\\S{255}\\S{2,}', ' ', 'g')`;
 }
 

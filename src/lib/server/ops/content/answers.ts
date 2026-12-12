@@ -4,6 +4,7 @@ import { normalizeQuestion } from '../../../answers/normalize';
 import { ANSWER_REFERENCE_KINDS, ANSWER_TIERS, FRAMEWORKS } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
+import { MATCHED_ON, searchLibrary } from '../../content/answer-library';
 import {
 	type AdminAnswer,
 	addAnswerVariant,
@@ -48,6 +49,25 @@ import {
  * whatever its tier.
  */
 
+const answerStateShape = z.object({
+	accepted: z.number(),
+	offered: z.number(),
+	freshness: z.enum(['never_reviewed', 'fresh', 'due', 'stale']),
+	detail: z.enum(['thin', 'ok', 'long']),
+	references: z.number(),
+	autoSend: z.boolean(),
+	attention: z.number()
+});
+
+/**
+ * A framework question number, upper case: the mapping's key is the question,
+ * and EKM-01 and ekm-01 are one question however a spreadsheet spelled it.
+ */
+const frameworkRefField = z
+	.string()
+	.regex(/^[A-Za-z&]{2,6}-\d{2}(\.\d{1,2})?$/)
+	.transform((ref) => ref.toUpperCase());
+
 const answerAdmin = z.object({
 	id: z.string(),
 	slug: z.string(),
@@ -59,15 +79,7 @@ const answerAdmin = z.object({
 	reviewIntervalDays: z.number().nullable(),
 	reviewedAt: z.string().nullable(),
 	autoSendApprovedAt: z.string().nullable(),
-	state: z.object({
-		accepted: z.number(),
-		offered: z.number(),
-		freshness: z.enum(['never_reviewed', 'fresh', 'due', 'stale']),
-		detail: z.enum(['thin', 'ok', 'long']),
-		references: z.number(),
-		autoSend: z.boolean(),
-		attention: z.number()
-	}),
+	state: answerStateShape,
 	variants: z.array(
 		z.object({ id: z.string(), locale: z.string(), question: z.string(), source: z.string() })
 	),
@@ -516,7 +528,7 @@ export const setAnswerFrameworkRefsOp = defineOperation({
 			.array(
 				z.object({
 					framework: z.enum(FRAMEWORKS),
-					ref: z.string().regex(/^[A-Za-z&]{2,6}-\d{2}(\.\d{1,2})?$/)
+					ref: frameworkRefField
 				})
 			)
 			.max(50)
@@ -540,6 +552,48 @@ export const setAnswerFrameworkRefsOp = defineOperation({
 			meta: { name: auditName(shape.questions), count: refs.length }
 		});
 		return shape;
+	}
+});
+
+const libraryCandidate = z.object({
+	answerId: z.string(),
+	slug: z.string(),
+	question: z.string(),
+	answer: z.string(),
+	locale: z.string(),
+	isFallback: z.boolean(),
+	tier: z.enum(ANSWER_TIERS),
+	published: z.boolean(),
+	matchedOn: z.enum(MATCHED_ON),
+	rank: z.number(),
+	state: answerStateShape
+});
+
+export const searchAnswersOp = defineOperation({
+	name: 'answers.search',
+	title: 'Search answer library',
+	summary:
+		"Find the library answers for one questionnaire question, best first: the answer mapped to the framework question you name (CAIQ v4 or HECVAT), then one whose question or a variant is the same question, then the closest by its words. Answers marked as a wrong match for this question are left out. Each comes with its state (review freshness, acceptance, references) for you to weigh; it never decides what to send. Drafts are included unless publishedOnly; check each answer's tier and published flag before giving it to anyone.",
+	role: 'approver',
+	readOnly: true,
+	agent: 'allowed',
+	input: z.object({
+		question: textField(2000).trim().min(1),
+		locale: z.string().min(1),
+		framework: z.object({ framework: z.enum(FRAMEWORKS), ref: frameworkRefField }).optional(),
+		limit: z.number().int().min(1).max(20).default(5),
+		publishedOnly: z.boolean().default(false)
+	}),
+	output: z.array(libraryCandidate),
+	run: async (ctx, input) => {
+		const { locales, defaultLocale } = getConfig();
+		if (!locales.includes(input.locale)) {
+			throw new OpError('invalid', {
+				locale: input.locale,
+				detail: `locale ${input.locale} is not enabled`
+			});
+		}
+		return searchLibrary(ctx.db, { ...input, defaultLocale });
 	}
 });
 
@@ -617,6 +671,7 @@ export const deleteAnswerOp = defineOperation({
 export const ANSWER_OPERATIONS = [
 	listAnswers,
 	getAnswer,
+	searchAnswersOp,
 	createAnswerOp,
 	updateAnswerOp,
 	markAnswerReviewed,

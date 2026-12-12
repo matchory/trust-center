@@ -1,0 +1,219 @@
+import { sql, type SQL } from 'drizzle-orm';
+import { normalizeQuestion } from '../../answers/normalize';
+import type { AnswerState } from '../../answers/state';
+import { ANSWER_TIERS, type AnswerTier, type Framework } from '../../content-types';
+import type { Db } from '../db';
+import {
+	answer,
+	answerFrameworkRef,
+	answerOutcome,
+	answerTranslation,
+	answerVariant
+} from '../db/schema';
+import { answerStates } from './answers';
+import { indexable, translationOf } from './search';
+
+export const MATCHED_ON = ['framework', 'question', 'variant', 'text'] as const;
+export type MatchedOn = (typeof MATCHED_ON)[number];
+
+export interface LibraryCandidate {
+	answerId: string;
+	slug: string;
+	question: string;
+	answer: string;
+	/** The locale the question and answer are written in. */
+	locale: string;
+	/** Found in the default locale because the requested one has no translation. */
+	isFallback: boolean;
+	tier: AnswerTier;
+	published: boolean;
+	matchedOn: MatchedOn;
+	/** The full-text rank; 0 when the answer was found by framework or exact question alone. */
+	rank: number;
+	state: AnswerState;
+}
+
+/**
+ * The stemming configuration of a locale. Only the two the portal ships
+ * catalogs for: a locale without one is matched by the `simple` configuration
+ * alone, which is what portal search does for every locale.
+ */
+const STEMMING: Partial<Record<string, string>> = { de: 'german', en: 'english' };
+
+/**
+ * `normalizeQuestion` written in SQL, for the canonical question, which is not
+ * stored normalised. Postgres' `lower` and `\s` follow the database's locale
+ * where JavaScript's follow Unicode; the two agree on the text a questionnaire
+ * holds, and a disagreement costs an exact match, which the full-text match
+ * still finds.
+ */
+const normalized = (text: SQL) =>
+	sql`regexp_replace(btrim(regexp_replace(lower(normalize(${text}, NFKC)), '\\s+', ' ', 'g')), '[?!.:;\\s]+$', '')`;
+
+/**
+ * Any of the question's words, in one configuration. `plainto_tsquery` never
+ * raises on what it is given, and its AND becomes OR because a questionnaire
+ * sentence of 25 words shares only a few with the answer that fits it.
+ * `plainto_tsquery` itself raises a NOTICE when the text has no lexeme in this
+ * configuration (stop words or punctuation only), so it is called only when
+ * `to_tsvector`, which says nothing, found one: the arm of a `CASE` whose test
+ * is false is not evaluated, nor folded at planning.
+ */
+function anyWord(config: SQL, text: SQL): SQL {
+	return sql`CASE WHEN length(to_tsvector(${config}, ${text})) > 0
+		THEN replace(plainto_tsquery(${config}, ${text})::text, '&', '|')::tsquery END`;
+}
+
+interface Row extends Record<string, string> {
+	id: string;
+	slug: string;
+	tier: string;
+	published: string;
+	question: string;
+	answer: string;
+	locale: string;
+	is_fallback: string;
+	priority: string;
+	score: string;
+}
+
+/**
+ * The library answers for one questionnaire question, best first: the answer
+ * mapped to the framework question, then an exact match on the canonical
+ * question, then on a variant, then full-text over question and variants
+ * (weight A) and answer (weight B). An answer someone rejected for this very
+ * question is left out. Ties go to the answer needing less attention; the
+ * state is shown, never used to decide.
+ *
+ * One statement; the question reaches SQL only as bound parameters. Each
+ * answer is one row (its translation is the one `translationOf` picks, its
+ * variants aggregated), so there is nothing to deduplicate. `db.execute` does
+ * not apply postgres-js's type parsers, so every column is read as text.
+ */
+export async function searchLibrary(
+	db: Db,
+	input: {
+		question: string;
+		locale: string;
+		defaultLocale: string;
+		framework?: { framework: Framework; ref: string };
+		limit: number;
+		publishedOnly: boolean;
+	}
+): Promise<LibraryCandidate[]> {
+	// Control characters as spaces: Postgres refuses a NUL in a text parameter.
+	const question = input.question.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+	const exact = normalizeQuestion(question);
+	const stemming = STEMMING[input.locale];
+	const locales = { locale: input.locale, defaultLocale: input.defaultLocale };
+
+	// The question as `indexable` leaves it, so one pasted blob cannot have
+	// Postgres refuse a word with a NOTICE.
+	const text = indexable(sql`${question}::text`);
+	const simple = sql`'simple'::regconfig`;
+	const stemmed = stemming ? sql`${stemming}::regconfig` : null;
+
+	const weighted = (config: SQL) => sql`
+		setweight(to_tsvector(${config}, ${indexable(sql`t.question || ' ' || coalesce(variants.text, '')`)}), 'A')
+		|| setweight(to_tsvector(${config}, ${indexable(sql`t.answer`)}), 'B')`;
+	const vector = stemmed ? sql`${weighted(simple)} || ${weighted(stemmed)}` : weighted(simple);
+
+	const stemmedWords = stemmed ? anyWord(stemmed, text) : sql`NULL::tsquery`;
+
+	// Upper case, as the mapping stores it: EKM-01 and ekm-01 are one question.
+	const byFramework = input.framework
+		? sql`EXISTS (SELECT 1 FROM ${answerFrameworkRef}
+			WHERE ${answerFrameworkRef.answerId} = ${answer.id}
+				AND ${answerFrameworkRef.framework} = ${input.framework.framework}
+				AND ${answerFrameworkRef.ref} = ${input.framework.ref.toUpperCase()})`
+		: sql`false`;
+	// A question of punctuation alone normalises to nothing, and nothing is no
+	// question to match exactly.
+	const byQuestion = exact
+		? sql`EXISTS (SELECT 1 FROM ${answerTranslation} c
+			WHERE c.answer_id = ${answer.id} AND c.locale = ${input.locale}
+				AND ${normalized(sql`c.question`)} = ${exact})`
+		: sql`false`;
+	const byVariant = exact
+		? sql`EXISTS (SELECT 1 FROM ${answerVariant}
+			WHERE ${answerVariant.answerId} = ${answer.id} AND ${answerVariant.locale} = ${input.locale}
+				AND ${answerVariant.normalized} = ${exact})`
+		: sql`false`;
+	const published = input.publishedOnly ? sql`AND ${answer.published}` : sql``;
+
+	// `rank()` gives tied rows one place, so every row tied with the last one
+	// kept is returned and the attention tiebreak below can choose among them.
+	// The left join on `q` evaluates no @@ when the question had no word.
+	const rows = (await db.execute(sql`
+		WITH q AS (
+			SELECT tsq FROM (
+				SELECT CASE WHEN s IS NULL THEN l WHEN l IS NULL THEN s ELSE s || l END AS tsq
+				FROM (SELECT ${anyWord(simple, text)} AS s, ${stemmedWords} AS l) parts
+			) typed
+			WHERE tsq IS NOT NULL AND numnode(tsq) > 0
+		),
+		hits AS (
+			SELECT ${answer.id}::text AS id, ${answer.slug} AS slug, ${answer.tier} AS tier,
+				${answer.published}::text AS published, t.question AS question, t.answer AS answer,
+				t.locale AS locale, (t.locale <> ${input.locale})::text AS is_fallback,
+				CASE WHEN m.by_framework THEN 1 WHEN m.by_question THEN 2 WHEN m.by_variant THEN 3 ELSE 4 END
+					AS priority,
+				coalesce(ts_rank_cd(v.vec, q.tsq), 0) AS score
+			FROM ${answer}
+			${translationOf(answerTranslation, answerTranslation.answerId, answerTranslation.locale, answer.id, locales)}
+			CROSS JOIN LATERAL (
+				SELECT string_agg(${answerVariant.question}, ' ' ORDER BY ${answerVariant.createdAt}, ${answerVariant.id}) AS text
+				FROM ${answerVariant}
+				WHERE ${answerVariant.answerId} = ${answer.id} AND ${answerVariant.locale} = t.locale
+			) variants
+			CROSS JOIN LATERAL (SELECT ${vector} AS vec) v
+			CROSS JOIN LATERAL (
+				SELECT ${byFramework} AS by_framework, ${byQuestion} AS by_question, ${byVariant} AS by_variant
+			) m
+			LEFT JOIN q ON v.vec @@ q.tsq
+			WHERE (m.by_framework OR m.by_question OR m.by_variant OR q.tsq IS NOT NULL)
+				AND NOT EXISTS (SELECT 1 FROM ${answerOutcome}
+					WHERE ${answerOutcome.answerId} = ${answer.id}
+						AND ${answerOutcome.outcome} = 'rejected_match'
+						AND ${answerOutcome.locale} = ${input.locale}
+						AND ${answerOutcome.normalized} = ${exact})
+				${published}
+		)
+		SELECT id, slug, tier, published, question, answer, locale, is_fallback,
+			priority::text AS priority, score::text AS score
+		FROM (SELECT *, rank() OVER (ORDER BY priority, score DESC) AS place FROM hits) ranked
+		WHERE place <= ${input.limit}
+	`)) as unknown as Row[];
+
+	// A tier this code does not know is dropped rather than cast.
+	const known = rows.filter((row) => (ANSWER_TIERS as readonly string[]).includes(row.tier));
+	const states = await answerStates(
+		db,
+		known.map((row) => row.id),
+		input.defaultLocale
+	);
+
+	return known
+		.map((row) => ({ row, score: Number(row.score), state: states.get(row.id)! }))
+		.sort(
+			(a, b) =>
+				Number(a.row.priority) - Number(b.row.priority) ||
+				b.score - a.score ||
+				a.state.attention - b.state.attention ||
+				a.row.id.localeCompare(b.row.id)
+		)
+		.slice(0, input.limit)
+		.map(({ row, score, state }) => ({
+			answerId: row.id,
+			slug: row.slug,
+			question: row.question,
+			answer: row.answer,
+			locale: row.locale,
+			isFallback: row.is_fallback === 'true',
+			tier: row.tier as AnswerTier,
+			published: row.published === 'true',
+			matchedOn: MATCHED_ON[Number(row.priority) - 1]!,
+			rank: score,
+			state
+		}));
+}

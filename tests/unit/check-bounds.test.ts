@@ -42,7 +42,9 @@ function boundedFields(): Map<string, number> {
 				return walk(def.element, `${path}[]`, op);
 		}
 	};
-	for (const op of listOperations()) walk(op.input, '', op.name);
+	// A read stores nothing, so no stored value can outgrow its bound
+	// (`answers.search`'s question is asked, never kept).
+	for (const op of listOperations()) if (!op.readOnly) walk(op.input, '', op.name);
 	return found;
 }
 

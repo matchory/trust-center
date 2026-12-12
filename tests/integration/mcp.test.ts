@@ -287,7 +287,7 @@ describe('/mcp', () => {
 		// definition said `readOnly: true` would otherwise pass. The destructive
 		// set is exactly the deletes and `agreements.retire_version`, which
 		// withdraws what requesters sign; there is no other exception.
-		const isRead = (name: string) => /\.(list|get)$/.test(name);
+		const isRead = (name: string) => /\.(list|get|search)$/.test(name);
 		const isDestructive = (name: string) => /\.(delete|delete_file|retire_version)$/.test(name);
 
 		const { listOperations } = await import('../../src/lib/server/ops/index');

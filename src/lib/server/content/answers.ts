@@ -299,6 +299,88 @@ async function countAnswerOutcomes(db: Db, answerIds: string[]) {
 	return counts;
 }
 
+/**
+ * An answer's state from its row and what was counted for it. The console's
+ * list and the library search both put it together here, so the state an
+ * agent ranks by is the one a person reads.
+ */
+function stateOf(
+	row: Pick<
+		typeof answer.$inferSelect,
+		'reviewedAt' | 'reviewIntervalDays' | 'published' | 'autoSendApprovedAt'
+	>,
+	seen: Record<string, number>,
+	references: number,
+	translations: { locale: string; answer: string }[],
+	defaultLocale: string,
+	now: Date
+): AnswerState {
+	// The answer's length in the default locale; an answer not yet written in
+	// it is measured by its longest translation, so it is not called thin for
+	// a missing locale alone.
+	const length =
+		translations.find((item) => item.locale === defaultLocale)?.answer.length ??
+		Math.max(0, ...translations.map((item) => item.answer.length));
+	return answerState({
+		accepted: seen.accepted ?? 0,
+		edited: seen.edited ?? 0,
+		rejectedAnswer: seen.rejected_answer ?? 0,
+		reviewedAt: row.reviewedAt,
+		reviewIntervalDays: row.reviewIntervalDays ?? DEFAULT_REVIEW_INTERVAL_DAYS,
+		answerLength: length,
+		references,
+		published: row.published,
+		autoSendApprovedAt: row.autoSendApprovedAt,
+		now
+	});
+}
+
+/** The state of each of these answers, in the same batched reads as the console's list. */
+export async function answerStates(
+	db: Db,
+	answerIds: string[],
+	defaultLocale: string,
+	now = new Date()
+): Promise<Map<string, AnswerState>> {
+	if (answerIds.length === 0) return new Map();
+	const [rows, translations, outcomes, references] = await Promise.all([
+		db
+			.select({
+				id: answer.id,
+				reviewedAt: answer.reviewedAt,
+				reviewIntervalDays: answer.reviewIntervalDays,
+				published: answer.published,
+				autoSendApprovedAt: answer.autoSendApprovedAt
+			})
+			.from(answer)
+			.where(inArray(answer.id, answerIds)),
+		db
+			.select({
+				answerId: answerTranslation.answerId,
+				locale: answerTranslation.locale,
+				answer: answerTranslation.answer
+			})
+			.from(answerTranslation)
+			.where(inArray(answerTranslation.answerId, answerIds)),
+		countAnswerOutcomes(db, answerIds),
+		countAnswerReferences(db, answerIds)
+	]);
+	const byAnswer = groupByKey(translations, (row) => row.answerId);
+	return new Map(
+		rows.map((row) => [
+			row.id,
+			stateOf(
+				row,
+				outcomes.get(row.id) ?? {},
+				references.get(row.id) ?? 0,
+				byAnswer.get(row.id) ?? [],
+				defaultLocale,
+				now
+			)
+		])
+	);
+}
+
 export async function listAnswersForAdmin(
 	db: Db,
 	now = new Date(),
@@ -348,13 +430,6 @@ export async function listAnswersForAdmin(
 
 	return rows.map(({ answer: row }) => {
 		const mine = byAnswer.get(row.id) ?? [];
-		const seen = outcomes.get(row.id) ?? {};
-		// The answer's length in the default locale; an answer not yet written in
-		// it is measured by its longest translation, so it is not called thin for
-		// a missing locale alone.
-		const text =
-			mine.find((item) => item.locale === defaultLocale)?.answer.length ??
-			Math.max(0, ...mine.map((item) => item.answer.length));
 		return {
 			id: row.id,
 			slug: row.slug,
@@ -366,18 +441,14 @@ export async function listAnswersForAdmin(
 			reviewIntervalDays: row.reviewIntervalDays,
 			reviewedAt: row.reviewedAt,
 			autoSendApprovedAt: row.autoSendApprovedAt,
-			state: answerState({
-				accepted: seen.accepted ?? 0,
-				edited: seen.edited ?? 0,
-				rejectedAnswer: seen.rejected_answer ?? 0,
-				reviewedAt: row.reviewedAt,
-				reviewIntervalDays: row.reviewIntervalDays ?? DEFAULT_REVIEW_INTERVAL_DAYS,
-				answerLength: text,
-				references: (referencesByAnswer.get(row.id) ?? []).length,
-				published: row.published,
-				autoSendApprovedAt: row.autoSendApprovedAt,
+			state: stateOf(
+				row,
+				outcomes.get(row.id) ?? {},
+				(referencesByAnswer.get(row.id) ?? []).length,
+				mine,
+				defaultLocale,
 				now
-			}),
+			),
 			variants: (variantsByAnswer.get(row.id) ?? []).map((item) => ({
 				id: item.id,
 				locale: item.locale,
