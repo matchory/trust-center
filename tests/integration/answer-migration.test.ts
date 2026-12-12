@@ -162,20 +162,24 @@ describe('the answer library migration', () => {
 		expect(new Set(slugs.map((row) => row.slug)).size).toBe(slugs.length);
 	});
 
-	it("dates each answer's content from its last edit, not from the upgrade", async () => {
+	it("dates each answer's content and text from its last edit, not from the upgrade", async () => {
 		// Read as text: db.execute applies no type parsers (CLAUDE.md).
 		const rows = (await db.execute(sql`
 			SELECT slug, content_changed_at = updated_at AS same,
-				to_char(content_changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at
+				text_changed_at = updated_at AS "textSame",
+				to_char(content_changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at,
+				to_char(text_changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "textAt"
 			FROM answer
-		`)) as unknown as { slug: string; same: boolean; at: string }[];
+		`)) as unknown as { slug: string; same: boolean; textSame: boolean; at: string; textAt: string }[];
 		expect(rows).toHaveLength(SEED.length);
 		for (const row of rows) {
 			const position = SEED.findIndex((seed) => seed.slug === row.slug);
-			expect({ slug: row.slug, same: row.same, at: row.at }).toEqual({
+			expect(row).toEqual({
 				slug: row.slug,
 				same: true,
-				at: lastEdited(position)
+				textSame: true,
+				at: lastEdited(position),
+				textAt: lastEdited(position)
 			});
 		}
 	});

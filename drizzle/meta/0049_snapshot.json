@@ -2140,6 +2140,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "text_changed_at": {
+          "name": "text_changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {

@@ -65,10 +65,16 @@ export const answer = pgTable(
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 		// When something a reader of the answer sees last changed: its text, its
 		// publication, its tier or its category. Not a review, an approval, a
-		// reference or the bookkeeping `updated_at` also moves for: an approval
-		// counts only for a text reviewed since (`answerState`), and the portal's
+		// reference or the bookkeeping `updated_at` also moves for: the portal's
 		// "Last updated" must not move for a change no visitor can see.
-		contentChangedAt: timestamp('content_changed_at', { withTimezone: true }).notNull().defaultNow()
+		contentChangedAt: timestamp('content_changed_at', { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+		// When a question or answer text last changed, and nothing else. A review
+		// is of the text, so an approval counts only for a text reviewed since
+		// (`answerState`); publishing after the review, or moving the answer to
+		// another tier or category, leaves what the reviewer read as it was.
+		textChangedAt: timestamp('text_changed_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
 		index('answer_category_idx').on(table.categoryId),

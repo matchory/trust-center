@@ -114,7 +114,15 @@ describe('portalLastUpdated', () => {
 		});
 	});
 
-	it("moves for an answer's text, not for its review or its references", async () => {
+	type AnswerShape = {
+		id: string;
+		slug: string;
+		updatedAt: string;
+		state: { autoSend: boolean; changedSinceReview: boolean };
+	};
+
+	/** The answer operations, run by a person in the console inside `tx`. */
+	async function answerOps(tx: Db) {
 		Object.assign(process.env, {
 			DATABASE_URL: process.env.TEST_DATABASE_URL,
 			BASE_URL: 'https://trust.example.com',
@@ -129,15 +137,17 @@ describe('portalLastUpdated', () => {
 		const { getOperation } = await import('../../src/lib/server/ops/registry');
 		await import('../../src/lib/server/ops/index');
 		const { runOperation } = await import('../../src/lib/server/ops/run');
+		const actor = { staffId: await seedStaff(tx), via: { kind: 'console' as const } };
+		return async (name: string, input: unknown) =>
+			(await runOperation(getOperation(name)!, actor, input, {
+				db: tx,
+				locale: 'en'
+			})) as AnswerShape;
+	}
 
+	it("moves for an answer's text, not for its review or its references", async () => {
 		await inEmptyPortal(async (tx) => {
-			const actor = { staffId: await seedStaff(tx), via: { kind: 'console' as const } };
-			type Shape = { id: string; slug: string; updatedAt: string };
-			const run = async (name: string, input: unknown) =>
-				(await runOperation(getOperation(name)!, actor, input, {
-					db: tx,
-					locale: 'en'
-				})) as Shape;
+			const run = await answerOps(tx);
 			const categoryId = await insertAnswerCategory(tx, 'last-updated');
 			const translations = (answer: string) => ({
 				en: { question: 'Is data encrypted at rest?', answer }
@@ -182,6 +192,82 @@ describe('portalLastUpdated', () => {
 			});
 			const edited = await portalLastUpdated(tx);
 			expect(edited!.getTime()).toBeGreaterThan(published!.getTime());
+		});
+	});
+
+	it("keeps an answer's approval across publication, tier and category, and dates each change", async () => {
+		await inEmptyPortal(async (tx) => {
+			const run = await answerOps(tx);
+			const categoryId = await insertAnswerCategory(tx, 'last-updated');
+			const otherCategoryId = await insertAnswerCategory(tx, 'last-updated-other');
+			const question = 'Is data encrypted at rest?';
+			const meta = (current: AnswerShape, overrides: Record<string, unknown>) => ({
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt,
+				slug: current.slug,
+				categoryId,
+				published: true,
+				tier: 'public',
+				position: 0,
+				ownerStaffId: null,
+				reviewIntervalDays: null,
+				...overrides
+			});
+			const lastUpdated = async () => (await portalLastUpdated(tx))?.getTime() ?? null;
+			const moved = async (before: number | null) => {
+				const after = await lastUpdated();
+				expect(after).not.toBeNull();
+				if (before !== null) expect(after).toBeGreaterThan(before);
+				return after;
+			};
+
+			// Reviewed while a draft, published afterwards: the review read this text.
+			let current = await run('answers.create', {
+				categoryId,
+				tier: 'request',
+				translations: { en: { question, answer: 'Yes, with AES-256.' } }
+			});
+			current = await run('answers.mark_reviewed', {
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt
+			});
+			current = await run('answers.update', meta(current, { tier: 'request' }));
+			current = await run('answers.set_auto_send', {
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt,
+				approved: true
+			});
+			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
+			expect(await lastUpdated()).toBeNull();
+
+			// Into the public tier: a visitor sees it now, and the text is the reviewed one.
+			current = await run('answers.update', meta(current, {}));
+			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
+			let dated = await moved(null);
+
+			current = await run('answers.update', meta(current, { categoryId: otherCategoryId }));
+			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
+			dated = await moved(dated);
+
+			// Withdrawn, the approval does not count; republished unchanged, it does again.
+			current = await run(
+				'answers.update',
+				meta(current, { categoryId: otherCategoryId, published: false })
+			);
+			expect(current.state).toMatchObject({ autoSend: false, changedSinceReview: false });
+			expect(await lastUpdated()).toBeNull();
+			current = await run('answers.update', meta(current, { categoryId: otherCategoryId }));
+			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
+			dated = await moved(dated);
+
+			// A text change: the approval stops counting until the next review.
+			current = await run('answers.set_translations', {
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt,
+				translations: { en: { question, answer: 'Yes, with AES-256!' } }
+			});
+			expect(current.state).toMatchObject({ autoSend: false, changedSinceReview: true });
+			await moved(dated);
 		});
 	});
 

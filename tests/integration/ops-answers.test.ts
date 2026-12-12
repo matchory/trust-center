@@ -876,7 +876,11 @@ describe('an answer is named by its question', () => {
 			state: { autoSend: boolean; changedSinceReview: boolean };
 		};
 
-		/** Published, written, reviewed and approved for sending without review, by a person. */
+		/**
+		 * Written, reviewed, then published and approved for sending without
+		 * review, by a person. Reviewed before it is published, as a draft is:
+		 * publishing leaves the text the review read, so the approval counts.
+		 */
 		async function approvedAnswer(id: string, question: string): Promise<Shaped> {
 			const created = await newAnswer(inConsole(id));
 			let current = (await run('answers.set_translations', inConsole(id), {
@@ -884,15 +888,15 @@ describe('an answer is named by its question', () => {
 				expectedUpdatedAt: created.updatedAt,
 				translations: { en: { question, answer: 'Yes, everything is encrypted at rest.' } }
 			})) as Shaped;
+			current = (await run('answers.mark_reviewed', inConsole(id), {
+				id: created.id,
+				expectedUpdatedAt: current.updatedAt
+			})) as Shaped;
 			current = (await run(
 				'answers.update',
 				inConsole(id),
 				updateInput(current, { published: true })
 			)) as Shaped;
-			current = (await run('answers.mark_reviewed', inConsole(id), {
-				id: created.id,
-				expectedUpdatedAt: current.updatedAt
-			})) as Shaped;
 			current = (await run('answers.set_auto_send', inConsole(id), {
 				id: created.id,
 				expectedUpdatedAt: current.updatedAt,
