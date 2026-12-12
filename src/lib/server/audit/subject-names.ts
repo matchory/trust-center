@@ -5,7 +5,16 @@ import {
 	auditSubjectSentence,
 	type AuditNames
 } from '#lib/admin/audit-subject.ts';
-import { accessGrant, accessRequest, apiToken, document, requester, staffUser } from '../db/schema';
+import { getConfig } from '../config';
+import {
+	accessGrant,
+	accessRequest,
+	apiToken,
+	document,
+	documentTranslation,
+	requester,
+	staffUser
+} from '../db/schema';
 import type { Db } from '../db';
 import type { AuditEventRow } from './index';
 
@@ -124,7 +133,7 @@ function collectIds(rows: readonly AuditEventRow[]): IdSets {
 		const spec = AUDIT_SUBJECT[row.action];
 		if (!spec || spec.name.from !== 'lookup') continue;
 
-		// A file's name is its *document's* slug, and the file row may be gone
+		// A file's name is its *document's* title, and the file row may be gone
 		// while the document is not — `document_file.deleted` is exactly that case
 		// — so the id comes from `meta.documentId` rather than from the subject.
 		if (spec.kind === 'document_file') {
@@ -174,12 +183,39 @@ async function probeTokens(db: Db, ids: Set<string>): Promise<AuditNames> {
 async function probeDocuments(db: Db, ids: Set<string>): Promise<AuditNames> {
 	if (empty(ids)) return {};
 
-	const rows = await db
-		.select({ id: document.id, slug: document.slug })
-		.from(document)
-		.where(inArray(document.id, [...ids]));
+	const titles = await documentTitles(db, [...ids]);
+	return Object.fromEntries([...titles].map(([id, title]) => [`document:${id}`, named(title)]));
+}
 
-	return Object.fromEntries(rows.map((row) => [`document:${row.id}`, named(row.slug)]));
+/**
+ * Each document's title in the default locale, else in any, else its slug: a
+ * document is read by its title everywhere a person reads about it, and the
+ * slug is only its address. The default locale because the content events'
+ * recorded names are in it too, so one ledger does not mix two.
+ */
+async function documentTitles(db: Db, ids: readonly string[]): Promise<Map<string, string>> {
+	const [rows, translations] = await Promise.all([
+		db
+			.select({ id: document.id, slug: document.slug })
+			.from(document)
+			.where(inArray(document.id, [...ids])),
+		db
+			.select({
+				id: documentTranslation.documentId,
+				locale: documentTranslation.locale,
+				title: documentTranslation.title
+			})
+			.from(documentTranslation)
+			.where(inArray(documentTranslation.documentId, [...ids]))
+	]);
+	const { defaultLocale } = getConfig();
+	const titles = new Map<string, string>();
+	for (const row of rows) {
+		const own = translations.filter((entry) => entry.id === row.id);
+		const title = (own.find((entry) => entry.locale === defaultLocale) ?? own[0])?.title;
+		titles.set(row.id, title ?? row.slug);
+	}
+	return titles;
 }
 
 /**
@@ -197,15 +233,12 @@ async function probeFiles(db: Db, pairs: Set<string>): Promise<AuditNames> {
 		byDocument.set(documentId, [...(byDocument.get(documentId) ?? []), fileId]);
 	}
 
-	const rows = await db
-		.select({ id: document.id, slug: document.slug })
-		.from(document)
-		.where(inArray(document.id, [...byDocument.keys()]));
+	const titles = await documentTitles(db, [...byDocument.keys()]);
 
 	const names: AuditNames = {};
-	for (const row of rows) {
-		for (const fileId of byDocument.get(row.id) ?? []) {
-			names[`document_file:${fileId}`] = named(row.slug);
+	for (const [documentId, title] of titles) {
+		for (const fileId of byDocument.get(documentId) ?? []) {
+			names[`document_file:${fileId}`] = named(title);
 		}
 	}
 

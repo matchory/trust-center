@@ -1,4 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
+import { nameIn } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getAnswerForAdmin } from '#lib/server/content/answers.ts';
@@ -11,10 +12,19 @@ import {
 } from '#lib/server/ops/content/answers.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, locals }) => {
 	const item = await getAnswerForAdmin(getDb(), params.id);
 	if (!item) error(404, 'Answer not found');
-	return { answer: item, breadcrumb: item.slug };
+	return {
+		answer: item,
+		breadcrumb: nameIn(
+			item.translations,
+			'question',
+			locals.locale,
+			getConfig().defaultLocale,
+			item.slug
+		)
+	};
 };
 
 // Every write is an operation (operations spec §Transports): the checks,

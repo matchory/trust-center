@@ -9,13 +9,16 @@ import {
 	updateControlGroup
 } from '../../content/controls';
 import type { Db } from '../../db';
-import { control, controlGroup } from '../../db/schema';
+import { control, controlGroup, controlGroupTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	auditName,
+	createSlug,
 	expectedUpdatedAt,
 	lockCurrent,
+	namesOf,
 	positionField,
 	readTranslationInput,
 	translationsInput,
@@ -63,16 +66,22 @@ const audited = (ctx: OpContext, id: string) => ({
 	ua: ctx.ua
 });
 
+/** A group's name per locale: what a person reads it by. */
+const namesOfGroup = (db: Db, id: string) =>
+	namesOf(
+		db,
+		controlGroupTranslation,
+		controlGroupTranslation.groupId,
+		controlGroupTranslation.locale,
+		controlGroupTranslation.name,
+		id
+	);
+
 /** A locale with an empty name is skipped; one with a name is written. */
-async function writeNames(
-	db: Db,
-	id: string,
-	translations: Record<string, Record<string, string>>
-) {
-	const values = readTranslationInput(translations, {
-		required: ['name'],
-		optional: ['description']
-	});
+const readNames = (translations: Record<string, Record<string, string>>) =>
+	readTranslationInput(translations, { required: ['name'], optional: ['description'] });
+
+async function writeNames(db: Db, id: string, values: ReturnType<typeof readNames>) {
 	for (const [locale, entry] of values) {
 		await setControlGroupTranslation(db, id, locale, {
 			name: entry.name!,
@@ -99,19 +108,24 @@ export const createControlGroupOp = defineOperation({
 	name: 'control_groups.create',
 	title: 'Create control group',
 	summary:
-		'Create a control group. A locale with an empty name is skipped; a description needs a name.',
+		'Create a control group. A locale with an empty name is skipped; a description needs a name. Without a slug, one is made from the name in the default locale.',
 	role: 'approver',
 	agent: 'allowed',
 	uniqueField: 'slug',
-	input: z.object({ slug: slugField, position: positionField.default(0), ...names }),
+	input: z.object({ slug: slugField.optional(), position: positionField.default(0), ...names }),
 	output: groupAdmin,
 	run: async (ctx, input) => {
-		const id = await createControlGroup(ctx.db, { slug: input.slug, position: input.position });
-		await writeNames(ctx.db, id, input.translations);
+		const values = readNames(input.translations);
+		const name = auditName(
+			Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.name!]))
+		);
+		const slug = await createSlug(ctx.db, controlGroup, controlGroup.slug, input.slug, name);
+		const id = await createControlGroup(ctx.db, { slug, position: input.position });
+		await writeNames(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'control_group.created',
 			...audited(ctx, id),
-			meta: { slug: input.slug }
+			meta: { slug, name }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -137,8 +151,12 @@ export const updateControlGroupOp = defineOperation({
 		await updateControlGroup(ctx.db, input.id, {
 			...(input.position !== undefined && { position: input.position })
 		});
-		await writeNames(ctx.db, input.id, input.translations);
-		await recordEvent(ctx.db, { action: 'control_group.updated', ...audited(ctx, input.id) });
+		await writeNames(ctx.db, input.id, readNames(input.translations));
+		await recordEvent(ctx.db, {
+			action: 'control_group.updated',
+			...audited(ctx, input.id),
+			meta: { name: auditName(await namesOfGroup(ctx.db, input.id)) }
+		});
 		return adminShape(ctx.db, input.id);
 	}
 });
@@ -173,9 +191,15 @@ export const deleteControlGroupOp = defineOperation({
 			throw new OpError('precondition', { field: 'id', detail: 'group has controls' });
 		}
 
+		// Read before the row goes: the event names what was deleted, as it read.
+		const name = auditName(await namesOfGroup(ctx.db, input.id));
 		// Only a row that went is recorded: the log is append-only.
 		if (!(await deleteControlGroup(ctx.db, input.id))) throw new OpError('not_found');
-		await recordEvent(ctx.db, { action: 'control_group.deleted', ...audited(ctx, input.id) });
+		await recordEvent(ctx.db, {
+			action: 'control_group.deleted',
+			...audited(ctx, input.id),
+			meta: name ? { name } : undefined
+		});
 		return { deleted: true as const };
 	}
 });

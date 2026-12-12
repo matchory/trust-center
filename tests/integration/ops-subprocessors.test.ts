@@ -173,7 +173,10 @@ describe('subprocessor operations', () => {
 
 		expect(created).toMatchObject({ country: 'DE', hostingProvider: null, published: false });
 		const [event] = await events('subprocessor.created', created.id);
-		expect(event).toMatchObject({ actorId: id, meta: { slug: created.slug, country: 'DE' } });
+		expect(event).toMatchObject({
+			actorId: id,
+			meta: { slug: created.slug, name: 'Hetzner', country: 'DE' }
+		});
 	});
 
 	it('a lower-case country is invalid on country', async () => {
@@ -347,7 +350,7 @@ describe('subprocessor operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(waiting!.description).toBe(
-			`End the published subprocessor ${created.slug} on 2026-01-31: from that day the portal lists it under former subprocessors`
+			`End the published subprocessor “Hetzner” on 2026-01-31: from that day the portal lists it under former subprocessors`
 		);
 		expect(await run('subprocessors.get', agent, { id: created.id })).toMatchObject({
 			endedAt: null,
@@ -382,7 +385,7 @@ describe('subprocessor operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, cleared.pendingActionId));
 		expect(clearing!.description).toBe(
-			`Remove the end date of the published subprocessor ${created.slug}: the portal lists it under current subprocessors, with no end date`
+			`Remove the end date of the published subprocessor “Hetzner”: the portal lists it under current subprocessors, with no end date`
 		);
 		expect(await run('subprocessors.get', agent, { id: created.id })).toMatchObject({
 			endedAt: '2026-01-31'
@@ -456,7 +459,7 @@ describe('subprocessor operations', () => {
 			{ locale: 'de', purpose: 'Hosting', dataCategories: 'Nutzungsdaten' }
 		]);
 		const [event] = await events('subprocessor.translation.updated', created.id);
-		expect(event).toMatchObject({ meta: { locales: ['de'] } });
+		expect(event).toMatchObject({ meta: { name: 'Hetzner', locales: ['de'] } });
 
 		expect(
 			await caught(
@@ -496,7 +499,7 @@ describe('subprocessor operations', () => {
 		expect(deleted).toMatchObject({
 			actorId: id,
 			actorGrantId: agent.via.grantId,
-			meta: { confirmedVia: 'console' }
+			meta: { name: 'Hetzner', confirmedVia: 'console' }
 		});
 	});
 
@@ -514,7 +517,7 @@ describe('subprocessor operations', () => {
 		const renamed = (await run(
 			'subprocessors.update',
 			agent,
-			updateInput(published, { published: true, slug: junk })
+			updateInput(published, { published: true, name: junk })
 		)) as AdminSubprocessor;
 
 		// A version the agent sends must be the current one: a made-up one is a
@@ -537,14 +540,14 @@ describe('subprocessor operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(waiting).toMatchObject({
-			description: `Delete the published subprocessor ${junk}`,
+			description: `Delete the published subprocessor “${junk}”`,
 			input: { id: created.id, expectedUpdatedAt: renamed.updatedAt }
 		});
 
 		await run(
 			'subprocessors.update',
 			agent,
-			updateInput(renamed, { published: true, slug: created.slug })
+			updateInput(renamed, { published: true, name: created.name })
 		);
 
 		const result = await confirmPendingAction(db, {
@@ -593,5 +596,90 @@ describe('subprocessor operations', () => {
 				})
 			)
 		).toMatchObject({ code: 'invalid', field: 'name' });
+	});
+});
+
+// The console names things, it does not slug them (12 Dec 2026): a
+// subprocessor is created from its name, and every sentence about it quotes
+// the name.
+describe('a subprocessor is named by its name', () => {
+	const unique = () => `Hetzner Cloud ${randomUUID().slice(0, 8)}`;
+	const create = (actor: Actor, name: string, extra: Record<string, unknown> = {}) =>
+		run('subprocessors.create', actor, {
+			name,
+			legalEntity: 'Hetzner Online GmbH',
+			country: 'DE',
+			region: 'Falkenstein',
+			...extra
+		}) as Promise<AdminSubprocessor>;
+
+	it('a create with no slug makes the slug from the name, and takes its translations', async () => {
+		const id = await person();
+		const name = unique();
+		const created = (await create(inConsole(id), name, {
+			translations: { de: { purpose: 'Hosting', dataCategories: 'Nutzungsdaten' } }
+		})) as AdminSubprocessor & { translations: unknown[] };
+		subprocessors.push(created.id);
+
+		expect(created.slug).toBe(name.toLowerCase().replace(/ /g, '-'));
+		expect(created.translations).toEqual([
+			{ locale: 'de', purpose: 'Hosting', dataCategories: 'Nutzungsdaten' }
+		]);
+		const [event] = await events('subprocessor.created', created.id);
+		expect(event?.meta).toEqual({ slug: created.slug, name, country: 'DE' });
+	});
+
+	it('a half-filled translation on create is invalid and creates nothing', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const name = unique();
+		expect(
+			await caught(create(inConsole(id), name, { translations: { de: { purpose: 'Hosting' } } }))
+		).toMatchObject({ code: 'invalid', locale: 'de' });
+		expect(
+			await db
+				.select({ id: schema.subprocessor.id })
+				.from(schema.subprocessor)
+				.where(eq(schema.subprocessor.name, name))
+		).toEqual([]);
+	});
+
+	it('a second subprocessor with the same name gets the next free slug', async () => {
+		const id = await person();
+		const name = unique();
+		const first = await create(inConsole(id), name);
+		const second = await create(inConsole(id), name);
+		subprocessors.push(first.id, second.id);
+
+		expect(second.slug).toBe(`${first.slug}-2`);
+	});
+
+	it('the sentence a person confirms quotes the name, not the slug', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const name = unique();
+		const created = await create(agent, name);
+		subprocessors.push(created.id);
+
+		const refusal = (await caught(
+			run('subprocessors.update', agent, updateInput(created, { published: true }))
+		)) as { pendingActionId: string };
+		const { db, schema } = await modules();
+		const [pending] = await db
+			.select({ description: schema.pendingAction.description })
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(pending?.description).toBe(`Publish the subprocessor “${name}”`);
+	});
+
+	it('the delete event names the subprocessor as it read', async () => {
+		const id = await person();
+		const name = unique();
+		const created = await create(inConsole(id), name);
+		subprocessors.push(created.id);
+
+		await run('subprocessors.delete', inConsole(id), { id: created.id });
+		const [event] = await events('subprocessor.deleted', created.id);
+		expect(event?.meta).toEqual({ name });
 	});
 });

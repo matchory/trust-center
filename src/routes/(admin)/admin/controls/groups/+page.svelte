@@ -29,10 +29,6 @@
 <form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid gap-3">
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_slug()}>
-				<Input data-testid="group-slug" name="slug" required />
-			</Field>
-
 			{#each data.locales as locale (locale)}
 				<Field label={`${m.admin_name()} (${locale})`}>
 					<Input data-testid="group-name-{locale}" name="name.{locale}" />
@@ -43,8 +39,16 @@
 				</Field>
 			{/each}
 
-			{#if form?.field === 'slug'}
-				<p data-testid="error-slug" class="text-sm text-danger">{m.admin_error_slug()}</p>
+			<!-- `slug` when no locale had a name to make the address from. -->
+			{#if form?.field === 'name' || form?.field === 'slug'}
+				<p data-testid="error-group-name" class="text-sm text-danger">
+					{m.admin_category_name_required({
+						language:
+							new Intl.DisplayNames([data.locale], { type: 'language' }).of(
+								form.locale ?? data.defaultLocale
+							) ?? data.defaultLocale
+					})}
+				</p>
 			{/if}
 
 			<Button variant="primary" data-testid="group-create" class="justify-self-start">
@@ -65,8 +69,9 @@
 			>
 				<input type="hidden" name="id" value={group.id} />
 				<input type="hidden" name="expectedUpdatedAt" value={group.updatedAt.toISOString()} />
-				<span class="font-medium">{group.names[data.locale] ?? group.slug}</span>
-				<span class="font-mono text-sm text-ink-muted">{group.slug}</span>
+				<span class="font-medium">
+					{group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug}
+				</span>
 
 				{#each data.locales as locale (locale)}
 					<Field label={locale}>

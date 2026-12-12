@@ -14,12 +14,22 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<PageHeader title={data.group.names[data.locale] ?? data.group.slug} />
+<PageHeader
+	title={data.group.names[data.locale] ?? data.group.names[data.defaultLocale] ?? data.group.slug}
+/>
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid gap-3">
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_slug()}>
+			<Field
+				label={m.admin_slug()}
+				hint={m.admin_slug_hint()}
+				error={form?.field === 'slug'
+					? form.message === 'duplicate'
+						? m.admin_error_slug_taken()
+						: m.admin_error_slug()
+					: null}
+			>
 				<Input name="slug" value={data.group.slug} required />
 			</Field>
 			<Field label={m.admin_position()}>
@@ -32,7 +42,7 @@
 					</option>
 					{#each data.templates as template (template.id)}
 						<option value={template.id} selected={template.id === data.group.ndaTemplateId}>
-							{template.names[data.locale] ?? template.slug}
+							{template.names[data.locale] ?? template.names[data.defaultLocale] ?? template.slug}
 						</option>
 					{/each}
 				</Select>

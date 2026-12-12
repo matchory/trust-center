@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { documentCategory, documentFile } from '../../src/lib/server/db/schema';
 import {
@@ -39,13 +39,12 @@ async function emptyDocument(page: import('@playwright/test').Page): Promise<str
 	const stamp = `${Date.now()}-${randomUUID().slice(0, 8)}`;
 
 	await gotoAdmin(page, '/de/admin/documents/categories');
-	await page.getByTestId('category-slug').fill(`upload-cat-${stamp}`);
 	await page.getByTestId('category-name-de').fill(`Kategorie ${stamp}`);
 	await page.getByTestId('category-name-en').fill(`Category ${stamp}`);
 	await submitAndWait(page, 'category-create', '?/create');
 
 	await gotoAdmin(page, '/de/admin/documents/new');
-	await page.getByTestId('document-slug').fill(`upload-doc-${stamp}`);
+	await page.getByTestId('document-title').fill(`upload-doc-${stamp}`);
 	await page.getByTestId('document-category').selectOption({ label: `Kategorie ${stamp}` });
 	await page.getByTestId('document-tier').selectOption('request');
 	await submitAndWait(page, 'document-create', '/admin/documents/new');
@@ -171,30 +170,30 @@ test('an over-size file is refused the same way', async ({ page }) => {
 	).toHaveLength(0);
 });
 
-test('a slug somebody already used is refused rather than 500ing', async ({ page }) => {
-	// Postgres reports it as 23505, and no route handled it before this phase.
+test('a name somebody already used gets the next free address rather than 500ing', async ({
+	page
+}) => {
+	// Postgres reports a taken slug as 23505. The address is made from the name
+	// now, so a second category of the same name is not a mistake to refuse: it
+	// takes `-2`, and both rows exist under their own addresses.
 	await signInAsAdmin(page);
 	const stamp = `${Date.now()}-${randomUUID().slice(0, 8)}`;
 
-	await gotoAdmin(page, '/de/admin/documents/categories');
-	await page.getByTestId('category-slug').fill(`dupe-cat-${stamp}`);
-	await page.getByTestId('category-name-de').fill(`Kategorie ${stamp}`);
-	await page.getByTestId('category-name-en').fill(`Category ${stamp}`);
-	await submitAndWait(page, 'category-create', '?/create');
+	for (const name of [`dupe-cat-${stamp}`, `dupe-cat-${stamp}`]) {
+		await gotoAdmin(page, '/de/admin/documents/categories');
+		await page.getByTestId('category-name-de').fill(name);
+		await page.getByTestId('category-name-en').fill(`Category ${stamp}`);
+		await submitAndWait(page, 'category-create', '?/create');
+	}
 
-	await gotoAdmin(page, '/de/admin/documents/categories');
-	await page.getByTestId('category-slug').fill(`dupe-cat-${stamp}`);
-	await page.getByTestId('category-name-de').fill(`Kategorie ${stamp} zwei`);
-	await page.getByTestId('category-name-en').fill(`Category ${stamp} two`);
-	await submitAndWait(page, 'category-create', '?/create');
-
-	await expect(page.getByTestId('error-slug')).toBeVisible();
+	await expect(page.getByTestId(`category-row-dupe-cat-${stamp}`)).toBeVisible();
+	await expect(page.getByTestId(`category-row-dupe-cat-${stamp}-2`)).toBeVisible();
 	expect(
 		await db
 			.select()
 			.from(documentCategory)
-			.where(eq(documentCategory.slug, `dupe-cat-${stamp}`))
-	).toHaveLength(1);
+			.where(like(documentCategory.slug, `dupe-cat-${stamp}%`))
+	).toHaveLength(2);
 });
 
 test('the import route refuses a pdf over the page cap', async ({ page }) => {

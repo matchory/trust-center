@@ -44,9 +44,8 @@
 				href={localizePath(`/admin/groups/${group.id}`, data.locale)}
 				class="font-medium underline"
 			>
-				{group.names[data.locale] ?? group.slug}
+				{group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug}
 			</a>
-			<span class="font-mono text-sm text-ink-muted">{group.slug}</span>
 			<span data-testid="group-member-count" class="text-sm text-ink-muted">
 				{m.admin_group_members_count({ count: group.documentCount })}
 			</span>

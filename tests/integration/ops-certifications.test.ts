@@ -170,7 +170,7 @@ describe('certification operations', () => {
 		const [event] = await events('certification.created', created.id);
 		expect(event).toMatchObject({
 			actorId: id,
-			meta: { slug: created.slug, framework: 'SOC 2' }
+			meta: { slug: created.slug, name: 'SOC 2', framework: 'SOC 2' }
 		});
 	});
 
@@ -190,6 +190,7 @@ describe('certification operations', () => {
 			actorId: id,
 			meta: {
 				slug: created.slug,
+				name: 'ISO 27001',
 				framework: 'ISO 27001',
 				issuer: null,
 				position: 4,
@@ -317,7 +318,7 @@ describe('certification operations', () => {
 		};
 		expect(result.translations).toEqual([{ locale: 'de', scope: 'Rechenzentrum' }]);
 		const [event] = await events('certification.translation.updated', created.id);
-		expect(event).toMatchObject({ meta: { locales: ['de'] } });
+		expect(event).toMatchObject({ meta: { name: 'ISO 27001', locales: ['de'] } });
 
 		expect(
 			await caught(
@@ -402,7 +403,7 @@ describe('certification operations', () => {
 		expect(deleted).toMatchObject({
 			actorId: id,
 			actorGrantId: agent.via.grantId,
-			meta: { confirmedVia: 'console' }
+			meta: { name: 'ISO 27001', confirmedVia: 'console' }
 		});
 	});
 
@@ -420,7 +421,7 @@ describe('certification operations', () => {
 		const renamed = (await run(
 			'certifications.update',
 			agent,
-			updateInput(published, { published: true, slug: junk })
+			updateInput(published, { published: true, framework: junk })
 		)) as AdminCertification;
 
 		// A version the agent sends must be the current one: a made-up one is a
@@ -443,14 +444,14 @@ describe('certification operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(waiting).toMatchObject({
-			description: `Delete the published certification ${junk}`,
+			description: `Delete the published certification “${junk}”`,
 			input: { id: created.id, expectedUpdatedAt: renamed.updatedAt }
 		});
 
 		await run(
 			'certifications.update',
 			agent,
-			updateInput(renamed, { published: true, slug: created.slug })
+			updateInput(renamed, { published: true, framework: created.framework })
 		);
 
 		const result = await confirmPendingAction(db, {
@@ -493,7 +494,7 @@ describe('certification operations', () => {
 			code: 'invalid',
 			field: 'position'
 		});
-		// A slug is quoted in the description a person confirms.
+		// A slug is part of every link to the certification on the portal.
 		expect(await refused({ slug: 'a'.repeat(201) })).toMatchObject({
 			code: 'invalid',
 			field: 'slug'
@@ -515,5 +516,79 @@ describe('certification operations', () => {
 				updateInput(created, { framework: 'x'.repeat(200) })
 			)
 		).toMatchObject({ framework: 'x'.repeat(200) });
+	});
+});
+
+// The console names things, it does not slug them (12 Dec 2026): a
+// certification is created from its framework, and every sentence about it
+// quotes the framework.
+describe('a certification is named by its framework', () => {
+	const framework = () => `ISO/IEC 27001:2022 ${randomUUID().slice(0, 8)}`;
+
+	it('a create with no slug makes the slug from the framework, and takes its scope', async () => {
+		const id = await person();
+		const name = framework();
+		const created = (await run('certifications.create', inConsole(id), {
+			framework: name,
+			issuer: null,
+			translations: { de: { scope: 'Rechenzentrum' } }
+		})) as AdminCertification & { translations: { locale: string; scope: string }[] };
+		certifications.push(created.id);
+
+		expect(created.slug).toBe(`iso-iec-27001-2022-${name.slice(-8)}`);
+		expect(created.translations).toEqual([{ locale: 'de', scope: 'Rechenzentrum' }]);
+		const [event] = await events('certification.created', created.id);
+		expect(event?.meta).toEqual({ slug: created.slug, name, framework: name });
+	});
+
+	it('a second certification with the same framework gets the next free slug', async () => {
+		const id = await person();
+		const name = framework();
+		const first = (await run('certifications.create', inConsole(id), {
+			framework: name,
+			issuer: null
+		})) as AdminCertification;
+		const second = (await run('certifications.create', inConsole(id), {
+			framework: name,
+			issuer: null
+		})) as AdminCertification;
+		certifications.push(first.id, second.id);
+
+		expect(second.slug).toBe(`${first.slug}-2`);
+	});
+
+	it('the sentence a person confirms quotes the framework, not the slug', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const name = framework();
+		const created = (await run('certifications.create', agent, {
+			framework: name,
+			issuer: null
+		})) as AdminCertification;
+		certifications.push(created.id);
+
+		const refusal = (await caught(
+			run('certifications.update', agent, updateInput(created, { published: true }))
+		)) as { pendingActionId: string };
+		const { db, schema } = await modules();
+		const [pending] = await db
+			.select({ description: schema.pendingAction.description })
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		expect(pending?.description).toBe(`Publish the certification “${name}”`);
+	});
+
+	it('the delete event names the certification as it read', async () => {
+		const id = await person();
+		const name = framework();
+		const created = (await run('certifications.create', inConsole(id), {
+			framework: name,
+			issuer: null
+		})) as AdminCertification;
+		certifications.push(created.id);
+
+		await run('certifications.delete', inConsole(id), { id: created.id });
+		const [event] = await events('certification.deleted', created.id);
+		expect(event?.meta).toEqual({ name });
 	});
 });

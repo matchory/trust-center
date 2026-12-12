@@ -41,7 +41,6 @@
 			>
 				{item.questions[data.locale] ?? item.questions[data.defaultLocale] ?? item.slug}
 			</a>
-			<span class="ml-2 font-mono text-sm text-ink-muted">{item.slug}</span>
 		{:else if key === 'category'}{item.category}
 		{:else if key === 'visibility'}{item.visibility}{/if}
 	{/snippet}

@@ -5,13 +5,15 @@
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import { UPDATE_KINDS } from '#lib/content-types.ts';
 	import { updateKindLabel } from '#lib/portal/words.ts';
+	import { endonym } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
-	let { form }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 </script>
 
 <PageHeader title={m.admin_new()} />
@@ -21,8 +23,16 @@
 	use:enhance={guardSubmit}
 	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
 >
-	<Field label={m.admin_slug()}>
-		<Input data-testid="update-slug" name="slug" required />
+	<Field
+		label={m.admin_title()}
+		hint={m.admin_create_locale_hint({ language: endonym(data.defaultLocale) })}
+		error={form?.field === 'title' ? m.admin_error_required() : null}
+	>
+		<Input data-testid="update-title" name="title.{data.defaultLocale}" required />
+	</Field>
+
+	<Field label={m.admin_body()} error={form?.field === 'body' ? m.admin_error_required() : null}>
+		<Textarea data-testid="update-body" name="body.{data.defaultLocale}" required />
 	</Field>
 
 	<Field label={m.admin_kind()}>
@@ -32,10 +42,6 @@
 			{/each}
 		</Select>
 	</Field>
-
-	{#if form?.field === 'slug'}
-		<p data-testid="error-slug" class="text-sm text-danger">{m.admin_error_slug()}</p>
-	{/if}
 
 	<Button variant="primary" data-testid="update-create" class="justify-self-start">
 		{m.admin_new()}

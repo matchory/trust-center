@@ -310,7 +310,8 @@ describe('agreement operations', () => {
 		expect(event).toMatchObject({
 			actorId: id,
 			subjectType: 'nda_template',
-			meta: { locales: ['de', 'en'] }
+			// The name in the default locale (de), as it read after the write.
+			meta: { name: 'NDA', locales: ['de', 'en'] }
 		});
 	});
 
@@ -749,5 +750,108 @@ describe('agreement operations', () => {
 		expect(
 			await caught(run('agreements.retire_version', inConsole(id), { versionId: draft.version.id }))
 		).toMatchObject({ code: 'precondition', field: 'retire', detail: 'not-published' });
+	});
+});
+
+// The console names things, it does not slug them (12 Dec 2026): an agreement
+// is created from its name, and every sentence about it quotes the name.
+describe('an agreement is named by its name', () => {
+	const title = () => `Mutual NDA ${randomUUID().slice(0, 8)}`;
+
+	it('a create with a name and no slug makes the slug from the default-locale name', async () => {
+		const id = await person();
+		const name = title();
+		const created = (await run('agreements.create', inConsole(id), {
+			translations: {
+				de: { name, description: 'Beidseitig.' },
+				en: { name: `${name} (en)` }
+			}
+		})) as AdminTemplate;
+		templates.push(created.id);
+
+		expect(created.slug).toBe(name.toLowerCase().replace(/ /g, '-'));
+		expect(created.names).toEqual({ de: name, en: `${name} (en)` });
+		expect(created.descriptions).toEqual({ de: 'Beidseitig.' });
+		const [event] = await events('nda_template.created', created.id);
+		expect(event?.meta).toEqual({ slug: created.slug, name });
+	});
+
+	it('a second agreement with the same name gets the next free slug', async () => {
+		const id = await person();
+		const name = title();
+		const first = (await run('agreements.create', inConsole(id), {
+			translations: { de: { name } }
+		})) as AdminTemplate;
+		const second = (await run('agreements.create', inConsole(id), {
+			translations: { de: { name } }
+		})) as AdminTemplate;
+		templates.push(first.id, second.id);
+
+		expect(second.slug).toBe(`${first.slug}-2`);
+	});
+
+	it('a create with neither a slug nor a name is invalid on slug', async () => {
+		const id = await person();
+		expect(await caught(run('agreements.create', inConsole(id), {}))).toMatchObject({
+			code: 'invalid',
+			field: 'slug'
+		});
+	});
+
+	it('a create with a description and no name is invalid on name', async () => {
+		const id = await person();
+		expect(
+			await caught(
+				run('agreements.create', inConsole(id), {
+					slug: `ops-nda-${randomUUID().slice(0, 8)}`,
+					translations: { en: { description: 'Mutual.' } }
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'name', locale: 'en' });
+	});
+
+	it('the sentence a person confirms quotes the name, not the slug', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const name = title();
+		const created = (await run('agreements.create', inConsole(id), {
+			translations: { de: { name: `${name} (de)` }, en: { name } }
+		})) as AdminTemplate;
+		templates.push(created.id);
+		const { versionId } = (await run('agreements.create_version', inConsole(id), {
+			templateId: created.id
+		})) as { versionId: string };
+		const version = await versionOf(created.id, versionId);
+		await run('agreements.set_body', inConsole(id), {
+			versionId,
+			expectedUpdatedAt: version.updatedAt,
+			bodies: BODIES
+		});
+
+		const refusal = (await caught(run('agreements.publish_version', agent, { versionId }))) as {
+			pendingActionId: string;
+		};
+		// The caller's locale is `en` (see `run`).
+		expect((await pending(refusal.pendingActionId)).description).toBe(
+			`Publish version 1 of the agreement “${name}”: requesters are asked to sign it from now on`
+		);
+	});
+
+	it('the update event names the agreement as it reads', async () => {
+		const id = await person();
+		const name = title();
+		const created = (await run('agreements.create', inConsole(id), {
+			translations: { de: { name } }
+		})) as AdminTemplate;
+		templates.push(created.id);
+		const slug = `ops-nda-${randomUUID().slice(0, 8)}`;
+
+		await run('agreements.update', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			slug
+		});
+		const [event] = await events('nda_template.updated', created.id);
+		expect(event?.meta).toEqual({ slug, name });
 	});
 });

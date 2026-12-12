@@ -2,18 +2,20 @@ import { redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { listControlGroups } from '#lib/server/content/controls.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { formAction } from '#lib/server/ops/adapters/form.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
 import { createControlOp } from '#lib/server/ops/content/controls.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => ({ groups: await listControlGroups(getDb()) });
 
 export const actions: Actions = {
-	// `controls.create`: a taken slug is an operator typo answered on `slug`,
-	// not a 500, and the new control starts unpublished.
+	// `controls.create` from the title a visitor will read, in the default
+	// locale: the slug is made from it, so nobody has to invent an address to
+	// make a control. The new control starts unpublished.
 	default: formAction(createControlOp, {
 		read: (form) => ({
-			slug: form.get('slug'),
+			translations: translationsFromForm(form, [getConfig().defaultLocale], ['title']),
 			groupId: form.get('groupId'),
 			status: form.get('status') ?? undefined
 		}),
@@ -22,6 +24,6 @@ export const actions: Actions = {
 				303,
 				localizePath(`/admin/controls/${(result as { id: string }).id}`, event.locals.locale)
 			),
-		fallbackField: 'slug'
+		fallbackField: 'title'
 	})
 };

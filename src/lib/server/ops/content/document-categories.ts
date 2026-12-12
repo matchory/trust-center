@@ -10,13 +10,16 @@ import {
 	updateCategory
 } from '../../content/documents';
 import type { Db } from '../../db';
-import { document, documentCategory } from '../../db/schema';
+import { document, documentCategory, documentCategoryTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	auditName,
+	createSlug,
 	expectedUpdatedAt,
 	lockCurrent,
+	namesOf,
 	positionField,
 	readTranslationInput,
 	translationsInput,
@@ -54,6 +57,21 @@ const audited = (ctx: OpContext, id: string) => ({
 	ua: ctx.ua
 });
 
+/** A category's name per locale: what a person reads it by. */
+const namesOfCategory = (db: Db, id: string) =>
+	namesOf(
+		db,
+		documentCategoryTranslation,
+		documentCategoryTranslation.categoryId,
+		documentCategoryTranslation.locale,
+		documentCategoryTranslation.name,
+		id
+	);
+
+/** A locale with an empty name is skipped; one with a name is written. */
+const readNames = (translations: Record<string, Record<string, string>>) =>
+	readTranslationInput(translations, { required: ['name'] });
+
 /**
  * A category with no name in the default locale is skipped by the portal's
  * document list for every visitor whose language it has no name in either, and
@@ -61,12 +79,7 @@ const audited = (ctx: OpContext, id: string) => ({
  * request page still offers them. Refused here rather than given a fallback
  * heading on the portal, so the portal predicates stay as they are.
  */
-async function writeNames(
-	db: Db,
-	id: string,
-	translations: Record<string, Record<string, string>>
-) {
-	const values = readTranslationInput(translations, { required: ['name'] });
+async function writeNames(db: Db, id: string, values: ReturnType<typeof readNames>) {
 	const { defaultLocale } = getConfig();
 	if (!values.has(defaultLocale)) {
 		throw new OpError('invalid', {
@@ -98,19 +111,30 @@ export const createDocumentCategoryOp = defineOperation({
 	name: 'document_categories.create',
 	title: 'Create document category',
 	summary:
-		'Create a document category. A name in the default locale is required; a locale with an empty name is skipped.',
+		'Create a document category. A name in the default locale is required; a locale with an empty name is skipped. Without a slug, one is made from the name in the default locale.',
 	role: 'approver',
 	agent: 'allowed',
 	uniqueField: 'slug',
-	input: z.object({ slug: slugField, position: positionField.default(0), ...names }),
+	input: z.object({ slug: slugField.optional(), position: positionField.default(0), ...names }),
 	output: categoryAdmin,
 	run: async (ctx, input) => {
-		const id = await createCategory(ctx.db, { slug: input.slug, position: input.position });
-		await writeNames(ctx.db, id, input.translations);
+		const values = readNames(input.translations);
+		const name = auditName(
+			Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.name!]))
+		);
+		const slug = await createSlug(
+			ctx.db,
+			documentCategory,
+			documentCategory.slug,
+			input.slug,
+			name
+		);
+		const id = await createCategory(ctx.db, { slug, position: input.position });
+		await writeNames(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'document_category.created',
 			...audited(ctx, id),
-			meta: { slug: input.slug }
+			meta: { slug, name }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -136,8 +160,12 @@ export const updateDocumentCategoryOp = defineOperation({
 		await updateCategory(ctx.db, input.id, {
 			...(input.position !== undefined && { position: input.position })
 		});
-		await writeNames(ctx.db, input.id, input.translations);
-		await recordEvent(ctx.db, { action: 'document_category.updated', ...audited(ctx, input.id) });
+		await writeNames(ctx.db, input.id, readNames(input.translations));
+		await recordEvent(ctx.db, {
+			action: 'document_category.updated',
+			...audited(ctx, input.id),
+			meta: { name: auditName(await namesOfCategory(ctx.db, input.id)) }
+		});
 		return adminShape(ctx.db, input.id);
 	}
 });
@@ -173,9 +201,15 @@ export const deleteDocumentCategoryOp = defineOperation({
 			throw new OpError('precondition', { field: 'id', detail: 'category has documents' });
 		}
 
+		// Read before the row goes: the event names what was deleted, as it read.
+		const name = auditName(await namesOfCategory(ctx.db, input.id));
 		// Only a row that went is recorded: the log is append-only.
 		if (!(await deleteCategory(ctx.db, input.id))) throw new OpError('not_found');
-		await recordEvent(ctx.db, { action: 'document_category.deleted', ...audited(ctx, input.id) });
+		await recordEvent(ctx.db, {
+			action: 'document_category.deleted',
+			...audited(ctx, input.id),
+			meta: name ? { name } : undefined
+		});
 		return { deleted: true as const };
 	}
 });

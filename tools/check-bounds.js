@@ -53,9 +53,9 @@ const translations = (type, id, columns) =>
 		bound: TRANSLATION_MAX,
 		id,
 		locale: true,
-		fields: [
-			`${type === 'posture_statement' ? 'posture' : `${type}s`}.set_translations:translations.*.*`
-		]
+		fields: ['set_translations', 'create'].map(
+			(verb) => `${type === 'posture_statement' ? 'posture' : `${type}s`}.${verb}:translations.*.*`
+		)
 	}));
 
 /** @type {Check[]} */
@@ -253,7 +253,7 @@ export const CHECKS = [
 		bound: TRANSLATION_MAX,
 		id: 'post_id',
 		locale: true,
-		fields: ['updates.set_translations:translations.*.*']
+		fields: ['updates.set_translations:translations.*.*', 'updates.create:translations.*.*']
 	})),
 	// The table is `nda_template` while the operations read `agreements.*`.
 	...['name', 'description'].map((column) => ({
@@ -262,7 +262,7 @@ export const CHECKS = [
 		bound: TRANSLATION_MAX,
 		id: 'template_id',
 		locale: true,
-		fields: ['agreements.set_translations:translations.*.*']
+		fields: ['agreements.set_translations:translations.*.*', 'agreements.create:translations.*.*']
 	})),
 	// A version's text, one row per locale, as `agreements.set_body` writes it,
 	// under its own bound.

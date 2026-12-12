@@ -16,7 +16,9 @@
 </script>
 
 <PageHeader
-	title={data.template.names[data.locale] ?? data.template.slug}
+	title={data.template.names[data.locale] ??
+		data.template.names[data.defaultLocale] ??
+		data.template.slug}
 	back={{ href: localizePath('/admin/agreements', data.locale), label: m.nav_agreements() }}
 />
 
@@ -55,7 +57,15 @@
 	<input type="hidden" name="expectedUpdatedAt" value={data.template.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_agreement_slug()}>
+			<Field
+				label={m.admin_agreement_slug()}
+				hint={m.admin_slug_hint()}
+				error={form?.field === 'slug'
+					? form.message === 'duplicate'
+						? m.admin_error_slug_taken()
+						: m.admin_error_slug()
+					: null}
+			>
 				<Input name="slug" value={data.template.slug} required class="font-mono" />
 			</Field>
 			<Button class="justify-self-start">{m.admin_save()}</Button>

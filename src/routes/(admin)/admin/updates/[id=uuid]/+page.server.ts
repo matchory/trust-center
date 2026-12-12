@@ -1,4 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { nameIn } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -15,7 +16,7 @@ import { TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
 import type { OpError } from '#lib/server/ops/errors.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
 	// Neither read feeds the other, so they go together rather than one after
 	// the other — the picker is the larger of the two.
@@ -24,7 +25,17 @@ export const load: PageServerLoad = async ({ params }) => {
 		listSubprocessorOptions(db)
 	]);
 	if (!item) error(404, 'Update not found');
-	return { post: item, breadcrumb: item.slug, subprocessors };
+	return {
+		post: item,
+		breadcrumb: nameIn(
+			item.translations,
+			'title',
+			locals.locale,
+			getConfig().defaultLocale,
+			item.slug
+		),
+		subprocessors
+	};
 };
 
 /**

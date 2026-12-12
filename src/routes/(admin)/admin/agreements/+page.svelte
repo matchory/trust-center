@@ -39,9 +39,8 @@
 				href={localizePath(`/admin/agreements/${row.id}`, data.locale)}
 				class="font-medium underline underline-offset-4"
 			>
-				{row.names[data.locale] ?? row.slug}
+				{row.names[data.locale] ?? row.names[data.defaultLocale] ?? row.slug}
 			</a>
-			<span class="ml-2 font-mono text-sm text-ink-muted">{row.slug}</span>
 		{:else if key === 'status'}
 			{#if row.effectiveVersionNumber !== null}
 				<Badge tone="ok">

@@ -1,13 +1,14 @@
 import { redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { formAction } from '#lib/server/ops/adapters/form.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
 import { createUpdateOp } from '#lib/server/ops/content/updates.ts';
 import type { Actions } from './$types';
 
 export const actions: Actions = {
 	default: formAction(createUpdateOp, {
 		read: (form) => ({
-			slug: form.get('slug'),
+			translations: translationsFromForm(form, [getConfig().defaultLocale], ['title', 'body']),
 			kind: form.get('kind') ?? 'advisory'
 		}),
 		onSuccess: (result, event) =>
@@ -15,6 +16,6 @@ export const actions: Actions = {
 				303,
 				localizePath(`/admin/updates/${(result as { id: string }).id}`, event.locals.locale)
 			),
-		fallbackField: 'slug'
+		fallbackField: 'title'
 	})
 };

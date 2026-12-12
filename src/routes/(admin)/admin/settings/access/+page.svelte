@@ -46,7 +46,7 @@
 					</option>
 					{#each data.templates as template (template.id)}
 						<option value={template.id} selected={template.id === data.defaultTemplateId}>
-							{template.names[data.locale] ?? template.slug}
+							{template.names[data.locale] ?? template.names[data.defaultLocale] ?? template.slug}
 						</option>
 					{/each}
 				</Select>

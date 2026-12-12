@@ -16,16 +16,20 @@ import {
 	updateDocument
 } from '../../content/documents';
 import type { Db } from '../../db';
-import { accessGroup, document, documentFile } from '../../db/schema';
+import { accessGroup, document, documentFile, documentTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
 import { getStorage, newStorageKey } from '../../storage';
 import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '../../upload';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	auditName,
+	createSlug,
 	expectedUpdatedAt,
 	idListField,
 	lockCurrent,
+	named,
+	namesOf,
 	optionalDate,
 	pinUpdatedAt,
 	positionField,
@@ -103,6 +107,32 @@ async function adminShape(db: Db, id: string) {
 	};
 }
 
+/** A document's title per locale: the name a person reads it by. */
+const titlesOf = (db: Db, id: string) =>
+	namesOf(
+		db,
+		documentTranslation,
+		documentTranslation.documentId,
+		documentTranslation.locale,
+		documentTranslation.title,
+		id
+	);
+
+const TRANSLATED = { required: ['title'], optional: ['summary'] } as const;
+
+async function writeTranslations(
+	db: Db,
+	id: string,
+	values: Map<string, Record<string, string | null>>
+) {
+	for (const [locale, entry] of values) {
+		await setDocumentTranslation(db, id, locale, {
+			title: entry.title!,
+			summary: entry.summary ?? null
+		});
+	}
+}
+
 /** The audit fields every event of an operation carries besides its meta. */
 const audited = (ctx: OpContext, id: string) => ({
 	actor: actorToAudit(ctx.actor),
@@ -141,7 +171,7 @@ export const createDocumentOp = defineOperation({
 	name: 'documents.create',
 	title: 'Create document',
 	summary:
-		'Create a draft document in a category and tier. Give it titles with documents.set_translations.',
+		'Create a draft document in a category and tier, with its title (and summary) per locale. Without a slug, one is made from the title in the default locale.',
 	role: 'approver',
 	// A new document is a draft, which no visitor sees, so creating one needs
 	// nobody's confirmation.
@@ -149,17 +179,26 @@ export const createDocumentOp = defineOperation({
 	uniqueField: 'slug',
 	foreignKeyFields: { document_category_id_document_category_id_fk: 'categoryId' },
 	input: z.object({
-		slug: slugField,
+		slug: slugField.optional(),
 		categoryId: z.string().uuid(),
-		tier: z.enum(DOCUMENT_TIERS)
+		tier: z.enum(DOCUMENT_TIERS),
+		translations: translationsInput.optional()
 	}),
 	output: documentAdmin,
 	run: async (ctx, input) => {
-		const id = await createDocument(ctx.db, input);
+		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
+		const titles = Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.title!]));
+		const slug = await createSlug(ctx.db, document, document.slug, input.slug, auditName(titles));
+		const id = await createDocument(ctx.db, {
+			slug,
+			categoryId: input.categoryId,
+			tier: input.tier
+		});
+		await writeTranslations(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'document.created',
 			...audited(ctx, id),
-			meta: { slug: input.slug, tier: input.tier }
+			meta: { slug, name: auditName(titles), tier: input.tier }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -215,6 +254,7 @@ export const updateDocumentOp = defineOperation({
 						.where(inArray(accessGroup.id, input.groupIds));
 		return {
 			slug: row.slug,
+			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug),
 			categoryId: row.categoryId,
 			tier: row.tier,
 			position: row.position,
@@ -246,16 +286,16 @@ export const updateDocumentOp = defineOperation({
 		return 'confirm';
 	},
 	describe: (input, current) => {
-		const slug = current?.slug ?? input.slug;
+		const label = current?.label ?? input.slug;
 		if (current && input.tier !== current.tier) {
-			if (input.tier === 'public') return `Make the published document ${slug} public`;
+			if (input.tier === 'public') return `Make the published document ${label} public`;
 			if (current.tier === 'public') {
-				return `Take the published document ${slug} out of the public tier, to ${input.tier}`;
+				return `Take the published document ${label} out of the public tier, to ${input.tier}`;
 			}
-			return `Move the published document ${slug} from the ${current.tier} tier to ${input.tier}`;
+			return `Move the published document ${label} from the ${current.tier} tier to ${input.tier}`;
 		}
 		const groups = current?.askedGroupSlugs.join(', ') || 'none';
-		return `Set the access groups of the published document ${slug} to: ${groups}`;
+		return `Set the access groups of the published document ${label} to: ${groups}`;
 	},
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
@@ -272,6 +312,7 @@ export const updateDocumentOp = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				slug,
+				name: auditName(await titlesOf(ctx.db, input.id)),
 				categoryId,
 				tier,
 				position,
@@ -294,21 +335,13 @@ export const setDocumentTranslations = defineOperation({
 	output: documentAdmin,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, {
-			required: ['title'],
-			optional: ['summary']
-		});
-		for (const [locale, entry] of values) {
-			await setDocumentTranslation(ctx.db, input.id, locale, {
-				title: entry.title!,
-				summary: entry.summary ?? null
-			});
-		}
+		const values = readTranslationInput(input.translations, TRANSLATED);
+		await writeTranslations(ctx.db, input.id, values);
 		await updateDocument(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {
 			action: translationAction('document'),
 			...audited(ctx, input.id),
-			meta: { locales: [...values.keys()] }
+			meta: { name: auditName(await titlesOf(ctx.db, input.id)), locales: [...values.keys()] }
 		});
 		return adminShape(ctx.db, input.id);
 	}
@@ -333,23 +366,24 @@ export const setDocumentStatus = defineOperation({
 			// Locked, as an upload's is: "nothing changes" must still hold when
 			// `run` reads the status, or a change would run unconfirmed.
 			.for('update');
-		return row ?? null;
+		if (!row) return null;
+		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	// Publication is the person's decision whichever way it goes: a document
 	// taken down also cuts off every grant holder reading it. The status it
 	// already has changes nothing, so there is nothing to confirm.
 	agent: (input, current) => (current?.status === input.status ? 'allowed' : 'confirm'),
 	describe: (input, current) => {
-		const slug = current?.slug ?? input.id;
+		const label = current?.label ?? input.id;
 		// Publishing a public-tier document opens it to every visitor, which the
 		// person must be able to tell from the wording alone.
 		return input.status === 'published'
 			? current?.tier === 'public'
-				? `Publish the document ${slug} to every visitor`
-				: `Publish the document ${slug}`
+				? `Publish the document ${label} to every visitor`
+				: `Publish the document ${label}`
 			: input.status === 'archived'
-				? `Archive the document ${slug}`
-				: `Return the document ${slug} to draft`;
+				? `Archive the document ${label}`
+				: `Return the document ${label} to draft`;
 	},
 	input: z.object({
 		id: z.string().uuid(),
@@ -423,7 +457,9 @@ export const deleteDocumentOp = defineOperation({
 				id: input.id,
 				actor: actorToAudit(ctx.actor),
 				ip: ctx.ip,
-				ua: ctx.ua
+				ua: ctx.ua,
+				// Read before the row goes: the event names what was deleted, as it read.
+				name: auditName(await titlesOf(ctx.db, input.id))
 			})
 		);
 		return { deleted: true as const };
@@ -512,12 +548,16 @@ export const uploadDocumentFile = defineOperation({
 			// decision and the upload. Held through the storage write, which only
 			// an agent's call pays; the console decides no mode.
 			.for('update');
-		return row ?? null;
+		if (!row) return null;
+		return {
+			...row,
+			label: named(await titlesOf(ctx.db, input.documentId), ctx.locale, row.slug)
+		};
 	},
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
 	describe: (input, current) =>
-		`Upload ${baseName(input.filename)} as the new ${input.locale} file of the published document ${current?.slug ?? input.documentId}`,
-	// The slug the description names is read with this version (see
+		`Upload ${baseName(input.filename)} as the new ${input.locale} file of the published document ${current?.label ?? input.documentId}`,
+	// The name the description quotes is read with this version (see
 	// controls.delete).
 	pin: pinUpdatedAt,
 	input: uploadInput,
@@ -624,7 +664,11 @@ export const deleteDocumentFileOp = defineOperation({
 			// The document only: the file side of an outer join cannot be locked,
 			// and the document's status is what the mode is decided from.
 			.for('update', { of: document });
-		return row ?? null;
+		if (!row) return null;
+		return {
+			...row,
+			label: named(await titlesOf(ctx.db, input.documentId), ctx.locale, row.slug)
+		};
 	},
 	// Only a published document's files are in front of visitors; a draft's or
 	// an archived one's are edited freely.
@@ -633,9 +677,9 @@ export const deleteDocumentFileOp = defineOperation({
 	// versions goes, not only that one does.
 	describe: (input, current) =>
 		current?.locale
-			? `Delete the ${current.isCurrent ? 'current ' : ''}${current.locale} file (version ${current.version}) of the published document ${current.slug}`
-			: `Delete a file of the published document ${current?.slug ?? input.documentId}`,
-	// The document's version, not a file's: a file has none, and the slug the
+			? `Delete the ${current.isCurrent ? 'current ' : ''}${current.locale} file (version ${current.version}) of the published document ${current.label}`
+			: `Delete a file of the published document ${current?.label ?? input.documentId}`,
+	// The document's version, not a file's: a file has none, and the name the
 	// description names is the document's (see controls.delete).
 	pin: pinUpdatedAt,
 	input: z.object({

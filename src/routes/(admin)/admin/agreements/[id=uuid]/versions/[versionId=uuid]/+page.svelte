@@ -32,7 +32,10 @@
 	title={m.admin_agreement_version_heading({ version: data.version.version })}
 	back={{
 		href: localizePath(`/admin/agreements/${data.template.id}`, data.locale),
-		label: data.template.names[data.locale] ?? data.template.slug
+		label:
+			data.template.names[data.locale] ??
+			data.template.names[data.defaultLocale] ??
+			data.template.slug
 	}}
 />
 

@@ -13,15 +13,19 @@ import {
 	updateControl
 } from '../../content/controls';
 import type { Db } from '../../db';
-import { control, controlEvidence } from '../../db/schema';
+import { control, controlEvidence, controlTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	auditName,
+	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
 	idListField,
 	lockCurrent,
+	named,
+	namesOf,
 	pinUpdatedAt,
 	positionField,
 	readTranslationInput,
@@ -64,6 +68,32 @@ async function adminShape(db: Db, id: string) {
 const shownStatus = (status: string) =>
 	(SHOWN_CONTROL_STATUSES as readonly string[]).includes(status);
 
+/** A control's title per locale: the name a person reads it by. */
+const titlesOf = (db: Db, id: string) =>
+	namesOf(
+		db,
+		controlTranslation,
+		controlTranslation.controlId,
+		controlTranslation.locale,
+		controlTranslation.title,
+		id
+	);
+
+const TRANSLATED = { required: ['title'], optional: ['description'] } as const;
+
+async function writeTranslations(
+	db: Db,
+	id: string,
+	values: Map<string, Record<string, string | null>>
+) {
+	for (const [locale, entry] of values) {
+		await setControlTranslation(db, id, locale, {
+			title: entry.title!,
+			description: entry.description ?? null
+		});
+	}
+}
+
 /** The audit fields every event of an operation carries besides its meta. */
 const audited = (ctx: OpContext, id: string) => ({
 	actor: actorToAudit(ctx.actor),
@@ -101,7 +131,7 @@ export const createControlOp = defineOperation({
 	name: 'controls.create',
 	title: 'Create control',
 	summary:
-		'Create an unpublished control in a group. Give it a title with controls.set_translations.',
+		'Create an unpublished control in a group, with its title (and description) per locale. Without a slug, one is made from the title in the default locale.',
 	role: 'approver',
 	// A new control is never public (the console's create form has no
 	// published flag), so creating one needs nobody's confirmation.
@@ -109,17 +139,26 @@ export const createControlOp = defineOperation({
 	uniqueField: 'slug',
 	foreignKeyFields: { control_group_id_control_group_id_fk: 'groupId' },
 	input: z.object({
-		slug: slugField,
+		slug: slugField.optional(),
 		groupId: z.string().uuid(),
-		status: z.enum(CONTROL_STATUSES).default('planned')
+		status: z.enum(CONTROL_STATUSES).default('planned'),
+		translations: translationsInput.optional()
 	}),
 	output: controlAdmin,
 	run: async (ctx, input) => {
-		const id = await createControl(ctx.db, input);
+		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
+		const titles = Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.title!]));
+		const slug = await createSlug(ctx.db, control, control.slug, input.slug, auditName(titles));
+		const id = await createControl(ctx.db, {
+			slug,
+			groupId: input.groupId,
+			status: input.status
+		});
+		await writeTranslations(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'control.created',
 			...audited(ctx, id),
-			meta: { slug: input.slug }
+			meta: { slug, name: auditName(titles) }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -171,7 +210,12 @@ export const updateControlOp = defineOperation({
 			.select({ documentId: controlEvidence.documentId })
 			.from(controlEvidence)
 			.where(eq(controlEvidence.controlId, input.id));
-		return { ...row, evidence: evidence.map((item) => item.documentId) };
+		const titles = await titlesOf(ctx.db, input.id);
+		return {
+			...row,
+			evidence: evidence.map((item) => item.documentId),
+			label: named(titles, ctx.locale, row.slug)
+		};
 	},
 	agent: (input, current) => {
 		if (!current) return 'allowed';
@@ -196,11 +240,11 @@ export const updateControlOp = defineOperation({
 		return 'confirm';
 	},
 	describe: (input, current) => {
-		const slug = current?.slug ?? input.slug;
+		const label = current?.label ?? input.slug;
 		if (!current || input.published !== current.published) {
-			return `${input.published ? 'Publish' : 'Withdraw'} the control ${slug}`;
+			return `${input.published ? 'Publish' : 'Withdraw'} the control ${label}`;
 		}
-		return `Set the published control ${slug} to ${input.status.replace('_', ' ')}, which ${
+		return `Set the published control ${label} to ${input.status.replace('_', ' ')}, which ${
 			shownStatus(input.status) ? 'shows it on' : 'takes it off'
 		} the portal`;
 	},
@@ -225,6 +269,7 @@ export const updateControlOp = defineOperation({
 			...audited(ctx, id),
 			meta: {
 				...meta,
+				name: auditName(await titlesOf(ctx.db, id)),
 				evidenceIds: evidence,
 				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
 			}
@@ -244,21 +289,13 @@ export const setControlTranslations = defineOperation({
 	output: controlAdmin,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, {
-			required: ['title'],
-			optional: ['description']
-		});
-		for (const [locale, entry] of values) {
-			await setControlTranslation(ctx.db, input.id, locale, {
-				title: entry.title!,
-				description: entry.description ?? null
-			});
-		}
+		const values = readTranslationInput(input.translations, TRANSLATED);
+		await writeTranslations(ctx.db, input.id, values);
 		await updateControl(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {
 			action: translationAction('control'),
 			...audited(ctx, input.id),
-			meta: { locales: [...values.keys()] }
+			meta: { name: auditName(await titlesOf(ctx.db, input.id)), locales: [...values.keys()] }
 		});
 		return adminShape(ctx.db, input.id);
 	}
@@ -281,10 +318,11 @@ export const deleteControlOp = defineOperation({
 			// Locked: the runner decides the mode from this in the delete's own
 			// transaction, so a publish cannot slip in between.
 			.for('update');
-		return row ?? null;
+		if (!row) return null;
+		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
-	describe: (input, current) => `Delete the published control ${current?.slug ?? input.id}`,
+	describe: (input, current) => `Delete the published control ${current?.label ?? input.id}`,
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
@@ -292,13 +330,17 @@ export const deleteControlOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
 		}
+		// Read before the row goes: the event names what was deleted, as it read.
+		const name = auditName(await titlesOf(ctx.db, input.id));
 		if (!(await deleteControl(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'control.deleted',
 			...audited(ctx, input.id),
-			// Only a confirmed delete has anything to say: a console delete keeps the
-			// event without meta.
-			meta: ctx.confirmedVia ? { confirmedVia: ctx.confirmedVia } : undefined
+			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
+			meta:
+				name || ctx.confirmedVia
+					? { name, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
+					: undefined
 		});
 		return { deleted: true as const };
 	}

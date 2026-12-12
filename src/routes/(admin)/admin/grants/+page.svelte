@@ -197,7 +197,7 @@
 				data-testid="grant-blocked-{row.id}"
 			>
 				{m.admin_grant_blocked({
-					name: blocked.names[data.locale] ?? blocked.slug,
+					name: blocked.names[data.locale] ?? blocked.names[data.defaultLocale] ?? blocked.slug,
 					locales:
 						blocked.locales.length > 0
 							? ` (${m.admin_agreement_blocked_locales({ locales: blocked.locales.join(', ') })})`

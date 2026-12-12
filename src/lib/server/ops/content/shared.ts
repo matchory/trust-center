@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { pickTranslations } from '../../admin/actions';
 import { getConfig } from '../../config';
@@ -16,6 +17,7 @@ import {
 	subprocessor,
 	updatePost
 } from '../../db/schema';
+import { freeSlug, slugFrom } from '../../slug';
 import { OpError } from '../errors';
 
 /** The content tables whose rows an operation updates under `expectedUpdatedAt`. */
@@ -248,4 +250,69 @@ export function publishOnly<I extends object, C extends object>(
 		});
 	}
 	return 'confirm';
+}
+
+/**
+ * An item's name per locale, from its translation table: what a person reads
+ * an item by, which the slug is not (the console names things, it does not
+ * slug them).
+ */
+export async function namesOf(
+	db: Db,
+	table: PgTable,
+	owner: PgColumn,
+	locale: PgColumn,
+	field: PgColumn,
+	id: string
+): Promise<Record<string, string>> {
+	const rows = await db.select({ locale, name: field }).from(table).where(eq(owner, id));
+	return Object.fromEntries(rows.map((row) => [row.locale as string, row.name as string]));
+}
+
+/** The name for `locale`, else the default locale's, else any, else null. */
+export function nameFor(names: Record<string, string>, locale: string): string | null {
+	return names[locale] ?? names[getConfig().defaultLocale] ?? Object.values(names)[0] ?? null;
+}
+
+/**
+ * An item as a pending action's sentence names it: its name in quotes, or its
+ * slug when it has none yet. The sentence is fixed when the agent asks, so the
+ * name is read in the caller's locale and stays in that one.
+ */
+export function named(names: Record<string, string>, locale: string, slug: string): string {
+	const name = nameFor(names, locale);
+	return name === null ? slug : `\u201c${name}\u201d`;
+}
+
+/**
+ * The name an audit event records beside the slug: the default locale's, as
+ * it read on the day, bounded like any short text. Staff-written content,
+ * never a requester's data, so the meta invariant holds.
+ */
+export function auditName(names: Record<string, string>): string | undefined {
+	const name = nameFor(names, getConfig().defaultLocale);
+	return name === null ? undefined : name.slice(0, SHORT_TEXT_MAX);
+}
+
+/**
+ * The slug a create writes: the one given, or one made from the name in the
+ * default locale. Refused on `slug` when there is neither, or when nothing in
+ * the name can be part of an address.
+ */
+export async function createSlug(
+	db: Db,
+	table: PgTable,
+	column: PgColumn,
+	given: string | undefined,
+	name: string | null | undefined
+): Promise<string> {
+	if (given) return given;
+	const base = name ? slugFrom(name) : '';
+	if (!base) {
+		throw new OpError('invalid', {
+			field: 'slug',
+			detail: `give a slug, or a name in the default locale (${getConfig().defaultLocale}) to make one from`
+		});
+	}
+	return freeSlug(db, table, column, base);
 }

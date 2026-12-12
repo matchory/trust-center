@@ -244,7 +244,9 @@
 								value={group.id}
 								data-testid="decision-group-{group.slug}"
 							/>
-							<span>{group.names[data.locale] ?? group.slug}</span>
+							<span>
+								{group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug}
+							</span>
 						</label>
 					{/each}
 				</fieldset>
@@ -267,7 +269,9 @@
 						     nothing at all. -->
 							<input type="hidden" name="requirements" value={row.id} />
 
-							<p class="text-sm font-medium">{row.names[data.locale] ?? row.slug}</p>
+							<p class="text-sm font-medium">
+								{row.names[data.locale] ?? row.names[data.defaultLocale] ?? row.slug}
+							</p>
 
 							{#if row.effectiveVersionNumber === null}
 								<p class="mt-1 text-sm text-warn">

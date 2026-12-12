@@ -1,7 +1,12 @@
 import { eq, like } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { auditEvent, certification, postureStatement } from '../../src/lib/server/db/schema';
+import {
+	auditEvent,
+	certification,
+	control,
+	postureStatement
+} from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const suffix = Date.now().toString(36);
@@ -21,8 +26,9 @@ test.beforeAll(() => {
 test.afterAll(async () => {
 	// The posture test deletes its own row through the console; this is the
 	// backstop for a run that failed before it got there.
-	await db.delete(postureStatement).where(like(postureStatement.slug, `post-${suffix}%`));
-	await db.delete(certification).where(eq(certification.slug, `cert-missing-${suffix}`));
+	await db.delete(postureStatement).where(like(postureStatement.slug, `hosting-${suffix}%`));
+	await db.delete(certification).where(eq(certification.slug, `soc-2-${suffix}`));
+	await db.delete(control).where(like(control.slug, `taken-%-${suffix}`));
 	await closeDb();
 });
 
@@ -72,18 +78,21 @@ test('an admin can publish a control and see it on the portal', async ({ page })
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/controls/groups');
-	await page.getByTestId('group-slug').fill(`grp-${suffix}`);
-	await page.getByTestId('group-name-de').fill('Zugriffskontrolle');
+	// The group's address is made from its German name; nobody types a slug.
+	await page.getByTestId('group-name-de').fill(`Zugriffskontrolle ${suffix}`);
 	await submitAndWait(page, 'group-create', '?/create');
 	await expect(
-		page.getByTestId(`group-row-grp-${suffix}`).locator('input[name="name.de"]')
-	).toHaveValue('Zugriffskontrolle');
+		page.getByTestId(`group-row-zugriffskontrolle-${suffix}`).locator('input[name="name.de"]')
+	).toHaveValue(`Zugriffskontrolle ${suffix}`);
 
 	await gotoAdmin(page, '/de/admin/controls/new');
-	await page.getByTestId('control-slug').fill(`ctl-${suffix}`);
-	await page.getByTestId('control-group').selectOption({ label: 'Zugriffskontrolle' });
+	await page.getByTestId('control-title').fill(`ctl-${suffix}`);
+	await page.getByTestId('control-group').selectOption({ label: `Zugriffskontrolle ${suffix}` });
 	await page.getByTestId('control-create').click();
 	await expect(page).toHaveURL(/\/admin\/controls\/[0-9a-f-]{36}$/);
+	// The title given on create is the German translation, and a rename later
+	// leaves the address where it was.
+	await expect(page.getByTestId('translation-title-de')).toHaveValue(`ctl-${suffix}`);
 
 	await page.getByTestId('translation-title-de').fill('Mehr-Faktor-Authentifizierung');
 	await submitAndWait(page, 'translation-save', '?/saveTranslations');
@@ -100,6 +109,9 @@ test('an admin can publish a control and see it on the portal', async ({ page })
 	await page.goto('/de/controls');
 	await expect(page.getByTestId(`control-ctl-${suffix}`)).toBeVisible();
 	await expect(page.getByTestId(`control-ctl-${suffix}`)).toContainText('Umgesetzt');
+	await expect(page.getByTestId(`control-ctl-${suffix}`)).toContainText(
+		'Mehr-Faktor-Authentifizierung'
+	);
 });
 
 test('an admin can publish a certification and see its badge on the landing page', async ({
@@ -108,8 +120,8 @@ test('an admin can publish a certification and see its badge on the landing page
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/certifications/new');
-	await page.getByTestId('certification-slug').fill(`cert-${suffix}`);
-	await page.getByTestId('certification-framework').fill('ISO/IEC 27001:2022');
+	// The address is made from the framework: `iso-iec-27001-2022-<suffix>`.
+	await page.getByTestId('certification-framework').fill(`ISO/IEC 27001:2022 ${suffix}`);
 	await page.getByTestId('certification-issuer').fill('TÜV Süd');
 	await page.getByTestId('certification-create').click();
 	await expect(page).toHaveURL(/\/admin\/certifications\/[0-9a-f-]{36}$/);
@@ -121,13 +133,13 @@ test('an admin can publish a certification and see its badge on the landing page
 	await submitAndWait(page, 'certification-save-meta', '?/saveMeta');
 
 	await page.goto('/de');
-	await expect(page.getByTestId(`certification-cert-${suffix}`)).toBeVisible();
+	await expect(page.getByTestId(`certification-iso-iec-27001-2022-${suffix}`)).toBeVisible();
 	// The home page's panel names the auditor; the scope sentence stays with the
 	// documents and controls (spec §6.2).
-	await expect(page.getByTestId(`certification-cert-${suffix}`)).toContainText(
+	await expect(page.getByTestId(`certification-iso-iec-27001-2022-${suffix}`)).toContainText(
 		'ISO/IEC 27001:2022'
 	);
-	await expect(page.getByTestId(`certification-cert-${suffix}`)).toContainText(
+	await expect(page.getByTestId(`certification-iso-iec-27001-2022-${suffix}`)).toContainText(
 		'Geprüft von TÜV Süd.'
 	);
 });
@@ -139,8 +151,7 @@ test('a certificate document that no longer exists is refused beside its field',
 }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/certifications/new');
-	await page.getByTestId('certification-slug').fill(`cert-missing-${suffix}`);
-	await page.getByTestId('certification-framework').fill('SOC 2');
+	await page.getByTestId('certification-framework').fill(`SOC 2 ${suffix}`);
 	await page.getByTestId('certification-create').click();
 	await expect(page).toHaveURL(/\/admin\/certifications\/[0-9a-f-]{36}$/);
 
@@ -165,7 +176,7 @@ test('a certificate document that no longer exists is refused beside its field',
 test('a control group that no longer exists is refused beside its field', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/controls/new');
-	await page.getByTestId('control-slug').fill(`control-missing-${suffix}`);
+	await page.getByTestId('control-title').fill(`control-missing-${suffix}`);
 	await page.getByTestId('control-group').evaluate((select) => {
 		const option = document.createElement('option');
 		option.value = '00000000-0000-4000-8000-000000000000';
@@ -185,8 +196,7 @@ test('an admin can publish a subprocessor and see it on the portal', async ({ pa
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/subprocessors/new');
-	await page.getByTestId('subprocessor-slug').fill(`sub-${suffix}`);
-	await page.getByTestId('subprocessor-name').fill('Hetzner Online GmbH');
+	await page.getByTestId('subprocessor-name').fill(`Hetzner ${suffix}`);
 	await page.getByTestId('subprocessor-legal-entity').fill('Hetzner Online GmbH');
 	await page.getByTestId('subprocessor-country').fill('DE');
 	await page.getByTestId('subprocessor-region').fill('EU');
@@ -201,7 +211,7 @@ test('an admin can publish a subprocessor and see it on the portal', async ({ pa
 	await submitAndWait(page, 'subprocessor-save-meta', '?/saveMeta');
 
 	await page.goto('/de/subprocessors');
-	const row = page.getByTestId(`subprocessor-sub-${suffix}`);
+	const row = page.getByTestId(`subprocessor-hetzner-${suffix}`);
 	await expect(row).toBeVisible();
 	await expect(row).toContainText('Hosting der Anwendung');
 	// Rendered through Intl.DisplayNames in the visitor's locale, not as "DE".
@@ -212,14 +222,14 @@ test('an answer stays off the FAQ until it is made public', async ({ page }) => 
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/faq/new');
-	await page.getByTestId('answer-slug').fill(`faq-${suffix}`);
+	await page.getByTestId('answer-question').fill(`faq-${suffix}`);
+	await page.getByTestId('answer-answer').fill('In Deutschland, bei Hetzner.');
 	await page.getByTestId('answer-category').fill('infrastructure');
 	await page.getByTestId('answer-create').click();
 	await expect(page).toHaveURL(/\/admin\/faq\/[0-9a-f-]{36}$/);
-
-	await page.getByTestId('translation-question-de').fill('Wo werden die Daten gehostet?');
-	await page.getByTestId('translation-answer-de').fill('In Deutschland, bei Hetzner.');
-	await submitAndWait(page, 'translation-save', '?/saveTranslations');
+	await expect(page.getByTestId('translation-answer-de')).toHaveValue(
+		'In Deutschland, bei Hetzner.'
+	);
 
 	// Answers start internal, so a translated answer is still not on the portal.
 	await page.goto('/de/faq');
@@ -239,13 +249,13 @@ test('an update reaches the feed only once it carries a publication date', async
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/updates/new');
-	await page.getByTestId('update-slug').fill(`upd-${suffix}`);
+	await page.getByTestId('update-title').fill(`upd-${suffix}`);
+	await page.getByTestId('update-body').fill('Wir haben Hetzner aufgenommen.');
 	await page.getByTestId('update-kind').selectOption('advisory');
 	await page.getByTestId('update-create').click();
 	await expect(page).toHaveURL(/\/admin\/updates\/[0-9a-f-]{36}$/);
 
 	await page.getByTestId('translation-title-de').fill('Neuer Unterauftragsverarbeiter');
-	await page.getByTestId('translation-body-de').fill('Wir haben Hetzner aufgenommen.');
 	await submitAndWait(page, 'translation-save', '?/saveTranslations');
 
 	// A translated post with no date is still a draft.
@@ -271,7 +281,8 @@ test('an update text past the bound is refused with a message naming its locale'
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/updates/new');
-	await page.getByTestId('update-slug').fill(`upd-long-${suffix}`);
+	await page.getByTestId('update-title').fill(`upd-long-${suffix}`);
+	await page.getByTestId('update-body').fill('Kurz genug.');
 	await page.getByTestId('update-kind').selectOption('advisory');
 	await page.getByTestId('update-create').click();
 	await expect(page).toHaveURL(/\/admin\/updates\/[0-9a-f-]{36}$/);
@@ -287,16 +298,26 @@ test('an update text past the bound is refused with a message naming its locale'
 test('an admin writes a posture statement and the audit log names it in words', async ({
 	page
 }) => {
-	const slug = `post-${suffix}`;
+	const label = `Hosting ${suffix}`;
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/posture/new');
-	await page.getByTestId('posture-slug').fill(slug);
+	await page.getByTestId('posture-label').fill(label);
+	await page.getByTestId('posture-statement').fill('Nur Deutschland. Keine Übermittlung.');
 	await page.getByTestId('posture-create').click();
 	await expect(page).toHaveURL(/\/admin\/posture\/[0-9a-f-]{36}$/);
 
-	await page.getByTestId('translation-label-de').fill('Hosting');
-	await page.getByTestId('translation-statement-de').fill('Nur Deutschland. Keine Übermittlung.');
+	// The address is made from the German label, and the edit form still
+	// refuses one that is not URL-safe rather than storing it.
+	const slugInput = page.locator('input[name="slug"]');
+	await expect(slugInput).toHaveValue(`hosting-${suffix}`);
+	await slugInput.fill('Hosting Neu!');
+	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
+	await expect(page.getByTestId('error-slug')).toBeVisible();
+	await gotoAdmin(page, page.url());
+	await expect(slugInput).toHaveValue(`hosting-${suffix}`);
+
+	await expect(page.getByTestId('translation-label-de')).toHaveValue(label);
 	// A tab names its language in that language, not by its code.
 	await expect(page.getByTestId('locale-tab-en')).toContainText('English');
 	await page.getByTestId('locale-tab-en').click();
@@ -323,21 +344,53 @@ test('an admin writes a posture statement and the audit log names it in words', 
 
 	// The list shows the label, the status and where the link points.
 	await gotoAdmin(page, '/de/admin/posture');
-	const row = page.getByRole('row').filter({ hasText: slug });
-	await expect(row).toContainText('Hosting');
+	const row = page.getByRole('row').filter({ hasText: label });
 	await expect(row).toContainText('Aktuell');
 	await expect(row).toContainText('Ein Bereich des Portals: Fragen');
 
 	// A sentence naming the statement, not a subject type over a raw id.
 	await gotoAdmin(page, '/de/admin/audit?action=posture.published');
 	await expect(
-		page.getByTestId(/^audit-subject-/).filter({ hasText: `die Aussage „${slug}“` })
+		page.getByTestId(/^audit-subject-/).filter({ hasText: `die Aussage „${label}“` })
 	).toBeVisible();
 
 	await gotoAdmin(page, '/de/admin/posture');
-	await row.getByRole('link', { name: 'Hosting' }).click();
+	await row.getByRole('link', { name: label }).click();
 	page.once('dialog', (dialog) => dialog.accept());
 	await page.getByTestId('posture-delete').click();
 	await expect(page).toHaveURL(/\/admin\/posture$/);
-	await expect(page.getByRole('row').filter({ hasText: slug })).toHaveCount(0);
+	await expect(page.getByRole('row').filter({ hasText: label })).toHaveCount(0);
+});
+
+// The edit form is the one place a person types an address now, so a refused
+// one says why there: taken is not the same mistake as malformed.
+test('an address another control already uses is refused beside the field, saying so', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/controls/groups');
+	await page.getByTestId('group-name-de').fill(`Adressen ${suffix}`);
+	await submitAndWait(page, 'group-create', '?/create');
+
+	for (const which of ['a', 'b']) {
+		await gotoAdmin(page, '/de/admin/controls/new');
+		await page.getByTestId('control-title').fill(`taken-${which}-${suffix}`);
+		await page.getByTestId('control-group').selectOption({ label: `Adressen ${suffix}` });
+		await page.getByTestId('control-create').click();
+		await expect(page).toHaveURL(/\/admin\/controls\/[0-9a-f-]{36}$/);
+	}
+
+	const slugInput = page.locator('input[name="slug"]');
+	await expect(slugInput).toHaveValue(`taken-b-${suffix}`);
+	await slugInput.fill(`taken-a-${suffix}`);
+	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
+	await expect(
+		page.getByText('Diese Adresse verwendet bereits ein anderer Eintrag.')
+	).toBeVisible();
+
+	await slugInput.fill('Nicht Erlaubt!');
+	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
+	await expect(
+		page.getByText('Bitte nur Kleinbuchstaben, Ziffern und Bindestriche verwenden.')
+	).toBeVisible();
 });

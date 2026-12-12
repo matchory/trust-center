@@ -43,7 +43,6 @@
 			>
 				{post.titles[data.locale] ?? post.titles[data.defaultLocale] ?? post.slug}
 			</a>
-			<span class="ml-2 font-mono text-sm text-ink-muted">{post.slug}</span>
 		{:else if key === 'kind'}{updateKindLabel(post.kind)}
 		{:else if key === 'publishedAt'}
 			{post.publishedAt ? formatDate(post.publishedAt, data.locale) : '—'}

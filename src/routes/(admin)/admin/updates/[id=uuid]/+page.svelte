@@ -31,7 +31,7 @@
 	const dateTimeValue = (date: Date | null) => (date ? date.toISOString().slice(0, 16) : '');
 </script>
 
-<PageHeader title={data.post.slug} />
+<PageHeader title={data.breadcrumb} />
 
 <!-- Any of the page's forms refused because the update changed since this
      page loaded: a person's edit, or their agent's, landed first. -->
@@ -56,7 +56,15 @@
 	<input type="hidden" name="expectedUpdatedAt" value={data.post.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_slug()}>
+			<Field
+				label={m.admin_slug()}
+				hint={m.admin_slug_hint()}
+				error={form?.field === 'slug'
+					? form.message === 'duplicate'
+						? m.admin_error_slug_taken()
+						: m.admin_error_slug()
+					: null}
+			>
 				<Input name="slug" value={data.post.slug} />
 			</Field>
 

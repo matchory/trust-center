@@ -274,7 +274,15 @@
 			<input type="hidden" name="expectedUpdatedAt" value={data.document.updatedAt.toISOString()} />
 			<Panel>
 				<div class="grid gap-3">
-					<Field label={m.admin_slug()}>
+					<Field
+						label={m.admin_slug()}
+						hint={m.admin_slug_hint()}
+						error={form?.field === 'slug'
+							? form.message === 'duplicate'
+								? m.admin_error_slug_taken()
+								: m.admin_error_slug()
+							: null}
+					>
 						<Input name="slug" value={data.document.slug} />
 					</Field>
 
@@ -288,7 +296,9 @@
 						<Select name="categoryId">
 							{#each data.categories as category (category.id)}
 								<option value={category.id} selected={category.id === data.document.categoryId}>
-									{category.names[data.locale] ?? category.slug}
+									{category.names[data.locale] ??
+										category.names[data.defaultLocale] ??
+										category.slug}
 								</option>
 							{/each}
 						</Select>
@@ -319,7 +329,7 @@
 									value={group.id}
 									checked={data.groupIds.includes(group.id)}
 								/>
-								{group.names[data.locale] ?? group.slug}
+								{group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug}
 							</label>
 						{/each}
 						{#if data.groups.length === 0}
@@ -368,7 +378,10 @@
 						groupIds={data.groupIds}
 						documentCount={0}
 						groupNames={Object.fromEntries(
-							data.groups.map((group) => [group.id, group.names[data.locale] ?? group.slug])
+							data.groups.map((group) => [
+								group.id,
+								group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug
+							])
 						)}
 					/>
 					<p class="text-ink-muted">

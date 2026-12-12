@@ -16,9 +16,11 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
+	named,
 	optionalDate,
 	optionalText,
 	pinUpdatedAt,
@@ -73,6 +75,36 @@ async function adminShape(db: Db, id: string) {
 	return withDays(row);
 }
 
+/**
+ * A subprocessor's name, which is not translated, so it is keyed by no locale
+ * in particular and `named` reads it for every one.
+ */
+const nameOnly = (name: string) => ({ any: name });
+
+/** The name of one subprocessor, or null when there is no such row. */
+async function nameOf(db: Db, id: string) {
+	const [row] = await db
+		.select({ name: subprocessor.name })
+		.from(subprocessor)
+		.where(eq(subprocessor.id, id));
+	return row?.name ?? null;
+}
+
+const TRANSLATED = { required: ['purpose', 'dataCategories'] } as const;
+
+async function writeTranslations(
+	db: Db,
+	id: string,
+	values: Map<string, Record<string, string | null>>
+) {
+	for (const [locale, entry] of values) {
+		await setSubprocessorTranslation(db, id, locale, {
+			purpose: entry.purpose!,
+			dataCategories: entry.dataCategories!
+		});
+	}
+}
+
 /** The audit fields every event of an operation carries besides its meta. */
 const audited = (ctx: OpContext, id: string) => ({
 	actor: actorToAudit(ctx.actor),
@@ -116,32 +148,40 @@ export const createSubprocessorOp = defineOperation({
 	name: 'subprocessors.create',
 	title: 'Create subprocessor',
 	summary:
-		'Create an unpublished subprocessor. The country is an upper-case ISO 3166-1 alpha-2 code. Give it a purpose and data categories with subprocessors.set_translations.',
+		'Create an unpublished subprocessor. The country is an upper-case ISO 3166-1 alpha-2 code. It takes its purpose and data categories per locale. Without a slug, one is made from the name.',
 	role: 'approver',
 	// A new subprocessor is never public (the console's create form has no
 	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
 	input: z.object({
-		slug: slugField,
+		slug: slugField.optional(),
 		name: textField(SHORT_TEXT_MAX).trim().min(1),
 		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
-		region: textField(SHORT_TEXT_MAX).trim().min(1)
+		region: textField(SHORT_TEXT_MAX).trim().min(1),
+		translations: translationsInput.optional()
 	}),
 	output: subprocessorAdmin,
 	run: async (ctx, input) => {
+		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
+		const slug = await createSlug(ctx.db, subprocessor, subprocessor.slug, input.slug, input.name);
 		const id = await createSubprocessor(ctx.db, {
-			...input,
+			slug,
+			name: input.name,
+			legalEntity: input.legalEntity,
+			country: input.country,
+			region: input.region,
 			hostingProvider: null,
 			dpaUrl: null,
 			startedAt: null,
 			endedAt: null
 		});
+		await writeTranslations(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'subprocessor.created',
 			...audited(ctx, id),
-			meta: { slug: input.slug, country: input.country }
+			meta: { slug, name: input.name, country: input.country }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -204,7 +244,14 @@ export const updateSubprocessorOp = defineOperation({
 			})
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id));
-		return row ? { ...row, startedAt: day(row.startedAt), endedAt: day(row.endedAt) } : null;
+		return row
+			? {
+					...row,
+					startedAt: day(row.startedAt),
+					endedAt: day(row.endedAt),
+					label: named(nameOnly(row.name), ctx.locale, row.slug)
+				}
+			: null;
 	},
 	// Publishing or withdrawing is a person's decision (spec §Agent modes), and
 	// so is the end date of a published subprocessor: the portal lists one whose
@@ -229,13 +276,13 @@ export const updateSubprocessorOp = defineOperation({
 		return 'confirm';
 	},
 	describe: (input, current) => {
-		const slug = current?.slug ?? input.slug;
+		const label = current?.label ?? input.slug;
 		if (!current || input.published !== current.published) {
-			return `${input.published ? 'Publish' : 'Withdraw'} the subprocessor ${slug}`;
+			return `${input.published ? 'Publish' : 'Withdraw'} the subprocessor ${label}`;
 		}
 		return input.endedAt
-			? `End the published subprocessor ${slug} on ${input.endedAt}: from that day the portal lists it under former subprocessors`
-			: `Remove the end date of the published subprocessor ${slug}: the portal lists it under current subprocessors, with no end date`;
+			? `End the published subprocessor ${label} on ${input.endedAt}: from that day the portal lists it under former subprocessors`
+			: `Remove the end date of the published subprocessor ${label}: the portal lists it under current subprocessors, with no end date`;
 	},
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
@@ -276,20 +323,13 @@ export const setSubprocessorTranslations = defineOperation({
 	output: subprocessorAdmin,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, {
-			required: ['purpose', 'dataCategories']
-		});
-		for (const [locale, entry] of values) {
-			await setSubprocessorTranslation(ctx.db, input.id, locale, {
-				purpose: entry.purpose!,
-				dataCategories: entry.dataCategories!
-			});
-		}
+		const values = readTranslationInput(input.translations, TRANSLATED);
+		await writeTranslations(ctx.db, input.id, values);
 		await updateSubprocessor(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {
 			action: translationAction('subprocessor'),
 			...audited(ctx, input.id),
-			meta: { locales: [...values.keys()] }
+			meta: { name: await nameOf(ctx.db, input.id), locales: [...values.keys()] }
 		});
 		return adminShape(ctx.db, input.id);
 	}
@@ -308,6 +348,7 @@ export const deleteSubprocessorOp = defineOperation({
 		const [row] = await ctx.db
 			.select({
 				slug: subprocessor.slug,
+				name: subprocessor.name,
 				published: subprocessor.published,
 				updatedAt: subprocessor.updatedAt
 			})
@@ -316,10 +357,11 @@ export const deleteSubprocessorOp = defineOperation({
 			// Locked: the runner decides the mode from this in the delete's own
 			// transaction, so a publish cannot slip in between.
 			.for('update');
-		return row ?? null;
+		if (!row) return null;
+		return { ...row, label: named(nameOnly(row.name), ctx.locale, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
-	describe: (input, current) => `Delete the published subprocessor ${current?.slug ?? input.id}`,
+	describe: (input, current) => `Delete the published subprocessor ${current?.label ?? input.id}`,
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
@@ -327,13 +369,17 @@ export const deleteSubprocessorOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
 		}
+		// Read before the row goes: the event names what was deleted, as it read.
+		const name = await nameOf(ctx.db, input.id);
 		if (!(await deleteSubprocessor(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'subprocessor.deleted',
 			...audited(ctx, input.id),
-			// Only a confirmed delete has anything to say: a console delete keeps the
-			// event without meta.
-			meta: ctx.confirmedVia ? { confirmedVia: ctx.confirmedVia } : undefined
+			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
+			meta:
+				name || ctx.confirmedVia
+					? { name, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
+					: undefined
 		});
 		return { deleted: true as const };
 	}

@@ -154,7 +154,7 @@
 								     a German console would read English (spec §8.2). -->
 								{#if item.kind === 'blocked-grant'}
 									{m.admin_overview_item_blocked({
-										name: item.names[data.locale] ?? item.slug
+										name: item.names[data.locale] ?? item.names[data.defaultLocale] ?? item.slug
 									})}
 								{:else if item.kind === 'audit-sink-backlog'}
 									{m.admin_overview_item_sink({

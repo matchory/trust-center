@@ -44,7 +44,7 @@
 	let linkKind = $state<PostureLinkKind>(data.statement.linkKind);
 </script>
 
-<PageHeader title={data.statement.slug} />
+<PageHeader title={data.breadcrumb} />
 
 <!-- Either form refused because the record changed since this page loaded:
      a person's edit, or their agent's, landed first. -->
@@ -60,7 +60,7 @@
 	<input type="hidden" name="expectedUpdatedAt" value={data.statement.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_slug()}>
+			<Field label={m.admin_slug()} hint={m.admin_slug_hint()}>
 				<Input name="slug" value={data.statement.slug} />
 			</Field>
 
@@ -95,7 +95,7 @@
 						<option value="">—</option>
 						{#each data.documents as doc (doc.id)}
 							<option value={doc.id} selected={doc.id === data.statement.linkDocumentId}>
-								{doc.titles[data.locale] ?? doc.slug}
+								{doc.titles[data.locale] ?? doc.titles[data.defaultLocale] ?? doc.slug}
 							</option>
 						{/each}
 					</Select>
@@ -144,7 +144,9 @@
 			</Field>
 
 			{#if form?.field === 'slug'}
-				<p data-testid="error-slug" class="text-sm text-danger">{m.admin_error_slug()}</p>
+				<p data-testid="error-slug" class="text-sm text-danger">
+					{form.message === 'duplicate' ? m.admin_error_slug_taken() : m.admin_error_slug()}
+				</p>
 			{/if}
 
 			<Button variant="primary" data-testid="posture-save-meta" class="justify-self-start">

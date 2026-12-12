@@ -21,11 +21,10 @@ const names = (form: FormData) => translationsFromForm(form, getConfig().locales
 export const actions: Actions = {
 	create: formAction(createDocumentCategoryOp, {
 		read: (form) => ({
-			slug: form.get('slug'),
 			position: Number(form.get('position') ?? 0),
 			translations: names(form)
 		}),
-		fallbackField: 'slug'
+		fallbackField: 'name'
 	}),
 
 	// The page has no position input, so none is sent and the position stays.

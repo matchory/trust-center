@@ -18,14 +18,18 @@ import {
 	updatePosture
 } from '../../content/posture';
 import type { Db } from '../../db';
-import { postureStatement } from '../../db/schema';
+import { postureStatement, postureStatementTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	auditName,
+	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
+	named,
+	namesOf,
 	optionalText,
 	pinUpdatedAt,
 	positionField,
@@ -63,6 +67,32 @@ async function adminShape(db: Db, id: string) {
 	const row = await getPostureForAdmin(db, id);
 	if (!row) throw new OpError('not_found');
 	return withIsoUpdatedAt(row);
+}
+
+/** A posture statement's label per locale: the name a person reads it by. */
+const labelsOf = (db: Db, id: string) =>
+	namesOf(
+		db,
+		postureStatementTranslation,
+		postureStatementTranslation.statementId,
+		postureStatementTranslation.locale,
+		postureStatementTranslation.label,
+		id
+	);
+
+const TRANSLATED = { required: ['label', 'statement'] } as const;
+
+async function writeTranslations(
+	db: Db,
+	id: string,
+	values: Map<string, Record<string, string | null>>
+) {
+	for (const [locale, entry] of values) {
+		await setPostureTranslation(db, id, locale, {
+			label: entry.label!,
+			statement: entry.statement!
+		});
+	}
 }
 
 /** The audit fields every event of an operation carries besides its meta. */
@@ -114,20 +144,30 @@ export const createPostureOp = defineOperation({
 	name: 'posture.create',
 	title: 'Create posture statement',
 	summary:
-		'Create an unpublished posture statement. Give it a label and a statement with posture.set_translations.',
+		'Create an unpublished posture statement, with its label and statement per locale. Without a slug, one is made from the label in the default locale.',
 	role: 'approver',
 	// A new statement is never public (the console's create form has no
 	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
-	input: z.object({ slug: slugField }),
+	input: z.object({ slug: slugField.optional(), translations: translationsInput.optional() }),
 	output: postureAdmin,
 	run: async (ctx, input) => {
-		const id = await createPosture(ctx.db, input);
+		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
+		const labels = Object.fromEntries([...values].map(([locale, entry]) => [locale, entry.label!]));
+		const slug = await createSlug(
+			ctx.db,
+			postureStatement,
+			postureStatement.slug,
+			input.slug,
+			auditName(labels)
+		);
+		const id = await createPosture(ctx.db, { slug });
+		await writeTranslations(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'posture.created',
 			...audited(ctx, id),
-			meta: { slug: input.slug }
+			meta: { slug, name: auditName(labels) }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -196,7 +236,11 @@ export const updatePostureOp = defineOperation({
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id));
 		if (!row) return null;
-		return { ...row, publishedCount: await ctx.db.$count(postureStatement, publishedPosture()) };
+		return {
+			...row,
+			label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug),
+			publishedCount: await ctx.db.$count(postureStatement, publishedPosture())
+		};
 	},
 	agent: (input, current) => {
 		const mode = publishOnly(input, current, {
@@ -236,10 +280,11 @@ export const updatePostureOp = defineOperation({
 	},
 	describe: (input, current) => {
 		if (!current || input.published !== current.published) {
-			return `${input.published ? 'Publish' : 'Withdraw'} the posture statement ${current?.slug ?? input.slug}`;
+			return `${input.published ? 'Publish' : 'Withdraw'} the posture statement ${current?.label ?? input.slug}`;
 		}
-		const renamed = input.slug === current.slug ? '' : ` and rename it ${input.slug}`;
-		return `Move the published posture statement ${current.slug} to position ${input.position}${renamed}; more than ${MAX_PUBLIC_POSTURE_STATEMENTS} are published, so this can change which ${MAX_PUBLIC_POSTURE_STATEMENTS} the portal shows`;
+		const renamed =
+			input.slug === current.slug ? '' : ` and change its web address to ${input.slug}`;
+		return `Move the published posture statement ${current.label} to position ${input.position}${renamed}; more than ${MAX_PUBLIC_POSTURE_STATEMENTS} are published, so this can change which ${MAX_PUBLIC_POSTURE_STATEMENTS} the portal shows`;
 	},
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
@@ -260,7 +305,11 @@ export const updatePostureOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction('posture', meta, (data) => data.published),
 			...audited(ctx, input.id),
-			meta: { ...meta, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
+			meta: {
+				...meta,
+				name: auditName(await labelsOf(ctx.db, input.id)),
+				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+			}
 		});
 		return adminShape(ctx.db, input.id);
 	}
@@ -277,20 +326,13 @@ export const setPostureTranslations = defineOperation({
 	output: postureAdmin,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, {
-			required: ['label', 'statement']
-		});
-		for (const [locale, entry] of values) {
-			await setPostureTranslation(ctx.db, input.id, locale, {
-				label: entry.label!,
-				statement: entry.statement!
-			});
-		}
+		const values = readTranslationInput(input.translations, TRANSLATED);
+		await writeTranslations(ctx.db, input.id, values);
 		await updatePosture(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {
 			action: translationAction('posture'),
 			...audited(ctx, input.id),
-			meta: { locales: [...values.keys()] }
+			meta: { name: auditName(await labelsOf(ctx.db, input.id)), locales: [...values.keys()] }
 		});
 		return adminShape(ctx.db, input.id);
 	}
@@ -317,11 +359,12 @@ export const deletePostureOp = defineOperation({
 			// Locked: the runner decides the mode from this in the delete's own
 			// transaction, so a publish cannot slip in between.
 			.for('update');
-		return row ?? null;
+		if (!row) return null;
+		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current) =>
-		`Delete the published posture statement ${current?.slug ?? input.id}`,
+		`Delete the published posture statement ${current?.label ?? input.id}`,
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
@@ -329,13 +372,17 @@ export const deletePostureOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
 		}
+		// Read before the row goes: the event names what was deleted, as it read.
+		const name = auditName(await labelsOf(ctx.db, input.id));
 		if (!(await deletePosture(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'posture.deleted',
 			...audited(ctx, input.id),
-			// Only a confirmed delete has anything to say: a console delete keeps the
-			// event without meta.
-			meta: ctx.confirmedVia ? { confirmedVia: ctx.confirmedVia } : undefined
+			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
+			meta:
+				name || ctx.confirmedVia
+					? { name, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
+					: undefined
 		});
 		return { deleted: true as const };
 	}

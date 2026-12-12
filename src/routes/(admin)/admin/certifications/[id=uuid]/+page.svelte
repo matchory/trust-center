@@ -37,8 +37,6 @@
 	</p>
 {/if}
 
-<p class="mb-8 font-mono text-sm text-ink-muted">{data.certification.slug}</p>
-
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
 	<!-- The version this page loaded: saving over a newer one is refused
 	     rather than silently overwriting it (operations spec §Operations). -->
@@ -49,7 +47,15 @@
 	/>
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_slug()}>
+			<Field
+				label={m.admin_slug()}
+				hint={m.admin_slug_hint()}
+				error={form?.field === 'slug'
+					? form.message === 'duplicate'
+						? m.admin_error_slug_taken()
+						: m.admin_error_slug()
+					: null}
+			>
 				<Input name="slug" value={data.certification.slug} />
 			</Field>
 
@@ -79,7 +85,7 @@
 					<option value="">—</option>
 					{#each data.documents as doc (doc.id)}
 						<option value={doc.id} selected={doc.id === data.certification.certificateDocumentId}>
-							{doc.titles[data.locale] ?? doc.slug}
+							{doc.titles[data.locale] ?? doc.titles[data.defaultLocale] ?? doc.slug}
 						</option>
 					{/each}
 				</Select>

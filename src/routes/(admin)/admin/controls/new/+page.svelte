@@ -7,6 +7,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import { CONTROL_STATUSES } from '#lib/content-types.ts';
+	import { endonym } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -20,8 +21,12 @@
 	use:enhance={guardSubmit}
 	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
 >
-	<Field label={m.admin_slug()}>
-		<Input data-testid="control-slug" name="slug" required />
+	<Field
+		label={m.admin_title()}
+		hint={m.admin_create_locale_hint({ language: endonym(data.defaultLocale) })}
+		error={form?.field === 'title' ? m.admin_error_required() : null}
+	>
+		<Input data-testid="control-title" name="title.{data.defaultLocale}" required />
 	</Field>
 
 	<!-- The one way this field fails: the group was deleted after the page
@@ -32,7 +37,9 @@
 	>
 		<Select data-testid="control-group" name="groupId" required>
 			{#each data.groups as group (group.id)}
-				<option value={group.id}>{group.names[data.locale] ?? group.slug}</option>
+				<option value={group.id}>
+					{group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug}
+				</option>
 			{/each}
 		</Select>
 	</Field>
@@ -44,10 +51,6 @@
 			{/each}
 		</Select>
 	</Field>
-
-	{#if form?.field === 'slug'}
-		<p data-testid="error-slug" class="text-sm text-danger">{m.admin_error_slug()}</p>
-	{/if}
 
 	<Button variant="primary" data-testid="control-create" class="justify-self-start">
 		{m.admin_new()}

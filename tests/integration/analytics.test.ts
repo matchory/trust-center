@@ -8,13 +8,16 @@ import {
 	accessGrantGroup,
 	accessGrantTier,
 	accessGroup,
+	accessGroupTranslation,
 	accessRequest,
 	accessRequestDocument,
 	auditEvent,
 	document,
 	documentCategory,
+	documentTranslation,
 	ndaAcceptance,
 	ndaTemplate,
+	ndaTemplateTranslation,
 	ndaTemplateVersion,
 	requester
 } from '../../src/lib/server/db/schema';
@@ -48,6 +51,18 @@ const marker = randomUUID();
 beforeAll(() => {
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
+	// Analytics names documents and groups by their default-locale name, which
+	// is configuration (`getConfig().defaultLocale`).
+	Object.assign(process.env, {
+		DATABASE_URL: url,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins'
+	});
 	({ db, close } = createDb(url));
 });
 
@@ -461,6 +476,39 @@ describe('companyDetail', () => {
 		// The slug, not the uuid: an auditor can read one and not the other.
 		expect(grant!.groupSlugs).toEqual([groupSlug]);
 		expect(grant!.documentCount).toBe(2);
+	});
+
+	// A person reads things by name, not slug (12 Dec 2026). The report has no
+	// reader's locale, so it takes the default one (`de` here).
+	it('names documents, groups and agreements by their default-locale name', async () => {
+		const person = await seedRequester();
+		const docId = await seedDocument(`analytics-named-${randomUUID()}`);
+		const title = `Sicherheitskonzept ${randomUUID().slice(0, 8)}`;
+		await db.insert(documentTranslation).values([
+			{ documentId: docId, locale: 'de', title },
+			{ documentId: docId, locale: 'en', title: `${title} (en)` }
+		]);
+		const groupId = await seedGroup(`analytics-named-grp-${randomUUID()}`);
+		const groupName = `Kunden ${randomUUID().slice(0, 8)}`;
+		await db.insert(accessGroupTranslation).values({ groupId, locale: 'de', name: groupName });
+		const { templateId, versionId } = await seedTemplateVersion(
+			`analytics-named-tpl-${randomUUID()}`,
+			1
+		);
+		const templateName = `Vertraulichkeit ${randomUUID().slice(0, 8)}`;
+		await db
+			.insert(ndaTemplateTranslation)
+			.values({ templateId, locale: 'de', name: templateName });
+		await seedAcceptance(person, versionId, randomUUID().replace(/-/g, '').repeat(2));
+		const grantId = await seedGrant(person, { groupIds: [groupId] });
+		const request = await seedRequest(person, 'pending');
+		await db.insert(accessRequestDocument).values({ requestId: request, documentId: docId });
+
+		const asked = await demand(db, 30);
+		expect(asked.find((row) => row.slug === title)?.requests).toBe(1);
+		const detail = await companyDetail(db, 'acme.example');
+		expect(detail.grants.find((row) => row.id === grantId)?.groupSlugs).toEqual([groupName]);
+		expect(detail.acceptances.map((row) => row.templateSlug)).toContain(templateName);
 	});
 
 	it('carries an acceptance with its template, version and hash', async () => {

@@ -12,14 +12,18 @@ import {
 	updateAnswer
 } from '../../content/answers';
 import type { Db } from '../../db';
-import { answer } from '../../db/schema';
+import { answer, answerTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	auditName,
+	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
 	lockCurrent,
+	named,
+	namesOf,
 	pinUpdatedAt,
 	positionField,
 	readTranslationInput,
@@ -52,6 +56,32 @@ async function adminShape(db: Db, id: string) {
 	const row = await getAnswerForAdmin(db, id);
 	if (!row) throw new OpError('not_found');
 	return withIsoUpdatedAt(row);
+}
+
+/** An answer's question per locale: the name a person reads it by. */
+const questionsOf = (db: Db, id: string) =>
+	namesOf(
+		db,
+		answerTranslation,
+		answerTranslation.answerId,
+		answerTranslation.locale,
+		answerTranslation.question,
+		id
+	);
+
+const TRANSLATED = { required: ['question', 'answer'] } as const;
+
+async function writeTranslations(
+	db: Db,
+	id: string,
+	values: Map<string, Record<string, string | null>>
+) {
+	for (const [locale, entry] of values) {
+		await setAnswerTranslation(db, id, locale, {
+			question: entry.question!,
+			answer: entry.answer!
+		});
+	}
 }
 
 const audited = (ctx: OpContext, id: string) => ({
@@ -90,20 +120,30 @@ export const createAnswerOp = defineOperation({
 	name: 'answers.create',
 	title: 'Create answer',
 	summary:
-		'Create an internal FAQ answer in a category. Give it a question and answer with answers.set_translations.',
+		'Create an internal FAQ answer in a category, with its question and answer per locale. Without a slug, one is made from the question in the default locale.',
 	role: 'approver',
 	// An answer starts internal (the console's create form offers no
 	// visibility), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
-	input: z.object({ slug: slugField, category: textField(SHORT_TEXT_MAX).trim().min(1) }),
+	input: z.object({
+		slug: slugField.optional(),
+		category: textField(SHORT_TEXT_MAX).trim().min(1),
+		translations: translationsInput.optional()
+	}),
 	output: answerAdmin,
 	run: async (ctx, input) => {
-		const id = await createAnswer(ctx.db, input);
+		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
+		const questions = Object.fromEntries(
+			[...values].map(([locale, entry]) => [locale, entry.question!])
+		);
+		const slug = await createSlug(ctx.db, answer, answer.slug, input.slug, auditName(questions));
+		const id = await createAnswer(ctx.db, { slug, category: input.category });
+		await writeTranslations(ctx.db, id, values);
 		await recordEvent(ctx.db, {
 			action: 'answer.created',
 			...audited(ctx, id),
-			meta: { slug: input.slug, category: input.category }
+			meta: { slug, name: auditName(questions), category: input.category }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -138,7 +178,8 @@ export const updateAnswerOp = defineOperation({
 			})
 			.from(answer)
 			.where(eq(answer.id, input.id));
-		return row ?? null;
+		if (!row) return null;
+		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (input, current) => {
 		if (!current || (input.visibility === 'public') === (current.visibility === 'public')) {
@@ -158,7 +199,7 @@ export const updateAnswerOp = defineOperation({
 		return 'confirm';
 	},
 	describe: (input, current) =>
-		`${input.visibility === 'public' ? 'Publish' : 'Withdraw'} the FAQ answer ${current?.slug ?? input.slug}`,
+		`${input.visibility === 'public' ? 'Publish' : 'Withdraw'} the FAQ answer ${current?.label ?? input.slug}`,
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
@@ -175,7 +216,11 @@ export const updateAnswerOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction('answer', meta, (data) => data.visibility === 'public'),
 			...audited(ctx, id),
-			meta: { ...meta, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
+			meta: {
+				...meta,
+				name: auditName(await questionsOf(ctx.db, id)),
+				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+			}
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -192,18 +237,16 @@ export const setAnswerTranslations = defineOperation({
 	output: answerAdmin,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, { required: ['question', 'answer'] });
-		for (const [locale, entry] of values) {
-			await setAnswerTranslation(ctx.db, input.id, locale, {
-				question: entry.question!,
-				answer: entry.answer!
-			});
-		}
+		const values = readTranslationInput(input.translations, TRANSLATED);
+		await writeTranslations(ctx.db, input.id, values);
 		await updateAnswer(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {
 			action: translationAction('answer'),
 			...audited(ctx, input.id),
-			meta: { locales: [...values.keys()] }
+			meta: {
+				name: auditName(await questionsOf(ctx.db, input.id)),
+				locales: [...values.keys()]
+			}
 		});
 		return adminShape(ctx.db, input.id);
 	}
@@ -225,10 +268,11 @@ export const deleteAnswerOp = defineOperation({
 			// Locked: the runner decides the mode from this in the delete's own
 			// transaction, so a publish cannot slip in between.
 			.for('update');
-		return row ?? null;
+		if (!row) return null;
+		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (_input, current) => (current?.visibility === 'public' ? 'confirm' : 'allowed'),
-	describe: (input, current) => `Delete the public FAQ answer ${current?.slug ?? input.id}`,
+	describe: (input, current) => `Delete the public FAQ answer ${current?.label ?? input.id}`,
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
@@ -236,13 +280,17 @@ export const deleteAnswerOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		}
+		// Read before the row goes: the event names what was deleted, as it read.
+		const name = auditName(await questionsOf(ctx.db, input.id));
 		if (!(await deleteAnswer(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'answer.deleted',
 			...audited(ctx, input.id),
-			// Only a confirmed delete has anything to say: a console delete keeps the
-			// event without meta.
-			meta: ctx.confirmedVia ? { confirmedVia: ctx.confirmedVia } : undefined
+			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
+			meta:
+				name || ctx.confirmedVia
+					? { name, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
+					: undefined
 		});
 		return { deleted: true as const };
 	}

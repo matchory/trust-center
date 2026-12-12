@@ -208,15 +208,23 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'access_group.deleted': ['slug', 'documentCount'],
 
 	// --- Documents -----------------------------------------------------------
-	'document.created': ['slug', 'tier'],
+	'document.created': ['name', 'slug', 'tier'],
 	// `confirmedVia` when a person confirmed an agent's change of the tier of a
 	// published document, or its publication (operations spec §Agent modes).
-	'document.updated': ['slug', 'categoryId', 'tier', 'position', 'groupIds', 'confirmedVia'],
-	'document.translation.updated': ['locales'],
+	'document.updated': [
+		'name',
+		'slug',
+		'categoryId',
+		'tier',
+		'position',
+		'groupIds',
+		'confirmedVia'
+	],
+	'document.translation.updated': ['name', 'locales'],
 	'document.published': ['status', 'confirmedVia'],
 	'document.archived': ['status', 'confirmedVia'],
 	'document.unpublished': ['status', 'confirmedVia'],
-	'document.deleted': ['files'],
+	'document.deleted': ['name', 'files'],
 	'document.downloaded': ['documentId', 'locale', 'version', 'sha256', 'tier', 'watermarked'],
 	'document_file.uploaded': ['documentId', 'locale', 'sha256', 'filename', 'confirmedVia'],
 	// `confirmedVia` when a person confirmed an agent's deletion from a published
@@ -224,24 +232,25 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'document_file.deleted': ['documentId', 'confirmedVia'],
 	// The storage sweep's run: how many objects no row named, never which.
 	'stored_object.deleted': ['objectCount'],
-	'document_category.created': ['slug'],
-	'document_category.updated': [],
-	'document_category.deleted': [],
+	'document_category.created': ['name', 'slug'],
+	'document_category.updated': ['name'],
+	'document_category.deleted': ['name'],
 
 	// --- FAQ answers ---------------------------------------------------------
-	'answer.created': ['slug', 'category'],
+	'answer.created': ['name', 'slug', 'category'],
 	// `confirmedVia` when a person confirmed an agent's change of visibility
 	// (operations spec §Agent modes).
-	'answer.updated': ['slug', 'category', 'visibility', 'position', 'confirmedVia'],
-	'answer.published': ['slug', 'category', 'visibility', 'position', 'confirmedVia'],
-	'answer.translation.updated': ['locales'],
-	'answer.deleted': ['confirmedVia'],
+	'answer.updated': ['name', 'slug', 'category', 'visibility', 'position', 'confirmedVia'],
+	'answer.published': ['name', 'slug', 'category', 'visibility', 'position', 'confirmedVia'],
+	'answer.translation.updated': ['name', 'locales'],
+	'answer.deleted': ['name', 'confirmedVia'],
 
 	// --- Certifications ------------------------------------------------------
-	'certification.created': ['slug', 'framework'],
+	'certification.created': ['name', 'slug', 'framework'],
 	// `confirmedVia` when a person confirmed an agent's change of the published
 	// flag (operations spec §Agent modes).
 	'certification.updated': [
+		'name',
 		'slug',
 		'framework',
 		'issuer',
@@ -253,6 +262,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedVia'
 	],
 	'certification.published': [
+		'name',
 		'slug',
 		'framework',
 		'issuer',
@@ -263,14 +273,15 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'validUntil',
 		'confirmedVia'
 	],
-	'certification.translation.updated': ['locales'],
-	'certification.deleted': ['confirmedVia'],
+	'certification.translation.updated': ['name', 'locales'],
+	'certification.deleted': ['name', 'confirmedVia'],
 
 	// --- Posture statements --------------------------------------------------
-	'posture.created': ['slug'],
+	'posture.created': ['name', 'slug'],
 	// `confirmedVia` when a person confirmed an agent's change of the published
 	// flag (operations spec §Agent modes).
 	'posture.updated': [
+		'name',
 		'slug',
 		'status',
 		'linkKind',
@@ -282,6 +293,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedVia'
 	],
 	'posture.published': [
+		'name',
 		'slug',
 		'status',
 		'linkKind',
@@ -292,16 +304,17 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'published',
 		'confirmedVia'
 	],
-	'posture.translation.updated': ['locales'],
-	'posture.deleted': ['confirmedVia'],
+	'posture.translation.updated': ['name', 'locales'],
+	'posture.deleted': ['name', 'confirmedVia'],
 
 	// --- Controls ------------------------------------------------------------
 	// `evidence` is a set of document ids the editor's `meta` override replaces
 	// with `evidenceCount`: ids are references, not control metadata.
-	'control.created': ['slug'],
+	'control.created': ['name', 'slug'],
 	// `confirmedVia` when a person confirmed an agent's change of the published
 	// flag (operations spec §Agent modes).
 	'control.updated': [
+		'name',
 		'slug',
 		'groupId',
 		'status',
@@ -311,6 +324,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedVia'
 	],
 	'control.published': [
+		'name',
 		'slug',
 		'groupId',
 		'status',
@@ -319,14 +333,14 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'evidenceIds',
 		'confirmedVia'
 	],
-	'control.translation.updated': ['locales'],
-	'control.deleted': ['confirmedVia'],
-	'control_group.created': ['slug'],
-	'control_group.updated': [],
-	'control_group.deleted': [],
+	'control.translation.updated': ['name', 'locales'],
+	'control.deleted': ['name', 'confirmedVia'],
+	'control_group.created': ['name', 'slug'],
+	'control_group.updated': ['name'],
+	'control_group.deleted': ['name'],
 
 	// --- Subprocessors -------------------------------------------------------
-	'subprocessor.created': ['slug', 'country'],
+	'subprocessor.created': ['name', 'slug', 'country'],
 	// `confirmedVia` when a person confirmed an agent's change of the published
 	// flag (operations spec §Agent modes).
 	'subprocessor.updated': [
@@ -357,27 +371,27 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'endedAt',
 		'confirmedVia'
 	],
-	'subprocessor.translation.updated': ['locales'],
-	'subprocessor.deleted': ['confirmedVia'],
+	'subprocessor.translation.updated': ['name', 'locales'],
+	'subprocessor.deleted': ['name', 'confirmedVia'],
 
 	// --- Update posts --------------------------------------------------------
 	// The subject type is `update_post` while the action reads `update.*`.
 	// `confirmedVia` when a person confirmed an agent's change of the
 	// publication date, or its deletion of a dated post (operations spec
 	// §Agent modes).
-	'update.created': ['slug', 'kind'],
-	'update.updated': ['slug', 'kind', 'publishedAt', 'subprocessorIds', 'confirmedVia'],
-	'update.published': ['slug', 'kind', 'publishedAt', 'subprocessorIds', 'confirmedVia'],
-	'update.translation.updated': ['locales'],
-	'update.deleted': ['confirmedVia'],
+	'update.created': ['name', 'slug', 'kind'],
+	'update.updated': ['name', 'slug', 'kind', 'publishedAt', 'subprocessorIds', 'confirmedVia'],
+	'update.published': ['name', 'slug', 'kind', 'publishedAt', 'subprocessorIds', 'confirmedVia'],
+	'update.translation.updated': ['name', 'locales'],
+	'update.deleted': ['name', 'confirmedVia'],
 
 	// --- NDA templates (schema: src/lib/server/nda/templates.ts) -------------
 	// `confirmedVia` when a person confirmed an agent's change of the text of a
 	// published version, or its publishing or retiring of one (operations spec
 	// §Agent modes).
-	'nda_template.created': ['slug'],
-	'nda_template.updated': ['slug'],
-	'nda_template.translation.updated': ['locales'],
+	'nda_template.created': ['name', 'slug'],
+	'nda_template.updated': ['name', 'slug'],
+	'nda_template.translation.updated': ['name', 'locales'],
 	'nda_template_version.created': ['version'],
 	'nda_template_version.updated': ['locales', 'confirmedVia'],
 	'nda_template_version.published': ['confirmedVia'],

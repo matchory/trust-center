@@ -416,3 +416,87 @@ describe('answer operations', () => {
 		expect(await events('answer.deleted', created.id)).toHaveLength(1);
 	});
 });
+
+// The console names things, it does not slug them (12 Dec 2026): an answer is
+// created from its question, and every sentence about it quotes the question.
+describe('an answer is named by its question', () => {
+	const question = () => `Where is our data hosted ${randomUUID().slice(0, 8)}`;
+
+	it('a create with a question and no slug makes the slug from the default-locale question', async () => {
+		const id = await person();
+		const name = question();
+		const created = (await run('answers.create', inConsole(id), {
+			category: 'Hosting',
+			translations: {
+				de: { question: name, answer: 'In Frankfurt.' },
+				en: { question: `${name} (en)`, answer: 'In Frankfurt.' }
+			}
+		})) as AdminAnswer & { questions: Record<string, string> };
+		answers.push(created.id);
+
+		expect(created.slug).toBe(name.toLowerCase().replace(/ /g, '-'));
+		expect(created.questions).toEqual({ de: name, en: `${name} (en)` });
+		const [event] = await events('answer.created', created.id);
+		expect(event?.meta).toMatchObject({ slug: created.slug, name });
+	});
+
+	it('a second answer with the same question gets the next free slug', async () => {
+		const id = await person();
+		const name = question();
+		const input = {
+			category: 'Hosting',
+			translations: { de: { question: name, answer: 'In Frankfurt.' } }
+		};
+		const first = (await run('answers.create', inConsole(id), input)) as AdminAnswer;
+		const second = (await run('answers.create', inConsole(id), input)) as AdminAnswer;
+		answers.push(first.id, second.id);
+
+		expect(second.slug).toBe(`${first.slug}-2`);
+	});
+
+	it('a create with neither a slug nor a question is invalid on slug', async () => {
+		const id = await person();
+		expect(
+			await caught(run('answers.create', inConsole(id), { category: 'Hosting' }))
+		).toMatchObject({ code: 'invalid', field: 'slug' });
+	});
+
+	it('the sentence a person confirms quotes the question, not the slug', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const name = question();
+		const created = (await run('answers.create', agent, {
+			category: 'Hosting',
+			translations: {
+				de: { question: `${name} (de)`, answer: 'In Frankfurt.' },
+				en: { question: name, answer: 'In Frankfurt.' }
+			}
+		})) as AdminAnswer;
+		answers.push(created.id);
+
+		const refusal = (await caught(
+			run('answers.update', agent, updateInput(created, { visibility: 'public', position: 0 }))
+		)) as { pendingActionId: string };
+		const { db, schema } = await modules();
+		const [pending] = await db
+			.select({ description: schema.pendingAction.description })
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		// The caller's locale is `en` (see `run`).
+		expect(pending?.description).toBe(`Publish the FAQ answer “${name}”`);
+	});
+
+	it('the delete event names the answer as it read', async () => {
+		const id = await person();
+		const name = question();
+		const created = (await run('answers.create', inConsole(id), {
+			category: 'Hosting',
+			translations: { de: { question: name, answer: 'In Frankfurt.' } }
+		})) as AdminAnswer;
+		answers.push(created.id);
+
+		await run('answers.delete', inConsole(id), { id: created.id });
+		const [event] = await events('answer.deleted', created.id);
+		expect(event?.meta).toEqual({ name });
+	});
+});

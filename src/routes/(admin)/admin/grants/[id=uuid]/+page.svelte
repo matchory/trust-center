@@ -30,7 +30,7 @@
 	<div class="mb-6 max-w-prose">
 		<Notice tone="danger" title={m.admin_grant_state_blocked()} data-testid="grant-detail-blocked">
 			{m.admin_grant_blocked({
-				name: blocked.names[data.locale] ?? blocked.slug,
+				name: blocked.names[data.locale] ?? blocked.names[data.defaultLocale] ?? blocked.slug,
 				locales:
 					blocked.locales.length > 0
 						? ` (${m.admin_agreement_blocked_locales({ locales: blocked.locales.join(', ') })})`
@@ -92,7 +92,9 @@
 		<ul class="grid gap-3" data-testid="grant-detail-requirements">
 			{#each data.requirements as row (row.templateId)}
 				<li class="grid gap-0.5">
-					<span class="text-sm font-medium">{row.names[data.locale] ?? row.slug}</span>
+					<span class="text-sm font-medium">
+						{row.names[data.locale] ?? row.names[data.defaultLocale] ?? row.slug}
+					</span>
 					<span class="text-sm text-ink-muted">
 						{row.disposition === 'waived'
 							? m.admin_requirement_waived()

@@ -67,7 +67,6 @@
 			>
 				{labelOf(item) ?? m.admin_posture_no_label()}
 			</a>
-			<span class="ml-2 font-mono text-sm text-ink-muted">{item.slug}</span>
 		{:else if key === 'status'}{postureStatusLabel(item.status)}
 		{:else if key === 'link'}{postureLinkSummary(item, data.documentTitles, data.locale)}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}

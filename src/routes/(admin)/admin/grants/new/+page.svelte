@@ -209,7 +209,7 @@
 							value={group.id}
 							data-testid="invite-group-{group.slug}"
 						/>
-						<span>{group.names[data.locale] ?? group.slug}</span>
+						<span>{group.names[data.locale] ?? group.names[data.defaultLocale] ?? group.slug}</span>
 					</label>
 				{/each}
 			</fieldset>
