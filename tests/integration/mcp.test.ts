@@ -2,8 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import type { RequestEvent } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
@@ -493,6 +492,72 @@ describe('/mcp', () => {
 			expect(result.isError).toBeFalsy();
 			expect(listed).toBe(true);
 			expect(await shownRole(again)).toBe('admin');
+		});
+	});
+
+	describe('protocol versions', () => {
+		// Clients on 2026-07-28 send no `initialize`: they probe with
+		// `server/discover` and carry the version on every request. The 1.x SDK
+		// refused them with a 400 naming the version.
+		it('a client on 2026-07-28 is served the same tools and results', async () => {
+			const { token } = await connected();
+			const sdk = new Client(
+				{ name: 'test-agent', version: '1.0.0' },
+				{ versionNegotiation: { mode: { pin: '2026-07-28' } } }
+			);
+			await sdk.connect(
+				new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
+					fetch: (url, init) => route(new Request(url, init)),
+					requestInit: { headers: { authorization: `Bearer ${token}` } }
+				})
+			);
+			expect(sdk.getNegotiatedProtocolVersion()).toBe('2026-07-28');
+			expect(sdk.getInstructions()).toMatch(/confirmation_required/);
+
+			const { tools } = await sdk.listTools();
+			const get = tools.find((tool) => tool.name === 'controls_get');
+			expect(get?.annotations).toMatchObject({ readOnlyHint: true });
+			expect(tools.map((tool) => tool.name)).not.toContain('test_mcp_admin_only');
+
+			const refused = await sdk.callTool({ name: 'test_mcp_admin_only', arguments: {} });
+			expect(refused.isError).toBe(true);
+			expect(parsed(refused)).toMatchObject({ code: 'forbidden' });
+			await sdk.close();
+		});
+
+		it('a client initializing with 2025-03-26 is still served on it', async () => {
+			const { token } = await connected();
+			const response = await route(
+				new Request(`${BASE}/mcp`, {
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${token}`,
+						'content-type': 'application/json',
+						accept: 'application/json, text/event-stream'
+					},
+					body: JSON.stringify({
+						jsonrpc: '2.0',
+						id: 1,
+						method: 'initialize',
+						params: {
+							protocolVersion: '2025-03-26',
+							capabilities: {},
+							clientInfo: { name: 'old-agent', version: '1.0.0' }
+						}
+					})
+				})
+			);
+			expect(response.status).toBe(200);
+			expect(response.headers.get('content-type')).toMatch(/^application\/json/);
+			expect(await response.json()).toMatchObject({
+				result: { protocolVersion: '2025-03-26', serverInfo: { name: 'trust-center' } }
+			});
+		});
+
+		it('the default client negotiates a 2025 version, as before', async () => {
+			const sdk = await client((await connected()).token);
+			expect(sdk.getNegotiatedProtocolVersion()).toMatch(/^2025-/);
+			await sdk.close();
 		});
 	});
 

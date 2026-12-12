@@ -1,5 +1,9 @@
-import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js';
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import {
+	createMcpHandler,
+	isLegacyRequest,
+	readRequestBody,
+	WebStandardStreamableHTTPServerTransport
+} from '@modelcontextprotocol/server';
 import { eq } from 'drizzle-orm';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -123,17 +127,59 @@ export const POST: RequestHandler = async (event) => {
 		ip: caller.ip,
 		ua: caller.ua
 	});
+	const response = (await isLegacyRequest(request, message))
+		? await legacy(server, request, message, config.maxUploadBytes)
+		: await modern(server, request, message);
+	response.headers.set('cache-control', 'no-store');
+	return response;
+};
+
+/**
+ * A 2025-era message (no per-request protocol envelope): the stateless
+ * transport, answering in JSON, as before 2026-07-28 existed. The SDK's own
+ * fallback for this era would answer over SSE, which these clients were never
+ * sent.
+ */
+async function legacy(
+	server: ReturnType<typeof buildMcpServer>,
+	request: Request,
+	message: unknown,
+	maxUploadBytes: number
+): Promise<Response> {
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
 		enableJsonResponse: true,
 		// An upload is base64 in the body; see mcpMaxBodyBytes.
-		maxRequestBodySize: mcpMaxBodyBytes(config.maxUploadBytes)
+		maxRequestBodySize: mcpMaxBodyBytes(maxUploadBytes)
 	});
 	await server.connect(transport);
-	const response = await transport.handleRequest(request, { parsedBody: message });
-	response.headers.set('cache-control', 'no-store');
-	return response;
-};
+	return transport.handleRequest(request, { parsedBody: message });
+}
+
+/**
+ * A 2026-07-28 message, which carries its protocol version, client and
+ * capabilities with it and needs no `initialize`. The SDK's per-request
+ * handler serves it from the same server and makes the transport's
+ * content-type check; the body was read above, under the same limit, and the
+ * handler applies none to a body it is handed. Closing the handler ends any
+ * stream it opened: as for the legacy era, nothing is sent after the answer.
+ */
+async function modern(
+	server: ReturnType<typeof buildMcpServer>,
+	request: Request,
+	message: unknown
+): Promise<Response> {
+	const handler = createMcpHandler(() => server, {
+		legacy: 'reject',
+		// Where the legacy transport reports what it refused.
+		onerror: (error) => server.onerror?.(error)
+	});
+	try {
+		return await handler.fetch(request, { parsedBody: message });
+	} finally {
+		await handler.close();
+	}
+}
 
 /** No server-initiated stream without a session: GET and DELETE are not offered. */
 export const GET: RequestHandler = () =>

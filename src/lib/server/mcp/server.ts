@@ -1,9 +1,4 @@
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import {
-	CallToolRequestSchema,
-	ListToolsRequestSchema,
-	type CallToolResult
-} from '@modelcontextprotocol/sdk/types.js';
+import { Server, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
@@ -83,7 +78,7 @@ export function buildMcpServer(input: {
 	// caller left to tell, so the log is the only place it can go.
 	server.onerror = (error) => void logFault(error);
 
-	server.setRequestHandler(ListToolsRequestSchema, async () => ({
+	server.setRequestHandler('tools/list', async () => ({
 		tools: listOperations()
 			.filter((op) => visible(op, actor.role))
 			.map((op) => ({
@@ -137,7 +132,7 @@ export function buildMcpServer(input: {
 		}
 	};
 
-	server.setRequestHandler(CallToolRequestSchema, async (request) => {
+	server.setRequestHandler('tools/call', async (request) => {
 		const op = listOperations().find((candidate) => toolName(candidate) === request.params.name);
 		if (!op) return result(new OpError('not_found', { detail: 'no such tool' }).toJSON(), true);
 
