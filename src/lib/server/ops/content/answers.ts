@@ -28,11 +28,12 @@ import type { Db } from '../../db';
 import {
 	answer,
 	answerGap,
+	answerCategory,
 	answerOutcome,
 	answerTranslation,
 	answerVariant
 } from '../../db/schema';
-import { slugField } from '../../slug';
+import { freeSlug, slugField, slugFrom } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { getConfig } from '../../config';
 import { OpError } from '../errors';
@@ -851,6 +852,148 @@ export const deleteAnswerOp = defineOperation({
 	}
 });
 
+const IMPORT_ROWS_MAX = 2000;
+const CONFLICTS_SHOWN = 50;
+
+/** Two answers are the same answer when they differ only in whitespace. */
+const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+export const importAnswersOp = defineOperation({
+	name: 'answers.import',
+	title: 'Create answers from questionnaire rows',
+	summary:
+		'Import rows of a past questionnaire (question and answer, up to 2000) as unpublished draft answers in a category, at a tier (default request), in one locale. A row whose question the library already has is never overwritten: it is a duplicate when the answer is the same, a conflict when it differs, and the conflicts are listed. With dryRun nothing is written and the result is what a real run would give.',
+	role: 'approver',
+	// Everything it creates is unpublished, which is the same reason
+	// answers.create needs no confirmation.
+	agent: 'allowed',
+	foreignKeyFields: { answer_category_id_answer_category_id_fk: 'categoryId' },
+	input: z.object({
+		categoryId: z.string().uuid(),
+		locale: z.string().min(1),
+		tier: z.enum(ANSWER_TIERS).default('request'),
+		rows: z
+			.array(
+				z.object({
+					row: z.number().int(),
+					question: z.string().max(2000),
+					answer: z.string().max(20000)
+				})
+			)
+			.min(1)
+			.max(IMPORT_ROWS_MAX),
+		dryRun: z.boolean()
+	}),
+	output: z.object({
+		created: z.number(),
+		duplicate: z.number(),
+		conflict: z.number(),
+		empty: z.number(),
+		conflicts: z.array(z.object({ row: z.number(), answerId: z.string(), slug: z.string() }))
+	}),
+	run: async (ctx, input) => {
+		enabledLocale(input.locale);
+		const [category] = await ctx.db
+			.select({ id: answerCategory.id })
+			.from(answerCategory)
+			.where(eq(answerCategory.id, input.categoryId));
+		// Checked for a dry run too: it must refuse what a real run would.
+		if (!category) throw new OpError('invalid', { field: 'categoryId', detail: 'not found' });
+
+		// What the library already says in this locale, by normalised question:
+		// canonical questions and variants alike, each as the answer they lead to.
+		const known = new Map<string, string>();
+		const canonical = await ctx.db
+			.select({
+				answerId: answerTranslation.answerId,
+				question: answerTranslation.question,
+				text: answerTranslation.answer
+			})
+			.from(answerTranslation)
+			.where(eq(answerTranslation.locale, input.locale));
+		const texts = new Map(canonical.map((row) => [row.answerId, row.text]));
+		for (const row of canonical) known.set(normalizeQuestion(row.question), row.answerId);
+		const variants = await ctx.db
+			.select({ answerId: answerVariant.answerId, normalized: answerVariant.normalized })
+			.from(answerVariant)
+			.where(eq(answerVariant.locale, input.locale));
+		for (const row of variants) known.set(row.normalized, row.answerId);
+
+		const slugs = new Map<string, string>();
+		const result = {
+			created: 0,
+			duplicate: 0,
+			conflict: 0,
+			empty: 0,
+			conflicts: [] as { row: number; answerId: string; slug: string }[]
+		};
+		const seen = new Set<string>();
+
+		for (const row of input.rows) {
+			const question = row.question.trim();
+			const text = row.answer.trim();
+			const normalized = normalizeQuestion(question);
+			if (!normalized || !text) {
+				result.empty++;
+				continue;
+			}
+			if (seen.has(normalized)) {
+				result.duplicate++;
+				continue;
+			}
+			seen.add(normalized);
+
+			const answerId = known.get(normalized);
+			if (answerId) {
+				if (collapse(texts.get(answerId) ?? '') === collapse(text)) {
+					result.duplicate++;
+					continue;
+				}
+				result.conflict++;
+				if (result.conflicts.length < CONFLICTS_SHOWN) {
+					let slug = slugs.get(answerId);
+					if (slug === undefined) {
+						const [found] = await ctx.db
+							.select({ slug: answer.slug })
+							.from(answer)
+							.where(eq(answer.id, answerId));
+						slug = found?.slug ?? '';
+						slugs.set(answerId, slug);
+					}
+					result.conflicts.push({ row: row.row, answerId, slug });
+				}
+				continue;
+			}
+
+			result.created++;
+			if (input.dryRun) continue;
+			// Made from the row's own question: the translation is in `locale`,
+			// which need not be the default one `createSlug` would read. A
+			// question with no letters in it (all CJK, say) still needs an address.
+			const slug = await freeSlug(ctx.db, answer.slug, slugFrom(question) || 'imported-answer');
+			const id = await createAnswer(ctx.db, {
+				slug,
+				categoryId: input.categoryId,
+				tier: input.tier
+			});
+			await setAnswerTranslation(ctx.db, id, input.locale, { question, answer: text });
+			await recordEvent(ctx.db, {
+				action: 'answer.created',
+				...audited(ctx, id),
+				meta: {
+					slug,
+					// Bounded like every audit name (a cell can hold 2000 characters).
+					name: auditName({ [input.locale]: question }),
+					categoryId: input.categoryId,
+					tier: input.tier,
+					imported: true
+				}
+			});
+		}
+		return result;
+	}
+});
+
 export const ANSWER_OPERATIONS = [
 	listAnswers,
 	getAnswer,
@@ -860,6 +1003,7 @@ export const ANSWER_OPERATIONS = [
 	dismissAnswerGapOp,
 	listAnswerGapsOp,
 	createAnswerOp,
+	importAnswersOp,
 	updateAnswerOp,
 	markAnswerReviewed,
 	setAnswerAutoSend,

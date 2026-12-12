@@ -75,6 +75,7 @@
 		"@tanstack/svelte-table": "^9.2.4",
 		"aws4fetch": "1.0.20",
 		"drizzle-orm": "^0.45.2",
+		"exceljs": "^4.4.0",
 		"fflate": "^0.8.3",
 		"jose": "^6.3.1",
 		"mammoth": "^1.12.2",

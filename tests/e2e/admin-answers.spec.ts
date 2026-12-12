@@ -116,3 +116,63 @@ test('an answer nobody reviewed is listed to look at, and a gap can be answered 
 	await expect(page.getByTestId('gap-dismissed')).toBeVisible();
 	expect(await db.select().from(answerGap).where(eq(answerGap.id, gap!.id))).toHaveLength(0);
 });
+
+test('a questionnaire is checked first, then imported as unpublished drafts', async ({ page }) => {
+	const importCategorySlug = `import-${suffix}`;
+	const [category] = await db
+		.insert(answerCategory)
+		.values({ slug: importCategorySlug })
+		.returning({ id: answerCategory.id });
+	await db.insert(answerCategoryTranslation).values({
+		categoryId: category!.id,
+		locale: 'en',
+		name: `Import ${suffix}`
+	});
+	await signInAsAdmin(page);
+
+	const first = `Import first ${suffix}?`;
+	const second = `Import second ${suffix}?`;
+	// A header row, then two rows; one cell with a quoted comma. English is not
+	// the deployment's default locale, so the slug must come from these questions.
+	const csv = `Question,Answer\n"${first}","Yes, always."\n${second},No.\n`;
+	const upload = { name: 'questionnaire.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) };
+
+	try {
+		await gotoAdmin(page, '/en/admin/faq/import');
+		await page.getByTestId('import-file').setInputFiles(upload);
+		await page.getByTestId('import-locale').selectOption('en');
+		await page.getByTestId('import-category').selectOption({ label: `Import ${suffix}` });
+		await expect(page.getByTestId('import-dry-run')).toBeChecked();
+		await page.getByTestId('import-submit').click();
+		await expect(page.getByTestId('import-created')).toHaveText('2 would be created');
+		// The check wrote nothing: the arrival of the result is asserted above, and
+		// this reads the database for the rows it would have made.
+		expect(await db.select().from(answer).where(eq(answer.categoryId, category!.id))).toHaveLength(
+			0
+		);
+
+		await page.getByTestId('import-file').setInputFiles(upload);
+		await page.getByTestId('import-dry-run').uncheck();
+		await page.getByTestId('import-submit').click();
+		await expect(page.getByTestId('import-created')).toHaveText('2 created');
+
+		// Asking again reports what the library now holds instead of making twins.
+		await page.getByTestId('import-file').setInputFiles(upload);
+		await page.getByTestId('import-submit').click();
+		await expect(page.getByTestId('import-created')).toHaveText('0 created');
+		await expect(page.getByTestId('import-duplicate')).toContainText('2 skipped as duplicates');
+
+		const drafts = await db.select().from(answer).where(eq(answer.categoryId, category!.id));
+		expect(drafts).toHaveLength(2);
+		expect(drafts.every((draft) => !draft.published && draft.tier === 'request')).toBe(true);
+
+		await gotoAdmin(page, '/en/admin/faq');
+		await page.getByTestId('faq-search').fill(`Import first ${suffix}`);
+		const row = page.getByTestId(`faq-${drafts.find((d) => d.slug.includes('first'))!.id}`);
+		await expect(row).toContainText(first);
+		await expect(row).toContainText('Not published');
+	} finally {
+		await db.delete(answer).where(eq(answer.categoryId, category!.id));
+		await db.delete(answerCategory).where(eq(answerCategory.id, category!.id));
+	}
+});

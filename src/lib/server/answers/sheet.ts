@@ -1,0 +1,90 @@
+import { Readable } from 'node:stream';
+import ExcelJS from 'exceljs';
+
+/** More non-empty rows than the import takes in one go; the caller says how many it allows. */
+export class SheetTooLarge extends Error {}
+
+/** The named sheet is not in the workbook, or a column is not a column letter. */
+export class SheetUnreadable extends Error {}
+
+export interface SheetOptions {
+	/** Sheet name; the first sheet when absent. A csv has only one. */
+	sheet?: string;
+	/** Column letters, as a spreadsheet shows them: `B`, `AA`. */
+	questionColumn: string;
+	answerColumn: string;
+	/** Rows above the first question: the header, usually. */
+	skipRows: number;
+	maxRows: number;
+}
+
+export interface SheetRow {
+	/** The row's number in the sheet, as a person sees it. */
+	row: number;
+	question: string;
+	answer: string;
+}
+
+/**
+ * A cell as its reader sees it. `cell.text` is exceljs's displayed text: a
+ * formula's cached result, rich text flattened, a number as written. A cell
+ * merged into another is empty here, not a repeat of its master: a question
+ * spanning two answer rows would otherwise be imported twice and the second
+ * pass reported as a duplicate of itself, whereas an empty question is
+ * counted as one nobody asked.
+ */
+function cellText(cell: ExcelJS.Cell): string {
+	if (cell.isMerged && cell.master !== cell) return '';
+	return cell.text.trim();
+}
+
+function columnNumber(letters: string): number {
+	if (!/^[A-Za-z]{1,3}$/.test(letters)) {
+		throw new SheetUnreadable(`"${letters}" is not a column letter`);
+	}
+	let n = 0;
+	for (const char of letters.toUpperCase()) n = n * 26 + char.charCodeAt(0) - 64;
+	return n;
+}
+
+/**
+ * The question and answer columns of a spreadsheet, row by row, for the
+ * import of past questionnaires. A row with neither is dropped; a row with
+ * one is kept so the import can say it was incomplete rather than lose it.
+ * A csv's cells are kept as written (`map`): exceljs would otherwise turn
+ * `007` into 7 and a date into a Date, and the answer a person typed is not
+ * ours to reformat.
+ */
+export async function readSheetRows(
+	bytes: Uint8Array,
+	kind: 'xlsx' | 'csv',
+	opts: SheetOptions
+): Promise<SheetRow[]> {
+	const questionColumn = columnNumber(opts.questionColumn);
+	const answerColumn = columnNumber(opts.answerColumn);
+
+	const book = new ExcelJS.Workbook();
+	let sheet: ExcelJS.Worksheet | undefined;
+	if (kind === 'xlsx') {
+		await book.xlsx.load(bytes as unknown as ExcelJS.Buffer);
+		sheet = opts.sheet ? book.getWorksheet(opts.sheet) : book.worksheets[0];
+	} else {
+		sheet = await book.csv.read(Readable.from(Buffer.from(bytes)), {
+			map: (value: unknown) => value
+		});
+	}
+	if (!sheet) throw new SheetUnreadable('there is no such sheet');
+
+	const rows: SheetRow[] = [];
+	// Absolute row numbers: `eachRow` skips rows that hold nothing, which is
+	// what makes a blank line free, and numbers the rest as the sheet does.
+	sheet.eachRow({ includeEmpty: false }, (row, number) => {
+		if (number <= opts.skipRows) return;
+		const question = cellText(row.getCell(questionColumn));
+		const answer = cellText(row.getCell(answerColumn));
+		if (!question && !answer) return;
+		if (rows.length >= opts.maxRows) throw new SheetTooLarge();
+		rows.push({ row: number, question, answer });
+	});
+	return rows;
+}

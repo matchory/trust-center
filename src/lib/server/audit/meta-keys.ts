@@ -240,7 +240,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'answer_category.created': ['name', 'slug'],
 	'answer_category.updated': ['name'],
 	'answer_category.deleted': ['name'],
-	'answer.created': ['name', 'slug', 'categoryId', 'tier'],
+	// `imported` when the answer came in through the import of a past
+	// questionnaire rather than being written.
+	'answer.created': ['name', 'slug', 'categoryId', 'tier', 'imported'],
 	// `confirmedVia` when a person confirmed an agent's publish, withdrawal or
 	// tier change of a published answer (operations spec §Agent modes).
 	// `ownerStaffId` is a staff id, not requester data.

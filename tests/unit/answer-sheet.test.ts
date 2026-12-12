@@ -1,0 +1,114 @@
+import ExcelJS from 'exceljs';
+import { describe, expect, it } from 'vitest';
+import { readSheetRows, SheetTooLarge } from '../../src/lib/server/answers/sheet';
+
+const OPTS = { questionColumn: 'A', answerColumn: 'B', skipRows: 0, maxRows: 2000 };
+
+async function xlsx(build: (sheet: ExcelJS.Worksheet, book: ExcelJS.Workbook) => void) {
+	const book = new ExcelJS.Workbook();
+	build(book.addWorksheet('Fragen'), book);
+	return new Uint8Array(await book.xlsx.writeBuffer());
+}
+
+const csv = (text: string) => new TextEncoder().encode(text);
+
+describe('readSheetRows', () => {
+	it('skips the header with skipRows and numbers rows as the sheet does', async () => {
+		const bytes = await xlsx((sheet) => {
+			sheet.addRow(['Question', 'Answer']);
+			sheet.addRow(['Do you encrypt data?', 'Yes.']);
+		});
+		expect(await readSheetRows(bytes, 'xlsx', { ...OPTS, skipRows: 1 })).toEqual([
+			{ row: 2, question: 'Do you encrypt data?', answer: 'Yes.' }
+		]);
+	});
+
+	it('drops rows where both cells are empty and trims', async () => {
+		const bytes = await xlsx((sheet) => {
+			sheet.addRow(['  Q1  ', '  A1 ']);
+			sheet.addRow([]);
+			sheet.addRow(['', '   ']);
+			sheet.addRow(['Q2', '']);
+		});
+		expect(await readSheetRows(bytes, 'xlsx', OPTS)).toEqual([
+			{ row: 1, question: 'Q1', answer: 'A1' },
+			{ row: 4, question: 'Q2', answer: '' }
+		]);
+	});
+
+	it('reads a formula as its result, rich text as plain text and a number as shown', async () => {
+		const bytes = await xlsx((sheet) => {
+			sheet.getCell('A1').value = { formula: '"Do you "&"log?"', result: 'Do you log?' };
+			sheet.getCell('B1').value = {
+				richText: [{ text: 'Yes, ' }, { text: 'for a year.', font: { bold: true } }]
+			};
+			sheet.getCell('A2').value = 'Retention in days';
+			sheet.getCell('B2').value = 365;
+		});
+		expect(await readSheetRows(bytes, 'xlsx', OPTS)).toEqual([
+			{ row: 1, question: 'Do you log?', answer: 'Yes, for a year.' },
+			{ row: 2, question: 'Retention in days', answer: '365' }
+		]);
+	});
+
+	it('gives a merged cell to its first row only', async () => {
+		const bytes = await xlsx((sheet) => {
+			sheet.getCell('A1').value = 'Do you encrypt?';
+			sheet.getCell('B1').value = 'At rest: yes.';
+			sheet.getCell('B2').value = 'In transit: yes.';
+			sheet.mergeCells('A1:A2');
+		});
+		expect(await readSheetRows(bytes, 'xlsx', OPTS)).toEqual([
+			{ row: 1, question: 'Do you encrypt?', answer: 'At rest: yes.' },
+			{ row: 2, question: '', answer: 'In transit: yes.' }
+		]);
+	});
+
+	it('picks a sheet by name and columns by letter', async () => {
+		const bytes = await xlsx((_sheet, book) => {
+			const other = book.addWorksheet('Antworten');
+			other.getCell('C1').value = 'Q';
+			other.getCell('E1').value = 'A';
+		});
+		expect(
+			await readSheetRows(bytes, 'xlsx', {
+				...OPTS,
+				sheet: 'Antworten',
+				questionColumn: 'C',
+				answerColumn: 'E'
+			})
+		).toEqual([{ row: 1, question: 'Q', answer: 'A' }]);
+	});
+
+	it('reads a csv with quoted commas and newlines', async () => {
+		const rows = await readSheetRows(
+			csv('"Do you, really, encrypt?","Yes.\nAlways."\nSecond,"Said ""no"""\n'),
+			'csv',
+			OPTS
+		);
+		expect(rows).toEqual([
+			{ row: 1, question: 'Do you, really, encrypt?', answer: 'Yes.\nAlways.' },
+			{ row: 2, question: 'Second', answer: 'Said "no"' }
+		]);
+	});
+
+	it('keeps csv cells as written, numbers and dates included', async () => {
+		expect(await readSheetRows(csv('Retention,007\nSince,2024-01-02\n'), 'csv', OPTS)).toEqual([
+			{ row: 1, question: 'Retention', answer: '007' },
+			{ row: 2, question: 'Since', answer: '2024-01-02' }
+		]);
+	});
+
+	it('refuses more non-empty rows than maxRows, blank rows not counting', async () => {
+		const bytes = await xlsx((sheet) => {
+			sheet.addRow(['a', 'b']);
+			sheet.addRow([]);
+			sheet.addRow(['c', 'd']);
+			sheet.addRow(['e', 'f']);
+		});
+		await expect(readSheetRows(bytes, 'xlsx', { ...OPTS, maxRows: 2 })).rejects.toThrow(
+			SheetTooLarge
+		);
+		expect(await readSheetRows(bytes, 'xlsx', { ...OPTS, maxRows: 3 })).toHaveLength(3);
+	});
+});

@@ -32,6 +32,9 @@
 		<Button href={localizePath('/admin/faq/attention', data.locale)} data-testid="faq-attention">
 			{m.admin_attention()}
 		</Button>
+		<Button href={localizePath('/admin/faq/import', data.locale)} data-testid="faq-import">
+			{m.admin_import()}
+		</Button>
 		<Button href={localizePath('/admin/faq/categories', data.locale)}>
 			{m.admin_categories()}
 		</Button>
