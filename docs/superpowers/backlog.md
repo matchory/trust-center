@@ -73,6 +73,11 @@ The specs they cite are not in the repository; the entry is the record.
   — explains itself where a blank list does not) and confirmed by the owner on 2026-12-09. Moved here
   from Open so the choice reads as one.
 
+- **`ANSWER-SEARCH-SCAN` — library search scores every answer on every call.** `searchLibrary`
+  evaluates the framework, exact, variant and full-text matches per answer row, with no index to
+  narrow it first. Deliberate: a library is hundreds of answers, not millions, and one statement
+  keeps the ranking in one place. It waits for a library where a call is measurably slow.
+
 - **Phases 5, 6 and 7 of the original design**, decomposed on 2026-09-07 into four deliveries rather
   than three — `specs/2026-08-28-trust-center-design.md` §11. They were never on this list, which was
   an omission: they are the largest open work in the project.

@@ -9,7 +9,9 @@ off until you configure it, and goes only to destinations you name (§9).
 
 - **Docker** with Compose v2.
 - **Postgres 19.** `compose.yaml` provides one; point `DATABASE_URL` at
-  your own instead if you already run a managed database.
+  your own instead if you already run a managed database. The database must be
+  created with UTF8 encoding: a migration and library search normalise text with `normalize()`,
+  which Postgres refuses in any other.
 - **An OIDC issuer** that can return group memberships — Keycloak, Authentik,
   Entra ID, Okta, and Google Workspace all work. Staff roles come from groups,
   so there is no local account store and no password to manage.
