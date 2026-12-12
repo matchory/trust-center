@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	CsvNotUtf8,
 	csvDelimiter,
+	isSkipRows,
 	readSheetRows,
 	SheetTooLarge,
 	WorkbookRefused,
@@ -210,5 +211,14 @@ describe('readSheetRows', () => {
 		for (let i = 0; i < 1001; i++) zip.file(`part${i}.xml`, '<x/>');
 		const bytes = new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
 		await expect(readSheetRows(bytes, 'xlsx', OPTS)).rejects.toThrow(WorkbookRefused);
+	});
+});
+
+describe('isSkipRows', () => {
+	it('takes a whole number from 0 to 1000, as typed', () => {
+		for (const text of ['0', '1', '1000']) expect(isSkipRows(text), text).toBe(true);
+		for (const text of ['', '-1', '1.5', '1001', '9999', '01000x', ' 1', '1e3']) {
+			expect(isSkipRows(text), text).toBe(false);
+		}
 	});
 });
