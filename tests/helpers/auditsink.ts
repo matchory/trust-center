@@ -32,8 +32,18 @@ export function batchRow(input: {
 /**
  * Puts the cursor at the current horizon so a test starts from "nothing
  * pending" without deleting audit_event rows, which is append-only.
+ *
+ * By default the seed records no batch boundary (`max_seq` 0), which the
+ * coverage cases rely on: a forged cursor must leave the whole log outstanding.
+ * `batched` records the head as the boundary instead. The backlog's unqueued
+ * check reads `max(max_seq)`, so without it every event another file wrote
+ * counts as never batched, and the "nothing waiting" cases failed whenever the
+ * suite's first event was older than the threshold (AUDITSINK-STATUS-FLAKE).
  */
-export async function seedCursorAtHorizon(db: Db): Promise<void> {
+export async function seedCursorAtHorizon(
+	db: Db,
+	{ batched = false }: { batched?: boolean } = {}
+): Promise<void> {
 	const horizon = await currentHorizon(db);
 	const [maxSeq] = (await db.execute(
 		sql`SELECT coalesce(max(seq), 0)::text AS seq FROM audit_event`
@@ -46,7 +56,7 @@ export async function seedCursorAtHorizon(db: Db): Promise<void> {
 		cursorSeq: BigInt(maxSeq!.seq),
 		rowCount: 0,
 		minSeq: 0n,
-		maxSeq: 0n,
+		maxSeq: batched ? BigInt(maxSeq!.seq) : 0n,
 		byteCount: 0,
 		digest: '0'.repeat(64)
 	});

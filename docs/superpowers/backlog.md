@@ -48,17 +48,6 @@ rests on argument rather than a run, it says so.
 
 ## Open
 
-- **`AUDITSINK-STATUS-FLAKE` — `tests/integration/auditsink-status.test.ts` failed once in a full
-  run.** It failed four tests in one full run during phase 2 (`oldestAt` 2026-12-09… where `null`
-  was expected) and passed in the next full run. Not reproduced is not fixed. What to do: run it
-  with `--sequence.shuffle.files --sequence.shuffle.tests` and in combination with the files that
-  write audit-sink state, and find the leftover row.
-- **`POSTURE-LINK-CERTIFICATIONS` — a posture statement cannot point at the certifications.**
-  `PORTAL_SECTION_KEYS` has no certifications entry, because certifications have no page of
-  their own: they are a band on the portal's home page. The ISO/IEC 27001 statement was imported
-  with no link for that reason. What to do: decide whether a link may target a band on the home
-  page, or whether certifications get a section.
-
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
 ---
@@ -207,6 +196,25 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-13
+
+**`POSTURE-LINK-CERTIFICATIONS` — decided: no link, because certifications and posture share a
+panel.** `StandPanel` draws the certification rows directly above the posture rows in one card on
+the home page, so a section link from a posture statement would point at the row above it. The
+real problem was the same claim shown twice: the imported `iso-27001` posture statement repeated
+the ISO/IEC 27001:2022 certification row, which already says it with a validity pill. That
+statement is withdrawn instead (a pending action for the person to confirm), and
+`PORTAL_SECTION_KEYS` stays as it is. Revisit only if certifications ever leave the home page.
+
+**`AUDITSINK-STATUS-FLAKE` — the backlog cases read every other file's events as never batched.**
+Not a leftover row but a seed that said less than the cases assumed. `seedCursorAtHorizon` moves
+the cursor to the head and records no batch boundary (`max_seq` 0), which the coverage cases need.
+The backlog's unqueued check reads `max(max_seq)`, though, so after that seed every event in the
+shared database counted as never batched, and the oldest of them decided the badge. Whenever the
+suite's first event was older than the six-hour threshold (`analytics` and `audit-query` write
+dated events), the "nothing waiting" cases failed. Reproduced deterministically with a scratch file
+that wrote one two-day-old event before `auditsink-status.test.ts` (`expected { oldestAt: … } to be
+null`). The backlog cases now seed with `{ batched: true }`, which records the head as the
+boundary; the repro order and four shuffled seeds of every `auditsink-*` file pass.
 
 **`PORTAL-NAME-FALLBACK` — checked: a name in neither the reader's nor the default locale.** Only
 the FAQ falls back to a name in any locale, for its category headings (723a8236), because FAQ
