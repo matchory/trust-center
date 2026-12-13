@@ -4,6 +4,7 @@ import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { recordEvent, type AuditActor } from '../audit';
 import type { Db } from '../db';
+import { documentCategories } from './categories';
 import {
 	document,
 	documentCategory,
@@ -583,76 +584,24 @@ export interface AdminCategory {
 }
 
 export async function listCategories(db: Db): Promise<AdminCategory[]> {
-	const rows = await db
-		.select()
-		.from(documentCategory)
-		.orderBy(asc(documentCategory.position), asc(documentCategory.slug));
-	if (rows.length === 0) return [];
-
-	const names = await db.select().from(documentCategoryTranslation);
-	const byCategory = groupByKey(names, (row) => row.categoryId);
-
-	return rows.map((row) => ({
-		id: row.id,
-		slug: row.slug,
-		position: row.position,
-		updatedAt: row.updatedAt,
-		names: Object.fromEntries((byCategory.get(row.id) ?? []).map((n) => [n.locale, n.name]))
+	return (await documentCategories.list(db)).map(({ id, slug, position, updatedAt, names }) => ({
+		id,
+		slug,
+		position,
+		updatedAt,
+		names
 	}));
 }
 
-export async function createCategory(
-	db: Db,
-	input: { slug: string; position?: number }
-): Promise<string> {
-	const [row] = await db
-		.insert(documentCategory)
-		.values({ slug: input.slug, position: input.position ?? 0 })
-		.returning({ id: documentCategory.id });
+export const createCategory = documentCategories.create;
+export const updateCategory = documentCategories.update;
+export const deleteCategory = documentCategories.delete;
 
-	if (!row) throw new Error('failed to insert document category');
-	return row.id;
-}
-
-export async function updateCategory(
-	db: Db,
-	id: string,
-	input: Partial<{ slug: string; position: number }>
-): Promise<boolean> {
-	const changed = await db
-		.update(documentCategory)
-		.set({ ...input, updatedAt: new Date() })
-		.where(eq(documentCategory.id, id))
-		.returning({ id: documentCategory.id });
-	return changed.length > 0;
-}
-
-export async function setCategoryTranslation(
+export function setCategoryTranslation(
 	db: Db,
 	categoryId: string,
 	locale: string,
 	values: { name: string }
 ): Promise<void> {
-	await db.transaction(async (tx) => {
-		await tx
-			.insert(documentCategoryTranslation)
-			.values({ categoryId, locale, ...values })
-			.onConflictDoUpdate({
-				target: [documentCategoryTranslation.categoryId, documentCategoryTranslation.locale],
-				set: values
-			});
-		// A translation edit is an edit of the category: the version a caller saw is stale after it.
-		await tx
-			.update(documentCategory)
-			.set({ updatedAt: new Date() })
-			.where(eq(documentCategory.id, categoryId));
-	});
-}
-
-export async function deleteCategory(db: Db, id: string): Promise<boolean> {
-	const gone = await db
-		.delete(documentCategory)
-		.where(eq(documentCategory.id, id))
-		.returning({ id: documentCategory.id });
-	return gone.length > 0;
+	return documentCategories.setTranslation(db, categoryId, locale, values);
 }
