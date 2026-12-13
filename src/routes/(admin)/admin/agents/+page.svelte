@@ -17,7 +17,14 @@
 
 <PageHeader title={m.nav_agents()} />
 
-<p class="mb-6 max-w-2xl text-sm text-ink-muted">{m.admin_agents_intro()}</p>
+<!-- A contributor's agent has no tool that publishes or withdraws, so nothing
+     waits for them here and the sentence saying so would be untrue for them. -->
+<p class="mb-6 max-w-2xl text-sm text-ink-muted" data-testid="agents-intro">
+	{m.admin_agents_intro()}
+	{#if data.staff.role !== 'contributor'}
+		<span data-testid="agents-intro-confirm">{m.admin_agents_intro_confirm()}</span>
+	{/if}
+</p>
 
 <section class="mb-8">
 	<Panel title={m.admin_agents_pending()}>

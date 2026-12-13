@@ -14,6 +14,8 @@ import {
 	STAFF_COOKIE_OPTIONS,
 	validateStaffSession
 } from '#lib/server/auth/session.ts';
+import { contributorMayReach } from '#lib/server/auth/contributor-routes.ts';
+import { isStaffRole } from '#lib/server/auth/roles.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/http/cors.ts';
@@ -25,7 +27,7 @@ import {
 	validateRequesterSession
 } from '#lib/server/identity/requester.ts';
 import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
-import { classifyPath, resolveLocale } from '#lib/i18n/locale.ts';
+import { classifyPath, localizePath, resolveLocale } from '#lib/i18n/locale.ts';
 import { assertIsLocale, overwriteServerAsyncLocalStorage } from '#lib/paraglide/runtime.js';
 import { isAdminRoute, parseTheme, THEME_COOKIE, themeAttribute } from '#lib/theme.ts';
 import {
@@ -277,7 +279,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		const session = await validateStaffSession(getDb(), token);
 		const role = session?.user.role;
 
-		if (session && (role === 'admin' || role === 'approver')) {
+		if (session && isStaffRole(role)) {
 			event.locals.staff = {
 				id: session.user.id,
 				email: session.user.email,
@@ -303,6 +305,21 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		event.request.method !== 'HEAD'
 	) {
 		redirect(303, '/auth/login');
+	}
+
+	// Default deny for a contributor: of the console, only the allow-listed
+	// routes, for every method, so a page added later is refused to them until
+	// someone decides otherwise. Keyed on the route the router matched, never on
+	// the path as written: the router decodes a percent-escape before it
+	// matches, so `/en/admin/%72equests` is the requests route all the same, as
+	// `/%6Dcp` is the agent route (`isAgentRoute`). `/admin` is where sign-in
+	// returns, so a contributor is sent on from there rather than refused.
+	if (event.locals.staff?.role === 'contributor' && event.route.id?.startsWith('/(admin)/')) {
+		const method = event.request.method;
+		if (event.route.id === '/(admin)/admin' && (method === 'GET' || method === 'HEAD')) {
+			redirect(303, localizePath('/admin/library', event.locals.locale));
+		}
+		if (!contributorMayReach(event.route.id)) error(403, 'Forbidden');
 	}
 
 	event.locals.requester = null;

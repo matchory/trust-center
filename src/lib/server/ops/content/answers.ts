@@ -174,7 +174,7 @@ export const listAnswers = defineOperation({
 	name: 'answers.list',
 	title: 'List answers',
 	summary: 'List every FAQ answer, published or not, with its translations.',
-	role: 'approver',
+	role: 'contributor',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({}),
@@ -186,7 +186,7 @@ export const getAnswer = defineOperation({
 	name: 'answers.get',
 	title: 'Get answer',
 	summary: 'Read one FAQ answer, including the updatedAt an update must send back.',
-	role: 'approver',
+	role: 'contributor',
 	readOnly: true,
 	agent: 'allowed',
 	input: byId,
@@ -651,7 +651,7 @@ export const searchAnswersOp = defineOperation({
 	title: 'Search answer library',
 	summary:
 		"Find the library answers for one questionnaire question, best first: the answer mapped to the framework question you name (CAIQ v4 or HECVAT), then one whose question or a variant is the same question, then the closest by its words. Answers marked as a wrong match for this question are left out. Each comes with its state (review freshness, acceptance, references) for you to weigh; it never decides what to send. Drafts are included unless publishedOnly; check each answer's tier and published flag before giving it to anyone.",
-	role: 'approver',
+	role: 'contributor',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({
@@ -759,7 +759,7 @@ export const reportAnswerGapOp = defineOperation({
 	title: 'Report answer gap',
 	summary:
 		'Report a questionnaire question the library had no answer for. The same question (regardless of case, spacing and a trailing question mark) is counted, not listed again, so staff see which gaps recur.',
-	role: 'approver',
+	role: 'contributor',
 	agent: 'allowed',
 	input: z.object({ locale: z.string().min(1), question: textField(QUESTION_MAX).trim().min(1) }),
 	output: z.object({ id: z.string(), count: z.number() }),

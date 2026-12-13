@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import { uniqueViolationField } from '../admin/actions';
+import { ROLE_RANK } from '../auth/roles';
 import { pgConstraintName, pgErrorCode } from '../db/errors';
 import { getConfig } from '../config';
 import type { Db } from '../db';
@@ -12,8 +13,6 @@ import type { Actor, AnyOperation, OpContext, Role } from './define';
 import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
 import { createPendingAction } from './pending';
 
-const RANK: Record<Role, number> = { approver: 0, admin: 1 };
-
 /**
  * The role an agent acts with: the lower of the one its person consented to
  * and the one they hold now. A promotion therefore reaches an existing agent
@@ -21,7 +20,7 @@ const RANK: Record<Role, number> = { approver: 0, admin: 1 };
  * it, which is at their next sign-in (the only writer of `staff_user.role`).
  */
 export function lowerRole(a: Role, b: Role): Role {
-	return RANK[a] <= RANK[b] ? a : b;
+	return ROLE_RANK[a] <= ROLE_RANK[b] ? a : b;
 }
 
 export interface RunOptions {
@@ -72,7 +71,7 @@ export async function runOperation(
 		if (!grant) throw new OpError('forbidden');
 		role = lowerRole(role, grant.consentedRole as Role);
 	}
-	if (RANK[role] < RANK[op.role]) throw new OpError('forbidden');
+	if (ROLE_RANK[role] < ROLE_RANK[op.role]) throw new OpError('forbidden');
 
 	const parsed = op.input.safeParse(rawInput);
 	if (!parsed.success) {

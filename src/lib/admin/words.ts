@@ -84,7 +84,8 @@ export function scopeTierLabel(tier: ScopeTier, options?: MessageLocale): string
 
 const ROLE: Record<StaffRole, (inputs?: Record<string, never>, o?: MessageLocale) => string> = {
 	admin: m.admin_role_admin,
-	approver: m.admin_role_approver
+	approver: m.admin_role_approver,
+	contributor: m.admin_role_contributor
 };
 
 /** A staff role, as the console's sidebar and the audit log name it. */

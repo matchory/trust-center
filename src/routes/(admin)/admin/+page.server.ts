@@ -3,12 +3,19 @@ import { listRequestsForAdmin, statusesForSegment } from '#lib/server/access/req
 import { overviewSnapshot } from '#lib/server/admin/overview.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 
 // Spec §8. This replaces the 303 to /admin/insights phase 2 parked here
 // (spec §9.8) — the analytics panels keep their own route, and this is the
 // screen the console opens on again.
 export const load: PageServerLoad = async ({ url, locals }) => {
+	// The hook sends a contributor on before this runs; here as well so that the
+	// overview's reads, which name requesters, never run for one if it did not.
+	if (locals.staff!.role === 'contributor') {
+		redirect(303, localizePath('/admin/library', locals.locale));
+	}
 	const db = getDb();
 	const { locales } = getConfig();
 	const segment = parseRequestSegment(url.searchParams.get('requests'));

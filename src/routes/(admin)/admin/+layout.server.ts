@@ -19,6 +19,9 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders, parent, url }
 	// non-HTML responses too.
 	setHeaders({ 'x-robots-tag': 'noindex, nofollow' });
 	const { locales, defaultLocale } = getConfig();
+	// A contributor is shown neither, and is not sent them either: the nav
+	// hiding a badge would still leave the number in the page data.
+	const contributor = locals.staff.role === 'contributor';
 
 	return {
 		staff: locals.staff,
@@ -40,11 +43,11 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders, parent, url }
 		// The query is memoised per replica for a minute, so this is no longer
 		// one query per admin page render (B1 §4.2); `BACKLOG_CACHE_MS` records
 		// why a minute of staleness cannot mislead on a six-hour threshold.
-		auditSinkBacklog: await auditSinkBacklog(getDb()),
+		auditSinkBacklog: contributor ? null : await auditSinkBacklog(getDb()),
 		// One indexed count, beside the sink's, and memoised on the same window
-		// for the same reason (B1 §4.2). Both roles see it: an approver working
-		// the queue is exactly who the badge is for.
-		openRequests: await cachedOpenRequestCount(getDb()),
+		// for the same reason (B1 §4.2). Admins and approvers see it: an approver
+		// working the queue is exactly who the badge is for.
+		openRequests: contributor ? null : await cachedOpenRequestCount(getDb()),
 		// Against the stored default, not the sidebar's translated title: the two
 		// read "Trust Center" today only by coincidence. Same test as the portal
 		// home's `hasOrganizationName`. `parent()` reuses the root's branding

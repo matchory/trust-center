@@ -20,6 +20,12 @@ const USERS = {
 		name: 'Arno Approver',
 		groups: ['trust-center-approvers']
 	},
+	'contributor@example.test': {
+		sub: 'contributor',
+		email: 'contributor@example.test',
+		name: 'Cleo Contributor',
+		groups: ['trust-center-contributors']
+	},
 	'nobody@example.test': {
 		sub: 'nobody',
 		email: 'nobody@example.test',
@@ -35,7 +41,13 @@ const BY_SUB = Object.fromEntries(Object.values(USERS).map((u) => [u.sub, u]));
 // revokeAllStaffSessions — a deliberate security property), so two workers
 // signing in as the same fixture account revoke each other mid-test. The suite
 // gives each slot its own identity rather than giving up its parallelism.
-const SLOT_ACCOUNT = /^(admin|approver)(\d+)$/;
+const SLOT_ACCOUNT = /^(admin|approver|contributor)(\d+)$/;
+
+const SLOT_ROLES = {
+	admin: { name: 'Ada Admin', group: 'trust-center-admins' },
+	approver: { name: 'Arno Approver', group: 'trust-center-approvers' },
+	contributor: { name: 'Cleo Contributor', group: 'trust-center-contributors' }
+};
 
 function slotAccount(sub) {
 	const match = SLOT_ACCOUNT.exec(sub);
@@ -45,8 +57,8 @@ function slotAccount(sub) {
 	return {
 		sub,
 		email: `${sub}@example.test`,
-		name: `${role === 'admin' ? 'Ada Admin' : 'Arno Approver'} ${slot}`,
-		groups: [role === 'admin' ? 'trust-center-admins' : 'trust-center-approvers']
+		name: `${SLOT_ROLES[role].name} ${slot}`,
+		groups: [SLOT_ROLES[role].group]
 	};
 }
 

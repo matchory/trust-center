@@ -2,6 +2,7 @@ import { Server, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
+import { ROLE_RANK } from '../auth/roles';
 import { pgErrorCode } from '../db/errors';
 import type { Actor, AnyOperation, Role } from '../ops/define';
 import { OpError } from '../ops/errors';
@@ -21,13 +22,11 @@ const INSTRUCTIONS =
 	'a tool answering confirmation_required has recorded the request and done nothing yet. ' +
 	'Updates need the updatedAt you last read, as expectedUpdatedAt.';
 
-const RANK: Record<Role, number> = { approver: 0, admin: 1 };
-
 /** The tool name: the operation's, with `_` for `.` (MCP names allow no dots everywhere). */
 export const toolName = (op: AnyOperation) => op.name.replace('.', '_');
 
 function visible(op: AnyOperation, role: Role): boolean {
-	return RANK[role] >= RANK[op.role] && op.agent !== 'never';
+	return ROLE_RANK[role] >= ROLE_RANK[op.role] && op.agent !== 'never';
 }
 
 function result(value: unknown, isError = false): CallToolResult {
