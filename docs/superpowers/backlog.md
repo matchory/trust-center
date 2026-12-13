@@ -68,6 +68,15 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
 Not tasks yet. Each waits on a decision, a design or something outside the project, and says which.
 The specs they cite are not in the repository; the entry is the record.
 
+- **`PORTAL-COPY-OVERRIDES` — the operator cannot change the portal's copy beyond the home title
+  and lead.** The 2026-12-13 copy overhaul (`specs/2026-12-13-portal-copy-overhaul-design.md`)
+  ships better defaults, but every other string is still the product's, the same for every
+  operator. The owner's direction: let the operator override the templates, edit copy in the
+  console, or use the Trust Center as a headless CMS. Waits on a design: per-string overrides
+  versus page-level content, how overrides survive a product string being renamed or removed, and
+  whether an agent may change visitor-facing copy without confirmation (it changes what a visitor
+  sees, so by the operations rule it waits for the person).
+
 - **`DASHBOARD-EMPTY-FUNNEL` — the funnel panel shows five labelled zeros rather than an empty
   state.** Judged correct in the analytics review (a list of labelled zeros — Submitted 0 … Granted 0
   — explains itself where a blank list does not) and confirmed by the owner on 2026-12-09. Moved here
