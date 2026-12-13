@@ -1,9 +1,4 @@
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import {
-	CallToolRequestSchema,
-	ListToolsRequestSchema,
-	type CallToolResult
-} from '@modelcontextprotocol/sdk/types.js';
+import { Server, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
@@ -55,11 +50,27 @@ function logFault(cause: unknown, operation?: string): string {
 			scope: 'mcp',
 			...(operation && { operation }),
 			code: pgErrorCode(cause),
-			message: cause instanceof Error ? cause.message : String(cause)
+			message: clip(cause instanceof Error ? cause.message : String(cause))
 		})
 	);
 	return id;
 }
+
+/**
+ * A message can quote what the client sent (a 2026-07-28 refusal names the
+ * protocol version from the request body, at whatever length it was sent),
+ * so a log line carries only its start.
+ */
+const clip = (message: string) => (message.length > 200 ? `${message.slice(0, 200)}…` : message);
+
+/**
+ * The transports' refusals of a malformed or unsupported request, by the
+ * prefixes the SDK writes them with. They are the client's mistake, not a
+ * fault here, and are logged as a warning so that one client cannot fill the
+ * error log.
+ */
+const CLIENT_REFUSAL =
+	/^(Bad Request|Not Acceptable|Unsupported Media Type|Invalid Request|Method not allowed|Rejected )/;
 
 /**
  * One server per request, for one person and their agent: the tool list is
@@ -81,9 +92,12 @@ export function buildMcpServer(input: {
 	const { actor } = input;
 	// What the SDK cannot answer (a response that failed to send) has no
 	// caller left to tell, so the log is the only place it can go.
-	server.onerror = (error) => void logFault(error);
+	server.onerror = (error) => {
+		if (!CLIENT_REFUSAL.test(error.message)) return void logFault(error);
+		console.warn(JSON.stringify({ level: 'warn', scope: 'mcp', message: clip(error.message) }));
+	};
 
-	server.setRequestHandler(ListToolsRequestSchema, async () => ({
+	server.setRequestHandler('tools/list', async () => ({
 		tools: listOperations()
 			.filter((op) => visible(op, actor.role))
 			.map((op) => ({
@@ -137,7 +151,7 @@ export function buildMcpServer(input: {
 		}
 	};
 
-	server.setRequestHandler(CallToolRequestSchema, async (request) => {
+	server.setRequestHandler('tools/call', async (request) => {
 		const op = listOperations().find((candidate) => toolName(candidate) === request.params.name);
 		if (!op) return result(new OpError('not_found', { detail: 'no such tool' }).toJSON(), true);
 
