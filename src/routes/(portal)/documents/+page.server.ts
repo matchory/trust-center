@@ -48,8 +48,6 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 	return {
 		categories,
 		tiers,
-		active,
-		// The lead only talks about requesting when there is something to request.
-		hasRestricted: documents.some((item) => item.tier !== 'public')
+		active
 	};
 };

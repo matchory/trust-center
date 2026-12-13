@@ -45,7 +45,6 @@
 	let showDocuments = $derived(data.sections.includes('documents') && data.documents.length > 0);
 	let showControls = $derived(data.sections.includes('controls') && data.controlGroups.length > 0);
 	let showUpdates = $derived(data.sections.includes('updates') && data.updates.length > 0);
-	let requestHref = $derived(localizePath('/request', data.locale));
 
 	// Below 900px four columns squeeze the title into a word per line, so the
 	// register keeps the document alone: the access pill and the action move
@@ -74,8 +73,10 @@
 >
 	<div>
 		<!-- The title carries the organisation's name, or the operator's own title,
-		     either of which can be one long word; so can the operator's lead. -->
-		<h1 class="max-w-[15ch] p-title text-balance wrap-anywhere">{title}</h1>
+		     either of which can be one long word; so can the operator's lead. 22ch,
+		     not narrower: the default title is the name plus "Trust Center", and at
+		     15ch `hyphens: auto` split an ordinary name ("Nordwind Logis-tik"). -->
+		<h1 class="max-w-[22ch] p-title text-balance wrap-anywhere">{title}</h1>
 		{#if lead}
 			<p class="mt-5 max-w-[46ch] p-lead text-ink-muted wrap-anywhere" data-testid="home-lead">
 				{lead}
@@ -88,30 +89,23 @@
 				<SearchField action={localizePath('/search', data.locale)} />
 			</div>
 		{/if}
-		<!-- P1 draws the pack's button here, beside the restricted link. -->
-		{#if data.publicPack || data.hasRestricted}
-			<div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3">
-				{#if data.publicPack}
-					<!-- A plain native POST, never `use:enhance`: the answer is the archive
-					     as a download, and it works without JavaScript. POST so nothing
-					     that follows links builds one; no token in the form, so the page
-					     stays the same for every visitor (the route says why). -->
-					<form
-						method="POST"
-						action={localizePath('/documents/pack', data.locale)}
-						class="p-noprint"
-					>
-						<Button type="submit" variant="secondary" data-testid="home-public-pack">
-							<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}
-						</Button>
-					</form>
-				{/if}
-				{#if data.hasRestricted}
-					<a data-testid="home-restricted" href={requestHref} class="p-link inline-block leading-6">
-						{m.portal_home_restricted_link()}
-					</a>
-				{/if}
-			</div>
+		<!-- P1 draws the pack's button here. No request link beside it: the
+		     header's "Request access" is on every page but the request form, so a
+		     second one here said the same thing twice on one screen. -->
+		{#if data.publicPack}
+			<!-- A plain native POST, never `use:enhance`: the answer is the archive
+			     as a download, and it works without JavaScript. POST so nothing
+			     that follows links builds one; no token in the form, so the page
+			     stays the same for every visitor (the route says why). -->
+			<form
+				method="POST"
+				action={localizePath('/documents/pack', data.locale)}
+				class="p-noprint mt-6"
+			>
+				<Button type="submit" variant="secondary" data-testid="home-public-pack">
+					<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}
+				</Button>
+			</form>
 		{/if}
 		{#if data.publicPack && data.packBusy}
 			<p

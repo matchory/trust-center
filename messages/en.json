@@ -1301,7 +1301,6 @@
 	"portal_home_description": "Security, privacy and compliance information.",
 	"portal_home_public_pack": "Download all public documents",
 	"portal_home_public_pack_busy": "The archive could not be prepared. Try again shortly, or download the documents individually.",
-	"portal_home_restricted_link": "Request access",
 	"portal_home_stand_audited": "Audited by {issuer}.",
 	"portal_home_stand_learn_more": "Learn more",
 	"portal_home_stand_status_link": "Status page",

@@ -132,8 +132,9 @@ test.describe('default theme', () => {
 			`/en/request?document=${nda.id}`
 		);
 
-		await expect(page.getByTestId('home-restricted')).toHaveAttribute('href', '/en/request');
-		await expect(page.getByTestId('home-restricted')).toHaveText('Request access');
+		// The general way in is the header's, on every page; the home page does
+		// not repeat it.
+		await expect(page.getByTestId('header-request-access')).toHaveAttribute('href', '/en/request');
 	});
 
 	// PORTAL-PUBLIC-PACK: where P1 draws it, the public documents in one ZIP,
@@ -197,7 +198,7 @@ test.describe('default theme', () => {
 		// file, so it offers no pack. Asserted once the page has rendered the
 		// band the button belongs to, or the absence would hold before it had.
 		await page.goto('/de');
-		await expect(page.getByTestId('home-restricted')).toBeVisible();
+		await expect(page.getByTestId('home-documents')).toBeVisible();
 		await expect(page.getByTestId('home-public-pack')).toHaveCount(0);
 	});
 
@@ -409,7 +410,7 @@ test.describe('default theme', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trust Center');
 		await expect(page.getByTestId('stand-panel')).toContainText('Auf einen Blick');
 		await expect(page.getByTestId('stand-panel')).toContainText('Geprüft von TÜV Nord CERT.');
-		await expect(page.getByTestId('home-restricted')).toHaveText('Zugang anfragen');
+		await expect(page.getByTestId('header-request-access')).toHaveText('Zugang anfragen');
 		await expect(page.getByTestId('home-subscribe-send')).toHaveText('Abonnieren');
 	});
 });
