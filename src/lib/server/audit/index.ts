@@ -106,35 +106,49 @@ export async function currentHorizon(db: Db): Promise<bigint> {
  *
  * `meta` passes through the freeze in `./meta-keys.ts` on the way in, which is
  * why the freeze cannot be bypassed by a call site: `meta` is a published,
- * unerasable shape (inbound API spec §12.4) and this is the one function that
- * writes it.
+ * unerasable shape (inbound API spec §12.4) and this, with `recordEvents`, is
+ * the one path that writes it.
  */
 export async function recordEvent(db: Db, input: AuditEventInput): Promise<void> {
-	const frozen = applyMetaFreeze(input.action, input.meta);
+	await recordEvents(db, [input]);
+}
 
-	await db.insert(auditEvent).values({
-		action: input.action,
-		actorType: input.actor.type,
-		actorId: input.actor.id,
-		subjectType: input.subjectType ?? null,
-		subjectId: input.subjectId ?? null,
-		ip: input.ip ?? null,
-		ua: input.ua ?? null,
-		// The correlation column has existed since Phase 0 with no writer. The
-		// trace id gives it one, so "who downloaded this" and "why was that
-		// request slow" become the same query. An explicit value still wins, and
-		// with tracing off this stays null rather than becoming a constant.
-		requestId: input.requestId ?? activeTraceId() ?? null,
-		meta: frozen.meta,
-		actorGrantId: input.actor.type === 'staff' ? (input.actor.via?.grantId ?? null) : null,
-		actorClientHost: input.actor.type === 'staff' ? (input.actor.via?.clientHost ?? null) : null
-	});
+/**
+ * `recordEvent` for many events in one statement, appended in the order given:
+ * an import that creates two thousand answers writes two thousand events
+ * without two thousand round trips.
+ */
+export async function recordEvents(db: Db, inputs: AuditEventInput[]): Promise<void> {
+	if (inputs.length === 0) return;
+	const frozen = inputs.map((input) => ({ input, ...applyMetaFreeze(input.action, input.meta) }));
+
+	await db.insert(auditEvent).values(
+		frozen.map(({ input, meta }) => ({
+			action: input.action,
+			actorType: input.actor.type,
+			actorId: input.actor.id,
+			subjectType: input.subjectType ?? null,
+			subjectId: input.subjectId ?? null,
+			ip: input.ip ?? null,
+			ua: input.ua ?? null,
+			// The correlation column has existed since Phase 0 with no writer. The
+			// trace id gives it one, so "who downloaded this" and "why was that
+			// request slow" become the same query. An explicit value still wins, and
+			// with tracing off this stays null rather than becoming a constant.
+			requestId: input.requestId ?? activeTraceId() ?? null,
+			meta,
+			actorGrantId: input.actor.type === 'staff' ? (input.actor.via?.grantId ?? null) : null,
+			actorClientHost: input.actor.type === 'staff' ? (input.actor.via?.clientHost ?? null) : null
+		}))
+	);
 
 	// After the insert, not before: in development this throws, and the row a
 	// production container would have written — minus the undeclared key, plus
 	// `metaKeysDropped` naming it — is the row worth having while you fix the
 	// declaration.
-	if (frozen.dropped.length > 0) reportUndeclaredMetaKeys(input.action, frozen.dropped);
+	for (const { input, dropped } of frozen) {
+		if (dropped.length > 0) reportUndeclaredMetaKeys(input.action, dropped);
+	}
 }
 
 export interface AuditFilter {

@@ -561,6 +561,58 @@ export async function createAnswer(
 }
 
 /**
+ * New answers, each with its text in one locale, in a statement per table
+ * however many there are: the import's writer. A new answer has no stored text
+ * to compare with, so this is the one other writer of an answer's text beside
+ * `writeAnswerTranslations`, and stamps the dates `createAnswer` does.
+ *
+ * An item whose slug another transaction took after the caller chose it is
+ * skipped, not a fault: the result maps each slug that was placed to its id,
+ * and the caller chooses again for the rest.
+ */
+export async function createAnswersWithText(
+	db: Db,
+	input: {
+		categoryId: string;
+		tier: AnswerTier;
+		locale: string;
+		items: { slug: string; question: string; answer: string }[];
+	}
+): Promise<Map<string, string>> {
+	if (input.items.length === 0) return new Map();
+	const now = new Date();
+	const rows = await db
+		.insert(answer)
+		.values(
+			input.items.map((item) => ({
+				slug: item.slug,
+				categoryId: input.categoryId,
+				published: false,
+				tier: input.tier,
+				position: 0,
+				contentChangedAt: now,
+				textChangedAt: now
+			}))
+		)
+		.onConflictDoNothing({ target: answer.slug })
+		.returning({ id: answer.id, slug: answer.slug });
+	// Matched by slug, which is unique, rather than trusting RETURNING's order.
+	const ids = new Map(rows.map((row) => [row.slug, row.id]));
+	const placed = input.items.filter((item) => ids.has(item.slug));
+	if (placed.length > 0) {
+		await db.insert(answerTranslation).values(
+			placed.map((item) => ({
+				answerId: ids.get(item.slug)!,
+				locale: input.locale,
+				question: item.question,
+				answer: item.answer
+			}))
+		);
+	}
+	return ids;
+}
+
+/**
  * Moves `content_changed_at` in the same statement when what a reader sees
  * changes: publication, tier or category, compared with the row as stored, so
  * no caller has to read it first or remember to. Text changes are stamped by
@@ -629,8 +681,9 @@ export async function setAnswerTranslation(
 }
 
 /**
- * The one writer of an answer's text. Compared with what is stored first, so
- * a save that sends the same text (or no locale at all) is not a change: only
+ * The one writer of a stored answer's text (a new one's is
+ * `createAnswersWithText`'s). Compared with what is stored first, so a save
+ * that sends the same text (or no locale at all) is not a change: only
  * the locales that differ are written, and only then do the text and content
  * dates move, so it neither moves the portal's "Last updated" nor undoes the
  * review an approval rests on. Returns whether anything changed.
