@@ -17,7 +17,7 @@ import type { Db } from '../../src/lib/server/db';
  * it is the spec that exercises the login flow itself, its cases run serially
  * in one worker, and nothing else claims that identity any more.
  */
-function slotAccount(role: 'admin' | 'approver'): string {
+function slotAccount(role: 'admin' | 'approver' | 'contributor'): string {
 	return `${role}${test.info().parallelIndex}`;
 }
 
@@ -26,7 +26,7 @@ function slotAccount(role: 'admin' | 'approver'): string {
  * than in a spec because Playwright refuses to let one test file import
  * another.
  */
-export async function signInAs(page: Page, account: string) {
+export async function signInAs(page: Page, account: string, landing: RegExp = /\/admin$/) {
 	await page.goto('/auth/login');
 	await page.getByPlaceholder('Enter any login').fill(account);
 	await page.getByPlaceholder('and password').fill('any-password');
@@ -43,7 +43,10 @@ export async function signInAs(page: Page, account: string) {
 	// The OIDC callback lands on `/admin` (auth/callback/+server.ts), and phase 3
 	// put the Overview back there — phase 2 had relaxed this to admit the
 	// forward to `/admin/insights` while `/admin` was a redirect (spec §9.8).
-	await expect(page).toHaveURL(/\/admin$/, { timeout: 20_000 });
+	//
+	// A contributor is sent on from there to the library, so the caller names
+	// where the account lands.
+	await expect(page).toHaveURL(landing, { timeout: 20_000 });
 }
 
 export async function signInAsAdmin(page: Page) {
@@ -52,6 +55,11 @@ export async function signInAsAdmin(page: Page) {
 
 export async function signInAsApprover(page: Page) {
 	await signInAs(page, slotAccount('approver'));
+}
+
+/** Lands on the library: `/admin` sends a contributor on there (the hook's gate). */
+export async function signInAsContributor(page: Page) {
+	await signInAs(page, slotAccount('contributor'), /\/admin\/library$/);
 }
 
 /**

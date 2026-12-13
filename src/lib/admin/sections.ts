@@ -12,6 +12,7 @@ import {
 	Key,
 	KeyRound,
 	LayoutDashboard,
+	LibraryBig,
 	ListChecks,
 	LockKeyhole,
 	Megaphone,
@@ -53,6 +54,12 @@ export interface AdminSection {
 	 */
 	role?: StaffRole;
 	/**
+	 * Offered to a contributor. A contributor is offered these sections and no
+	 * others, because the hook refuses them every other console route; set
+	 * exactly on the routes `CONTRIBUTOR_ROUTE_IDS` allows.
+	 */
+	contributor?: true;
+	/**
 	 * Shown only on a deployment with agents turned on (`MCP_ENABLED`): off,
 	 * the route answers 404, and the nav hides what the route would refuse.
 	 */
@@ -71,9 +78,9 @@ export interface AdminSection {
 
 /** One entry per section, in the order the admin nav shows them.
  *
- *  Twenty-three: the twenty-one §7.2 counted, "At a glance", and Agents (operations
- *  spec, phase 1a; shown only with MCP_ENABLED). Phase 3 seated the
- *  Overview with the screen behind it, and `/admin` is that screen rather than a
+ *  Twenty-four: the twenty-one §7.2 counted, "At a glance", Agents (operations
+ *  spec, phase 1a; shown only with MCP_ENABLED), and the contributor's Library.
+ *  Phase 3 seated the Overview with the screen behind it, and `/admin` is that screen rather than a
  *  forward to Insights. `isSectionActive` carries the exact-match branch this entry needs. */
 export const ADMIN_SECTIONS: AdminSection[] = [
 	{ path: '/admin', label: () => m.nav_overview(), group: 'work', icon: LayoutDashboard },
@@ -99,6 +106,17 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 		icon: Building2
 	},
 	{ path: '/admin/faq', label: () => m.nav_faq(), group: 'content', icon: CircleQuestionMark },
+	// Contributors only: admins and approvers have the FAQ editor, and a second,
+	// read-only entry for the same answers would be a second place to look.
+	// The page itself refuses nobody.
+	{
+		path: '/admin/library',
+		label: () => m.nav_library(),
+		role: 'contributor',
+		contributor: true,
+		group: 'content',
+		icon: LibraryBig
+	},
 	{ path: '/admin/updates', label: () => m.nav_updates(), group: 'content', icon: Megaphone },
 	// Admin only, for the reason the route's own `load` gives: an endpoint URL
 	// is where a prospect's name and address get sent (spec §11).
@@ -130,10 +148,11 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 	// identities there (spec §3). It is the only entry in DATA an approver sees,
 	// so the group renders for them with one item in it.
 	{ path: '/admin/insights', label: () => m.nav_insights(), group: 'data', icon: ChartLine },
-	// Both roles: every person connects and disconnects their own agents.
+	// Every role: every person connects and disconnects their own agents.
 	{
 		path: '/admin/agents',
 		label: () => m.nav_agents(),
+		contributor: true,
 		requiresAgents: true,
 		group: 'settings',
 		icon: Bot
@@ -167,6 +186,17 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 		icon: ScrollText
 	}
 ];
+
+/**
+ * Whether the nav offers a section to a role, before `requiresAgents`. A
+ * contributor sees only what the hook lets them reach; for the others a `role`
+ * restricts a section to that one role, which keeps the contributor's Library
+ * from an admin and an approver.
+ */
+export function sectionShownTo(section: AdminSection, role: StaffRole): boolean {
+	if (role === 'contributor') return section.contributor === true;
+	return !section.role || section.role === role;
+}
 
 /**
  * Whether a section owns the page at `pathname`, which the caller has already

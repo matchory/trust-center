@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { ADMIN_SECTIONS, isSectionActive, SECTION_GROUPS } from '#lib/admin/sections.ts';
+	import {
+		ADMIN_SECTIONS,
+		isSectionActive,
+		SECTION_GROUPS,
+		sectionShownTo
+	} from '#lib/admin/sections.ts';
 	import AdminTopBar from '#lib/components/admin/AdminTopBar.svelte';
 	import SignOutForm from '#lib/components/admin/SignOutForm.svelte';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
@@ -30,7 +35,7 @@
 			sections: ADMIN_SECTIONS.filter(
 				(section) =>
 					section.group === group.key &&
-					(!section.role || section.role === data.staff.role) &&
+					sectionShownTo(section, data.staff.role) &&
 					(!section.requiresAgents || data.agentsEnabled)
 			)
 		})).filter((group) => group.sections.length > 0)
@@ -123,7 +128,7 @@
 								<!-- Hidden at zero rather than rendered as "0", which is the
 								     shape the audit-sink marker already has: a badge is a call
 								     to act, and there is nothing to act on. -->
-								{#if section.path === '/admin/requests' && data.openRequests > 0}
+								{#if section.path === '/admin/requests' && data.openRequests}
 									<span
 										data-testid="admin-nav-requests-count"
 										class="rounded-full bg-accent-surface px-2 py-0.5 text-xs text-accent"

@@ -107,6 +107,10 @@ export default defineConfig({
 				// reachable; nothing here makes an outbound request, because the
 				// e2e specs seed the client's metadata document as already cached.
 				MCP_ENABLED: 'true',
+				// Set here rather than taken from `.env`, where it is commented out:
+				// the contributor specs need the dev IdP's contributor accounts to
+				// sign in as one.
+				OIDC_CONTRIBUTOR_GROUP: 'trust-center-contributors',
 				// Offers the jwt-bearer grant; the e2e assertion names another issuer, so
 				// it is refused before any key is fetched. A trusted issuer needs a
 				// domain list to start: the fixtures' staff are all `@example.test`.

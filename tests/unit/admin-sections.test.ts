@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_SECTIONS, isSectionActive, SECTION_GROUPS } from '../../src/lib/admin/sections';
+import {
+	ADMIN_SECTIONS,
+	isSectionActive,
+	SECTION_GROUPS,
+	sectionShownTo
+} from '../../src/lib/admin/sections';
 
 describe('isSectionActive', () => {
 	it('activates the section a page belongs to', () => {
@@ -98,9 +103,10 @@ describe('the admin sections registry', () => {
 
 	// Twenty-two: §7.2's twenty-one, which phase 2 seated as twenty because until
 	// phase 3 `/admin` only forwarded to Insights, plus "At a glance" (spec
-	// 2026-12-02 §7.1).
-	it('seats twenty-three entries, the Overview and Agents included', () => {
-		expect(ADMIN_SECTIONS).toHaveLength(23);
+	// 2026-12-02 §7.1). Agents made it twenty-three, and the contributor's
+	// Library twenty-four.
+	it('seats twenty-four entries, the Overview, Agents and Library included', () => {
+		expect(ADMIN_SECTIONS).toHaveLength(24);
 		expect(ADMIN_SECTIONS[0]?.path).toBe('/admin');
 	});
 
@@ -121,5 +127,30 @@ describe('the admin sections registry', () => {
 		const open = data.filter((section) => !section.role);
 
 		expect(open.map((section) => section.path)).toEqual(['/admin/insights']);
+	});
+});
+
+describe('sectionShownTo', () => {
+	const shown = (role: 'admin' | 'approver' | 'contributor') =>
+		ADMIN_SECTIONS.filter((section) => sectionShownTo(section, role)).map(({ path }) => path);
+
+	// Every other console route answers a contributor 403 (the hook's
+	// default deny), so the nav offers them exactly what the allow-list holds.
+	it('offers a contributor the Library and Agents, and nothing else', () => {
+		expect(shown('contributor')).toEqual(['/admin/library', '/admin/agents']);
+	});
+
+	// Admins and approvers have the FAQ editor; a second, read-only entry for
+	// the same answers would be a second place to look for one thing.
+	it('never offers the Library to an admin or an approver', () => {
+		expect(shown('admin')).not.toContain('/admin/library');
+		expect(shown('approver')).not.toContain('/admin/library');
+		expect(shown('admin')).toContain('/admin/faq');
+		expect(shown('approver')).toContain('/admin/faq');
+	});
+
+	it('keeps admin-only sections from an approver', () => {
+		expect(shown('approver')).not.toContain('/admin/audit');
+		expect(shown('admin')).toContain('/admin/audit');
 	});
 });
