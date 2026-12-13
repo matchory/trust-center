@@ -5,6 +5,7 @@ import {
 	type ShownControlStatus
 } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
+import { groupByKey } from '../collections';
 import type { Db } from '../db';
 import {
 	control,
@@ -118,13 +119,20 @@ export async function listPublicControlGroups(
 			)
 	]);
 
+	// Looked up by key rather than filtered per group and per control, so the
+	// page's work grows with the rows read rather than with their square.
+	const rowsByGroup = groupByKey(rows, (row) => row.groupId);
+	const namesByGroup = groupByKey(groupNames, (row) => row.groupId);
+	const titlesByControl = groupByKey(titles, (row) => row.controlId);
+	const evidenceByControl = groupByKey(evidence, (row) => row.controlId);
+	const titlesByDocument = groupByKey(evidence, (row) => row.documentId);
+
 	const result: PublicControlGroup[] = [];
 
 	for (const groupId of groupIds) {
+		const groupRows = rowsByGroup.get(groupId) ?? [];
 		const picked = pickTranslation(
-			groupNames
-				.filter((row) => row.groupId === groupId)
-				.map((row) => ({ locale: row.locale, value: row })),
+			(namesByGroup.get(groupId) ?? []).map((row) => ({ locale: row.locale, value: row })),
 			opts.locale,
 			opts.defaultLocale
 		);
@@ -132,11 +140,12 @@ export async function listPublicControlGroups(
 
 		const controls: PublicControl[] = [];
 
-		for (const row of rows.filter((candidate) => candidate.groupId === groupId)) {
+		for (const row of groupRows) {
 			const pickedTitle = pickTranslation(
-				titles
-					.filter((translation) => translation.controlId === row.controlId)
-					.map((translation) => ({ locale: translation.locale, value: translation })),
+				(titlesByControl.get(row.controlId) ?? []).map((translation) => ({
+					locale: translation.locale,
+					value: translation
+				})),
 				opts.locale,
 				opts.defaultLocale
 			);
@@ -145,12 +154,13 @@ export async function listPublicControlGroups(
 			const seen = new Set<string>();
 			const linked: PublicControlEvidence[] = [];
 
-			for (const item of evidence.filter((candidate) => candidate.controlId === row.controlId)) {
+			for (const item of evidenceByControl.get(row.controlId) ?? []) {
 				if (seen.has(item.documentId)) continue;
 				const pickedDocTitle = pickTranslation(
-					evidence
-						.filter((candidate) => candidate.documentId === item.documentId)
-						.map((candidate) => ({ locale: candidate.locale, value: candidate.title })),
+					(titlesByDocument.get(item.documentId) ?? []).map((candidate) => ({
+						locale: candidate.locale,
+						value: candidate.title
+					})),
 					opts.locale,
 					opts.defaultLocale
 				);
@@ -176,7 +186,7 @@ export async function listPublicControlGroups(
 
 		result.push({
 			id: groupId,
-			slug: rows.find((row) => row.groupId === groupId)?.groupSlug ?? '',
+			slug: groupRows[0]?.groupSlug ?? '',
 			name: picked.value.name,
 			description: picked.value.description,
 			nameLocale: picked.locale,
