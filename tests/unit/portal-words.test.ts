@@ -30,18 +30,18 @@ describe.each(['en', 'de'] as const)('the portal vocabulary in %s', (locale) => 
 });
 
 describe('the English words', () => {
-	it('are the ones spec §5.5 gives', () => {
+	it('are the portal’s words for tiers and statuses', () => {
 		overwriteGetLocale(() => 'en');
 
 		expect(DOCUMENT_TIERS.map((tier) => tierLabel(tier, 'list'))).toEqual([
 			'Public',
 			'On request',
-			'After NDA'
+			'NDA required'
 		]);
 		expect(DOCUMENT_TIERS.map((tier) => tierLabel(tier, 'request'))).toEqual([
 			'Public',
 			'On request',
-			'Needs an NDA'
+			'NDA required'
 		]);
 		expect(SHOWN.map((status) => controlStatusLabel(status))).toEqual([
 			'In place',
@@ -52,18 +52,18 @@ describe('the English words', () => {
 });
 
 describe('the German words', () => {
-	it('are the ones spec §5.5 gives', () => {
+	it('are the portal’s words for tiers and statuses', () => {
 		overwriteGetLocale(() => 'de');
 
 		expect(DOCUMENT_TIERS.map((tier) => tierLabel(tier, 'list'))).toEqual([
 			'Öffentlich',
 			'Auf Anfrage',
-			'Nach NDA'
+			'NDA erforderlich'
 		]);
 		expect(DOCUMENT_TIERS.map((tier) => tierLabel(tier, 'request'))).toEqual([
 			'Öffentlich',
 			'Auf Anfrage',
-			'Nach NDA'
+			'NDA erforderlich'
 		]);
 		expect(SHOWN.map((status) => controlStatusLabel(status))).toEqual([
 			'Umgesetzt',

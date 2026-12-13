@@ -230,5 +230,5 @@ test('the rule form names access tiers in words, not as stored values', async ({
 	await gotoAdmin(page, '/de/admin/rules/new');
 
 	await expect(page.getByLabel('Auf Anfrage')).toBeChecked();
-	await expect(page.getByLabel(/Nach NDA/)).not.toBeChecked();
+	await expect(page.getByLabel(/NDA erforderlich/)).not.toBeChecked();
 });

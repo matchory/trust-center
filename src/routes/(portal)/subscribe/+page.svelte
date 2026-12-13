@@ -28,7 +28,7 @@
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.portal_subscribe_title()}
-	description={data.mailOff ? m.portal_mail_off() : m.portal_subscribe_lead()}
+	description={data.mailOff ? m.portal_mail_off() : m.portal_subscribe_description()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -53,8 +53,6 @@
 		<h1 class="p-title">{m.portal_subscribe_title()}</h1>
 		{#if data.mailOff}
 			<div class="mt-4"><MailOffNotice contactEmail={data.branding.contactEmail} /></div>
-		{:else}
-			<p class={PAGE_LEAD}>{m.portal_subscribe_lead()}</p>
 		{/if}
 	</header>
 

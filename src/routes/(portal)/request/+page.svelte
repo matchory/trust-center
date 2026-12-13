@@ -35,14 +35,11 @@
 		return [
 			{
 				title: sent ? m.portal_request_step_sent() : m.portal_request_step_send(),
-				detail: sent ? m.portal_request_step_sent_detail() : m.portal_request_step_send_detail(),
 				state: sent ? ('done' as const) : ('current' as const)
 			},
 			{
 				title: m.portal_request_step_confirm(),
-				detail: sent
-					? m.portal_request_step_confirm_sent_detail({ lifetime })
-					: m.portal_request_step_confirm_detail({ lifetime }),
+				detail: m.portal_request_step_confirm_detail({ lifetime }),
 				state: sent ? ('current' as const) : ('later' as const)
 			},
 			{
@@ -74,7 +71,7 @@
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.portal_request_title()}
-	description={data.mailOff ? m.portal_mail_off() : m.portal_request_lead()}
+	description={data.mailOff ? m.portal_mail_off() : m.portal_request_description()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -164,12 +161,10 @@
 				</div>
 				<header class="-mb-2 border-t border-line pt-10">
 					<h2 class="p-section">{m.portal_request_title()}</h2>
-					<p class="mt-4 max-w-[50ch] p-lead text-ink-muted">{m.portal_request_lead()}</p>
 				</header>
 			{:else}
 				<header class="-mb-2">
 					<h1 class="max-w-[18ch] p-title text-balance">{m.portal_request_title()}</h1>
-					<p class="mt-4 max-w-[50ch] p-lead text-ink-muted">{m.portal_request_lead()}</p>
 				</header>
 			{/if}
 

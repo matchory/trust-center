@@ -170,7 +170,7 @@ test('a purpose that is too long is refused with a reason, and the text is kept'
 
 	expect(response.status()).toBe(400);
 	const html = await response.text();
-	expect(html).toContain('Keep this to 2,000 characters or fewer.');
+	expect(html).toContain('Maximum 2,000 characters.');
 	expect(html).toContain('x'.repeat(2001));
 	expect(
 		await db.select().from(accessRequest).where(eq(accessRequest.submittedEmail, email))

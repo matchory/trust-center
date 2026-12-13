@@ -2,12 +2,7 @@
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StatusPill from '#lib/components/portal/StatusPill.svelte';
-	import {
-		PAGE_HEADER,
-		PAGE_LEAD,
-		TIMELINE_ITEM,
-		TIMELINE_LIST
-	} from '#lib/components/portal/styles.ts';
+	import { PAGE_HEADER, TIMELINE_ITEM, TIMELINE_LIST } from '#lib/components/portal/styles.ts';
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -20,7 +15,7 @@
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.portal_nav_updates()}
-	description={m.portal_updates_lead()}
+	description={m.portal_updates_description()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -29,9 +24,6 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_nav_updates()}</h1>
-	<p class={PAGE_LEAD} data-testid="updates-lead">
-		{m.portal_updates_lead()}
-	</p>
 	{#if !data.mailOff}
 		<p class="p-noprint mt-3">
 			<a href={localizePath('/subscribe', data.locale)} class="p-link">

@@ -24,13 +24,19 @@
 
 	// The operator's own words for this locale when they wrote them (settings,
 	// branding); otherwise the product's, which are true for every operator.
+	// The product has no lead of its own: a sentence every operator shares says
+	// nothing about any of them, so without one the title stands alone and only
+	// the meta description falls back.
 	let title = $derived(
 		data.branding.homeTitle[data.locale] ??
 			(data.hasOrganizationName
 				? m.portal_home_title({ organisation: data.branding.organizationName })
 				: m.portal_home_title_we())
 	);
-	let lead = $derived(data.branding.homeLead[data.locale] ?? m.portal_home_lead());
+	// The tab already ends in the organisation's name (Seo), so the product's own
+	// title there would say it twice: "Nordwind Trust Center · Nordwind".
+	let tabTitle = $derived(data.branding.homeTitle[data.locale] ?? m.nav_overview());
+	let lead = $derived(data.branding.homeLead[data.locale] ?? null);
 	let hasPanel = $derived(
 		data.certifications.length > 0 ||
 			data.posture.length > 0 ||
@@ -50,8 +56,8 @@
 
 <Seo
 	baseUrl={data.baseUrl}
-	{title}
-	description={lead}
+	title={tabTitle}
+	description={lead ?? m.portal_home_description()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -70,9 +76,11 @@
 		<!-- The title carries the organisation's name, or the operator's own title,
 		     either of which can be one long word; so can the operator's lead. -->
 		<h1 class="max-w-[15ch] p-title text-balance wrap-anywhere">{title}</h1>
-		<p class="mt-5 max-w-[46ch] p-lead text-ink-muted wrap-anywhere" data-testid="home-lead">
-			{lead}
-		</p>
+		{#if lead}
+			<p class="mt-5 max-w-[46ch] p-lead text-ink-muted wrap-anywhere" data-testid="home-lead">
+				{lead}
+			</p>
+		{/if}
 		<!-- Nothing to search on an empty portal, and a field that can only answer
 		     "nothing matches" would be a dead end. -->
 		{#if data.sections.length > 0}
@@ -133,7 +141,7 @@
 
 {#if showDocuments}
 	<Band tinted labelledby="{documentsId}-documents" data-testid="home-documents">
-		<div class="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+		<div class="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-1">
 			<h2 id="{documentsId}-documents" class="p-section">{m.nav_documents()}</h2>
 			<a
 				href={localizePath('/documents', data.locale)}
@@ -142,11 +150,6 @@
 				{m.portal_home_documents_all({ count: data.documentCount })}
 			</a>
 		</div>
-		<p class="mb-6 max-w-[62ch] text-ink-muted">
-			{m.portal_home_documents_public()}
-			{#if data.hasRestricted && !data.mailOff}{m.portal_home_documents_restricted()}{/if}
-		</p>
-
 		<Register
 			caption={m.nav_documents()}
 			columns={[

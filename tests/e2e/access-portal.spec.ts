@@ -288,7 +288,7 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId('access-lead')).toContainText('Your access ends on');
 		await expect(page.getByTestId('access-lead')).not.toContainText('Shared with');
 		await expect(page.getByTestId('access-closing')).toContainText(
-			'Each copy is marked with your email address and the time you downloaded it.'
+			'Each copy is watermarked with your email address and the time of download.'
 		);
 	});
 
@@ -333,23 +333,21 @@ test.describe('your documents (P4)', () => {
 		);
 
 		await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
-			'One document needs an accepted NDA'
+			'1 document requires an NDA'
 		);
 		await expect(page.getByTestId('access-open-agreements')).toHaveText('Read and accept');
 
-		await expect(page.getByTestId(`access-document-${first!.slug}`)).toContainText('Ready');
+		await expect(page.getByTestId(`access-document-${first!.slug}`)).toContainText('Available');
 		await expect(page.getByTestId(`access-download-${first!.slug}`)).toHaveAccessibleName(
 			`Download PDF, ${first!.title}`
 		);
-		await expect(page.getByTestId(`access-waiting-${waiting!.slug}`)).toContainText(
-			'Waiting for your NDA'
-		);
+		await expect(page.getByTestId(`access-waiting-${waiting!.slug}`)).toContainText('NDA pending');
 		await expect(page.getByTestId(`access-waiting-sign-${waiting!.slug}`)).toHaveAttribute(
 			'href',
 			'/en/access/agreements'
 		);
 		await expect(page.getByTestId('access-closing')).toContainText(
-			'Each copy is marked with your name, company and email address'
+			'Each copy is watermarked with your name, company, email address'
 		);
 
 		const all = page.getByTestId('access-download-all');
@@ -375,7 +373,7 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId('access-bundle-busy')).toHaveCount(0);
 		await page.goto('/en/access?bundle=busy');
 		await expect(page.getByTestId('access-bundle-busy')).toHaveText(
-			'The archive could not be put together just now. Try again in a moment, or download the documents one by one below.'
+			'The archive could not be prepared. Try again shortly, or download the documents individually below.'
 		);
 		await page.goto('/en/access');
 
@@ -411,7 +409,7 @@ test.describe('your documents (P4)', () => {
 
 		const nothing = page.getByTestId('access-nothing');
 		await expect(nothing).toBeVisible();
-		await expect(nothing).toContainText('Derzeit ist nichts für Sie freigegeben');
+		await expect(nothing).toContainText('Keine Dokumente für Sie freigegeben');
 
 		const text = (await page.locator('main').innerText()).toLowerCase();
 		for (const word of [
@@ -446,7 +444,7 @@ test.describe('your documents (P4)', () => {
 		const declined = await nothingText(async () => {
 			await signIn(page, DENY_DOMAIN, 'en');
 		});
-		expect(declined).toContain('Nothing is shared with you right now');
+		expect(declined).toContain('No documents shared with you');
 
 		const pending = await nothingText(async () => {
 			// No rule matches, so the request waits for a person.
@@ -504,8 +502,8 @@ test('a used link shows the one failure page, with the ways on', async ({ page }
 	await page.getByTestId('verify-confirm').click();
 	const failed = page.getByTestId('verify-failed');
 	await expect(failed).toBeVisible();
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link no longer works');
-	await expect(failed).toContainText('Links work once and for a limited time.');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link is no longer valid');
+	await expect(failed).toContainText('Links can be used once and expire after a while.');
 	await expect(page.getByTestId('verify-failed-resume')).toHaveAttribute(
 		'href',
 		'/en/request#resume'

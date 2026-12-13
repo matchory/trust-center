@@ -776,8 +776,8 @@ setting.
 
 | Field | What a visitor sees | When you set nothing |
 | ----- | ------------------- | -------------------- |
-| Organisation name | In the header and footer when there is no logo, and in the home page title, "How {name} protects your data". Up to 120 characters. | "Trust Center", and the title reads "How we protect your data". |
-| Home page heading and introduction | The home page's main heading and the paragraph under it, which is also the page's description for search engines. Set per language; up to 120 and 400 characters. | The portal's own heading and paragraph in that language. |
+| Organisation name | In the header and footer when there is no logo, and in the home page title, "{name} Trust Center". Up to 120 characters. | "Trust Center", and the title reads "Trust Center". |
+| Home page heading and introduction | The home page's main heading and the paragraph under it, which is also the page's description for search engines. Set per language; up to 120 and 400 characters. | The portal's own heading in that language, with no paragraph under it; search engines get a short general description. |
 | Primary colour (the accent) | Links, the focus ring, the current navigation entry, status pills and the tinted bands. It is darkened automatically where needed so text and the focus ring stay readable, and lightened in dark mode, keeping its hue. | A deep teal-blue, `#1c6b80`. |
 | Main button colour | The background of the one main button on each screen, such as "Request access". It is never darkened; the text on it is your text colour or white, whichever reads better. | The primary colour. |
 | Background and text colour | The page ground and body text in the light colour scheme. The footer is drawn in your text colour. | White and near-black. |
@@ -790,7 +790,7 @@ setting.
 | Contact email | Offered where a visitor may be stuck: the search page when nothing matches, and a signed-in visitor's page when nothing is shared with them. | Not shown. |
 | Security contact email | "Report a vulnerability" in the footer, and `security.txt` (below). | Neither. |
 | Vulnerability policy link | Where "Report a vulnerability" leads. Without it the link opens a mail to the security contact. | — |
-| Status page link | "Service status" in the footer and as a row in the home page's "Where we stand today" panel. | Not shown. |
+| Status page link | "Service status" in the footer and as a row in the home page's "At a glance" panel. | Not shown. |
 
 The portal follows the visitor's light or dark setting and nothing else. Your
 background and text colours define the light scheme only: two colours say
