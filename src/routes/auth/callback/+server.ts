@@ -130,7 +130,11 @@ export const GET: RequestHandler = async (event) => {
 	}
 
 	const groups = extractGroups(claims, config.oidc.groupsClaim);
-	const role = mapRole(groups, config.oidc.adminGroup, config.oidc.approverGroup);
+	const role = mapRole(groups, {
+		admin: config.oidc.adminGroup,
+		approver: config.oidc.approverGroup,
+		contributor: config.oidc.contributorGroup
+	});
 
 	if (role === null) {
 		// No staff_user row exists for a denied login (we never create one for

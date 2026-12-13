@@ -1,9 +1,10 @@
 import type { z } from 'zod';
 import type { AuditActor } from '../audit';
+import type { StaffRole } from '../auth/roles';
 import type { Db } from '../db';
 import type { ConfirmedVia } from '../db/schema';
 
-export type Role = 'approver' | 'admin';
+export type Role = StaffRole;
 export type AgentMode = 'allowed' | 'confirm' | 'never';
 
 /**

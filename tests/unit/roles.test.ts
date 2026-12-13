@@ -1,39 +1,66 @@
 import { describe, expect, it } from 'vitest';
-import { extractGroups, mapRole } from '../../src/lib/server/auth/roles';
+import { extractGroups, mapRole, ROLE_RANK } from '../../src/lib/server/auth/roles';
+import { lowerRole } from '../../src/lib/server/ops/run';
+
+const GROUPS = {
+	admin: 'trust-center-admins',
+	approver: 'trust-center-approvers',
+	contributor: 'tc-contributors'
+};
 
 describe('mapRole', () => {
 	it('maps the admin group to admin', () => {
-		expect(mapRole(['trust-center-admins'], 'trust-center-admins', 'trust-center-approvers')).toBe(
-			'admin'
-		);
+		expect(mapRole(['trust-center-admins'], GROUPS)).toBe('admin');
 	});
 
 	it('maps the approver group to approver', () => {
-		expect(
-			mapRole(['trust-center-approvers'], 'trust-center-admins', 'trust-center-approvers')
-		).toBe('approver');
+		expect(mapRole(['trust-center-approvers'], GROUPS)).toBe('approver');
+	});
+
+	it('maps the contributor group to contributor', () => {
+		expect(mapRole(['tc-contributors'], GROUPS)).toBe('contributor');
 	});
 
 	it('prefers admin when the user is in both groups', () => {
+		expect(mapRole(['trust-center-approvers', 'trust-center-admins'], GROUPS)).toBe('admin');
+	});
+
+	it('prefers approver over contributor', () => {
+		expect(mapRole(['tc-contributors', 'trust-center-approvers'], GROUPS)).toBe('approver');
+	});
+
+	it('prefers admin over both', () => {
 		expect(
-			mapRole(
-				['trust-center-approvers', 'trust-center-admins'],
-				'trust-center-admins',
-				'trust-center-approvers'
-			)
+			mapRole(['tc-contributors', 'trust-center-approvers', 'trust-center-admins'], GROUPS)
 		).toBe('admin');
 	});
 
 	it('returns null when the user is in no mapped group', () => {
-		expect(mapRole(['engineering'], 'trust-center-admins', 'trust-center-approvers')).toBeNull();
+		expect(mapRole(['engineering'], GROUPS)).toBeNull();
 	});
 
 	it('returns null for an empty group list', () => {
-		expect(mapRole([], 'trust-center-admins', 'trust-center-approvers')).toBeNull();
+		expect(mapRole([], GROUPS)).toBeNull();
 	});
 
 	it('returns null for the approver group when no approver group is configured', () => {
-		expect(mapRole(['trust-center-approvers'], 'trust-center-admins', undefined)).toBeNull();
+		expect(mapRole(['trust-center-approvers'], { admin: 'trust-center-admins' })).toBeNull();
+	});
+
+	it('ignores the contributor group when it is not configured', () => {
+		expect(mapRole(['tc-contributors'], { admin: 'a' })).toBeNull();
+	});
+});
+
+describe('ROLE_RANK', () => {
+	it('ranks contributor lowest', () => {
+		expect(ROLE_RANK.contributor).toBeLessThan(ROLE_RANK.approver);
+		expect(ROLE_RANK.approver).toBeLessThan(ROLE_RANK.admin);
+	});
+
+	it('lets lowerRole pick the contributor', () => {
+		expect(lowerRole('approver', 'contributor')).toBe('contributor');
+		expect(lowerRole('contributor', 'admin')).toBe('contributor');
 	});
 });
 

@@ -749,6 +749,7 @@
 	"admin_row_details": "Show this record",
 	"admin_role_admin": "Administrator",
 	"admin_role_approver": "Approver",
+	"admin_role_contributor": "Contributor",
 	"admin_row_actions": "More actions",
 	"admin_row_actions_header": "Actions",
 	"admin_row_open": "Open",

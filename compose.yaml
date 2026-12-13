@@ -19,6 +19,7 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?set OIDC_CLIENT_SECRET}
       OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:?set OIDC_ADMIN_GROUP}
       OIDC_APPROVER_GROUP: ${OIDC_APPROVER_GROUP:-}
+      OIDC_CONTRIBUTOR_GROUP: ${OIDC_CONTRIBUTOR_GROUP:-}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
       # Defaulted here rather than passed through: a name passed with no value
       # makes Docker remove it from the container, the image's own ENV included,

@@ -76,6 +76,7 @@ refusal is recorded in the audit log.
 | `OIDC_CLIENT_SECRET` | yes | — | Confidential client secret. |
 | `OIDC_ADMIN_GROUP` | yes | — | Group whose members get the `admin` role. |
 | `OIDC_APPROVER_GROUP` | no | — | Group whose members get the `approver` role. Leave unset if you do not separate the two. |
+| `OIDC_CONTRIBUTOR_GROUP` | no | — | Group whose members get the `contributor` role: they read the answer library and, through an agent when agents are enabled, report gaps; they reach no other console page. Leave unset if nobody needs it. |
 | `OIDC_GROUPS_CLAIM` | no | `groups` | Claim your IdP returns group memberships under. Entra ID uses `roles` for app roles. |
 | `OIDC_USERNAME_CLAIM` | no | `preferred_username` | Claim holding the sign-in name that SCIM's `userName` is matched against. Stored at every sign-in, so SCIM can reach someone who signed in before it was set up, though not a session from before the upgrade that added SCIM — see §15. |
 | `OIDC_SCOPES` | no | `openid email profile` | Scopes requested at sign-in, space-separated. Must include `openid`. Add `groups` for issuers that release group memberships only under that scope, such as Authentik and Dex; Entra ID refuses it. |
@@ -208,6 +209,7 @@ OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0
 OIDC_GROUPS_CLAIM=roles
 OIDC_ADMIN_GROUP=trust-center-admins
 OIDC_APPROVER_GROUP=trust-center-approvers
+OIDC_CONTRIBUTOR_GROUP=trust-center-contributors
 ```
 
 Leave `OIDC_SCOPES` at its default: Entra refuses a sign-in that asks for a

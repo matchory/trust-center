@@ -17,7 +17,7 @@ export const staffUser = pgTable(
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
-		check('staff_user_role_check', sql`${table.role} IN ('admin', 'approver')`),
+		check('staff_user_role_check', sql`${table.role} IN ('admin', 'approver', 'contributor')`),
 		// Deactivation finds every row a SCIM userName names, case-insensitively.
 		index('staff_user_idp_username_idx').on(sql`lower(${table.idpUsername})`)
 	]

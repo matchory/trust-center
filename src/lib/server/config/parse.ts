@@ -210,6 +210,7 @@ export interface AppConfig {
 		scopes: string;
 		adminGroup: string;
 		approverGroup: string | undefined;
+		contributorGroup: string | undefined;
 	};
 	/** Off unless `endpoint` is set. */
 	telemetry: {
@@ -312,6 +313,7 @@ function buildSchema(compiledLocales: readonly string[]) {
 			OIDC_CLIENT_SECRET: z.string().min(1),
 			OIDC_ADMIN_GROUP: z.string().min(1),
 			OIDC_APPROVER_GROUP: blankAsUndefined(z.string().min(1)),
+			OIDC_CONTRIBUTOR_GROUP: blankAsUndefined(z.string().min(1)),
 			OIDC_GROUPS_CLAIM: z.string().min(1).default('groups'),
 			OIDC_USERNAME_CLAIM: z.string().min(1).default('preferred_username'),
 			// Only standard scopes by default: Entra ID refuses a sign-in that asks
@@ -717,7 +719,8 @@ export function parseConfig(
 			usernameClaim: parsed.OIDC_USERNAME_CLAIM,
 			scopes: parsed.OIDC_SCOPES,
 			adminGroup: parsed.OIDC_ADMIN_GROUP,
-			approverGroup: parsed.OIDC_APPROVER_GROUP
+			approverGroup: parsed.OIDC_APPROVER_GROUP,
+			contributorGroup: parsed.OIDC_CONTRIBUTOR_GROUP
 		},
 		telemetry: {
 			endpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,

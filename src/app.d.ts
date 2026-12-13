@@ -17,7 +17,12 @@ declare global {
 			pathLocale: string | null;
 			/** The operator's explicit choice, or null for "follow the OS". */
 			theme: import('#lib/theme.ts').Theme | null;
-			staff: { id: string; email: string; name: string; role: 'admin' | 'approver' } | null;
+			staff: {
+				id: string;
+				email: string;
+				name: string;
+				role: import('$lib/server/auth/roles').StaffRole;
+			} | null;
 			/**
 			 * The verified prospect behind the gated subtree. Never populated on a
 			 * public path: the cookie carrying it is scoped to `/{locale}/access`.

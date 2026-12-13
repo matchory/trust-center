@@ -309,7 +309,7 @@ export const DETAIL = {
 	role: {
 		metaKey: 'role',
 		render: (value: unknown, options?: MessageLocale) =>
-			value === 'admin' || value === 'approver'
+			value === 'admin' || value === 'approver' || value === 'contributor'
 				? staffRoleLabel(value, options)
 				: m.audit_detail_role({ role: String(value) }, options)
 	},

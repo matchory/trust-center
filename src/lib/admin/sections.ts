@@ -25,6 +25,7 @@ import {
 	UsersRound
 } from '@lucide/svelte';
 import { m } from '#lib/paraglide/messages.js';
+import type { StaffRole } from '#lib/server/auth/roles.ts';
 
 export type SectionGroup = 'work' | 'content' | 'data' | 'settings';
 
@@ -50,7 +51,7 @@ export interface AdminSection {
 	 * every signed-in staff member. The nav hides what the route would refuse,
 	 * so an approver is never offered a link that 403s.
 	 */
-	role?: 'admin' | 'approver';
+	role?: StaffRole;
 	/**
 	 * Shown only on a deployment with agents turned on (`MCP_ENABLED`): off,
 	 * the route answers 404, and the nav hides what the route would refuse.

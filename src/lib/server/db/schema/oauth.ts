@@ -93,7 +93,10 @@ export const oauthGrant = pgTable(
 		uniqueIndex('oauth_grant_live_issuer_uq')
 			.on(table.staffUserId, table.clientId, table.resource, table.issuer)
 			.where(sql`${table.issuer} IS NOT NULL AND ${table.revokedAt} IS NULL`),
-		check('oauth_grant_consented_role_check', sql`${table.consentedRole} IN ('admin', 'approver')`)
+		check(
+			'oauth_grant_consented_role_check',
+			sql`${table.consentedRole} IN ('admin', 'approver', 'contributor')`
+		)
 	]
 );
 

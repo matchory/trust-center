@@ -90,6 +90,17 @@ describe('parseConfig', () => {
 		expect(parseConfig(valid, COMPILED).oidc.approverGroup).toBeUndefined();
 	});
 
+	it('leaves the contributor group undefined when unset or blank, and reads it when set', () => {
+		expect(parseConfig(valid, COMPILED).oidc.contributorGroup).toBeUndefined();
+		expect(
+			parseConfig({ ...valid, OIDC_CONTRIBUTOR_GROUP: '' }, COMPILED).oidc.contributorGroup
+		).toBeUndefined();
+		expect(
+			parseConfig({ ...valid, OIDC_CONTRIBUTOR_GROUP: 'tc-contributors' }, COMPILED).oidc
+				.contributorGroup
+		).toBe('tc-contributors');
+	});
+
 	it('names every missing variable in one error', () => {
 		expect(() => parseConfig({}, COMPILED)).toThrowError(
 			/DATABASE_URL[\s\S]*LOCALES[\s\S]*OIDC_CLIENT_ID/
