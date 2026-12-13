@@ -3,8 +3,8 @@
 exports[`the copy glossary > changes legal strings only deliberately 1`] = `
 {
   "agreement_erasure_notice": {
-    "de": "Mit Ihrer Zustimmung speichern wir einen Nachweis dieser Vereinbarung: Ihren eingegebenen Namen, Ihre E-Mail-Adresse, Ihr Unternehmen, den genauen Text, dem Sie zugestimmt haben, sowie Zeitpunkt, IP-Adresse und Browser der Zustimmung. Wir bewahren ihn so lange auf, wie wir die Vereinbarung gesetzlich nachweisen können müssen; er wird auch dann nicht gelöscht, wenn Sie die Löschung Ihrer übrigen Daten verlangen. Alles andere über Sie wird auf Verlangen gelöscht.",
-    "en": "Accepting stores a record of this agreement: your name as typed, your email address, your company, the exact text you accepted, and the time, IP address and browser you accepted from. We keep it for as long as the law requires us to be able to prove the agreement, and it is not erased when you ask us to erase your other data. Everything else about you is erased on request.",
+    "de": "Wenn Sie zustimmen, speichern wir einen Nachweis: den eingegebenen Namen, Ihre E-Mail-Adresse und Ihr Unternehmen, den genauen Text, dem Sie zugestimmt haben, sowie Zeitpunkt, IP-Adresse und Browser Ihrer Zustimmung. Diesen Nachweis bewahren wir auf, solange wir die Vereinbarung gesetzlich nachweisen können müssen, auch wenn Sie die Löschung Ihrer übrigen Daten verlangen. Alle anderen Daten über Sie löschen wir auf Verlangen.",
+    "en": "When you accept, we keep a record of it: the name you type, your email address and company, the exact text you accepted, and the time, IP address and browser of your acceptance. We keep this record as long as the law requires us to be able to prove the agreement, even if you ask us to erase your other data. Everything else about you is erased on request.",
   },
   "download_confidentiality_notice": {
     "de": "Vertraulich. Bereitgestellt im Rahmen einer Freigabe für die genannte Person; Weitergabe nicht gestattet.",
