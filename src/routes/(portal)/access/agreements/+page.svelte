@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PAGE_HEADER, PAGE_LEAD } from '#lib/components/portal/styles.ts';
+	import { PAGE_HEADER } from '#lib/components/portal/styles.ts';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -12,7 +12,7 @@
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.portal_agreement_list_title()}
-	description={m.portal_agreement_list_lead()}
+	description={m.portal_agreement_list_title()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -22,9 +22,6 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_agreement_list_title()}</h1>
-	{#if data.agreements.length > 0}
-		<p class={PAGE_LEAD}>{m.portal_agreement_list_lead()}</p>
-	{/if}
 </header>
 
 {#if data.agreements.length === 0}

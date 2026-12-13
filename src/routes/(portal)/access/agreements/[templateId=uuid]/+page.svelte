@@ -18,7 +18,7 @@
 <Seo
 	baseUrl={data.baseUrl}
 	title={data.name}
-	description={m.portal_agreement_lead()}
+	description={data.name}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}

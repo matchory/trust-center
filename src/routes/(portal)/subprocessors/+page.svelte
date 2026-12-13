@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
+	import { PAGE_HEADER, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
@@ -29,14 +29,12 @@
 	const DATA = `${WIDE} min-[900px]:w-[22%]`;
 	const WHERE = `${WIDE} min-[900px]:w-44`;
 	const AGREEMENT = `${WIDE} min-[900px]:w-52`;
-
-	const description = $derived(m.portal_subprocessors_lead());
 </script>
 
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.nav_subprocessors()}
-	{description}
+	description={m.portal_subprocessors_description()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -45,15 +43,6 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.nav_subprocessors()}</h1>
-	<p class={PAGE_LEAD} data-testid="subprocessors-lead">
-		{description}
-		{#if data.sections.includes('updates')}
-			{m.portal_subprocessors_lead_updates_before()}
-			<a href={localizePath('/updates', data.locale)} class="p-link">
-				{m.portal_subprocessors_lead_updates_link()}
-			</a>.
-		{/if}
-	</p>
 	<p class="p-noprint mt-3">
 		<a href={localizePath('/subscribe', data.locale)} class="p-link">
 			{m.portal_subprocessors_subscribe_link()}

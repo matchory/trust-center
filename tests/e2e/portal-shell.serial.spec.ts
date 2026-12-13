@@ -33,7 +33,7 @@ async function expectDesignedNotFound(page: Page, path: string) {
 	const response = await page.goto(path);
 	expect(response?.status()).toBe(404);
 	await expect(page.getByTestId('root-error')).toBeVisible();
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText('This page does not exist');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
 	// A 404 is never stored as the page a shared cache hands the next visitor.
 	expect(response?.headers()['cache-control']).toBe('no-store');
 	expect(await page.context().cookies()).toHaveLength(0);
@@ -67,7 +67,7 @@ test.describe('default theme', () => {
 			'Documents',
 			'Security controls',
 			'Subprocessors',
-			'Questions',
+			'FAQ',
 			'Updates'
 		]);
 		for (const section of SECTIONS) {
@@ -131,7 +131,7 @@ test.describe('default theme', () => {
 			'Dokumente',
 			'Sicherheitsmaßnahmen',
 			'Unterauftragsverarbeiter',
-			'Fragen',
+			'Häufige Fragen',
 			'Neuigkeiten'
 		]);
 		await expect(page.getByTestId('header-request-access')).toHaveText('Zugang anfragen');
@@ -199,7 +199,7 @@ test.describe('default theme', () => {
 		expect(response?.status()).toBe(404);
 		await expect(page).toHaveURL(/\/de\/this-page-does-not-exist$/);
 		await expect(page.getByTestId('root-error')).toBeVisible();
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Diese Seite gibt es nicht');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Seite nicht gefunden');
 	});
 
 	test('an unknown address under the console shows the same neutral page, signed out or in', async ({

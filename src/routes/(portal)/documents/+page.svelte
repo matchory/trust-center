@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
+	import { PAGE_HEADER, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import AccessPill from '#lib/components/portal/AccessPill.svelte';
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
@@ -15,11 +15,6 @@
 
 	let { data }: PageProps = $props();
 
-	let lead = $derived(
-		data.hasRestricted
-			? `${m.portal_documents_lead()} ${m.portal_documents_lead_restricted()}`
-			: m.portal_documents_lead()
-	);
 	let documentsPath = $derived(localizePath('/documents', data.locale));
 
 	/** A tier link toggles that tier; the order stays the canonical one, so the URL is stable. */
@@ -56,7 +51,7 @@
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.nav_documents()}
-	description={lead}
+	description={m.portal_documents_description()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -65,7 +60,6 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.nav_documents()}</h1>
-	<p class={PAGE_LEAD} data-testid="documents-lead">{lead}</p>
 </header>
 
 {#if data.tiers.length > 1}

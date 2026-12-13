@@ -469,7 +469,7 @@ describe('the audit sentence', () => {
 				STAFF,
 				EN
 			)
-		).toContain('— All restricted documents, All documents requiring an agreement');
+		).toContain('— All restricted documents, All documents that require an NDA');
 		expect(
 			auditSubjectSentence(
 				row({ action: 'staff.login.succeeded', meta: { role: 'approver' } }),

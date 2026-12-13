@@ -119,7 +119,7 @@ test('an admin can create a category, a document, and publish it', async ({ page
 	await expect(page.getByTestId('document-status')).toHaveText('Veröffentlicht');
 	// The tier is the visitor's word for it, never the database value `request`.
 	await expect(page.getByText(/Zugangsstufe: /)).toContainText(
-		/Zugangsstufe: (Öffentlich|Auf Anfrage|Nach NDA)/
+		/Zugangsstufe: (Öffentlich|Auf Anfrage|NDA erforderlich)/
 	);
 	await expect(page.locator('select[name="tier"] option[value="request"]')).toHaveText(
 		'Auf Anfrage'

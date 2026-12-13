@@ -84,7 +84,7 @@ test.describe('with no requestable document', () => {
 		const everything = page.getByTestId('request-everything');
 		await expect(everything).toBeChecked();
 		await expect(page.getByTestId('request-no-documents')).toHaveText(
-			'No individual documents are listed for request right now. You can still ask for everything available to your company.'
+			'No documents can be selected individually right now. You can still request everything available to your company.'
 		);
 		// Absence, asserted after the group above has arrived.
 		await expect(page.locator('[data-testid^="request-document-"]')).toHaveCount(0);
@@ -162,9 +162,9 @@ test.describe('with the seed', () => {
 		const nda = page.locator('label', {
 			has: page.getByTestId(`request-document-${seed!.documents.nda.slug}`)
 		});
-		await expect(nda).toContainText('Needs an NDA');
+		await expect(nda).toContainText('NDA required');
 		await expect(page.getByTestId('request-nda-note')).toHaveText(
-			'Documents marked “Needs an NDA” are released once your request is approved and you have accepted a confidentiality agreement online. Accepting takes a few minutes.'
+			'Documents marked “NDA required” are released once your request is approved and you have accepted a non-disclosure agreement online.'
 		);
 
 		// A public document needs no request and is not offered.
@@ -174,7 +174,7 @@ test.describe('with the seed', () => {
 
 		await expect(page.getByTestId('request-everything')).not.toBeChecked();
 		await expect(page.locator('label', { has: page.getByTestId('request-everything') })).toHaveText(
-			/Everything available to my company\s*We share all restricted documents you qualify for\./
+			/Everything available to my company\s*All restricted documents your company is eligible for\./
 		);
 	});
 
@@ -237,24 +237,21 @@ test.describe('with the seed', () => {
 		await page.goto('/en/request');
 
 		const steps = page.getByTestId('request-steps');
-		await expect(steps.getByRole('heading')).toHaveText('What happens next');
+		await expect(steps.getByRole('heading')).toHaveText('Next steps');
 		const items = steps.getByRole('listitem');
 		await expect(items).toHaveCount(4);
 		await expect(items.nth(0)).toHaveAttribute('aria-current', 'step');
-		await expect(items.nth(0)).toContainText('You send this form');
-		await expect(items.nth(0)).toContainText('Takes about a minute.');
+		await expect(items.nth(0)).toContainText('Submit this form');
 		// The suite's server runs on the default MAGIC_LINK_TTL_MINUTES.
-		await expect(items.nth(1)).toContainText('We send a link that works for 30 minutes.');
-		await expect(items.nth(3)).toContainText(
-			`From a personal page. Access usually lasts ${days} days.`
-		);
+		await expect(items.nth(1)).toContainText('The link is valid for 30 minutes.');
+		await expect(items.nth(3)).toContainText(`Access usually lasts ${days} days.`);
 	});
 
 	test('the personal-email notice follows its setting', async ({ page }) => {
 		await setRefusesPersonalEmail(db, false);
 		await page.goto('/en/request');
 		await expect(page.getByTestId('request-email')).toHaveAccessibleDescription(
-			'Use your company address. We send a confirmation link here.'
+			'We send a confirmation link to this address.'
 		);
 		await expect(page.getByTestId('request-personal-email-notice')).toHaveCount(0);
 
@@ -296,21 +293,15 @@ test.describe('with the seed', () => {
 		await page.getByTestId('request-submit').click();
 
 		const error = page.getByTestId('request-error-scope');
-		await expect(error).toHaveText(
-			'Choose at least one document, or everything available to your company.'
-		);
+		await expect(error).toHaveText('Select at least one option.');
 		await expect(
-			page.getByRole('group', { name: 'What do you need?' })
-		).toHaveAccessibleDescription(
-			/Choose at least one document, or everything available to your company\./
-		);
+			page.getByRole('group', { name: 'Documents', exact: true })
+		).toHaveAccessibleDescription(/Select at least one option\./);
 		// Enhanced, nothing reloads: focus is moved to the first choice, which
 		// carries the error in its own description.
 		const first = page.locator('input[name="documents"]').first();
 		await expect(first).toBeFocused();
-		await expect(first).toHaveAccessibleDescription(
-			'Choose at least one document, or everything available to your company.'
-		);
+		await expect(first).toHaveAccessibleDescription('Select at least one option.');
 		await expect(page.getByTestId('request-email')).toHaveValue(email);
 		await expect(page.getByTestId('request-submitted')).toHaveCount(0);
 		expect(
@@ -355,14 +346,14 @@ test.describe('with the seed', () => {
 			await page.getByTestId(`request-document-${seed!.documents.request.slug}`).check();
 			await page.getByTestId(`request-document-${seed!.documents.nda.slug}`).check();
 			await fillIdentity(page, email);
-			await page.getByLabel('What is this for?').fill('Annual supplier review.');
+			await page.getByLabel('Purpose').fill('Annual supplier review.');
 			await page.getByTestId('request-submit').click();
 
 			const submitted = page.getByTestId('request-submitted');
 			await expect(submitted).toBeVisible();
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check your inbox');
 			await expect(submitted).toContainText(
-				`If ${email} can receive mail, a confirmation link is on its way. Open it within 30 minutes to confirm your request.`
+				`If ${email} can receive email, a confirmation link is on its way. It is valid for 30 minutes.`
 			);
 
 			const [row] = await db
@@ -387,7 +378,7 @@ test.describe('with the seed', () => {
 			await page.getByTestId('request-email').fill('julie@acme');
 			await page.getByLabel('Full name').fill('Julie Moreau');
 			await page.getByLabel('Company', { exact: true }).fill('Acme Industrie SA');
-			await page.getByLabel('What is this for?').fill('Annual supplier review.');
+			await page.getByLabel('Purpose').fill('Annual supplier review.');
 			await page.getByTestId('request-submit').click();
 
 			await expect(page.getByTestId('request-email')).toHaveAccessibleDescription(
@@ -401,7 +392,7 @@ test.describe('with the seed', () => {
 			await expect(page.getByTestId('request-email')).toHaveValue('julie@acme');
 			await expect(page.getByLabel('Full name')).toHaveValue('Julie Moreau');
 			await expect(page.getByLabel('Company', { exact: true })).toHaveValue('Acme Industrie SA');
-			await expect(page.getByLabel('What is this for?')).toHaveValue('Annual supplier review.');
+			await expect(page.getByLabel('Purpose')).toHaveValue('Annual supplier review.');
 		});
 
 		test('the submitted page carries the steps on, and help when nothing arrives', async ({
@@ -419,10 +410,10 @@ test.describe('with the seed', () => {
 
 			const help = page.getByTestId('request-help');
 			await expect(help).toHaveAttribute('open', '');
-			await expect(help).toContainText('Look in your spam or quarantine folder.');
+			await expect(help).toContainText('Check your spam or quarantine folder.');
 			// The suite's server sends from the placeholder MAIL_FROM, which is
 			// never named (the configured case is in tests/unit/mail-sender.test.ts).
-			await expect(help).not.toContainText('The sender is');
+			await expect(help).not.toContainText('Sender:');
 			await expect(help).toContainText(
 				'Check the address above for typos, or send your request again.'
 			);
@@ -445,19 +436,17 @@ test.describe('with the seed', () => {
 		test('the resume form works from its in-page link', async ({ page }) => {
 			const email = address('resume');
 			await page.goto('/en/request');
-			await expect(
-				page.getByText('Confirmed your address before, invited, or lost your link?')
-			).toBeVisible();
-			await page.getByRole('link', { name: 'Email me a new link' }).click();
+			await expect(page.getByText('Already confirmed your email or been invited?')).toBeVisible();
+			await page.getByRole('link', { name: 'Get a sign-in link' }).click();
 			await expect(page).toHaveURL(/\/en\/request#resume$/);
 			await expect(page.locator('#resume')).toContainText(
-				'For people who have confirmed their address here before or were invited.'
+				'If you have confirmed your email here before or were invited, we send you a sign-in link.'
 			);
 			await page.getByTestId('resume-email').fill(email);
 			await page.getByTestId('resume-send').click();
 
 			await expect(page.getByTestId('resume-submitted')).toContainText(
-				`If ${email} has confirmed a request here or been invited, a sign-in link is on its way.`
+				`If we know ${email}, a sign-in link is on its way.`
 			);
 		});
 	});

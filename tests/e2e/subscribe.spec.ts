@@ -75,7 +75,7 @@ test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 
 	await expect(page.getByTestId('manage-topic-document')).not.toBeChecked();
 	// The unsubscribe button says what it does, and is not the page's main button.
-	await expect(page.getByTestId('manage-unsubscribe')).toHaveText('Alle E-Mails beenden');
+	await expect(page.getByTestId('manage-unsubscribe')).toHaveText('Abbestellen');
 
 	await page.getByTestId('manage-topic-document').check();
 	await page.getByTestId('manage-save').click();
@@ -107,29 +107,25 @@ test('the form names its two groups, preselects every topic and says what happen
 	await awaitHydration(page);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Subscribe to updates');
 
-	const topics = page.getByRole('group', { name: 'What do you want to hear about?' });
+	const topics = page.getByRole('group', { name: 'Topics', exact: true });
 	await expect(topics.getByRole('checkbox')).toHaveCount(4);
 	// Named once, by the group: a region of the same name around it was a
 	// second announcement of the same words on the way in.
-	await expect(page.getByRole('region', { name: 'What do you want to hear about?' })).toHaveCount(
-		0
-	);
+	await expect(page.getByRole('region', { name: 'Topics', exact: true })).toHaveCount(0);
 	for (const topic of TOPICS) {
 		await expect(page.getByTestId(`subscribe-topic-${topic}`)).toBeChecked();
 	}
 	await expect(topics).toContainText('Document');
-	await expect(topics).toContainText('A new document, or a new version of one.');
-	await expect(topics).toContainText('A subprocessor is added, replaced or removed.');
-	await expect(topics).toContainText('Security notices that may need action on your side.');
+	await expect(topics).toContainText('New documents and new versions.');
+	await expect(topics).toContainText('Subprocessors added, replaced or removed.');
+	await expect(topics).toContainText('When something may require action on your side.');
 
-	await expect(
-		page.getByRole('heading', { level: 2, name: 'Where should we send it?' })
-	).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: 'Email', exact: true })).toBeVisible();
 	await expect(page.getByTestId('subscribe-email')).toHaveAccessibleDescription(
-		'We use this address only for these updates.'
+		'Used only for these notifications.'
 	);
 	await expect(page.locator('main')).toContainText(
-		'We first send one email to the address, so nobody can subscribe someone else. Every update email has a link to change what you get or to stop.'
+		'We send a confirmation email first. Every notification includes a link to change your topics or unsubscribe.'
 	);
 	await expect(page.getByTestId('subscribe-submit')).toHaveText('Subscribe');
 	expect(await page.context().cookies()).toHaveLength(0);
@@ -194,7 +190,7 @@ test('choosing no topic is refused beside the topics', async ({ page }) => {
 	await page.getByTestId('subscribe-submit').click();
 	// The refusal is tied to the group it is about, not merely drawn near it.
 	await expect(
-		page.getByRole('group', { name: 'What do you want to hear about?' })
+		page.getByRole('group', { name: 'Topics', exact: true })
 	).toHaveAccessibleDescription(/Please choose at least one topic\./);
 	await expect(page.getByTestId('subscribe-submitted')).toHaveCount(0);
 });
@@ -202,12 +198,8 @@ test('choosing no topic is refused beside the topics', async ({ page }) => {
 test('reads in German with the formal address', async ({ page }) => {
 	await page.goto('/de/subscribe');
 	await awaitHydration(page);
-	await expect(
-		page.getByRole('group', { name: 'Worüber möchten Sie informiert werden?' })
-	).toBeVisible();
-	await expect(
-		page.getByRole('heading', { level: 2, name: 'Wohin sollen wir die E-Mails senden?' })
-	).toBeVisible();
+	await expect(page.getByRole('group', { name: 'Themen', exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: 'E-Mail', exact: true })).toBeVisible();
 	await expect(page.getByTestId('subscribe-submit')).toHaveText('Abonnieren');
 });
 

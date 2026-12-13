@@ -156,9 +156,9 @@ test.describe('the results page', () => {
 			);
 			await expect(page.getByTestId('search-empty').getByRole('link')).toHaveText([
 				'Browse all documents',
-				'Ask us'
+				'Contact us'
 			]);
-			await expect(page.getByRole('link', { name: 'Ask us' })).toHaveAttribute(
+			await expect(page.getByRole('link', { name: 'Contact us' })).toHaveAttribute(
 				'href',
 				'mailto:ask@nordwind.example'
 			);
@@ -172,7 +172,7 @@ test.describe('the results page', () => {
 	test('a request without a query shows the form and nothing else', async ({ page }) => {
 		await page.goto('/en/search');
 		await expect(page.getByTestId('search-input')).toBeVisible();
-		await expect(page.getByTestId('search-intro')).toContainText('Search documents');
+		await expect(page.getByTestId('search-intro')).toContainText('Searches documents');
 		await expect(page.getByTestId('search-results')).toHaveCount(0);
 		await expect(page.getByTestId('search-empty')).toHaveCount(0);
 		await expect(page.getByTestId('portal-error')).toHaveCount(0);
@@ -211,7 +211,7 @@ test('the 61st search in a minute from one address is refused with a message', a
 	expect(response?.status()).toBe(429);
 	expect(response?.headers()['cache-control']).toContain('no-store');
 	await expect(page.getByTestId('search-throttled')).toHaveText(
-		'Too many searches. Wait a minute and try again.'
+		'Too many searches. Please wait a minute.'
 	);
 	// The page that opens the form is free: only a query costs.
 	const form = await page.goto('/en/search');

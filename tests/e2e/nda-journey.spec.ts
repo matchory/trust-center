@@ -98,14 +98,12 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	await awaitHydration(page);
 	await expect(page.getByTestId('grant-pending-acceptance')).toBeVisible();
 	await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
-		'Für ein Dokument brauchen wir Ihre Zustimmung zu einer NDA'
+		'Für 1 Dokument ist eine NDA erforderlich'
 	);
 	// An inert grant confers nothing, so the document is not offered for
 	// download — but it stays listed as waiting, so the requester can see what
 	// the agreement opens (spec §6.9).
-	await expect(page.getByTestId(`access-waiting-${documentSlug}`)).toContainText(
-		'Wartet auf Ihre Zustimmung'
-	);
+	await expect(page.getByTestId(`access-waiting-${documentSlug}`)).toContainText('NDA ausstehend');
 	await expect(page.getByTestId(`access-document-${documentSlug}`)).toHaveCount(0);
 	await expect(page.getByTestId('access-download-all')).toHaveCount(0);
 

@@ -38,7 +38,7 @@
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.portal_nav_faq()}
-	description={m.portal_questions_lead()}
+	description={m.portal_questions_description()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -47,13 +47,12 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_nav_faq()}</h1>
-	<p class={PAGE_LEAD} data-testid="faq-lead">
-		{m.portal_questions_lead()}
-		{#if contactEmail}
-			{m.portal_questions_lead_contact_before()}
-			<a href="mailto:{contactEmail}" class="p-link">{m.portal_questions_lead_contact_link()}</a>.
-		{/if}
-	</p>
+	{#if contactEmail}
+		<p class={PAGE_LEAD} data-testid="faq-contact">
+			{m.portal_questions_contact_before()}
+			<a href="mailto:{contactEmail}" class="p-link">{m.portal_questions_contact_link()}</a>.
+		</p>
+	{/if}
 </header>
 
 <div class="mb-10 max-w-[560px]" data-testid="faq-search">

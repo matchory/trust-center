@@ -57,13 +57,19 @@ test.afterAll(async () => {
 test.describe('default theme', () => {
 	test('answers "certified, until when, where is the proof" in the panel', async ({ page }) => {
 		await page.goto('/en');
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('How we protect your data');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trust Center');
 		await expect(page.locator('h1')).toHaveCount(1);
-		// The default name is not a name: the title speaks as "we", in the tab too.
-		await expect(page).toHaveTitle(/^How we protect your data · /);
+		// The tab ends in the organisation's name already, so it does not repeat the heading.
+		await expect(page).toHaveTitle('Overview · Trust Center');
+		// The product has no lead of its own; only the operator's is shown.
+		await expect(page.getByTestId('home-lead')).toHaveCount(0);
+		await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+			'content',
+			'Security, privacy and compliance information.'
+		);
 
 		const panel = page.getByTestId('stand-panel');
-		await expect(panel.getByRole('heading', { name: 'Where we stand today' })).toBeVisible();
+		await expect(panel.getByRole('heading', { name: 'At a glance' })).toBeVisible();
 
 		const [valid, expiring] = seed!.certifications;
 		const first = panel.getByTestId(`certification-${valid!.slug}`);
@@ -104,9 +110,6 @@ test.describe('default theme', () => {
 			'href',
 			'/en/documents'
 		);
-		await expect(band).toContainText(
-			'Public documents download straight away. For the others, tell us who you are once and we will email you a link.'
-		);
 
 		const { public: open, request, nda } = seed!.documents;
 		const publicRow = band.getByTestId(`home-document-${open.slug}`);
@@ -123,14 +126,14 @@ test.describe('default theme', () => {
 		await expect(requestLink).toHaveAttribute('href', `/en/request?document=${request.id}`);
 
 		const ndaRow = band.getByTestId(`home-document-${nda.slug}`);
-		await expect(ndaRow).toContainText('After NDA');
+		await expect(ndaRow).toContainText('NDA required');
 		await expect(ndaRow.getByRole('link', { name: /^Request access/ })).toHaveAttribute(
 			'href',
 			`/en/request?document=${nda.id}`
 		);
 
 		await expect(page.getByTestId('home-restricted')).toHaveAttribute('href', '/en/request');
-		await expect(page.getByTestId('home-restricted')).toHaveText('How restricted documents work');
+		await expect(page.getByTestId('home-restricted')).toHaveText('Request access');
 	});
 
 	// PORTAL-PUBLIC-PACK: where P1 draws it, the public documents in one ZIP,
@@ -180,7 +183,7 @@ test.describe('default theme', () => {
 		// that several are being built nor that one is.
 		await page.goto('/en?pack=busy');
 		await expect(page.getByTestId('home-public-pack-busy')).toHaveText(
-			'The archive could not be put together just now. Try again in a moment, or download the documents one by one from the documents page.'
+			'The archive could not be prepared. Try again shortly, or download the documents individually.'
 		);
 
 		// Only under a locale: the unprefixed path is outside what robots.txt
@@ -316,7 +319,7 @@ test.describe('default theme', () => {
 		// Whole words: a bare /tier/ also matches inside ordinary ones. Not
 		// "scope", which the seeded penetration test's own summary begins with.
 		expect(text).not.toMatch(/\b(tier|slug|grant)\b/i);
-		// "After NDA" is the plain-word label; the internal key is lower case.
+		// "NDA required" is the plain-word label; the internal key is lower case.
 		expect(text).not.toMatch(/\bnda\b/);
 		expect(text).not.toContain(seed!.documents.request.slug);
 	});
@@ -403,18 +406,16 @@ test.describe('default theme', () => {
 
 	test('reads in German, addressing the visitor formally', async ({ page }) => {
 		await page.goto('/de');
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('So schützen wir Ihre Daten');
-		await expect(page.getByTestId('stand-panel')).toContainText('Unser aktueller Stand');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trust Center');
+		await expect(page.getByTestId('stand-panel')).toContainText('Auf einen Blick');
 		await expect(page.getByTestId('stand-panel')).toContainText('Geprüft von TÜV Nord CERT.');
-		await expect(page.getByTestId('home-restricted')).toHaveText(
-			'So funktionieren geschützte Dokumente'
-		);
+		await expect(page.getByTestId('home-restricted')).toHaveText('Zugang anfragen');
 		await expect(page.getByTestId('home-subscribe-send')).toHaveText('Abonnieren');
 	});
 });
 
 // PORTAL-HOME-COPY: the operator's own title and lead, per locale, from the
-// branding settings; an empty field shows the product's text again.
+// branding settings; an empty field shows the product's title again, and no lead.
 test.describe('the operator’s title and lead', () => {
 	test('replace the product’s in the locale they were written for, and only there', async ({
 		page
@@ -440,9 +441,7 @@ test.describe('the operator’s title and lead', () => {
 
 			// German was not written, so German keeps the product's own words.
 			await page.goto('/de');
-			await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-				'So schützen wir Ihre Daten'
-			);
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trust Center');
 
 			await gotoAdmin(page, '/en/admin/settings/branding');
 			await page.getByTestId('branding-home-title-en').fill('');
@@ -451,10 +450,12 @@ test.describe('the operator’s title and lead', () => {
 			await expect(page.getByTestId('branding-saved')).toBeVisible();
 
 			await page.goto('/en');
-			await expect(page.getByRole('heading', { level: 1 })).toHaveText('How we protect your data');
-			await expect(page.getByTestId('home-lead')).toHaveText(
-				/^Everything your security and procurement teams need/
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trust Center');
+			await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+				'content',
+				'Security, privacy and compliance information.'
 			);
+			await expect(page.getByTestId('home-lead')).toHaveCount(0);
 		});
 	});
 });
@@ -471,18 +472,15 @@ test.describe('fixture theme', () => {
 	test('the panel lists both certifications and the status page', async ({ page }) => {
 		await page.goto('/en');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
-			`How ${FIXTURE_THEME.organizationName} protects your data`
+			`${FIXTURE_THEME.organizationName} Trust Center`
 		);
-		await expect(page).toHaveTitle(
-			new RegExp(`^How ${FIXTURE_THEME.organizationName} protects your data · `)
-		);
+		await expect(page).toHaveTitle(`Overview · ${FIXTURE_THEME.organizationName}`);
 		const panel = page.getByTestId('stand-panel');
 		for (const item of seed!.certifications) {
 			await expect(panel.getByTestId(`certification-${item.slug}`)).toBeVisible();
 		}
 		const status = panel.getByTestId('stand-status-page');
 		await expect(status).toContainText('Service status');
-		await expect(status).toContainText('Live availability of the service.');
 		const link = status.getByRole('link', { name: /^Status page/ });
 		await expect(link).toHaveAttribute('href', FIXTURE_THEME.statusPageUrl);
 		await expect(link).toHaveAttribute('rel', 'noreferrer noopener external');

@@ -8,8 +8,7 @@ import {
 	controlEvidence,
 	document as documentTable,
 	documentFile,
-	subprocessor,
-	updatePost
+	subprocessor
 } from '../../src/lib/server/db/schema';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
@@ -56,13 +55,12 @@ test.afterAll(async () => {
 const DAY = 86_400_000;
 
 test.describe('documents page', () => {
-	test('names the page and says how access works when something is restricted', async ({
-		page
-	}) => {
+	test('names the page and describes it for search engines, not on the page', async ({ page }) => {
 		await page.goto('/en/documents');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Documents');
-		await expect(page.getByTestId('documents-lead')).toHaveText(
-			'Certificates, agreements, policies and reports. Public documents download straight away; for the others, request access once.'
+		await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+			'content',
+			'Certificates, reports, policies and agreements.'
 		);
 		await expect(page).toHaveTitle(/Documents/);
 	});
@@ -119,7 +117,7 @@ test.describe('documents page', () => {
 
 		const ndaRow = page.getByTestId(`document-${nda.slug}`);
 		await expect(
-			ndaRow.getByText('After NDA', { exact: true }).filter({ visible: true })
+			ndaRow.getByText('NDA required', { exact: true }).filter({ visible: true })
 		).toBeVisible();
 		await expect(ndaRow.getByRole('link', { name: /^Request access, / })).toHaveAttribute(
 			'href',
@@ -139,7 +137,7 @@ test.describe('documents page', () => {
 		);
 		await expect(filter.getByTestId('documents-filter-public')).toHaveText('Public (1)');
 		await expect(filter.getByTestId('documents-filter-request')).toHaveText('On request (1)');
-		await expect(filter.getByTestId('documents-filter-nda')).toHaveText('After NDA (1)');
+		await expect(filter.getByTestId('documents-filter-nda')).toHaveText('NDA required (1)');
 		await expect(filter.getByTestId('documents-filter-nda')).not.toHaveAttribute('aria-current');
 		await expect(filter.getByTestId('documents-filter-nda')).toHaveAttribute(
 			'href',
@@ -230,10 +228,6 @@ test.describe('documents page', () => {
 			await page.goto('/en/documents');
 			await expect(page.getByTestId(`document-${seed!.documents.public.slug}`)).toBeVisible();
 			await expect(page.getByRole('navigation', { name: 'Filter by access' })).toHaveCount(0);
-			// Nothing is restricted, so the page does not talk about requesting.
-			await expect(page.getByTestId('documents-lead')).toHaveText(
-				'Certificates, agreements, policies and reports.'
-			);
 
 			await page.goto('/en/documents?access=nda');
 			const empty = page.getByTestId('documents-filter-empty');
@@ -254,12 +248,9 @@ test.describe('documents page', () => {
 	test('reads in German with the formal address and German dates', async ({ page }) => {
 		await page.goto('/de/documents');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dokumente');
-		await expect(page.getByTestId('documents-lead')).toContainText(
-			'für die übrigen fragen Sie einmal Zugang an'
-		);
 		await expect(page.getByRole('navigation', { name: 'Nach Zugang filtern' })).toBeVisible();
 		await expect(page.getByTestId('documents-filter-all')).toHaveText('Alle');
-		await expect(page.getByTestId('documents-filter-nda')).toHaveText('Nach NDA (1)');
+		await expect(page.getByTestId('documents-filter-nda')).toHaveText('NDA erforderlich (1)');
 		const publicRow = page.getByTestId(`document-${seed!.documents.public.slug}`);
 		await expect(publicRow.locator('time').filter({ visible: true })).toHaveText(
 			/^\d{2}\.\d{2}\.\d{4}$/
@@ -278,11 +269,12 @@ test.describe('documents page', () => {
 });
 
 test.describe('security controls page', () => {
-	test('names the page and explains the links', async ({ page }) => {
+	test('names the page and describes it for search engines', async ({ page }) => {
 		await page.goto('/en/controls');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Security controls');
-		await expect(page.getByTestId('controls-lead')).toHaveText(
-			'What we do to keep your data safe, in plain language. Where a control is backed by a document, it is linked.'
+		await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+			'content',
+			'Technical and organisational security controls and their status.'
 		);
 	});
 
@@ -424,54 +416,20 @@ test.describe('documents page, narrow', () => {
 });
 
 test.describe('subprocessors page', () => {
-	test('names the page, says what it lists and links to the subscribe page', async ({ page }) => {
+	test('names the page, describes it for search engines and links to the subscribe page', async ({
+		page
+	}) => {
 		await page.goto('/en/subprocessors');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Subprocessors');
-		await expect(page.getByTestId('subprocessors-lead')).toHaveText(
-			'The companies that process data on our behalf, what they do and where. Changes are posted under Updates.'
+		await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+			'content',
+			'Third parties that process personal data on our behalf.'
 		);
-		await expect(
-			page.getByTestId('subprocessors-lead').getByRole('link', { name: 'Updates' })
-		).toHaveAttribute('href', '/en/updates');
-		await expect(page.getByRole('link', { name: 'Get told about changes' })).toHaveAttribute(
+		await expect(page.getByRole('link', { name: 'Get notified of changes' })).toHaveAttribute(
 			'href',
 			'/en/subscribe'
 		);
 		await expect(page).toHaveTitle(/Subprocessors/);
-	});
-
-	test('without an updates section the lead stops after its first sentence', async ({ page }) => {
-		const originals = await db
-			.select({ id: updatePost.id, publishedAt: updatePost.publishedAt })
-			.from(updatePost)
-			.where(
-				inArray(
-					updatePost.id,
-					seed!.updates.map((item) => item.id)
-				)
-			);
-		await db
-			.update(updatePost)
-			.set({ publishedAt: null })
-			.where(
-				inArray(
-					updatePost.id,
-					seed!.updates.map((item) => item.id)
-				)
-			);
-		try {
-			await page.goto('/en/subprocessors');
-			await expect(page.getByTestId('subprocessors-lead')).toHaveText(
-				'The companies that process data on our behalf, what they do and where.'
-			);
-		} finally {
-			for (const item of originals) {
-				await db
-					.update(updatePost)
-					.set({ publishedAt: item.publishedAt })
-					.where(eq(updatePost.id, item.id));
-			}
-		}
 	});
 
 	test('current subprocessors sit in one register, in plain column words', async ({ page }) => {
@@ -480,9 +438,9 @@ test.describe('subprocessors page', () => {
 		await expect(current.getByRole('table', { name: 'Current subprocessors' })).toBeVisible();
 		await expect(current.getByRole('columnheader')).toHaveText([
 			'Company',
-			'What they do for us',
-			'Data involved',
-			'Where'
+			'Purpose',
+			'Data categories',
+			'Location'
 		]);
 		await expect(page.getByTestId('subprocessors-former')).toHaveCount(0);
 
@@ -541,7 +499,7 @@ test.describe('subprocessors page', () => {
 			await expect(link).toHaveAccessibleName(/^Data processing agreement, Nordhost Cloud GmbH/);
 			await expect(
 				page.getByTestId('subprocessors-current').getByRole('columnheader')
-			).toContainText(['Company', 'What they do for us', 'Data involved', 'Where', 'Agreement']);
+			).toContainText(['Company', 'Purpose', 'Data categories', 'Location', 'Agreement']);
 		} finally {
 			await db.update(subprocessor).set({ dpaUrl: null }).where(eq(subprocessor.id, target.id));
 		}
@@ -571,9 +529,6 @@ test.describe('subprocessors page', () => {
 	test('reads in German with country names in German', async ({ page }) => {
 		await page.goto('/de/subprocessors');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Unterauftragsverarbeiter');
-		await expect(page.getByTestId('subprocessors-lead')).toHaveText(
-			'Die Unternehmen, die in unserem Auftrag Daten verarbeiten – was sie tun und wo. Änderungen veröffentlichen wir unter Neuigkeiten.'
-		);
 		const row = page.getByTestId(`subprocessor-${seed!.subprocessors[1]!.slug}`);
 		await expect(row).toContainText('Irland');
 		await expect(row).toContainText('Versand transaktionaler E-Mails.');
@@ -586,17 +541,14 @@ test.describe('questions page', () => {
 		page
 	}) => {
 		await page.goto('/en/faq');
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Questions');
-		const lead = page.getByTestId('faq-lead');
-		await expect(lead).toHaveText('Answers to what security questionnaires usually ask.');
-		await expect(lead.getByRole('link')).toHaveCount(0);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('FAQ');
+		const contact = page.getByTestId('faq-contact');
+		await expect(contact).toHaveCount(0);
 
 		await withBranding(db, { contactEmail: 'trust@nordwind.example' }, async () => {
 			await page.goto('/en/faq');
-			await expect(lead).toHaveText(
-				'Answers to what security questionnaires usually ask. If yours is not here, write to us.'
-			);
-			await expect(lead.getByRole('link', { name: 'write to us' })).toHaveAttribute(
+			await expect(contact).toHaveText('Missing a question? Contact us.');
+			await expect(contact.getByRole('link', { name: 'Contact us' })).toHaveAttribute(
 				'href',
 				'mailto:trust@nordwind.example'
 			);
@@ -697,10 +649,7 @@ test.describe('questions page', () => {
 
 	test('reads in German', async ({ page }) => {
 		await page.goto('/de/faq');
-		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fragen');
-		await expect(page.getByTestId('faq-lead')).toContainText(
-			'Antworten auf das, was Sicherheitsfragebögen üblicherweise abfragen.'
-		);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Häufige Fragen');
 		await expect(
 			page.getByTestId(`answer-${seed!.answers.publicSlugs[0]}`).locator('summary')
 		).toHaveText('Werden Kundendaten verschlüsselt?');
@@ -713,13 +662,9 @@ test.describe('updates page', () => {
 	}) => {
 		await page.goto('/en/updates');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Updates');
-		await expect(page.getByTestId('updates-lead')).toContainText(
-			'Changes to documents, subprocessors and certifications, and security notices, newest first.'
-		);
-		await expect(page.getByRole('link', { name: 'Get these by email' })).toHaveAttribute(
-			'href',
-			'/en/subscribe'
-		);
+		await expect(
+			page.getByRole('main').getByRole('link', { name: 'Subscribe', exact: true })
+		).toHaveAttribute('href', '/en/subscribe');
 
 		const entries = page.locator('ol > li > article');
 		await expect(entries).toHaveCount(4);
@@ -733,7 +678,7 @@ test.describe('updates page', () => {
 			'Document',
 			'Subprocessor',
 			'Certification',
-			'Advisory'
+			'Security advisory'
 		]);
 		await expect(entries.locator('time').first()).toHaveAttribute('datetime', /^\d{4}-/);
 		await expect(entries.locator('time').first()).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
@@ -753,12 +698,11 @@ test.describe('updates page', () => {
 	test('reads in German with German dates', async ({ page }) => {
 		await page.goto('/de/updates');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Neuigkeiten');
-		await expect(page.getByTestId('updates-lead')).toContainText('neueste zuerst');
 		await expect(page.locator('ol > li > article time').first()).toHaveText(
 			/^\d{2}\.\d{2}\.\d{4}$/
 		);
 		await expect(
-			page.getByRole('link', { name: 'Diese Neuigkeiten per E-Mail erhalten' })
+			page.getByRole('main').getByRole('link', { name: 'Abonnieren', exact: true })
 		).toBeVisible();
 	});
 });

@@ -133,7 +133,6 @@
 		{#if statusPageUrl}
 			<div data-testid="stand-status-page" class={ROW}>
 				<dt class="font-medium">{m.portal_footer_status()}</dt>
-				<dd class={SENTENCE}>{m.portal_home_stand_status_sentence()}</dd>
 				<dd class={END}>
 					<a href={statusPageUrl} rel="noreferrer noopener external" class={LINK}>
 						{m.portal_home_stand_status_link()}

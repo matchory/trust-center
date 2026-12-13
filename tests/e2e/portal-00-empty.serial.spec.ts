@@ -20,12 +20,12 @@ test('a section with nothing published answers 404 inside the portal shell', asy
 		expect(response?.status(), `/en/${section}`).toBe(404);
 		// Never stored: the section must appear as soon as its first item is published.
 		expect(response?.headers()['cache-control'], `/en/${section}`).toBe('no-store');
-		await expect(page.getByTestId('portal-error')).toContainText('This page does not exist');
+		await expect(page.getByTestId('portal-error')).toContainText('Page not found');
 		await expect(page.getByTestId('header-request-access')).toBeVisible();
 	}
 
 	await page.goto('/de/controls');
-	await expect(page.getByTestId('portal-error')).toContainText('Diese Seite gibt es nicht');
+	await expect(page.getByTestId('portal-error')).toContainText('Seite nicht gefunden');
 });
 
 test('the sitemap lists no empty section', async ({ request }) => {
@@ -38,7 +38,7 @@ test('the sitemap lists no empty section', async ({ request }) => {
 
 test('an empty portal shows the title and nothing that would have no rows', async ({ page }) => {
 	await page.goto('/en');
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText('How we protect your data');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trust Center');
 	await expect(page.getByTestId('no-sections')).toBeVisible();
 	await expect(page.getByTestId('stand-panel')).toHaveCount(0);
 	await expect(page.getByTestId('home-documents')).toHaveCount(0);

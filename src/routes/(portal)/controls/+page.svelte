@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
+	import { PAGE_HEADER, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
@@ -23,7 +23,7 @@
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.portal_nav_controls()}
-	description={m.portal_controls_lead()}
+	description={m.portal_controls_description()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
 	locales={data.locales}
@@ -32,9 +32,6 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_nav_controls()}</h1>
-	<p class={PAGE_LEAD} data-testid="controls-lead">
-		{m.portal_controls_lead()}
-	</p>
 </header>
 
 {#each data.groups as group (group.id)}
