@@ -65,7 +65,6 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 		),
 		documents: documents.slice(0, HOME_DOCUMENTS),
 		documentCount: documents.length,
-		hasRestricted: documents.some((item) => item.tier !== 'public'),
 		// The public pack, offered from one file: as on `/access`, the stored
 		// sizes stand in for the archive's, and past the ceiling the route would
 		// refuse, so no link is better than one that answers 404.
