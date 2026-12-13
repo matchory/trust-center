@@ -4,8 +4,6 @@ import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	answer as answerTable,
-	answerCategory,
-	answerCategoryTranslation,
 	answerTranslation,
 	controlEvidence,
 	document as documentTable,
@@ -13,6 +11,7 @@ import {
 	subprocessor,
 	updatePost
 } from '../../src/lib/server/db/schema';
+import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
 import { applyFixtureTheme, resetTheme, withBranding } from '../helpers/theme';
 
@@ -665,19 +664,17 @@ test.describe('questions page', () => {
 	});
 
 	test('a heading named only in another language says so', async ({ page }) => {
-		const [category] = await db
-			.insert(answerCategory)
-			.values({ slug: 'nur-deutsch', position: 99 })
-			.returning({ id: answerCategory.id });
+		const categoryId = await insertAnswerCategory(db, 'nur-deutsch', {
+			slug: 'nur-deutsch',
+			position: 99,
+			names: { de: 'Nur auf Deutsch' }
+		});
 		try {
-			await db
-				.insert(answerCategoryTranslation)
-				.values({ categoryId: category!.id, locale: 'de', name: 'Nur auf Deutsch' });
 			const [item] = await db
 				.insert(answerTable)
 				.values({
 					slug: 'nur-deutsch-frage',
-					categoryId: category!.id,
+					categoryId,
 					published: true,
 					tier: 'public'
 				})
@@ -694,8 +691,7 @@ test.describe('questions page', () => {
 			await expect(heading).toContainText('Nur auf Deutsch');
 			await expect(heading.getByTestId('fallback-notice')).toHaveAttribute('lang', 'de');
 		} finally {
-			await db.delete(answerTable).where(eq(answerTable.categoryId, category!.id));
-			await db.delete(answerCategory).where(eq(answerCategory.id, category!.id));
+			await deleteAnswerCategories(db, [categoryId]);
 		}
 	});
 

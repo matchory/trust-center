@@ -1,10 +1,8 @@
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	answer,
-	answerCategory,
-	answerCategoryTranslation,
 	certification,
 	documentCategory,
 	subprocessor,
@@ -45,6 +43,7 @@ import {
 	setSubprocessorTranslation,
 	updateSubprocessor
 } from '../../src/lib/server/content/subprocessors';
+import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -190,26 +189,17 @@ describe('subprocessors', () => {
 describe('answers', () => {
 	const categories: string[] = [];
 
-	async function category(slug: string, position: number, names: Record<string, string>) {
-		const [row] = await db
-			.insert(answerCategory)
-			.values({ slug: `${slug}-${crypto.randomUUID().slice(0, 8)}`, position })
-			.returning({ id: answerCategory.id, slug: answerCategory.slug });
-		categories.push(row!.id);
-		await db
-			.insert(answerCategoryTranslation)
-			.values(
-				Object.entries(names).map(([locale, name]) => ({ categoryId: row!.id, locale, name }))
-			);
-		return row!;
+	async function category(base: string, position: number, names: Record<string, string>) {
+		const slug = `${base}-${crypto.randomUUID().slice(0, 8)}`;
+		const id = await insertAnswerCategory(db, base, { slug, position, names });
+		categories.push(id);
+		return { id, slug };
 	}
 
-	// Answers first: a category with answers is RESTRICT.
+	// Every answer, not only this file's: the assertions read the whole FAQ.
 	async function cleanup() {
 		await db.delete(answer);
-		if (categories.length > 0) {
-			await db.delete(answerCategory).where(inArray(answerCategory.id, categories.splice(0)));
-		}
+		await deleteAnswerCategories(db, categories.splice(0));
 	}
 	beforeEach(cleanup);
 	afterAll(cleanup);
