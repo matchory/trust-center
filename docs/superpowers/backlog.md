@@ -197,6 +197,31 @@ The specs they cite are not in the repository; the entry is the record.
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
 
+### Closed 2026-12-13
+
+**`PORTAL-NAME-FALLBACK` — checked: a name in neither the reader's nor the default locale.** Only
+the FAQ falls back to a name in any locale, for its category headings (723a8236), because FAQ
+section presence counts a public answer by its own translation and never reads its category's
+name. Everywhere else the page, section presence and search read the same two locales, so a
+control, a control group, a document, a document category or a control's evidence title with no
+translation in either is left out of all three alike, which is the intended model rather than a
+gap: presence (`presence.ts`) requires the control's and its group's translations, and the
+document's and its category's, in the reader's or the default locale; `listPublicControlGroups`,
+`listDocumentsByTier` and search's `translationOf` pick from those two. That includes a public
+document cited as a control's evidence: one titled only in another locale is left off that
+control's evidence list (`listPublicControlGroups` picks the title with `pickTranslation`) for the
+same reader it is left off the documents page for. The page also needs its category's name, which
+always resolves because a document category must have one in the default locale, so the list
+never links a document the page does not show. Control groups, unlike FAQ and document
+categories, need no name in the default locale, and keep it that way: a group named only in
+another locale is hidden with its controls from the default locale's readers on the page, in
+presence and in search alike (search's control query requires the group's translation too), and
+`control_groups.create`'s summary says a locale with an empty name is skipped. Requiring one
+would be a new refusal for agents and the console, so it waits on someone wanting it. Widening any of them to
+"any locale" alone would list content in a section the navigation hides. Raised by the review of
+the answer-library follow-ups (#120-#129); a portal fallback for controls was written and dropped
+for that reason.
+
 ### Closed 2026-12-12
 
 **`FAQ-CATEGORY-LOCALE` — an FAQ category was one string, shown in every locale.** Categories are a
