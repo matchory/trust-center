@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import type { z } from 'zod';
 import { uniqueViolationField } from '../admin/actions';
 import { pgConstraintName, pgErrorCode } from '../db/errors';
 import { getConfig } from '../config';
@@ -8,7 +9,7 @@ import { oauthGrant, staffUser } from '../db/schema';
 import type { ConfirmedVia } from '../db/schema';
 import { discardObjects, getStorage } from '../storage';
 import type { Actor, AnyOperation, OpContext, Role } from './define';
-import { OpError } from './errors';
+import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
 import { createPendingAction } from './pending';
 
 const RANK: Record<Role, number> = { approver: 0, admin: 1 };
@@ -78,7 +79,8 @@ export async function runOperation(
 		const issue = parsed.error.issues[0];
 		throw new OpError('invalid', {
 			field: issue?.path.join('.') || undefined,
-			detail: issue?.message
+			detail: issue?.message,
+			reason: issue && reasonOf(issue)
 		});
 	}
 	const input = parsed.data;
@@ -156,4 +158,20 @@ export async function runOperation(
 		}
 		throw cause;
 	}
+}
+
+/**
+ * The reason a transport words, from the Zod issue: a bound by what it bounds,
+ * or the one a refinement names in its `params` (`textField`'s NUL).
+ */
+function reasonOf(issue: z.core.$ZodIssue): OpErrorReason | undefined {
+	if (issue.code === 'too_big') {
+		if (issue.origin === 'string') return 'too_long';
+		if (issue.origin === 'array') return 'too_many';
+	}
+	if (issue.code === 'custom') {
+		const reason: unknown = issue.params?.reason;
+		return OP_ERROR_REASONS.find((known) => known === reason);
+	}
+	return undefined;
 }

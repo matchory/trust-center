@@ -164,13 +164,11 @@ export const textField = (max: number) =>
 	z
 		.string()
 		.max(max)
-		.refine((value) => !value.includes('\u0000'), NUL_REFUSAL);
-
-/**
- * `textField`'s refusal, named so a page can tell it from a length refusal:
- * the import page says which of the two a cell met.
- */
-export const NUL_REFUSAL = 'must not contain a NUL character';
+		// The reason, not the message, is what a page tells a length refusal by.
+		.refine((value) => !value.includes('\u0000'), {
+			message: 'must not contain a NUL character',
+			params: { reason: 'nul' }
+		});
 
 /** A complete set of ids, as an editor submits its checkboxes. */
 export const idListField = z.array(z.string().uuid()).max(ID_LIST_MAX);

@@ -7,12 +7,22 @@
 export type OpErrorCode =
 	'not_found' | 'forbidden' | 'invalid' | 'conflict' | 'confirmation_required' | 'precondition';
 
+/**
+ * Why an `invalid` input was refused, where a transport words it: a text past
+ * its bound, a list past its bound, a NUL. A code rather than the schema's
+ * message, so rewording a message cannot change what a page says.
+ */
+export const OP_ERROR_REASONS = ['too_long', 'too_many', 'nul'] as const;
+export type OpErrorReason = (typeof OP_ERROR_REASONS)[number];
+
 export interface OpErrorDetail {
 	/** The input field at fault: `invalid`, and `conflict` on a taken value. */
 	field?: string;
 	/** The locale of a translation at fault. */
 	locale?: string;
 	detail?: string;
+	/** Set on some `invalid`: see `OpErrorReason`. */
+	reason?: OpErrorReason;
 	/** Set on `confirmation_required`: what the person confirms or rejects. */
 	pendingActionId?: string;
 }
@@ -22,6 +32,7 @@ export class OpError extends Error {
 	readonly field?: string;
 	readonly locale?: string;
 	readonly detail?: string;
+	readonly reason?: OpErrorReason;
 	readonly pendingActionId?: string;
 
 	constructor(code: OpErrorCode, detail: OpErrorDetail = {}) {
@@ -31,6 +42,7 @@ export class OpError extends Error {
 		this.field = detail.field;
 		this.locale = detail.locale;
 		this.detail = detail.detail;
+		this.reason = detail.reason;
 		this.pendingActionId = detail.pendingActionId;
 	}
 
@@ -41,6 +53,7 @@ export class OpError extends Error {
 			...(this.field !== undefined && { field: this.field }),
 			...(this.locale !== undefined && { locale: this.locale }),
 			...(this.detail !== undefined && { detail: this.detail }),
+			...(this.reason !== undefined && { reason: this.reason }),
 			...(this.pendingActionId !== undefined && { pendingActionId: this.pendingActionId })
 		};
 	}

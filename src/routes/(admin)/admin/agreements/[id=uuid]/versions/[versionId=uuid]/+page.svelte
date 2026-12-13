@@ -1,4 +1,5 @@
 <script lang="ts">
+	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
@@ -39,11 +40,7 @@
 
 <!-- Any of the page's forms refused because the version changed since this
      page loaded: a person's edit, or their agent's, landed first. -->
-{#if form?.message === 'stale'}
-	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
-		{m.admin_error_stale()}
-	</p>
-{/if}
+<StaleNotice {form} />
 
 <section class="mb-6">
 	<Panel>

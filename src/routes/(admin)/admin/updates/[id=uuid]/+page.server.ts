@@ -12,7 +12,6 @@ import {
 	setUpdateTranslations,
 	updateUpdateOp
 } from '#lib/server/ops/content/updates.ts';
-import { TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
 import type { OpError } from '#lib/server/ops/errors.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -55,15 +54,11 @@ function publishedAt(value: FormDataEntryValue | null): string | null {
  * one; the default mapping would answer `translations`, which the page shows
  * nowhere.
  */
-function asTheUpdatePageReadsIt(cause: OpError, _event: unknown, input: unknown) {
-	if (cause.code !== 'invalid' || !cause.field) return;
+function asTheUpdatePageReadsIt(cause: OpError) {
+	if (cause.code !== 'invalid' || cause.reason !== 'too_long' || !cause.field) return;
 	const [top, locale, field] = cause.field.split('.');
 	if (top !== 'translations' || !locale || !field) return;
-	const translations = (input as { translations?: Record<string, Record<string, string>> })
-		.translations;
-	if ((translations?.[locale]?.[field] ?? '').length > TRANSLATION_MAX) {
-		return fail<AdminActionFailure>(400, { field, locale, message: 'too-long' });
-	}
+	return fail<AdminActionFailure>(400, { field, locale, message: 'too-long' });
 }
 
 // Every write is an operation (operations spec §Transports): the checks,

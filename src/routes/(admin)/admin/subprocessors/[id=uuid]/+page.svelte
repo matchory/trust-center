@@ -1,4 +1,5 @@
 <script lang="ts">
+	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import SlugField from '#lib/components/admin/SlugField.svelte';
 	import { enhance } from '$app/forms';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -31,11 +32,7 @@
 
 <!-- Either form refused because the record changed since this page loaded:
      a person's edit, or their agent's, landed first. -->
-{#if form?.message === 'stale'}
-	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
-		{m.admin_error_stale()}
-	</p>
-{/if}
+<StaleNotice {form} />
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
 	<!-- The version this page loaded: saving over a newer one is refused

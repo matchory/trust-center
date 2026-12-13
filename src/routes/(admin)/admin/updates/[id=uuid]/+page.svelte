@@ -1,4 +1,5 @@
 <script lang="ts">
+	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import SlugField from '#lib/components/admin/SlugField.svelte';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
@@ -36,11 +37,7 @@
 
 <!-- Any of the page's forms refused because the update changed since this
      page loaded: a person's edit, or their agent's, landed first. -->
-{#if form?.message === 'stale'}
-	<p role="alert" data-testid="stale-edit" class="mb-4 text-sm text-danger">
-		{m.admin_error_stale()}
-	</p>
-{/if}
+<StaleNotice {form} />
 
 <div class="mb-8">
 	<DescriptionList>
@@ -134,7 +131,7 @@
 	</LocaleTabs>
 
 	<!-- Outside the tabs: the locale at fault may be one the operator never opened. -->
-	{#if form?.message === 'too-long'}
+	{#if (form?.field === 'title' || form?.field === 'body') && form?.message === 'too-long'}
 		<p data-testid="translation-too-long" class="mt-3 text-sm text-danger">
 			{m.admin_translation_too_long({ locale: form.locale ?? '' })}
 		</p>

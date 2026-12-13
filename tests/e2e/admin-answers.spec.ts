@@ -173,3 +173,28 @@ test('a workbook that unpacks past the bound is refused with that reason', async
 		'This workbook unpacks to more than 10 MB'
 	);
 });
+
+test('a locale the deployment no longer offers is refused under the locale, not the file', async ({
+	page
+}) => {
+	// Reachable without tampering: an operator who disables a language between
+	// the page loading and the submit. Simulated by offering one nobody enabled.
+	categories.push(
+		await insertAnswerCategory(db, `locale-${suffix}`, { names: { en: `Locale ${suffix}` } })
+	);
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/faq/import');
+	await page.getByTestId('import-file').setInputFiles({
+		name: 'questionnaire.csv',
+		mimeType: 'text/csv',
+		buffer: Buffer.from(`Question,Answer\nLocale ${suffix}?,Yes.\n`)
+	});
+	await page.getByTestId('import-category').selectOption({ label: `Locale ${suffix}` });
+	await page.getByTestId('import-locale').evaluate((select: HTMLSelectElement) => {
+		select.add(new Option('Klingon', 'tlh', true, true));
+	});
+	await page.getByTestId('import-submit').click();
+	// The refusal arriving is what is asserted, under the field it is about.
+	await expect(page.getByText('Choose one of the listed options.')).toBeVisible();
+	await expect(page.getByTestId('import-file-error')).toHaveCount(0);
+});
