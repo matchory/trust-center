@@ -362,6 +362,33 @@ describe('answers.record_outcome', () => {
 		expect(await variantsOf(answerId)).toHaveLength(200);
 	});
 
+	it('variants added at once one below the cap cannot together pass it', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const answerId = await newAnswer();
+		await db.insert(schema.answerVariant).values(
+			Array.from({ length: 199 }, (_, i) => ({
+				answerId,
+				locale: 'en',
+				question: `Filler ${i}`,
+				normalized: `filler ${i}`,
+				source: 'staff'
+			}))
+		);
+
+		const settled = await Promise.allSettled(
+			['First of two', 'Second of two', 'Third of two'].map((text) =>
+				run('answers.add_variant', inConsole(id), {
+					id: answerId,
+					locale: 'en',
+					question: ask(text)
+				})
+			)
+		);
+		expect(settled.filter((s) => s.status === 'fulfilled')).toHaveLength(1);
+		expect(await variantsOf(answerId)).toHaveLength(200);
+	});
+
 	it('rejected_answer lowers acceptance, rejected_match does not, buyer_agent counts for neither', async () => {
 		const id = await person();
 		const answerId = await newAnswer();
