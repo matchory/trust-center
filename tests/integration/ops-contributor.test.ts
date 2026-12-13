@@ -6,6 +6,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import type { RequestEvent } from '@sveltejs/kit';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
 
 /**
@@ -38,20 +39,19 @@ async function modules() {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const schema = await import('../../src/lib/server/db/schema');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
-	const { getOperation, listOperations } = await import('../../src/lib/server/ops/registry');
+	const { getOperation } = await import('../../src/lib/server/ops/registry');
 	const { createGrant } = await import('../../src/lib/server/oauth/grants');
 	const { issueCode, exchangeCode } = await import('../../src/lib/server/oauth/tokens');
-	const { ROLE_RANK } = await import('../../src/lib/server/auth/roles');
+	const { toolName } = await import('../../src/lib/server/mcp/server');
 	return {
 		db: getDb(),
 		schema,
 		runOperation,
 		getOperation,
-		listOperations,
 		createGrant,
 		issueCode,
 		exchangeCode,
-		ROLE_RANK
+		toolName
 	};
 }
 
@@ -60,6 +60,7 @@ type Role = 'admin' | 'approver' | 'contributor';
 const staff: string[] = [];
 const grants: string[] = [];
 const questions: string[] = [];
+const categories: string[] = [];
 let clientRowId: string;
 
 beforeAll(async () => {
@@ -90,6 +91,7 @@ afterAll(async () => {
 	if (questions.length > 0) {
 		await db.delete(schema.answerGap).where(inArray(schema.answerGap.question, questions));
 	}
+	await deleteAnswerCategories(db, categories);
 	if (staff.length > 0) {
 		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
 	}
@@ -162,12 +164,28 @@ const UPDATE = { id: randomUUID() };
 
 describe('contributor operations', () => {
 	it('a contributor can search the library', async () => {
-		const id = await person('contributor');
-		const found = await asConsole(id, 'answers.search', {
-			question: 'Is data encrypted?',
-			locale: 'en'
+		const { db, schema } = await modules();
+		// A phrase of its own, so no other file's answer can be the one found.
+		const phrase = `zephyrquill ${randomUUID().slice(0, 8)}`;
+		const categoryId = await insertAnswerCategory(db, 'contrib-search');
+		categories.push(categoryId);
+		const [seeded] = await db
+			.insert(schema.answer)
+			.values({ slug: `contrib-${randomUUID().slice(0, 12)}`, categoryId, published: true })
+			.returning({ id: schema.answer.id });
+		await db.insert(schema.answerTranslation).values({
+			answerId: seeded!.id,
+			locale: 'en',
+			question: `Do you hold a ${phrase}?`,
+			answer: 'Yes.'
 		});
-		expect(Array.isArray(found)).toBe(true);
+
+		const id = await person('contributor');
+		const found = (await asConsole(id, 'answers.search', {
+			question: `Do you hold a ${phrase}?`,
+			locale: 'en'
+		})) as { answerId: string }[];
+		expect(found.map((candidate) => candidate.answerId)).toContain(seeded!.id);
 	});
 
 	it('a contributor can report a gap', async () => {
@@ -195,24 +213,15 @@ describe('contributor operations', () => {
 	});
 
 	it("a contributor's agent sees only contributor tools", async () => {
-		const { listOperations, ROLE_RANK } = await modules();
 		const sdk = await agentFor(await person('contributor'), 'contributor');
 		const { tools } = await sdk.listTools();
 		const names = tools.map((tool) => tool.name).sort();
 
-		const expected = listOperations()
-			.filter((op) => ROLE_RANK[op.role] === 0 && op.agent !== 'never')
-			.map((op) => op.name.replaceAll('.', '_'))
-			.sort();
-		expect(names).toEqual(expected);
-		expect(names).toEqual(
-			expect.arrayContaining([
-				'answers_list',
-				'answers_get',
-				'answers_search',
-				'answers_report_gap'
-			])
-		);
+		// The literal four, not a rule derived the way the implementation derives
+		// it: an operation lowered to contributor by mistake must fail here.
+		const { getOperation, toolName } = await modules();
+		const four = ['answers.list', 'answers.get', 'answers.search', 'answers.report_gap'];
+		expect(names).toEqual(four.map((name) => toolName(getOperation(name)!)).sort());
 
 		const refused = await sdk.callTool({ name: 'answers_update', arguments: UPDATE });
 		expect(refused.isError).toBe(true);

@@ -76,7 +76,7 @@ refusal is recorded in the audit log.
 | `OIDC_CLIENT_SECRET` | yes | — | Confidential client secret. |
 | `OIDC_ADMIN_GROUP` | yes | — | Group whose members get the `admin` role. |
 | `OIDC_APPROVER_GROUP` | no | — | Group whose members get the `approver` role. Leave unset if you do not separate the two. |
-| `OIDC_CONTRIBUTOR_GROUP` | no | — | Group whose members get the `contributor` role: they read the answer library and, through an agent when agents are enabled, report gaps; they reach no other console page. Leave unset if nobody needs it. |
+| `OIDC_CONTRIBUTOR_GROUP` | no | — | Group whose members get the `contributor` role: they read the answer library and, through an agent when agents are enabled, report gaps. Besides the library they reach only their own Agents page and an agent's consent page. Leave unset if nobody needs it. |
 | `OIDC_GROUPS_CLAIM` | no | `groups` | Claim your IdP returns group memberships under. Entra ID uses `roles` for app roles. |
 | `OIDC_USERNAME_CLAIM` | no | `preferred_username` | Claim holding the sign-in name that SCIM's `userName` is matched against. Stored at every sign-in, so SCIM can reach someone who signed in before it was set up, though not a session from before the upgrade that added SCIM — see §15. |
 | `OIDC_SCOPES` | no | `openid email profile` | Scopes requested at sign-in, space-separated. Must include `openid`. Add `groups` for issuers that release group memberships only under that scope, such as Authentik and Dex; Entra ID refuses it. |
@@ -199,7 +199,10 @@ you set `OIDC_SCOPES`.
 2. **App roles:** create two roles whose **Value** is, for example,
    `trust-center-admins` and `trust-center-approvers`, and assign users or
    groups to them under **Enterprise applications → Users and groups**. The ID
-   token lists each assigned role's value under `roles`.
+   token lists each assigned role's value under `roles`. A third role, with
+   **Value** `trust-center-contributors`, is optional: create it the same way
+   if some people should only read the answer library, and leave
+   `OIDC_CONTRIBUTOR_GROUP` out of the example below if you do not.
 3. **Token configuration → Add optional claim → ID → `email`.** Sign-in is
    refused without an `email` claim, and Entra only sends one for accounts
    with a mail address.
@@ -2410,6 +2413,9 @@ For a document that includes setting its status and uploading and deleting its
 files. For an agreement it includes creating a version and writing its text;
 importing a text from a file is a console action only, and an agent cannot
 delete an agreement.
+
+A contributor's agent is the exception: it can only read and search the answer
+library and report gaps, and no other tool is offered to it.
 
 - **Publishing waits for the person.** These are not done when an agent asks.
   They appear under **Waiting for you** on the console's Agents page and on the

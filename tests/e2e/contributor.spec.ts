@@ -196,6 +196,20 @@ test('switches the theme', async ({ page }) => {
 	expect(response.headers()['location']).toBe('/en/admin/library');
 });
 
+test('is not promised that publishing waits for them on the agents page', async ({ page }) => {
+	await signInAsContributor(page);
+	await gotoAdmin(page, '/en/admin/agents');
+	// The intro first: an absence alone passes on a page still loading.
+	await expect(page.getByTestId('agents-intro')).toContainText('AI agents you connected');
+	await expect(page.getByTestId('agents-intro-confirm')).toHaveCount(0);
+});
+
+test("an approver's agents page still says publishing waits for them", async ({ page }) => {
+	await signInAsApprover(page);
+	await gotoAdmin(page, '/en/admin/agents');
+	await expect(page.getByTestId('agents-intro-confirm')).toBeVisible();
+});
+
 test('sees only their own agents', async ({ page }) => {
 	await signInAsContributor(page);
 	const [me] = await db
