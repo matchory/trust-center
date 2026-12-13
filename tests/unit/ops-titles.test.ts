@@ -3,21 +3,18 @@ import { listOperations } from '../../src/lib/server/ops/index';
 
 // A client labels a tool by its title and falls back to the name, so a title
 // that is the name in other clothes ("Document categories create") is the
-// failure this pins (operations spec §Transports).
-const VERBS = [
-	'List',
-	'Get',
-	'Create',
-	'Edit',
-	'Update',
-	'Set',
-	'Delete',
-	'Upload',
-	'Publish',
-	'Retire',
-	'Search'
-];
-const LEADS_WITH_VERB = new RegExp(`^(${VERBS.join('|')}) `);
+// failure this pins (operations spec §Transports). It is checked as that, and
+// not through an allow-list of leading verbs: the list made new operations take
+// the nearest listed verb ("Create answer outcome" for recording one) or grow
+// by hand.
+const TITLE_MAX = 40;
+
+// A capitalised first word and at least one more; no trailing period.
+const SHAPE = /^[A-Z][a-z-]* \S.*[^.]$/;
+
+function isNameInOtherClothes(title: string, name: string): boolean {
+	return title.toLowerCase() === name.replace(/[_.]/g, ' ');
+}
 
 describe('operation titles', () => {
 	const operations = listOperations();
@@ -31,16 +28,24 @@ describe('operation titles', () => {
 		expect(new Set(titles).size).toBe(titles.length);
 	});
 
-	it('the verb rule refuses a name in other clothes', () => {
-		expect('Document categories create').not.toMatch(LEADS_WITH_VERB);
-		expect('Create document category').toMatch(LEADS_WITH_VERB);
+	it('the rules refuse a name in other clothes and accept a sentence', () => {
+		expect(isNameInOtherClothes('Document categories create', 'document_categories.create')).toBe(
+			true
+		);
+		expect(isNameInOtherClothes('Create document category', 'document_categories.create')).toBe(
+			false
+		);
+		expect('Create document category.').not.toMatch(SHAPE);
+		expect('create document category').not.toMatch(SHAPE);
+		expect('Record answer outcome').toMatch(SHAPE);
 	});
 
-	it('every title starts with a verb from the allow-list, and is not a name in disguise', () => {
+	it('every title is a short sentence-case phrase, and not a name in disguise', () => {
 		for (const op of operations) {
-			expect(op.title, op.name).toMatch(LEADS_WITH_VERB);
+			expect(op.title, op.name).toMatch(SHAPE);
+			expect(op.title.length, op.name).toBeLessThanOrEqual(TITLE_MAX);
 			expect(op.title, op.name).not.toMatch(/[_.]/);
-			expect(op.title, op.name).not.toBe(op.name);
+			expect(isNameInOtherClothes(op.title, op.name), op.name).toBe(false);
 		}
 	});
 });
