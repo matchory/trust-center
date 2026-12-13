@@ -125,7 +125,7 @@ test('the form names its two groups, preselects every topic and says what happen
 		'Used only for these notifications.'
 	);
 	await expect(page.locator('main')).toContainText(
-		'We send a confirmation email first. Every notification includes a link to change your topics or unsubscribe.'
+		'We email this address first, so nobody can subscribe someone else. Every notification includes a link to change your topics or unsubscribe.'
 	);
 	await expect(page.getByTestId('subscribe-submit')).toHaveText('Subscribe');
 	expect(await page.context().cookies()).toHaveLength(0);
