@@ -85,3 +85,34 @@ test('with agents off, a preflight to an agent path is a 404 with no CORS header
 	expect(response.status()).toBe(404);
 	expect(response.headers()['access-control-allow-origin']).toBeUndefined();
 });
+
+test('with agents off, a request in the 2026-07-28 shape is a 404', async ({ request }) => {
+	// That era is served by a second handler inside the route; the gate is in
+	// front of the route, so it must refuse this shape as it refuses the other.
+	for (const path of ['/mcp', '/%6Dcp']) {
+		const response = await request.fetch(path, {
+			method: 'POST',
+			headers: {
+				authorization: 'Bearer tca_any',
+				'content-type': 'application/json',
+				accept: 'application/json, text/event-stream',
+				'mcp-protocol-version': '2026-07-28',
+				'mcp-method': 'server/discover'
+			},
+			data: {
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'server/discover',
+				params: {
+					_meta: {
+						'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+						'io.modelcontextprotocol/clientInfo': { name: 'agent', version: '1.0.0' },
+						'io.modelcontextprotocol/clientCapabilities': {}
+					}
+				}
+			},
+			maxRedirects: 0
+		});
+		expect(response.status(), path).toBe(404);
+	}
+});
