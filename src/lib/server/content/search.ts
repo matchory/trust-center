@@ -181,7 +181,7 @@ function vectors(title: SQL, body: SQL): SQL {
  * survives; a 512-character run was never something a visitor searches for.
  * Three bounded pieces because a Postgres regex repeats at most 255 times.
  */
-function indexable(text: SQL): SQL {
+export function indexable(text: SQL): SQL {
 	return sql`regexp_replace(coalesce(${text}, ''), '\\S{255}\\S{255}\\S{2,}', ' ', 'g')`;
 }
 

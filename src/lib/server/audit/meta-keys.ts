@@ -237,11 +237,49 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'document_category.deleted': ['name'],
 
 	// --- FAQ answers ---------------------------------------------------------
-	'answer.created': ['name', 'slug', 'category'],
-	// `confirmedVia` when a person confirmed an agent's change of visibility
-	// (operations spec §Agent modes).
-	'answer.updated': ['name', 'slug', 'category', 'visibility', 'position', 'confirmedVia'],
-	'answer.published': ['name', 'slug', 'category', 'visibility', 'position', 'confirmedVia'],
+	'answer_category.created': ['name', 'slug'],
+	'answer_category.updated': ['name'],
+	'answer_category.deleted': ['name'],
+	// `imported` when the answer came in through the import of a past
+	// questionnaire rather than being written.
+	'answer.created': ['name', 'slug', 'categoryId', 'tier', 'imported'],
+	// `confirmedVia` when a person confirmed an agent's publish, withdrawal or
+	// tier change of a published answer (operations spec §Agent modes).
+	// `ownerStaffId` is a staff id, not requester data.
+	'answer.updated': [
+		'name',
+		'slug',
+		'categoryId',
+		'published',
+		'tier',
+		'position',
+		'ownerStaffId',
+		'reviewIntervalDays',
+		'confirmedVia'
+	],
+	'answer.published': [
+		'name',
+		'slug',
+		'categoryId',
+		'published',
+		'tier',
+		'position',
+		'ownerStaffId',
+		'reviewIntervalDays',
+		'confirmedVia'
+	],
+	// Review and auto-send approval: who and when are the row's own columns and
+	// the event's actor; `confirmedVia` when a person confirmed an agent's.
+	'answer.reviewed': ['name', 'confirmedVia'],
+	'answer.auto_send_approved': ['name', 'confirmedVia'],
+	'answer.auto_send_revoked': ['name', 'confirmedVia'],
+	// Variants, references and framework mappings: the question text and the
+	// targets are the rows' own; the event says which answer, in which locale,
+	// and how many.
+	'answer.variant_added': ['name', 'locale'],
+	'answer.variant_deleted': ['name', 'locale'],
+	'answer.references_set': ['name', 'count'],
+	'answer.framework_refs_set': ['name', 'count'],
 	'answer.translation.updated': ['name', 'locales'],
 	'answer.deleted': ['name', 'confirmedVia'],
 

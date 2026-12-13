@@ -159,7 +159,7 @@ describe('operations parity', () => {
 		);
 		// Every exported action is a `formAction(…)`, with two exemptions. A
 		// multipart upload, which `formAction` cannot carry, is hand-written over
-		// `runOperation`, so it still goes through the same checks and the same
+		// `runConsoleOperation`, so it still goes through the same checks and the same
 		// audit. An agreement body's import writes nothing: it hands the text
 		// back for `saveBody` to write, so it has no operation to run.
 		const uploads = file.includes('documents/[id=uuid]') ? ['uploadFile'] : [];
@@ -171,6 +171,6 @@ describe('operations parity', () => {
 		const wrapped = [...actions.matchAll(/^\t(\w+): formAction\(/gm)].map((match) => match[1]);
 		expect(names.length).toBeGreaterThan(0);
 		expect(wrapped).toEqual(names);
-		if (uploads.length > 0) expect(source).toMatch(/runOperation\(/);
+		if (uploads.length > 0) expect(source).toMatch(/runConsoleOperation\(/);
 	});
 });

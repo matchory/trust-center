@@ -53,13 +53,6 @@ rests on argument rather than a run, it says so.
   was expected) and passed in the next full run. Not reproduced is not fixed. What to do: run it
   with `--sequence.shuffle.files --sequence.shuffle.tests` and in combination with the files that
   write audit-sink state, and find the leftover row.
-- **`FAQ-CATEGORY-LOCALE` — an FAQ category is one string, shown in every locale.**
-  `answer.category` is plain text, and the FAQ page renders it verbatim as the group heading
-  (`src/routes/(portal)/faq/+page.svelte`), so a German visitor reads the English heading. Found
-  in the first content import (12 Dec 2026): "Data protection", "Security", "AI" and "Contact"
-  have no German. What to do: decide between translatable FAQ categories (a table with a
-  translation per locale, like document categories) and a translation on the answer; either
-  needs a migration and a change to `answers.create`/`update`, whose `category` names a group.
 - **`POSTURE-LINK-CERTIFICATIONS` — a posture statement cannot point at the certifications.**
   `PORTAL_SECTION_KEYS` has no certifications entry, because certifications have no page of
   their own: they are a band on the portal's home page. The ISO/IEC 27001 statement was imported
@@ -79,6 +72,24 @@ The specs they cite are not in the repository; the entry is the record.
   state.** Judged correct in the analytics review (a list of labelled zeros — Submitted 0 … Granted 0
   — explains itself where a blank list does not) and confirmed by the owner on 2026-12-09. Moved here
   from Open so the choice reads as one.
+
+- **`ANSWER-SEARCH-SCAN` — library search scores every answer on every call.** `searchLibrary`
+  evaluates the framework, exact, variant and full-text matches per answer row, with no index to
+  narrow it first. Deliberate: a library is hundreds of answers, not millions, and one statement
+  keeps the ranking in one place. It waits for a library where a call is measurably slow.
+
+- **`ANSWER-EXACT-COLLATION` — a non-ASCII canonical question can lose its exact match.** Search
+  normalises the canonical question in SQL, and `lower()` folds only ASCII when the database's
+  collation is C, so `ÜBERMITTLUNG` stays upper case where `normalizeQuestion` folds it, and the
+  answer is found by its words instead of ranked as an exact match. Variants are stored normalised and are not affected. It
+  waits because the text match still finds the answer, only lower. What to do: store a normalised
+  question on `answer_translation`, written by the same `normalizeQuestion`, and compare on it.
+
+- **`M2-ANSWER-NOTES` — two things M2 (inquiries) must settle before it sends anything.**
+  - The questionnaire export must pass imported text through `src/lib/server/csv.ts`'s formula
+    guard: an import keeps `=HYPERLINK(…)` verbatim by design, so the export is where it is defused.
+  - `buyer_agent` outcomes must never add or delete variants: search ignores them today, and a
+    buyer's agent shaping what the library matches would be a way in from outside.
 
 - **Phases 5, 6 and 7 of the original design**, decomposed on 2026-09-07 into four deliveries rather
   than three — `specs/2026-08-28-trust-center-design.md` §11. They were never on this list, which was
@@ -184,6 +195,13 @@ The specs they cite are not in the repository; the entry is the record.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-12
+
+**`FAQ-CATEGORY-LOCALE` — an FAQ category was one string, shown in every locale.** Categories are a
+table with a name per locale, like document categories (2786ede4, migration `0049_answer_library`,
+which turned each distinct `answer.category` string into a category). The FAQ page shows the
+reader's locale, falls back to the default and says so on the heading.
 
 ### Closed 2026-12-11
 

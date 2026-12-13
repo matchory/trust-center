@@ -14,7 +14,8 @@ const VERBS = [
 	'Delete',
 	'Upload',
 	'Publish',
-	'Retire'
+	'Retire',
+	'Search'
 ];
 const LEADS_WITH_VERB = new RegExp(`^(${VERBS.join('|')}) `);
 

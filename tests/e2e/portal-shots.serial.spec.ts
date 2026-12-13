@@ -377,11 +377,11 @@ const STATES: [name: string, visit: (v: Visit) => Promise<void | (() => Promise<
 		'not-found',
 		async ({ page, locale }) => {
 			const ids = seed!.answers.publicIds;
-			await db.update(answer).set({ visibility: 'internal' }).where(inArray(answer.id, ids));
+			await db.update(answer).set({ published: false }).where(inArray(answer.id, ids));
 			await page.goto(`/${locale}/faq`);
 			await expect(page.getByTestId('portal-error')).toBeVisible();
 			return async () => {
-				await db.update(answer).set({ visibility: 'public' }).where(inArray(answer.id, ids));
+				await db.update(answer).set({ published: true }).where(inArray(answer.id, ids));
 			};
 		}
 	]

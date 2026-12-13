@@ -2,6 +2,9 @@ import { eq, like } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	answer,
+	answerCategory,
+	answerCategoryTranslation,
 	auditEvent,
 	certification,
 	control,
@@ -29,6 +32,9 @@ test.afterAll(async () => {
 	await db.delete(postureStatement).where(like(postureStatement.slug, `hosting-${suffix}%`));
 	await db.delete(certification).where(eq(certification.slug, `soc-2-${suffix}`));
 	await db.delete(control).where(like(control.slug, `taken-%-${suffix}`));
+	// The answer before its category, which is RESTRICT while it holds one.
+	await db.delete(answer).where(eq(answer.slug, `faq-${suffix}`));
+	await db.delete(answerCategory).where(eq(answerCategory.slug, `infrastructure-${suffix}`));
 	await closeDb();
 });
 
@@ -67,7 +73,12 @@ test('a form for a record that is gone changes nothing and records nothing', asy
 
 	const saved = await page.request.post(`/en/admin/faq/${gone}?/saveMeta`, {
 		headers: { ...headers, accept: 'text/html' },
-		form: { slug: 'gone-answer', category: 'security', visibility: 'internal', position: '0' }
+		form: {
+			slug: 'gone-answer',
+			categoryId: '00000000-0000-4000-8000-000000000002',
+			tier: 'request',
+			position: '0'
+		}
 	});
 	expect(saved.status()).toBe(404);
 
@@ -218,29 +229,49 @@ test('an admin can publish a subprocessor and see it on the portal', async ({ pa
 	await expect(row).toContainText('Deutschland');
 });
 
-test('an answer stays off the FAQ until it is made public', async ({ page }) => {
+test('an answer stays off the FAQ until it is published on the public tier', async ({ page }) => {
+	const [category] = await db
+		.insert(answerCategory)
+		.values({ slug: `infrastructure-${suffix}` })
+		.returning({ id: answerCategory.id });
+	await db.insert(answerCategoryTranslation).values([
+		{ categoryId: category!.id, locale: 'de', name: `Infrastruktur ${suffix}` },
+		{ categoryId: category!.id, locale: 'en', name: `Infrastructure ${suffix}` }
+	]);
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/faq/new');
 	await page.getByTestId('answer-question').fill(`faq-${suffix}`);
 	await page.getByTestId('answer-answer').fill('In Deutschland, bei Hetzner.');
-	await page.getByTestId('answer-category').fill('infrastructure');
+	await page.getByTestId('answer-category').selectOption({ label: `Infrastruktur ${suffix}` });
 	await page.getByTestId('answer-create').click();
 	await expect(page).toHaveURL(/\/admin\/faq\/[0-9a-f-]{36}$/);
 	await expect(page.getByTestId('translation-answer-de')).toHaveValue(
 		'In Deutschland, bei Hetzner.'
 	);
 
-	// Answers start internal, so a translated answer is still not on the portal.
+	// Answers start unpublished, so a translated answer is still not on the portal.
 	await page.goto('/de/faq');
 	await expect(page.getByTestId(`answer-faq-${suffix}`)).toHaveCount(0);
 
+	// Published on a gated tier is still not on the public page.
 	await page.goBack();
-	await page.getByTestId('answer-visibility').selectOption('public');
+	const editor = page.url();
+	await page.getByTestId('answer-published').check();
+	await submitAndWait(page, 'answer-save-meta', '?/saveMeta');
+	await page.goto('/de/faq');
+	await expect(page.getByTestId(`answer-faq-${suffix}`)).toHaveCount(0);
+
+	// Loaded afresh rather than through history, which would offer the form as
+	// it was before the save, with the version that save made stale.
+	await gotoAdmin(page, editor);
+	await page.getByTestId('answer-tier').selectOption('public');
 	await submitAndWait(page, 'answer-save-meta', '?/saveMeta');
 
 	await page.goto('/de/faq');
-	await expect(page.getByTestId(`answer-faq-${suffix}`)).toContainText(
+	const section = page.getByTestId(`faq-category-infrastructure-${suffix}`);
+	await expect(section.getByRole('heading')).toHaveText(`Infrastruktur ${suffix}`);
+	await expect(section.getByTestId(`answer-faq-${suffix}`)).toContainText(
 		'In Deutschland, bei Hetzner.'
 	);
 });

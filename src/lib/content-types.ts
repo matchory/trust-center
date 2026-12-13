@@ -16,8 +16,26 @@ export type ControlStatus = (typeof CONTROL_STATUSES)[number];
  */
 export const SHOWN_CONTROL_STATUSES = ['implemented', 'in_progress', 'planned'] as const;
 export type ShownControlStatus = (typeof SHOWN_CONTROL_STATUSES)[number];
-export const ANSWER_VISIBILITIES = ['public', 'internal'] as const;
-export type AnswerVisibility = (typeof ANSWER_VISIBILITIES)[number];
+/**
+ * An answer's tiers are the documents' tiers, so "who may read this" means one
+ * thing across the portal. There is no `internal` tier: an answer nobody has
+ * published is staff-only whatever its tier says.
+ */
+export const ANSWER_TIERS = DOCUMENT_TIERS;
+export type AnswerTier = DocumentTier;
+export const isAnswerTier = (value: string): value is AnswerTier =>
+	(ANSWER_TIERS as readonly string[]).includes(value);
+export const ANSWER_OUTCOMES = ['accepted', 'edited', 'rejected_match', 'rejected_answer'] as const;
+export const FRAMEWORKS = ['caiq-v4', 'hecvat'] as const;
+export type Framework = (typeof FRAMEWORKS)[number];
+/** Each framework's own name, a proper name and so the same in every locale. */
+export const FRAMEWORK_NAMES: Record<Framework, string> = {
+	'caiq-v4': 'CAIQ v4',
+	hecvat: 'HECVAT'
+};
+export const ANSWER_REFERENCE_KINDS = ['control', 'document', 'certification'] as const;
+export type AnswerReferenceKind = (typeof ANSWER_REFERENCE_KINDS)[number];
+export const DEFAULT_REVIEW_INTERVAL_DAYS = 365;
 export const UPDATE_KINDS = ['document', 'subprocessor', 'certification', 'advisory'] as const;
 export type UpdateKind = (typeof UPDATE_KINDS)[number];
 export const POSTURE_STATUSES = ['none', 'current', 'on_request'] as const;

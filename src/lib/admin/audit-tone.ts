@@ -28,6 +28,8 @@ export const AUDIT_VERB_TONE = {
 	// Something came into being, was granted, or succeeded.
 	approved: 'ok',
 	asserted: 'ok',
+	auto_send_approved: 'ok',
+	variant_added: 'ok',
 	// Claude collected an access token with an identity assertion.
 	assertion_exchanged: 'ok',
 	// An agent collected the tokens its person consented to.
@@ -49,6 +51,8 @@ export const AUDIT_VERB_TONE = {
 	// of service, and A6 draws take-down as a danger block — one word, one tone,
 	// across two screens.
 	archived: 'danger',
+	// A person took back permission to send an answer without review.
+	auto_send_revoked: 'danger',
 	// An agent reached for what its person may not do.
 	call_refused: 'danger',
 	// A code, a refresh token or an access token this server issued,
@@ -88,6 +92,10 @@ export const AUDIT_VERB_TONE = {
 	// theft can be traced in hindsight, not to flag every burst as one.
 	refresh_reissued: 'neutral',
 	requested: 'neutral',
+	reviewed: 'neutral',
+	references_set: 'neutral',
+	framework_refs_set: 'neutral',
+	variant_deleted: 'neutral',
 	response_time_set: 'neutral',
 	sign_in_requested: 'neutral',
 	signed_out: 'neutral',

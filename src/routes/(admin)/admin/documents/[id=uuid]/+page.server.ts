@@ -9,8 +9,12 @@ import { auditHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDocumentForAdmin, listCategories } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
-import { formAction, formFailure, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	formAction,
+	formFailure,
+	runConsoleOperation,
+	translationsFromForm
+} from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteDocumentFileOp,
 	deleteDocumentOp,
@@ -20,7 +24,6 @@ import {
 	uploadDocumentFile
 } from '#lib/server/ops/content/documents.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
-import { runOperation } from '#lib/server/ops/run.ts';
 import { readUpload, UploadRejected } from '#lib/server/upload.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -133,19 +136,14 @@ export const actions: Actions = {
 		}
 
 		try {
-			await runOperation(
-				uploadDocumentFile,
-				{ staffId: event.locals.staff!.id, via: { kind: 'console' } },
-				{
-					documentId: event.params.id,
-					locale,
-					filename: upload.filename,
-					contentBase64: Buffer.from(upload.bytes).toString('base64'),
-					validFrom: optionalDate(form.get('validFrom')),
-					validUntil: optionalDate(form.get('validUntil'))
-				},
-				{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
-			);
+			await runConsoleOperation(event, uploadDocumentFile, {
+				documentId: event.params.id,
+				locale,
+				filename: upload.filename,
+				contentBase64: Buffer.from(upload.bytes).toString('base64'),
+				validFrom: optionalDate(form.get('validFrom')),
+				validUntil: optionalDate(form.get('validUntil'))
+			});
 		} catch (cause) {
 			// Any refusal of the input renders in the pane the person uploaded
 			// from: a filename too long or a date that is not one has no field

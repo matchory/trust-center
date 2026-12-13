@@ -4,6 +4,8 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessRule,
 	answer,
+	answerCategory,
+	answerCategoryTranslation,
 	auditEvent,
 	documentCategory,
 	document,
@@ -52,10 +54,22 @@ test.beforeAll(async () => {
 	// An empty section answers 404 (portal design spec §6.1), and the cookie case
 	// below asserts `/de/faq` renders: it needs a public answer of its own rather
 	// than whichever spec happened to publish one first.
+	const [answerCategoryRow] = await db
+		.insert(answerCategory)
+		.values({ slug: 'security-fixture' })
+		.returning({ id: answerCategory.id });
+	await db.insert(answerCategoryTranslation).values(
+		['de', 'en'].map((locale) => ({
+			categoryId: answerCategoryRow!.id,
+			locale,
+			name: 'Security fixture'
+		}))
+	);
 	const answerId = await createAnswer(db, {
 		slug: 'security-fixture-answer',
-		category: 'security',
-		visibility: 'public'
+		categoryId: answerCategoryRow!.id,
+		published: true,
+		tier: 'public'
 	});
 	for (const locale of ['de', 'en']) {
 		await setAnswerTranslation(db, answerId, locale, {
@@ -100,6 +114,7 @@ test.afterAll(async () => {
 		await db.delete(document).where(eq(document.slug, 'nda-fixture'));
 		await db.delete(documentCategory).where(eq(documentCategory.slug, 'security-fixture'));
 		await db.delete(answer).where(eq(answer.slug, 'security-fixture-answer'));
+		await db.delete(answerCategory).where(eq(answerCategory.slug, 'security-fixture'));
 	} finally {
 		await closeDb();
 	}

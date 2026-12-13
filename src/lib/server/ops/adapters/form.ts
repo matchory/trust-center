@@ -1,7 +1,8 @@
 import { error, fail, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
+import type { z } from 'zod';
 import type { AdminActionFailure } from '../../admin/actions';
 import { clientIp } from '../../http/client-ip';
-import type { AnyOperation } from '../define';
+import type { AnyOperation, Operation } from '../define';
 import { OpError } from '../errors';
 import { runOperation } from '../run';
 
@@ -71,6 +72,25 @@ export function translationsFromForm(
 
 type AdminEvent = Pick<RequestEvent, 'request' | 'locals' | 'getClientAddress' | 'params'>;
 
+/**
+ * An operation run by the person signed in to the console, as `formAction`
+ * runs it, for a page that reads through one or takes what a form cannot
+ * carry. The output is the operation's own type: the runner returns it as it
+ * comes from `run`.
+ */
+export async function runConsoleOperation<I extends z.ZodType, O extends z.ZodType, C>(
+	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
+	op: Operation<I, O, C>,
+	input: unknown
+): Promise<z.infer<O>> {
+	return (await runOperation(
+		op,
+		{ staffId: event.locals.staff!.id, via: { kind: 'console' } },
+		input,
+		{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
+	)) as z.infer<O>;
+}
+
 interface FormActionOptions {
 	/**
 	 * The operation's input, from the submitted form and the route. It may
@@ -112,12 +132,7 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 		let result: unknown;
 		const input = await opts.read(form, event);
 		try {
-			result = await runOperation(
-				op,
-				{ staffId: event.locals.staff!.id, via: { kind: 'console' } },
-				input,
-				{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
-			);
+			result = await runConsoleOperation(event, op, input);
 		} catch (cause) {
 			if (opts.onNotFound && cause instanceof OpError && cause.code === 'not_found') {
 				opts.onNotFound(event);

@@ -3,6 +3,10 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	answer as answerTable,
+	answerCategory,
+	answerCategoryTranslation,
+	answerTranslation,
 	controlEvidence,
 	document as documentTable,
 	documentFile,
@@ -657,6 +661,41 @@ test.describe('questions page', () => {
 			'Yearly, by an independent firm'
 		]) {
 			await expect(page.getByText(text)).toBeVisible();
+		}
+	});
+
+	test('a heading named only in another language says so', async ({ page }) => {
+		const [category] = await db
+			.insert(answerCategory)
+			.values({ slug: 'nur-deutsch', position: 99 })
+			.returning({ id: answerCategory.id });
+		try {
+			await db
+				.insert(answerCategoryTranslation)
+				.values({ categoryId: category!.id, locale: 'de', name: 'Nur auf Deutsch' });
+			const [item] = await db
+				.insert(answerTable)
+				.values({
+					slug: 'nur-deutsch-frage',
+					categoryId: category!.id,
+					published: true,
+					tier: 'public'
+				})
+				.returning({ id: answerTable.id });
+			await db.insert(answerTranslation).values({
+				answerId: item!.id,
+				locale: 'en',
+				question: 'Is this heading translated?',
+				answer: 'Not yet.'
+			});
+
+			await page.goto('/en/faq');
+			const heading = page.getByTestId('faq-category-nur-deutsch').getByRole('heading');
+			await expect(heading).toContainText('Nur auf Deutsch');
+			await expect(heading.getByTestId('fallback-notice')).toHaveAttribute('lang', 'de');
+		} finally {
+			await db.delete(answerTable).where(eq(answerTable.categoryId, category!.id));
+			await db.delete(answerCategory).where(eq(answerCategory.id, category!.id));
 		}
 	});
 

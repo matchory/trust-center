@@ -9,7 +9,9 @@ off until you configure it, and goes only to destinations you name (§9).
 
 - **Docker** with Compose v2.
 - **Postgres 19.** `compose.yaml` provides one; point `DATABASE_URL` at
-  your own instead if you already run a managed database.
+  your own instead if you already run a managed database. The database must be
+  created with UTF8 encoding: a migration and library search normalise text with `normalize()`,
+  which Postgres refuses in any other.
 - **An OIDC issuer** that can return group memberships — Keycloak, Authentik,
   Entra ID, Okta, and Google Workspace all work. Staff roles come from groups,
   so there is no local account store and no password to manage.
@@ -440,6 +442,16 @@ now accept (table, row id, column, length and the bound, never the value) and
 exits 1 if there is one. Such a record still shows, but an edit from the
 console or an agent that sends the value back is refused until it is
 shortened.
+
+**Before upgrading to the version that adds the answer library** (migration
+`0049_answer_library`), check that the database is UTF8 (§1). The bundled
+Postgres is; for your own server, run `SHOW server_encoding;` against the
+trust center's database. The migration calls `normalize()`, which Postgres
+refuses in any other encoding, so on a database created as `SQL_ASCII` or
+`LATIN1` the migration fails at start and the server exits instead of serving.
+A database's encoding cannot be changed in place: dump it, create a UTF8
+database, restore into that and follow §6's steps for a restored database,
+then upgrade.
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.

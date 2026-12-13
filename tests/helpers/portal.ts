@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { inArray } from 'drizzle-orm';
 import {
 	answer,
+	answerCategory,
+	answerCategoryTranslation,
 	answerTranslation,
 	certification,
 	certificationTranslation,
@@ -42,7 +44,7 @@ export interface PortalSeed {
 		controls: { id: string; slug: string; status: string }[];
 	}[];
 	subprocessors: { id: string; slug: string }[];
-	answers: { publicIds: string[]; publicSlugs: string[]; internalId: string };
+	answers: { categoryId: string; publicIds: string[]; publicSlugs: string[]; internalId: string };
 	updates: { id: string; slug: string; kind: string }[];
 }
 
@@ -65,6 +67,7 @@ export async function seedPortal(db: Db, opts: { documents?: number } = {}): Pro
 		certifications: [],
 		controlGroups: [],
 		subprocessors: [],
+		answerCategories: [],
 		answers: [],
 		updates: []
 	};
@@ -87,6 +90,7 @@ interface SeededIds {
 	certifications: string[];
 	controlGroups: string[];
 	subprocessors: string[];
+	answerCategories: string[];
 	answers: string[];
 	updates: string[];
 }
@@ -493,6 +497,16 @@ async function insertPortal(
 			}
 		}
 	];
+	const [answerCategoryRow] = await db
+		.insert(answerCategory)
+		.values({ slug: slug('security') })
+		.returning({ id: answerCategory.id });
+	const answerCategoryId = answerCategoryRow!.id;
+	made.answerCategories.push(answerCategoryId);
+	await db.insert(answerCategoryTranslation).values([
+		{ categoryId: answerCategoryId, locale: 'en', name: 'Security' },
+		{ categoryId: answerCategoryId, locale: 'de', name: 'Sicherheit' }
+	]);
 	const publicIds: string[] = [];
 	const publicSlugs: string[] = [];
 	let internalId = '';
@@ -501,8 +515,9 @@ async function insertPortal(
 			.insert(answer)
 			.values({
 				slug: slug(def.base),
-				category: 'security',
-				visibility: def.public ? 'public' : 'internal',
+				categoryId: answerCategoryId,
+				published: def.public,
+				tier: def.public ? 'public' : 'request',
 				position
 			})
 			.returning({ id: answer.id, slug: answer.slug });
@@ -599,7 +614,7 @@ async function insertPortal(
 		extraDocuments,
 		controlGroups,
 		subprocessors,
-		answers: { publicIds, publicSlugs, internalId },
+		answers: { categoryId: answerCategoryId, publicIds, publicSlugs, internalId },
 		updates
 	};
 }
@@ -695,9 +710,12 @@ export async function cleanupPostureStatements(db: Db, ids: string[]): Promise<v
  * - control_group: control (`cascade`), which cascades control_translation and
  *   control_evidence; control_group_translation (`cascade`).
  * - subprocessor: subprocessor_translation and update_post_subprocessor (`cascade`).
- * - answer: answer_translation (`cascade`).
+ * - answer: answer_translation, answer_variant, answer_outcome,
+ *   answer_reference and answer_framework_ref (`cascade`).
+ * - answer_category: answer (`restrict`, so it is deleted after its answers)
+ *   and answer_category_translation (`cascade`).
  * - update_post: update_post_translation and update_post_subprocessor (`cascade`).
- * Everything above cascades, so a row a spec adds beneath a seeded one (a grant
+ * Everything above but answer_category's answers cascades, so a row a spec adds beneath a seeded one (a grant
  * on a seeded document, say) goes with it; the order below still names parents
  * after children so a later non-cascading reference fails here and not silently.
  */
@@ -713,6 +731,7 @@ export async function cleanupPortal(db: Db, seed: PortalSeed): Promise<void> {
 		certifications: seed.certifications.map((item) => item.id),
 		controlGroups: seed.controlGroups.map((item) => item.id),
 		subprocessors: seed.subprocessors.map((item) => item.id),
+		answerCategories: [seed.answers.categoryId],
 		answers: [...seed.answers.publicIds, seed.answers.internalId],
 		updates: seed.updates.map((item) => item.id)
 	});
@@ -740,6 +759,9 @@ async function deleteSeeded(db: Db, ids: SeededIds): Promise<void> {
 		await db.delete(subprocessor).where(inArray(subprocessor.id, ids.subprocessors));
 	}
 	if (ids.answers.length > 0) await db.delete(answer).where(inArray(answer.id, ids.answers));
+	if (ids.answerCategories.length > 0) {
+		await db.delete(answerCategory).where(inArray(answerCategory.id, ids.answerCategories));
+	}
 	if (ids.controlGroups.length > 0) {
 		await db.delete(controlGroup).where(inArray(controlGroup.id, ids.controlGroups));
 	}

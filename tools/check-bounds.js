@@ -124,12 +124,6 @@ export const CHECKS = [
 
 	// --- Short text (SHORT_TEXT_MAX) -----------------------------------------
 	{
-		table: 'answer',
-		column: 'category',
-		bound: SHORT_TEXT_MAX,
-		fields: ['answers.create:category', 'answers.update:category']
-	},
-	{
 		table: 'certification',
 		column: 'framework',
 		bound: SHORT_TEXT_MAX,
@@ -188,6 +182,40 @@ export const CHECKS = [
 		fields: ['documents.upload_file:filename']
 	},
 
+	// --- Answer library: a variant's question, and the lists an answer cites ----
+	{
+		table: 'answer_variant',
+		column: 'question',
+		bound: 500,
+		fields: ['answers.add_variant:question']
+	},
+	{
+		table: 'answer_outcome',
+		column: 'question',
+		bound: 2000,
+		fields: ['answers.record_outcome:question']
+	},
+	{
+		table: 'answer_gap',
+		column: 'question',
+		bound: 2000,
+		fields: ['answers.report_gap:question']
+	},
+	{
+		table: 'answer_reference',
+		column: 'answer_id',
+		bound: 20,
+		count: true,
+		fields: ['answers.set_references:references']
+	},
+	{
+		table: 'answer_framework_ref',
+		column: 'answer_id',
+		bound: 50,
+		count: true,
+		fields: ['answers.set_framework_refs:refs']
+	},
+
 	// --- Lists of ids (ID_LIST_MAX) ------------------------------------------
 	{
 		table: 'control_evidence',
@@ -241,6 +269,23 @@ export const CHECKS = [
 			'document_categories.create:translations.*.*',
 			'document_categories.update:translations.*.*'
 		]
+	},
+	{
+		table: 'answer_category_translation',
+		column: 'name',
+		bound: TRANSLATION_MAX,
+		id: 'category_id',
+		locale: true,
+		fields: [
+			'answer_categories.create:translations.*.*',
+			'answer_categories.update:translations.*.*'
+		]
+	},
+	{
+		table: 'answer_category',
+		column: 'slug',
+		bound: SLUG_MAX,
+		fields: ['answer_categories.create:slug']
 	},
 	...translations('document', 'document_id', ['title', 'summary']),
 	...translations('posture_statement', 'statement_id', ['label', 'statement']),

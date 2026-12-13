@@ -1,8 +1,10 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	answer,
+	answerCategory,
+	answerCategoryTranslation,
 	certification,
 	documentCategory,
 	subprocessor,
@@ -186,35 +188,121 @@ describe('subprocessors', () => {
 });
 
 describe('answers', () => {
-	beforeEach(async () => {
-		await db.delete(answer);
-	});
+	const categories: string[] = [];
 
-	it('groups public answers by category', async () => {
-		const first = await createAnswer(db, { slug: 'where-hosted', category: 'infrastructure' });
+	async function category(slug: string, position: number, names: Record<string, string>) {
+		const [row] = await db
+			.insert(answerCategory)
+			.values({ slug: `${slug}-${crypto.randomUUID().slice(0, 8)}`, position })
+			.returning({ id: answerCategory.id, slug: answerCategory.slug });
+		categories.push(row!.id);
+		await db
+			.insert(answerCategoryTranslation)
+			.values(
+				Object.entries(names).map(([locale, name]) => ({ categoryId: row!.id, locale, name }))
+			);
+		return row!;
+	}
+
+	// Answers first: a category with answers is RESTRICT.
+	async function cleanup() {
+		await db.delete(answer);
+		if (categories.length > 0) {
+			await db.delete(answerCategory).where(inArray(answerCategory.id, categories.splice(0)));
+		}
+	}
+	beforeEach(cleanup);
+	afterAll(cleanup);
+
+	it('groups public answers under their category, named in the reader’s locale', async () => {
+		const infrastructure = await category('infrastructure', 1, {
+			de: 'Infrastruktur',
+			en: 'Infrastructure'
+		});
+		// Positioned first, and named only in the default locale: the English
+		// reader gets the German heading, marked as a fallback.
+		const general = await category('general', 0, { de: 'Allgemein' });
+
+		const first = await createAnswer(db, {
+			slug: 'where-hosted',
+			categoryId: infrastructure.id,
+			published: true,
+			tier: 'public'
+		});
 		await setAnswerTranslation(db, first, 'de', {
 			question: 'Wo werden die Daten gehostet?',
 			answer: 'In Deutschland, bei Hetzner.'
 		});
-		await updateAnswer(db, first, { visibility: 'public' });
+		const second = await createAnswer(db, {
+			slug: 'who-we-are',
+			categoryId: general.id,
+			published: true,
+			tier: 'public'
+		});
+		await setAnswerTranslation(db, second, 'de', { question: 'Wer?', answer: 'Wir.' });
 
-		const second = await createAnswer(db, { slug: 'internal-only', category: 'infrastructure' });
-		await setAnswerTranslation(db, second, 'de', { question: 'Intern?', answer: 'Ja.' });
+		const groups = await listPublicAnswers(db, { locale: 'en', defaultLocale: 'de' });
 
-		const groups = await listPublicAnswers(db, { locale: 'de', defaultLocale: 'de' });
-
-		expect(groups).toHaveLength(1);
-		expect(groups[0]?.category).toBe('infrastructure');
-		expect(groups[0]?.answers).toHaveLength(1);
-		expect(groups[0]?.answers[0]?.question).toBe('Wo werden die Daten gehostet?');
+		expect(groups.map(({ slug, name, isFallback }) => ({ slug, name, isFallback }))).toEqual([
+			{ slug: general.slug, name: 'Allgemein', isFallback: true },
+			{ slug: infrastructure.slug, name: 'Infrastructure', isFallback: false }
+		]);
+		expect(groups[1]?.answers.map((item) => item.question)).toEqual([
+			'Wo werden die Daten gehostet?'
+		]);
 	});
 
-	it('never exposes an internal answer, which is the default', async () => {
-		const id = await createAnswer(db, { slug: 'secret', category: 'general' });
-		await setAnswerTranslation(db, id, 'de', { question: 'Geheim?', answer: 'Ja.' });
+	it('lists the answers of a category named only in another locale, under that name as a fallback', async () => {
+		// Neither the reader's locale nor the default: search and presence count
+		// the answer, so the page must not drop it for its heading.
+		const elsewhere = await category('elsewhere', 0, { fr: 'Général' });
+		const id = await createAnswer(db, {
+			slug: 'named-elsewhere',
+			categoryId: elsewhere.id,
+			published: true,
+			tier: 'public'
+		});
+		await setAnswerTranslation(db, id, 'de', { question: 'Wer?', answer: 'Wir.' });
+
+		const groups = await listPublicAnswers(db, { locale: 'en', defaultLocale: 'de' });
+		expect(
+			groups.map(({ slug, name, nameLocale, isFallback, answers }) => ({
+				slug,
+				name,
+				nameLocale,
+				isFallback,
+				answers: answers.map((item) => item.slug)
+			}))
+		).toEqual([
+			{
+				slug: elsewhere.slug,
+				name: 'Général',
+				nameLocale: 'fr',
+				isFallback: true,
+				answers: ['named-elsewhere']
+			}
+		]);
+	});
+
+	it('shows only what is published on the public tier', async () => {
+		const { id: categoryId } = await category('general', 0, { de: 'Allgemein' });
+		// Unpublished is the default; published on a gated tier is for those
+		// granted it, never for the public page.
+		const drafted = await createAnswer(db, { slug: 'secret', categoryId, tier: 'public' });
+		const gated = await createAnswer(db, {
+			slug: 'gated',
+			categoryId,
+			published: true,
+			tier: 'request'
+		});
+		const shown = await createAnswer(db, { slug: 'shown', categoryId });
+		await updateAnswer(db, shown, { published: true, tier: 'public' });
+		for (const id of [drafted, gated, shown]) {
+			await setAnswerTranslation(db, id, 'de', { question: 'Frage?', answer: 'Ja.' });
+		}
 
 		const groups = await listPublicAnswers(db, { locale: 'de', defaultLocale: 'de' });
-		expect(groups.flatMap((group) => group.answers)).toHaveLength(0);
+		expect(groups.flatMap((group) => group.answers).map((item) => item.slug)).toEqual(['shown']);
 	});
 });
 

@@ -42,7 +42,9 @@ function boundedFields(): Map<string, number> {
 				return walk(def.element, `${path}[]`, op);
 		}
 	};
-	for (const op of listOperations()) walk(op.input, '', op.name);
+	// A read stores nothing, so no stored value can outgrow its bound
+	// (`answers.search`'s question is asked, never kept).
+	for (const op of listOperations()) if (!op.readOnly) walk(op.input, '', op.name);
 	return found;
 }
 
@@ -55,7 +57,18 @@ describe('tools/check-bounds.js', () => {
 				covered.set(field, [...(covered.get(field) ?? []), check.bound]);
 		}
 
-		const unchecked = [...fields.keys()].filter((field) => !covered.has(field));
+		// The import's rows are not stored as they arrive: what it creates is an
+		// answer translation, kept under `set_translations`' own (wider) bound,
+		// so a stored value cannot outgrow the import's and there is nothing for
+		// the tool to measure.
+		const importOnly = new Set([
+			'answers.import:rows',
+			'answers.import:rows[].question',
+			'answers.import:rows[].answer'
+		]);
+		const unchecked = [...fields.keys()].filter(
+			(field) => !covered.has(field) && !importOnly.has(field)
+		);
 		const differing = [...fields].filter(([field, bound]) =>
 			(covered.get(field) ?? []).some((checked) => checked !== bound)
 		);

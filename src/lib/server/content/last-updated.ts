@@ -28,6 +28,8 @@ import { livePost } from './updates';
  * out rather than its last edit, and a new file version of a published
  * document counts although the upload leaves the document row untouched: it is
  * the change a reviewer most wants dated, and the documents list dates it too.
+ * An answer counts from its `content_changed_at`, not its `updated_at`, which a
+ * review, an approval or a reference also moves, none of which a visitor sees.
  *
  * One statement, because the home page asks on every uncached request.
  * `greatest` skips nulls, so a type with nothing published simply drops out,
@@ -57,7 +59,7 @@ export async function portalLastUpdated(db: Db): Promise<Date | null> {
 			.from(subprocessor)
 			.where(publishedSubprocessor()),
 		db
-			.select({ at: max(answer.updatedAt) })
+			.select({ at: max(answer.contentChangedAt) })
 			.from(answer)
 			.where(publicAnswer()),
 		db
