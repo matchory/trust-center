@@ -62,6 +62,24 @@ interface DynamicActionSite {
 
 const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	{
+		file: 'src/lib/server/ops/content/categories.ts',
+		expr: '`${kind.type}.created`',
+		actions: ['answer_category.created', 'document_category.created', 'control_group.created'],
+		note: 'The shared category operations, one `type` per kind: answer-categories.ts, document-categories.ts and control-groups.ts.'
+	},
+	{
+		file: 'src/lib/server/ops/content/categories.ts',
+		expr: '`${kind.type}.updated`',
+		actions: ['answer_category.updated', 'document_category.updated', 'control_group.updated'],
+		note: 'The shared category operations, one `type` per kind: answer-categories.ts, document-categories.ts and control-groups.ts.'
+	},
+	{
+		file: 'src/lib/server/ops/content/categories.ts',
+		expr: '`${kind.type}.deleted`',
+		actions: ['answer_category.deleted', 'document_category.deleted', 'control_group.deleted'],
+		note: 'The shared category operations, one `type` per kind: answer-categories.ts, document-categories.ts and control-groups.ts.'
+	},
+	{
 		file: 'src/lib/server/ops/content/controls.ts',
 		expr: "resolveMetaAction('control', meta, (data) => data.published)",
 		actions: ['control.updated', 'control.published'],

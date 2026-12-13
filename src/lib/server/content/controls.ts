@@ -15,6 +15,7 @@ import {
 	document,
 	documentTranslation
 } from '../db/schema';
+import { controlGroups } from './categories';
 import { publishedDocument } from './documents';
 
 export interface PublicControlEvidence {
@@ -322,83 +323,27 @@ export interface AdminControlGroup {
 }
 
 export async function listControlGroups(db: Db): Promise<AdminControlGroup[]> {
-	const rows = await db
-		.select()
-		.from(controlGroup)
-		.orderBy(asc(controlGroup.position), asc(controlGroup.slug));
-	if (rows.length === 0) return [];
-
-	const names = await db.select().from(controlGroupTranslation);
-
-	return rows.map((row) => {
-		const mine = names.filter((name) => name.groupId === row.id);
-		return {
-			id: row.id,
-			slug: row.slug,
-			position: row.position,
-			updatedAt: row.updatedAt,
-			names: Object.fromEntries(mine.map((name) => [name.locale, name.name])),
-			translations: mine.map((name) => ({
-				locale: name.locale,
-				name: name.name,
-				description: name.description
-			}))
-		};
-	});
+	return (await controlGroups.list(db)).map(
+		({ id, slug, position, updatedAt, names, translations }) => ({
+			id,
+			slug,
+			position,
+			updatedAt,
+			names,
+			translations
+		})
+	);
 }
 
-export async function createControlGroup(
-	db: Db,
-	input: { slug: string; position?: number }
-): Promise<string> {
-	const [row] = await db
-		.insert(controlGroup)
-		.values({ slug: input.slug, position: input.position ?? 0 })
-		.returning({ id: controlGroup.id });
+export const createControlGroup = controlGroups.create;
+export const updateControlGroup = controlGroups.update;
+export const deleteControlGroup = controlGroups.delete;
 
-	if (!row) throw new Error('failed to insert control group');
-	return row.id;
-}
-
-export async function updateControlGroup(
-	db: Db,
-	id: string,
-	input: Partial<{ slug: string; position: number }>
-): Promise<boolean> {
-	const changed = await db
-		.update(controlGroup)
-		.set({ ...input, updatedAt: new Date() })
-		.where(eq(controlGroup.id, id))
-		.returning({ id: controlGroup.id });
-	return changed.length > 0;
-}
-
-export async function setControlGroupTranslation(
+export function setControlGroupTranslation(
 	db: Db,
 	groupId: string,
 	locale: string,
 	values: { name: string; description: string | null }
 ): Promise<void> {
-	await db.transaction(async (tx) => {
-		await tx
-			.insert(controlGroupTranslation)
-			.values({ groupId, locale, ...values })
-			.onConflictDoUpdate({
-				target: [controlGroupTranslation.groupId, controlGroupTranslation.locale],
-				set: values
-			});
-		// A translation edit is an edit of the group: the version a caller saw is stale after it.
-		await tx
-			.update(controlGroup)
-			.set({ updatedAt: new Date() })
-			.where(eq(controlGroup.id, groupId));
-	});
-}
-
-export async function deleteControlGroup(db: Db, id: string): Promise<boolean> {
-	const gone = await db
-		.delete(controlGroup)
-		.where(eq(controlGroup.id, id))
-		.returning({ id: controlGroup.id });
-	return gone.length > 0;
+	return controlGroups.setTranslation(db, groupId, locale, values);
 }
