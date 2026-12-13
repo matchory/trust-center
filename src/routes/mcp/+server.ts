@@ -161,8 +161,13 @@ async function legacy(
  * capabilities with it and needs no `initialize`. The SDK's per-request
  * handler serves it from the same server and makes the transport's
  * content-type check; the body was read above, under the same limit, and the
- * handler applies none to a body it is handed. Closing the handler ends any
- * stream it opened: as for the legacy era, nothing is sent after the answer.
+ * handler applies none to a body it is handed.
+ *
+ * Always JSON, as the legacy transport is. Left to switch to SSE when a
+ * handler sends anything before its result, `fetch` would return with the
+ * stream open and the call still running, and closing the handler would end
+ * the stream under a write that then commits with no answer to the agent.
+ * In JSON mode the answer is whole when `fetch` returns, so closing is safe.
  */
 async function modern(
 	server: ReturnType<typeof buildMcpServer>,
@@ -171,6 +176,8 @@ async function modern(
 ): Promise<Response> {
 	const handler = createMcpHandler(() => server, {
 		legacy: 'reject',
+		responseMode: 'json',
+		logger: QUIET_JSON_MODE,
 		// Where the legacy transport reports what it refused.
 		onerror: (error) => server.onerror?.(error)
 	});
@@ -180,6 +187,19 @@ async function modern(
 		await handler.close();
 	}
 }
+
+/**
+ * The handler warns on every construction that JSON mode drops what a call
+ * sends before its result. Built once per request, that is a line per call
+ * for a choice made once, here; every other diagnostic still reaches the log.
+ */
+const QUIET_JSON_MODE = {
+	debug: () => {},
+	warn: (...args: unknown[]) => {
+		if (typeof args[0] === 'string' && args[0].startsWith("responseMode: 'json'")) return;
+		console.warn(...args);
+	}
+};
 
 /** No server-initiated stream without a session: GET and DELETE are not offered. */
 export const GET: RequestHandler = () =>

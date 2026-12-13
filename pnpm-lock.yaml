@@ -27,7 +27,7 @@ importers:
         specifier: ^7.22.1
         version: 7.23.1
       '@modelcontextprotocol/server':
-        specifier: ^2.5.0
+        specifier: 2.5.0
         version: 2.5.0
       '@opentelemetry/api':
         specifier: ^1.9.1
@@ -118,7 +118,7 @@ importers:
         specifier: 4.6.3
         version: 4.6.3
       '@modelcontextprotocol/client':
-        specifier: ^2.5.0
+        specifier: 2.5.0
         version: 2.5.0
       '@opentelemetry/context-async-hooks':
         specifier: ^3.1.1
