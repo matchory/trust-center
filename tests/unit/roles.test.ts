@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractGroups, mapRole, ROLE_RANK } from '../../src/lib/server/auth/roles';
+import { extractGroups, isStaffRole, mapRole, ROLE_RANK } from '../../src/lib/server/auth/roles';
 import { lowerRole } from '../../src/lib/server/ops/run';
 
 const GROUPS = {
@@ -61,6 +61,15 @@ describe('ROLE_RANK', () => {
 	it('lets lowerRole pick the contributor', () => {
 		expect(lowerRole('approver', 'contributor')).toBe('contributor');
 		expect(lowerRole('contributor', 'admin')).toBe('contributor');
+	});
+});
+
+describe('isStaffRole', () => {
+	it('knows the three roles and nothing else', () => {
+		expect(['admin', 'approver', 'contributor'].every(isStaffRole)).toBe(true);
+		expect(isStaffRole('viewer')).toBe(false);
+		expect(isStaffRole('toString')).toBe(false);
+		expect(isStaffRole(undefined)).toBe(false);
 	});
 });
 

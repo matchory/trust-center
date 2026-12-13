@@ -7,6 +7,11 @@ export type StaffRole = 'admin' | 'approver' | 'contributor';
  */
 export const ROLE_RANK: Record<StaffRole, number> = { contributor: 0, approver: 1, admin: 2 };
 
+/** A stored role is text: one this build does not know is no role at all. */
+export function isStaffRole(value: unknown): value is StaffRole {
+	return typeof value === 'string' && Object.hasOwn(ROLE_RANK, value);
+}
+
 /**
  * Derives the staff role from IdP group membership. Returning null means the
  * user authenticated successfully but is not authorised to use the admin area.

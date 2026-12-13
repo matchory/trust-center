@@ -113,11 +113,15 @@ test('reaches no other console route by GET', async ({ page }) => {
 	expect(response.status()).toBe(303);
 	expect(response.headers()['location']).toBe('/en/admin/library');
 
-	for (const { routeId, path } of refusedRoutes()) {
-		if (routeId === '/(admin)/admin') continue;
-		const refused = await page.request.get(path, { maxRedirects: 0 });
-		expect.soft(refused.status(), `GET ${path}`).toBe(403);
-	}
+	// Each request is independent of the others, so they go out together.
+	await Promise.all(
+		refusedRoutes()
+			.filter(({ routeId }) => routeId !== '/(admin)/admin')
+			.map(async ({ path }) => {
+				const refused = await page.request.get(path, { maxRedirects: 0 });
+				expect.soft(refused.status(), `GET ${path}`).toBe(403);
+			})
+	);
 });
 
 // With the browser's own Origin: without one the hook's cross-site form check
@@ -127,14 +131,16 @@ test('reaches no other console route by POST', async ({ page }) => {
 	await signInAsContributor(page);
 	const origin = new URL(page.url()).origin;
 
-	for (const { path } of refusedRoutes()) {
-		const refused = await page.request.post(path, {
-			form: {},
-			headers: { origin },
-			maxRedirects: 0
-		});
-		expect.soft(refused.status(), `POST ${path}`).toBe(403);
-	}
+	await Promise.all(
+		refusedRoutes().map(async ({ path }) => {
+			const refused = await page.request.post(path, {
+				form: {},
+				headers: { origin },
+				maxRedirects: 0
+			});
+			expect.soft(refused.status(), `POST ${path}`).toBe(403);
+		})
+	);
 });
 
 test('is refused on a percent-escaped path', async ({ page }) => {

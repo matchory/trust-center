@@ -43,6 +43,8 @@ async function modules() {
 	const { createGrant } = await import('../../src/lib/server/oauth/grants');
 	const { issueCode, exchangeCode } = await import('../../src/lib/server/oauth/tokens');
 	const { toolName } = await import('../../src/lib/server/mcp/server');
+	const { createAnswer, setAnswerTranslation } =
+		await import('../../src/lib/server/content/answers');
 	return {
 		db: getDb(),
 		schema,
@@ -51,7 +53,9 @@ async function modules() {
 		createGrant,
 		issueCode,
 		exchangeCode,
-		toolName
+		toolName,
+		createAnswer,
+		setAnswerTranslation
 	};
 }
 
@@ -164,18 +168,17 @@ const UPDATE = { id: randomUUID() };
 
 describe('contributor operations', () => {
 	it('a contributor can search the library', async () => {
-		const { db, schema } = await modules();
+		const { db, createAnswer, setAnswerTranslation } = await modules();
 		// A phrase of its own, so no other file's answer can be the one found.
 		const phrase = `zephyrquill ${randomUUID().slice(0, 8)}`;
 		const categoryId = await insertAnswerCategory(db, 'contrib-search');
 		categories.push(categoryId);
-		const [seeded] = await db
-			.insert(schema.answer)
-			.values({ slug: `contrib-${randomUUID().slice(0, 12)}`, categoryId, published: true })
-			.returning({ id: schema.answer.id });
-		await db.insert(schema.answerTranslation).values({
-			answerId: seeded!.id,
-			locale: 'en',
+		const seeded = await createAnswer(db, {
+			slug: `contrib-${randomUUID().slice(0, 12)}`,
+			categoryId,
+			published: true
+		});
+		await setAnswerTranslation(db, seeded, 'en', {
 			question: `Do you hold a ${phrase}?`,
 			answer: 'Yes.'
 		});
@@ -185,7 +188,7 @@ describe('contributor operations', () => {
 			question: `Do you hold a ${phrase}?`,
 			locale: 'en'
 		})) as { answerId: string }[];
-		expect(found.map((candidate) => candidate.answerId)).toContain(seeded!.id);
+		expect(found.map((candidate) => candidate.answerId)).toContain(seeded);
 	});
 
 	it('a contributor can report a gap', async () => {

@@ -54,9 +54,10 @@ export interface AdminSection {
 	 */
 	role?: StaffRole;
 	/**
-	 * Offered to a contributor. A contributor is offered these sections and no
-	 * others, because the hook refuses them every other console route; set
-	 * exactly on the routes `CONTRIBUTOR_ROUTE_IDS` allows.
+	 * Offered to a contributor as well as to the other roles. A contributor is
+	 * offered these and the sections whose `role` is theirs, and no others,
+	 * because the hook refuses them every other console route
+	 * (`CONTRIBUTOR_ROUTE_IDS`).
 	 */
 	contributor?: true;
 	/**
@@ -113,7 +114,6 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 		path: '/admin/library',
 		label: () => m.nav_library(),
 		role: 'contributor',
-		contributor: true,
 		group: 'content',
 		icon: LibraryBig
 	},
@@ -194,7 +194,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
  * from an admin and an approver.
  */
 export function sectionShownTo(section: AdminSection, role: StaffRole): boolean {
-	if (role === 'contributor') return section.contributor === true;
+	if (role === 'contributor') return section.contributor === true || section.role === role;
 	return !section.role || section.role === role;
 }
 

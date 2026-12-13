@@ -15,6 +15,7 @@ import {
 	validateStaffSession
 } from '#lib/server/auth/session.ts';
 import { contributorMayReach } from '#lib/server/auth/contributor-routes.ts';
+import { isStaffRole } from '#lib/server/auth/roles.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/http/cors.ts';
@@ -278,7 +279,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		const session = await validateStaffSession(getDb(), token);
 		const role = session?.user.role;
 
-		if (session && (role === 'admin' || role === 'approver' || role === 'contributor')) {
+		if (session && isStaffRole(role)) {
 			event.locals.staff = {
 				id: session.user.id,
 				email: session.user.email,
