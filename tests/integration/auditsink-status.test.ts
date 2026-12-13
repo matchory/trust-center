@@ -398,13 +398,13 @@ describe('auditSinkBacklog', () => {
 	}
 
 	it('reports nothing while no batch is waiting', async () => {
-		await seedCursorAtHorizon(db);
+		await seedCursorAtHorizon(db, { batched: true });
 
 		expect(await auditSinkBacklog(db)).toBeNull();
 	});
 
 	it('reports the oldest waiting batch once it is past the threshold', async () => {
-		await seedCursorAtHorizon(db);
+		await seedCursorAtHorizon(db, { batched: true });
 		const stuckSince = await pendingBatchAged(BACKLOG_THRESHOLD_MS + 60_000);
 
 		const backlog = await auditSinkBacklog(db);
@@ -419,7 +419,7 @@ describe('auditSinkBacklog', () => {
 		// The batch job stopping: nothing is pending to any sink, and the log
 		// grows behind the last cut. The clock moves rather than the event: an
 		// old row would stay in the shared ledger for every later case.
-		await seedCursorAtHorizon(db);
+		await seedCursorAtHorizon(db, { batched: true });
 		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.unqueued' });
 		resetAuditSinkStatusCache();
 
@@ -435,14 +435,14 @@ describe('auditSinkBacklog', () => {
 	it('stays silent for a batch still inside the threshold', async () => {
 		// §3.1 puts the latency budget at minutes to hours: the ordinary rhythm
 		// of a working sink must never raise the badge.
-		await seedCursorAtHorizon(db);
+		await seedCursorAtHorizon(db, { batched: true });
 		await pendingBatchAged(BACKLOG_THRESHOLD_MS - 60_000);
 
 		expect(await auditSinkBacklog(db)).toBeNull();
 	});
 
 	it('ignores a batch that has already shipped to every configured sink', async () => {
-		await seedCursorAtHorizon(db);
+		await seedCursorAtHorizon(db, { batched: true });
 		const head = await readCursor(db);
 		const createdAt = new Date(Date.now() - BACKLOG_THRESHOLD_MS - 60_000);
 		const [batch] = await db
