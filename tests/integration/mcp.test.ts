@@ -2,13 +2,12 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import type { RequestEvent } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import { z } from 'zod';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
 /**
@@ -116,7 +115,7 @@ type Role = 'admin' | 'approver';
  * otherwise, who consented to the role they hold: their grant and an access
  * token. `staffId` connects another agent for a person who already has one.
  */
-async function connected(input: { role?: Role; staffId?: string } = {}) {
+async function connected(input: { role?: Role; staffId?: string; resource?: string } = {}) {
 	const { db, schema, createGrant, issueCode, exchangeCode } = await modules();
 	const staffId = input.staffId ?? (await seedStaff(db));
 	if (!input.staffId) staff.push(staffId);
@@ -132,7 +131,7 @@ async function connected(input: { role?: Role; staffId?: string } = {}) {
 		staffId,
 		clientId: clientRowId,
 		clientHost: 'agent.example',
-		resource: `${BASE}/mcp`,
+		resource: input.resource ?? `${BASE}/mcp`,
 		consentedRole: person!.role as Role
 	});
 	grants.push(grantId);
@@ -147,7 +146,7 @@ async function connected(input: { role?: Role; staffId?: string } = {}) {
 		codeVerifier: verifier,
 		redirectUri: REDIRECT,
 		clientIdUrl,
-		resource: `${BASE}/mcp`
+		resource: input.resource ?? `${BASE}/mcp`
 	});
 	return { staffId, grantId, token: tokens.access_token };
 }
@@ -493,6 +492,271 @@ describe('/mcp', () => {
 			expect(result.isError).toBeFalsy();
 			expect(listed).toBe(true);
 			expect(await shownRole(again)).toBe('admin');
+		});
+	});
+
+	describe('protocol versions', () => {
+		// Clients on 2026-07-28 send no `initialize`: they probe with
+		// `server/discover` and carry the version on every request. The 1.x SDK
+		// refused them with a 400 naming the version.
+		it('a client on 2026-07-28 is served the same tools and results', async () => {
+			const { token } = await connected();
+			const sdk = new Client(
+				{ name: 'test-agent', version: '1.0.0' },
+				{ versionNegotiation: { mode: { pin: '2026-07-28' } } }
+			);
+			await sdk.connect(
+				new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
+					fetch: (url, init) => route(new Request(url, init)),
+					requestInit: { headers: { authorization: `Bearer ${token}` } }
+				})
+			);
+			expect(sdk.getNegotiatedProtocolVersion()).toBe('2026-07-28');
+			expect(sdk.getInstructions()).toMatch(/confirmation_required/);
+
+			const { tools } = await sdk.listTools();
+			const get = tools.find((tool) => tool.name === 'controls_get');
+			expect(get?.annotations).toMatchObject({ readOnlyHint: true });
+			expect(tools.map((tool) => tool.name)).not.toContain('test_mcp_admin_only');
+
+			const refused = await sdk.callTool({ name: 'test_mcp_admin_only', arguments: {} });
+			expect(refused.isError).toBe(true);
+			expect(parsed(refused)).toMatchObject({ code: 'forbidden' });
+			await sdk.close();
+		});
+
+		it('a client initializing with 2025-03-26 is still served on it', async () => {
+			const { token } = await connected();
+			const response = await route(
+				new Request(`${BASE}/mcp`, {
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${token}`,
+						'content-type': 'application/json',
+						accept: 'application/json, text/event-stream'
+					},
+					body: JSON.stringify({
+						jsonrpc: '2.0',
+						id: 1,
+						method: 'initialize',
+						params: {
+							protocolVersion: '2025-03-26',
+							capabilities: {},
+							clientInfo: { name: 'old-agent', version: '1.0.0' }
+						}
+					})
+				})
+			);
+			expect(response.status).toBe(200);
+			expect(response.headers.get('content-type')).toMatch(/^application\/json/);
+			expect(await response.json()).toMatchObject({
+				result: { protocolVersion: '2025-03-26', serverInfo: { name: 'trust-center' } }
+			});
+		});
+
+		it('the default client negotiates a 2025 version, as before', async () => {
+			const sdk = await client((await connected()).token);
+			expect(sdk.getNegotiatedProtocolVersion()).toMatch(/^2025-/);
+			await sdk.close();
+		});
+
+		describe('a request in the 2026-07-28 shape', () => {
+			const V = '2026-07-28';
+			/** A request as a 2026-07-28 client sends it: the envelope in the body, mirrored in headers. */
+			const modern = (token: string | null, method: string, params: Record<string, unknown> = {}) =>
+				route(
+					new Request(`${BASE}/mcp`, {
+						method: 'POST',
+						headers: {
+							...(token && { authorization: `Bearer ${token}` }),
+							'content-type': 'application/json',
+							accept: 'application/json, text/event-stream',
+							'mcp-protocol-version': V,
+							'mcp-method': method,
+							...(typeof params.name === 'string' && { 'mcp-name': params.name })
+						},
+						body: JSON.stringify({
+							jsonrpc: '2.0',
+							id: 1,
+							method,
+							params: {
+								...params,
+								_meta: {
+									'io.modelcontextprotocol/protocolVersion': V,
+									'io.modelcontextprotocol/clientInfo': { name: 'raw-agent', version: '1.0.0' },
+									'io.modelcontextprotocol/clientCapabilities': {}
+								}
+							}
+						})
+					})
+				);
+			const text = async (response: Response) => {
+				const { result } = (await response.json()) as { result: unknown };
+				return parsed(result);
+			};
+
+			// The answer is whole when the handler returns: in SSE mode a call that
+			// sent anything before its result would be cut off by the handler's close.
+			it('a tool call is answered with a JSON body, and the SDK does not warn per request', async () => {
+				const { token } = await connected();
+				const warn = vi.spyOn(console, 'warn');
+				try {
+					const response = await modern(token, 'tools/call', {
+						name: 'controls_list',
+						arguments: {}
+					});
+					expect(response.status).toBe(200);
+					expect(response.headers.get('content-type')).toMatch(/^application\/json/);
+					expect(response.headers.get('cache-control')).toBe('no-store');
+					expect(await text(response)).toBeInstanceOf(Object);
+					expect(warn).not.toHaveBeenCalled();
+				} finally {
+					warn.mockRestore();
+				}
+			});
+
+			it('no token is a 401 naming the resource metadata', async () => {
+				const response = await modern(null, 'tools/list');
+				expect(response.status).toBe(401);
+				expect(response.headers.get('www-authenticate')).toBe(
+					`Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp"`
+				);
+			});
+
+			it('a token issued for the JSON API is a 401 naming invalid_token', async () => {
+				const { token } = await connected({ resource: `${BASE}/api/v2` });
+				const response = await modern(token, 'tools/list');
+				expect(response.status).toBe(401);
+				expect(response.headers.get('www-authenticate')).toMatch(/error="invalid_token"/);
+			});
+
+			it('a disabled person is a 401 naming invalid_token', async () => {
+				const { db, schema } = await modules();
+				const agent = await connected();
+				await db
+					.update(schema.staffUser)
+					.set({ disabledAt: new Date() })
+					.where(eq(schema.staffUser.id, agent.staffId));
+				const response = await modern(agent.token, 'tools/list');
+				expect(response.status).toBe(401);
+				expect(response.headers.get('www-authenticate')).toMatch(/error="invalid_token"/);
+			});
+
+			it('requests over MCP_RATE_LIMIT_PER_MINUTE get 429', async () => {
+				const { token } = await connected();
+				for (let i = 0; i < RATE_LIMIT; i++) {
+					expect((await modern(token, 'tools/list')).status).toBe(200);
+				}
+				const refused = await modern(token, 'tools/list');
+				expect(refused.status).toBe(429);
+				expect(await refused.json()).toEqual({ error: 'rate_limited' });
+			});
+
+			it('a publish waits for the person, as on 2025', async () => {
+				const { db, schema } = await modules();
+				const agent = await connected();
+				const created = (await text(
+					await modern(agent.token, 'tools/call', {
+						name: 'controls_create',
+						arguments: { slug: `mcp-${randomUUID().slice(0, 8)}`, groupId }
+					})
+				)) as { id: string; slug: string; updatedAt: string };
+				controls.push(created.id);
+
+				const response = await modern(agent.token, 'tools/call', {
+					name: 'controls_update',
+					arguments: {
+						id: created.id,
+						expectedUpdatedAt: created.updatedAt,
+						slug: created.slug,
+						groupId,
+						status: 'planned',
+						position: 0,
+						published: true,
+						evidence: []
+					}
+				});
+				const { result } = (await response.json()) as { result: { isError?: boolean } };
+				expect(result.isError).toBe(true);
+				const answer = parsed(result) as { code: string; pendingActionId: string };
+				expect(answer.code).toBe('confirmation_required');
+
+				const [pending] = await db
+					.select()
+					.from(schema.pendingAction)
+					.where(eq(schema.pendingAction.id, answer.pendingActionId));
+				expect(pending).toMatchObject({ grantId: agent.grantId, operation: 'controls.update' });
+				const [control] = await db
+					.select({ published: schema.control.published })
+					.from(schema.control)
+					.where(eq(schema.control.id, created.id));
+				expect(control!.published).toBe(false);
+			});
+
+			it('a forbidden call is audited as mcp.call_refused, as on 2025', async () => {
+				const { db, schema } = await modules();
+				const agent = await connected();
+				const response = await modern(agent.token, 'tools/call', {
+					name: 'test_mcp_admin_only',
+					arguments: {}
+				});
+				expect(await text(response)).toMatchObject({ code: 'forbidden' });
+				const [event] = await db
+					.select()
+					.from(schema.auditEvent)
+					.where(
+						and(
+							eq(schema.auditEvent.action, 'mcp.call_refused'),
+							eq(schema.auditEvent.subjectId, agent.grantId)
+						)
+					);
+				expect(event).toMatchObject({
+					actorId: agent.staffId,
+					actorClientHost: 'agent.example',
+					meta: { operation: 'test_mcp.admin_only' }
+				});
+			});
+
+			it('a refusal for a version this server does not speak is logged clipped, as a warning', async () => {
+				const { token } = await connected();
+				const error = vi.spyOn(console, 'error');
+				const warn = vi.spyOn(console, 'warn');
+				const version = `2099-01-01${'x'.repeat(5000)}`;
+				try {
+					const response = await route(
+						new Request(`${BASE}/mcp`, {
+							method: 'POST',
+							headers: {
+								authorization: `Bearer ${token}`,
+								'content-type': 'application/json',
+								accept: 'application/json, text/event-stream',
+								'mcp-protocol-version': V,
+								'mcp-method': 'tools/list'
+							},
+							body: JSON.stringify({
+								jsonrpc: '2.0',
+								id: 1,
+								method: 'tools/list',
+								params: {
+									_meta: {
+										'io.modelcontextprotocol/protocolVersion': version,
+										'io.modelcontextprotocol/clientInfo': { name: 'raw', version: '1' },
+										'io.modelcontextprotocol/clientCapabilities': {}
+									}
+								}
+							})
+						})
+					);
+					expect(response.status).toBeGreaterThanOrEqual(400);
+					expect(error).not.toHaveBeenCalled();
+					const lines = warn.mock.calls.map(([line]) => String(line));
+					expect(lines.length).toBeGreaterThan(0);
+					for (const line of lines) expect(line.length).toBeLessThan(400);
+				} finally {
+					error.mockRestore();
+					warn.mockRestore();
+				}
+			});
 		});
 	});
 
