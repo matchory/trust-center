@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { listOperations } from '../../src/lib/server/ops/index';
-import { CHECKS } from '../../tools/check-bounds.js';
+import { CHECKS, NOT_STORED } from '../../tools/check-bounds.js';
 
 type Check = { table: string; column: string; bound: number; fields: string[] };
 
@@ -43,7 +43,9 @@ function boundedFields(): Map<string, number> {
 		}
 	};
 	// A read stores nothing, so no stored value can outgrow its bound
-	// (`answers.search`'s question is asked, never kept).
+	// (`answers.search`'s question is asked, never kept). The one exemption not
+	// written in the tool's tables: mcp.test.ts holds every agent-callable
+	// operation's `readOnly` to its name, so a write cannot claim it to pass here.
 	for (const op of listOperations()) if (!op.readOnly) walk(op.input, '', op.name);
 	return found;
 }
@@ -57,23 +59,29 @@ describe('tools/check-bounds.js', () => {
 				covered.set(field, [...(covered.get(field) ?? []), check.bound]);
 		}
 
-		// The import's rows are not stored as they arrive: what it creates is an
-		// answer translation, kept under `set_translations`' own (wider) bound,
-		// so a stored value cannot outgrow the import's and there is nothing for
-		// the tool to measure.
-		const importOnly = new Set([
-			'answers.import:rows',
-			'answers.import:rows[].question',
-			'answers.import:rows[].answer'
-		]);
+		const notStored = new Set(NOT_STORED.flatMap((entry) => entry.fields));
 		const unchecked = [...fields.keys()].filter(
-			(field) => !covered.has(field) && !importOnly.has(field)
+			(field) => !covered.has(field) && !notStored.has(field)
 		);
 		const differing = [...fields].filter(([field, bound]) =>
 			(covered.get(field) ?? []).some((checked) => checked !== bound)
 		);
 		expect(unchecked).toEqual([]);
 		expect(differing).toEqual([]);
+	});
+
+	it('an input not stored as it arrives is bounded within what it becomes', () => {
+		const fields = boundedFields();
+		const wider = NOT_STORED.flatMap(({ fields: inputs, within }) => {
+			if (!within) return [];
+			const outer = fields.get(within);
+			// The field it becomes must itself be measured, or nothing is.
+			if (!outer || !(CHECKS as Check[]).some((check) => check.fields.includes(within))) {
+				return [`${within} (not checked)`];
+			}
+			return inputs.filter((input) => (fields.get(input) ?? Infinity) > outer);
+		});
+		expect(wider).toEqual([]);
 	});
 
 	it('names no field the operations do not have', () => {
@@ -85,9 +93,10 @@ describe('tools/check-bounds.js', () => {
 		// A whole agreement, which outgrows a translated field.
 		expect(fields.get('agreements.set_body:bodies.*')).toBe(200_000);
 
-		const stale = (CHECKS as Check[])
-			.flatMap((check) => check.fields)
-			.filter((field) => !fields.has(field));
+		const stale = [
+			...(CHECKS as Check[]).flatMap((check) => check.fields),
+			...NOT_STORED.flatMap((entry) => [...entry.fields, ...(entry.within ? [entry.within] : [])])
+		].filter((field) => !fields.has(field));
 		expect(stale).toEqual([]);
 	});
 });

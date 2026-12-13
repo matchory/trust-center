@@ -322,6 +322,27 @@ export const CHECKS = [
 ];
 
 /**
+ * @typedef {{ fields: string[]; within?: string }} NotStored
+ *
+ * Bounded inputs that no stored value is measured against, because they are
+ * not stored as they arrive. `within` names the field, as `<operation>:<path>`,
+ * whose check covers what the input becomes; tests/unit/check-bounds.test.ts
+ * holds the input's bound to at most that field's, so a stored value cannot
+ * outgrow it. An input with no `within` becomes nothing that is kept as it is.
+ */
+
+/** @type {NotStored[]} */
+export const NOT_STORED = [
+	// A row becomes an answer translation, kept under `set_translations`' bound.
+	{
+		fields: ['answers.import:rows[].question', 'answers.import:rows[].answer'],
+		within: 'answers.set_translations:translations.*.*'
+	},
+	// How many rows one call carries: each is its own answer, none a list.
+	{ fields: ['answers.import:rows'] }
+];
+
+/**
  * @typedef {{ table: string; row: string; column: string; length: number; bound: number }} Finding
  */
 
