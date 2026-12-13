@@ -48,12 +48,6 @@ rests on argument rather than a run, it says so.
 
 ## Open
 
-- **`POSTURE-LINK-CERTIFICATIONS` — a posture statement cannot point at the certifications.**
-  `PORTAL_SECTION_KEYS` has no certifications entry, because certifications have no page of
-  their own: they are a band on the portal's home page. The ISO/IEC 27001 statement was imported
-  with no link for that reason. What to do: decide whether a link may target a band on the home
-  page, or whether certifications get a section.
-
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
 ---
@@ -193,6 +187,14 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-13
+
+**`POSTURE-LINK-CERTIFICATIONS` — decided: no link, because certifications and posture share a
+panel.** `StandPanel` draws the certification rows directly above the posture rows in one card on
+the home page, so a section link from a posture statement would point at the row above it. The
+real problem was the same claim shown twice: the imported `iso-27001` posture statement repeated
+the ISO/IEC 27001:2022 certification row, which already says it with a validity pill. That
+statement is withdrawn instead (a pending action for the person to confirm), and
+`PORTAL_SECTION_KEYS` stays as it is. Revisit only if certifications ever leave the home page.
 
 **`AUDITSINK-STATUS-FLAKE` — the backlog cases read every other file's events as never batched.**
 Not a leftover row but a seed that said less than the cases assumed. `seedCursorAtHorizon` moves
