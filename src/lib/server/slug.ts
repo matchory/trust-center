@@ -66,3 +66,19 @@ export async function freeSlug(db: Db, column: PgColumn, base: string) {
 		if (!taken.has(candidate)) return candidate;
 	}
 }
+
+/**
+ * `freeSlug` for many slugs at once: the column is read once, and every slug
+ * handed out is taken for the next, so two rows of one import with the same
+ * base get `base` and `base-2` without a read between them.
+ */
+export async function slugAllocator(db: Db, column: PgColumn): Promise<(base: string) => string> {
+	const rows = await db.select({ slug: column }).from(column.table as PgTable);
+	const taken = new Set(rows.map((row) => row.slug as string));
+	return (base) => {
+		let candidate = base;
+		for (let n = 2; taken.has(candidate); n++) candidate = `${base}-${n}`;
+		taken.add(candidate);
+		return candidate;
+	};
+}

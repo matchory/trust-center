@@ -594,6 +594,16 @@ function literalActionNames(expr: ts.Expression): string[] | null {
 	return null;
 }
 
+/** The object literal `list.map((item) => ({ ... }))`'s callback returns, if that is the shape. */
+function mappedLiteral(arg: ts.Expression | undefined): ts.ObjectLiteralExpression | undefined {
+	if (!arg || !ts.isCallExpression(arg) || !ts.isPropertyAccessExpression(arg.expression)) return;
+	if (arg.expression.name.text !== 'map') return;
+	const callback = arg.arguments[0];
+	if (!callback || !ts.isArrowFunction(callback) || ts.isBlock(callback.body)) return;
+	const body = unwrapParens(callback.body);
+	return ts.isObjectLiteralExpression(body) ? body : undefined;
+}
+
 function scanRecordEventSites(): RecordEventSite[] {
 	const sites: RecordEventSite[] = [];
 
@@ -606,12 +616,20 @@ function scanRecordEventSites(): RecordEventSite[] {
 			if (
 				ts.isCallExpression(node) &&
 				ts.isIdentifier(node.expression) &&
-				node.expression.text === 'recordEvent'
+				(node.expression.text === 'recordEvent' ||
+					// The audit module's own `recordEvents(db, [input])` forwards
+					// `recordEvent`'s parameter; every caller's site is scanned instead.
+					(node.expression.text === 'recordEvents' && !file.endsWith('server/audit/index.ts')))
 			) {
 				// `recordEvent(db, input)` — positional, not "whichever argument happens
 				// to be an object literal": that search silently skipped a call written
-				// `recordEvent(db, someVar)` instead of reporting it.
-				const configArg = node.arguments[1];
+				// `recordEvent(db, someVar)` instead of reporting it. `recordEvents(db,
+				// items.map((item) => ({ ... })))` is read through the callback to the
+				// literal it returns; any other list is reported as non-literal.
+				const configArg =
+					node.expression.text === 'recordEvents'
+						? (mappedLiteral(node.arguments[1]) ?? node.arguments[1])
+						: node.arguments[1];
 				const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 				const keys: string[] = [];
 				const unresolved: string[] = [];

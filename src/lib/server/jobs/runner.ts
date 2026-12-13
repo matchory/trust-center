@@ -5,11 +5,12 @@ import type { Db } from '../db';
 
 /**
  * Postgres advisory locks are keyed by bigint, so the job name is hashed into
- * one. `pg_try_advisory_xact_lock` returns immediately rather than queueing: a
+ * one. Exported for an operation that serialises itself the same way, under a
+ * name no job has. `pg_try_advisory_xact_lock` returns immediately rather than queueing: a
  * second replica whose tick overlaps should skip this round, not pile up behind
  * it.
  */
-function lockKey(name: string): bigint {
+export function lockKey(name: string): bigint {
 	const digest = createHash('sha256').update(name).digest();
 	// Signed 64-bit, which is what the advisory lock functions take.
 	return digest.readBigInt64BE(0);

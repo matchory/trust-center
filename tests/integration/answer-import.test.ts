@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { QUESTION_MAX } from '../../src/lib/server/ops/content/shared';
 import { insertAnswerCategory } from '../helpers/answers';
@@ -207,6 +207,125 @@ describe('answers.import', () => {
 			`backup-plan-${suffix}`,
 			`backup-plan-${suffix}-2`
 		]);
+	});
+
+	it('steps past slugs the library holds, and pairs each answer with its row', async () => {
+		const { db, schema } = await modules();
+		const base = `stepped-${suffix}`;
+		// The base and its first suffix are taken before the import runs.
+		for (const slug of [base, `${base}-2`]) {
+			const id = await existing(`Taken ${slug}?`, 'Old.');
+			await db.update(schema.answer).set({ slug }).where(eq(schema.answer.id, id));
+		}
+
+		const rows = [
+			{ row: 1, question: `Stepped ${suffix}`, answer: 'First.' },
+			{ row: 2, question: `Paired ${suffix} one`, answer: 'One.' },
+			{ row: 3, question: `Paired ${suffix} two`, answer: 'Two.' }
+		];
+		expect(await importRows(rows)).toMatchObject({ created: 3 });
+
+		const made = await db
+			.select({
+				id: schema.answer.id,
+				slug: schema.answer.slug,
+				question: schema.answerTranslation.question,
+				answer: schema.answerTranslation.answer
+			})
+			.from(schema.answer)
+			.innerJoin(schema.answerTranslation, eq(schema.answerTranslation.answerId, schema.answer.id))
+			.where(
+				and(
+					eq(schema.answer.categoryId, categoryId),
+					inArray(
+						schema.answerTranslation.question,
+						rows.map((row) => row.question)
+					)
+				)
+			);
+		const byQuestion = new Map(made.map((row) => [row.question, row]));
+		expect(byQuestion.get(`Stepped ${suffix}`)).toMatchObject({
+			slug: `${base}-3`,
+			answer: 'First.'
+		});
+		expect(byQuestion.get(`Paired ${suffix} one`)).toMatchObject({
+			slug: `paired-${suffix}-one`,
+			answer: 'One.'
+		});
+		expect(byQuestion.get(`Paired ${suffix} two`)).toMatchObject({
+			slug: `paired-${suffix}-two`,
+			answer: 'Two.'
+		});
+
+		// One event per answer, naming that answer's own slug.
+		const events = await db
+			.select({ subjectId: schema.auditEvent.subjectId, meta: schema.auditEvent.meta })
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'answer.created'),
+					inArray(
+						schema.auditEvent.subjectId,
+						made.map((row) => row.id)
+					)
+				)
+			);
+		expect(events).toHaveLength(3);
+		for (const event of events) {
+			const row = made.find((item) => item.id === event.subjectId)!;
+			expect(event.meta).toMatchObject({ slug: row.slug, imported: true });
+		}
+	});
+
+	it('two imports of one file at once create each answer once', async () => {
+		// A double submit of the import form: the second must see the first's
+		// answers as the library's, not race it to create them again.
+		const rows = [
+			{ row: 1, question: `Twice ${suffix} one?`, answer: 'One.' },
+			{ row: 2, question: `Twice ${suffix} two?`, answer: 'Two.' }
+		];
+		const results = await Promise.all([importRows(rows), importRows(rows)]);
+		expect(results.map((result) => result.created).sort()).toEqual([0, 2]);
+		expect(results.map((result) => result.duplicate).sort()).toEqual([0, 2]);
+
+		const { db, schema } = await modules();
+		const made = await db
+			.select({ slug: schema.answer.slug })
+			.from(schema.answer)
+			.where(like(schema.answer.slug, `twice-${suffix}%`));
+		expect(made).toHaveLength(2);
+	});
+
+	it('chooses again for a slug another transaction takes while it runs', async () => {
+		const { db, schema } = await modules();
+		const question = `Raced ${suffix}`;
+		const slug = `raced-${suffix}`;
+		let imported: Promise<Result> | undefined;
+		await db.transaction(async (tx) => {
+			// Taken and not yet committed: the import cannot see it when it reads
+			// the slugs, so it chooses it, and its insert waits on this one.
+			await tx.insert(schema.answer).values({ slug, categoryId });
+			imported = importRows([{ row: 1, question, answer: 'Yes.' }]);
+			// Committed only once the import's insert is waiting on this row, so the
+			// retry is what the assertion below sees, not a slug read after commit.
+			for (let tries = 0; ; tries++) {
+				if (tries === 100) throw new Error('the import never waited on the held slug');
+				const waiting = (await db.execute(sql`
+					SELECT 1 FROM pg_stat_activity
+					WHERE wait_event_type = 'Lock' AND query ILIKE 'insert into "answer"%'
+				`)) as unknown as unknown[];
+				if (waiting.length > 0) break;
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+		});
+		expect(await imported).toMatchObject({ created: 1 });
+
+		const [made] = await db
+			.select({ slug: schema.answer.slug })
+			.from(schema.answer)
+			.innerJoin(schema.answerTranslation, eq(schema.answerTranslation.answerId, schema.answer.id))
+			.where(eq(schema.answerTranslation.question, question));
+		expect(made?.slug).toBe(`${slug}-2`);
 	});
 
 	it('dryRun reports the same result and writes nothing', async () => {

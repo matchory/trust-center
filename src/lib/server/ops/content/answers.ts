@@ -9,12 +9,13 @@ import {
 	FRAMEWORKS
 } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
-import { recordEvent } from '../../audit';
+import { recordEvent, recordEvents } from '../../audit';
 import { MATCHED_ON, searchLibrary } from '../../content/answer-library';
 import {
 	type AdminAnswer,
 	addAnswerVariant,
 	createAnswer,
+	createAnswersWithText,
 	deleteAnswerVariant,
 	missingReferenceTargets,
 	setAnswerFrameworkRefs,
@@ -36,9 +37,10 @@ import {
 	answerVariant
 } from '../../db/schema';
 import { IMPORT_ROWS_MAX } from '../../answers/sheet';
-import { freeSlug, slugField, slugFrom } from '../../slug';
+import { slugAllocator, slugField, slugFrom } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { getConfig } from '../../config';
+import { lockKey } from '../../jobs/runner';
 import { OpError } from '../errors';
 import {
 	ANSWER_REFERENCES_MAX,
@@ -904,6 +906,16 @@ export const deleteAnswerOp = defineOperation({
 
 const CONFLICTS_SHOWN = 50;
 
+/** The advisory lock `answers.import` runs under; no job is named so. */
+const IMPORT_LOCK = 'op:answers.import';
+
+/**
+ * How often the import chooses again for slugs taken under it. Each try reads
+ * the slugs anew, so only a writer creating answers faster than that could
+ * exhaust it; then the import fails whole rather than loop.
+ */
+const SLUG_ATTEMPTS = 5;
+
 /** Two answers are the same answer when they differ only in whitespace. */
 const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -949,18 +961,21 @@ export const importAnswersOp = defineOperation({
 		// Checked for a dry run too: it must refuse what a real run would.
 		if (!category) throw new OpError('invalid', { field: 'categoryId', detail: 'not found' });
 
+		// One import at a time, until it commits: a second (a double submit of the
+		// form, say) then reads the first's answers below as the library's and
+		// counts them as duplicates, rather than creating each answer again.
+		if (!input.dryRun) {
+			await ctx.db.execute(sql`SELECT pg_advisory_xact_lock(${lockKey(IMPORT_LOCK)})`);
+		}
+
 		// What the library already says in this locale, by normalised question:
 		// canonical questions and variants alike, each as the answer they lead to.
+		// The answer's text is read later, for the answers a row collides with.
 		const known = new Map<string, string>();
 		const canonical = await ctx.db
-			.select({
-				answerId: answerTranslation.answerId,
-				question: answerTranslation.question,
-				text: answerTranslation.answer
-			})
+			.select({ answerId: answerTranslation.answerId, question: answerTranslation.question })
 			.from(answerTranslation)
 			.where(eq(answerTranslation.locale, input.locale));
-		const texts = new Map(canonical.map((row) => [row.answerId, row.text]));
 		for (const row of canonical) known.set(normalizeQuestion(row.question), row.answerId);
 		const variants = await ctx.db
 			.select({ answerId: answerVariant.answerId, normalized: answerVariant.normalized })
@@ -972,8 +987,8 @@ export const importAnswersOp = defineOperation({
 		}
 
 		const result = { created: 0, duplicate: 0, conflict: 0, empty: 0 };
-		// Named after the loop, in one read for every conflict listed.
-		const conflicts: { row: number; answerId: string }[] = [];
+		const fresh: { question: string; answer: string }[] = [];
+		const colliding: { row: number; answerId: string; text: string }[] = [];
 		const seen = new Set<string>();
 
 		for (const row of input.rows) {
@@ -991,44 +1006,86 @@ export const importAnswersOp = defineOperation({
 			seen.add(normalized);
 
 			const answerId = known.get(normalized);
-			if (answerId) {
-				if (collapse(texts.get(answerId) ?? '') === collapse(text)) {
-					result.duplicate++;
-					continue;
-				}
-				result.conflict++;
-				if (conflicts.length < CONFLICTS_SHOWN) conflicts.push({ row: row.row, answerId });
+			if (answerId) colliding.push({ row: row.row, answerId, text });
+			else fresh.push({ question, answer: text });
+		}
+
+		// A collision is a duplicate when the library says the same, whitespace
+		// aside, and a conflict when it says something else (or nothing in this
+		// locale, for an answer found by a variant).
+		const texts = new Map(
+			colliding.length === 0
+				? []
+				: (
+						await ctx.db
+							.select({ answerId: answerTranslation.answerId, text: answerTranslation.answer })
+							.from(answerTranslation)
+							.where(
+								and(
+									eq(answerTranslation.locale, input.locale),
+									inArray(answerTranslation.answerId, [
+										...new Set(colliding.map((item) => item.answerId))
+									])
+								)
+							)
+					).map((row) => [row.answerId, row.text])
+		);
+		// Named after the loop, in one read for every conflict listed.
+		const conflicts: { row: number; answerId: string }[] = [];
+		for (const item of colliding) {
+			if (collapse(texts.get(item.answerId) ?? '') === collapse(item.text)) {
+				result.duplicate++;
 				continue;
 			}
+			result.conflict++;
+			if (conflicts.length < CONFLICTS_SHOWN) {
+				conflicts.push({ row: item.row, answerId: item.answerId });
+			}
+		}
 
-			result.created++;
-			if (input.dryRun) continue;
+		result.created = fresh.length;
+		if (!input.dryRun && fresh.length > 0) {
 			// Made from the row's own question: the translation is in `locale`,
 			// which need not be the default one `createSlug` would read. A
 			// question with no letters in it (all CJK, say) still needs an address.
-			const slug = await freeSlug(ctx.db, answer.slug, slugFrom(question) || 'imported-answer');
-			const id = await createAnswer(ctx.db, {
-				slug,
-				categoryId: input.categoryId,
-				tier: input.tier
-			});
-			await writeAnswerTranslations(
-				ctx.db,
-				id,
-				new Map([[input.locale, { question, answer: text }]])
-			);
-			await recordEvent(ctx.db, {
-				action: 'answer.created',
-				...audited(ctx, id),
-				meta: {
-					slug,
-					// Bounded like every audit name (a cell can hold 2000 characters).
-					name: auditName({ [input.locale]: question }),
+			// A slug another transaction took after it was read (an answer created
+			// meanwhile) is chosen again from a fresh read, which sees it.
+			const made: { slug: string; question: string; id: string }[] = [];
+			let pending = fresh;
+			for (let attempt = 0; pending.length > 0; attempt++) {
+				if (attempt === SLUG_ATTEMPTS) throw new Error('answers.import: no free slugs');
+				const nextSlug = await slugAllocator(ctx.db, answer.slug);
+				const items = pending.map((item) => ({
+					...item,
+					slug: nextSlug(slugFrom(item.question) || 'imported-answer')
+				}));
+				const ids = await createAnswersWithText(ctx.db, {
 					categoryId: input.categoryId,
 					tier: input.tier,
-					imported: true
+					locale: input.locale,
+					items
+				});
+				for (const item of items) {
+					const id = ids.get(item.slug);
+					if (id) made.push({ slug: item.slug, question: item.question, id });
 				}
-			});
+				pending = items.filter((item) => !ids.has(item.slug));
+			}
+			await recordEvents(
+				ctx.db,
+				made.map((item) => ({
+					action: 'answer.created',
+					...audited(ctx, item.id),
+					meta: {
+						slug: item.slug,
+						// Bounded like every audit name (a cell can hold 2000 characters).
+						name: auditName({ [input.locale]: item.question }),
+						categoryId: input.categoryId,
+						tier: input.tier,
+						imported: true
+					}
+				}))
+			);
 		}
 		const found =
 			conflicts.length === 0
