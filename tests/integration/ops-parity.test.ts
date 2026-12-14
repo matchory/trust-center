@@ -36,6 +36,13 @@ beforeAll(async () => {
 		output: z.object({})
 	};
 	const run = async () => ({});
+	// Tool names are listed by hand (mcp/tools.ts), so a probe reaches MCP only
+	// by being added; `never` stays out, as it would in the real map.
+	const { MCP_TOOLS } = await import('../../src/lib/server/mcp/tools');
+	Object.assign(MCP_TOOLS, {
+		'test_parity.approver': 'test_parity_approver',
+		'test_parity.admin': 'test_parity_admin'
+	});
 	for (const op of [
 		{ ...probe, name: 'test_parity.approver', role: 'approver', agent: 'allowed', run },
 		{ ...probe, name: 'test_parity.admin', role: 'admin', agent: 'confirm', run },
@@ -96,7 +103,8 @@ describe('operations parity', () => {
 	it('every registered operation an agent may call is an MCP tool', async () => {
 		const { listOperations } = await import('../../src/lib/server/ops/index');
 		const callable = listOperations()
-			.filter((op) => op.agent !== 'never')
+			// `pending_actions.get` is REST only: no entry in MCP_TOOLS, by design.
+			.filter((op) => op.agent !== 'never' && op.name !== 'pending_actions.get')
 			.map((op) => op.name.replace('.', '_'))
 			.sort();
 
@@ -117,7 +125,9 @@ describe('operations parity', () => {
 	it('the JSON API describes exactly the operations MCP offers, each with its role', async () => {
 		const { listOperations } = await import('../../src/lib/server/ops/index');
 		const { openApiDocument } = await import('../../src/lib/server/ops/openapi');
-		const operations = listOperations().filter((op) => !op.name.startsWith('test_'));
+		const operations = listOperations().filter(
+			(op) => !op.name.startsWith('test_') && op.name !== 'pending_actions.get'
+		);
 		const { paths } = openApiDocument('https://trust.example.com', operations) as {
 			paths: Record<string, { post: { operationId: string; 'x-required-role': string } }>;
 		};

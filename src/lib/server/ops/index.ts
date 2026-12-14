@@ -1,3 +1,4 @@
+import { AGENT_OPERATIONS } from './agents/pending-actions';
 import { AGREEMENT_OPERATIONS } from './content/agreements';
 import { ANSWER_OPERATIONS } from './content/answers';
 import { CERTIFICATION_OPERATIONS } from './content/certifications';
@@ -27,7 +28,8 @@ for (const op of [
 	...SUBPROCESSOR_OPERATIONS,
 	...POSTURE_OPERATIONS,
 	...UPDATE_OPERATIONS,
-	...AGREEMENT_OPERATIONS
+	...AGREEMENT_OPERATIONS,
+	...AGENT_OPERATIONS
 ])
 	registerOperation(op);
 
