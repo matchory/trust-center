@@ -1,3 +1,5 @@
+import type { Scope } from '../../scopes';
+
 /**
  * The failures every transport knows how to say (operations spec
  * §Operations): a form `fail()` in the console, an HTTP status in the JSON
@@ -27,6 +29,8 @@ export interface OpErrorDetail {
 	reason?: OpErrorReason;
 	/** Set on `confirmation_required`: what the person confirms or rejects. */
 	pendingActionId?: string;
+	/** Set on `forbidden` when a service principal lacks this scope. */
+	scope?: Scope;
 }
 
 export class OpError extends Error {
@@ -36,6 +40,7 @@ export class OpError extends Error {
 	readonly detail?: string;
 	readonly reason?: OpErrorReason;
 	readonly pendingActionId?: string;
+	readonly scope?: Scope;
 
 	constructor(code: OpErrorCode, detail: OpErrorDetail = {}) {
 		super(detail.detail ? `${code}: ${detail.detail}` : code);
@@ -46,6 +51,7 @@ export class OpError extends Error {
 		this.detail = detail.detail;
 		this.reason = detail.reason;
 		this.pendingActionId = detail.pendingActionId;
+		this.scope = detail.scope;
 	}
 
 	/** The body every transport sends: the code and whatever names the fault. */
@@ -56,7 +62,8 @@ export class OpError extends Error {
 			...(this.locale !== undefined && { locale: this.locale }),
 			...(this.detail !== undefined && { detail: this.detail }),
 			...(this.reason !== undefined && { reason: this.reason }),
-			...(this.pendingActionId !== undefined && { pendingActionId: this.pendingActionId })
+			...(this.pendingActionId !== undefined && { pendingActionId: this.pendingActionId }),
+			...(this.scope !== undefined && { scope: this.scope })
 		};
 	}
 }

@@ -119,6 +119,7 @@ export const listSubprocessors = defineOperation({
 	title: 'List subprocessors',
 	summary: 'List every subprocessor, published or not, with its translations.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({}),
@@ -131,6 +132,7 @@ export const getSubprocessor = defineOperation({
 	title: 'Get subprocessor',
 	summary: 'Read one subprocessor, including the updatedAt an update must send back.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: byId,
@@ -144,6 +146,7 @@ export const createSubprocessorOp = defineOperation({
 	summary:
 		'Create an unpublished subprocessor. The country is an upper-case ISO 3166-1 alpha-2 code. It takes its purpose and data categories per locale. Without a slug, one is made from the name.',
 	role: 'approver',
+	scope: 'content:write',
 	// A new subprocessor is never public (the console's create form has no
 	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
@@ -203,6 +206,8 @@ export const updateSubprocessorOp = defineOperation({
 	summary:
 		"Change a subprocessor's slug, name, legal entity, country, region, position, published flag, hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change.",
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	input: z.object({
 		id: z.string().uuid(),
@@ -312,6 +317,7 @@ export const setSubprocessorTranslations = defineOperation({
 	summary:
 		"Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged.",
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: subprocessorAdmin,
@@ -335,6 +341,8 @@ export const deleteSubprocessorOp = defineOperation({
 	summary:
 		'Delete a subprocessor and its translations. Deleting a published one waits for your person to confirm it.',
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	destructive: true,
 	// Deleting a published subprocessor takes it off the portal: a change of
 	// what visitors see, which is the person's to confirm, as a withdrawal is.

@@ -81,6 +81,7 @@ beforeAll(async () => {
 			title: 'Run admin only operation',
 			summary: 'Admins only.',
 			role: 'admin',
+			scope: null,
 			agent: 'allowed',
 			input: z.object({}),
 			output: z.object({}),

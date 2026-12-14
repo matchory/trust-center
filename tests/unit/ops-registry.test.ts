@@ -9,6 +9,7 @@ const op = (name: string) =>
 		title: 'Run test operation',
 		summary: 'A test operation.',
 		role: 'approver',
+		scope: null,
 		agent: 'allowed',
 		input: z.object({}),
 		output: z.object({}),

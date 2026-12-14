@@ -3,6 +3,7 @@ import type { AuditActor } from '../audit';
 import type { StaffRole } from '../auth/roles';
 import type { Db } from '../db';
 import type { ConfirmedVia } from '../db/schema';
+import type { Scope } from '../../scopes';
 
 export type Role = StaffRole;
 export type AgentMode = 'allowed' | 'confirm' | 'never';
@@ -54,6 +55,17 @@ export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C
 	summary: string;
 	/** The minimum role, matching the console exactly (spec §Operations). */
 	role: Role;
+	/**
+	 * The scope a service principal needs to call it; `null` means none may
+	 * (a person's judgement: marking reviewed, approving auto-send).
+	 */
+	scope: Scope | null;
+	/**
+	 * The scope a call needs when `agent` evaluates to `confirm`. A service
+	 * principal has no person to ask, so what would wait for one needs the
+	 * stronger scope instead.
+	 */
+	strongScope?: Scope;
 	readOnly?: boolean;
 	destructive?: boolean;
 	/** What an agent may do: run it, ask its person first, or never. */

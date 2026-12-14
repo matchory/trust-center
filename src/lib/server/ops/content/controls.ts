@@ -102,6 +102,7 @@ export const listControls = defineOperation({
 	title: 'List controls',
 	summary: 'List every control, published or not, with its translations and evidence.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({}),
@@ -114,6 +115,7 @@ export const getControl = defineOperation({
 	title: 'Get control',
 	summary: 'Read one control, including the updatedAt an update must send back.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: byId,
@@ -127,6 +129,7 @@ export const createControlOp = defineOperation({
 	summary:
 		'Create an unpublished control in a group, with its title (and description) per locale. Without a slug, one is made from the title in the default locale.',
 	role: 'approver',
+	scope: 'content:write',
 	// A new control is never public (the console's create form has no
 	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
@@ -165,6 +168,8 @@ export const updateControlOp = defineOperation({
 	summary:
 		"Change a control's slug, group, status, position, published flag and evidence (the complete set of document ids). Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change.",
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: {
 		control_group_id_control_group_id_fk: 'groupId',
@@ -280,6 +285,7 @@ export const setControlTranslations = defineOperation({
 	summary:
 		"Write a control's title (required) and description per locale. A locale left out is unchanged.",
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: controlAdmin,
@@ -304,6 +310,8 @@ export const deleteControlOp = defineOperation({
 	summary:
 		'Delete a control and its translations and evidence links. Deleting a published one waits for your person to confirm it.',
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	destructive: true,
 	// Deleting a published control takes it off the portal: a change of what
 	// visitors see, which is the person's to confirm, as a withdrawal is.

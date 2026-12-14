@@ -21,6 +21,8 @@ export const getPendingActionOp = defineOperation({
 	summary: 'Read what became of a request of yours that was waiting for your person to decide.',
 	// Every role may have caused one; the read is bounded by the grant below.
 	role: 'contributor',
+	// A principal never has a pending action: it is the grant's, and a principal has none.
+	scope: null,
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid() }),

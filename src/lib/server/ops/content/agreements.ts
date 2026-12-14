@@ -167,6 +167,7 @@ export const listAgreements = defineOperation({
 	summary:
 		'List every agreement template with its names per locale and the version in force, if any.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({}),
@@ -180,6 +181,7 @@ export const getAgreement = defineOperation({
 	summary:
 		'Read one agreement template with every version and its body per locale, including the updatedAt an update must send back.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid() }),
@@ -193,6 +195,7 @@ export const createAgreement = defineOperation({
 	summary:
 		'Create an agreement template with no versions, with its name (and description) per locale. Without a slug, one is made from the name in the default locale. Draft its text with agreements.create_version.',
 	role: 'approver',
+	scope: 'content:write',
 	// A template with no version in force is shown to nobody: no requester is
 	// asked to accept it until a person publishes a version.
 	agent: 'allowed',
@@ -223,6 +226,7 @@ export const updateAgreement = defineOperation({
 	title: 'Update agreement',
 	summary: "Change an agreement template's slug.",
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	uniqueField: 'slug',
 	input: templateSchema.extend({ id: z.string().uuid(), expectedUpdatedAt }),
@@ -248,6 +252,7 @@ export const setAgreementTranslations = defineOperation({
 	summary:
 		"Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged.",
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: templateAdmin,
@@ -276,6 +281,7 @@ export const createAgreementVersion = defineOperation({
 	summary:
 		'Start the next version of an agreement template, numbered after the highest so far, as an empty draft.',
 	role: 'approver',
+	scope: 'content:write',
 	// A draft is shown to nobody until it is published.
 	agent: 'allowed',
 	input: z.object({ templateId: z.string().uuid() }),
@@ -413,6 +419,8 @@ export const setAgreementBody = defineOperation({
 	summary:
 		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out or empty is unchanged. The text of a published version waits for your person; a version somebody has accepted cannot change.",
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	input: z.object({
 		versionId: z.string().uuid(),
 		expectedUpdatedAt,
@@ -477,6 +485,8 @@ export const publishAgreementVersion = defineOperation({
 	summary:
 		'Publish a version once it has a text in every enabled locale: requesters are asked to sign it from then on. Waits for your person.',
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	input: versionInput,
 	output: versionAdmin,
 	current: async (ctx, input) => {
@@ -530,6 +540,8 @@ export const retireAgreementVersion = defineOperation({
 	summary:
 		'Retire a published version: requesters are no longer asked to sign it, and the version published before it is in force again if it is complete. Waits for your person.',
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	destructive: true,
 	input: versionInput,
 	output: versionAdmin,

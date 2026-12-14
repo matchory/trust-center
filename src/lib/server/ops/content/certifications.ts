@@ -104,6 +104,7 @@ export const listCertifications = defineOperation({
 	title: 'List certifications',
 	summary: 'List every certification, published or not, with its translations.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({}),
@@ -121,6 +122,7 @@ export const getCertification = defineOperation({
 	title: 'Get certification',
 	summary: 'Read one certification, including the updatedAt an update must send back.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: byId,
@@ -134,6 +136,7 @@ export const createCertificationOp = defineOperation({
 	summary:
 		'Create an unpublished certification, with its scope per locale. The issuer is optional. Without a slug, one is made from the framework.',
 	role: 'approver',
+	scope: 'content:write',
 	// A new certification is never public (the console's create form has no
 	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
@@ -174,6 +177,8 @@ export const updateCertificationOp = defineOperation({
 	summary:
 		"Change a certification's slug, framework, issuer (null for none), position, published flag, certificate document and validity dates (YYYY-MM-DD, null for none).",
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: {
 		certification_certificate_document_id_document_id_fk: 'certificateDocumentId'
@@ -265,6 +270,7 @@ export const setCertificationTranslations = defineOperation({
 	title: 'Set certification translations',
 	summary: "Write a certification's scope (required) per locale. A locale left out is unchanged.",
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: certificationAdmin,
@@ -288,6 +294,8 @@ export const deleteCertificationOp = defineOperation({
 	summary:
 		'Delete a certification and its translations. Deleting a published one waits for your person to confirm it.',
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	destructive: true,
 	// Deleting a published certification takes it off the portal: a change of
 	// what visitors see, which is the person's to confirm, as a withdrawal is.

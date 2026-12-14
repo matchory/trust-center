@@ -32,6 +32,7 @@ beforeAll(async () => {
 	const probe = {
 		title: 'Probe operation',
 		summary: 'A probe.',
+		scope: null,
 		input: z.object({}),
 		output: z.object({})
 	};

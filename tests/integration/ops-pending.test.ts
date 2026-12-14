@@ -70,6 +70,7 @@ beforeAll(async () => {
 			title: 'Set test value',
 			summary: 'Set a test value.',
 			role: 'approver',
+			scope: null,
 			agent: 'confirm',
 			input: z.object({ key: z.string(), expected: z.string(), value: z.string() }),
 			output: z.object({ ok: z.boolean() }),
