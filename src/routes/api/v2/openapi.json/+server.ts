@@ -1,6 +1,6 @@
 import { getConfig } from '#lib/server/config/index.ts';
 import { listOperations } from '#lib/server/ops/index.ts';
-import { openApiDocument } from '#lib/server/ops/openapi.ts';
+import { openApiDocument } from '#lib/server/rest/openapi.ts';
 import type { RequestHandler } from './$types';
 
 /**

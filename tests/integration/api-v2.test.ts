@@ -10,13 +10,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
 /**
- * The JSON API (operations spec §Transports): `POST /api/v2/<operation>`,
- * driven through the route handler itself with real tokens. It shares the
- * runner with MCP and the console, so these tests are about what the
- * transport adds: the token's resource, statuses, the body, the limit.
+ * The REST API at `/api/v2`, driven through the route handler itself with real
+ * tokens. It shares the runner with MCP and the console, so these tests are
+ * about what the transport adds: the token's resource, paths and methods,
+ * statuses and problems, the version in `ETag` and `If-Match`, the limit.
  */
 const BASE = 'https://trust.example.com';
 const RATE_LIMIT = 30;
+const PROBLEM = 'tag:matchory.com,2026:trust-center/problem/';
 
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -29,6 +30,7 @@ beforeAll(async () => {
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		MCP_ENABLED: 'true',
+		API_ENABLED: 'true',
 		MCP_RATE_LIMIT_PER_MINUTE: String(RATE_LIMIT),
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'api-v2-'))
 	});
@@ -48,6 +50,7 @@ const grants: string[] = [];
 const controls: string[] = [];
 const documents: string[] = [];
 const categories: string[] = [];
+const gaps: string[] = [];
 let clientRowId: string;
 const clientIdUrl = `https://api2-${randomUUID().slice(0, 8)}.example/client.json`;
 const REDIRECT = 'http://127.0.0.1:1/callback';
@@ -68,7 +71,8 @@ beforeAll(async () => {
 	clientRowId = row!.id;
 	groupId = await createControlGroup(db, { slug: `api2-${randomUUID().slice(0, 8)}` });
 
-	// An admin-only operation, so an approver's call to it is a refusal.
+	// An admin-only operation the OpenAPI document below describes. The REST
+	// cases need none: a contributor's grant is refused the controls.
 	const { defineOperation } = await import('../../src/lib/server/ops/define');
 	const { registerOperation } = await import('../../src/lib/server/ops/registry');
 	registerOperation(
@@ -97,6 +101,9 @@ afterAll(async () => {
 	if (categories.length > 0) {
 		await db.delete(schema.documentCategory).where(inArray(schema.documentCategory.id, categories));
 	}
+	if (gaps.length > 0) {
+		await db.delete(schema.answerGap).where(inArray(schema.answerGap.id, gaps));
+	}
 	if (grants.length > 0) {
 		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
 		await db.delete(schema.oauthToken).where(inArray(schema.oauthToken.grantId, grants));
@@ -109,7 +116,10 @@ afterAll(async () => {
 });
 
 /** A connected agent for a fresh approver, holding a token for `resource`. */
-async function connected(resource = `${BASE}/api/v2`) {
+async function connected(
+	resource = `${BASE}/api/v2`,
+	consentedRole: 'admin' | 'approver' | 'contributor' = 'admin'
+) {
 	const { db, schema, createGrant, issueCode, exchangeCode } = await modules();
 	const staffId = await seedStaff(db);
 	staff.push(staffId);
@@ -122,7 +132,7 @@ async function connected(resource = `${BASE}/api/v2`) {
 		clientId: clientRowId,
 		clientHost: 'agent.example',
 		resource,
-		consentedRole: 'admin'
+		consentedRole
 	});
 	grants.push(grantId);
 	const verifier = randomBytes(32).toString('base64url');
@@ -140,40 +150,48 @@ async function connected(resource = `${BASE}/api/v2`) {
 	return { staffId, grantId, token: tokens.access_token };
 }
 
-/** The route, called as SvelteKit calls it. */
-async function route(
-	operation: string,
+/**
+ * The route, called as SvelteKit calls it: `path` is as written after
+ * `/api/v2`. A method the route does not export goes to `handleRest` itself,
+ * which is how a 405 of its own is reached past the framework's.
+ */
+async function rest(
+	method: string,
+	path: string,
 	init: {
 		token?: string;
 		body?: unknown;
-		raw?: string;
-		contentType?: string;
-		method?: string;
+		form?: FormData;
+		ifMatch?: string;
 		ua?: string;
-	}
-): Promise<{ status: number; headers: Headers; body: unknown }> {
-	const { POST, GET } = await import('../../src/routes/api/v2/[operation]/+server');
-	const headers: Record<string, string> = {
-		'content-type': init.contentType ?? 'application/json'
-	};
+	} = {}
+): Promise<{ status: number; headers: Headers; body: Record<string, unknown> | null }> {
+	const routeModule = (await import('../../src/routes/api/v2/[...path]/+server')) as Record<
+		string,
+		unknown
+	>;
+	const { handleRest } = await import('../../src/lib/server/rest/handle');
+	const handler = (routeModule[method] ?? handleRest) as (event: never) => Promise<Response>;
+
+	const headers: Record<string, string> = {};
 	if (init.token) headers.authorization = `Bearer ${init.token}`;
 	if (init.ua) headers['user-agent'] = init.ua;
-	const method = init.method ?? 'POST';
-	const request = new Request(`${BASE}/api/v2/${operation}`, {
-		method,
-		headers,
-		...(method === 'POST' && {
-			body: init.raw ?? (init.body === undefined ? undefined : JSON.stringify(init.body))
-		})
-	});
+	if (init.ifMatch) headers['if-match'] = init.ifMatch;
+	let body: BodyInit | undefined;
+	if (init.form) body = init.form;
+	else if (init.body !== undefined) {
+		headers['content-type'] = 'application/json';
+		body = JSON.stringify(init.body);
+	}
+	const request = new Request(`${BASE}/api/v2${path}`, { method, headers, body });
 	const event = {
 		url: new URL(request.url),
 		request,
-		params: { operation },
+		params: { path: path.slice(1) },
 		locals: {} as App.Locals,
 		getClientAddress: () => '203.0.113.9'
 	} as unknown as RequestEvent as never;
-	const response = await (method === 'POST' ? POST(event) : GET(event));
+	const response = await handler(event);
 	const text = await response.text();
 	return {
 		status: response.status,
@@ -183,7 +201,7 @@ async function route(
 }
 
 async function createControl(token: string) {
-	const { status, body } = await route('controls.create', {
+	const { status, body } = await rest('POST', '/controls', {
 		token,
 		body: { slug: `api2-${randomUUID().slice(0, 8)}`, groupId, status: 'planned' }
 	});
@@ -193,45 +211,80 @@ async function createControl(token: string) {
 	return created;
 }
 
+/** A full replacement of a control, as `PUT /controls/{id}` takes it. */
+const controlBody = (slug: string, change: Record<string, unknown> = {}) => ({
+	slug,
+	groupId,
+	status: 'planned',
+	position: 0,
+	published: false,
+	evidence: [],
+	...change
+});
+
+function expectProblem(
+	response: { status: number; headers: Headers; body: unknown },
+	status: number,
+	kind: string
+) {
+	expect(response.status).toBe(status);
+	expect(response.headers.get('content-type')).toBe('application/problem+json');
+	expect(response.headers.get('cache-control')).toBe('no-store');
+	expect(response.body).toMatchObject({ type: PROBLEM + kind, status });
+}
+
 describe('/api/v2', () => {
 	it('401 with WWW-Authenticate naming its own resource metadata when no token', async () => {
-		const { status, headers } = await route('controls.list', { body: {} });
-		expect(status).toBe(401);
-		expect(headers.get('www-authenticate')).toBe(
+		const response = await rest('GET', '/controls');
+		expectProblem(response, 401, 'unauthorized');
+		expect(response.headers.get('www-authenticate')).toBe(
 			`Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/api/v2"`
 		);
-		expect(headers.get('cache-control')).toBe('no-store');
 	});
 
 	// A token is for the resource it was granted for: one an agent holds for
 	// MCP opens nothing here.
-	it('a token for /mcp is refused as invalid_token', async () => {
+	it('a token for /mcp is 401 invalid_token', async () => {
 		const { token } = await connected(`${BASE}/mcp`);
-		const { status, headers } = await route('controls.list', { token, body: {} });
-		expect(status).toBe(401);
-		expect(headers.get('www-authenticate')).toMatch(/error="invalid_token"/);
+		const response = await rest('GET', '/controls', { token });
+		expectProblem(response, 401, 'unauthorized');
+		expect(response.headers.get('www-authenticate')).toMatch(/error="invalid_token"/);
 	});
 
-	it('an update writes an audit event naming the person and the client host', async () => {
+	it('GET /controls lists; GET /controls/{id} carries an ETag', async () => {
+		const { token } = await connected();
+		const created = await createControl(token);
+
+		const list = await rest('GET', '/controls', { token });
+		expect(list.status).toBe(200);
+		expect(list.headers.get('cache-control')).toBe('no-store');
+		expect(list.headers.get('content-type')).toBe('application/json');
+		expect(list.headers.get('etag')).toBeNull();
+		expect((list.body as unknown as { id: string }[]).map((row) => row.id)).toContain(created.id);
+
+		const one = await rest('GET', `/controls/${created.id}`, { token });
+		expect(one.status).toBe(200);
+		expect(one.body).toMatchObject({ id: created.id });
+		expect(one.headers.get('etag')).toBe(`"${created.updatedAt}"`);
+	});
+
+	it('PUT with the GET’s ETag updates, audited with the person and client host, and answers a new ETag', async () => {
 		const { db, schema } = await modules();
 		const agent = await connected();
 		const created = await createControl(agent.token);
+		const read = await rest('GET', `/controls/${created.id}`, { token: agent.token });
 
-		const { status, headers } = await route('controls.update', {
+		const response = await rest('PUT', `/controls/${created.id}`, {
 			token: agent.token,
-			body: {
-				id: created.id,
-				expectedUpdatedAt: created.updatedAt,
-				slug: created.slug,
-				groupId,
-				status: 'implemented',
-				position: 1,
-				published: false,
-				evidence: []
-			}
+			ifMatch: read.headers.get('etag')!,
+			body: controlBody(created.slug, { status: 'implemented', position: 1 })
 		});
-		expect(status).toBe(200);
-		expect(headers.get('cache-control')).toBe('no-store');
+		expect(response.status).toBe(200);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.body).toMatchObject({ status: 'implemented' });
+		const etag = response.headers.get('etag');
+		expect(etag).toBe(`"${(response.body as { updatedAt: string }).updatedAt}"`);
+		expect(etag).not.toBe(read.headers.get('etag'));
 
 		const [event] = await db
 			.select()
@@ -250,62 +303,130 @@ describe('/api/v2', () => {
 		});
 	});
 
-	it('a stale expectedUpdatedAt is a 409 conflict', async () => {
-		const agent = await connected();
-		const created = await createControl(agent.token);
-		const { status, body } = await route('controls.update', {
-			token: agent.token,
-			body: {
-				id: created.id,
-				expectedUpdatedAt: new Date(Date.parse(created.updatedAt) - 60_000).toISOString(),
-				slug: created.slug,
-				groupId,
-				status: 'implemented',
-				position: 0,
-				published: false,
-				evidence: []
-			}
-		});
-		expect(status).toBe(409);
-		expect(body).toMatchObject({ code: 'conflict' });
-	});
-
-	it('a publish is a 202 with confirmation_required and the pending action id', async () => {
-		const agent = await connected();
-		const created = await createControl(agent.token);
-		const { status, body } = await route('controls.update', {
-			token: agent.token,
-			body: {
-				id: created.id,
-				expectedUpdatedAt: created.updatedAt,
-				slug: created.slug,
-				groupId,
-				status: 'planned',
-				position: 0,
-				published: true,
-				evidence: []
-			}
-		});
-		expect(status).toBe(202);
-		expect(body).toMatchObject({
-			code: 'confirmation_required',
-			pendingActionId: expect.any(String)
-		});
-	});
-
-	it('input that does not parse is a 400 naming the field', async () => {
+	it('the new ETag works as the next If-Match', async () => {
 		const { token } = await connected();
-		const { status, body } = await route('controls.get', { token, body: { id: 'not-a-uuid' } });
-		expect(status).toBe(400);
-		expect(body).toMatchObject({ code: 'invalid', field: 'id' });
+		const created = await createControl(token);
+		const first = await rest('PUT', `/controls/${created.id}`, {
+			token,
+			ifMatch: `"${created.updatedAt}"`,
+			body: controlBody(created.slug, { position: 1 })
+		});
+		expect(first.status).toBe(200);
+
+		const second = await rest('PUT', `/controls/${created.id}`, {
+			token,
+			ifMatch: first.headers.get('etag')!,
+			body: controlBody(created.slug, { position: 2 })
+		});
+		expect(second.status).toBe(200);
+		expect(second.body).toMatchObject({ position: 2 });
 	});
 
-	it('a forbidden call is a 403, audited as api_v2.call_refused', async () => {
-		const { db, schema } = await modules();
+	it('PUT without If-Match is 428', async () => {
+		const { token } = await connected();
+		const created = await createControl(token);
+		const response = await rest('PUT', `/controls/${created.id}`, {
+			token,
+			body: controlBody(created.slug)
+		});
+		expectProblem(response, 428, 'precondition-required');
+	});
+
+	it('PUT with an old ETag is 412 kind stale', async () => {
+		const { token } = await connected();
+		const created = await createControl(token);
+		const old = new Date(Date.parse(created.updatedAt) - 60_000).toISOString();
+		const response = await rest('PUT', `/controls/${created.id}`, {
+			token,
+			ifMatch: `"${old}"`,
+			body: controlBody(created.slug)
+		});
+		expectProblem(response, 412, 'stale');
+		expect(response.body).toMatchObject({ code: 'conflict', reason: 'stale' });
+	});
+
+	it('a taken slug is 409 kind conflict', async () => {
+		const { token } = await connected();
+		const first = await createControl(token);
+		const second = await createControl(token);
+		const response = await rest('PUT', `/controls/${second.id}`, {
+			token,
+			ifMatch: `"${second.updatedAt}"`,
+			body: controlBody(first.slug)
+		});
+		expectProblem(response, 409, 'conflict');
+		expect(response.body).toMatchObject({ code: 'conflict', field: 'slug' });
+	});
+
+	it('a publish is 202 with Location; GET on it answers waiting, and confirmed after the person confirms', async () => {
+		const { db } = await modules();
+		const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
 		const agent = await connected();
-		const { status, body } = await route('test_api.admin_only', { token: agent.token, body: {} });
-		expect(status).toBe(403);
-		expect(body).toMatchObject({ code: 'forbidden' });
+		const created = await createControl(agent.token);
+
+		const response = await rest('PUT', `/controls/${created.id}`, {
+			token: agent.token,
+			ifMatch: `"${created.updatedAt}"`,
+			body: controlBody(created.slug, { published: true })
+		});
+		expect(response.status).toBe(202);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		const pendingActionId = (response.body as { pendingActionId: string }).pendingActionId;
+		expect(response.body).toEqual({ status: 'waiting', pendingActionId: expect.any(String) });
+		const location = response.headers.get('location');
+		expect(location).toBe(`/api/v2/pending-actions/${pendingActionId}`);
+
+		const path = location!.slice('/api/v2'.length);
+		const waiting = await rest('GET', path, { token: agent.token });
+		expect(waiting.status).toBe(200);
+		expect(waiting.body).toMatchObject({
+			id: pendingActionId,
+			operation: 'controls.update',
+			state: 'waiting'
+		});
+
+		const result = await confirmPendingAction(db, {
+			id: pendingActionId,
+			staffId: agent.staffId,
+			via: 'console'
+		});
+		expect(result.outcome).toBe('confirmed');
+		const confirmed = await rest('GET', path, { token: agent.token });
+		expect(confirmed.body).toMatchObject({ state: 'confirmed' });
+	});
+
+	it('another grant’s GET on a pending action is 404', async () => {
+		const agent = await connected();
+		const created = await createControl(agent.token);
+		const response = await rest('PUT', `/controls/${created.id}`, {
+			token: agent.token,
+			ifMatch: `"${created.updatedAt}"`,
+			body: controlBody(created.slug, { published: true })
+		});
+		expect(response.status).toBe(202);
+
+		const other = await connected();
+		expectProblem(
+			await rest('GET', response.headers.get('location')!.slice('/api/v2'.length), {
+				token: other.token
+			}),
+			404,
+			'not-found'
+		);
+	});
+
+	it('input that does not parse is 422 naming the field', async () => {
+		const { token } = await connected();
+		const response = await rest('GET', '/controls/not-a-uuid', { token });
+		expectProblem(response, 422, 'invalid');
+		expect(response.body).toMatchObject({ code: 'invalid', field: 'id' });
+	});
+
+	it('a forbidden call is 403, audited as api_v2.call_refused', async () => {
+		const { db, schema } = await modules();
+		const agent = await connected(`${BASE}/api/v2`, 'contributor');
+		const response = await rest('GET', '/controls', { token: agent.token });
+		expectProblem(response, 403, 'forbidden');
 
 		const [event] = await db
 			.select()
@@ -319,76 +440,84 @@ describe('/api/v2', () => {
 		expect(event).toMatchObject({
 			actorId: agent.staffId,
 			actorClientHost: 'agent.example',
-			meta: { operation: 'test_api.admin_only' }
+			meta: { operation: 'controls.list', clientHost: 'agent.example' }
 		});
 	});
 
-	// The approver connected it; promoted since, they have not consented to more.
-	it('a promotion after consent leaves an admin-only call a 403', async () => {
-		const { db, schema } = await modules();
-		const agent = await connected();
-		await db
-			.update(schema.staffUser)
-			.set({ role: 'admin' })
-			.where(eq(schema.staffUser.id, agent.staffId));
-		await db
-			.update(schema.oauthGrant)
-			.set({ consentedRole: 'approver' })
-			.where(eq(schema.oauthGrant.id, agent.grantId));
-
-		const { status, body } = await route('test_api.admin_only', { token: agent.token, body: {} });
-
-		expect(status).toBe(403);
-		expect(body).toMatchObject({ code: 'forbidden' });
-	});
-
-	it('a disabled person’s token is a 401', async () => {
+	it('a disabled person’s token is 401', async () => {
 		const { db, schema } = await modules();
 		const agent = await connected();
 		await db
 			.update(schema.staffUser)
 			.set({ disabledAt: new Date() })
 			.where(eq(schema.staffUser.id, agent.staffId));
-		expect((await route('controls.list', { token: agent.token, body: {} })).status).toBe(401);
+		expectProblem(await rest('GET', '/controls', { token: agent.token }), 401, 'unauthorized');
 	});
 
-	it('an unknown operation is a 404', async () => {
+	it('an unknown path is 404 problem', async () => {
 		const { token } = await connected();
-		const { status, body } = await route('nothing.here', { token, body: {} });
-		expect(status).toBe(404);
-		expect(body).toMatchObject({ code: 'not_found' });
+		expectProblem(await rest('GET', '/nothing/here', { token }), 404, 'not-found');
+		expectProblem(await rest('GET', '', { token }), 404, 'not-found');
+		expectProblem(await rest('GET', '/', { token }), 404, 'not-found');
+		// An escaped slash is part of its segment, never a separator; a broken
+		// escape names nothing.
+		expectProblem(await rest('GET', '/controls%2Fx', { token }), 404, 'not-found');
+		expectProblem(await rest('GET', '/controls/%E0%A4%A', { token }), 404, 'not-found');
 	});
 
-	it('a body that is not JSON is a 400, and not application/json a 415', async () => {
+	it('PATCH on a known path is 405 with Allow', async () => {
 		const { token } = await connected();
-		expect((await route('controls.list', { token, raw: '{' })).status).toBe(400);
-		expect(
-			(await route('controls.list', { token, raw: 'a=1', contentType: 'text/plain' })).status
-		).toBe(415);
+		const created = await createControl(token);
+		const response = await rest('PATCH', `/controls/${created.id}`, {
+			token,
+			body: controlBody(created.slug)
+		});
+		expectProblem(response, 405, 'method-not-allowed');
+		expect(response.headers.get('allow')).toBe('GET, PUT, DELETE');
 	});
 
-	it('GET is 405', async () => {
+	it('GET /answers/gaps lists gaps', async () => {
 		const { token } = await connected();
-		const { status, headers } = await route('controls.list', { token, method: 'GET' });
-		expect(status).toBe(405);
-		expect(headers.get('allow')).toBe('POST');
+		const reported = await rest('POST', '/answers/gaps', {
+			token,
+			body: { locale: 'de', question: `api2 gap ${randomUUID()}` }
+		});
+		expect(reported.status).toBe(200);
+		const id = (reported.body as { id: string }).id;
+		gaps.push(id);
+
+		const listed = await rest('GET', '/answers/gaps', { token });
+		expect(listed.status).toBe(200);
+		expect(JSON.stringify(listed.body)).toContain(id);
 	});
 
-	it('accepts an upload larger than MCP’s transport default', async () => {
+	async function uploadTarget(token: string) {
 		const { db, schema } = await modules();
-		const { token } = await connected();
 		const [category] = await db
 			.insert(schema.documentCategory)
 			.values({ slug: `api2-cat-${randomUUID().slice(0, 8)}` })
 			.returning({ id: schema.documentCategory.id });
 		categories.push(category!.id);
-		const created = await route('documents.create', {
+		const created = await rest('POST', '/documents', {
 			token,
 			body: { slug: `api2-${randomUUID().slice(0, 8)}`, categoryId: category!.id, tier: 'request' }
 		});
 		expect(created.status).toBe(200);
 		const documentId = (created.body as { id: string }).id;
 		documents.push(documentId);
+		return documentId;
+	}
+
+	function uploadForm(bytes: Uint8Array, name: string) {
+		const form = new FormData();
+		form.set('file', new Blob([bytes as BlobPart]), name);
+		form.set('locale', 'de');
+		return form;
+	}
+
+	it('a multipart upload of a PDF larger than MCP’s transport default is accepted', async () => {
+		const { token } = await connected();
+		const documentId = await uploadTarget(token);
 
 		const doc = await PDFDocument.create();
 		doc.addPage();
@@ -396,101 +525,53 @@ describe('/api/v2', () => {
 		const bytes = new Uint8Array(5 * 1024 * 1024);
 		bytes.set(head);
 
-		const { status, body } = await route('documents.upload_file', {
+		const { status, body } = await rest('POST', `/documents/${documentId}/files`, {
 			token,
-			body: {
-				documentId,
-				locale: 'de',
-				filename: 'large.pdf',
-				contentBase64: Buffer.from(bytes).toString('base64'),
-				validFrom: null,
-				validUntil: null
-			}
+			form: uploadForm(bytes, 'large.pdf')
 		});
 		expect(status).toBe(200);
 		expect(body).toMatchObject({ version: 1, sizeBytes: bytes.length, pageCount: 1 });
 	});
 
+	it('an upload that is not a PDF is 422 naming file', async () => {
+		const { token } = await connected();
+		const documentId = await uploadTarget(token);
+		const response = await rest('POST', `/documents/${documentId}/files`, {
+			token,
+			form: uploadForm(new TextEncoder().encode('not a pdf'), 'note.pdf')
+		});
+		expectProblem(response, 422, 'invalid');
+		expect(response.body).toMatchObject({ field: 'file' });
+	});
+
 	it('requests over MCP_RATE_LIMIT_PER_MINUTE get 429', async () => {
 		const { token } = await connected();
-		const call = () => route('controls.list', { token, body: {} });
+		const call = () => rest('GET', '/controls', { token });
 		for (let i = 0; i < RATE_LIMIT; i++) expect((await call()).status).not.toBe(429);
 		const limited = await call();
-		expect(limited.status).toBe(429);
+		expectProblem(limited, 429, 'rate-limited');
 		expect(limited.headers.get('retry-after')).toBe('60');
 	});
 });
 
 describe('/api/v2/openapi.json', () => {
-	it('describes every operation an agent may call, and nothing else', async () => {
+	// The document's content is held in tests/unit/rest-openapi.test.ts; here
+	// only that the route serves it for the configured origin.
+	it('serves the document built from the bindings', async () => {
 		const { GET } = await import('../../src/routes/api/v2/openapi.json/+server');
-		const { listOperations } = await import('../../src/lib/server/ops/index');
+		const { REST_BINDINGS } = await import('../../src/lib/server/rest/bindings');
 		const response = await GET({} as never);
 		const document = (await response.json()) as {
 			openapi: string;
 			servers: { url: string }[];
-			paths: Record<string, { post: { 'x-required-role': string } }>;
+			paths: Record<string, Record<string, unknown>>;
 		};
 
 		expect(document.openapi).toBe('3.1.0');
 		expect(document.servers).toEqual([{ url: `${BASE}/api/v2` }]);
-		const expected = listOperations()
-			.filter((op) => op.agent !== 'never')
-			.map((op) => `/${op.name}`)
-			.sort();
-		expect(Object.keys(document.paths).sort()).toEqual(expected);
-		expect(document.paths['/test_api.admin_only']!.post['x-required-role']).toBe('admin');
-	});
-
-	it("states each operation's title as its summary and its sentence as the description", async () => {
-		const { openApiDocument } = await import('../../src/lib/server/ops/openapi');
-		const { getOperation, listOperations } = await import('../../src/lib/server/ops/index');
-		const document = openApiDocument(BASE, listOperations()) as unknown as {
-			paths: Record<string, { post: { summary: string; description: string } }>;
-		};
-		const paths = Object.entries(document.paths);
-		expect(paths.length).toBeGreaterThan(0);
-		for (const [path, { post }] of paths) {
-			const op = getOperation(path.slice(1))!;
-			expect(post.summary, path).toBe(op.title);
-			expect(post.description, path).toBe(op.summary);
-		}
-	});
-
-	// What the document says must be what the route does: each answer a POST
-	// to an operation can get, an empty body where the route reads one as `{}`,
-	// and how to connect.
-	it('states the answers, the body and the connection as the route has them', async () => {
-		const { openApiDocument } = await import('../../src/lib/server/ops/openapi');
-		const { getOperation, listOperations } = await import('../../src/lib/server/ops/index');
-		const document = openApiDocument(BASE, listOperations()) as unknown as {
-			paths: Record<
-				string,
-				{ post: { requestBody: { required: boolean }; responses: Record<string, unknown> } }
-			>;
-			components: { securitySchemes: { oauth: { description: string } } };
-		};
-
-		for (const [path, { post }] of Object.entries(document.paths)) {
-			expect(Object.keys(post.responses).sort(), path).toEqual(
-				['200', '202', '400', '401', '403', '404', '409', '413', '415', '429'].sort()
-			);
-			const op = getOperation(path.slice(1))!;
-			expect(post.requestBody.required, path).toBe(!op.input.safeParse({}).success);
-		}
-		expect(document.paths['/test_api.admin_only']!.post.requestBody.required).toBe(false);
-		expect(document.paths['/controls.create']!.post.requestBody.required).toBe(true);
-
-		const { description } = document.components.securitySchemes.oauth;
-		expect(description).toContain(`exactly one \`resource\`, \`${BASE}/api/v2\``);
-		expect(description).toContain('Client ID Metadata Document');
-	});
-
-	// The route answers an empty body as `{}`; the document says it may be empty.
-	it('an operation that takes nothing is called with an empty body', async () => {
-		const { token } = await connected();
-		const { status } = await route('controls.list', { token });
-		expect(status).toBe(200);
+		expect(Object.values(document.paths).flatMap((item) => Object.keys(item))).toHaveLength(
+			REST_BINDINGS.length
+		);
 	});
 });
 
@@ -533,7 +614,7 @@ describe('a refused bearer token', () => {
 		await expire(agent.grantId);
 		const ua = `refused-${randomUUID()}`;
 
-		const { status } = await route('controls.list', { token: agent.token, body: {}, ua });
+		const { status } = await rest('GET', '/controls', { token: agent.token, ua });
 
 		expect(status).toBe(401);
 		expect(await refusals(ua)).toEqual([]);
@@ -565,7 +646,7 @@ describe('a refused bearer token', () => {
 		await spoil(agent);
 		const ua = `refused-${randomUUID()}`;
 
-		const { status } = await route('controls.list', { token: agent.token, body: {}, ua });
+		const { status } = await rest('GET', '/controls', { token: agent.token, ua });
 
 		expect(status).toBe(401);
 		expect(await refusals(ua)).toMatchObject([
@@ -583,7 +664,7 @@ describe('a refused bearer token', () => {
 		const agent = await connected(`${BASE}/mcp`);
 		const ua = `refused-${randomUUID()}`;
 
-		expect((await route('controls.list', { token: agent.token, body: {}, ua })).status).toBe(401);
+		expect((await rest('GET', '/controls', { token: agent.token, ua })).status).toBe(401);
 
 		expect(await refusals(ua)).toMatchObject([
 			{ subjectId: agent.grantId, meta: { clientHost: 'agent.example', reason: 'wrong_resource' } }
@@ -595,8 +676,8 @@ describe('a refused bearer token', () => {
 		await revoke(agent.grantId);
 		const ua = `refused-${randomUUID()}`;
 
-		expect((await route('controls.list', { token: 'tca_forged', body: {}, ua })).status).toBe(401);
-		expect((await route('controls.list', { token: agent.token, body: {}, ua })).status).toBe(401);
+		expect((await rest('GET', '/controls', { token: 'tca_forged', ua })).status).toBe(401);
+		expect((await rest('GET', '/controls', { token: agent.token, ua })).status).toBe(401);
 
 		// The forged one came first; only the issued one is in the log.
 		expect(await refusals(ua)).toMatchObject([{ subjectId: agent.grantId }]);
@@ -608,7 +689,7 @@ describe('a refused bearer token', () => {
 		const ua = `refused-${randomUUID()}`;
 
 		for (let i = 0; i < 7; i++) {
-			expect((await route('controls.list', { token: agent.token, body: {}, ua })).status).toBe(401);
+			expect((await rest('GET', '/controls', { token: agent.token, ua })).status).toBe(401);
 		}
 
 		expect(await refusals(ua)).toHaveLength(5);

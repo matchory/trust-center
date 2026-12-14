@@ -9,10 +9,11 @@ import { applyHandleEnv, fakeEvent, fakeResolve } from '../helpers/hooks';
 const SELF = 'https://trust.example.com';
 const FOREIGN = 'https://agent-ui.example';
 
-async function handleWith(mcpEnabled: boolean) {
+async function handleWith(agentsEnabled: boolean) {
 	vi.resetModules();
 	applyHandleEnv();
-	process.env.MCP_ENABLED = String(mcpEnabled);
+	process.env.MCP_ENABLED = String(agentsEnabled);
+	process.env.API_ENABLED = String(agentsEnabled);
 	return (await import('../../src/hooks.server')).handle;
 }
 
@@ -38,7 +39,9 @@ const preflight = (pathname: string, routeId: string | null, method = 'POST') =>
 describe('with agents on', () => {
 	it.each([
 		['/mcp', '/mcp', 'POST'],
-		['/api/v2/controls.list', '/api/v2/[operation]', 'POST'],
+		['/api/v2/controls', '/api/v2/[...path]', 'POST'],
+		['/api/v2/controls/x', '/api/v2/[...path]', 'PUT'],
+		['/api/v2/controls/x', '/api/v2/[...path]', 'DELETE'],
 		['/api/v2/openapi.json', '/api/v2/openapi.json', 'GET'],
 		['/oauth/token', '/oauth/token', 'POST'],
 		['/oauth/revoke', '/oauth/revoke', 'POST'],
@@ -66,6 +69,7 @@ describe('with agents on', () => {
 		for (const header of [
 			'authorization',
 			'content-type',
+			'if-match',
 			'mcp-protocol-version',
 			'mcp-session-id',
 			'last-event-id'
@@ -96,7 +100,9 @@ describe('with agents on', () => {
 		expect(response.status).toBe(401);
 		expect(response.headers.get('access-control-allow-origin')).toBe('*');
 		const exposed = response.headers.get('access-control-expose-headers')!.split(', ');
-		expect(exposed).toEqual(expect.arrayContaining(['www-authenticate', 'mcp-session-id']));
+		expect(exposed).toEqual(
+			expect.arrayContaining(['www-authenticate', 'mcp-session-id', 'etag', 'location'])
+		);
 		expect(response.headers.has('access-control-allow-credentials')).toBe(false);
 	});
 

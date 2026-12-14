@@ -9,6 +9,7 @@ import { OpError } from '../ops/errors';
 import { listOperations } from '../ops/index';
 import { runOperation } from '../ops/run';
 import { activeTraceId } from '../telemetry';
+import { MCP_TOOLS, mcpTools } from './tools';
 
 /**
  * What every MCP client is told before it reads a tool (operations spec
@@ -22,8 +23,8 @@ const INSTRUCTIONS =
 	'a tool answering confirmation_required has recorded the request and done nothing yet. ' +
 	'Updates need the updatedAt you last read, as expectedUpdatedAt.';
 
-/** The tool name: the operation's, with `_` for `.` (MCP names allow no dots everywhere). */
-export const toolName = (op: AnyOperation) => op.name.replace('.', '_');
+/** The tool name from the adapter's own list; an operation it does not list has none. */
+export const toolName = (op: AnyOperation) => MCP_TOOLS[op.name];
 
 function visible(op: AnyOperation, role: Role): boolean {
 	return ROLE_RANK[role] >= ROLE_RANK[op.role] && op.agent !== 'never';
@@ -97,10 +98,10 @@ export function buildMcpServer(input: {
 	};
 
 	server.setRequestHandler('tools/list', async () => ({
-		tools: listOperations()
-			.filter((op) => visible(op, actor.role))
-			.map((op) => ({
-				name: toolName(op),
+		tools: mcpTools(listOperations())
+			.filter(({ op }) => visible(op, actor.role))
+			.map(({ op, tool }) => ({
+				name: tool,
 				title: op.title,
 				description: op.summary,
 				inputSchema: z.toJSONSchema(op.input, { io: 'input' }) as {
@@ -151,7 +152,7 @@ export function buildMcpServer(input: {
 	};
 
 	server.setRequestHandler('tools/call', async (request) => {
-		const op = listOperations().find((candidate) => toolName(candidate) === request.params.name);
+		const op = mcpTools(listOperations()).find(({ tool }) => tool === request.params.name)?.op;
 		if (!op) return result(new OpError('not_found', { detail: 'no such tool' }).toJSON(), true);
 
 		// Around the whole call, the refusal's audit write included: a fault

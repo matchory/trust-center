@@ -43,11 +43,14 @@ export const AUTHORIZE_LIMIT_PER_MINUTE = 20;
 
 /**
  * The protected resources this deployment issues tokens for (operations spec
- * §Identity and OAuth): MCP and the JSON API.
+ * §Identity and OAuth): MCP and the JSON API, each only while its switch is on.
  */
 export function agentResources(): string[] {
-	const { baseUrl } = getConfig();
-	return [`${baseUrl}/mcp`, `${baseUrl}/api/v2`];
+	const { baseUrl, mcp, api } = getConfig();
+	return [
+		...(mcp.enabled ? [`${baseUrl}/mcp`] : []),
+		...(api.enabled ? [`${baseUrl}/api/v2`] : [])
+	];
 }
 
 /** `redirectUri` with the outcome, `state` and `iss` (RFC 9207) appended. */

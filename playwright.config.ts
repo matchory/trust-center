@@ -4,6 +4,12 @@ import { provisionE2eDatabase } from './tests/setup/e2e-db';
 
 const PREVIEW = 'http://localhost:4173';
 const ORIGIN_PREVIEW = 'http://localhost:4174';
+// One server per agent switch, the other one left unset: a gate that reads the
+// wrong switch, or a surface left ungated, shows only on a server where the two
+// disagree, and only over HTTP (CLAUDE.md, "A unit test of a rule cannot see
+// whether the hook calls it").
+const API_ONLY = 'http://localhost:4175';
+const MCP_ONLY = 'http://localhost:4176';
 
 // The origin project's server is told it lives here while actually listening on
 // ORIGIN_PREVIEW. Under a single-origin run the configured origin and the
@@ -46,13 +52,29 @@ export default defineConfig({
 		},
 		{
 			name: 'app',
-			testIgnore: [/origin\.spec\.ts$/, /\.serial\.spec\.ts$/],
+			testIgnore: [
+				/origin\.spec\.ts$/,
+				/\.serial\.spec\.ts$/,
+				/api-only\.spec\.ts$/,
+				/mcp-only\.spec\.ts$/
+			],
 			dependencies: ['serial']
 		},
 		{
 			name: 'origin',
 			testMatch: /origin\.spec\.ts$/,
 			use: { baseURL: ORIGIN_PREVIEW, locale: 'de-DE', trace: 'retain-on-failure' }
+		},
+		{
+			name: 'api-only',
+			testMatch: /api-only\.spec\.ts$/,
+			use: { baseURL: API_ONLY, locale: 'de-DE', trace: 'retain-on-failure' },
+			dependencies: ['serial']
+		},
+		{
+			name: 'mcp-only',
+			testMatch: /mcp-only\.spec\.ts$/,
+			use: { baseURL: MCP_ONLY, locale: 'de-DE', trace: 'retain-on-failure' }
 		}
 	],
 
@@ -107,6 +129,7 @@ export default defineConfig({
 				// reachable; nothing here makes an outbound request, because the
 				// e2e specs seed the client's metadata document as already cached.
 				MCP_ENABLED: 'true',
+				API_ENABLED: 'true',
 				// Set here rather than taken from `.env`, where it is commented out:
 				// the contributor specs need the dev IdP's contributor accounts to
 				// sign in as one.
@@ -139,6 +162,42 @@ export default defineConfig({
 				DATABASE_URL: databaseUrl,
 				RUN_MIGRATIONS: 'false',
 				RUN_JOBS: 'false'
+			}
+		},
+		// The two single-switch servers, in the origin server's shape and for its
+		// reasons. The API-only one signs a person in (its spec consents to a
+		// grant), so its BASE_URL is the address it is reached at, and
+		// compose.dev.yaml registers its callback with the dev IdP.
+		{
+			command: 'node build/index.js',
+			url: API_ONLY,
+			reuseExistingServer: !process.env.CI,
+			timeout: 60_000,
+			env: {
+				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
+				ORIGIN: API_ONLY,
+				PORT: '4175',
+				BASE_URL: API_ONLY,
+				DATABASE_URL: databaseUrl,
+				RUN_MIGRATIONS: 'false',
+				RUN_JOBS: 'false',
+				API_ENABLED: 'true'
+			}
+		},
+		{
+			command: 'node build/index.js',
+			url: MCP_ONLY,
+			reuseExistingServer: !process.env.CI,
+			timeout: 60_000,
+			env: {
+				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
+				ORIGIN: MCP_ONLY,
+				PORT: '4176',
+				BASE_URL: MCP_ONLY,
+				DATABASE_URL: databaseUrl,
+				RUN_MIGRATIONS: 'false',
+				RUN_JOBS: 'false',
+				MCP_ENABLED: 'true'
 			}
 		}
 	]

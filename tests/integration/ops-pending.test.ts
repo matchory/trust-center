@@ -593,3 +593,79 @@ describe('pending actions', () => {
 		await pendingSet(agent);
 	});
 });
+
+// What became of a pending action, read by the client that caused it (S1a:
+// the REST binding behind a 202's `Location`-less body).
+describe('pending_actions.get', () => {
+	async function get(actor: Parameters<typeof runGet>[0], id: string) {
+		return runGet(actor, id);
+	}
+	async function runGet(
+		actor: {
+			staffId: string;
+			via: { kind: 'console' } | { kind: 'oauth'; grantId: string; clientHost: string };
+		},
+		id: string
+	) {
+		const { runOperation } = await modules();
+		const { getOperation } = await import('../../src/lib/server/ops/registry');
+		return runOperation(getOperation('pending_actions.get')!, actor, { id });
+	}
+
+	it('a grant reads its own pending action as waiting', async () => {
+		const agent = await agentOf(await person());
+		const { id } = await pendingSet(agent);
+
+		expect(await get(agent, id)).toMatchObject({
+			id,
+			operation: 'test_pending.set',
+			state: 'waiting',
+			decidedAt: null,
+			description: expect.stringMatching(/^Set ops-pending-.* to b$/)
+		});
+	});
+
+	it('after confirming it reads confirmed, after rejecting rejected', async () => {
+		const { db, pending } = await modules();
+		const staffId = await person();
+		const agent = await agentOf(staffId);
+		const confirmed = (await pendingSet(agent)).id;
+		const rejected = (await pendingSet(agent)).id;
+		await pending.confirmPendingAction(db, { id: confirmed, staffId, via: 'console' });
+		await pending.rejectPendingAction(db, { id: rejected, staffId });
+
+		expect(await get(agent, confirmed)).toMatchObject({ state: 'confirmed' });
+		expect(((await get(agent, confirmed)) as { decidedAt: string }).decidedAt).toEqual(
+			expect.any(String)
+		);
+		expect(await get(agent, rejected)).toMatchObject({ state: 'rejected' });
+	});
+
+	it('past expiresAt with no outcome it reads expired', async () => {
+		const { db, schema } = await modules();
+		const agent = await agentOf(await person());
+		const { id } = await pendingSet(agent);
+		await db
+			.update(schema.pendingAction)
+			.set({ expiresAt: new Date(Date.now() - 1000) })
+			.where(eq(schema.pendingAction.id, id));
+
+		expect(await get(agent, id)).toMatchObject({ state: 'expired', decidedAt: null });
+	});
+
+	it('another grant gets not_found', async () => {
+		const staffId = await person();
+		const { id } = await pendingSet(await agentOf(staffId));
+
+		expect(await caught(get(await agentOf(staffId), id))).toMatchObject({ code: 'not_found' });
+	});
+
+	it('the console gets not_found', async () => {
+		const staffId = await person();
+		const { id } = await pendingSet(await agentOf(staffId));
+
+		expect(await caught(get({ staffId, via: { kind: 'console' } }, id))).toMatchObject({
+			code: 'not_found'
+		});
+	});
+});

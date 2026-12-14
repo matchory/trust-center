@@ -204,7 +204,7 @@ describe('control operations', () => {
 		});
 	});
 
-	it('stale expectedUpdatedAt is a conflict', async () => {
+	it('a stale update is a conflict with reason stale', async () => {
 		const id = await person();
 		const created = await newControl(inConsole(id));
 		await run('controls.update', inConsole(id), updateInput(created, { position: 1 }));
@@ -212,7 +212,7 @@ describe('control operations', () => {
 		// The agent still holds the first copy.
 		expect(
 			await caught(run('controls.update', inConsole(id), updateInput(created, { position: 9 })))
-		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt', reason: 'stale' });
 		expect(await events('control.updated', created.id)).toHaveLength(1);
 		const current = (await run('controls.get', inConsole(id), { id: created.id })) as {
 			position: number;
@@ -318,7 +318,7 @@ describe('control operations', () => {
 	// A change that waits, sent with a version the agent read before somebody
 	// else's edit, is a conflict at once: queued, it would take a pending slot
 	// and fail only when the person confirms it (`pinUpdatedAt`).
-	it('a stale publish through an agent is a conflict, and nothing waits', async () => {
+	it('a stale publish through an agent is a conflict with reason stale, and nothing waits', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
 		const agent = await agentOf(id);
@@ -337,7 +337,8 @@ describe('control operations', () => {
 			)
 		).toMatchObject({
 			code: 'conflict',
-			field: 'expectedUpdatedAt'
+			field: 'expectedUpdatedAt',
+			reason: 'stale'
 		});
 		const waiting = await db
 			.select()

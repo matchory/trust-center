@@ -64,7 +64,7 @@ export async function lockCurrent<T extends Versioned>(
 		.for('update')) as T['$inferSelect'][];
 	if (!row) throw new OpError('not_found');
 	if (row.updatedAt.getTime() !== Date.parse(expected)) {
-		throw new OpError('conflict', { field: 'expectedUpdatedAt' });
+		throw new OpError('conflict', { field: 'expectedUpdatedAt', reason: 'stale' });
 	}
 	return row;
 }
@@ -101,7 +101,7 @@ export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
 		input.expectedUpdatedAt !== undefined &&
 		Date.parse(input.expectedUpdatedAt) !== current.updatedAt.getTime()
 	) {
-		throw new OpError('conflict', { field: 'expectedUpdatedAt' });
+		throw new OpError('conflict', { field: 'expectedUpdatedAt', reason: 'stale' });
 	}
 	return { ...input, expectedUpdatedAt: current.updatedAt.toISOString() };
 }

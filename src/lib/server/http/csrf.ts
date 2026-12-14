@@ -4,13 +4,15 @@
  * and RFC 6749 makes a client post a form to the token endpoint from a
  * terminal, where there is no `Origin` to send. The framework's check is off
  * (`csrf.trustedOrigins` in vite.config.ts) and this one stands in for it on
- * every route but the two a non-browser client posts to.
+ * every route but the three a non-browser client writes to.
  *
- * Those two carry no ambient authority: each acts only on a code, a refresh
- * token or a token in the body, which a forging page does not have, and
- * neither reads a cookie.
+ * Those three carry no ambient authority: the token endpoints act only on a
+ * code, a refresh token or a token in the body, and the REST API only on a
+ * bearer token in the header, none of which a forging page has, and none of
+ * them reads a cookie. The REST API needs it most: a terminal's `DELETE` sends
+ * no body type and no `Origin`, and an upload is `multipart/form-data`.
  */
-const EXEMPT_ROUTES = new Set(['/oauth/token', '/oauth/revoke']);
+const EXEMPT_ROUTES = new Set(['/oauth/token', '/oauth/revoke', '/api/v2/[...path]']);
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 

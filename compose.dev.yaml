@@ -47,9 +47,10 @@ services:
     build: ./tools/dev-idp
     environment:
       ISSUER: http://localhost:5556
-      # Accepts both the `pnpm dev` origin (5173) and the Playwright e2e preview server (4173):
+      # Accepts the `pnpm dev` origin (5173), the Playwright e2e preview server (4173) and the
+      # e2e API-only server (4175), whose spec signs a person in to consent to a grant.
       # See playwright.config.ts's `webServer.env`.
-      REDIRECT_URIS: http://localhost:5173/auth/callback,http://localhost:4173/auth/callback
+      REDIRECT_URIS: http://localhost:5173/auth/callback,http://localhost:4173/auth/callback,http://localhost:4175/auth/callback
     ports:
       - host_ip: 127.0.0.1
         target: 5556

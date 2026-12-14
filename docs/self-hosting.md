@@ -118,11 +118,12 @@ refusal is recorded in the audit log.
 | `AUDIT_SINK_SYSLOG_FACILITY` | no | `local0` | Syslog facility the messages claim. One of `user`, `daemon`, `auth`, `syslog`, `authpriv`, `ftp`, `local0`–`local7`. See §13. |
 | `AUDIT_SINK_SYSLOG_MAX_MESSAGE_BYTES` | no | `8192` | Largest single framed message, matching rsyslog's default. A row above it fails the batch rather than being truncated. See §13. |
 | `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v1` calls one token may make per minute — per token, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
-| `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth, to MCP (`/mcp`) and the JSON API (`/api/v2`). Off, every OAuth, MCP and `/api/v2` path answers 404. See "Agents and MCP". |
+| `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the MCP server (`/mcp`). Off, `/mcp` and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `API_ENABLED` is on. See "Agents and MCP". |
+| `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute, through MCP or the JSON API. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
-| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. |
+| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. |
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
 | `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. |
 | `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
@@ -2353,8 +2354,9 @@ maps, such as emails and names, are accepted and ignored.
 ## 16. Agents and MCP
 
 Staff can connect an AI agent, such as Claude Code, to the console through the
-Model Context Protocol. The agent acts **as the person who connected it, with
-the role the consent page named**, and the audit log names both. If the
+Model Context Protocol or through the JSON API, a REST API. The agent acts **as
+the person who connected it, with the role the consent page named**, and the
+audit log names both. If the
 person's role changes later, the agent acts with the lower of the two: a
 demotion reaches it when the person's role here is next read from the identity
 provider, at their next sign-in, and a promotion only once the person connects
@@ -2364,16 +2366,29 @@ admin whose agent needs more connects it again.
 
 ### Turning it on
 
-Set `MCP_ENABLED=true`. While it is off, which is the default, `/mcp`,
-`/api/v2`, `/oauth/*`, `/.well-known/oauth-*` and the console's Agents page
-answer 404 and the Agents entry is not in the console's navigation.
+Two switches, each off by default, and each turns on one way in:
 
-The MCP endpoint is `<BASE_URL>/mcp`. It must be reachable from wherever the
-agent runs: from the person's machine for a local client.
+- **`MCP_ENABLED=true`** serves the MCP server at `<BASE_URL>/mcp` and its
+  resource metadata, `/.well-known/oauth-protected-resource/mcp`.
+- **`API_ENABLED=true`** serves the JSON API under `<BASE_URL>/api/v2`, its
+  OpenAPI document included, and its resource metadata,
+  `/.well-known/oauth-protected-resource/api/v2`.
+
+What the two share answers while either is on: `/oauth/*`,
+`/.well-known/oauth-authorization-server`, the consent page and the console's
+Agents page. A path whose switch is off answers 404, however it is spelled,
+and with both off the Agents entry is not in the console's navigation. An
+agent can connect only to a resource whose switch is on: an authorization
+request for the other is refused with `invalid_target`.
+
+Whichever you turn on must be reachable from wherever the agent runs: from the
+person's machine for a local client.
 
 ### Connecting an agent
 
-Add `<BASE_URL>/mcp` to the client as a remote MCP server. The client finds
+With `MCP_ENABLED` on, add `<BASE_URL>/mcp` to the client as a remote MCP
+server; a client of the JSON API connects as "The JSON API" below describes,
+through the same consent page. The client finds
 this deployment's authorization server on its own, and sends the person to a
 consent page in the console (signing them in first if needed). The page names
 the client as its metadata document declares itself, with a link to the
@@ -2395,8 +2410,10 @@ registration, so a client that needs one cannot connect.
 A client that runs in a web page on another origin can connect too. The
 discovery documents (`/.well-known/oauth-authorization-server` and
 `/.well-known/oauth-protected-resource/*`), `/oauth/token`, `/oauth/revoke`,
-`/mcp` and `/api/v2` (its OpenAPI document included) answer any origin
-(`Access-Control-Allow-Origin: *`) and answer its preflight. None of them reads
+`/mcp` and `/api/v2` (its OpenAPI document included), each while its switch
+is on, answer any origin (`Access-Control-Allow-Origin: *`) and answer its
+preflight. The JSON API's `If-Match` may be sent, and its `ETag` and
+`Location` read, from such a page. None of them reads
 a cookie, and none ever allows credentials, so a page gains nothing from its
 visitor being signed in to the console. The authorization endpoint, the
 consent page and every console and portal page send no CORS header at all. If
@@ -2460,9 +2477,9 @@ library and report gaps, and no other tool is offered to it.
   A control group that still holds controls and a document category that still
   holds documents are refused for everyone, console included, because deleting
   them would delete what is inside.
-- **Uploading a file needs room in the request.** An agent sends a file as
-  base64, a third larger than the file; see `BODY_SIZE_LIMIT` in §3 for the
-  setting that must allow it. A file over `MAX_UPLOAD_MB` is refused.
+- **Uploading a file needs room in the request.** Through MCP an agent sends
+  a file as base64, a third larger than the file; see `BODY_SIZE_LIMIT` in §3
+  for the setting that must allow it. A file over `MAX_UPLOAD_MB` is refused.
 - **A certification's issuer is optional.** Without one, the portal does not
   show an "Audited by" line.
 - **No silent overwrites.** An agent sends the version it last read with every
@@ -2470,32 +2487,78 @@ library and report gaps, and no other tool is offered to it.
   holds for a change that waits as well: an agent that sends an out-of-date
   version gets `conflict`, not a queued request, and reads the record again
   before asking.
-- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute; each
-  message of a batch sent in one request counts as one.
+- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute,
+  through MCP or the JSON API; each message of an MCP batch sent in one
+  request counts as one.
 
 ### The JSON API
 
-The same operations are a plain HTTP API at `<BASE_URL>/api/v2`, for a script
-or a client that speaks HTTP rather than MCP. It is not `/api/v1`: that one
-serves integrations with API tokens (§15), and this one acts as a person.
+With `API_ENABLED=true`, the same operations are a REST API at
+`<BASE_URL>/api/v2`, for a script or a client that speaks HTTP rather than
+MCP. It is not `/api/v1`: that one serves integrations with API tokens (§14),
+and this one acts as a person.
 
 - **Connecting.** The same OAuth flow, with `resource=<BASE_URL>/api/v2`. A
   connection is for one of the two: a client that wants MCP and the JSON API
-  connects twice, and the consent page says which one it opens. Requests
-  without a token answer 401 naming
-  `/.well-known/oauth-protected-resource/api/v2`.
-- **Calling.** `POST /api/v2/<operation>`, for example `/api/v2/controls.update`,
-  with `Authorization: Bearer <token>` and the operation's input as an
-  `application/json` body. The description of every operation and its input
-  is at `<BASE_URL>/api/v2/openapi.json`, which needs no token.
-- **Answers.** 200 with the result. A failure carries `{"code": …}` with the
-  field at fault where there is one: 400 `invalid`, 403 `forbidden`, 404
-  `not_found`, 409 `conflict` or `precondition`. A request that waits for its
-  person answers **202** `confirmation_required` with the pending action's id.
-  The route's own refusals carry `{"error": …}` instead: 401 without a token
-  this API accepts, 413 for a body over the limit, 415 for one that is not
-  `application/json`, and 429 past `MCP_RATE_LIMIT_PER_MINUTE`. An operation
-  that needs no input may be called with an empty body. No answer is cached.
+  connects twice, and the consent page says which one it opens. A request
+  without a token this API accepts answers 401, with a `WWW-Authenticate`
+  challenge naming `/.well-known/oauth-protected-resource/api/v2`. Every call
+  sends `Authorization: Bearer <token>`; none needs a cookie or an `Origin`.
+- **Paths.** A content type is a collection, and a row is the collection's
+  path followed by its id:
+
+  ```
+  GET    /api/v2/controls               list
+  POST   /api/v2/controls               create
+  GET    /api/v2/controls/{id}          read one
+  PUT    /api/v2/controls/{id}          update (every field, not a patch)
+  DELETE /api/v2/controls/{id}          delete
+  PUT    /api/v2/controls/{id}/translations
+  PUT    /api/v2/documents/{id}/status
+  POST   /api/v2/answers/search
+  GET    /api/v2/pending-actions/{id}
+  ```
+
+  The path names the row, so a body that names it too (an `id`, or another
+  field the path carries) is refused. Every path and its body are in the
+  OpenAPI document at `<BASE_URL>/api/v2/openapi.json`, which needs no token.
+  A body is `application/json`; a call with nothing to send may send no body
+  at all.
+- **Versions.** A row's answer carries an `ETag`, the version it was read at.
+  A change to a row sends it back as `If-Match`, exactly as it was received;
+  the version is never a field of the body. If the row changed since, the
+  answer is **412** and nothing is written: read the row again, then decide.
+  A change that needs a version and is sent without `If-Match` answers
+  **428**. Some deletes take a version without needing one: sent, it is
+  checked the same way. The OpenAPI document marks, per call, whether
+  `If-Match` is taken and whether it is required.
+  An agreement version has no `GET` of its own and `create_version` returns
+  no `updatedAt`: its tag is its `updatedAt` from `versions[]` in
+  `GET /agreements/{id}`, written as `"<updatedAt>"`.
+- **Waiting for the person.** A change that waits for its person (see "What
+  an agent can do") answers **202** with
+  `{"status": "waiting", "pendingActionId": …}` and a `Location` header,
+  `/api/v2/pending-actions/<id>`. A `GET` there says what became of it:
+  `waiting`, `confirmed`, `rejected`, `expired` or `failed`. Only the
+  connection that asked can read it.
+- **Uploading a file.** `POST /api/v2/documents/{documentId}/files` as
+  `multipart/form-data`, with the file in a part named `file` (its filename is
+  the one stored) and, as text parts, `locale`, `validFrom` and `validUntil`.
+  A date part left out means the file has no such date. A file over
+  `MAX_UPLOAD_MB` is refused.
+- **Answers.** Success is **200** with the result, apart from the 202 above. A
+  failure is a problem document (`application/problem+json`, RFC 9457) whose
+  `type` is `tag:matchory.com,2026:trust-center/problem/<kind>`, with the
+  field at fault in `field` where there is one: 400 `malformed-body`, 401
+  `unauthorized`, 403 `forbidden`, 404 `not-found`, 405
+  `method-not-allowed` (with `Allow`), 409 `conflict` or `precondition`, 412
+  `stale`, 413 `payload-too-large`, 415 `unsupported-media-type`, 422
+  `invalid`, 428 `precondition-required` and 429 `rate-limited` past
+  `MCP_RATE_LIMIT_PER_MINUTE`. A client should key on `type`, which does not
+  change. The 405 problem, with `Allow`, is for a method the API uses
+  elsewhere but not on that path; a method it never uses (such as `PATCH`) is
+  answered by the framework with a plain 405 and no problem document. No
+  answer of a call is cached.
 
 ### How long a connection lasts, and ending one
 
@@ -2530,8 +2593,8 @@ An organisation that uses Claude for work can have its Claude workspace
 connect its members to this deployment with no consent page: Claude vouches
 for the member with a signed identity assertion and exchanges it at
 `/oauth/token` for an access token. It is off until you trust an issuer, and
-it works only with `MCP_ENABLED=true`; without that, both settings below are
-read and ignored and every agent path answers 404.
+it works only while `MCP_ENABLED` or `API_ENABLED` is on; with both off, both
+settings below are read and ignored and every agent path answers 404.
 
 - **`AGENT_TRUSTED_ISSUERS`**: the Claude issuers you trust, separated by
   whitespace or commas. Each is exactly
@@ -2571,7 +2634,7 @@ to the console within the
 last `AGENT_SIGNIN_MAX_AGE_DAYS` and not be disabled. Nobody is ever created
 by this path: someone who has never signed in is refused, as is an address
 two staff records share. Claude must ask for `<BASE_URL>/mcp` or
-`<BASE_URL>/api/v2`. A refused exchange is not in the audit log, because most
+`<BASE_URL>/api/v2`, whichever is turned on. A refused exchange is not in the audit log, because most
 refusals have no grant to attach to; each writes one warning line to the
 server log with the issuer and the reason, never the email address.
 

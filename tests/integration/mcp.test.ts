@@ -29,6 +29,7 @@ beforeAll(async () => {
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		MCP_ENABLED: 'true',
+		API_ENABLED: 'true',
 		MCP_RATE_LIMIT_PER_MINUTE: String(RATE_LIMIT),
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'mcp-'))
 	});
@@ -77,6 +78,22 @@ beforeAll(async () => {
 			title: 'Run admin only operation',
 			summary: 'Admins only.',
 			role: 'admin',
+			agent: 'allowed',
+			input: z.object({}),
+			output: z.object({}),
+			run: async () => ({})
+		})
+	);
+	// Tool names are listed by hand, so a test operation reaches MCP only by
+	// being added here; the next one is registered and left out on purpose.
+	const { MCP_TOOLS } = await import('../../src/lib/server/mcp/tools');
+	(MCP_TOOLS as Record<string, string>)['test_mcp.admin_only'] = 'test_mcp_admin_only';
+	registerOperation(
+		defineOperation({
+			name: 'test_mcp.unbound',
+			title: 'Run unbound operation',
+			summary: 'Registered, with no MCP tool.',
+			role: 'contributor',
 			agent: 'allowed',
 			input: z.object({}),
 			output: z.object({}),
@@ -280,6 +297,17 @@ describe('/mcp', () => {
 		await sdk.close();
 	});
 
+	it('an operation with no entry in the tool list is neither listed nor callable', async () => {
+		const sdk = await client((await connected({ role: 'admin' })).token);
+		const { tools } = await sdk.listTools();
+		expect(tools.map((tool) => tool.name)).not.toContain('test_mcp_unbound');
+
+		const result = await sdk.callTool({ name: 'test_mcp_unbound', arguments: {} });
+		expect(result.isError).toBe(true);
+		expect(parsed(result)).toMatchObject({ code: 'not_found' });
+		await sdk.close();
+	});
+
 	it("every tool's annotations follow its operation", async () => {
 		// The expectation is by operation name, not from the definitions' own
 		// `readOnly` and `destructive`, which the server copies: a write whose
@@ -291,7 +319,7 @@ describe('/mcp', () => {
 
 		const { listOperations } = await import('../../src/lib/server/ops/index');
 		const { toolName } = await import('../../src/lib/server/mcp/server');
-		const callable = listOperations().filter((op) => op.agent !== 'never');
+		const callable = listOperations().filter((op) => op.agent !== 'never' && toolName(op));
 		expect(callable.length).toBeGreaterThan(0);
 
 		// An admin sees every tool an agent may call.
@@ -304,7 +332,7 @@ describe('/mcp', () => {
 			expect(op.destructive === true, `${op.name} definition destructive`).toBe(
 				isDestructive(op.name)
 			);
-			const tool = byName.get(toolName(op));
+			const tool = byName.get(toolName(op)!);
 			expect(tool, op.name).toBeDefined();
 			expect(tool!.annotations, op.name).toEqual({
 				title: op.title,
@@ -323,8 +351,10 @@ describe('/mcp', () => {
 		const { tools } = await sdk.listTools();
 		const byName = new Map(tools.map((tool) => [tool.name, tool]));
 
-		for (const op of listOperations().filter((candidate) => candidate.agent !== 'never')) {
-			const tool = byName.get(toolName(op));
+		for (const op of listOperations().filter(
+			(candidate) => candidate.agent !== 'never' && toolName(candidate)
+		)) {
+			const tool = byName.get(toolName(op)!);
 			expect(tool?.title, op.name).toBe(op.title);
 			expect(tool?.annotations?.title, op.name).toBe(op.title);
 		}

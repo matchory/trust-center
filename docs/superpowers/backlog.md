@@ -195,6 +195,17 @@ The specs they cite are not in the repository; the entry is the record.
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
 
+### Closed 2026-12-14
+
+**S1a — the JSON API is a REST API, behind a switch of its own.** `POST /api/v2/<operation>`
+(`OPS-PHASE-1C` below) is gone: a path and a method name the operation
+(`src/lib/server/rest/bindings.ts`), an update is `PUT` with the version in `If-Match` (412 when
+stale, 428 when missing), a refusal is an RFC 9457 problem document, a change that waits answers
+202 with a `Location` to `GET`, and an upload is `multipart/form-data`. `API_ENABLED` governs
+`/api/v2` and `MCP_ENABLED` only `/mcp`; the OAuth surface answers while either is on.
+`api-only.spec.ts` and `mcp-only.spec.ts` prove each switch over HTTP against a server that has
+only that one on. `self-hosting.md` §16 describes the API.
+
 ### Closed 2026-12-13
 
 **`POSTURE-LINK-CERTIFICATIONS` — decided: no link, because certifications and posture share a

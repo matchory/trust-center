@@ -36,6 +36,13 @@ beforeAll(async () => {
 		output: z.object({})
 	};
 	const run = async () => ({});
+	// Tool names are listed by hand (mcp/tools.ts), so a probe reaches MCP only
+	// by being added; `never` stays out, as it would in the real map.
+	const { MCP_TOOLS } = await import('../../src/lib/server/mcp/tools');
+	Object.assign(MCP_TOOLS, {
+		'test_parity.approver': 'test_parity_approver',
+		'test_parity.admin': 'test_parity_admin'
+	});
 	for (const op of [
 		{ ...probe, name: 'test_parity.approver', role: 'approver', agent: 'allowed', run },
 		{ ...probe, name: 'test_parity.admin', role: 'admin', agent: 'confirm', run },
@@ -96,7 +103,8 @@ describe('operations parity', () => {
 	it('every registered operation an agent may call is an MCP tool', async () => {
 		const { listOperations } = await import('../../src/lib/server/ops/index');
 		const callable = listOperations()
-			.filter((op) => op.agent !== 'never')
+			// `pending_actions.get` is REST only: no entry in MCP_TOOLS, by design.
+			.filter((op) => op.agent !== 'never' && op.name !== 'pending_actions.get')
 			.map((op) => op.name.replace('.', '_'))
 			.sort();
 
@@ -112,23 +120,28 @@ describe('operations parity', () => {
 		);
 	});
 
-	// The JSON API serves every registered operation through one route, so
-	// what can drift is the document a client reads: it must name the tools.
-	it('the JSON API describes exactly the operations MCP offers, each with its role', async () => {
+	// The REST API serves what its bindings name, so what can drift is the
+	// document a client reads: it must name every bound operation, and every
+	// MCP tool must be one of them.
+	it('the REST document describes every bound operation, and every MCP tool is one', async () => {
 		const { listOperations } = await import('../../src/lib/server/ops/index');
-		const { openApiDocument } = await import('../../src/lib/server/ops/openapi');
+		const { openApiDocument } = await import('../../src/lib/server/rest/openapi');
+		const { REST_BINDINGS } = await import('../../src/lib/server/rest/bindings');
 		const operations = listOperations().filter((op) => !op.name.startsWith('test_'));
 		const { paths } = openApiDocument('https://trust.example.com', operations) as {
-			paths: Record<string, { post: { operationId: string; 'x-required-role': string } }>;
+			paths: Record<string, Record<string, { operationId: string; 'x-required-role': string }>>;
 		};
 
-		expect(
-			Object.values(paths)
-				.map(({ post }) => post.operationId)
-				.sort()
-		).toEqual((await toolsFor('admin')).filter((name) => !name.startsWith('test_')));
-		for (const op of operations.filter((candidate) => candidate.agent !== 'never')) {
-			expect(paths[`/${op.name}`]!.post['x-required-role']).toBe(op.role);
+		const described = Object.values(paths).flatMap((item) => Object.values(item));
+		expect(described.map(({ operationId }) => operationId).sort()).toEqual(
+			REST_BINDINGS.map((binding) => binding.operation).sort()
+		);
+		const roles = new Map(described.map((item) => [item.operationId, item['x-required-role']]));
+		for (const op of operations) expect(roles.get(op.name), op.name).toBe(op.role);
+
+		const documented = new Set(described.map(({ operationId }) => operationId.replace('.', '_')));
+		for (const tool of (await toolsFor('admin')).filter((name) => !name.startsWith('test_'))) {
+			expect(documented.has(tool), tool).toBe(true);
 		}
 	});
 

@@ -70,6 +70,10 @@ it('a database fault reaches the agent as an internal error and the operator as 
 		})
 		.returning();
 	grantId = grant!.id;
+	// MCP lists only the operations its own table names, so a test operation
+	// is given a tool there as well as registered.
+	const { MCP_TOOLS } = await import('../../src/lib/server/mcp/tools');
+	Object.assign(MCP_TOOLS, { 'test_mcp_faults.divide': 'test_mcp_faults_divide' });
 	registerOperation(
 		defineOperation({
 			name: 'test_mcp_faults.divide',

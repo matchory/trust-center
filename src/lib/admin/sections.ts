@@ -61,7 +61,7 @@ export interface AdminSection {
 	 */
 	contributor?: true;
 	/**
-	 * Shown only on a deployment with agents turned on (`MCP_ENABLED`): off,
+	 * Shown only on a deployment with agents turned on (`API_ENABLED` or `MCP_ENABLED`): off,
 	 * the route answers 404, and the nav hides what the route would refuse.
 	 */
 	requiresAgents?: true;
@@ -80,7 +80,7 @@ export interface AdminSection {
 /** One entry per section, in the order the admin nav shows them.
  *
  *  Twenty-four: the twenty-one §7.2 counted, "At a glance", Agents (operations
- *  spec, phase 1a; shown only with MCP_ENABLED), and the contributor's Library.
+ *  spec, phase 1a; shown only with MCP_ENABLED or API_ENABLED), and the contributor's Library.
  *  Phase 3 seated the Overview with the screen behind it, and `/admin` is that screen rather than a
  *  forward to Insights. `isSectionActive` carries the exact-match branch this entry needs. */
 export const ADMIN_SECTIONS: AdminSection[] = [
