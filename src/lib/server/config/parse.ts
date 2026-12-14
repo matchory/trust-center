@@ -178,7 +178,9 @@ export interface AppConfig {
 	 * (inbound API spec §3.6).
 	 */
 	apiRateLimitPerMinute: number;
-	/** Agents through OAuth and MCP; `enabled` gates every endpoint they use. */
+	/** The REST API at `/api/v2`; `enabled` gates it and its resource metadata. */
+	api: { enabled: boolean };
+	/** Agents through OAuth and MCP; `enabled` gates `/mcp` and its resource metadata. */
 	mcp: {
 		enabled: boolean;
 		agentSignInMaxAgeDays: number;
@@ -466,6 +468,10 @@ function buildSchema(compiledLocales: readonly string[]) {
 			// Off by default: a deployment that never connects an agent serves no
 			// OAuth endpoint at all.
 			MCP_ENABLED: booleanFlag,
+			// The REST API at /api/v2. Off by default, and independent of
+			// MCP_ENABLED: each switch governs its own paths, and the OAuth
+			// endpoints answer when either is on.
+			API_ENABLED: booleanFlag,
 			// How long an agent outlives its person's last sign-in. A refresh past
 			// it is refused, so a demotion or removal at the IdP reaches the agent
 			// within this window even without SCIM.
@@ -699,6 +705,7 @@ export function parseConfig(
 		ndaAcceptanceDueDays: parsed.NDA_ACCEPTANCE_DUE_DAYS,
 		ndaFontDir: parsed.NDA_FONT_DIR,
 		apiRateLimitPerMinute: parsed.API_RATE_LIMIT_PER_MINUTE,
+		api: { enabled: parsed.API_ENABLED },
 		mcp: {
 			enabled: parsed.MCP_ENABLED,
 			agentSignInMaxAgeDays: parsed.AGENT_SIGNIN_MAX_AGE_DAYS,

@@ -18,6 +18,7 @@ import { contributorMayReach } from '#lib/server/auth/contributor-routes.ts';
 import { isStaffRole } from '#lib/server/auth/roles.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { agentRefused } from '#lib/server/http/agent-surface.ts';
 import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/http/cors.ts';
 import { isCrossSiteFormRequest } from '#lib/server/http/csrf.ts';
 import { waitForDatabase } from '#lib/server/db/wait.ts';
@@ -174,41 +175,6 @@ export const init: ServerInit = async () => {
  * Everything `handle` did before instrumentation, unchanged and at its original
  * indentation: the span belongs around this, not woven through it.
  */
-/**
- * Every path agents use: the OAuth endpoints, their metadata, `/mcp`, the JSON
- * API, and the consent page.
- */
-function isAgentPath(path: string): boolean {
-	return (
-		path === '/oauth' ||
-		path.startsWith('/oauth/') ||
-		path.startsWith('/.well-known/oauth-') ||
-		path === '/mcp' ||
-		path.startsWith('/mcp/') ||
-		path === '/api/v2' ||
-		path.startsWith('/api/v2/') ||
-		path.startsWith('/admin/oauth/') ||
-		path.startsWith('/admin/agents')
-	);
-}
-
-/**
- * The same surface by the route the router matched. The router decodes a
- * percent-escape before it matches, so `/%6Dcp` is not an agent path as written
- * and is the `/mcp` route all the same: the path alone cannot be the gate.
- */
-function isAgentRoute(routeId: string | null): boolean {
-	return (
-		routeId !== null &&
-		(routeId.startsWith('/oauth/') ||
-			routeId.startsWith('/.well-known/oauth-') ||
-			routeId === '/mcp' ||
-			routeId.startsWith('/api/v2/') ||
-			routeId.startsWith('/(admin)/admin/oauth/') ||
-			routeId.startsWith('/(admin)/admin/agents'))
-	);
-}
-
 async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise<Response> {
 	// The framework's cross-site form check, which vite.config.ts turns off so
 	// that the token endpoint can be posted to from a terminal. First, ahead of
@@ -247,7 +213,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	// §Identity and OAuth): then every path they use answers as if it did not
 	// exist, before any session or database work, and a deployment that never
 	// connects one carries none of the surface.
-	if ((isAgentPath(route.path) || isAgentRoute(event.route.id)) && !getConfig().mcp.enabled) {
+	if (agentRefused(route.path, event.route.id, getConfig())) {
 		return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 	}
 

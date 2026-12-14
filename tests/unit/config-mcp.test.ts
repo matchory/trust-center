@@ -123,3 +123,16 @@ describe('MCP settings', () => {
 		}
 	);
 });
+
+describe('API_ENABLED', () => {
+	it('is off unless set, and MCP_ENABLED alone does not turn it on', () => {
+		expect(parseConfig(valid, COMPILED).api.enabled).toBe(false);
+		expect(parseConfig({ ...valid, MCP_ENABLED: 'true' }, COMPILED).api.enabled).toBe(false);
+	});
+
+	it('API_ENABLED=true is read', () => {
+		const config = parseConfig({ ...valid, API_ENABLED: 'true' }, COMPILED);
+		expect(config.api.enabled).toBe(true);
+		expect(config.mcp.enabled).toBe(false);
+	});
+});

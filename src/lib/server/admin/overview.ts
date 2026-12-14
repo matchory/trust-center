@@ -200,9 +200,10 @@ export async function overviewSnapshot(
 			auditSinkBacklog(db),
 			lastPublishedAt(db),
 			translationGaps(db, options.locales),
-			// With MCP off, `/admin/agents` is a 404 and no agent can be answered,
-			// so an action left from before it was turned off is not work to show.
-			options.staffId && getConfig().mcp.enabled
+			// With both agent switches off, `/admin/agents` is a 404 and no agent can
+			// be answered, so an action left from before they were turned off is
+			// not work to show.
+			options.staffId && (getConfig().mcp.enabled || getConfig().api.enabled)
 				? listPendingActions(db, { staffId: options.staffId, now })
 				: []
 		]);

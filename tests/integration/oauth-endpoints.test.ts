@@ -15,8 +15,10 @@ import { CLAUDE_CLIENT_ID, MAX_ASSERTION_LENGTH } from '../../src/lib/server/oau
  * metadata document, so nothing here fetches from the network; the fetch and
  * its guard are `oauth-clients.test.ts`'s.
  *
- * MCP_ENABLED is off in this file on purpose: the hooks must hide every one
- * of these paths, and the handlers are called directly beneath them.
+ * Both agent switches are on here, because `agentResources()` lists only the
+ * resources whose switch is on and the cases below ask for each. The hooks'
+ * gate is `agent-surface.test.ts`'s and `origin.spec.ts`'s: the handlers are
+ * called directly beneath it.
  */
 const BASE = 'https://trust.example.com';
 
@@ -30,7 +32,8 @@ beforeAll(async () => {
 		OIDC_CLIENT_ID: 'trust-center',
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
-		MCP_ENABLED: 'false',
+		MCP_ENABLED: 'true',
+		API_ENABLED: 'true',
 		// Required beside a trusted issuer, which `withIssuers` sets.
 		AGENT_EMAIL_DOMAINS: 'example.com',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'oauth-endpoints-'))
@@ -153,6 +156,21 @@ async function withIssuers<T>(issuers: string, run: () => Promise<T>): Promise<T
 	}
 }
 
+/** As `withIssuers`: config is read once, so the switches are set before a fresh import. */
+async function withSwitches<T>(mcp: string, api: string, run: () => Promise<T>): Promise<T> {
+	const before = { mcp: process.env.MCP_ENABLED, api: process.env.API_ENABLED };
+	process.env.MCP_ENABLED = mcp;
+	process.env.API_ENABLED = api;
+	vi.resetModules();
+	try {
+		return await run();
+	} finally {
+		process.env.MCP_ENABLED = before.mcp;
+		process.env.API_ENABLED = before.api;
+		vi.resetModules();
+	}
+}
+
 describe('metadata', () => {
 	it('metadata advertises S256 and metadata documents, no registration endpoint', async () => {
 		const { GET } = await import('../../src/routes/.well-known/oauth-authorization-server/+server');
@@ -241,6 +259,13 @@ describe('/oauth/authorize', () => {
 		const { status, location } = await authorize(query);
 		expect(status).toBe(303);
 		expect(location).toBe(`/de/admin/oauth/consent?${query}`);
+	});
+
+	it('the JSON API is not a resource while API_ENABLED is off', async () => {
+		const { location } = await withSwitches('true', 'false', () =>
+			authorize(authorizeQuery({ resource: `${BASE}/api/v2` }))
+		);
+		expect(new URL(location!).searchParams.get('error')).toBe('invalid_target');
 	});
 
 	// A grant names one resource; a token good at both would cost both when lost.
@@ -800,7 +825,7 @@ describe('the audit trail of the token endpoints', () => {
 	});
 });
 
-describe('with MCP disabled', () => {
+describe('with both agent switches off', () => {
 	it.each([
 		'/oauth/authorize',
 		'/oauth/token',
@@ -812,17 +837,19 @@ describe('with MCP disabled', () => {
 		'/api/v2/controls.list',
 		'/api/v2/openapi.json',
 		'/de/admin/oauth/consent'
-	])('all oauth paths 404 when MCP is disabled: %s', async (path) => {
-		const { handle } = await import('../../src/hooks.server');
-		let resolved = false;
-		const response = await handle({
-			event: event(path),
-			resolve: async () => {
-				resolved = true;
-				return new Response('reached');
-			}
-		} as Parameters<Handle>[0]);
-		expect(response.status).toBe(404);
-		expect(resolved).toBe(false);
+	])('every agent path 404s: %s', async (path) => {
+		await withSwitches('false', 'false', async () => {
+			const { handle } = await import('../../src/hooks.server');
+			let resolved = false;
+			const response = await handle({
+				event: event(path),
+				resolve: async () => {
+					resolved = true;
+					return new Response('reached');
+				}
+			} as Parameters<Handle>[0]);
+			expect(response.status).toBe(404);
+			expect(resolved).toBe(false);
+		});
 	});
 });

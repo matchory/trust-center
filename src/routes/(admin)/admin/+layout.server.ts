@@ -35,7 +35,7 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders, parent, url }
 		// never sent, which the pages that promise them have to say.
 		mailOff: !getConfig().mail.smtpUrl,
 		// Off, the agents page answers 404, so the nav does not offer it.
-		agentsEnabled: getConfig().mcp.enabled,
+		agentsEnabled: getConfig().mcp.enabled || getConfig().api.enabled,
 		// One indexed query, and none at all while the sink is off — which is the
 		// default. A stuck sink must be visible to an operator who never opens
 		// the integrations page (audit sink spec §9, §10).

@@ -67,6 +67,7 @@ beforeAll(async () => {
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		MCP_ENABLED: 'true',
+		API_ENABLED: 'true',
 		AGENT_TRUSTED_ISSUERS: ISS,
 		AGENT_EMAIL_DOMAINS: 'example.com'
 	});

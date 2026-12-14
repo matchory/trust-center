@@ -9,10 +9,11 @@ import { applyHandleEnv, fakeEvent, fakeResolve } from '../helpers/hooks';
 const SELF = 'https://trust.example.com';
 const FOREIGN = 'https://agent-ui.example';
 
-async function handleWith(mcpEnabled: boolean) {
+async function handleWith(agentsEnabled: boolean) {
 	vi.resetModules();
 	applyHandleEnv();
-	process.env.MCP_ENABLED = String(mcpEnabled);
+	process.env.MCP_ENABLED = String(agentsEnabled);
+	process.env.API_ENABLED = String(agentsEnabled);
 	return (await import('../../src/hooks.server')).handle;
 }
 

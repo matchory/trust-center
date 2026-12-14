@@ -61,7 +61,7 @@ export interface AdminSection {
 	 */
 	contributor?: true;
 	/**
-	 * Shown only on a deployment with agents turned on (`MCP_ENABLED`): off,
+	 * Shown only on a deployment with agents turned on (`API_ENABLED` or `MCP_ENABLED`): off,
 	 * the route answers 404, and the nav hides what the route would refuse.
 	 */
 	requiresAgents?: true;

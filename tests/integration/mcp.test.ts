@@ -29,6 +29,7 @@ beforeAll(async () => {
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		MCP_ENABLED: 'true',
+		API_ENABLED: 'true',
 		MCP_RATE_LIMIT_PER_MINUTE: String(RATE_LIMIT),
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'mcp-'))
 	});
