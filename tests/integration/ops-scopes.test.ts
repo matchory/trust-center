@@ -2,7 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, expect, it } from 'vitest';
-import { STRONG_SCOPES } from '../../src/lib/scopes';
+import { SCOPES, STRONG_SCOPES } from '../../src/lib/scopes';
 import type { AnyOperation } from '../../src/lib/server/ops/define';
 
 /**
@@ -35,7 +35,8 @@ function catalogue() {
 			.map((op) => op.name)
 			.sort();
 	const result: Record<string, string[]> = {};
-	for (const scope of ['content:read', 'content:write', 'content:publish', null]) {
+	// From the scope list itself, so a scope added there is a key here.
+	for (const scope of [...SCOPES, null]) {
 		result[scope ?? 'none'] = names((op) => op.scope === scope);
 	}
 	for (const strong of STRONG_SCOPES) {
@@ -46,7 +47,8 @@ function catalogue() {
 
 it('every operation declares a scope', () => {
 	expect(operations.length).toBeGreaterThan(0);
-	for (const op of operations) expect('scope' in op, op.name).toBe(true);
+	// `in` would pass a `scope: undefined` the type system was talked out of.
+	for (const op of operations) expect(op.scope, op.name).not.toBeUndefined();
 });
 
 it("an operation whose agent mode is a function, or 'confirm', has a strong scope unless it has no scope", () => {
