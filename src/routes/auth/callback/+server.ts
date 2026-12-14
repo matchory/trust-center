@@ -1,4 +1,4 @@
-import { error, redirect } from '@sveltejs/kit';
+import { redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import {
@@ -27,6 +27,7 @@ import { reconcileLogin } from '#lib/server/scim/users.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import type { RequestHandler } from './$types';
 import { safeReturnPath } from '#lib/server/auth/return-to.ts';
+import { type SignInFailure, signInFailedPath } from '#lib/server/auth/sign-in-failure.ts';
 
 export const GET: RequestHandler = async (event) => {
 	const { url, cookies, locals, request } = event;
@@ -66,6 +67,11 @@ export const GET: RequestHandler = async (event) => {
 	 * an exchange either committed before and its grant is revoked here, or
 	 * comes after and finds the window closed.
 	 */
+	// To a page rather than `error()`: see `sign-in-failure.ts`.
+	function fail(reason: SignInFailure): never {
+		redirect(303, signInFailedPath(reason, locals.locale));
+	}
+
 	async function refuseAgents(staffId: string, reason: string) {
 		await db.transaction(async (tx) => {
 			await tx
@@ -87,7 +93,7 @@ export const GET: RequestHandler = async (event) => {
 			error: idpError,
 			errorDescription: url.searchParams.get('error_description')
 		});
-		error(400, 'The identity provider refused the login.');
+		fail('idp');
 	}
 
 	const state = cookies.get(OIDC_STATE_COOKIE);
@@ -100,22 +106,41 @@ export const GET: RequestHandler = async (event) => {
 	cookies.delete(OIDC_VERIFIER_COOKIE, oidcFlowCookieOptions());
 	cookies.delete(OIDC_RETURN_COOKIE, oidcFlowCookieOptions());
 
-	if (!state || !codeVerifier) {
+	// Compared here as well as by openid-client, which would refuse a mismatch
+	// too, but as an opaque "invalid response" indistinguishable from a forged
+	// token. A second sign-in started before the first came back (a double
+	// click, another tab) overwrites the cookie, and the first tab's callback
+	// then lands here: an expired attempt, not a fault.
+	if (!state || !codeVerifier || url.searchParams.get('state') !== state) {
 		await recordFailure('state_mismatch');
-		error(400, 'Login session expired. Please try again.');
+		fail('expired');
 	}
 
 	let claims: Record<string, unknown>;
 	try {
 		claims = await completeLogin(url, { state, codeVerifier });
 	} catch (cause) {
-		// A replayed code, a state that does not match the cookie, a token
-		// endpoint that rejected us. Recorded, then rethrown unchanged so
-		// `handleError` still logs its message under a correlation id — the
-		// error itself never reaches `meta`, because openid-client attaches the
-		// callback request (authorization code and all) to it.
+		// A replayed code, a token endpoint that rejected us, an ID token that
+		// did not verify. The error never reaches `meta`, because openid-client
+		// attaches the callback request (authorization code and all) to it.
 		await recordFailure('code_exchange_failed');
-		throw cause;
+		// Logged here, since it is not rethrown for `handleError` to log, and with
+		// what openid-client's wrapper hides: its own message is one sentence for
+		// some sixty checks ("invalid response encountered"), and the specific
+		// one is on the oauth4webapi error it wraps. Only names, codes and
+		// messages, which are fixed library strings; the objects themselves carry
+		// the callback parameters and the token response.
+		const inner = cause instanceof Error ? cause.cause : undefined;
+		console.error(
+			JSON.stringify({
+				level: 'error',
+				scope: 'auth',
+				message: 'code exchange failed',
+				error: describeError(cause),
+				cause: describeError(inner)
+			})
+		);
+		fail('exchange');
 	}
 
 	const sub = typeof claims.sub === 'string' ? claims.sub : null;
@@ -126,7 +151,7 @@ export const GET: RequestHandler = async (event) => {
 			hasSub: sub !== null,
 			hasEmail: email !== null
 		});
-		error(400, 'The identity provider did not return sub and email claims.');
+		fail('claims');
 	}
 
 	const groups = extractGroups(claims, config.oidc.groupsClaim);
@@ -178,7 +203,7 @@ export const GET: RequestHandler = async (event) => {
 			await revokeAllStaffSessions(db, known.id);
 			await refuseAgents(known.id, 'no_role');
 		}
-		error(403, 'Your account is not a member of a group authorised to use this trust center.');
+		fail('no_role');
 	}
 
 	const user = await upsertStaffUser(db, { oidcSub: sub, email, name, role });
@@ -212,12 +237,7 @@ export const GET: RequestHandler = async (event) => {
 			ua,
 			meta: { reason: verdict, role }
 		});
-		error(
-			403,
-			verdict === 'scim_inactive'
-				? 'Your account has been deactivated in your identity provider.'
-				: 'The identity provider did not return a sign-in name, which this trust center requires.'
-		);
+		fail(verdict === 'scim_inactive' ? 'scim_inactive' : 'no_username');
 	}
 
 	if (user.disabledAt !== null) {
@@ -230,7 +250,7 @@ export const GET: RequestHandler = async (event) => {
 			ua,
 			meta: { reason: 'disabled', role }
 		});
-		error(403, 'Your account has been disabled.');
+		fail('disabled');
 	}
 
 	// Only here, past every refusal: this is the moment the person's agents are
@@ -261,3 +281,19 @@ export const GET: RequestHandler = async (event) => {
 
 	redirect(303, returnTo ?? localizePath('/admin', locals.locale));
 };
+
+/**
+ * The name, `code` and message of an openid-client or oauth4webapi error, and
+ * an OAuth error response's `error` code. Never `cause`, `body`, `response` or
+ * `parameters`: those hold the authorization code and the tokens.
+ */
+function describeError(value: unknown): Record<string, unknown> | undefined {
+	if (!(value instanceof Error)) return undefined;
+	const { code, error } = value as { code?: unknown; error?: unknown };
+	return {
+		name: value.name,
+		message: value.message,
+		...(typeof code === 'string' ? { code } : {}),
+		...(typeof error === 'string' ? { error } : {})
+	};
+}

@@ -31,7 +31,16 @@
 	let hasLogo = $derived(Boolean(data.branding?.logoStorageKey));
 	let hasDarkLogo = $derived(Boolean(data.branding?.darkLogoStorageKey));
 	let notFound = $derived(page.status === 404);
-	let title = $derived(notFound ? m.portal_error_not_found_title() : m.portal_error_title());
+	// A sign-in that ended without a session (`/auth/failed`). The way out is
+	// another attempt, so that is the first action offered.
+	let signInFailed = $derived(page.error?.code === 'sign-in-failed');
+	let title = $derived(
+		signInFailed
+			? m.auth_failed_title()
+			: notFound
+				? m.portal_error_not_found_title()
+				: m.portal_error_title()
+	);
 	// The console has no error page of its own, so its refusals land here too
 	// ("The audit log is restricted to administrators."). A 4xx message is one a
 	// route chose to say; a 5xx one is SvelteKit's "Internal Error", which says
@@ -77,7 +86,18 @@
 			<p class="mt-4 p-lead text-ink-muted">
 				{body}
 			</p>
-			<div class="mt-8">
+			<div class="mt-8 flex flex-wrap gap-3">
+				{#if signInFailed}
+					<!-- The login endpoint is unprefixed: its flow cookies are scoped to `/auth`. -->
+					<ActionLink
+						href="/auth/login"
+						variant="action"
+						data-sveltekit-reload=""
+						data-testid="root-error-sign-in"
+					>
+						{m.auth_failed_again()}
+					</ActionLink>
+				{/if}
 				<ActionLink
 					href={localizePath('/', locale)}
 					variant="outline"

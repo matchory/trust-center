@@ -94,8 +94,14 @@ test('an admin can sign in and reach the admin area', async ({ page }) => {
 test('a user in no mapped group is refused', async ({ page }) => {
 	const response = await signIn(page, 'nobody');
 
-	expect(response.status()).toBe(403);
-	await expect(page.getByText(/not a member of a group authorised/i)).toBeVisible();
+	// To a page rather than an error from the callback itself: SvelteKit
+	// renders an endpoint's error as the bare static page, with no way back.
+	expect(response.status()).toBe(303);
+	const location = response.headers()['location'] ?? '';
+	expect(location).toMatch(/^\/[a-z]{2}\/auth\/failed\?reason=no_role$/);
+	expect((await page.request.get(location)).status()).toBe(403);
+	await expect(page.getByTestId('root-error')).toBeVisible();
+	await expect(page.getByTestId('root-error-sign-in')).toHaveAttribute('href', '/auth/login');
 
 	// The dev-IdP itself sets its own `_interaction`/`_session.legacy`
 	// cookies on the shared `localhost` domain (cookies aren't port-scoped),
@@ -149,7 +155,7 @@ test('records a succeeded login, a logout, and a denied login in the audit trail
 	try {
 		const deniedPage = await deniedContext.newPage();
 		const deniedResponse = await signIn(deniedPage, 'nobody');
-		expect(deniedResponse.status()).toBe(403);
+		expect(deniedResponse.headers()['location']).toMatch(/reason=no_role$/);
 	} finally {
 		await deniedContext.close();
 	}
