@@ -7,7 +7,8 @@ const NO_STORE = { 'cache-control': 'no-store' };
 
 /**
  * RFC 7009 revocation. Any token of a grant ends the whole grant: an agent
- * that disconnects is done acting for its person. 200 for an unknown or
+ * that disconnects is done acting for its person. A service principal's
+ * token ends alone; its credential is the operator's to revoke. 200 for an unknown or
  * already revoked token as for a live one, so the answer says nothing about
  * which tokens exist.
  */

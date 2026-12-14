@@ -3,6 +3,7 @@ import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import { decodeJwt, importJWK, jwtVerify, type JWK, type JWTPayload } from 'jose';
 import { isScope, type Scope } from '../../scopes';
 import type { Db } from '../db';
+import { limiterAddress } from '../http/client-ip';
 import { oauthAssertionJti, servicePrincipal, servicePrincipalCredential } from '../db/schema';
 import { MAX_ASSERTION_LENGTH } from '../oauth/assertion';
 import { OAuthError } from '../oauth/errors';
@@ -162,7 +163,10 @@ export async function authenticateClient(
 	if (method.kind === 'secret' && claimed !== null && claimed !== '') {
 		keys.push(rateLimitKey('sp-auth:client', claimed));
 	}
-	if (input.ip !== undefined) keys.push(rateLimitKey('sp-auth:ip', input.ip));
+	// Always counted: a request with no readable address shares one bucket
+	// (`limiterAddress`), or an assertion, which spends no client unit, would be
+	// throttled by nothing. An IPv6 address counts by its /64.
+	keys.push(rateLimitKey('sp-auth:ip', limiterAddress(input.ip ?? null)));
 	await consume(db, keys);
 
 	if (method.kind === 'secret' && method.secret === null) refuse('malformed client secret');

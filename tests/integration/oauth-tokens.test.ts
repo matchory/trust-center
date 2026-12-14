@@ -261,6 +261,7 @@ describe('authorization codes', () => {
 		expect(tokens.access_token).toMatch(/^tca_/);
 		expect(tokens.refresh_token).toMatch(/^tcr_/);
 		expect(await verifyAccessToken(db, tokens.access_token, MCP)).toEqual({
+			kind: 'grant',
 			staffId: context.staffId,
 			grantId: context.grantId,
 			clientHost: 'agent.example',

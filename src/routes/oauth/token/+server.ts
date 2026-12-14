@@ -1,9 +1,12 @@
+import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ASSERTION_GRANT, MAX_ASSERTION_LENGTH } from '#lib/server/oauth/assertion.ts';
 import { assertionGrantOffered, exchangeAssertion } from '#lib/server/oauth/enterprise.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { exchangeCode, recordTokenRefusal, refresh } from '#lib/server/oauth/tokens.ts';
+import { authenticateClient } from '#lib/server/service-principals/client-auth.ts';
+import { grantedScopes, issuePrincipalToken } from '#lib/server/service-principals/tokens.ts';
 import type { RequestHandler } from './$types';
 
 /** RFC 6749 §5.1: token responses are never cached. */
@@ -16,12 +19,38 @@ function oauthError(code: string, description: string): Response {
 	);
 }
 
-function unsupportedGrant(assertionOffered: boolean): Response {
+const CLIENT_CREDENTIALS = 'client_credentials';
+
+/** Names only the grants offered, so a client is never pointed at one it will be refused. */
+function unsupportedGrant(offered: { assertion: boolean; clientCredentials: boolean }): Response {
+	const grants = [
+		'authorization_code',
+		'refresh_token',
+		...(offered.clientCredentials ? [CLIENT_CREDENTIALS] : []),
+		...(offered.assertion ? [ASSERTION_GRANT] : [])
+	];
 	return oauthError(
 		'unsupported_grant_type',
-		assertionOffered
-			? 'grant_type must be authorization_code, refresh_token or urn:ietf:params:oauth:grant-type:jwt-bearer'
-			: 'grant_type must be authorization_code or refresh_token'
+		`grant_type must be ${grants.slice(0, -1).join(', ')} or ${grants.at(-1)}`
+	);
+}
+
+/**
+ * RFC 6749 §5.2: a failed client authentication is a 401, and one that came
+ * by Basic is challenged for it. No description: an unknown client, a wrong
+ * secret, a bad signature and a throttled attempt read the same, so the answer
+ * says nothing about which client ids exist.
+ */
+function invalidClient(usedBasic: boolean): Response {
+	return Response.json(
+		{ error: 'invalid_client' },
+		{
+			status: 401,
+			headers: {
+				...NO_STORE,
+				...(usedBasic ? { 'www-authenticate': 'Basic realm="trust-center"' } : {})
+			}
+		}
 	);
 }
 
@@ -29,12 +58,15 @@ function unsupportedGrant(assertionOffered: boolean): Response {
  * The token endpoint: an authorization code with its PKCE verifier, a
  * refresh token, or (only when an issuer is trusted) a Claude-issued identity
  * assertion, for a public client (no secret: PKCE and the code's binding
- * to the client are the proof). A client need not repeat the resource here:
+ * to the client are the proof). And, only while the JSON API is on, client
+ * credentials for a service principal, which authenticates with a secret or a
+ * `private_key_jwt` assertion and is issued an access token for `/api/v2`. A client need not repeat the resource here:
  * the code and the grant each name the one they were issued for, and a
  * default of either resource would refuse every client of the other.
  *
- * The assertion grant leaves `presented` null: `recordTokenRefusal` is for a
- * code or refresh token that names a grant, and an assertion names none.
+ * The assertion and client-credentials grants leave `presented` null:
+ * `recordTokenRefusal` is for a code or refresh token that names a grant, and
+ * neither presents one.
  */
 export const POST: RequestHandler = async (event) => {
 	const { request } = event;
@@ -62,6 +94,8 @@ export const POST: RequestHandler = async (event) => {
 	};
 	// What was presented, for the event of a refusal (`recordTokenRefusal`).
 	const assertionOffered = assertionGrantOffered();
+	const { api, baseUrl } = getConfig();
+	const authorization = request.headers.get('authorization');
 	let presented: { kind: 'code' | 'refresh'; token: string } | null = null;
 
 	try {
@@ -116,11 +150,45 @@ export const POST: RequestHandler = async (event) => {
 				});
 				return Response.json(tokens, { headers: NO_STORE });
 			}
+			case CLIENT_CREDENTIALS: {
+				// Not offered with the API off: answered as any unknown grant.
+				if (!api.enabled) break;
+				// The one resource a principal's token is for. Checked before the
+				// client is, as it needs nothing the client proves.
+				if (resource !== `${baseUrl}/api/v2`) {
+					return oauthError('invalid_target', `resource must be ${baseUrl}/api/v2`);
+				}
+				const db = getDb();
+				const client = await authenticateClient(
+					db,
+					{
+						authorization,
+						clientId: clientIdUrl,
+						clientSecret: field('client_secret'),
+						clientAssertionType: field('client_assertion_type'),
+						clientAssertion: field('client_assertion'),
+						ip: caller.ip
+					},
+					{ issuer: baseUrl }
+				);
+				const tokens = await issuePrincipalToken(db, {
+					principalId: client.principalId,
+					credentialId: client.credentialId,
+					scopes: grantedScopes(field('scope'), client.scopes),
+					resource,
+					now: new Date(),
+					caller
+				});
+				return Response.json(tokens, { headers: NO_STORE });
+			}
 		}
-		return unsupportedGrant(assertionOffered);
+		return unsupportedGrant({ assertion: assertionOffered, clientCredentials: api.enabled });
 	} catch (cause) {
 		if (!(cause instanceof OAuthError)) throw cause;
 		if (presented) await recordTokenRefusal(getDb(), { ...presented, cause, caller });
+		if (cause.code === 'invalid_client') {
+			return invalidClient(authorization !== null && /^basic /i.test(authorization));
+		}
 		return oauthError(cause.code, cause.description);
 	}
 };

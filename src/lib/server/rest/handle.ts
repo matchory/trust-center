@@ -6,7 +6,7 @@ import { getDb } from '../db/instance';
 import { staffUser } from '../db/schema/index';
 import { clientIp } from '../http/client-ip';
 import { OAuthError } from '../oauth/errors';
-import { recordTokenRefusal, verifyAccessToken } from '../oauth/tokens';
+import { recordTokenRefusal, verifyAccessToken, type GrantCaller } from '../oauth/tokens';
 import { getOperation } from '../ops/index';
 import { OpError } from '../ops/errors';
 import { runOperation } from '../ops/run';
@@ -88,9 +88,12 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 		ip: clientIp(event) ?? undefined,
 		ua: request.headers.get('user-agent') ?? undefined
 	};
-	let who: Awaited<ReturnType<typeof verifyAccessToken>>;
+	let who: GrantCaller;
 	try {
-		who = await verifyAccessToken(db, bearer, `${config.baseUrl}${PREFIX}`);
+		const verified = await verifyAccessToken(db, bearer, `${config.baseUrl}${PREFIX}`);
+		// A service principal's token: refused for now, as any refused token is.
+		if (verified.kind !== 'grant') return unauthorized('invalid_token');
+		who = verified;
 	} catch (cause) {
 		if (!(cause instanceof OAuthError)) throw cause;
 		await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });

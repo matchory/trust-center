@@ -1,3 +1,4 @@
+import { SCOPES } from '#lib/scopes.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { ASSERTION_GRANT } from '#lib/server/oauth/assertion.ts';
 import { assertionGrantOffered } from '#lib/server/oauth/enterprise.ts';
@@ -11,9 +12,12 @@ import type { RequestHandler } from './$types';
  *
  * `jwt-bearer` is listed only when an issuer is trusted: advertising a grant
  * the token endpoint answers `unsupported_grant_type` would mislead a client.
+ * Client credentials, the client authentication methods a service principal
+ * uses and the scopes it can hold are listed only while the JSON API is on,
+ * for the same reason.
  */
 export const GET: RequestHandler = () => {
-	const { baseUrl } = getConfig();
+	const { baseUrl, api } = getConfig();
 	return Response.json(
 		{
 			issuer: baseUrl,
@@ -24,10 +28,22 @@ export const GET: RequestHandler = () => {
 			grant_types_supported: [
 				'authorization_code',
 				'refresh_token',
+				...(api.enabled ? ['client_credentials'] : []),
 				...(assertionGrantOffered() ? [ASSERTION_GRANT] : [])
 			],
 			code_challenge_methods_supported: ['S256'],
-			token_endpoint_auth_methods_supported: ['none'],
+			...(api.enabled
+				? {
+						token_endpoint_auth_methods_supported: [
+							'none',
+							'client_secret_basic',
+							'client_secret_post',
+							'private_key_jwt'
+						],
+						token_endpoint_auth_signing_alg_values_supported: ['RS256', 'ES256', 'EdDSA'],
+						scopes_supported: SCOPES
+					}
+				: { token_endpoint_auth_methods_supported: ['none'] }),
 			revocation_endpoint_auth_methods_supported: ['none'],
 			client_id_metadata_document_supported: true,
 			authorization_response_iss_parameter_supported: true

@@ -26,7 +26,7 @@ import {
 import {
 	revokeByToken,
 	sweepOAuthTokens,
-	verifyAccessToken
+	verifyAccessToken as verifyAnyAccessToken
 } from '../../src/lib/server/oauth/tokens';
 
 /**
@@ -50,6 +50,13 @@ const OTHER_ISS = `https://identity.anthropic.com/issuers/other-${randomUUID()}`
 // The sweep's rows only, so no exchange's spent id is counted among them.
 const SWEEP_ISS = `https://identity.anthropic.com/issuers/sweep-${randomUUID()}`;
 issuers.push(ISS, OTHER_ISS, SWEEP_ISS);
+
+/** Every token here is a grant's: narrowed, so a case reads `grantId` without a guard. */
+async function verifyAccessToken(...args: Parameters<typeof verifyAnyAccessToken>) {
+	const verified = await verifyAnyAccessToken(...args);
+	if (verified.kind !== 'grant') throw new Error('a service principal token');
+	return verified;
+}
 
 let key: { privateKey: CryptoKey; jwk: JWK };
 const keys = async () => ({ keys: [key.jwk] });

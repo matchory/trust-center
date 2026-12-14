@@ -148,7 +148,21 @@ const assertionInput = (assertion: string, clientId: string | null = null): Clie
 	clientAssertion: assertion
 });
 
-const auth = (input: ClientAuthInput) => authenticateClient(db, input, { issuer: ISSUER });
+/**
+ * A case that names no address gets one of its own per call, so it counts only
+ * against its client: with none, it would spend the bucket every request with
+ * no address shares.
+ */
+function ownAddress(): string {
+	const ip = `192.0.2.1-${randomUUID()}`;
+	ips.push(ip);
+	return ip;
+}
+
+const auth = (input: ClientAuthInput) =>
+	authenticateClient(db, 'ip' in input ? input : { ...input, ip: ownAddress() }, {
+		issuer: ISSUER
+	});
 
 async function refusal(input: ClientAuthInput): Promise<string> {
 	try {
@@ -462,6 +476,27 @@ describe('throttle', () => {
 		}
 		const result = await auth({ ...assertionInput(await sign(p, p.clientId)), ip: genuine });
 		expect(result.credentialId).toBe(p.credentialId);
+	});
+
+	// A request whose address could not be read shares one bucket rather than
+	// skipping the address count: an assertion spends no client unit, so it would
+	// otherwise be throttled by nothing at all.
+	it('throttles attempts with no address in one shared bucket', async () => {
+		ips.push('unknown');
+		const p = await withKey();
+		const stranger = await generateKeyPair('ES256');
+		try {
+			for (let i = 0; i < 10; i++) {
+				const forged = await sign({ alg: 'ES256', privateKey: stranger.privateKey }, p.clientId);
+				expect(await refusal({ ...assertionInput(forged), ip: undefined })).toBe('invalid_client');
+			}
+			expect(await refusal({ ...assertionInput(await sign(p, p.clientId)), ip: undefined })).toBe(
+				'invalid_client'
+			);
+		} finally {
+			// Shared by every caller without an address: emptied at once, not at the end.
+			await db.delete(rateLimit).where(eq(rateLimit.key, rateLimitKey('sp-auth:ip', 'unknown')));
+		}
 	});
 
 	it('throttles assertions by address', async () => {
