@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 /** Bumped when AUDIT_COLUMNS changes, so historical objects stay unambiguous. */
-export const SERIALIZATION_VERSION = 2;
+export const SERIALIZATION_VERSION = 3;
 
 /**
  * Every column of audit_event, in the order the wire format emits them.
@@ -29,8 +29,8 @@ export const AUDIT_COLUMNS = [
 	// attribution). Appended, so a version 1 reader's keys keep their order.
 	'actor_grant_id',
 	'actor_client_host',
-	// Which credential of a service principal a call came in on; sibling of
-	// `actor_grant_id`, null for every other actor.
+	// Version 3: which credential of a service principal a call came in on;
+	// sibling of `actor_grant_id`, null for every other actor.
 	'actor_credential_id'
 ] as const;
 

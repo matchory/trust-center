@@ -31,8 +31,8 @@ function row(overrides: Partial<AuditRowText> = {}): AuditRowText {
 describe('serializeBatch', () => {
 	// Format version 2 carries who acted through which agent (operations spec
 	// §Audit attribution); a reader of version 1 objects never sees the keys.
-	it('version 2 carries actor_grant_id and actor_client_host', () => {
-		expect(SERIALIZATION_VERSION).toBe(2);
+	it('version 2 added actor_grant_id and actor_client_host, and they are still carried', () => {
+		expect(SERIALIZATION_VERSION).toBe(3);
 		const { body } = serializeBatch([
 			row({
 				actor_grant_id: '00000000-0000-4000-8000-0000000000aa',
@@ -44,7 +44,7 @@ describe('serializeBatch', () => {
 		expect(parsed.actor_client_host).toBe('claude.ai');
 	});
 
-	it('carries actor_credential_id as text beside the grant', () => {
+	it('version 3 carries actor_credential_id as text beside the grant', () => {
 		const { body } = serializeBatch([
 			row({ actor_credential_id: '00000000-0000-4000-8000-0000000000bb' })
 		]);

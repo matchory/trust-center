@@ -1590,12 +1590,13 @@ have had.
 The manifest's `version` is the format of the lines. **Version 2** adds two keys
 to every line, `actor_grant_id` and `actor_client_host`, which name the agent a
 person acted through (§16) and are `null` otherwise. Batches written before the
-upgrade keep version 1 and their digests; from the upgrade on, every batch is
-version 2.
+upgrade keep version 1 and their digests; batches written after it, and before
+service principals, are version 2.
 
-Version 2 also carries `actor_credential_id`, the credential of a service
-principal an event came in on (`null` for every other actor). A version 2 batch
-written before service principals existed does not have the key.
+**Version 3** adds one more key to every line, `actor_credential_id`, the
+credential of a service principal an event came in on (`null` for every other
+actor). Batches written before it keep version 2 and their digests; from then
+on, every batch is version 3.
 
 ### The attestation, and why coverage is a comparison
 
@@ -2691,7 +2692,7 @@ and the client's host, and its sentence is the agent's: "the agent of
 l.reiter (claude.ai) renewed its tokens", "the agent of l.reiter (claude.ai)
 updated control mfa". Its IP address and browser are those of the agent's
 connection, not of the person. The archive carries both as format version 2
-(§13).
+and later (§13).
 
 A credential this server issued that is turned away is recorded too, with the
 system as the actor, the reason, and the address it came from: a refused

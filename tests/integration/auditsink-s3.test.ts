@@ -98,7 +98,7 @@ describe('the S3 adapter against MinIO', () => {
 
 		const keys = objectKeys(sink.id, new Date(CREATED_AT));
 		const manifest = await (await reader().fetch(objectUrl(keys.manifest))).json();
-		expect(manifest).toMatchObject({ batch_id: sink.id, digest: sink.digest, version: 2 });
+		expect(manifest).toMatchObject({ batch_id: sink.id, digest: sink.digest, version: 3 });
 	});
 
 	it('re-PUTs the same key on retry without error, adding a version', async () => {
