@@ -36,7 +36,8 @@ vi.mock('../../src/lib/server/config', () => ({
 	getConfig: () => ({
 		auditSink: { enabled: false },
 		mail: { smtpUrl: 'smtp://mail.test' },
-		mcp: { enabled: mcpEnabled }
+		mcp: { enabled: mcpEnabled },
+		api: { enabled: false }
 	})
 }));
 
