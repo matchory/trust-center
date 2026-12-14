@@ -435,9 +435,9 @@ test('an assertion from an untrusted issuer reaches the grant and is invalid_gra
 });
 
 test('an answer the framework writes under the JSON API is never stored', async ({ request }) => {
-	// The route has no PUT, so this 405 is the framework's and carries no
+	// The route has no PATCH, so this 405 is the framework's and carries no
 	// directive of its own; the hook's floor is what makes it `no-store`.
-	const response = await request.put('/api/v2/controls.list', {
+	const response = await request.patch('/api/v2/controls', {
 		headers: { 'content-type': 'application/json' },
 		data: {}
 	});

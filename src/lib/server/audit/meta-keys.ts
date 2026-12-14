@@ -197,7 +197,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// An agent's call to an operation its person's role or the operation's
 	// agent mode refuses (src/lib/server/mcp/server.ts).
 	'mcp.call_refused': ['operation', 'clientHost'],
-	// The same refusal through the JSON API (src/routes/api/v2/[operation]).
+	// The same refusal through the REST API (src/lib/server/rest/handle.ts).
 	'api_v2.call_refused': ['operation', 'clientHost'],
 	'pending_action.rejected': ['operation', 'reason'],
 

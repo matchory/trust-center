@@ -90,4 +90,17 @@ describe('isCrossSiteFormRequest', () => {
 			expect(forbidden({ origin: null }, routeId), String(routeId)).toBe(true);
 		}
 	});
+
+	// A terminal's `DELETE /api/v2/controls/{id}` sends no body type and no
+	// Origin; the same request to a console route is a forgery.
+	it('a DELETE with no content type and no Origin to /api/v2/[...path] is not refused', () => {
+		const bare = { method: 'DELETE', contentType: null, origin: null };
+		expect(forbidden(bare, '/api/v2/[...path]')).toBe(false);
+		expect(forbidden(bare, '/(admin)/admin/controls/[id=uuid]')).toBe(true);
+	});
+
+	it('a multipart upload with no Origin to /api/v2/[...path] is not refused', () => {
+		const upload = { contentType: 'multipart/form-data; boundary=x', origin: null };
+		expect(forbidden(upload, '/api/v2/[...path]')).toBe(false);
+	});
 });

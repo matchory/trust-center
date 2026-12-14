@@ -30,25 +30,31 @@ const AGENT_CORS_METHODS: Record<string, string> = {
 	'/oauth/token': 'POST',
 	'/oauth/revoke': 'POST',
 	'/mcp': 'POST, GET, DELETE',
-	'/api/v2/[operation]': 'POST',
+	'/api/v2/[...path]': 'GET, POST, PUT, DELETE',
 	'/api/v2/openapi.json': 'GET'
 };
 
 /**
  * What a client sends beyond the safelisted headers: its token, a JSON body,
- * and the MCP transport's own (the SDK's client sends the protocol version on
- * discovery too, and the session and resumption headers where it has them).
+ * the version a REST write is made against, and the MCP transport's own (the
+ * SDK's client sends the protocol version on discovery too, and the session
+ * and resumption headers where it has them).
  */
 const ALLOWED_HEADERS = [
 	'authorization',
 	'content-type',
+	'if-match',
 	'mcp-protocol-version',
 	'mcp-session-id',
 	'last-event-id'
 ].join(', ');
 
-/** The 401's challenge names where to start, and a browser hides it unless told. */
-const EXPOSED_HEADERS = ['www-authenticate', 'mcp-session-id'].join(', ');
+/**
+ * The 401's challenge names where to start, a REST read's version is the next
+ * write's `If-Match`, and a 202 says where to ask what became of it; a browser
+ * hides each unless told.
+ */
+const EXPOSED_HEADERS = ['www-authenticate', 'mcp-session-id', 'etag', 'location'].join(', ');
 
 /** Two hours, the most Chromium keeps a preflight however long it is told. */
 const MAX_AGE_SECONDS = 7200;
