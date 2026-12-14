@@ -133,7 +133,7 @@ export const actions: Actions = {
 			return fail<AdminActionFailure>(400, { field: 'expiresAt', message: 'key' });
 		}
 
-		const key = parsePublicJwk(String(form.get('jwk') ?? '').trim());
+		const key = await parsePublicJwk(String(form.get('jwk') ?? '').trim());
 		if (!key) return fail<AdminActionFailure>(400, { field: 'jwk' });
 
 		const added = await addKeyCredential(getDb(), {

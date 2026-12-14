@@ -12,19 +12,19 @@ async function publicJwk(alg: string, options?: Parameters<typeof generateKeyPai
 describe('parsePublicJwk', () => {
 	it('takes an RSA 2048 key as RS256', async () => {
 		const jwk = await publicJwk('RS256', { modulusLength: 2048 });
-		expect(parsePublicJwk(JSON.stringify(jwk))?.alg).toBe('RS256');
+		expect((await parsePublicJwk(JSON.stringify(jwk)))?.alg).toBe('RS256');
 	});
 
 	it('takes a P-256 key as ES256 and an Ed25519 key as EdDSA', async () => {
-		expect(parsePublicJwk(JSON.stringify(await publicJwk('ES256')))?.alg).toBe('ES256');
-		expect(parsePublicJwk(JSON.stringify(await publicJwk('EdDSA', { crv: 'Ed25519' })))?.alg).toBe(
-			'EdDSA'
-		);
+		expect((await parsePublicJwk(JSON.stringify(await publicJwk('ES256'))))?.alg).toBe('ES256');
+		expect(
+			(await parsePublicJwk(JSON.stringify(await publicJwk('EdDSA', { crv: 'Ed25519' }))))?.alg
+		).toBe('EdDSA');
 	});
 
 	it('keeps only the public members', async () => {
 		const jwk = { ...(await publicJwk('ES256')), kid: 'k1', use: 'sig', extra: 'x' };
-		const parsed = parsePublicJwk(JSON.stringify(jwk))!;
+		const parsed = (await parsePublicJwk(JSON.stringify(jwk)))!;
 		expect(Object.keys(parsed.jwk).sort()).toEqual(['crv', 'kid', 'kty', 'use', 'x', 'y']);
 	});
 
@@ -33,21 +33,44 @@ describe('parsePublicJwk', () => {
 		const short = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({
 			format: 'jwk'
 		});
-		expect(parsePublicJwk(JSON.stringify(short))).toBeNull();
-		expect(parsePublicJwk(JSON.stringify(await publicJwk('ES384')))).toBeNull();
+		expect(await parsePublicJwk(JSON.stringify(short))).toBeNull();
+		expect(await parsePublicJwk(JSON.stringify(await publicJwk('ES384')))).toBeNull();
 
+		expect(await parsePublicJwk(JSON.stringify({ kty: 'oct', k: 'AAAA' }))).toBeNull();
+		expect(await parsePublicJwk('{not json')).toBeNull();
+		expect(await parsePublicJwk('[]')).toBeNull();
+	});
+
+	it('refuses a key carrying any private member', async () => {
+		const jwk = await publicJwk('ES256');
+		for (const member of ['d', 'p', 'q', 'dp', 'dq', 'qi', 'k', 'oth']) {
+			expect(await parsePublicJwk(JSON.stringify({ ...jwk, [member]: 'AAAA' })), member).toBeNull();
+		}
 		const { privateKey } = await generateKeyPair('ES256', { extractable: true });
-		expect(parsePublicJwk(JSON.stringify(await exportJWK(privateKey)))).toBeNull();
+		expect(await parsePublicJwk(JSON.stringify(await exportJWK(privateKey)))).toBeNull();
+	});
 
-		expect(parsePublicJwk(JSON.stringify({ kty: 'oct', k: 'AAAA' }))).toBeNull();
-		expect(parsePublicJwk('{not json')).toBeNull();
-		expect(parsePublicJwk('[]')).toBeNull();
+	// e = 1 makes a signature equal to the padded message, so anyone can forge one.
+	it('refuses an RSA key whose public exponent is below 65537', async () => {
+		const jwk = await publicJwk('RS256', { modulusLength: 2048 });
+		expect(await parsePublicJwk(JSON.stringify({ ...jwk, e: 'AQ' }))).toBeNull();
+		expect(await parsePublicJwk(JSON.stringify({ ...jwk, e: 'Aw' }))).toBeNull();
+		expect(await parsePublicJwk(JSON.stringify({ ...jwk, e: '' }))).toBeNull();
+		expect((await parsePublicJwk(JSON.stringify({ ...jwk, e: 'AQAB' })))?.alg).toBe('RS256');
+	});
+
+	// The shape passes; only importing it shows it is no key.
+	it('refuses a key that cannot be imported', async () => {
+		const ed = await publicJwk('EdDSA', { crv: 'Ed25519' });
+		expect(await parsePublicJwk(JSON.stringify({ ...ed, x: 'AAAA' }))).toBeNull();
+		const ec = await publicJwk('ES256');
+		expect(await parsePublicJwk(JSON.stringify({ ...ec, y: ec.x }))).toBeNull();
 	});
 
 	it('refuses an alg member that disagrees, and oversized input', async () => {
 		const jwk = await publicJwk('ES256');
-		expect(parsePublicJwk(JSON.stringify({ ...jwk, alg: 'RS256' }))).toBeNull();
-		expect(parsePublicJwk(JSON.stringify({ ...jwk, alg: 'ES256' }))?.alg).toBe('ES256');
-		expect(parsePublicJwk(JSON.stringify({ ...jwk, kid: 'a'.repeat(9000) }))).toBeNull();
+		expect(await parsePublicJwk(JSON.stringify({ ...jwk, alg: 'RS256' }))).toBeNull();
+		expect((await parsePublicJwk(JSON.stringify({ ...jwk, alg: 'ES256' })))?.alg).toBe('ES256');
+		expect(await parsePublicJwk(JSON.stringify({ ...jwk, kid: 'a'.repeat(9000) }))).toBeNull();
 	});
 });

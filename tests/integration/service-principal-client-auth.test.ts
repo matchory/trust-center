@@ -89,7 +89,7 @@ type Alg = 'ES256' | 'RS256' | 'EdDSA';
 
 async function keyFor(principalId: string, alg: Alg = 'ES256') {
 	const { publicKey, privateKey } = await generateKeyPair(alg, { extractable: true });
-	const parsed = parsePublicJwk(JSON.stringify(await exportJWK(publicKey)));
+	const parsed = await parsePublicJwk(JSON.stringify(await exportJWK(publicKey)));
 	if (!parsed) throw new Error('public key not accepted');
 	const added = await addKeyCredential(db, {
 		principalId,

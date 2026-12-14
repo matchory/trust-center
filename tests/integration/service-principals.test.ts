@@ -1,4 +1,5 @@
 import { eq, inArray } from 'drizzle-orm';
+import { exportJWK, generateKeyPair } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -149,9 +150,10 @@ describe('service principals', () => {
 
 	it('adds a key credential and records its kind', async () => {
 		const id = await make();
+		const { publicKey } = await generateKeyPair('EdDSA', { crv: 'Ed25519', extractable: true });
 		const result = await addKeyCredential(db, {
 			principalId: id,
-			jwk: { kty: 'OKP', crv: 'Ed25519', x: 'AAAA' },
+			jwk: await exportJWK(publicKey),
 			alg: 'EdDSA',
 			expiresAt: new Date('2030-01-01T00:00:00Z'),
 			byStaffId: staff

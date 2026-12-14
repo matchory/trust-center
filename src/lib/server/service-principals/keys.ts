@@ -1,4 +1,4 @@
-import type { JWK } from 'jose';
+import { importJWK, type JWK } from 'jose';
 
 export type PrincipalAlg = 'RS256' | 'ES256' | 'EdDSA';
 
@@ -7,6 +7,9 @@ export type PrincipalAlg = 'RS256' | 'ES256' | 'EdDSA';
 // store, not what a legitimate key needs.
 const MAX_LENGTH = 8192;
 const MIN_RSA_BITS = 2048;
+// A smaller public exponent is refused: e = 1 makes every signature verify
+// against its own message, and 65537 is what every key generator writes.
+const MIN_RSA_EXPONENT = 65537n;
 
 // Any of these means the operator pasted a private key. Refused outright
 // rather than stripped: a private key that reached this form has already left
@@ -32,7 +35,11 @@ function algFor(jwk: Record<string, unknown>): PrincipalAlg | null {
 	if (jwk.kty === 'RSA') {
 		if (typeof jwk.n !== 'string' || typeof jwk.e !== 'string') return null;
 
-		return bitLength(jwk.n) >= MIN_RSA_BITS ? 'RS256' : null;
+		if (bitLength(jwk.n) < MIN_RSA_BITS) return null;
+		const e = Buffer.from(jwk.e, 'base64url');
+		const exponent = e.length === 0 ? 0n : BigInt(`0x${e.toString('hex')}`);
+
+		return exponent >= MIN_RSA_EXPONENT ? 'RS256' : null;
 	}
 	if (jwk.kty === 'EC') {
 		return jwk.crv === 'P-256' && typeof jwk.x === 'string' && typeof jwk.y === 'string'
@@ -50,9 +57,12 @@ function algFor(jwk: Record<string, unknown>): PrincipalAlg | null {
  * The public key a principal authenticates with, or `null` for anything this
  * server will not verify an assertion against. The algorithm follows the key
  * type, so a credential cannot name a weaker one than its key allows (the
- * assertion verifier pins it from the stored `alg`).
+ * assertion verifier pins it from the stored `alg`). The stored members are
+ * imported once here, so a key whose shape passes but which is no key (a
+ * point off the curve, an Ed25519 `x` of the wrong length) is refused at the
+ * form rather than failing every assertion later.
  */
-export function parsePublicJwk(raw: string): { jwk: JWK; alg: PrincipalAlg } | null {
+export async function parsePublicJwk(raw: string): Promise<{ jwk: JWK; alg: PrincipalAlg } | null> {
 	if (raw.length > MAX_LENGTH) return null;
 
 	let parsed: unknown;
@@ -73,6 +83,12 @@ export function parsePublicJwk(raw: string): { jwk: JWK; alg: PrincipalAlg } | n
 	const jwk: Record<string, unknown> = {};
 	for (const member of PUBLIC_MEMBERS) {
 		if (typeof input[member] === 'string') jwk[member] = input[member];
+	}
+
+	try {
+		await importJWK(jwk as JWK, alg);
+	} catch {
+		return null;
 	}
 
 	return { jwk: jwk as JWK, alg };
