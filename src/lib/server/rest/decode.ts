@@ -27,22 +27,41 @@ export function parseIfMatch(header: string): string | null {
 	return value !== undefined && !Number.isNaN(Date.parse(value)) ? value : null;
 }
 
-// Whether an operation's input has `expectedUpdatedAt`, and requires it. Read
-// off the input schema once, so a new operation needs no list kept in step.
-const versioned = new WeakMap<AnyOperation, { present: boolean; required: boolean }>();
+// Whether an operation's input has `expectedUpdatedAt`, and requires it, and
+// which of its fields accept null. Read off the input schema once, so a new
+// operation needs no list kept in step.
+interface InputShape {
+	present: boolean;
+	required: boolean;
+	nullable: Set<string>;
+}
+const shapes = new WeakMap<AnyOperation, InputShape>();
 
-function versionOf(op: AnyOperation) {
-	let known = versioned.get(op);
+type JsonSchema = { type?: string | string[]; anyOf?: JsonSchema[]; oneOf?: JsonSchema[] };
+
+const admitsNull = (schema: JsonSchema): boolean =>
+	schema.type === 'null' ||
+	(Array.isArray(schema.type) && schema.type.includes('null')) ||
+	(schema.anyOf ?? schema.oneOf ?? []).some(admitsNull);
+
+function shapeOf(op: AnyOperation): InputShape {
+	let known = shapes.get(op);
 	if (!known) {
 		const schema = z.toJSONSchema(op.input, { io: 'input', unrepresentable: 'any' }) as {
-			properties?: Record<string, unknown>;
+			properties?: Record<string, JsonSchema>;
 			required?: string[];
 		};
+		const properties = schema.properties ?? {};
 		known = {
-			present: schema.properties !== undefined && 'expectedUpdatedAt' in schema.properties,
-			required: schema.required?.includes('expectedUpdatedAt') ?? false
+			present: 'expectedUpdatedAt' in properties,
+			required: schema.required?.includes('expectedUpdatedAt') ?? false,
+			nullable: new Set(
+				Object.entries(properties)
+					.filter(([, property]) => admitsNull(property))
+					.map(([name]) => name)
+			)
 		};
-		versioned.set(op, known);
+		shapes.set(op, known);
 	}
 	return known;
 }
@@ -132,6 +151,13 @@ export async function decodeRequest(
 				if (sourced.has(key)) return invalid(key, 'is not taken from the body');
 				body[key] = value;
 			}
+			// A text part cannot carry null, so leaving one out is how a client
+			// says it, as a JSON body would send `null`. An empty part is a value
+			// like any other, and a field that does not accept null stays absent
+			// for the operation's own validation to name.
+			for (const name of shapeOf(op).nullable) {
+				if (!(name in body) && !sourced.has(name)) body[name] = null;
+			}
 			body[binding.upload.content] = Buffer.from(await file.arrayBuffer()).toString('base64');
 			body[binding.upload.filename] = file.name;
 		} else if (bytes.byteLength > 0) {
@@ -158,7 +184,7 @@ export async function decodeRequest(
 
 	const input: Record<string, unknown> = { ...body, ...params };
 
-	const version = binding.method === 'GET' ? null : versionOf(op);
+	const version = binding.method === 'GET' ? null : shapeOf(op);
 	if (version?.present) {
 		const header = request.headers.get('if-match');
 		if (header !== null) {

@@ -182,6 +182,41 @@ describe('the upload binding', () => {
 		expect(new Uint8Array(Buffer.from(result.input.contentBase64!, 'base64'))).toEqual(bytes);
 	});
 
+	// A text part cannot carry null, so leaving it out is how a client says it.
+	it('a missing nullable text part is null; a missing required one stays absent', async () => {
+		const dated = op(
+			z.object({
+				documentId: z.string(),
+				contentBase64: z.string(),
+				filename: z.string(),
+				locale: z.string(),
+				validFrom: z.iso.date().nullable()
+			})
+		);
+		const result = await call(
+			up,
+			{ documentId: 'D' },
+			dated,
+			form((data) => data.set('file', new File([new Uint8Array([1])], 'a.pdf')))
+		);
+		expect(result).toMatchObject({ input: { validFrom: null } });
+		expect((result as { input: Record<string, unknown> }).input).not.toHaveProperty('locale');
+	});
+
+	it('an empty nullable text part stays an empty string', async () => {
+		const dated = op(z.object({ documentId: z.string(), validFrom: z.iso.date().nullable() }));
+		const result = await call(
+			up,
+			{ documentId: 'D' },
+			dated,
+			form((data) => {
+				data.set('file', new File([new Uint8Array([1])], 'a.pdf'));
+				data.set('validFrom', '');
+			})
+		);
+		expect(result).toMatchObject({ input: { validFrom: '' } });
+	});
+
 	it('a JSON body is 415', async () => {
 		expect(await call(up, { documentId: 'D' }, upload, json({ a: 1 }))).toMatchObject({
 			problem: { status: 415 }

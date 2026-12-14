@@ -512,9 +512,6 @@ describe('/api/v2', () => {
 		const form = new FormData();
 		form.set('file', new Blob([bytes as BlobPart]), name);
 		form.set('locale', 'de');
-		// Both are required by the operation, and a text part cannot say null.
-		form.set('validFrom', '2026-01-01');
-		form.set('validUntil', '2027-01-01');
 		return form;
 	}
 
