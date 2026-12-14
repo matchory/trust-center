@@ -4,7 +4,7 @@ import { SignJWT } from 'jose';
 import { expect, test } from './fixtures';
 import { createControlGroup } from '../../src/lib/server/content/controls';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { control, controlGroup, servicePrincipal } from '../../src/lib/server/db/schema';
+import { apiToken, control, controlGroup, servicePrincipal } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 /**
@@ -186,6 +186,46 @@ test('no escaped path or pending action opens to a principal', async ({ request 
 
 	const pending = await request.get(`/api/v2/pending-actions/${randomUUID()}`, { headers });
 	expect(pending.status()).toBe(403);
+});
+
+// A principal's token is no console session, whatever its scopes: the hook
+// refuses a write to an admin route without one, and decides by the route as
+// well as by the path, so a percent-escaped segment is refused too.
+test('a principal token cannot drive the console', async ({ request }) => {
+	const issued = await request.post('/oauth/token', {
+		headers: { authorization: basic() },
+		form: { grant_type: 'client_credentials', resource: resource() }
+	});
+	const { access_token: token, scope } = await issued.json();
+	expect(scope).toBe('content:read content:write content:publish');
+	// Same-origin, so the refusal is the missing session and not the
+	// cross-site form check.
+	const headers = { authorization: `Bearer ${token}`, origin: base(), accept: 'text/html' };
+	// By the names this case sends: other files register clients and mint
+	// tokens in parallel workers, so a table-wide count would race them.
+	const name = `escalated-${randomUUID().slice(0, 8)}`;
+	const attempts = [
+		{ path: '/en/admin/api-clients/new?/create', form: { name, scopes: 'content:read' } },
+		{ path: '/en/admin/tokens?/mint', form: { name, capabilities: 'audit:read' } },
+		{ path: '/en/%61dmin/tokens?/mint', form: { name, capabilities: 'audit:read' } }
+	];
+	for (const { path, form } of attempts) {
+		const response = await request.post(path, { headers, form, maxRedirects: 0 });
+		// The hook sends a write without a staff session to sign in, as a 303
+		// for a browser's form post (as `{"type":"redirect"}` for an enhanced one).
+		expect(response.status(), path).toBe(303);
+		expect(response.headers()['location'], path).toBe('/auth/login');
+	}
+
+	expect(
+		await db
+			.select({ id: servicePrincipal.id })
+			.from(servicePrincipal)
+			.where(eq(servicePrincipal.name, name))
+	).toEqual([]);
+	expect(
+		await db.select({ id: apiToken.id }).from(apiToken).where(eq(apiToken.name, name))
+	).toEqual([]);
 });
 
 test('the revocation endpoint ends a token at once', async ({ request }) => {
