@@ -66,7 +66,7 @@ describe('formFailure maps each OpError code to the console’s failure shape', 
 			data: { field: 'slug', message: 'duplicate' }
 		});
 		expect(
-			formFailure(new OpError('conflict', { field: 'expectedUpdatedAt' }), 'slug')
+			formFailure(new OpError('conflict', { field: 'expectedUpdatedAt', reason: 'stale' }), 'slug')
 		).toMatchObject({ status: 409, data: { field: 'expectedUpdatedAt', message: 'stale' } });
 	});
 
