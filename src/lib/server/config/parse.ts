@@ -482,8 +482,9 @@ function buildSchema(compiledLocales: readonly string[]) {
 				z.coerce.number().int().min(1).max(60_000)
 			).default(120),
 			// Claude auto-connect (enterprise-managed auth spec, Decision 3). Validated
-			// always, but they take effect only with MCP_ENABLED. An issuer is an exact string, never a pattern:
-			// trusting one is trusting everything it signs for an allowed domain.
+			// always, but they take effect only with MCP_ENABLED or API_ENABLED. An issuer
+			// is an exact string, never a pattern: trusting one is trusting everything it
+			// signs for an allowed domain.
 			AGENT_TRUSTED_ISSUERS: blankAsUndefined(
 				listOf(ISSUER_PATTERN, 'not a Claude issuer URL')
 			).default([]),
