@@ -221,7 +221,16 @@ JWKS-URL credential, only a pasted JWK (a URL can be a nullable column later); a
 outcomes count in the library's rejection and acceptance queries (`source IN ('staff', 'agent',
 'service')`). Accepted: assertion attempts throttle only per address, secret attempts per client and
 address, so a secret client can be locked out by someone who knows its id, and keys are the
-recommendation for that reason; the address throttle counts an IPv6 address by its /64.
+recommendation for that reason; the address throttle counts an IPv6 address by its /64. Added in
+the final review: a principal is issued at most 60 tokens an hour (`sp-issue:principal`, checked
+after client authentication and before the insert; past it `/oauth/token` answers 429 with
+`Retry-After` and writes neither a token nor an event), because every issuance is a row and an
+audit event. `runOperation` refuses a principal holding neither the operation's scope nor its strong
+scope before the transaction opens, so `current` (a row lock that answers `not_found`, `conflict` or
+a mode's `invalid`) never runs for it and cannot tell it which ids exist. Decided: a later `service`
+variant does not lift an earlier `rejected_match` (the library's `sv.source = 'staff'` clause; only
+a person's phrasing says the match is wanted after all), while a later `service` `accepted` or
+`edited` outcome does, as a staff or agent one does.
 
 ### Closed 2026-12-13
 
