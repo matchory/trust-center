@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { AnyOperation } from '../ops/define';
 import { OP_ERROR_REASONS } from '../ops/errors';
-import { admitsNull } from './decode';
+import { shapeOf, sourcedFields } from './decode';
 import { pathParams, REST_BINDINGS, type RestBinding } from './bindings';
 import { PROBLEM_BASE, PROBLEM_STATUS, type ProblemKind } from './problem';
 
@@ -57,26 +57,20 @@ const UPLOAD_DESCRIPTION =
 
 function operationObject(binding: RestBinding, op: AnyOperation) {
 	const params = new Set(pathParams(binding.path));
-	const input = z.toJSONSchema(op.input, { io: 'input', unrepresentable: 'any' }) as JsonSchema;
-	const properties = input.properties ?? {};
-	const hasVersion = 'expectedUpdatedAt' in properties;
-	const versionRequired = input.required?.includes('expectedUpdatedAt') ?? false;
+	const shape = shapeOf(op);
+	const { properties } = shape;
+	const hasVersion = shape.present;
+	const versionRequired = shape.required;
 
-	// What the request does not carry in its body: the path names the row, the
-	// version travels in `If-Match`, and an upload's bytes are the `file` part.
-	const sourced = new Set(['expectedUpdatedAt', ...params]);
-	if (binding.upload) {
-		sourced.add(binding.upload.content);
-		sourced.add(binding.upload.filename);
-	}
+	const sourced = sourcedFields(binding);
 	const bodyProperties = Object.fromEntries(
 		Object.entries(properties).filter(([name]) => !sourced.has(name))
 	);
-	const bodyRequired = (input.required ?? []).filter(
+	const bodyRequired = shape.requiredFields.filter(
 		(name) =>
 			!sourced.has(name) &&
 			// A text part cannot carry null, so decode reads a missing one as null.
-			!(binding.upload && admitsNull(properties[name] as never))
+			!(binding.upload && shape.nullable.has(name))
 	);
 
 	const parameters: unknown[] = [...params].map((name) => ({

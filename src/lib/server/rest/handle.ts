@@ -21,26 +21,25 @@ const PREFIX = '/api/v2';
  * Every answer is built here and says `no-store`: the portal's `/api` subtree
  * is cacheable, and an authenticated answer must never inherit that.
  */
-function json(body: unknown, status: number, headers: Record<string, string> = {}): Response {
-	return new Response(JSON.stringify(body), {
-		status,
-		headers: { 'cache-control': 'no-store', 'content-type': 'application/json', ...headers }
-	});
-}
-
-function problemResponse(
-	{ status, body }: { status: number; body: Problem },
-	headers: Record<string, string> = {}
+function respond(
+	body: unknown,
+	status: number,
+	type: string,
+	headers: Record<string, string>
 ): Response {
 	return new Response(JSON.stringify(body), {
 		status,
-		headers: {
-			'cache-control': 'no-store',
-			'content-type': 'application/problem+json',
-			...headers
-		}
+		headers: { 'cache-control': 'no-store', 'content-type': type, ...headers }
 	});
 }
+
+const json = (body: unknown, status: number, headers: Record<string, string> = {}) =>
+	respond(body, status, 'application/json', headers);
+
+const problemResponse = (
+	{ status, body }: { status: number; body: Problem },
+	headers: Record<string, string> = {}
+) => respond(body, status, 'application/problem+json', headers);
 
 /** A 401 naming where to start (RFC 9728 §5.1), as `/mcp`'s does. */
 function unauthorized(error?: string): Response {

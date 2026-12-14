@@ -7,6 +7,7 @@ import { archiveMode, auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { accessGrant } from '../db/schema';
 import { getConfig } from '../config';
+import { surfaceOpen } from '../http/agent-surface';
 import { listPendingActions } from '../ops/pending';
 import { attentionItems } from './attention';
 import type { AttentionItem } from './attention';
@@ -203,7 +204,7 @@ export async function overviewSnapshot(
 			// With both agent switches off, `/admin/agents` is a 404 and no agent can
 			// be answered, so an action left from before they were turned off is
 			// not work to show.
-			options.staffId && (getConfig().mcp.enabled || getConfig().api.enabled)
+			options.staffId && surfaceOpen('either', getConfig())
 				? listPendingActions(db, { staffId: options.staffId, now })
 				: []
 		]);

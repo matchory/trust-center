@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { mcpMaxBodyBytes } from '../mcp/limits';
 import { OpError } from '../ops/errors';
 import type { AnyOperation } from '../ops/define';
-import type { RestBinding } from './bindings';
+import { pathParams, type RestBinding } from './bindings';
 import { opProblem, routeProblem, type Problem } from './problem';
 
 type Refusal = { problem: { status: number; body: Problem } };
@@ -27,10 +27,13 @@ export function parseIfMatch(header: string): string | null {
 	return value !== undefined && !Number.isNaN(Date.parse(value)) ? value : null;
 }
 
-// Whether an operation's input has `expectedUpdatedAt`, and requires it, and
-// which of its fields accept null. Read off the input schema once, so a new
-// operation needs no list kept in step.
-interface InputShape {
+// An operation's input as JSON Schema, with whether it has `expectedUpdatedAt`,
+// whether it requires it, and which of its fields accept null. Read off the
+// input schema once, and shared with the OpenAPI document, so what the
+// document promises and what this decoder accepts cannot drift apart.
+export interface InputShape {
+	properties: Record<string, JsonSchema>;
+	requiredFields: string[];
 	present: boolean;
 	required: boolean;
 	nullable: Set<string>;
@@ -39,12 +42,12 @@ const shapes = new WeakMap<AnyOperation, InputShape>();
 
 type JsonSchema = { type?: string | string[]; anyOf?: JsonSchema[]; oneOf?: JsonSchema[] };
 
-export const admitsNull = (schema: JsonSchema): boolean =>
+const admitsNull = (schema: JsonSchema): boolean =>
 	schema.type === 'null' ||
 	(Array.isArray(schema.type) && schema.type.includes('null')) ||
 	(schema.anyOf ?? schema.oneOf ?? []).some(admitsNull);
 
-function shapeOf(op: AnyOperation): InputShape {
+export function shapeOf(op: AnyOperation): InputShape {
 	let known = shapes.get(op);
 	if (!known) {
 		const schema = z.toJSONSchema(op.input, { io: 'input', unrepresentable: 'any' }) as {
@@ -52,9 +55,12 @@ function shapeOf(op: AnyOperation): InputShape {
 			required?: string[];
 		};
 		const properties = schema.properties ?? {};
+		const requiredFields = schema.required ?? [];
 		known = {
+			properties,
+			requiredFields,
 			present: 'expectedUpdatedAt' in properties,
-			required: schema.required?.includes('expectedUpdatedAt') ?? false,
+			required: requiredFields.includes('expectedUpdatedAt'),
 			nullable: new Set(
 				Object.entries(properties)
 					.filter(([, property]) => admitsNull(property))
@@ -64,6 +70,20 @@ function shapeOf(op: AnyOperation): InputShape {
 		shapes.set(op, known);
 	}
 	return known;
+}
+
+/**
+ * The input fields a request does not carry in its body: the path names the
+ * row, the version travels in `If-Match`, and an upload's bytes and filename
+ * are its file part.
+ */
+export function sourcedFields(binding: RestBinding): Set<string> {
+	const sourced = new Set(['expectedUpdatedAt', ...pathParams(binding.path)]);
+	if (binding.upload) {
+		sourced.add(binding.upload.content);
+		sourced.add(binding.upload.filename);
+	}
+	return sourced;
 }
 
 /**
@@ -111,11 +131,7 @@ export async function decodeRequest(
 	maxUploadBytes: number
 ): Promise<{ input: Record<string, unknown> } | Refusal> {
 	const { binding, params } = match;
-	const sourced = new Set(['expectedUpdatedAt', ...Object.keys(params)]);
-	if (binding.upload) {
-		sourced.add(binding.upload.content);
-		sourced.add(binding.upload.filename);
-	}
+	const sourced = sourcedFields(binding);
 
 	let body: Record<string, unknown> = {};
 	// A GET is never given a body to read.
