@@ -154,6 +154,21 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'api_token.created': ['name', 'capabilities', 'labelIds'],
 	'api_token.revoked': [],
 
+	// --- Service principals (S1b) --------------------------------------------
+	// `previousScopes` is what the update replaced, so a narrowing reads from
+	// the log alone. A credential's secret or key never appears: `credentialId`
+	// names it. `reason` on a refused token is a closed word, never the value
+	// the caller presented.
+	'service_principal.created': ['name', 'scopes'],
+	'service_principal.updated': ['name', 'scopes', 'previousScopes'],
+	'service_principal.disabled': [],
+	'service_principal.enabled': [],
+	'service_principal.credential_added': ['credentialId', 'kind', 'expiresAt'],
+	'service_principal.credential_revoked': ['credentialId'],
+	'service_principal.token_issued': ['scopes'],
+	'service_principal.token_revoked': [],
+	'service_principal.access_token_refused': ['reason'],
+
 	// --- Agents' pending actions (src/lib/server/ops/pending.ts) -------------
 	// `reason` is `rejected` (by a person), `revoked` (with the grant) or
 	// `expired` (left for 24 hours); the operation's own event, when it runs,
@@ -198,7 +213,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// agent mode refuses (src/lib/server/mcp/server.ts).
 	'mcp.call_refused': ['operation', 'clientHost'],
 	// The same refusal through the REST API (src/lib/server/rest/handle.ts).
-	'api_v2.call_refused': ['operation', 'clientHost'],
+	'api_v2.call_refused': ['operation', 'clientHost', 'scope'],
 	'pending_action.rejected': ['operation', 'reason'],
 
 	// --- Access groups (schema: src/lib/server/access/groups.ts) -------------

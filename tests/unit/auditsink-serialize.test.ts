@@ -22,6 +22,7 @@ function row(overrides: Partial<AuditRowText> = {}): AuditRowText {
 		request_id: 'req-1',
 		meta: '{"a": 1}',
 		actor_grant_id: null,
+		actor_credential_id: null,
 		actor_client_host: null,
 		...overrides
 	};
@@ -41,6 +42,14 @@ describe('serializeBatch', () => {
 		const parsed = JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown>;
 		expect(parsed.actor_grant_id).toBe('00000000-0000-4000-8000-0000000000aa');
 		expect(parsed.actor_client_host).toBe('claude.ai');
+	});
+
+	it('carries actor_credential_id as text beside the grant', () => {
+		const { body } = serializeBatch([
+			row({ actor_credential_id: '00000000-0000-4000-8000-0000000000bb' })
+		]);
+		const parsed = JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown>;
+		expect(parsed.actor_credential_id).toBe('00000000-0000-4000-8000-0000000000bb');
 	});
 
 	it('emits one LF-terminated JSON object per row, keys in declared order', () => {

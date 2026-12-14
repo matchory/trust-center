@@ -28,7 +28,10 @@ export const AUDIT_COLUMNS = [
 	// Version 2: who acted through which agent (operations spec §Audit
 	// attribution). Appended, so a version 1 reader's keys keep their order.
 	'actor_grant_id',
-	'actor_client_host'
+	'actor_client_host',
+	// Which credential of a service principal a call came in on; sibling of
+	// `actor_grant_id`, null for every other actor.
+	'actor_credential_id'
 ] as const;
 
 /**
@@ -43,7 +46,8 @@ export const AUDIT_SELECT = `
 	to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
 	actor_type, actor_id, action, subject_type, subject_id, ip, ua, request_id,
 	meta::text AS meta,
-	actor_grant_id::text AS actor_grant_id, actor_client_host
+	actor_grant_id::text AS actor_grant_id, actor_client_host,
+	actor_credential_id::text AS actor_credential_id
 `;
 
 export interface AuditRowText {
@@ -61,6 +65,7 @@ export interface AuditRowText {
 	meta: string | null;
 	actor_grant_id: string | null;
 	actor_client_host: string | null;
+	actor_credential_id: string | null;
 }
 
 /**

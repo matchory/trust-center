@@ -168,6 +168,27 @@ describe('audit log', () => {
 		expect(row).toEqual({ grantId, host: 'claude.ai' });
 	});
 
+	it('records a service actor with its credential', async () => {
+		const principalId = crypto.randomUUID();
+		const credentialId = crypto.randomUUID();
+		await recordEvent(db, {
+			action: 'test.service-actor',
+			actor: { type: 'service', id: principalId, credentialId },
+			subjectType: 'test',
+			subjectId: 'service-actor'
+		});
+
+		const [row] = await db
+			.select({
+				type: auditEvent.actorType,
+				id: auditEvent.actorId,
+				credentialId: auditEvent.actorCredentialId
+			})
+			.from(auditEvent)
+			.where(eq(auditEvent.subjectId, 'service-actor'));
+		expect(row).toEqual({ type: 'service', id: principalId, credentialId });
+	});
+
 	it('recordEvent without via leaves both null', async () => {
 		await recordEvent(db, {
 			action: 'test.no-agent',
@@ -253,7 +274,8 @@ describe('audit log', () => {
 			requester: { type: 'requester', id: 'req-actor-1' },
 			subscriber: { type: 'subscriber', id: 'sub-actor-1' },
 			system: { type: 'system', id: null },
-			'api-token': { type: 'api-token', id: '7c2c4f4e-0000-4000-8000-000000000002' }
+			'api-token': { type: 'api-token', id: '7c2c4f4e-0000-4000-8000-000000000002' },
+			service: { type: 'service', id: '7c2c4f4e-0000-4000-8000-000000000003' }
 		};
 
 		for (const actor of Object.values(actors)) {

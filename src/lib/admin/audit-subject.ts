@@ -37,7 +37,7 @@ import { endpointDisabledReason, scopeTierLabel, staffRoleLabel } from './words'
 import type { AuditVerb } from './audit-tone';
 
 /**
- * The 26 kinds of thing an audit event can be about, as a closed union.
+ * The 27 kinds of thing an audit event can be about, as a closed union.
  *
  * Not read from `audit_event.subject_type` at runtime, because nothing in this
  * codebase declares that column's vocabulary — `META_KEYS` keys on actions, so
@@ -73,6 +73,7 @@ export const SUBJECT_KINDS = [
 	'posture_statement',
 	'request_export',
 	'requester',
+	'service_principal',
 	'setting',
 	'staff',
 	'stored_object',
@@ -108,6 +109,8 @@ export const AUDIT_VERB_SENTENCE = {
 	code_exchanged: m.audit_sentence_code_exchanged,
 	confirmed: m.audit_sentence_confirmed,
 	created: m.audit_sentence_created,
+	credential_added: m.audit_sentence_credential_added,
+	credential_revoked: m.audit_sentence_credential_revoked,
 	deleted: m.audit_sentence_deleted,
 	denied: m.audit_sentence_denied,
 	disabled: m.audit_sentence_disabled,
@@ -143,7 +146,9 @@ export const AUDIT_VERB_SENTENCE = {
 	signed_out: m.audit_sentence_signed_out,
 	submitted: m.audit_sentence_submitted,
 	succeeded: m.audit_sentence_succeeded,
+	token_issued: m.audit_sentence_token_issued,
 	token_refreshed: m.audit_sentence_token_refreshed,
+	token_revoked: m.audit_sentence_token_revoked,
 	topics_changed: m.audit_sentence_topics_changed,
 	unpublished: m.audit_sentence_unpublished,
 	unsubscribed: m.audit_sentence_unsubscribed,
@@ -193,6 +198,10 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 	oauth_grant: {
 		named: m.audit_subject_oauth_grant_named,
 		bare: m.audit_subject_oauth_grant
+	},
+	service_principal: {
+		named: m.audit_subject_service_principal_named,
+		bare: m.audit_subject_service_principal
 	},
 	pending_action: {
 		named: m.audit_subject_pending_action_named,
@@ -473,7 +482,8 @@ export const LOOKUP_KINDS: ReadonlySet<SubjectKind> = new Set([
 	'access_request',
 	'api_token',
 	'document',
-	'document_file'
+	'document_file',
+	'service_principal'
 ]);
 
 const meta = (key: string, fallback?: string) =>
@@ -570,6 +580,22 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'oauth_grant.access_token_refused': {
 		kind: 'oauth_grant',
 		name: meta('clientHost'),
+		detail: 'reason'
+	},
+	// The lifecycle of a service principal: the subject is the principal, named
+	// by the `name` the event froze when it carries one and by a lookup when it
+	// does not (`service_principal` is never deleted, so the lookup always finds it).
+	'service_principal.created': { kind: 'service_principal', name: meta('name') },
+	'service_principal.updated': { kind: 'service_principal', name: meta('name') },
+	'service_principal.disabled': { kind: 'service_principal', name: lookup },
+	'service_principal.enabled': { kind: 'service_principal', name: lookup },
+	'service_principal.credential_added': { kind: 'service_principal', name: lookup },
+	'service_principal.credential_revoked': { kind: 'service_principal', name: lookup },
+	'service_principal.token_issued': { kind: 'service_principal', name: lookup },
+	'service_principal.token_revoked': { kind: 'service_principal', name: lookup },
+	'service_principal.access_token_refused': {
+		kind: 'service_principal',
+		name: lookup,
 		detail: 'reason'
 	},
 	'mcp.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
@@ -852,7 +878,8 @@ const ACTOR_NOUN: Record<string, (inputs?: Record<string, never>, o?: MessageLoc
 	requester: m.audit_actor_requester,
 	subscriber: m.audit_actor_subscriber,
 	system: m.audit_actor_system,
-	'api-token': m.audit_actor_api_token
+	'api-token': m.audit_actor_api_token,
+	service: m.audit_actor_service
 };
 
 /** Which name table an actor type resolves through. `staff-unresolved` has a
@@ -861,10 +888,14 @@ const ACTOR_NOUN: Record<string, (inputs?: Record<string, never>, o?: MessageLoc
  *  `purgeRequester` does not reach, so it must not enter a ledger that cannot
  *  be corrected. Exported so the probes gather ids by the same map the
  *  sentence reads names by. */
-export const ACTOR_LOOKUP: Record<string, 'staff' | 'requester' | 'api_token'> = {
+export const ACTOR_LOOKUP: Record<
+	string,
+	'staff' | 'requester' | 'api_token' | 'service_principal'
+> = {
 	staff: 'staff',
 	requester: 'requester',
-	'api-token': 'api_token'
+	'api-token': 'api_token',
+	service: 'service_principal'
 };
 
 /**

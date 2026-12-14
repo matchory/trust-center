@@ -4,7 +4,13 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { inArray } from 'drizzle-orm';
 import { schema, type Db } from '../../src/lib/server/db';
-import { accessGrant, accessRequest, requester, staffUser } from '../../src/lib/server/db/schema';
+import {
+	accessGrant,
+	accessRequest,
+	requester,
+	servicePrincipal,
+	staffUser
+} from '../../src/lib/server/db/schema';
 import { auditHistory, resolveAuditNames } from '../../src/lib/server/audit/subject-names';
 import { purgeRequester } from '../../src/lib/server/purge';
 import type { AuditEventRow } from '../../src/lib/server/audit';
@@ -28,6 +34,7 @@ let logged: string[] = [];
 const staffId = randomUUID();
 const requesterId = randomUUID();
 const requestId = randomUUID();
+const principalId = randomUUID();
 const grantId = randomUUID();
 
 /**
@@ -62,6 +69,14 @@ beforeAll(async () => {
 		email: 'l.reiter@matchory.com',
 		name: 'L. Reiter',
 		role: 'admin'
+	});
+
+	await db.insert(servicePrincipal).values({
+		id: principalId,
+		clientId: `tcp_${principalId}`,
+		name: 'CRM sync',
+		scopes: ['content:read'],
+		createdByStaffId: staffId
 	});
 
 	await db.insert(requester).values({
@@ -116,6 +131,7 @@ afterAll(async () => {
 	await db.delete(accessGrant).where(inArray(accessGrant.id, [grantId, erasedGrantId]));
 	await db.delete(accessRequest).where(inArray(accessRequest.id, [requestId, erasedRequestId]));
 	await db.delete(requester).where(inArray(requester.id, [requesterId, erasedRequesterId]));
+	await db.delete(servicePrincipal).where(inArray(servicePrincipal.id, [principalId]));
 	await db.delete(staffUser).where(inArray(staffUser.id, [staffId]));
 	await sql.end();
 });
@@ -154,6 +170,17 @@ describe('resolveAuditNames', () => {
 		expect(names[`staff:${staffId}`]).toEqual({ label: 'l.reiter@matchory.com', erased: false });
 		expect(names[`access_grant:${grantId}`]).toEqual({
 			label: 'holder@zollern.example',
+			erased: false
+		});
+	});
+
+	it('names a service actor by its principal', async () => {
+		const names = await resolveAuditNames(db, [
+			row({ actorType: 'service', actorId: principalId })
+		]);
+
+		expect(names[`service_principal:${principalId}`]).toEqual({
+			label: 'CRM sync',
 			erased: false
 		});
 	});

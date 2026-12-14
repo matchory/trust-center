@@ -38,7 +38,14 @@ export type AuditActor =
 	// `audit_event_actor_type_check` was widened in drizzle/0029 to match —
 	// `recordEvent` writes this verbatim, so a variant the constraint does not
 	// permit is a runtime rejection inside the audit write, not a type error.
-	| { type: 'api-token'; id: string };
+	| { type: 'api-token'; id: string }
+	// A service principal (S1b): an integration an operator registered, acting
+	// through `/api/v2` with no person behind it. `id` is always a
+	// `service_principal.id`. `credentialId` names the credential the token was
+	// issued from and is written to `actor_credential_id`, as a staff actor's
+	// `via` is to `actor_grant_id`; it is absent only on an event about a
+	// principal that no token caused (a staff member registering one).
+	| { type: 'service'; id: string; credentialId?: string };
 
 /**
  * Every actor type, in the order the union declares them — for the admin
@@ -55,7 +62,8 @@ const ACTOR_TYPE_KEYS: Record<AuditActor['type'], null> = {
 	requester: null,
 	subscriber: null,
 	system: null,
-	'api-token': null
+	'api-token': null,
+	service: null
 };
 
 export const ACTOR_TYPES = Object.keys(ACTOR_TYPE_KEYS) as readonly AuditActor['type'][];
@@ -138,7 +146,8 @@ export async function recordEvents(db: Db, inputs: AuditEventInput[]): Promise<v
 			requestId: input.requestId ?? activeTraceId() ?? null,
 			meta,
 			actorGrantId: input.actor.type === 'staff' ? (input.actor.via?.grantId ?? null) : null,
-			actorClientHost: input.actor.type === 'staff' ? (input.actor.via?.clientHost ?? null) : null
+			actorClientHost: input.actor.type === 'staff' ? (input.actor.via?.clientHost ?? null) : null,
+			actorCredentialId: input.actor.type === 'service' ? (input.actor.credentialId ?? null) : null
 		}))
 	);
 

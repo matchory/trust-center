@@ -1593,6 +1593,10 @@ person acted through (§16) and are `null` otherwise. Batches written before the
 upgrade keep version 1 and their digests; from the upgrade on, every batch is
 version 2.
 
+Version 2 also carries `actor_credential_id`, the credential of a service
+principal an event came in on (`null` for every other actor). A version 2 batch
+written before service principals existed does not have the key.
+
 ### The attestation, and why coverage is a comparison
 
 Every `AUDIT_SINK_ATTEST_INTERVAL` hours the sink writes an attestation object:
@@ -2032,6 +2036,12 @@ out late — they are not in the query the API runs, so a personal column added
 to the audit log later is withheld by default rather than published until
 somebody notices. `actorType` tells you a staff member approved a request; no
 column tells you which one.
+
+`actorType` is one of `staff`, `staff-unresolved`, `requester`, `subscriber`,
+`system`, `api-token` and `service`. A `service` event was caused by a service
+principal, an integration registered in the console and calling `/api/v2`; its
+id (never served here) is that principal's `service_principal.id`, and the
+credential it signed in with is kept in the ledger beside it.
 
 **`meta` is filtered too, per action.** Two kinds of key never leave this
 deployment through the API.

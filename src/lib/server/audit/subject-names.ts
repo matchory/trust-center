@@ -12,6 +12,7 @@ import {
 	accessGrant,
 	accessRequest,
 	apiToken,
+	servicePrincipal,
 	document,
 	documentTranslation,
 	requester,
@@ -40,7 +41,7 @@ import type { AuditEventRow } from './index';
  * exists to avoid. `queryEvents` itself is untouched — the ids are gathered in
  * memory from the page already in hand.
  *
- * Only four tables are read — `staff_user`, `requester`, `api_token`,
+ * Only five tables are read — `staff_user`, `requester`, `api_token`, `service_principal`,
  * `document` — plus the two that resolve *through* to a requester. Every other
  * subject either carries its name in `meta`, frozen as it read on the day, or
  * has no name left to find: `audit-subject.ts` decides which, and this file only
@@ -86,6 +87,7 @@ export async function resolveAuditNames(
 		probeStaff(db, ids.staff),
 		probeRequesters(db, ids.requester),
 		probeTokens(db, ids.api_token),
+		probePrincipals(db, ids.service_principal),
 		probeDocumentsAndFiles(db, ids.document, ids.document_file),
 		probeThroughRequester(db, 'access_request', ids.access_request),
 		probeThroughRequester(db, 'access_grant', ids.access_grant)
@@ -100,6 +102,7 @@ type IdSets = Record<
 	| 'staff'
 	| 'requester'
 	| 'api_token'
+	| 'service_principal'
 	| 'document'
 	| 'document_file'
 	| 'access_request'
@@ -121,6 +124,7 @@ function collectIds(rows: readonly AuditEventRow[]): IdSets {
 		staff: new Set(),
 		requester: new Set(),
 		api_token: new Set(),
+		service_principal: new Set(),
 		document: new Set(),
 		document_file: new Set(),
 		access_request: new Set(),
@@ -179,6 +183,17 @@ async function probeTokens(db: Db, ids: Set<string>): Promise<AuditNames> {
 		.where(inArray(apiToken.id, [...ids]));
 
 	return Object.fromEntries(rows.map((row) => [`api_token:${row.id}`, named(row.name)]));
+}
+
+async function probePrincipals(db: Db, ids: Set<string>): Promise<AuditNames> {
+	if (empty(ids)) return {};
+
+	const rows = await db
+		.select({ id: servicePrincipal.id, name: servicePrincipal.name })
+		.from(servicePrincipal)
+		.where(inArray(servicePrincipal.id, [...ids]));
+
+	return Object.fromEntries(rows.map((row) => [`service_principal:${row.id}`, named(row.name)]));
 }
 
 /**

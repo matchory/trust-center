@@ -46,6 +46,22 @@ describe('activity window', () => {
 		expect(page.events.some((event) => event.actorType === 'requester')).toBe(true);
 	});
 
+	it('serves a service actor as its type, without the principal id', async () => {
+		const principalId = crypto.randomUUID();
+		await recordEvent(db, {
+			action: 'document.downloaded',
+			actor: { type: 'service', id: principalId, credentialId: crypto.randomUUID() },
+			subjectType: 'document',
+			subjectId: 'doc-service'
+		});
+
+		await awaitHorizon(db);
+		const page = await readActivity(db, { cursor: null, action: 'document.downloaded' });
+
+		expect(page.events.some((event) => event.actorType === 'service')).toBe(true);
+		expect(JSON.stringify(page)).not.toContain(principalId);
+	});
+
 	// The same doctrine as the test above, one column further in. `ip`, `ua` and
 	// `actor_id` are withheld because they are personal *columns*; these keys are
 	// withheld because they are personal *values* inside a column that is
