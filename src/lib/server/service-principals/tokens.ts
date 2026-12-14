@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, isNull, lt, lte, or } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
+import { and, eq, isNull, lt, lte, or } from 'drizzle-orm';
 import { isScope, SCOPES, type Scope } from '../../scopes';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
@@ -7,6 +7,8 @@ import { servicePrincipal, servicePrincipalCredential, servicePrincipalToken } f
 import { OAuthError } from '../oauth/errors';
 import type { AccessTokenResponse, TokenCaller } from '../oauth/tokens';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
+import { tokenDigest } from '../api/token-format';
+import { liveCredential } from './store';
 
 /**
  * A service principal's access token (S1b): `tct_…`, fifteen minutes, no
@@ -30,8 +32,6 @@ export interface ServiceCaller {
 	credentialId: string;
 	scopes: Scope[];
 }
-
-const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export const isPrincipalToken = (token: string) => token.startsWith(PRINCIPAL_TOKEN_PREFIX);
 
@@ -93,11 +93,7 @@ export async function issuePrincipalToken(
 				and(
 					eq(servicePrincipalCredential.id, input.credentialId),
 					eq(servicePrincipalCredential.principalId, input.principalId),
-					isNull(servicePrincipalCredential.revokedAt),
-					or(
-						isNull(servicePrincipalCredential.expiresAt),
-						gt(servicePrincipalCredential.expiresAt, input.now)
-					)
+					liveCredential(input.now)
 				)
 			);
 		if (!credential) throw new OAuthError('invalid_client', 'credential no longer live');
@@ -109,7 +105,7 @@ export async function issuePrincipalToken(
 		await tx.insert(servicePrincipalToken).values({
 			credentialId: input.credentialId,
 			principalId: input.principalId,
-			tokenHash: digest(token),
+			tokenHash: tokenDigest(token),
 			scopes: input.scopes,
 			resource: input.resource,
 			expiresAt: new Date(input.now.getTime() + ACCESS_TTL_MS)
@@ -145,7 +141,8 @@ async function lookup(db: Db, token: string) {
 			credentialRevokedAt: servicePrincipalCredential.revokedAt,
 			credentialExpiresAt: servicePrincipalCredential.expiresAt,
 			disabledAt: servicePrincipal.disabledAt,
-			heldScopes: servicePrincipal.scopes
+			heldScopes: servicePrincipal.scopes,
+			lastUsedAt: servicePrincipal.lastUsedAt
 		})
 		.from(servicePrincipalToken)
 		.innerJoin(
@@ -153,7 +150,7 @@ async function lookup(db: Db, token: string) {
 			eq(servicePrincipalCredential.id, servicePrincipalToken.credentialId)
 		)
 		.innerJoin(servicePrincipal, eq(servicePrincipal.id, servicePrincipalToken.principalId))
-		.where(eq(servicePrincipalToken.tokenHash, digest(token)));
+		.where(eq(servicePrincipalToken.tokenHash, tokenDigest(token)));
 	return row ?? null;
 }
 
@@ -182,18 +179,20 @@ export async function verifyPrincipalToken(
 	}
 	if (row.disabledAt) throw new OAuthError('invalid_token', 'principal disabled');
 
-	await db
-		.update(servicePrincipal)
-		.set({ lastUsedAt: now })
-		.where(
-			and(
-				eq(servicePrincipal.id, row.principalId),
-				or(
-					isNull(servicePrincipal.lastUsedAt),
-					lt(servicePrincipal.lastUsedAt, new Date(now.getTime() - LAST_USED_GRANULARITY_MS))
+	// Decided from the row already read, so a call inside the window costs no
+	// statement; the predicate still guards the write against a racing call.
+	const stale = now.getTime() - LAST_USED_GRANULARITY_MS;
+	if (!row.lastUsedAt || row.lastUsedAt.getTime() < stale) {
+		await db
+			.update(servicePrincipal)
+			.set({ lastUsedAt: now })
+			.where(
+				and(
+					eq(servicePrincipal.id, row.principalId),
+					or(isNull(servicePrincipal.lastUsedAt), lt(servicePrincipal.lastUsedAt, new Date(stale)))
 				)
-			)
-		);
+			);
+	}
 
 	return {
 		kind: 'service',
@@ -218,7 +217,7 @@ export async function revokePrincipalToken(
 	await db.transaction(async (tx) => {
 		const [row] = await tx
 			.delete(servicePrincipalToken)
-			.where(eq(servicePrincipalToken.tokenHash, digest(token)))
+			.where(eq(servicePrincipalToken.tokenHash, tokenDigest(token)))
 			.returning({
 				principalId: servicePrincipalToken.principalId,
 				credentialId: servicePrincipalToken.credentialId
@@ -256,7 +255,7 @@ export async function recordPrincipalTokenRefusal(
 	const [row] = await db
 		.select({ principalId: servicePrincipalToken.principalId })
 		.from(servicePrincipalToken)
-		.where(eq(servicePrincipalToken.tokenHash, digest(input.token)));
+		.where(eq(servicePrincipalToken.tokenHash, tokenDigest(input.token)));
 	if (!row) return;
 
 	const budget = await consumeRateLimit(db, {

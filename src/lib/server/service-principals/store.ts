@@ -1,7 +1,8 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { and, desc, eq, inArray, isNull, or, gt, sql } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
+import { and, desc, eq, inArray, isNull, or, gt, sql, type SQL } from 'drizzle-orm';
 import type { JWK } from 'jose';
 import type { Scope } from '../../scopes';
+import { tokenDigest } from '../api/token-format';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import { servicePrincipal, servicePrincipalCredential } from '../db/schema';
@@ -12,13 +13,15 @@ export const LIVE_CREDENTIAL_LIMIT = 2;
 
 const staffActor = (id: string) => ({ type: 'staff' as const, id });
 
-const live = () =>
+/**
+ * A credential that may still authenticate: not revoked and not past its
+ * expiry. The one definition the limit, client authentication and token
+ * issuance all read, so they cannot disagree about which credentials count.
+ */
+export const liveCredential = (at: Date | SQL = sql`now()`) =>
 	and(
 		isNull(servicePrincipalCredential.revokedAt),
-		or(
-			isNull(servicePrincipalCredential.expiresAt),
-			gt(servicePrincipalCredential.expiresAt, sql`now()`)
-		)
+		or(isNull(servicePrincipalCredential.expiresAt), gt(servicePrincipalCredential.expiresAt, at))
 	);
 
 export async function createPrincipal(
@@ -160,9 +163,9 @@ async function addCredential(
 		const [{ count }] = (await tx
 			.select({ count: sql<number>`count(*)::int` })
 			.from(servicePrincipalCredential)
-			.where(and(eq(servicePrincipalCredential.principalId, input.principalId), live()))) as [
-			{ count: number }
-		];
+			.where(
+				and(eq(servicePrincipalCredential.principalId, input.principalId), liveCredential())
+			)) as [{ count: number }];
 		if (count >= LIVE_CREDENTIAL_LIMIT) return 'limit';
 
 		const [row] = await tx
@@ -201,7 +204,7 @@ export async function addSecretCredential(
 	const added = await addCredential(db, {
 		...input,
 		kind: 'secret',
-		values: { secretHash: createHash('sha256').update(secret).digest('hex') }
+		values: { secretHash: tokenDigest(secret) }
 	});
 
 	return typeof added === 'object' && added !== null ? { ...added, secret } : added;

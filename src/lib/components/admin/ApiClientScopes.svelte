@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { SCOPES, STRONG_SCOPES, type Scope } from '#lib/scopes.ts';
+	import { SCOPES, type Scope } from '#lib/scopes.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	/**
@@ -40,12 +40,10 @@
 	{/each}
 	<span class="text-sm text-ink-muted">{m.admin_api_client_scopes_hint()}</span>
 
-	{#if STRONG_SCOPES.length > 0}
-		<label class="flex items-start gap-2 text-sm">
-			<input data-testid="api-client-strong-confirm" type="checkbox" name="confirmStrong" />
-			<span>{m.admin_api_client_strong_confirm()}</span>
-		</label>
-	{/if}
+	<label class="flex items-start gap-2 text-sm">
+		<input data-testid="api-client-strong-confirm" type="checkbox" name="confirmStrong" />
+		<span>{m.admin_api_client_strong_confirm()}</span>
+	</label>
 
 	{#if error}
 		<span data-testid="error-scopes" class="text-sm text-danger">{error}</span>

@@ -104,25 +104,25 @@ export async function runOperation(
 		const output = await db.transaction(async (raw) => {
 			const tx = raw as unknown as Db;
 			const txCtx = { ...ctx, db: tx };
-			if (who.kind === 'service') {
+			// Decided once for every caller that has a mode: a principal and an
+			// agent read the same `current` and the same mode, and differ only in
+			// what `confirm` means for them.
+			if (who.kind === 'service' || grantId) {
 				const current = op.current ? await op.current(txCtx, input) : undefined;
 				const mode = typeof op.agent === 'function' ? op.agent(input, current) : op.agent;
 				if (mode === 'never') throw new OpError('forbidden');
-				// What would wait for an agent's person needs the strong scope
-				// instead: there is no person to ask, and no pending action is made.
-				const required = mode === 'confirm' ? op.strongScope : op.scope;
-				if (!required) throw new OpError('forbidden');
-				if (!who.scopes.includes(required)) throw new OpError('forbidden', { scope: required });
-			} else if (grantId) {
-				const current = op.current ? await op.current(txCtx, input) : undefined;
-				const mode = typeof op.agent === 'function' ? op.agent(input, current) : op.agent;
-				if (mode === 'never') throw new OpError('forbidden');
-				if (mode === 'confirm') {
+				if (who.kind === 'service') {
+					// What would wait for an agent's person needs the strong scope
+					// instead: there is no person to ask, and no pending action is made.
+					const required = mode === 'confirm' ? op.strongScope : op.scope;
+					if (!required) throw new OpError('forbidden');
+					if (!who.scopes.includes(required)) throw new OpError('forbidden', { scope: required });
+				} else if (mode === 'confirm') {
 					// Committed with the transaction, and the error thrown after it:
 					// thrown here, it would roll the pending action back.
 					pending = {
 						id: await createPendingAction(tx, {
-							grantId,
+							grantId: grantId!,
 							operation: op.name,
 							input: op.pin ? op.pin(input, current) : input,
 							description: op.describe?.(input, current) ?? op.summary

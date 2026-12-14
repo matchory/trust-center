@@ -1,13 +1,14 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
-import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { decodeJwt, importJWK, jwtVerify, type JWK, type JWTPayload } from 'jose';
 import { isScope, type Scope } from '../../scopes';
 import type { Db } from '../db';
 import { limiterAddress } from '../http/client-ip';
 import { oauthAssertionJti, servicePrincipal, servicePrincipalCredential } from '../db/schema';
-import { MAX_ASSERTION_LENGTH } from '../oauth/assertion';
+import { tokenDigest, digestsMatch } from '../api/token-format';
+import { MAX_ASSERTION_LENGTH, SKEW_S } from '../oauth/assertion';
 import { OAuthError } from '../oauth/errors';
 import { consumeRateLimit, rateLimitKey, refundRateLimit } from '../ratelimit';
+import { liveCredential } from './store';
 
 export const CLIENT_ASSERTION_TYPE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 
@@ -28,8 +29,6 @@ export interface AuthenticatedClient {
 	scopes: Scope[];
 }
 
-/** Seconds of clock skew allowed, as `oauth/assertion.ts` allows. */
-const SKEW_S = 60;
 /** How far ahead an assertion's `exp` may be: a client mints one per request. */
 const MAX_LIFETIME_S = 300;
 
@@ -50,8 +49,6 @@ const WINDOW_S = 300;
 function refuse(description: string): never {
 	throw new OAuthError('invalid_client', description);
 }
-
-const sha256 = (value: string) => createHash('sha256').update(value).digest();
 
 /** RFC 6749 §2.3.1: both halves are form-urlencoded before they are joined. */
 function formDecode(value: string): string | null {
@@ -200,11 +197,7 @@ export async function authenticateClient(
 			and(
 				eq(servicePrincipalCredential.principalId, principal.id),
 				eq(servicePrincipalCredential.kind, method.kind),
-				isNull(servicePrincipalCredential.revokedAt),
-				or(
-					isNull(servicePrincipalCredential.expiresAt),
-					gt(servicePrincipalCredential.expiresAt, now)
-				)
+				liveCredential(now)
 			)
 		);
 
@@ -245,14 +238,11 @@ export async function authenticateClient(
  * takes the same time.
  */
 function matchSecret(secret: string, credentials: { id: string; secretHash: string | null }[]) {
-	const presented = sha256(secret);
+	const presented = tokenDigest(secret);
 	let matched: string | null = null;
 	for (const credential of credentials) {
 		if (credential.secretHash === null) continue;
-		const stored = Buffer.from(credential.secretHash, 'hex');
-		if (stored.length === presented.length && timingSafeEqual(stored, presented)) {
-			matched = credential.id;
-		}
+		if (digestsMatch(credential.secretHash, presented)) matched = credential.id;
 	}
 	if (matched === null) refuse('client secret does not match');
 

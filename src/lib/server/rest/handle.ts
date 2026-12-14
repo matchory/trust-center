@@ -95,8 +95,7 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 	};
 	let who: GrantCaller | ServiceCaller;
 	try {
-		const verified = await verifyAccessToken(db, bearer, `${config.baseUrl}${PREFIX}`);
-		who = verified;
+		who = await verifyAccessToken(db, bearer, `${config.baseUrl}${PREFIX}`);
 	} catch (cause) {
 		if (!(cause instanceof OAuthError)) throw cause;
 		await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
