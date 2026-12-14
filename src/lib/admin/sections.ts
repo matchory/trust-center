@@ -5,6 +5,7 @@ import {
 	ChartLine,
 	CircleQuestionMark,
 	Contact,
+	Cpu,
 	Database,
 	FilePen,
 	FileText,
@@ -79,8 +80,8 @@ export interface AdminSection {
 
 /** One entry per section, in the order the admin nav shows them.
  *
- *  Twenty-four: the twenty-one §7.2 counted, "At a glance", Agents (operations
- *  spec, phase 1a; shown only with MCP_ENABLED or API_ENABLED), and the contributor's Library.
+ *  Twenty-five: the twenty-one §7.2 counted, "At a glance", Agents (operations
+ *  spec, phase 1a; shown only with MCP_ENABLED or API_ENABLED), and the contributor's Library, then API clients.
  *  Phase 3 seated the Overview with the screen behind it, and `/admin` is that screen rather than a
  *  forward to Insights. `isSectionActive` carries the exact-match branch this entry needs. */
 export const ADMIN_SECTIONS: AdminSection[] = [
@@ -177,6 +178,16 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 		role: 'admin',
 		group: 'settings',
 		icon: Key
+	},
+	// Admin only, for the reason the tokens page's guard gives: a client is a
+	// standing credential for the API, with the scopes an administrator granted.
+	// Not `requiresAgents`: with the API off the page still answers, and says so.
+	{
+		path: '/admin/api-clients',
+		label: () => m.nav_api_clients(),
+		role: 'admin',
+		group: 'settings',
+		icon: Cpu
 	},
 	{
 		path: '/admin/audit',
