@@ -2624,9 +2624,12 @@ longer accepted.
 `grant_type=client_credentials` and `resource=<BASE_URL>/api/v2` (both
 required). A `scope` parameter may narrow the token to some of the client's
 scopes; naming one it does not hold is `invalid_scope`. The token (`tct_…`)
-lasts 15 minutes and there is no refresh token: ask again. With a secret, send
-the client id and secret as HTTP Basic credentials, each URL-encoded before the
-two are joined with a colon and encoded as base64:
+lasts 15 minutes and there is no refresh token: ask again when it expires.
+Fetch a token and reuse it until it expires, rather than fetching one per call:
+a client is issued at most 60 tokens an hour, and past that the request is
+answered 429 with a `Retry-After` header. With a secret, send the client id and
+secret as HTTP Basic credentials, each URL-encoded before the two are joined
+with a colon and encoded as base64:
 
 ```sh
 curl -sS "$BASE_URL/oauth/token" \

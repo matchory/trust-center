@@ -553,7 +553,8 @@ describe('/oauth/token: client credentials', () => {
 		}
 		const keys = [
 			rateLimitKey('sp-auth:ip', ADDRESS),
-			...clientIds.map((id) => rateLimitKey('sp-auth:client', id))
+			...clientIds.map((id) => rateLimitKey('sp-auth:client', id)),
+			...principals.map((id) => rateLimitKey('sp-issue:principal', id))
 		];
 		await db.delete(schema.rateLimit).where(inArray(schema.rateLimit.key, keys));
 	});
@@ -577,7 +578,7 @@ describe('/oauth/token: client credentials', () => {
 			byStaffId: staffId
 		});
 		if (typeof added !== 'object' || added === null) throw new Error('secret not added');
-		return { clientId, secret: added.secret };
+		return { id, clientId, secret: added.secret };
 	}
 
 	const basic = (id: string, secret: string) =>
@@ -677,6 +678,52 @@ describe('/oauth/token: client credentials', () => {
 		expect(byBasic.status).toBe(401);
 		expect(byBasic.body).toEqual({ error: 'invalid_client' });
 		expect(byBasic.headers.get('www-authenticate')).toBe('Basic realm="trust-center"');
+	});
+
+	it('refuses a principal its 61st token in an hour, and no other principal', async () => {
+		const { db, schema } = await modules();
+		const { consumeRateLimit, rateLimitKey } = await import('../../src/lib/server/ratelimit');
+		const p = await withSecret();
+		const other = await withSecret();
+		// Fifty-nine issued already: the sixtieth is the last the hour admits.
+		await consumeRateLimit(db, {
+			key: rateLimitKey('sp-issue:principal', p.id),
+			limit: 60,
+			windowSeconds: 3600,
+			cost: 59
+		});
+		expect((await post(grant(p))).status).toBe(200);
+		const rows = () =>
+			db
+				.select({ id: schema.servicePrincipalToken.id })
+				.from(schema.servicePrincipalToken)
+				.where(eq(schema.servicePrincipalToken.principalId, p.id));
+		const events = () =>
+			db
+				.select({ seq: schema.auditEvent.seq })
+				.from(schema.auditEvent)
+				.where(
+					and(
+						eq(schema.auditEvent.action, 'service_principal.token_issued'),
+						eq(schema.auditEvent.subjectId, p.id)
+					)
+				);
+		const [tokensBefore, eventsBefore] = [(await rows()).length, (await events()).length];
+
+		const refused = await post(grant(p));
+		expect(refused.status).toBe(429);
+		expect(refused.body).toEqual({
+			error: 'invalid_request',
+			error_description: 'too many tokens; reuse the access token until it expires'
+		});
+		expect(refused.headers.get('cache-control')).toBe('no-store');
+		const retryAfter = Number(refused.headers.get('retry-after'));
+		expect(retryAfter).toBeGreaterThan(0);
+		expect(retryAfter).toBeLessThanOrEqual(3600);
+		expect((await rows()).length).toBe(tokensBefore);
+		expect((await events()).length).toBe(eventsBefore);
+
+		expect((await post(grant(other))).status).toBe(200);
 	});
 
 	it('refuses two client authentications at once as invalid_request', async () => {

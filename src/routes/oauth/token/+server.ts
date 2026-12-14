@@ -4,6 +4,7 @@ import { ASSERTION_GRANT, MAX_ASSERTION_LENGTH } from '#lib/server/oauth/asserti
 import { assertionGrantOffered, exchangeAssertion } from '#lib/server/oauth/enterprise.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { exchangeCode, recordTokenRefusal, refresh } from '#lib/server/oauth/tokens.ts';
 import { authenticateClient } from '#lib/server/service-principals/client-auth.ts';
 import { grantedScopes, issuePrincipalToken } from '#lib/server/service-principals/tokens.ts';
@@ -20,6 +21,15 @@ function oauthError(code: string, description: string): Response {
 }
 
 const CLIENT_CREDENTIALS = 'client_credentials';
+
+/**
+ * Tokens one service principal may be issued an hour. Each issuance writes a
+ * token row and an audit event, and a token lasts fifteen minutes, so an
+ * integration that reuses its token needs four an hour; one that fetches a
+ * token per call would fill the log, and is told to reuse it instead.
+ */
+const ISSUE_LIMIT = 60;
+const ISSUE_WINDOW_S = 3600;
 
 /** Names only the grants offered, so a client is never pointed at one it will be refused. */
 function unsupportedGrant(offered: { assertion: boolean; clientCredentials: boolean }): Response {
@@ -171,6 +181,28 @@ export const POST: RequestHandler = async (event) => {
 					},
 					{ issuer: baseUrl }
 				);
+				// After authentication, so only the principal's own requests spend
+				// its allowance, and before the insert, so a refusal writes nothing.
+				const issue = await consumeRateLimit(db, {
+					key: rateLimitKey('sp-issue:principal', client.principalId),
+					limit: ISSUE_LIMIT,
+					windowSeconds: ISSUE_WINDOW_S
+				});
+				if (!issue.allowed) {
+					return Response.json(
+						{
+							error: 'invalid_request',
+							error_description: 'too many tokens; reuse the access token until it expires'
+						},
+						{
+							status: 429,
+							headers: {
+								...NO_STORE,
+								'retry-after': String(issue.retryAfterSeconds || ISSUE_WINDOW_S)
+							}
+						}
+					);
+				}
 				const tokens = await issuePrincipalToken(db, {
 					principalId: client.principalId,
 					credentialId: client.credentialId,
