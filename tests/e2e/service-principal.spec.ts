@@ -204,7 +204,7 @@ test('a principal token cannot drive the console', async ({ request }) => {
 	// By the names this case sends: other files register clients and mint
 	// tokens in parallel workers, so a table-wide count would race them.
 	const name = `escalated-${randomUUID().slice(0, 8)}`;
-	const attempts = [
+	const attempts: { path: string; form: Record<string, string> }[] = [
 		{ path: '/en/admin/api-clients/new?/create', form: { name, scopes: 'content:read' } },
 		{ path: '/en/admin/tokens?/mint', form: { name, capabilities: 'audit:read' } },
 		{ path: '/en/%61dmin/tokens?/mint', form: { name, capabilities: 'audit:read' } }
