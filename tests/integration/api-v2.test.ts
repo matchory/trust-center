@@ -555,75 +555,23 @@ describe('/api/v2', () => {
 });
 
 describe('/api/v2/openapi.json', () => {
-	it('describes every operation an agent may call, and nothing else', async () => {
+	// The document's content is held in tests/unit/rest-openapi.test.ts; here
+	// only that the route serves it for the configured origin.
+	it('serves the document built from the bindings', async () => {
 		const { GET } = await import('../../src/routes/api/v2/openapi.json/+server');
-		const { listOperations } = await import('../../src/lib/server/ops/index');
+		const { REST_BINDINGS } = await import('../../src/lib/server/rest/bindings');
 		const response = await GET({} as never);
 		const document = (await response.json()) as {
 			openapi: string;
 			servers: { url: string }[];
-			paths: Record<string, { post: { 'x-required-role': string } }>;
+			paths: Record<string, Record<string, unknown>>;
 		};
 
 		expect(document.openapi).toBe('3.1.0');
 		expect(document.servers).toEqual([{ url: `${BASE}/api/v2` }]);
-		const expected = listOperations()
-			.filter((op) => op.agent !== 'never')
-			.map((op) => `/${op.name}`)
-			.sort();
-		expect(Object.keys(document.paths).sort()).toEqual(expected);
-		expect(document.paths['/test_api.admin_only']!.post['x-required-role']).toBe('admin');
-	});
-
-	it("states each operation's title as its summary and its sentence as the description", async () => {
-		const { openApiDocument } = await import('../../src/lib/server/ops/openapi');
-		const { getOperation, listOperations } = await import('../../src/lib/server/ops/index');
-		const document = openApiDocument(BASE, listOperations()) as unknown as {
-			paths: Record<string, { post: { summary: string; description: string } }>;
-		};
-		const paths = Object.entries(document.paths);
-		expect(paths.length).toBeGreaterThan(0);
-		for (const [path, { post }] of paths) {
-			const op = getOperation(path.slice(1))!;
-			expect(post.summary, path).toBe(op.title);
-			expect(post.description, path).toBe(op.summary);
-		}
-	});
-
-	// What the document says must be what the route does: each answer a POST
-	// to an operation can get, an empty body where the route reads one as `{}`,
-	// and how to connect.
-	it('states the answers, the body and the connection as the route has them', async () => {
-		const { openApiDocument } = await import('../../src/lib/server/ops/openapi');
-		const { getOperation, listOperations } = await import('../../src/lib/server/ops/index');
-		const document = openApiDocument(BASE, listOperations()) as unknown as {
-			paths: Record<
-				string,
-				{ post: { requestBody: { required: boolean }; responses: Record<string, unknown> } }
-			>;
-			components: { securitySchemes: { oauth: { description: string } } };
-		};
-
-		for (const [path, { post }] of Object.entries(document.paths)) {
-			expect(Object.keys(post.responses).sort(), path).toEqual(
-				['200', '202', '400', '401', '403', '404', '409', '413', '415', '429'].sort()
-			);
-			const op = getOperation(path.slice(1))!;
-			expect(post.requestBody.required, path).toBe(!op.input.safeParse({}).success);
-		}
-		expect(document.paths['/test_api.admin_only']!.post.requestBody.required).toBe(false);
-		expect(document.paths['/controls.create']!.post.requestBody.required).toBe(true);
-
-		const { description } = document.components.securitySchemes.oauth;
-		expect(description).toContain(`exactly one \`resource\`, \`${BASE}/api/v2\``);
-		expect(description).toContain('Client ID Metadata Document');
-	});
-
-	// The route answers an empty body as `{}`; the document says it may be empty.
-	it('an operation that takes nothing is called with an empty body', async () => {
-		const { token } = await connected();
-		const { status } = await rest('GET', '/controls', { token });
-		expect(status).toBe(200);
+		expect(Object.values(document.paths).flatMap((item) => Object.keys(item))).toHaveLength(
+			REST_BINDINGS.length
+		);
 	});
 });
 

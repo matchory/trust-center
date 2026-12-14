@@ -39,7 +39,7 @@ const shapes = new WeakMap<AnyOperation, InputShape>();
 
 type JsonSchema = { type?: string | string[]; anyOf?: JsonSchema[]; oneOf?: JsonSchema[] };
 
-const admitsNull = (schema: JsonSchema): boolean =>
+export const admitsNull = (schema: JsonSchema): boolean =>
 	schema.type === 'null' ||
 	(Array.isArray(schema.type) && schema.type.includes('null')) ||
 	(schema.anyOf ?? schema.oneOf ?? []).some(admitsNull);
