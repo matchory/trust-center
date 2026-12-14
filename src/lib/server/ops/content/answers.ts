@@ -734,8 +734,11 @@ export const recordAnswerOutcomeOp = defineOperation({
 		if (input.outcome === 'rejected_match') {
 			// Only a phrasing an agent added goes with the rejection: one staff wrote
 			// or imported is their claim, and deleting it here would leave no audit
-			// event for it. Search leaves the answer out for this question either
-			// way, until something later says otherwise (`searchLibrary`).
+			// event for it. A `service` phrasing stays too: an integration an
+			// operator configured wrote it, which makes it the operator's claim as
+			// much as staff's (S1b open question 3). Search leaves the answer out for
+			// this question either way, until something later says otherwise
+			// (`searchLibrary`).
 			await ctx.db
 				.delete(answerVariant)
 				.where(

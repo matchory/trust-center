@@ -726,6 +726,34 @@ describe('/oauth/token: client credentials', () => {
 		expect((await post(grant(other))).status).toBe(200);
 	});
 
+	it('refuses a client authentication field given twice as invalid_request', async () => {
+		const p = await withSecret();
+		for (const name of ['client_secret', 'client_assertion', 'client_assertion_type']) {
+			const body = new URLSearchParams(grant(p));
+			// For the assertion fields, the only authentication offered: with the
+			// secret beside them the request would be refused for carrying two.
+			if (name !== 'client_secret') {
+				body.delete('client_secret');
+				body.append(name, 'first');
+			}
+			body.append(name, 'second');
+			const { POST } = await import('../../src/routes/oauth/token/+server');
+			const response = (await POST(
+				event(
+					'/oauth/token',
+					{
+						method: 'POST',
+						headers: { 'content-type': 'application/x-www-form-urlencoded' },
+						body: body.toString()
+					},
+					ADDRESS
+				)
+			)) as Response;
+			expect(response.status, name).toBe(400);
+			expect(await response.json(), name).toMatchObject({ error: 'invalid_request' });
+		}
+	});
+
 	it('refuses two client authentications at once as invalid_request', async () => {
 		const p = await withSecret();
 		const { status, body } = await post(grant(p), { authorization: basic(p.clientId, p.secret) });

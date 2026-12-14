@@ -93,7 +93,7 @@
 	"admin_api_client_expiry_past": "Das Ablaufdatum muss in der Zukunft liegen.",
 	"admin_api_client_jwk": "Öffentlicher Schlüssel (JWK)",
 	"admin_api_client_jwk_hint": "Ein öffentlicher RSA- (mindestens 2048 Bit), P-256- oder Ed25519-Schlüssel als JSON. Fügen Sie niemals einen privaten Schlüssel ein.",
-	"admin_api_client_jwk_invalid": "Mit diesem Schlüssel kann dieser Server nichts verifizieren.",
+	"admin_api_client_jwk_invalid": "Das ist kein öffentlicher Schlüssel, mit dem dieser Server Signaturen prüfen kann.",
 	"admin_api_client_kind_key": "Öffentlicher Schlüssel",
 	"admin_api_client_kind_secret": "Client-Secret",
 	"admin_api_client_last_call": "Letzter Aufruf",

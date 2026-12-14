@@ -98,6 +98,16 @@ export const POST: RequestHandler = async (event) => {
 		return oauthError('invalid_target', 'at most one resource may be named');
 	}
 	const resource = field('resource') ?? undefined;
+	// A client authentication field given twice is refused rather than read
+	// for its first value: which secret or assertion was checked would then
+	// depend on how a proxy or a library ordered the body.
+	if (
+		['client_secret', 'client_assertion', 'client_assertion_type'].some(
+			(name) => form.getAll(name).length > 1
+		)
+	) {
+		return oauthError('invalid_request', 'client authentication fields may be given only once');
+	}
 	const caller = {
 		ip: clientIp(event) ?? undefined,
 		ua: request.headers.get('user-agent') ?? undefined
