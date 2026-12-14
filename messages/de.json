@@ -947,6 +947,7 @@
 			}
 		}
 	],
+	"audit_detail_scope": "dafür fehlt der Scope {scope}",
 	"audit_detail_term_days": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -1012,7 +1013,7 @@
 	"audit_sentence_created": "{actor} legte {subject} an",
 	"audit_sentence_credential_added": "{actor} fügte {subject} einen Zugangsschlüssel hinzu",
 	"audit_sentence_credential_revoked": "{actor} widerrief einen Zugangsschlüssel von {subject}",
-	"audit_sentence_token_issued": "{actor} stellte ein Token für {subject} aus",
+	"audit_sentence_token_issued": "Für {subject} wurde ein Token ausgestellt",
 	"audit_sentence_token_revoked": "{actor} widerrief ein Token von {subject}",
 	"audit_sentence_deleted": "{actor} löschte {subject}",
 	"audit_sentence_denied": "{actor} lehnte {subject} ab",
@@ -1048,6 +1049,7 @@
 	"audit_sentence_revoked": "{actor} widerrief {subject}",
 	"audit_sentence_rule_approved": "{subject} wurde von einer Zugangsregel angenommen",
 	"audit_sentence_rule_denied": "{subject} wurde von einer Zugangsregel abgelehnt",
+	"audit_sentence_service_call_refused": "{actor} versuchte einen Aufruf und wurde abgewiesen",
 	"audit_sentence_sign_in_requested": "{actor} forderte einen Anmeldelink an",
 	"audit_sentence_signed_in": "{actor} meldete sich an",
 	"audit_sentence_signed_out": "{actor} meldete sich ab",

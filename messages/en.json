@@ -947,6 +947,7 @@
 			}
 		}
 	],
+	"audit_detail_scope": "it needs the scope {scope}",
 	"audit_detail_term_days": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -1012,7 +1013,7 @@
 	"audit_sentence_created": "{actor} created {subject}",
 	"audit_sentence_credential_added": "{actor} added a credential to {subject}",
 	"audit_sentence_credential_revoked": "{actor} revoked a credential of {subject}",
-	"audit_sentence_token_issued": "{actor} issued a token for {subject}",
+	"audit_sentence_token_issued": "{subject} was issued a token",
 	"audit_sentence_token_revoked": "{actor} revoked a token of {subject}",
 	"audit_sentence_deleted": "{actor} deleted {subject}",
 	"audit_sentence_denied": "{actor} denied {subject}",
@@ -1048,6 +1049,7 @@
 	"audit_sentence_revoked": "{actor} revoked {subject}",
 	"audit_sentence_rule_approved": "{subject} was approved by an access rule",
 	"audit_sentence_rule_denied": "{subject} was denied by an access rule",
+	"audit_sentence_service_call_refused": "{actor} was refused a call",
 	"audit_sentence_sign_in_requested": "{actor} asked for a sign-in link",
 	"audit_sentence_signed_in": "{actor} signed in",
 	"audit_sentence_signed_out": "{actor} signed out",

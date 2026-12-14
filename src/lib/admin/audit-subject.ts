@@ -315,6 +315,11 @@ export const DETAIL = {
 		metaKey: 'reason',
 		render: (value: unknown, options?: MessageLocale) => reasonClause(String(value), options)
 	},
+	scope: {
+		metaKey: 'scope',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_scope({ scope: String(value) }, options)
+	},
 	role: {
 		metaKey: 'role',
 		render: (value: unknown, options?: MessageLocale) =>
@@ -599,7 +604,10 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 		detail: 'reason'
 	},
 	'mcp.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
-	'api_v2.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
+	// A grant's refusal names the connection; a service principal's carries no
+	// `clientHost`, reads through `SERVICE_ACTION_SENTENCE`, and names the scope
+	// it lacked when the operation has one (a grant's meta has no `scope`).
+	'api_v2.call_refused': { kind: 'oauth_grant', name: meta('clientHost'), detail: 'scope' },
 	'pending_action.confirmed': { kind: 'pending_action', name: meta('operation') },
 	'pending_action.failed': { kind: 'pending_action', name: meta('operation') },
 	'pending_action.rejected': { kind: 'pending_action', name: meta('operation') },
@@ -810,6 +818,15 @@ const AGENT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 };
 
 /**
+ * Events a service principal makes on its own behalf. The actor already names
+ * the API client, and it has no agent connection for the shared template's
+ * subject to name ("refused a call through an agent connection" was false).
+ */
+const SERVICE_ACTION_SENTENCE: Record<string, VerbTemplate> = {
+	'api_v2.call_refused': m.audit_sentence_service_call_refused
+};
+
+/**
  * A request an access rule decided at verification. `verify.ts` writes these
  * with the requester as actor, because the requester's click is what ran the
  * rule — so the shared template would read "anna@… approved the request from
@@ -996,6 +1013,7 @@ export function auditSubjectSentence(
 	const verb = row.action.slice(row.action.lastIndexOf('.') + 1);
 	const template =
 		(agentHost ? AGENT_ACTION_SENTENCE[row.action] : undefined) ??
+		(row.actorType === 'service' ? SERVICE_ACTION_SENTENCE[row.action] : undefined) ??
 		(row.actorType === 'requester' ? RULE_DECISION_SENTENCE[row.action] : undefined) ??
 		AUDIT_ACTION_SENTENCE[row.action] ??
 		AUDIT_VERB_SENTENCE[verb as AuditVerb];
