@@ -25,13 +25,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 				(credential) =>
 					!credential.revokedAt && (!credential.expiresAt || credential.expiresAt.getTime() > now)
 			).length,
-			lastUsedAt: principal.credentials.reduce<Date | null>(
-				(latest, credential) =>
-					credential.lastUsedAt && (!latest || credential.lastUsedAt > latest)
-						? credential.lastUsedAt
-						: latest,
-				null
-			)
+			// Written when a token of the client's is presented to `/api/v2`, so
+			// "last call"; a credential's own date is when it last signed in.
+			lastCallAt: principal.lastUsedAt
 		}))
 	};
 };

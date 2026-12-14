@@ -137,6 +137,9 @@
 			</form>
 		</div>
 		<p class="mt-2 text-sm text-ink-muted">{m.admin_api_client_disabled_hint()}</p>
+		<p class="mt-2 text-sm text-ink-muted" data-testid="api-client-last-call">
+			{m.admin_api_client_last_call()}: {day(principal.lastCallAt) ?? m.admin_api_client_no_call()}
+		</p>
 	</Panel>
 
 	<form method="POST" action="?/update" use:enhance={keepValues} class="grid gap-4">
@@ -212,8 +215,8 @@
 							{m.admin_token_expiry()}: {day(credential.expiresAt) ?? m.admin_token_no_expiry()}
 						</span>
 						<span class="text-ink-muted">
-							{m.admin_token_last_used()}: {day(credential.lastUsedAt) ??
-								m.admin_token_never_used()}
+							{m.admin_api_client_last_sign_in()}: {day(credential.lastUsedAt) ??
+								m.admin_api_client_no_sign_in()}
 						</span>
 						{#if !credential.revokedAt}
 							<form method="POST" action="?/revoke" use:enhance={guardSubmit} class="ml-auto">

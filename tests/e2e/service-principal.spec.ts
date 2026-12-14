@@ -80,6 +80,7 @@ test('an admin registers a client with a secret and a key', async ({ page }) => 
 	principalId = page.url().split('/').pop()!;
 	clientId = (await page.getByTestId('api-client-id').textContent())!.trim();
 	expect(clientId).toMatch(/^tcp_/);
+	await expect(page.getByTestId('api-client-last-call')).toHaveText('Last call: No call yet');
 
 	await page.getByTestId('credential-secret-add').click();
 	await expect(page.getByTestId('credential-secret-value')).toContainText(/^tcs_/);
@@ -139,6 +140,10 @@ test('a secret client gets a token, creates a control and publishes it', async (
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/audit?action=control.published');
 	await expect(page.getByText(clientName).first()).toBeVisible();
+
+	// Written by the calls above, not by the token request.
+	await gotoAdmin(page, `/en/admin/api-clients/${principalId}`);
+	await expect(page.getByTestId('api-client-last-call')).toHaveText(/^Last call: \S.*\d/);
 });
 
 test('a key client gets a token once per assertion', async ({ request }) => {

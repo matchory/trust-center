@@ -36,6 +36,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			// filter keeps the type honest for a scope a later release retires.
 			scopes: principal.scopes.filter(isScope),
 			disabled: principal.disabledAt !== null,
+			lastCallAt: principal.lastUsedAt,
 			credentials: principal.credentials
 		}
 	};

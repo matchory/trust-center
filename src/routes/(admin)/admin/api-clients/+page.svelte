@@ -60,8 +60,8 @@
 
 {#snippet credentialsCell(row: Row)}{row.liveCredentials}{/snippet}
 
-{#snippet lastUsedCell(row: Row)}
-	{row.lastUsedAt ? formatDay(row.lastUsedAt, data.locale) : m.admin_token_never_used()}
+{#snippet lastCallCell(row: Row)}
+	{row.lastCallAt ? formatDay(row.lastCallAt, data.locale) : m.admin_api_client_no_call()}
 {/snippet}
 
 {#snippet stateCell(row: Row)}
@@ -101,10 +101,10 @@
 				sortValue: (row) => row.liveCredentials
 			},
 			{
-				key: 'lastUsed',
-				header: m.admin_token_last_used(),
-				cell: lastUsedCell,
-				sortValue: (row) => row.lastUsedAt?.getTime() ?? 0
+				key: 'lastCall',
+				header: m.admin_api_client_last_call(),
+				cell: lastCallCell,
+				sortValue: (row) => row.lastCallAt?.getTime() ?? 0
 			},
 			{ key: 'state', header: m.admin_status(), cell: stateCell, sortValue: (row) => +row.disabled }
 		]}
