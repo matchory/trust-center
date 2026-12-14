@@ -5,6 +5,7 @@ import { recordEvent } from '../../src/lib/server/audit';
 import {
 	decodeCursor,
 	readActivity,
+	type ActivityPage,
 	serializeActivityPage
 } from '../../src/lib/server/api/activity';
 import { rejectionCause } from '../helpers/db';
@@ -48,18 +49,31 @@ describe('activity window', () => {
 
 	it('serves a service actor as its type, without the principal id', async () => {
 		const principalId = crypto.randomUUID();
+		const subjectId = `doc-service-${crypto.randomUUID()}`;
 		await recordEvent(db, {
 			action: 'document.downloaded',
 			actor: { type: 'service', id: principalId, credentialId: crypto.randomUUID() },
 			subjectType: 'document',
-			subjectId: 'doc-service'
+			subjectId
 		});
 
 		await awaitHorizon(db);
-		const page = await readActivity(db, { cursor: null, action: 'document.downloaded' });
+		// Paged until found: other files' downloads share the action, and under a
+		// shuffle enough of them sort ahead to push this row off the first page.
+		let cursor: string | null = null;
+		let found: ActivityPage['events'][number] | undefined;
+		do {
+			const page: ActivityPage = await readActivity(db, {
+				cursor: decodeCursor(cursor),
+				action: 'document.downloaded',
+				limit: 1000
+			});
+			expect(JSON.stringify(page)).not.toContain(principalId);
+			found = page.events.find((event) => event.subjectId === subjectId);
+			cursor = page.cursor;
+		} while (!found && cursor !== null);
 
-		expect(page.events.some((event) => event.actorType === 'service')).toBe(true);
-		expect(JSON.stringify(page)).not.toContain(principalId);
+		expect(found?.actorType).toBe('service');
 	});
 
 	// The same doctrine as the test above, one column further in. `ip`, `ua` and
