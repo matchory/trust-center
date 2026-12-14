@@ -476,6 +476,8 @@ export interface NewDocumentFile {
 	validFrom: Date | null;
 	validUntil: Date | null;
 	uploadedByStaffId: string | null;
+	/** Set instead of the staff id when a service principal uploaded it. */
+	uploadedByServicePrincipalId?: string | null;
 }
 
 /**

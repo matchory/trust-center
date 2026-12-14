@@ -94,6 +94,7 @@ it('a database fault reaches the agent as an internal error and the operator as 
 	const server = buildMcpServer({
 		db,
 		actor: {
+			kind: 'staff',
 			staffId,
 			role: 'approver',
 			via: { kind: 'oauth', grantId, clientHost: 'x' }

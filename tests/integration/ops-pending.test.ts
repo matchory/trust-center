@@ -155,6 +155,7 @@ async function agentOf(staffId: string) {
 		.returning({ id: schema.oauthGrant.id });
 	grants.push(grant!.id);
 	return {
+		kind: 'staff' as const,
 		staffId,
 		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
 	};
@@ -603,6 +604,7 @@ describe('pending_actions.get', () => {
 	}
 	async function runGet(
 		actor: {
+			kind: 'staff';
 			staffId: string;
 			via: { kind: 'console' } | { kind: 'oauth'; grantId: string; clientHost: string };
 		},
@@ -665,7 +667,9 @@ describe('pending_actions.get', () => {
 		const staffId = await person();
 		const { id } = await pendingSet(await agentOf(staffId));
 
-		expect(await caught(get({ staffId, via: { kind: 'console' } }, id))).toMatchObject({
+		expect(
+			await caught(get({ kind: 'staff', staffId, via: { kind: 'console' } }, id))
+		).toMatchObject({
 			code: 'not_found'
 		});
 	});

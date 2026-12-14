@@ -95,12 +95,17 @@ async function agentOf(staffId: string) {
 		.returning({ id: schema.oauthGrant.id });
 	grants.push(grant!.id);
 	return {
+		kind: 'staff' as const,
 		staffId,
 		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
 	};
 }
 
-const inConsole = (staffId: string) => ({ staffId, via: { kind: 'console' as const } });
+const inConsole = (staffId: string) => ({
+	kind: 'staff' as const,
+	staffId,
+	via: { kind: 'console' as const }
+});
 
 async function caught(promise: Promise<unknown>) {
 	try {
@@ -339,11 +344,10 @@ describe('runOperation', () => {
 			agent: 'allowed',
 			input: z.object({}),
 			output: z.object({ staffId: z.string(), role: z.string(), kind: z.string() }),
-			run: async (ctx) => ({
-				staffId: ctx.actor.staffId,
-				role: ctx.actor.role,
-				kind: ctx.actor.via.kind
-			})
+			run: async (ctx) => {
+				if (ctx.actor.kind !== 'staff') throw new Error('expected a person');
+				return { staffId: ctx.actor.staffId, role: ctx.actor.role, kind: ctx.actor.via.kind };
+			}
 		});
 		const id = await person('admin');
 

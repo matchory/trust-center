@@ -134,6 +134,7 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 	if ('problem' in decoded) return problemResponse(decoded.problem);
 
 	const actor = {
+		kind: 'staff' as const,
 		staffId: who.staffId,
 		via: { kind: 'oauth' as const, grantId: who.grantId, clientHost: who.clientHost }
 	};

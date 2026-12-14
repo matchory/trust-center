@@ -126,6 +126,7 @@ export const POST: RequestHandler = async (event) => {
 	const server = buildMcpServer({
 		db,
 		actor: {
+			kind: 'staff',
 			staffId: who.staffId,
 			role: lowerRole(person.role as Role, who.consentedRole),
 			via: { kind: 'oauth', grantId: who.grantId, clientHost: who.clientHost }

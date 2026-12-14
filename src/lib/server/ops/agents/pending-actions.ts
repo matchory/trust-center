@@ -36,7 +36,9 @@ export const getPendingActionOp = defineOperation({
 		decidedAt: z.string().nullable()
 	}),
 	run: async (ctx, input) => {
-		if (ctx.actor.via.kind !== 'oauth') throw new OpError('not_found');
+		if (ctx.actor.kind !== 'staff' || ctx.actor.via.kind !== 'oauth') {
+			throw new OpError('not_found');
+		}
 		const [row] = await ctx.db
 			.select()
 			.from(pendingAction)

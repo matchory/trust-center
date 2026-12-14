@@ -97,7 +97,7 @@ export async function runConsoleOperation<I extends z.ZodType, O extends z.ZodTy
 ): Promise<z.infer<O>> {
 	return (await runOperation(
 		op,
-		{ staffId: event.locals.staff!.id, via: { kind: 'console' } },
+		{ kind: 'staff', staffId: event.locals.staff!.id, via: { kind: 'console' } },
 		input,
 		{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
 	)) as z.infer<O>;

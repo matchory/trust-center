@@ -162,6 +162,7 @@ export async function confirmPendingAction(
 	const now = input.now ?? new Date();
 	const target = await decidable(db, input.id, input.staffId);
 	const actor = {
+		kind: 'staff' as const,
 		staffId: target.staffUserId,
 		via: { kind: 'oauth' as const, grantId: target.grantId, clientHost: target.clientHost }
 	};

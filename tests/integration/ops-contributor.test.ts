@@ -111,7 +111,12 @@ async function person(role: Role): Promise<string> {
 
 async function asConsole(staffId: string, name: string, input: unknown) {
 	const { db, runOperation, getOperation } = await modules();
-	return runOperation(getOperation(name)!, { staffId, via: { kind: 'console' } }, input, { db });
+	return runOperation(
+		getOperation(name)!,
+		{ kind: 'staff', staffId, via: { kind: 'console' } },
+		input,
+		{ db }
+	);
 }
 
 /** An agent for `staffId` whose grant consented to `consented`, as the route sees it. */

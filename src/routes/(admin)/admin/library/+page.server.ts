@@ -41,7 +41,11 @@ async function categoryIds(db: Db, ids: string[]): Promise<[string, string][]> {
 export const load: PageServerLoad = async ({ url, locals }) => {
 	const db = getDb();
 	const { defaultLocale } = getConfig();
-	const actor = { staffId: locals.staff!.id, via: { kind: 'console' as const } };
+	const actor = {
+		kind: 'staff' as const,
+		staffId: locals.staff!.id,
+		via: { kind: 'console' as const }
+	};
 	const opts = { db, locale: locals.locale };
 	const q = url.searchParams.get('q')?.trim() ?? '';
 

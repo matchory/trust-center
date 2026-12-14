@@ -56,9 +56,14 @@ afterAll(async () => {
 
 async function run(name: string, input: unknown) {
 	const { getOperation, runOperation } = await modules();
-	return runOperation(getOperation(name)!, { staffId, via: { kind: 'console' } }, input, {
-		locale: 'en'
-	});
+	return runOperation(
+		getOperation(name)!,
+		{ kind: 'staff', staffId, via: { kind: 'console' } },
+		input,
+		{
+			locale: 'en'
+		}
+	);
 }
 
 async function existing(question: string, answerText: string, variant?: string) {
@@ -377,7 +382,7 @@ describe('answers.import', () => {
 			try {
 				await runOperation(
 					getOperation('answers.import')!,
-					{ staffId, via: { kind: 'console' } },
+					{ kind: 'staff', staffId, via: { kind: 'console' } },
 					{
 						categoryId,
 						locale: 'en',

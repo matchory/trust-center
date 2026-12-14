@@ -38,7 +38,13 @@ import {
 } from '../../db/schema';
 import { IMPORT_ROWS_MAX } from '../../answers/sheet';
 import { slugAllocator, slugField, slugFrom } from '../../slug';
-import { actorToAudit, defineOperation, type OpContext } from '../define';
+import {
+	actorColumns,
+	actorToAudit,
+	defineOperation,
+	requireStaffId,
+	type OpContext
+} from '../define';
 import { getConfig } from '../../config';
 import { lockKey } from '../../jobs/runner';
 import { OpError } from '../errors';
@@ -167,8 +173,12 @@ function enabledLocale(locale: string) {
 	}
 }
 
-/** Who wrote a variant or an outcome: an agent through its grant, else the person. */
-const sourceOf = (ctx: OpContext) => (ctx.actor.via.kind === 'oauth' ? 'agent' : 'staff');
+/**
+ * Who wrote a variant or an outcome: a service principal, an agent through its
+ * grant, else the person.
+ */
+const sourceOf = (ctx: OpContext) =>
+	ctx.actor.kind === 'service' ? 'service' : ctx.actor.via.kind === 'oauth' ? 'agent' : 'staff';
 
 export const listAnswers = defineOperation({
 	name: 'answers.list',
@@ -417,7 +427,7 @@ export const markAnswerReviewed = defineOperation({
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		await updateAnswer(ctx.db, input.id, {
 			reviewedAt: new Date(),
-			reviewedByStaffId: ctx.actor.staffId
+			reviewedByStaffId: requireStaffId(ctx.actor)
 		});
 		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {
@@ -470,7 +480,7 @@ export const setAnswerAutoSend = defineOperation({
 		if (input.approved === (row.autoSendApprovedAt !== null)) return adminShape(ctx, input.id);
 		await updateAnswer(ctx.db, input.id, {
 			autoSendApprovedAt: input.approved ? new Date() : null,
-			autoSendApprovedByStaffId: input.approved ? ctx.actor.staffId : null
+			autoSendApprovedByStaffId: input.approved ? requireStaffId(ctx.actor) : null
 		});
 		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {
@@ -703,6 +713,7 @@ export const recordAnswerOutcomeOp = defineOperation({
 		// An outcome is a signal, not a decision, so it is no audit event: the row
 		// carries its actor. The source is by who asked; `buyer_agent` is M5's.
 		const source = sourceOf(ctx);
+		const { staffId, servicePrincipalId } = actorColumns(ctx.actor);
 		const [outcome] = await ctx.db
 			.insert(answerOutcome)
 			.values({
@@ -712,7 +723,8 @@ export const recordAnswerOutcomeOp = defineOperation({
 				normalized,
 				outcome: input.outcome,
 				source,
-				staffUserId: ctx.actor.staffId
+				staffUserId: staffId,
+				servicePrincipalId
 			})
 			.returning({ id: answerOutcome.id });
 		const none = { id: outcome!.id, variantAdded: false };

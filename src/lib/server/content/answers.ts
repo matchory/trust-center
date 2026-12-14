@@ -780,7 +780,7 @@ export async function addAnswerVariant(
 		locale: string;
 		question: string;
 		normalized: string;
-		source: 'staff' | 'agent' | 'import';
+		source: 'staff' | 'agent' | 'import' | 'service';
 	}
 ): Promise<boolean> {
 	const written = await db

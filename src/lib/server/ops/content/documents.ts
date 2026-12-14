@@ -20,7 +20,7 @@ import { accessGroup, document, documentFile, documentTranslation } from '../../
 import { slugField } from '../../slug';
 import { getStorage, newStorageKey } from '../../storage';
 import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '../../upload';
-import { actorToAudit, defineOperation, type OpContext } from '../define';
+import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	auditName,
@@ -601,6 +601,7 @@ export const uploadDocumentFile = defineOperation({
 					.for('update');
 				if (!locked) throw new OpError('not_found');
 			}
+			const uploader = actorColumns(ctx.actor);
 			const fileId = await addDocumentFile(ctx.db, {
 				documentId: input.documentId,
 				locale: input.locale,
@@ -612,7 +613,8 @@ export const uploadDocumentFile = defineOperation({
 				pageCount,
 				validFrom: input.validFrom ? new Date(input.validFrom) : null,
 				validUntil: input.validUntil ? new Date(input.validUntil) : null,
-				uploadedByStaffId: ctx.actor.staffId
+				uploadedByStaffId: uploader.staffId,
+				uploadedByServicePrincipalId: uploader.servicePrincipalId
 			});
 			await recordEvent(ctx.db, {
 				action: 'document_file.uploaded',

@@ -137,7 +137,11 @@ describe('portalLastUpdated', () => {
 		const { getOperation } = await import('../../src/lib/server/ops/registry');
 		await import('../../src/lib/server/ops/index');
 		const { runOperation } = await import('../../src/lib/server/ops/run');
-		const actor = { staffId: await seedStaff(tx), via: { kind: 'console' as const } };
+		const actor = {
+			kind: 'staff' as const,
+			staffId: await seedStaff(tx),
+			via: { kind: 'console' as const }
+		};
 		return async (name: string, input: unknown) =>
 			(await runOperation(getOperation(name)!, actor, input, {
 				db: tx,
