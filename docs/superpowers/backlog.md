@@ -206,6 +206,23 @@ stale, 428 when missing), a refusal is an RFC 9457 problem document, a change th
 `api-only.spec.ts` and `mcp-only.spec.ts` prove each switch over HTTP against a server that has
 only that one on. `self-hosting.md` §16 describes the API.
 
+**S1b — service principals.** An integration with no person behind it registers on the console's
+API clients page, holds up to two credentials (a `tcs_` secret or a pasted public JWK) and trades
+them at `/oauth/token` (`client_credentials`, `private_key_jwt`) for a 15-minute `tct_` token that
+`/api/v2` accepts, within the scopes the page granted; it never produces a pending action.
+`tests/e2e/service-principal.spec.ts` drives it over HTTP; `self-hosting.md` §16 describes it.
+Two owner decisions: principal tokens live in a table of their own, `service_principal_token`
+(`oauth_token` and its queries are untouched), and a `rejected_match` outcome removes only `agent`
+variants, so a principal's `service` variants stay. Builder's calls: the credential id is the audit
+column `actor_credential_id`, the sibling of `actor_grant_id`, not a `meta` key (so no handler can
+forget it), which makes the audit sink's format version 3; S1b's catalogue is only `content:read`,
+`content:write` and `content:publish`, S2 and S3 add theirs with their operations; there is no
+JWKS-URL credential, only a pasted JWK (a URL can be a nullable column later); a principal's
+outcomes count in the library's rejection and acceptance queries (`source IN ('staff', 'agent',
+'service')`). Accepted: assertion attempts throttle only per address, secret attempts per client and
+address, so a secret client can be locked out by someone who knows its id, and keys are the
+recommendation for that reason; the address throttle counts an IPv6 address by its /64.
+
 ### Closed 2026-12-13
 
 **`POSTURE-LINK-CERTIFICATIONS` — decided: no link, because certifications and posture share a

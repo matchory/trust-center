@@ -2571,6 +2571,106 @@ and this one acts as a person.
   answered by the framework with a plain 405 and no problem document. No
   answer of a call is cached.
 
+### API clients: an integration with no person behind it
+
+A script or a sync job that has no person to sign in can be registered as an
+**API client** instead, under **API clients** in the console (admins only). It acts as itself, not as
+a person, and the audit log names it by the name you gave it. Clients work only
+with **`API_ENABLED=true`**: with it off, the token request below is answered
+`unsupported_grant_type`, and `/api/v2` answers 404. A client never reaches
+`/mcp`, whatever its scopes.
+
+**Registering one.** Give it a name, tick the scopes it needs and create it. The
+page shows its client id, which starts `tcp_`. A client is never deleted, so
+that a record of what it did always has something to point at: **Disable** it
+instead, and its tokens stop working with its next call, not at their expiry.
+
+**Scopes.** A client acts within the scopes ticked on its page, and nothing
+else; its scopes are read again on every call, so removing one takes effect at
+once.
+
+- `content:read` lists and reads the content types of "What an agent can do".
+- `content:write` creates, edits, translates and deletes them, and uploads
+  files, apart from what `content:publish` covers. An operation an agent may
+  never do, a client may not either.
+- `content:publish` does what an agent's person would otherwise have to confirm
+  (publishing and withdrawing, a document's tier and status, an update's date,
+  publishing or retiring an agreement version, and the rest of the list under
+  "What an agent can do"). **A client with this scope acts without
+  confirmation:** there is no Waiting for you step for it, and its call is done
+  when it is answered. The page asks you to confirm that you mean to grant it.
+  Without it, such a call is refused with 403.
+
+A client cannot mark an FAQ answer reviewed or approve it for sending without
+review: those are a person's judgement, and no scope covers them. It cannot read
+pending actions either, because it never has one.
+
+**Credentials.** Each client has up to **two live credentials**, so one can be
+replaced without a gap: add the new one, switch the integration over, then
+revoke the old one. A revoked credential's tokens stop working at once; the
+other's keep working. A credential may have an expiry date, after which it is no
+longer accepted.
+
+- **A client secret** (`tcs_…`) is shown once, when you add it, and cannot be
+  read again. Treat it as a password. A secret can be tried by anyone who knows
+  the client id, and a client whose secret is guessed at too often is refused
+  for a while; a key, below, is not exposed to that, and is the better choice
+  for anything that runs unattended.
+- **A public key** is pasted as a JWK (an RSA, EC or Ed25519 public key; no
+  private key is ever sent here). The client signs a short assertion with the
+  private key it keeps.
+
+**Getting a token.** `POST <BASE_URL>/oauth/token` with
+`grant_type=client_credentials` and `resource=<BASE_URL>/api/v2` (both
+required). A `scope` parameter may narrow the token to some of the client's
+scopes; naming one it does not hold is `invalid_scope`. The token (`tct_…`)
+lasts 15 minutes and there is no refresh token: ask again. With a secret, send
+the client id and secret as HTTP Basic credentials, each URL-encoded before the
+two are joined with a colon and encoded as base64:
+
+```sh
+curl -sS "$BASE_URL/oauth/token" \
+  --user "$CLIENT_ID:$CLIENT_SECRET" \
+  -d grant_type=client_credentials \
+  -d resource="$BASE_URL/api/v2"
+```
+
+(`curl --user` does this encoding for ids and secrets made of the characters
+the console issues.) The secret may instead be sent as the body field
+`client_secret`, but never in both places. With a key, send a signed assertion:
+
+```sh
+curl -sS "$BASE_URL/oauth/token" \
+  -d grant_type=client_credentials \
+  -d resource="$BASE_URL/api/v2" \
+  -d client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer \
+  -d client_assertion="$SIGNED_JWT"
+```
+
+The assertion is a JWT signed with `ES256`, `RS256` or `EdDSA` (matching the
+registered key; no other algorithm is accepted) whose claims are:
+
+- `iss` and `sub`: both the client id.
+- `aud`: exactly `<BASE_URL>`, as one string; not the token endpoint's address
+  and not an array.
+- `exp`: at most five minutes from now.
+- `jti`: a fresh unique value. Each assertion works once; presenting one a second
+  time is refused.
+
+Every refused client authentication answers **401** `{"error": "invalid_client"}`,
+whatever the cause. Attempts are limited per address (and, for a secret, per
+client): an IPv6 address counts by its /64, so a client behind one network
+shares a limit. Then call `/api/v2` with `Authorization: Bearer <token>`, as
+"The JSON API" describes, except that a change a person would otherwise confirm
+needs `content:publish` and is then done, never answered 202. A call outside the
+client's scopes is 403, with `error="insufficient_scope"` and the scope it
+needed in the `WWW-Authenticate` challenge. `POST <BASE_URL>/oauth/revoke` with
+`token=<tct_…>` ends a token at once.
+
+**In the audit log.** An event made by a client names it ("API client" in the
+**By** filter, and its name beside the event). The archive carries the
+credential a token was issued from with every event as format version 3 (§13).
+
 ### How long a connection lasts, and ending one
 
 A connected agent keeps working until its person's last sign-in is older than
