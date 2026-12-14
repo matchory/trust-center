@@ -1,4 +1,4 @@
-import { diag, DiagLogLevel, metrics, trace } from '@opentelemetry/api';
+import { context, diag, DiagLogLevel, metrics, trace } from '@opentelemetry/api';
 import { SINK_NAMES } from '../db/schema/auditsink';
 import type { SinkName } from '../db/schema/auditsink';
 import type { AppConfig } from '../config';
@@ -96,16 +96,16 @@ export async function startTelemetry(config: AppConfig['telemetry']): Promise<bo
 	const [
 		{ resourceFromAttributes },
 		{ ATTR_SERVICE_NAME },
-		{ BatchSpanProcessor, ParentBasedSampler, TraceIdRatioBasedSampler },
-		{ NodeTracerProvider },
+		{ BatchSpanProcessor, ParentBasedSampler, TraceIdRatioBasedSampler, TracerProvider },
+		{ AsyncLocalStorageContextManager },
 		{ MeterProvider, PeriodicExportingMetricReader },
 		{ OTLPTraceExporter },
 		{ OTLPMetricExporter }
 	] = await Promise.all([
 		import('@opentelemetry/resources'),
 		import('@opentelemetry/semantic-conventions'),
-		import('@opentelemetry/sdk-trace-base'),
-		import('@opentelemetry/sdk-trace-node'),
+		import('@opentelemetry/sdk-trace'),
+		import('@opentelemetry/context-async-hooks'),
 		import('@opentelemetry/sdk-metrics'),
 		import('@opentelemetry/exporter-trace-otlp-http'),
 		import('@opentelemetry/exporter-metrics-otlp-http')
@@ -114,7 +114,7 @@ export async function startTelemetry(config: AppConfig['telemetry']): Promise<bo
 	const resource = resourceFromAttributes({ [ATTR_SERVICE_NAME]: config.serviceName });
 	const headers = config.headers;
 
-	const tracerProvider = new NodeTracerProvider({
+	const tracerProvider = new TracerProvider({
 		resource,
 		// Parent-based so a trace context arriving from subsystem A, once it
 		// exists, is honoured rather than re-decided halfway through a trace.
@@ -122,12 +122,19 @@ export async function startTelemetry(config: AppConfig['telemetry']): Promise<bo
 			root: new TraceIdRatioBasedSampler(config.sampleRatio)
 		}),
 		spanProcessors: [
-			new BatchSpanProcessor(
-				new OTLPTraceExporter({ url: `${config.endpoint}/v1/traces`, headers })
-			)
+			new BatchSpanProcessor({
+				exporter: new OTLPTraceExporter({ url: `${config.endpoint}/v1/traces`, headers })
+			})
 		]
 	});
-	tracerProvider.register();
+	// The SDK 3 provider has no `register()`. Without a context manager
+	// `startActiveSpan` cannot make its span the active one, so every span is a
+	// root and `activeTraceId()` is undefined inside `withSpan`. The W3C
+	// propagators `register()` also installed are left out: nothing here
+	// injects or extracts trace headers yet, and the parent-based sampler
+	// above needs them the day something does.
+	context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+	trace.setGlobalTracerProvider(tracerProvider);
 
 	const meterProvider = new MeterProvider({
 		resource,
