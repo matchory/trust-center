@@ -8,11 +8,11 @@ import {
 	type DataPoint
 } from '@opentelemetry/sdk-metrics';
 import {
-	BasicTracerProvider,
 	InMemorySpanExporter,
 	SimpleSpanProcessor,
+	TracerProvider,
 	type ReadableSpan
-} from '@opentelemetry/sdk-trace-base';
+} from '@opentelemetry/sdk-trace';
 import { afterAll, beforeAll, beforeEach, expect } from 'vitest';
 import { resetInstruments } from '../../src/lib/server/telemetry/metrics';
 
@@ -35,13 +35,13 @@ export function recordingSpans(): () => ReadableSpan[] {
 	beforeAll(() => {
 		trace.disable();
 		trace.setGlobalTracerProvider(
-			new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] })
+			new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] })
 		);
 		// `setGlobalTracerProvider` installs no context manager, and without one
 		// `context.active()` never propagates: `startActiveSpan` creates the span
 		// but cannot make it the active one, so `activeTraceId()` returns
-		// undefined inside `withSpan`. `NodeTracerProvider.register()` does this
-		// for us in the real server; a BasicTracerProvider has to be told.
+		// undefined inside `withSpan`. `startTelemetry` installs one the same way
+		// in the real server.
 		context.disable();
 		context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
 	});

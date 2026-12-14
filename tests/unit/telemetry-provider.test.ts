@@ -1,4 +1,4 @@
-import { metrics, trace } from '@opentelemetry/api';
+import { context, metrics, trace } from '@opentelemetry/api';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { shutdownTelemetry, startTelemetry } from '../../src/lib/server/telemetry';
 
@@ -22,9 +22,12 @@ const on = {
 // "registers nothing" assertion below would see that provider and fail for a
 // reason unrelated to this file's code, so each disabled-path assertion here
 // establishes its own precondition first.
+// The context manager is global the same way; cleared so the active-span
+// assertion below can only pass on the one `startTelemetry` installs.
 beforeAll(() => {
 	trace.disable();
 	metrics.disable();
+	context.disable();
 });
 
 // Mirrors the beforeAll: the "is idempotent" test below registers a real,
@@ -34,6 +37,7 @@ beforeAll(() => {
 afterAll(() => {
 	trace.disable();
 	metrics.disable();
+	context.disable();
 });
 
 describe('startTelemetry', () => {
@@ -85,6 +89,15 @@ describe('startTelemetry', () => {
 		// attempt, no retry backoff against the dead port below.
 		const first = trace.getTracer('probe').startSpan('probe');
 		expect(first.isRecording()).toBe(true);
+
+		// SDK 3's provider has no `register()` to install a context manager, so
+		// `startTelemetry` installs one itself. Without it the span below is
+		// created but never made active: every span is a root, and
+		// `activeTraceId()` is undefined in every log line. Not ended, for the
+		// reason `first` is not.
+		trace.getTracer('probe').startActiveSpan('parent', (parent) => {
+			expect(trace.getActiveSpan()).toBe(parent);
+		});
 
 		// The return value is the guard's own contract, not a side effect we
 		// have to infer: `registerGlobal` silently refuses a second
