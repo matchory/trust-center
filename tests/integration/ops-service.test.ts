@@ -277,6 +277,35 @@ describe('a service principal in the runner', () => {
 		});
 	});
 
+	// Before `current` runs: it locks the row and answers `not_found`, which
+	// would tell a principal with no write scope which ids exist.
+	it('is refused for lacking the scope before anything looks the row up', async () => {
+		const reader = await service(['content:read']);
+		const missing = {
+			id: randomUUID(),
+			slug: 'never-made',
+			updatedAt: new Date().toISOString(),
+			published: false
+		};
+		expect(await caught(run('controls.update', reader, updateInput(missing)))).toMatchObject({
+			code: 'forbidden',
+			scope: 'content:write'
+		});
+
+		// The mode reads the row and refuses a publish mixed with other changes
+		// as `invalid`: answered to a reader, that says the id exists.
+		const existing = await newControl(await service(['content:write']));
+		expect(
+			await caught(
+				run(
+					'controls.update',
+					reader,
+					updateInput(existing, { published: true, slug: `${existing.slug}-x` })
+				)
+			)
+		).toMatchObject({ code: 'forbidden', scope: 'content:write' });
+	});
+
 	it('needs content:publish for a publish, and never leaves a pending action', async () => {
 		const writer = await service(['content:write']);
 		const created = await newControl(writer);

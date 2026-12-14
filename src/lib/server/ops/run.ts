@@ -193,7 +193,8 @@ async function personOf(
  * away, is refused on the next call rather than at the token's expiry. It acts
  * with what both its token and its current grant allow, so an empty set may do
  * nothing. Which scope the call needs is decided later, in the transaction,
- * because a mode that would ask an agent's person needs the strong one.
+ * because a mode that would ask an agent's person needs the strong one; one
+ * holding neither scope is refused here, before anything is read.
  */
 async function servicePrincipalOf(
 	db: Db,
@@ -208,6 +209,13 @@ async function servicePrincipalOf(
 	const scopes = actor.tokenScopes.filter((scope) => principal.scopes.includes(scope));
 	// A person's judgement (no scope at all) is not a principal's to make.
 	if (op.scope === null) throw new OpError('forbidden');
+	// Refused before the transaction when it holds neither scope the call could
+	// need: `current` locks a row and answers `not_found` or `conflict`, which
+	// would tell a principal with no business here which ids exist.
+	const strong = op.strongScope;
+	if (!scopes.includes(op.scope) && !(strong && scopes.includes(strong))) {
+		throw new OpError('forbidden', { scope: op.scope });
+	}
 	return { ...actor, scopes };
 }
 
