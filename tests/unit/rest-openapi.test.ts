@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SCOPES } from '../../src/lib/scopes';
 import { listOperations } from '../../src/lib/server/ops/index';
 import { pathParams, REST_BINDINGS } from '../../src/lib/server/rest/bindings';
 import { openApiDocument } from '../../src/lib/server/rest/openapi';
@@ -77,6 +78,31 @@ describe('the OpenAPI document', () => {
 		expect(schema.required).not.toContain('id');
 		expect(update.responses).toHaveProperty('412');
 		expect(update.responses).toHaveProperty('428');
+	});
+
+	it('each operation names its scope, and its strong one', () => {
+		const update = at('put', '/controls/{id}') as unknown as Record<string, unknown>;
+		expect(update.security).toEqual([{ oauth: ['content:write'] }]);
+		expect(update['x-strong-scope']).toBe('content:publish');
+		// No principal may mark a review: an empty list, not a scope.
+		const reviewed = at('post', '/answers/{id}/review') as unknown as Record<string, unknown>;
+		expect(reviewed.security).toEqual([{ oauth: [] }]);
+		expect(reviewed).not.toHaveProperty('x-strong-scope');
+	});
+
+	it('the oauth scheme offers client credentials with each scope described', () => {
+		const { flows } = (
+			document as unknown as {
+				components: {
+					securitySchemes: {
+						oauth: { flows: Record<string, { tokenUrl: string; scopes: Record<string, string> }> };
+					};
+				};
+			}
+		).components.securitySchemes.oauth;
+		expect(flows.authorizationCode).toBeDefined();
+		expect(flows.clientCredentials!.tokenUrl).toBe(`${BASE}/oauth/token`);
+		expect(Object.keys(flows.clientCredentials!.scopes).sort()).toEqual([...SCOPES].sort());
 	});
 
 	it('controls.delete has an optional If-Match', () => {

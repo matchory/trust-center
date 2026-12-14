@@ -74,7 +74,9 @@ export const POST: RequestHandler = async (event) => {
 	let who: GrantCaller;
 	try {
 		const verified = await verifyAccessToken(db, bearer, `${config.baseUrl}/mcp`);
-		// A service principal never acts through MCP: refused as any refused token is.
+		// A principal's resource is only ever `/api/v2`, so its token already fails
+		// the resource check in `verifyAccessToken`: this is the second of two locks, so that no
+		// later change to either alone lets a principal act through MCP.
 		if (verified.kind !== 'grant') return unauthorized('invalid_token');
 		who = verified;
 	} catch (cause) {

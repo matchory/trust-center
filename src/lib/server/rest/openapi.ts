@@ -1,9 +1,16 @@
 import { z } from 'zod';
+import { SCOPES, type Scope } from '../../scopes';
 import type { AnyOperation } from '../ops/define';
 import { OP_ERROR_REASONS } from '../ops/errors';
 import { shapeOf, sourcedFields } from './decode';
 import { pathParams, REST_BINDINGS, type RestBinding } from './bindings';
 import { PROBLEM_BASE, PROBLEM_STATUS, type ProblemKind } from './problem';
+
+const SCOPE_DESCRIPTION: Record<Scope, string> = {
+	'content:read': "Read the trust center's content.",
+	'content:write': 'Create, change and delete content, without publishing or withdrawing it.',
+	'content:publish': 'Publish and withdraw content, and the other changes that wait for a person.'
+};
 
 const PROBLEM = {
 	'application/problem+json': { schema: { $ref: '#/components/schemas/Problem' } }
@@ -147,6 +154,9 @@ function operationObject(binding: RestBinding, op: AnyOperation) {
 		summary: op.title,
 		description: binding.upload ? UPLOAD_DESCRIPTION : op.summary,
 		'x-required-role': op.role,
+		// An empty list is an operation no service principal may call (`scope: null`).
+		security: [{ oauth: op.scope === null ? [] : [op.scope] }],
+		...(op.strongScope !== undefined && { 'x-strong-scope': op.strongScope }),
 		...(parameters.length > 0 && { parameters }),
 		...(requestBody !== undefined && { requestBody }),
 		responses
@@ -188,17 +198,25 @@ export function openApiDocument(baseUrl: string, operations: AnyOperation[]) {
 				oauth: {
 					type: 'oauth2',
 					description:
-						'Authorization code with PKCE (S256), for a public client. The authorization ' +
+						"Two ways in. A person's agent uses authorization code with PKCE (S256), as a public client. The authorization " +
 						`request must carry exactly one \`resource\`, \`${baseUrl}/api/v2\`; a token ` +
 						'for this API opens nothing else. `client_id` is the https URL of the ' +
 						"client's Client ID Metadata Document, which this server fetches: there is " +
-						'no client registration and no client secret.',
+						'no client registration and no client secret. An integration an operator registered ' +
+						'as a service principal uses client credentials instead: it authenticates at the ' +
+						`token endpoint with its client secret or a signed assertion, and sends \`resource\` ${baseUrl}/api/v2. ` +
+						'Its token lasts fifteen minutes, has no refresh token, and allows only the scopes ' +
+						'the operator granted it; a call without one answers 403 and names it.',
 					flows: {
 						authorizationCode: {
 							authorizationUrl: `${baseUrl}/oauth/authorize`,
 							tokenUrl: `${baseUrl}/oauth/token`,
 							refreshUrl: `${baseUrl}/oauth/token`,
 							scopes: {}
+						},
+						clientCredentials: {
+							tokenUrl: `${baseUrl}/oauth/token`,
+							scopes: Object.fromEntries(SCOPES.map((scope) => [scope, SCOPE_DESCRIPTION[scope]]))
 						}
 					}
 				}
@@ -218,7 +236,8 @@ export function openApiDocument(baseUrl: string, operations: AnyOperation[]) {
 						},
 						field: { type: 'string' },
 						locale: { type: 'string' },
-						reason: { type: 'string', enum: [...OP_ERROR_REASONS] }
+						reason: { type: 'string', enum: [...OP_ERROR_REASONS] },
+						scope: { type: 'string', enum: [...SCOPES] }
 					}
 				},
 				PendingAccepted: {

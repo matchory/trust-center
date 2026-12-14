@@ -555,6 +555,141 @@ describe('/api/v2', () => {
 	});
 });
 
+/**
+ * A service principal's token (S1b): no person behind it, so no staff lookup,
+ * no pending action, and what it may do is its scopes, read fresh on every call.
+ */
+describe('a service principal', () => {
+	const principals: string[] = [];
+
+	afterAll(async () => {
+		const { db, schema } = await modules();
+		if (principals.length === 0) return;
+		await db
+			.delete(schema.servicePrincipalToken)
+			.where(inArray(schema.servicePrincipalToken.principalId, principals));
+		await db
+			.delete(schema.servicePrincipalCredential)
+			.where(inArray(schema.servicePrincipalCredential.principalId, principals));
+		await db.delete(schema.servicePrincipal).where(inArray(schema.servicePrincipal.id, principals));
+	});
+
+	async function principalToken(scopes: ('content:read' | 'content:write' | 'content:publish')[]) {
+		const { db } = await modules();
+		const store = await import('../../src/lib/server/service-principals/store');
+		const { issuePrincipalToken } = await import('../../src/lib/server/service-principals/tokens');
+		const byStaffId = await seedStaff(db);
+		staff.push(byStaffId);
+		const { id } = await store.createPrincipal(db, {
+			name: 'CRM sync',
+			description: '',
+			scopes,
+			byStaffId
+		});
+		principals.push(id);
+		const added = await store.addSecretCredential(db, {
+			principalId: id,
+			expiresAt: null,
+			byStaffId
+		});
+		if (typeof added !== 'object' || added === null) throw new Error('secret not added');
+		const issued = await issuePrincipalToken(db, {
+			principalId: id,
+			credentialId: added.credentialId,
+			scopes,
+			resource: `${BASE}/api/v2`,
+			now: new Date(),
+			caller: { ip: '203.0.113.20', ua: 'test' }
+		});
+		return { id, byStaffId, token: issued.access_token };
+	}
+
+	it('reads with content:read', async () => {
+		const { token } = await principalToken(['content:read']);
+		expect((await rest('GET', '/controls', { token })).status).toBe(200);
+	});
+
+	it('403 naming the missing scope, in the body and in WWW-Authenticate, and audits it', async () => {
+		const { db, schema } = await modules();
+		const { id, token } = await principalToken(['content:read']);
+		const ua = `scope-${randomUUID()}`;
+		const response = await rest('POST', '/controls', {
+			token,
+			ua,
+			body: { slug: `api2-${randomUUID().slice(0, 8)}`, groupId, status: 'planned' }
+		});
+		expectProblem(response, 403, 'forbidden');
+		expect(response.body).toMatchObject({ code: 'forbidden', scope: 'content:write' });
+		expect(response.headers.get('www-authenticate')).toBe(
+			'Bearer error="insufficient_scope", scope="content:write"'
+		);
+
+		const [event] = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(eq(schema.auditEvent.action, 'api_v2.call_refused'), eq(schema.auditEvent.ua, ua))
+			);
+		expect(event).toMatchObject({
+			actorType: 'service',
+			actorId: id,
+			subjectType: 'service_principal',
+			subjectId: id,
+			meta: { operation: 'controls.create', scope: 'content:write' }
+		});
+		expect(event!.actorCredentialId).not.toBeNull();
+	});
+
+	it('publishing with content:publish is 200, never 202', async () => {
+		const { token } = await principalToken(['content:read', 'content:write', 'content:publish']);
+		const created = await createControl(token);
+		const response = await rest('PUT', `/controls/${created.id}`, {
+			token,
+			ifMatch: `"${created.updatedAt}"`,
+			body: controlBody(created.slug, { published: true })
+		});
+		expect(response.status).toBe(200);
+		expect(response.body).toMatchObject({ published: true });
+	});
+
+	it('403 without a scope on a pending action, which a principal has none of', async () => {
+		const { token } = await principalToken(['content:read', 'content:write', 'content:publish']);
+		const response = await rest('GET', `/pending-actions/${randomUUID()}`, { token });
+		expectProblem(response, 403, 'forbidden');
+		expect(response.headers.get('www-authenticate')).toBeNull();
+		expect(response.body).not.toHaveProperty('scope');
+	});
+
+	it('401 on the next call once the principal is disabled', async () => {
+		const { db } = await modules();
+		const { setPrincipalDisabled } = await import('../../src/lib/server/service-principals/store');
+		const { id, byStaffId, token } = await principalToken(['content:read']);
+		expect((await rest('GET', '/controls', { token })).status).toBe(200);
+		await setPrincipalDisabled(db, { id, disabled: true, byStaffId });
+		const response = await rest('GET', '/controls', { token });
+		expectProblem(response, 401, 'unauthorized');
+		expect(response.headers.get('www-authenticate')).toMatch(/error="invalid_token"/);
+	});
+
+	it('403 on the next call once the scope is removed, before the token expires', async () => {
+		const { db } = await modules();
+		const { updatePrincipal } = await import('../../src/lib/server/service-principals/store');
+		const { id, byStaffId, token } = await principalToken(['content:read']);
+		expect((await rest('GET', '/controls', { token })).status).toBe(200);
+		await updatePrincipal(db, { id, name: 'CRM sync', description: '', scopes: [], byStaffId });
+		const response = await rest('GET', '/controls', { token });
+		expectProblem(response, 403, 'forbidden');
+		expect(response.body).toMatchObject({ scope: 'content:read' });
+	});
+
+	it('429 past the allowance, in a bucket of its own', async () => {
+		const { token } = await principalToken(['content:read']);
+		let last = 200;
+		for (let i = 0; i <= RATE_LIMIT; i++) last = (await rest('GET', '/controls', { token })).status;
+		expect(last).toBe(429);
+	});
+});
+
 describe('/api/v2/openapi.json', () => {
 	// The document's content is held in tests/unit/rest-openapi.test.ts; here
 	// only that the route serves it for the configured origin.

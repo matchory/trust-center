@@ -1075,18 +1075,10 @@ describe('audit meta keys are frozen per action name', () => {
 			}
 		}
 
-		// Declared in S1b task 3, written from a later task on: `scope` on a
-		// refused call (task 8). Remove it as its writer lands: the exemption
-		// exists only so the declaration can precede its call site.
-		const declaredAhead = (action: string, key?: string): boolean =>
-			action === 'api_v2.call_refused' && key === 'scope';
-
-		const deadActions = Object.keys(META_KEYS).filter(
-			(action) => !emitted.has(action) && !declaredAhead(action)
-		);
+		const deadActions = Object.keys(META_KEYS).filter((action) => !emitted.has(action));
 		const deadKeys = Object.entries(META_KEYS).flatMap(([action, keys]) =>
 			keys
-				.filter((key) => !keysSeen.get(action)?.has(key) && !declaredAhead(action, key))
+				.filter((key) => !keysSeen.get(action)?.has(key))
 				.map((key) => `'${action}' declares '${key}', which nothing emits`)
 		);
 
