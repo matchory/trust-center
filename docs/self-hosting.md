@@ -2532,6 +2532,9 @@ and this one acts as a person.
   **428**. Some deletes take a version without needing one: sent, it is
   checked the same way. The OpenAPI document marks, per call, whether
   `If-Match` is taken and whether it is required.
+  An agreement version has no `GET` of its own and `create_version` returns
+  no `updatedAt`: its tag is its `updatedAt` from `versions[]` in
+  `GET /agreements/{id}`, written as `"<updatedAt>"`.
 - **Waiting for the person.** A change that waits for its person (see "What
   an agent can do") answers **202** with
   `{"status": "waiting", "pendingActionId": …}` and a `Location` header,
@@ -2552,7 +2555,10 @@ and this one acts as a person.
   `stale`, 413 `payload-too-large`, 415 `unsupported-media-type`, 422
   `invalid`, 428 `precondition-required` and 429 `rate-limited` past
   `MCP_RATE_LIMIT_PER_MINUTE`. A client should key on `type`, which does not
-  change. No answer of a call is cached.
+  change. The 405 problem, with `Allow`, is for a method the API uses
+  elsewhere but not on that path; a method it never uses (such as `PATCH`) is
+  answered by the framework with a plain 405 and no problem document. No
+  answer of a call is cached.
 
 ### How long a connection lasts, and ending one
 

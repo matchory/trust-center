@@ -68,7 +68,8 @@ export default defineConfig({
 		{
 			name: 'api-only',
 			testMatch: /api-only\.spec\.ts$/,
-			use: { baseURL: API_ONLY, locale: 'de-DE', trace: 'retain-on-failure' }
+			use: { baseURL: API_ONLY, locale: 'de-DE', trace: 'retain-on-failure' },
+			dependencies: ['serial']
 		},
 		{
 			name: 'mcp-only',

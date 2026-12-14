@@ -153,9 +153,11 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 	expect(await deleted.json()).toEqual({ deleted: true });
 
 	// A publish waits for the person: 202, and where to read what became of it.
+	// `not_applicable` is outside SHOWN_CONTROL_STATUSES, so even published and
+	// confirmed this row never reaches the portal the serial specs count.
 	const created = await request.post('/api/v2/controls', {
 		headers: bearer,
-		data: { slug: `api-only-${randomUUID().slice(0, 8)}`, groupId }
+		data: { slug: `api-only-${randomUUID().slice(0, 8)}`, groupId, status: 'not_applicable' }
 	});
 	expect(created.status()).toBe(200);
 	const row = await created.json();

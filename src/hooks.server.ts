@@ -278,7 +278,8 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	// someone decides otherwise. Keyed on the route the router matched, never on
 	// the path as written: the router decodes a percent-escape before it
 	// matches, so `/en/admin/%72equests` is the requests route all the same, as
-	// `/%6Dcp` is the agent route (`isAgentRoute`). `/admin` is where sign-in
+	// `/%6Dcp` is the agent route (`agentRefused` in
+	// `src/lib/server/http/agent-surface.ts`). `/admin` is where sign-in
 	// returns, so a contributor is sent on from there rather than refused.
 	if (event.locals.staff?.role === 'contributor' && event.route.id?.startsWith('/(admin)/')) {
 		const method = event.request.method;

@@ -834,7 +834,7 @@ describe('with both agent switches off', () => {
 		'/.well-known/oauth-protected-resource/mcp',
 		'/.well-known/oauth-protected-resource/api/v2',
 		'/mcp',
-		'/api/v2/controls.list',
+		'/api/v2/controls',
 		'/api/v2/openapi.json',
 		'/de/admin/oauth/consent'
 	])('every agent path 404s: %s', async (path) => {

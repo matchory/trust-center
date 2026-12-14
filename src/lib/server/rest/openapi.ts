@@ -47,6 +47,14 @@ function problemResponses(options: { body: boolean; version: 'none' | 'optional'
 	return responses;
 }
 
+// The operation's own summary is MCP's text and tells a client to send base64
+// in `contentBase64`; over HTTP the bytes are a multipart part, so the binding
+// says that instead of repeating a sentence that is false for it.
+const UPLOAD_DESCRIPTION =
+	'Upload a file to a document as multipart/form-data: the file is the part named file, ' +
+	'its filename is taken from that part, and locale, validFrom and validUntil are optional ' +
+	'text parts.';
+
 function operationObject(binding: RestBinding, op: AnyOperation) {
 	const params = new Set(pathParams(binding.path));
 	const input = z.toJSONSchema(op.input, { io: 'input', unrepresentable: 'any' }) as JsonSchema;
@@ -143,7 +151,7 @@ function operationObject(binding: RestBinding, op: AnyOperation) {
 	return {
 		operationId: op.name,
 		summary: op.title,
-		description: op.summary,
+		description: binding.upload ? UPLOAD_DESCRIPTION : op.summary,
 		'x-required-role': op.role,
 		...(parameters.length > 0 && { parameters }),
 		...(requestBody !== undefined && { requestBody }),

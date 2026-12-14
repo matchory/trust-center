@@ -31,6 +31,12 @@ const document = openApiDocument(BASE, listOperations()) as unknown as {
 const at = (method: string, path: string) => document.paths[path]![method]!;
 
 describe('the OpenAPI document', () => {
+	it('describes the upload as multipart, not as the base64 of its MCP summary', () => {
+		const { description } = at('post', '/documents/{documentId}/files');
+		expect(description).toContain('multipart');
+		expect(description).not.toContain('contentBase64');
+	});
+
 	it('every binding appears once, under its method and path', () => {
 		expect(document.openapi).toBe('3.1.0');
 		expect(document.servers).toEqual([{ url: `${BASE}/api/v2` }]);
@@ -49,7 +55,7 @@ describe('the OpenAPI document', () => {
 			const described = at(binding.method.toLowerCase(), binding.path);
 			expect(described.operationId).toBe(op.name);
 			expect(described.summary).toBe(op.title);
-			expect(described.description).toBe(op.summary);
+			if (!binding.upload) expect(described.description).toBe(op.summary);
 			expect(described['x-required-role']).toBe(op.role);
 			for (const name of pathParams(binding.path)) {
 				expect(described.parameters).toContainEqual(
