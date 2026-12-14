@@ -119,7 +119,7 @@ refusal is recorded in the audit log.
 | `AUDIT_SINK_SYSLOG_MAX_MESSAGE_BYTES` | no | `8192` | Largest single framed message, matching rsyslog's default. A row above it fails the batch rather than being truncated. See §13. |
 | `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v1` calls one token may make per minute — per token, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
 | `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the MCP server (`/mcp`). Off, `/mcp` and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `API_ENABLED` is on. See "Agents and MCP". |
-| `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
+| `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API, and lets API clients (service principals, registered under **API clients**) obtain tokens and call it. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute, through MCP or the JSON API. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
@@ -2040,9 +2040,12 @@ column tells you which one.
 
 `actorType` is one of `staff`, `staff-unresolved`, `requester`, `subscriber`,
 `system`, `api-token` and `service`. A `service` event was caused by a service
-principal, an integration registered in the console and calling `/api/v2`; its
-id (never served here) is that principal's `service_principal.id`, and the
-credential it signed in with is kept in the ledger beside it.
+principal, an integration registered in the console and calling `/api/v2`. The
+actor's id is not served, as no actor's is; in the ledger it is that principal's
+`service_principal.id`, and the credential it signed in with is kept beside it.
+The principal's id does appear as `subjectId` on the events whose subject it
+is: the `service_principal.*` events and a principal's `api_v2.call_refused`.
+It is an integration's id, not a person's, so it is not personal data.
 
 **`meta` is filtered too, per action.** Two kinds of key never leave this
 deployment through the API.
@@ -2574,11 +2577,12 @@ and this one acts as a person.
 ### API clients: an integration with no person behind it
 
 A script or a sync job that has no person to sign in can be registered as an
-**API client** instead, under **API clients** in the console (admins only). It acts as itself, not as
-a person, and the audit log names it by the name you gave it. Clients work only
-with **`API_ENABLED=true`**: with it off, the token request below is answered
-`unsupported_grant_type`, and `/api/v2` answers 404. A client never reaches
-`/mcp`, whatever its scopes.
+**API client** instead, under **API clients** in the console (admins only). It
+acts as itself, not as a person, and the audit log names it by the name you gave
+it. Clients work only with **`API_ENABLED=true`**. With it off, `/api/v2`
+answers 404, and the token request below is answered `unsupported_grant_type`
+while `MCP_ENABLED` is on; with both off, `/oauth/token` itself answers 404. A
+client never reaches `/mcp`, whatever its scopes.
 
 **Registering one.** Give it a name, tick the scopes it needs and create it. The
 page shows its client id, which starts `tcp_`. A client is never deleted, so
@@ -2599,7 +2603,10 @@ once.
   "What an agent can do"). **A client with this scope acts without
   confirmation:** there is no Waiting for you step for it, and its call is done
   when it is answered. The page asks you to confirm that you mean to grant it.
-  Without it, such a call is refused with 403.
+  Without it, such a call is refused with 403. A publish (any change that would
+  wait for a person if an agent made it) must still be the only change in its
+  call, for a client too: save the other changes first, then publish in a
+  separate request, or the call is refused with 422.
 
 A client cannot mark an FAQ answer reviewed or approve it for sending without
 review: those are a person's judgement, and no scope covers them. It cannot read
@@ -2638,7 +2645,7 @@ curl -sS "$BASE_URL/oauth/token" \
   -d resource="$BASE_URL/api/v2"
 ```
 
-(`curl --user` does this encoding for ids and secrets made of the characters
+(`curl --user` sends them as given, which needs no encoding for the characters
 the console issues.) The secret may instead be sent as the body field
 `client_secret`, but never in both places. With a key, send a signed assertion:
 
