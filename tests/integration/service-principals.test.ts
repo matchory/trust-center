@@ -193,6 +193,40 @@ describe('service principals', () => {
 		expect((await getPrincipal(db, id))?.name).toBe('Renamed');
 	});
 
+	it('writes nothing for a save that changes nothing, scopes in any order', async () => {
+		const id = await make(['content:read', 'content:write']);
+		const before = await db
+			.select({ updatedAt: servicePrincipal.updatedAt })
+			.from(servicePrincipal)
+			.where(eq(servicePrincipal.id, id));
+		expect(
+			await updatePrincipal(db, {
+				id,
+				name: 'CRM sync',
+				description: '',
+				scopes: ['content:write', 'content:read'],
+				byStaffId: staff
+			})
+		).toBe(true);
+		expect(await events(id, 'service_principal.updated')).toHaveLength(0);
+		expect(
+			await db
+				.select({ updatedAt: servicePrincipal.updatedAt })
+				.from(servicePrincipal)
+				.where(eq(servicePrincipal.id, id))
+		).toEqual(before);
+
+		// A changed description alone is a change.
+		await updatePrincipal(db, {
+			id,
+			name: 'CRM sync',
+			description: 'nightly',
+			scopes: ['content:read', 'content:write'],
+			byStaffId: staff
+		});
+		expect(await events(id, 'service_principal.updated')).toHaveLength(1);
+	});
+
 	it('answers false and writes nothing for an unknown id', async () => {
 		const id = '00000000-0000-4000-8000-000000000001';
 		expect(

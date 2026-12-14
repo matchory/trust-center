@@ -59,11 +59,24 @@ export async function updatePrincipal(
 		// Locked so `previousScopes` is the value this update replaces, not one a
 		// concurrent update has since changed.
 		const [current] = await tx
-			.select({ scopes: servicePrincipal.scopes })
+			.select({
+				name: servicePrincipal.name,
+				description: servicePrincipal.description,
+				scopes: servicePrincipal.scopes
+			})
 			.from(servicePrincipal)
 			.where(eq(servicePrincipal.id, input.id))
 			.for('update');
 		if (!current) return false;
+
+		// The log is append-only: a save that changes nothing (a double submit, a
+		// form saved as it stood) writes no event. Scopes compare as a set.
+		const sameScopes =
+			current.scopes.length === new Set(input.scopes).size &&
+			input.scopes.every((scope) => current.scopes.includes(scope));
+		if (current.name === input.name && current.description === input.description && sameScopes) {
+			return true;
+		}
 
 		await tx
 			.update(servicePrincipal)
