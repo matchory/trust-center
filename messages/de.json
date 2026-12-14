@@ -86,6 +86,7 @@
 	"admin_api_client_description": "Beschreibung",
 	"admin_api_client_details": "Angaben",
 	"admin_api_client_disable": "Deaktivieren",
+	"admin_api_client_add_disabled": "Dieser Client ist deaktiviert. Aktivieren Sie ihn, um einen Zugangsschlüssel hinzuzufügen.",
 	"admin_api_client_disabled": "Deaktiviert",
 	"admin_api_client_disabled_hint": "Ein deaktivierter Client wird ab seinem nächsten Aufruf abgewiesen, und seine Tokens funktionieren nicht mehr.",
 	"admin_api_client_enable": "Aktivieren",

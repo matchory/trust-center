@@ -117,7 +117,11 @@ export const actions: Actions = {
 			expiresAt,
 			byStaffId: staff.id
 		});
-		if (added === null) error(404);
+		// `null` is a client that is missing or disabled; only the first is a 404.
+		if (added === null) {
+			if (!(await getPrincipal(getDb(), params.id))) error(404);
+			return fail<AdminActionFailure>(409, { field: 'secret', message: 'disabled' });
+		}
 		if (added === 'limit')
 			return fail<AdminActionFailure>(400, { field: 'secret', message: 'limit' });
 
@@ -144,7 +148,11 @@ export const actions: Actions = {
 			expiresAt,
 			byStaffId: staff.id
 		});
-		if (added === null) error(404);
+		// `null` is a client that is missing or disabled; only the first is a 404.
+		if (added === null) {
+			if (!(await getPrincipal(getDb(), params.id))) error(404);
+			return fail<AdminActionFailure>(409, { field: 'jwk', message: 'disabled' });
+		}
 		if (added === 'limit') return fail<AdminActionFailure>(400, { field: 'jwk', message: 'limit' });
 
 		return { keyAdded: true };

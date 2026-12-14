@@ -86,6 +86,7 @@
 	"admin_api_client_description": "Description",
 	"admin_api_client_details": "Details",
 	"admin_api_client_disable": "Disable",
+	"admin_api_client_add_disabled": "This client is disabled. Enable it to add a credential.",
 	"admin_api_client_disabled": "Disabled",
 	"admin_api_client_disabled_hint": "A disabled client is refused on its next call, and its tokens stop working with it.",
 	"admin_api_client_enable": "Enable",

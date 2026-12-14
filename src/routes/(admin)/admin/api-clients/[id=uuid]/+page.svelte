@@ -233,70 +233,77 @@
 		<p class="mt-3 text-sm text-ink-muted">{m.admin_api_client_credentials_hint()}</p>
 	</Panel>
 
-	<!-- A plain native POST, never `use:enhance`: the secret is returned on this
+	<!-- Not offered while disabled: the store refuses a disabled client a credential. -->
+	{#if !principal.disabled}
+		<!-- A plain native POST, never `use:enhance`: the secret is returned on this
 	     response and the reveal above is dismissed by navigating to the clean
 	     address. `addSecret` in `+page.server.ts` says why that is load-bearing. -->
-	<form method="POST" action="?/addSecret" class="grid gap-4">
-		<Panel title={m.admin_api_client_add_secret()}>
-			<div class="grid gap-4">
-				<Field
-					label={m.admin_token_expiry()}
-					hint={m.admin_api_client_expiry_hint()}
-					error={failed('expiresAt')?.message === 'secret'
-						? m.admin_api_client_expiry_past()
-						: null}
-					errorTestId="error-expiresAt"
-				>
-					<Input type="date" name="expiresAt" data-testid="credential-secret-expires" />
-				</Field>
-				{#if failed('secret')?.message === 'limit'}
-					<span data-testid="error-secret" class="text-sm text-danger">
-						{m.admin_api_client_limit()}
-					</span>
-				{/if}
-				<Button variant="primary" data-testid="credential-secret-add" class="justify-self-start">
-					{m.admin_api_client_add_secret()}
-				</Button>
-			</div>
-		</Panel>
-	</form>
-
-	<form method="POST" action="?/addKey" use:enhance={guardSubmit} class="grid gap-4">
-		<Panel title={m.admin_api_client_add_key()}>
-			<div class="grid gap-4">
-				<Field
-					label={m.admin_api_client_jwk()}
-					hint={m.admin_api_client_jwk_hint()}
-					error={failed('jwk')?.message === 'limit'
-						? m.admin_api_client_limit()
-						: failed('jwk')
-							? m.admin_api_client_jwk_invalid()
+		<form method="POST" action="?/addSecret" class="grid gap-4">
+			<Panel title={m.admin_api_client_add_secret()}>
+				<div class="grid gap-4">
+					<Field
+						label={m.admin_token_expiry()}
+						hint={m.admin_api_client_expiry_hint()}
+						error={failed('expiresAt')?.message === 'secret'
+							? m.admin_api_client_expiry_past()
 							: null}
-					errorTestId="error-jwk"
-				>
-					<Textarea
-						data-testid="credential-jwk"
-						name="jwk"
-						rows={5}
-						required
-						class="font-mono"
-						spellcheck="false"
-					/>
-				</Field>
-				<Field
-					label={m.admin_token_expiry()}
-					hint={m.admin_api_client_expiry_hint()}
-					error={failed('expiresAt')?.message === 'key' ? m.admin_api_client_expiry_past() : null}
-					errorTestId="error-key-expiresAt"
-				>
-					<Input type="date" name="expiresAt" data-testid="credential-key-expires" />
-				</Field>
-				<Button variant="primary" data-testid="credential-key-add" class="justify-self-start">
-					{m.admin_api_client_add_key()}
-				</Button>
-			</div>
-		</Panel>
-	</form>
+						errorTestId="error-expiresAt"
+					>
+						<Input type="date" name="expiresAt" data-testid="credential-secret-expires" />
+					</Field>
+					{#if failed('secret')?.message === 'limit' || failed('secret')?.message === 'disabled'}
+						<span data-testid="error-secret" class="text-sm text-danger">
+							{failed('secret')?.message === 'disabled'
+								? m.admin_api_client_add_disabled()
+								: m.admin_api_client_limit()}
+						</span>
+					{/if}
+					<Button variant="primary" data-testid="credential-secret-add" class="justify-self-start">
+						{m.admin_api_client_add_secret()}
+					</Button>
+				</div>
+			</Panel>
+		</form>
+
+		<form method="POST" action="?/addKey" use:enhance={guardSubmit} class="grid gap-4">
+			<Panel title={m.admin_api_client_add_key()}>
+				<div class="grid gap-4">
+					<Field
+						label={m.admin_api_client_jwk()}
+						hint={m.admin_api_client_jwk_hint()}
+						error={failed('jwk')?.message === 'limit'
+							? m.admin_api_client_limit()
+							: failed('jwk')?.message === 'disabled'
+								? m.admin_api_client_add_disabled()
+								: failed('jwk')
+									? m.admin_api_client_jwk_invalid()
+									: null}
+						errorTestId="error-jwk"
+					>
+						<Textarea
+							data-testid="credential-jwk"
+							name="jwk"
+							rows={5}
+							required
+							class="font-mono"
+							spellcheck="false"
+						/>
+					</Field>
+					<Field
+						label={m.admin_token_expiry()}
+						hint={m.admin_api_client_expiry_hint()}
+						error={failed('expiresAt')?.message === 'key' ? m.admin_api_client_expiry_past() : null}
+						errorTestId="error-key-expiresAt"
+					>
+						<Input type="date" name="expiresAt" data-testid="credential-key-expires" />
+					</Field>
+					<Button variant="primary" data-testid="credential-key-add" class="justify-self-start">
+						{m.admin_api_client_add_key()}
+					</Button>
+				</div>
+			</Panel>
+		</form>
+	{/if}
 
 	<p data-testid="api-client-no-delete" class="text-sm text-ink-muted">
 		{m.admin_api_client_no_delete()}

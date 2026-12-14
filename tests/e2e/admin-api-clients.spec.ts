@@ -104,6 +104,25 @@ test('publishing needs its own confirmation, and disabling shows', async ({ page
 
 	await submitAndWait(page, 'api-client-toggle-disabled', '?/setDisabled');
 	await expect(page.getByTestId('api-client-state')).toContainText(/disabled/i);
+	await expect(page.getByTestId('api-client-toggle-disabled')).toBeVisible();
+	await expect(page.getByTestId('credential-secret-add')).toHaveCount(0);
+
+	// A form from a tab opened before the client was disabled: refused as
+	// disabled, never answered 404 for a client that exists.
+	const [counted] = await db
+		.select({ before: count() })
+		.from(servicePrincipalCredential)
+		.where(eq(servicePrincipalCredential.principalId, principalId));
+	const stale = await page.request.post(`/en/admin/api-clients/${principalId}?/addSecret`, {
+		form: {},
+		headers: { origin: new URL(page.url()).origin, accept: 'text/html' }
+	});
+	expect(stale.status()).toBe(409);
+	const [recounted] = await db
+		.select({ after: count() })
+		.from(servicePrincipalCredential)
+		.where(eq(servicePrincipalCredential.principalId, principalId));
+	expect(recounted!.after).toBe(counted!.before);
 
 	await gotoAdmin(page, '/en/admin/api-clients');
 	await expect(page.getByTestId(`api-client-state-${principalId}`)).toContainText(/disabled/i);
