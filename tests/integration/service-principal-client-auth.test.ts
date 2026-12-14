@@ -450,13 +450,31 @@ describe('throttle', () => {
 		);
 	});
 
-	it('counts an assertion against its claimed iss', async () => {
+	it('does not lock a key client out by assertions naming its iss', async () => {
 		const p = await withKey();
 		const stranger = await generateKeyPair('ES256');
+		const attacker = `203.0.113.7-${randomUUID()}`;
+		const genuine = `203.0.113.8-${randomUUID()}`;
+		ips.push(attacker, genuine);
 		for (let i = 0; i < 10; i++) {
 			const forged = await sign({ alg: 'ES256', privateKey: stranger.privateKey }, p.clientId);
-			expect(await refusal(assertionInput(forged))).toBe('invalid_client');
+			expect(await refusal({ ...assertionInput(forged), ip: attacker })).toBe('invalid_client');
 		}
-		expect(await refusal(assertionInput(await sign(p, p.clientId)))).toBe('invalid_client');
+		const result = await auth({ ...assertionInput(await sign(p, p.clientId)), ip: genuine });
+		expect(result.credentialId).toBe(p.credentialId);
+	});
+
+	it('throttles assertions by address', async () => {
+		const p = await withKey();
+		const stranger = await generateKeyPair('ES256');
+		const ip = `203.0.113.9-${randomUUID()}`;
+		ips.push(ip);
+		for (let i = 0; i < 10; i++) {
+			const forged = await sign({ alg: 'ES256', privateKey: stranger.privateKey }, p.clientId);
+			expect(await refusal({ ...assertionInput(forged), ip })).toBe('invalid_client');
+		}
+		expect(await refusal({ ...assertionInput(await sign(p, p.clientId)), ip })).toBe(
+			'invalid_client'
+		);
 	});
 });

@@ -123,9 +123,9 @@ function methodOf(input: ClientAuthInput): Method {
 }
 
 /**
- * One unit from the claimed client's bucket and one from the address's, both
+ * One unit from each bucket the attempt counts against (see the caller), all
  * spent before anything is looked up, so a guess costs the same whether the
- * client exists or not. Both are spent even when one already refuses, so
+ * client exists or not. All are spent even when one already refuses, so
  * the address cannot dodge its own count by naming a throttled client.
  */
 async function consume(db: Db, keys: string[]): Promise<void> {
@@ -150,8 +150,18 @@ export async function authenticateClient(
 	const method = methodOf(input);
 
 	const claimed = method.kind === 'secret' ? method.clientId : method.claimedIss;
+	// The client bucket is for secrets only. It is what stops a secret being
+	// guessed, and a signature cannot be guessed, so for an assertion it would
+	// protect nothing and enable only a lockout: anyone who knows a client id
+	// could send ten unsigned assertions naming it as `iss` every five minutes
+	// and keep that client out for good. An assertion therefore spends only the
+	// address's unit. A secret client stays open to the same lockout, from
+	// anyone who knows its id; that is accepted, and the console recommends key
+	// credentials for this reason.
 	const keys: string[] = [];
-	if (claimed !== null && claimed !== '') keys.push(rateLimitKey('sp-auth:client', claimed));
+	if (method.kind === 'secret' && claimed !== null && claimed !== '') {
+		keys.push(rateLimitKey('sp-auth:client', claimed));
+	}
 	if (input.ip !== undefined) keys.push(rateLimitKey('sp-auth:ip', input.ip));
 	await consume(db, keys);
 
