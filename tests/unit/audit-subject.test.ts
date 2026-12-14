@@ -451,9 +451,11 @@ describe('the audit sentence', () => {
 			);
 
 		expect(disabled('no delivery succeeded in 24 hours')).toContain(
-			'Automatisch deaktiviert: 24 Stunden lang ist keine Zustellung gelungen.'
+			'Automatisch deaktiviert, weil 24 Stunden lang keine Zustellung gelungen ist.'
 		);
-		expect(disabled('disabled by an operator')).toContain('ohne Angabe eines Grundes');
+		expect(disabled('disabled by an operator')).toContain(
+			'— Ohne Angabe eines Grundes deaktiviert.'
+		);
 		// What an operator typed is theirs, and reads as typed.
 		expect(disabled('Wartungsfenster')).toContain('— Wartungsfenster');
 	});

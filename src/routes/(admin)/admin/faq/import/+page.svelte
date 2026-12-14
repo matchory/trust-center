@@ -81,11 +81,7 @@
 	</Field>
 
 	<div class="grid grid-cols-3 gap-4">
-		<Field
-			label={m.admin_import_question_column()}
-			hint={m.admin_import_column_hint()}
-			error={errorFor('questionColumn')}
-		>
+		<Field label={m.admin_import_question_column()} error={errorFor('questionColumn')}>
 			<Input
 				name="questionColumn"
 				value={values?.questionColumn ?? 'A'}

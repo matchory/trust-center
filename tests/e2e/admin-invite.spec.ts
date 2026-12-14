@@ -198,7 +198,7 @@ test('an address that already holds access is skipped, and says so', async ({ pa
 	await page.getByTestId('invite-send').click();
 
 	await expect(page.getByTestId('invite-skipped-holds_grant')).toHaveText(
-		'Not invited again: already holds access, or access that is waiting for an agreement.'
+		'Not invited: already has access, or access waiting for their agreement.'
 	);
 	await expect(page.locator('[data-testid="invite-result"][data-status="invited"]')).toHaveText(
 		new RegExp(fresh)

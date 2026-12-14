@@ -88,7 +88,7 @@ test('consent page names the client, where approving leads, and the role', async
 	await expect(destination).toHaveText('127.0.0.1:53682');
 	expect(await destination.evaluate((node) => node.tagName)).toBe('STRONG');
 	await expect(page.getByTestId('consent-destination')).toContainText(
-		'After approval you will be redirected to 127.0.0.1:53682. Only approve if you recognise and trust this destination.'
+		'Allowing sends you to 127.0.0.1:53682. Allow only if you know and trust this address.'
 	);
 	await expect(page.getByTestId('consent-redirect-uri')).toHaveText(REDIRECT);
 	await expect(page.getByTestId('consent-client-id')).toHaveText(clientIdUrl);
@@ -96,7 +96,7 @@ test('consent page names the client, where approving leads, and the role', async
 		'It connects through the MCP server.'
 	);
 	await expect(page.getByTestId('consent-body')).toHaveText(
-		'It will be able to do everything you can do as Administrator in this trust center, or less if your role here is lowered, until you disconnect it, your account here is disabled or loses its access, or you have not signed in for 7 days.'
+		'It can do what you can do with the role Administrator, and less if your role is lowered. The connection lasts until you disconnect it, your account is disabled or loses access, or you go 7 days without signing in.'
 	);
 });
 

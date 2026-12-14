@@ -47,7 +47,7 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 	await submitAndWait(page, 'endpoint-test', '?/test');
 	const testResult = page.getByTestId('endpoint-test-result');
 	await expect(testResult).toContainText(
-		'Es wurde nichts gesendet: Der Versand von Ereignissen ist abgeschaltet'
+		'Das Testereignis wurde nicht zugestellt. Der Versand von Ereignissen ist ausgeschaltet'
 	);
 	await expect(testResult).toContainText('(egress_disabled)');
 
@@ -93,7 +93,9 @@ test('the audit sink panel reports a deployment with no sink honestly', async ({
 
 	// Coverage is a comparison of the log's own head against what the batches
 	// recorded, and this deployment has cut none (spec §10).
-	await expect(panel.getByTestId('auditsink-coverage')).toContainText('Noch nichts vorgemerkt');
+	await expect(panel.getByTestId('auditsink-coverage')).toContainText(
+		'Es wurde noch kein Ereignis zur Archivierung erfasst.'
+	);
 	await expect(panel.getByTestId('auditsink-attested')).toContainText('Noch kein Betriebsnachweis');
 
 	// The uncovered tail, with no batch to count from: it says the whole log is
@@ -101,7 +103,7 @@ test('the audit sink panel reports a deployment with no sink honestly', async ({
 	// number, which on a deployment that never enabled a sink would read as an
 	// alarm — and would be the unbounded count the panel dropped.
 	await expect(panel.getByTestId('auditsink-tail')).toContainText(
-		'Bisher ist nichts zur Archivierung vorgemerkt'
+		'Es wurde noch kein Ereignis zur Archivierung erfasst.'
 	);
 	// And the ledger total is gone, not merely unread: this string is what the
 	// retired `count(*)` over `audit_event` rendered.
@@ -120,6 +122,6 @@ test('the audit sink panel reports a deployment with no sink honestly', async ({
 	// answer has to arrive rather than merely not contradict it.
 	await panel.getByTestId('auditsink-gaps-check').click();
 	await expect(panel.getByTestId('auditsink-gaps-none')).toHaveText(
-		'Es wurde kein Ereignis ausgelassen.'
+		'Die Prüfung hat keine fehlenden Ereignisse gefunden.'
 	);
 });

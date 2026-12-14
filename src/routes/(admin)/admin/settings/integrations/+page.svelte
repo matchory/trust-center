@@ -20,7 +20,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<PageHeader title={m.admin_integrations()} description={m.admin_integrations_intro()} />
+<PageHeader title={m.admin_integrations()} />
 
 <EgressOffNotice enabled={data.egressEnabled} />
 

@@ -112,7 +112,7 @@ test('an admin can publish a control and see it on the portal', async ({ page })
 	await expect(page.getByTestId('control-status-badge')).toHaveText('Umgesetzt');
 	await expect(
 		page.getByTestId('control-status').locator('option[value="not_applicable"]')
-	).toHaveText('Nicht zutreffend');
+	).toHaveText('Nicht anwendbar');
 
 	await page.goto('/de/controls');
 	await expect(page.getByTestId(`control-ctl-${suffix}`)).toBeVisible();
@@ -411,13 +411,11 @@ test('an address another control already uses is refused beside the field, sayin
 	await expect(slugInput).toHaveValue(`taken-b-${suffix}`);
 	await slugInput.fill(`taken-a-${suffix}`);
 	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
-	await expect(
-		page.getByText('Diese Adresse verwendet bereits ein anderer Eintrag.')
-	).toBeVisible();
+	await expect(page.getByText('Diese Webadresse ist bereits vergeben.')).toBeVisible();
 
 	await slugInput.fill('Nicht Erlaubt!');
 	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
 	await expect(
-		page.getByText('Bitte nur Kleinbuchstaben, Ziffern und Bindestriche verwenden.')
+		page.getByText('Verwenden Sie nur Kleinbuchstaben, Ziffern und Bindestriche.')
 	).toBeVisible();
 });

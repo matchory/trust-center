@@ -131,7 +131,7 @@ test('a person sees their grants (host, since, last used) and revokes one', asyn
 
 	const row = page.getByTestId(`agent-grant-${grant.id}`);
 	await expect(row).toContainText(grant.host);
-	await expect(row).toContainText('Never');
+	await expect(row).toContainText('never used');
 
 	await row.getByTestId(`agent-revoke-${grant.id}`).click();
 	await expect(page.getByTestId(`agent-grant-${grant.id}`)).toHaveCount(0);
@@ -336,7 +336,7 @@ test('a block the person did not make says an admin must allow it again', async 
 
 	const row = page.getByTestId(`agent-blocked-${blocked.id}`);
 	await expect(row.getByTestId(`agent-reallow-admin-only-${blocked.id}`)).toHaveText(
-		'Only an admin can allow this again, because it was not disconnected by you.'
+		'You did not disconnect this, so only an admin can allow it again.'
 	);
 	// Asserted only once the note has arrived, so the row has rendered.
 	await expect(row.getByTestId(`agent-reallow-${blocked.id}`)).toHaveCount(0);

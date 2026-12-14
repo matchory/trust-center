@@ -116,7 +116,7 @@ if (!databaseUrl) {
  * The rows below exist so the tables photograph at a realistic rhythm.
  *
  * Left pending on purpose: A2's figure is mostly a queue, and the Overview's
- * "Waiting for a decision" tile needs something to count.
+ * "Open requests" tile needs something to count.
  */
 async function seedRealisticRequest(
 	page: Page,

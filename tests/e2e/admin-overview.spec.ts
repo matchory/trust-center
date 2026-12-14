@@ -50,7 +50,7 @@ test('the Overview says the archive is off, not up to date, on the default deplo
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin');
 
-	await expect(page.getByTestId('overview-archive')).toHaveText('Switched off');
+	await expect(page.getByTestId('overview-archive')).toHaveText('Off');
 });
 
 test('the embedded table keeps its segment across a reload', async ({ page }) => {
