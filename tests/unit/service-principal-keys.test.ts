@@ -1,4 +1,3 @@
-import { generateKeyPairSync } from 'node:crypto';
 import { exportJWK, generateKeyPair } from 'jose';
 import { describe, expect, it } from 'vitest';
 import { parsePublicJwk } from '../../src/lib/server/service-principals/keys';
@@ -29,10 +28,13 @@ describe('parsePublicJwk', () => {
 	});
 
 	it('refuses a short RSA key, another curve, a private key, an oct key and bad JSON', async () => {
-		// jose will not generate a 1024-bit key, so this one comes from node.
-		const short = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({
-			format: 'jwk'
-		});
+		// One bit under the floor, made by rewriting a 2048-bit modulus's top byte
+		// to 01xxxxxx rather than by generating a weak key: the parser measures
+		// the modulus and nothing else, and the boundary is what is under test.
+		const jwk = await publicJwk('RS256', { modulusLength: 2048 });
+		const n = Buffer.from(jwk.n!, 'base64url');
+		n[0] = (n[0]! & 0x3f) | 0x40;
+		const short = { ...jwk, n: n.toString('base64url') };
 		expect(await parsePublicJwk(JSON.stringify(short))).toBeNull();
 		expect(await parsePublicJwk(JSON.stringify(await publicJwk('ES384')))).toBeNull();
 
