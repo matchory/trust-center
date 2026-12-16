@@ -14,7 +14,7 @@
 <!-- Read only on purpose: no form here writes, and no row links to an editor,
      because the person this page is for may open no editor. -->
 <div data-testid="library">
-	<PageHeader title={m.nav_library()} description={m.admin_library_intro()} />
+	<PageHeader title={m.nav_library()} />
 
 	<form method="GET" class="mb-4 flex flex-wrap items-end gap-2" data-testid="library-search">
 		<label class="grid gap-1">

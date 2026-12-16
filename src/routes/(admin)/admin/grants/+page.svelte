@@ -85,7 +85,7 @@
 <!-- The invitation lives here rather than by the request queue: an invitation
      produces a grant and no request, so this list is where an operator who
      wants to hand out access without being asked looks for it. -->
-<PageHeader title={m.nav_grants()} description={m.admin_grants_intro()}>
+<PageHeader title={m.nav_grants()}>
 	{#snippet actions()}
 		<Button
 			variant="primary"

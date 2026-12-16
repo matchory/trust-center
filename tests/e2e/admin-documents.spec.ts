@@ -262,7 +262,7 @@ test('a published document can only be taken down, and only then deleted', async
 
 	// Unpublished: the delete rung appears, still behind its checkbox.
 	await page.getByTestId('document-archive').click();
-	await expect(page.getByTestId('document-status')).toHaveText('Archiviert');
+	await expect(page.getByTestId('document-status')).toHaveText('Zurückgezogen');
 	await expect(page.getByTestId('document-delete')).toBeDisabled();
 	await expect(page.getByTestId('document-archive')).toHaveCount(0);
 });
@@ -329,7 +329,9 @@ test('the visibility panel warns that an unpublished document reaches nobody, ti
 	await signInAsAdmin(page);
 	await createDocument(page, slug);
 
-	await expect(page.getByTestId('document-visibility')).toContainText('Nicht im Portal');
+	await expect(page.getByTestId('document-visibility')).toContainText(
+		'Nicht veröffentlicht, daher kann es im Portal niemand öffnen.'
+	);
 
 	await submitAndWait(page, 'document-publish', '?/setStatus');
 
@@ -340,5 +342,7 @@ test('the visibility panel warns that an unpublished document reaches nobody, ti
 	// `public` as well as draft, so the panel already contained "Öffentlich"
 	// above the caveat before the publish.
 	await expect(page.getByTestId('document-status')).toHaveText('Veröffentlicht');
-	await expect(page.getByTestId('document-visibility')).not.toContainText('Nicht im Portal');
+	await expect(page.getByTestId('document-visibility')).not.toContainText(
+		'Nicht veröffentlicht, daher kann es im Portal niemand öffnen.'
+	);
 });

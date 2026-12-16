@@ -99,11 +99,11 @@
 					     configuration, not a fault, and the six-hour nav badge is this
 					     subsystem's one alarm (spec §9). -->
 					<span class="text-ink-muted" data-testid="auditsink-tail">{tailLine()}</span>
-					<span class="text-ink-muted">
-						{status.coverage.lastBatchAt
-							? m.admin_auditsink_last_batch({ at: when(status.coverage.lastBatchAt) })
-							: m.admin_auditsink_no_batches()}
-					</span>
+					{#if status.coverage.lastBatchAt}
+						<span class="text-ink-muted">
+							{m.admin_auditsink_last_batch({ at: when(status.coverage.lastBatchAt) })}
+						</span>
+					{/if}
 					<span class="text-ink-muted" data-testid="auditsink-attested">
 						{status.coverage.lastAttestedAt
 							? m.admin_auditsink_last_attested({ at: when(status.coverage.lastAttestedAt) })

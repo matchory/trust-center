@@ -206,7 +206,7 @@ test('is not promised that publishing waits for them on the agents page', async 
 	await signInAsContributor(page);
 	await gotoAdmin(page, '/en/admin/agents');
 	// The intro first: an absence alone passes on a page still loading.
-	await expect(page.getByTestId('agents-intro')).toContainText('AI agents you connected');
+	await expect(page.getByTestId('agents-intro')).toContainText('An agent acts in your name');
 	await expect(page.getByTestId('agents-intro-confirm')).toHaveCount(0);
 });
 

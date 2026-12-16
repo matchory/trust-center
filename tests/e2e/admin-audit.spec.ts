@@ -300,6 +300,6 @@ test('an event made through an agent names the agent beside the person', async (
 	await expect(row.getByTestId(/^audit-subject-/)).toContainText('the agent of');
 	await page.locator('[data-testid^="audit-details-"]').first().locator('summary').click();
 	await expect(page.locator('[data-testid$="-expanded"]').first()).toContainText(
-		"the IP address and browser are those of the agent's connection"
+		'IP address and browser are the agent’s, not the person’s.'
 	);
 });

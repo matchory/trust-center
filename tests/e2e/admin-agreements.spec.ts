@@ -105,7 +105,7 @@ test('publishing is refused while a locale has no body', async ({ page }) => {
 	// That distinction is the whole reason the flake was worth chasing — a
 	// publish succeeding with a locale unwritten would be a correctness defect,
 	// and nothing here could previously tell the two apart.
-	// Asserted as the positive `Entwurf`, never as `not.toHaveText(/gilt/)`:
+	// Asserted as the positive `Entwurf`, never as `not.toHaveText(/in Kraft/)`:
 	// a negated matcher is satisfied by an element that is missing entirely, so
 	// it would pass on a page that failed to render at all (CLAUDE.md, on
 	// absence assertions).
@@ -129,7 +129,7 @@ test('a version cannot be published twice', async ({ page }) => {
 	// the second submit before that settle finishes races the two `applyAction`
 	// calls; waiting for the effective badge here is what makes the second submit
 	// see a version that is unambiguously already published.
-	await expect(page.getByTestId('version-status')).toHaveText(/gilt/);
+	await expect(page.getByTestId('version-status')).toHaveText(/in Kraft/);
 
 	await submitAndWait(page, 'version-publish', '?/publish');
 	await expect(page.getByTestId('version-already-published')).toBeVisible();
@@ -230,7 +230,7 @@ test('saves what was typed in the editor, and previews it from the server', asyn
 	await submitAndWait(page, 'version-save', '?/saveBody');
 	await submitAndWait(page, 'version-publish', '?/publish');
 
-	await expect(page.getByTestId('version-status')).toContainText(/in force|gilt/i);
+	await expect(page.getByTestId('version-status')).toContainText(/in force|in Kraft/i);
 });
 
 test('reports a node the server refuses, which the editor cannot show', async ({ page }) => {
@@ -257,7 +257,7 @@ test('a published version can be retired from its page', async ({ page }) => {
 	await submitAndWait(page, 'version-save', '?/saveBody');
 	await submitAndWait(page, 'version-publish', '?/publish');
 	// The publish's settle before the next submit, as in the cases above.
-	await expect(page.getByTestId('version-status')).toHaveText(/gilt/);
+	await expect(page.getByTestId('version-status')).toHaveText(/in Kraft/);
 
 	page.once('dialog', (dialog) => dialog.accept());
 	await submitAndWait(page, 'version-retire', '?/retire');

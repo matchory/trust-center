@@ -19,7 +19,7 @@
 	const RANKING_ROW = 'flex items-baseline justify-between gap-4';
 </script>
 
-<PageHeader title={m.nav_insights()} description={m.admin_dashboard_intro()}>
+<PageHeader title={m.nav_insights()}>
 	{#snippet actions()}
 		<div class="flex gap-2" data-testid="dashboard-window">
 			{#each ANALYTICS_WINDOWS as days (days)}

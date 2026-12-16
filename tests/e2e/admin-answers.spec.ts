@@ -48,7 +48,7 @@ test('an answer nobody reviewed is listed to look at, and a gap can be answered 
 
 	// Carried from the answer editor's tasks: it had never been rendered in a
 	// browser, so one element of every section it gained must be there.
-	await expect(page.getByTestId('answer-state')).toContainText('never reviewed');
+	await expect(page.getByTestId('answer-state')).toContainText('not reviewed yet');
 	await expect(page.getByTestId('answer-mark-reviewed')).toBeVisible();
 	await expect(page.getByTestId('answer-auto-send')).toBeVisible();
 	await expect(page.getByTestId('answer-variants')).toBeVisible();
@@ -76,7 +76,7 @@ test('an answer nobody reviewed is listed to look at, and a gap can be answered 
 	const row = page.getByTestId(`attention-answer-attention-${suffix}`);
 	await expect(row).toBeVisible();
 	await expect(row).toContainText(question);
-	await expect(row).toContainText('never reviewed');
+	await expect(row).toContainText('not reviewed yet');
 
 	const [gap] = await db
 		.insert(answerGap)
@@ -139,7 +139,9 @@ test('a questionnaire is checked first, then imported as unpublished drafts', as
 		await page.getByTestId('import-file').setInputFiles(upload);
 		await page.getByTestId('import-submit').click();
 		await expect(page.getByTestId('import-created')).toHaveText('0 created');
-		await expect(page.getByTestId('import-duplicate')).toContainText('2 skipped as duplicates');
+		await expect(page.getByTestId('import-duplicate')).toContainText(
+			'2 skipped: already in the library with the same answer, or repeated in this file.'
+		);
 
 		const drafts = await db.select().from(answer).where(eq(answer.categoryId, categoryId));
 		expect(drafts).toHaveLength(2);
@@ -170,7 +172,7 @@ test('a workbook that unpacks past the bound is refused with that reason', async
 	});
 	await page.getByTestId('import-submit').click();
 	await expect(page.getByTestId('import-file-error')).toContainText(
-		'This workbook unpacks to more than 10 MB'
+		'This workbook is too large once unpacked (over 10 MB).'
 	);
 });
 

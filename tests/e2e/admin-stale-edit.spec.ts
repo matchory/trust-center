@@ -40,7 +40,7 @@ test('saving a control that changed since the page loaded says so and writes not
 		await page.getByTestId('control-save-meta').click();
 
 		await expect(page.getByTestId('stale-edit')).toHaveText(
-			'Someone changed this since you opened it. Reload to see their version.'
+			'This was changed after you opened it, so your changes were not saved. Reload to see the current version.'
 		);
 		const [row] = await db
 			.select({ position: control.position })
@@ -76,7 +76,7 @@ test('saving an update that changed since the page loaded says so and writes not
 		await page.getByTestId('update-save-meta').click();
 
 		await expect(page.getByTestId('stale-edit')).toHaveText(
-			'Someone changed this since you opened it. Reload to see their version.'
+			'This was changed after you opened it, so your changes were not saved. Reload to see the current version.'
 		);
 		const [row] = await db
 			.select({ slug: updatePost.slug, kind: updatePost.kind })

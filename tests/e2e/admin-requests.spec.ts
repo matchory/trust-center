@@ -206,16 +206,14 @@ test('a question is mailed to the requester and the request stays open', async (
 	// An empty question is refused, and the refusal arrives — an absence
 	// assertion on the status would pass whatever the server did.
 	await page.getByTestId('decision-request-info').click();
-	await expect(page.getByTestId('decision-error')).toHaveText(
-		'Schreiben Sie die Frage, die die anfragende Person beantworten soll.'
-	);
+	await expect(page.getByTestId('decision-error')).toHaveText('Geben Sie eine Frage ein.');
 	await expect(page.getByTestId('request-detail-status')).not.toHaveText('Rückfrage gestellt');
 
 	const hint = (await page.getByTestId('decision-question-hint').textContent()) ?? '';
 	// One of the two sentences the rail has for a staff member with an address:
 	// where the answer lands, or that the question waits for a mail server.
 	expect(hint.trim()).toMatch(
-		/^(Schickt Ihre Frage per E-Mail an die anfragende Person\. Die Antwort geht an \S+, nicht in diese Konsole\.|Es ist kein Mailserver eingerichtet \(SMTP_URL\), daher wird die Frage jetzt nicht per E-Mail verschickt\. Sie wartet sieben Tage .+)$/
+		/^(Die anfragende Person erhält Ihre Frage per E-Mail\. Antworten gehen an \S+, nicht in die Konsole\.|Es ist kein Mailserver eingerichtet \(SMTP_URL\)\. Die Frage wird verschickt, wenn innerhalb von sieben Tagen einer eingerichtet wird, danach verworfen\. Um die anfragende Person früher zu erreichen, wenden Sie sich direkt an sie\.)$/
 	);
 
 	await page.getByTestId('decision-question').fill(question);

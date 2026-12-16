@@ -69,7 +69,7 @@
      fills the tile carrying work and tints the two that report a problem. A
      tinted tile reporting zero is an alarm about nothing, so both fall back to
      neutral at a count of nil. -->
-<PageHeader title={m.nav_overview()} description={m.admin_overview_intro()} />
+<PageHeader title={m.nav_overview()} />
 
 <div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
 	<StatCard
@@ -120,12 +120,6 @@
 			title={m.admin_overview_attention()}
 			count={data.attention.length > 0 ? data.attention.length : null}
 		>
-			{#snippet actions()}
-				<!-- A1 keeps this line in the header whether or not the panel is
-				     empty: it says what an empty panel *means*, which is the one
-				     thing a reader cannot infer from seeing nothing. -->
-				<span class="text-sm text-ink-muted">{m.admin_overview_attention_hint()}</span>
-			{/snippet}
 			{#if data.attention.length === 0}
 				<!-- A1's own line, and it is a sentence rather than a zero: "nothing
 				     here means nothing is blocked" is what an operator needs told. -->
