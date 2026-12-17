@@ -84,7 +84,11 @@ test('a callback with no state cookie is refused and recorded', async ({ page })
 	// Straight to the callback, so neither `tc_oidc_state` nor `tc_oidc_verifier`
 	// was ever set — the shape a replayed or forged callback link arrives in.
 	const response = await page.goto('/auth/callback?code=forged&state=forged');
+	// Followed to the sign-in failure page, which answers with the refusal's
+	// status inside the portal's chrome rather than the bare static page.
 	expect(response?.status()).toBe(400);
+	await expect(page).toHaveURL(/\/auth\/failed\?reason=expired$/);
+	await expect(page.getByTestId('root-error-sign-in')).toBeVisible();
 
 	const failures = await db
 		.select({ meta: auditEvent.meta })
@@ -94,4 +98,46 @@ test('a callback with no state cookie is refused and recorded', async ({ page })
 	expect(failures.map((row) => (row.meta as { reason?: string } | null)?.reason)).toContain(
 		'state_mismatch'
 	);
+});
+
+// A second sign-in started before the first came back — a double click, another
+// tab — overwrites the state cookie, and the first one's callback arrives with a
+// state that no longer matches. That is an expired attempt, refused before any
+// exchange: it used to reach openid-client and end as an opaque 500.
+test('a callback whose state does not match the cookie is refused as expired', async ({
+	page,
+	context,
+	baseURL
+}) => {
+	// Its own user agent, so the events read back are this test's: the one
+	// above records a `state_mismatch` too, and may run beside it.
+	const ua = `state-mismatch-${crypto.randomUUID()}`;
+	await page.setExtraHTTPHeaders({ 'user-agent': ua });
+	const url = new URL('/auth', baseURL);
+	await context.addCookies(
+		['tc_oidc_state', 'tc_oidc_verifier'].map((name) => ({
+			name,
+			value: 'from-the-newer-sign-in',
+			domain: url.hostname,
+			path: '/auth'
+		}))
+	);
+
+	const response = await page.goto('/auth/callback?code=forged&state=from-the-older-one');
+	expect(response?.status()).toBe(400);
+	await expect(page).toHaveURL(/\/auth\/failed\?reason=expired$/);
+
+	const failures = await db
+		.select({ meta: auditEvent.meta })
+		.from(auditEvent)
+		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
+	const reasons = failures.map((row) => (row.meta as { reason?: string } | null)?.reason);
+	expect(reasons).toContain('state_mismatch');
+	expect(reasons).not.toContain('code_exchange_failed');
+});
+
+test('an unknown sign-in failure reason is a plain not-found page', async ({ page }) => {
+	const response = await page.goto('/en/auth/failed?reason=made-up');
+	expect(response?.status()).toBe(404);
+	await expect(page.getByTestId('root-error-sign-in')).toHaveCount(0);
 });

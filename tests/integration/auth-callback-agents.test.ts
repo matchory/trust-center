@@ -170,7 +170,7 @@ async function signIn(
 		preferred_username: who.username
 	};
 	const { GET } = await import('../../src/routes/auth/callback/+server');
-	const url = new URL(`${BASE}/auth/callback?code=x&state=s`);
+	const url = new URL(`${BASE}/auth/callback?code=x&state=present`);
 	const set: string[] = [];
 	try {
 		await GET({
@@ -184,6 +184,11 @@ async function signIn(
 	} catch (thrown) {
 		return { ...(thrown as { status: number; location?: string }), set };
 	}
+}
+
+/** A refusal redirects to the failure page, which answers with the refusal's status. */
+function refused(reason: string) {
+	return { status: 303, location: `/de/auth/failed?reason=${reason}` };
 }
 
 async function after(who: { id: string; grantId: string }) {
@@ -211,7 +216,7 @@ describe('the sign-in callback and a person’s agents', () => {
 	it('a sign-in refused for a disabled person does not count as one', async () => {
 		const who = await person({ disabledAt: new Date() });
 
-		expect(await signIn(who)).toMatchObject({ status: 403 });
+		expect(await signIn(who)).toMatchObject(refused('disabled'));
 
 		expect((await after(who)).lastLoginAt).toEqual(LAST_WEEK);
 	});
@@ -227,7 +232,7 @@ describe('the sign-in callback and a person’s agents', () => {
 		try {
 			const answer = await signIn({ ...who, username: '' });
 
-			expect(answer).toMatchObject({ status: 403 });
+			expect(answer).toMatchObject(refused('no_username'));
 			expect((await after(who)).lastLoginAt).toEqual(LAST_WEEK);
 		} finally {
 			await db.delete(schema.scimUser).where(eq(schema.scimUser.id, record!.id));
@@ -241,7 +246,7 @@ describe('the sign-in callback and a person’s agents', () => {
 		const who = await person();
 		await db.insert(schema.scimUser).values({ userName: who.username, active: false });
 
-		expect(await signIn(who)).toMatchObject({ status: 403 });
+		expect(await signIn(who)).toMatchObject(refused('scim_inactive'));
 
 		const state = await after(who);
 		// Cleared, not kept: the sign-in window is what an assertion exchange
@@ -272,7 +277,7 @@ describe('the sign-in callback and a person’s agents', () => {
 		const who = await person();
 		const other = await person();
 
-		expect(await signIn(who, ['somewhere-else'])).toMatchObject({ status: 403 });
+		expect(await signIn(who, ['somewhere-else'])).toMatchObject(refused('no_role'));
 
 		expect((await after(who)).revokedAt).not.toBeNull();
 		const events = await db
@@ -300,7 +305,7 @@ describe('the sign-in callback and a person’s agents', () => {
 		await createStaffSession(db, { staffUserId: who.id, ttlHours: 8 });
 		await createStaffSession(db, { staffUserId: other.id, ttlHours: 8 });
 
-		expect(await signIn(who, ['somewhere-else'])).toMatchObject({ status: 403 });
+		expect(await signIn(who, ['somewhere-else'])).toMatchObject(refused('no_role'));
 
 		// A session left open would consent a new agent with the role the row
 		// still holds, so the refusal ends it with the grants.
@@ -317,7 +322,7 @@ describe('the sign-in callback and a person’s agents', () => {
 	// only thing the exchange can find: it must be closed by the refusal.
 	it('after a refusal for want of a role, Claude cannot connect the person', async () => {
 		const who = await person();
-		expect(await signIn(who, ['somewhere-else'])).toMatchObject({ status: 403 });
+		expect(await signIn(who, ['somewhere-else'])).toMatchObject(refused('no_role'));
 
 		expect((await after(who)).lastLoginAt).toBeNull();
 		expect(await claudeExchange(who.email)).toMatchObject({
@@ -330,7 +335,7 @@ describe('the sign-in callback and a person’s agents', () => {
 		const { db, schema } = await modules();
 		const who = await person();
 		await db.insert(schema.scimUser).values({ userName: who.username, active: false });
-		expect(await signIn(who)).toMatchObject({ status: 403 });
+		expect(await signIn(who)).toMatchObject(refused('scim_inactive'));
 
 		expect(await claudeExchange(who.email)).toMatchObject({
 			code: 'access_denied',
@@ -346,7 +351,7 @@ describe('the sign-in callback and a person’s agents', () => {
 			[]
 		);
 
-		expect(answer).toMatchObject({ status: 403 });
+		expect(answer).toMatchObject(refused('no_role'));
 		expect((await after(who)).revokedAt).toBeNull();
 	});
 });
