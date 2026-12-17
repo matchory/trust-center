@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { signInAsAdmin } from '../helpers/admin';
 import { and, eq, gte } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -470,4 +471,48 @@ test('a form action in the console never runs without a staff session', async ({
 	expect(await enhanced.json()).toMatchObject({ type: 'redirect', location: '/auth/login' });
 
 	expect(await db.select().from(accessRule).where(eq(accessRule.pattern, pattern))).toHaveLength(0);
+});
+
+// The console layout's redirect guards a page only when its load runs, and the
+// page data endpoint runs only the loads the client marks as changed. Whatever
+// the mask says, a request without a staff session gets no console data.
+test('console page data is never served without a staff session, whatever the invalidation mask', async ({
+	page,
+	request
+}) => {
+	const pages = [
+		'requesters',
+		'requests',
+		'grants',
+		'documents',
+		'faq',
+		'controls',
+		'updates',
+		'subprocessors',
+		'agreements',
+		'rules',
+		'groups',
+		'settings/access',
+		'settings/branding'
+	];
+	const masks = ['01', '001', '0001'];
+
+	// The positive control: with a session the same URL is page data, so the
+	// anonymous answers below are refusals of a real data endpoint.
+	await signInAsAdmin(page);
+	const control = await page.request.get(
+		'/en/admin/requesters/__data.json?x-sveltekit-invalidated=001'
+	);
+	expect(control.status()).toBe(200);
+	expect(await control.text()).toContain('"type":"data"');
+
+	for (const name of pages) {
+		for (const mask of masks) {
+			const url = `/en/admin/${name}/__data.json?x-sveltekit-invalidated=${mask}`;
+			const response = await request.get(url, { maxRedirects: 0 });
+			const body = await response.text();
+			expect.soft(response.status(), `${url} must answer`).toBeLessThan(500);
+			expect.soft(body.includes('"type":"data"'), `${url} served data anonymously`).toBe(false);
+		}
+	}
 });

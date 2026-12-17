@@ -305,6 +305,19 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		redirect(303, '/auth/login');
 	}
 
+	// Page data is a read the layout does not guard either: `__data.json` runs
+	// only the loads its `x-sveltekit-invalidated` mask names, so a mask that
+	// skips the console layout skips its redirect and serves the page's own
+	// load to anyone (red-team F-25). Answered here with the redirect the layout
+	// would have sent, in the serialised form the client follows.
+	if (!event.locals.staff && event.route.id?.startsWith('/(admin)/') && event.isDataRequest) {
+		const returnTo = encodeURIComponent(event.url.pathname + event.url.search);
+		return Response.json(
+			{ type: 'redirect', location: `/auth/login?returnTo=${returnTo}` },
+			{ headers: { 'cache-control': 'no-store' } }
+		);
+	}
+
 	event.locals.requester = null;
 	const requesterToken = event.cookies.get(REQUESTER_SESSION_COOKIE);
 
