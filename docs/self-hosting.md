@@ -2588,6 +2588,9 @@ client never reaches `/mcp`, whatever its scopes.
 page shows its client id, which starts `tcp_`. A client is never deleted, so
 that a record of what it did always has something to point at: **Disable** it
 instead, and its tokens stop working with its next call, not at their expiry.
+They are refused, not deleted: enabling it again within fifteen minutes makes
+the tokens it was issued before work again. If a token may have leaked, revoke
+the credential it came from as well, which ends that credential's tokens for good.
 
 **Scopes.** A client acts within the scopes ticked on its page, and nothing
 else; its scopes are read again on every call, so removing one takes effect at
