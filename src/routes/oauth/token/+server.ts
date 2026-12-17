@@ -228,7 +228,9 @@ export const POST: RequestHandler = async (event) => {
 	} catch (cause) {
 		if (!(cause instanceof OAuthError)) throw cause;
 		if (presented) await recordTokenRefusal(getDb(), { ...presented, cause, caller });
-		if (cause.code === 'invalid_client') {
+		// The bare 401 is client credentials' alone: the other grants' clients
+		// are public, so their reason gives nothing away and is the only clue.
+		if (cause.code === 'invalid_client' && field('grant_type') === CLIENT_CREDENTIALS) {
 			return invalidClient(authorization !== null && /^basic /i.test(authorization));
 		}
 		return oauthError(cause.code, cause.description);

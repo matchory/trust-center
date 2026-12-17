@@ -475,6 +475,19 @@ describe('/oauth/token', () => {
 		});
 	});
 
+	// The bare 401 is the client credentials grant's alone: this grant has one
+	// fixed client, so its reason gives nothing away and is the operator's only clue.
+	it('jwt-bearer for another client is 400 invalid_client with its reason', async () => {
+		await withIssuers(CLAUDE_ISSUER, async () => {
+			expect(
+				await token({ grant_type: JWT_BEARER, assertion: 'a.b.c', client_id: clientIdUrl })
+			).toMatchObject({
+				status: 400,
+				body: { error: 'invalid_client', error_description: 'this grant is only for Claude' }
+			});
+		});
+	});
+
 	// Refused by the route, before the exchange decodes anything: the exchange's
 	// own refusal of the same assertion is `invalid_grant`.
 	it('an assertion over the length cap is invalid_request before it is read', async () => {
