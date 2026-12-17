@@ -119,7 +119,7 @@ refusal is recorded in the audit log.
 | `AUDIT_SINK_SYSLOG_MAX_MESSAGE_BYTES` | no | `8192` | Largest single framed message, matching rsyslog's default. A row above it fails the batch rather than being truncated. See §13. |
 | `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v1` calls one token may make per minute — per token, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
 | `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the MCP server (`/mcp`). Off, `/mcp` and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `API_ENABLED` is on. See "Agents and MCP". |
-| `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
+| `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API, and lets API clients (service principals, registered under **API clients**) obtain tokens and call it. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute, through MCP or the JSON API. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
@@ -1590,8 +1590,13 @@ have had.
 The manifest's `version` is the format of the lines. **Version 2** adds two keys
 to every line, `actor_grant_id` and `actor_client_host`, which name the agent a
 person acted through (§16) and are `null` otherwise. Batches written before the
-upgrade keep version 1 and their digests; from the upgrade on, every batch is
-version 2.
+upgrade keep version 1 and their digests; batches written after it, and before
+service principals, are version 2.
+
+**Version 3** adds one more key to every line, `actor_credential_id`, the
+credential of a service principal an event came in on (`null` for every other
+actor). Batches written before it keep version 2 and their digests; from then
+on, every batch is version 3.
 
 ### The attestation, and why coverage is a comparison
 
@@ -2032,6 +2037,15 @@ out late — they are not in the query the API runs, so a personal column added
 to the audit log later is withheld by default rather than published until
 somebody notices. `actorType` tells you a staff member approved a request; no
 column tells you which one.
+
+`actorType` is one of `staff`, `staff-unresolved`, `requester`, `subscriber`,
+`system`, `api-token` and `service`. A `service` event was caused by a service
+principal, an integration registered in the console and calling `/api/v2`. The
+actor's id is not served, as no actor's is; in the ledger it is that principal's
+`service_principal.id`, and the credential it signed in with is kept beside it.
+The principal's id does appear as `subjectId` on the events whose subject it
+is: the `service_principal.*` events and a principal's `api_v2.call_refused`.
+It is an integration's id, not a person's, so it is not personal data.
 
 **`meta` is filtered too, per action.** Two kinds of key never leave this
 deployment through the API.
@@ -2560,6 +2574,116 @@ and this one acts as a person.
   answered by the framework with a plain 405 and no problem document. No
   answer of a call is cached.
 
+### API clients: an integration with no person behind it
+
+A script or a sync job that has no person to sign in can be registered as an
+**API client** instead, under **API clients** in the console (admins only). It
+acts as itself, not as a person, and the audit log names it by the name you gave
+it. Clients work only with **`API_ENABLED=true`**. With it off, `/api/v2`
+answers 404, and the token request below is answered `unsupported_grant_type`
+while `MCP_ENABLED` is on; with both off, `/oauth/token` itself answers 404. A
+client never reaches `/mcp`, whatever its scopes.
+
+**Registering one.** Give it a name, tick the scopes it needs and create it. The
+page shows its client id, which starts `tcp_`. A client is never deleted, so
+that a record of what it did always has something to point at: **Disable** it
+instead, and its tokens stop working with its next call, not at their expiry.
+They are refused, not deleted: enabling it again within fifteen minutes makes
+the tokens it was issued before work again. If a token may have leaked, revoke
+the credential it came from as well, which ends that credential's tokens for good.
+
+**Scopes.** A client acts within the scopes ticked on its page, and nothing
+else; its scopes are read again on every call, so removing one takes effect at
+once.
+
+- `content:read` lists and reads the content types of "What an agent can do".
+- `content:write` creates, edits, translates and deletes them, and uploads
+  files, apart from what `content:publish` covers. An operation an agent may
+  never do, a client may not either.
+- `content:publish` does what an agent's person would otherwise have to confirm
+  (publishing and withdrawing, a document's tier and status, an update's date,
+  publishing or retiring an agreement version, and the rest of the list under
+  "What an agent can do"). **A client with this scope acts without
+  confirmation:** there is no Waiting for you step for it, and its call is done
+  when it is answered. The page asks you to confirm that you mean to grant it.
+  Without it, such a call is refused with 403. A publish (any change that would
+  wait for a person if an agent made it) must still be the only change in its
+  call, for a client too: save the other changes first, then publish in a
+  separate request, or the call is refused with 422.
+
+A client cannot mark an FAQ answer reviewed or approve it for sending without
+review: those are a person's judgement, and no scope covers them. It cannot read
+pending actions either, because it never has one.
+
+**Credentials.** Each client has up to **two live credentials**, so one can be
+replaced without a gap: add the new one, switch the integration over, then
+revoke the old one. A revoked credential's tokens stop working at once; the
+other's keep working. A credential may have an expiry date, after which it is no
+longer accepted.
+
+- **A client secret** (`tcs_…`) is shown once, when you add it, and cannot be
+  read again. Treat it as a password. A secret can be tried by anyone who knows
+  the client id, and a client whose secret is guessed at too often is refused
+  for a while; a key, below, is not exposed to that, and is the better choice
+  for anything that runs unattended.
+- **A public key** is pasted as a JWK (an RSA, EC or Ed25519 public key; no
+  private key is ever sent here). The client signs a short assertion with the
+  private key it keeps.
+
+**Getting a token.** `POST <BASE_URL>/oauth/token` with
+`grant_type=client_credentials` and `resource=<BASE_URL>/api/v2` (both
+required). A `scope` parameter may narrow the token to some of the client's
+scopes; naming one it does not hold is `invalid_scope`. The token (`tct_…`)
+lasts 15 minutes and there is no refresh token: ask again when it expires.
+Fetch a token and reuse it until it expires, rather than fetching one per call:
+a client is issued at most 60 tokens an hour, and past that the request is
+answered 429 with a `Retry-After` header. With a secret, send the client id and
+secret as HTTP Basic credentials, each URL-encoded before the two are joined
+with a colon and encoded as base64:
+
+```sh
+curl -sS "$BASE_URL/oauth/token" \
+  --user "$CLIENT_ID:$CLIENT_SECRET" \
+  -d grant_type=client_credentials \
+  -d resource="$BASE_URL/api/v2"
+```
+
+(`curl --user` sends them as given, which needs no encoding for the characters
+the console issues.) The secret may instead be sent as the body field
+`client_secret`, but never in both places. With a key, send a signed assertion:
+
+```sh
+curl -sS "$BASE_URL/oauth/token" \
+  -d grant_type=client_credentials \
+  -d resource="$BASE_URL/api/v2" \
+  -d client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer \
+  -d client_assertion="$SIGNED_JWT"
+```
+
+The assertion is a JWT signed with `ES256`, `RS256` or `EdDSA` (matching the
+registered key; no other algorithm is accepted) whose claims are:
+
+- `iss` and `sub`: both the client id.
+- `aud`: exactly `<BASE_URL>`, as one string; not the token endpoint's address
+  and not an array.
+- `exp`: at most five minutes from now.
+- `jti`: a fresh unique value. Each assertion works once; presenting one a second
+  time is refused.
+
+Every refused client authentication answers **401** `{"error": "invalid_client"}`,
+whatever the cause. Attempts are limited per address (and, for a secret, per
+client): an IPv6 address counts by its /64, so a client behind one network
+shares a limit. Then call `/api/v2` with `Authorization: Bearer <token>`, as
+"The JSON API" describes, except that a change a person would otherwise confirm
+needs `content:publish` and is then done, never answered 202. A call outside the
+client's scopes is 403, with `error="insufficient_scope"` and the scope it
+needed in the `WWW-Authenticate` challenge. `POST <BASE_URL>/oauth/revoke` with
+`token=<tct_…>` ends a token at once.
+
+**In the audit log.** An event made by a client names it ("API client" in the
+**By** filter, and its name beside the event). The archive carries the
+credential a token was issued from with every event as format version 3 (§13).
+
 ### How long a connection lasts, and ending one
 
 A connected agent keeps working until its person's last sign-in is older than
@@ -2681,7 +2805,7 @@ and the client's host, and its sentence is the agent's: "the agent of
 l.reiter (claude.ai) renewed its tokens", "the agent of l.reiter (claude.ai)
 updated control mfa". Its IP address and browser are those of the agent's
 connection, not of the person. The archive carries both as format version 2
-(§13).
+and later (§13).
 
 A credential this server issued that is turned away is recorded too, with the
 system as the actor, the reason, and the address it came from: a refused

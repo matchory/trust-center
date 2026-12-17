@@ -294,9 +294,14 @@ describe('answers.search', () => {
 		const { runOperation } = await import('../../src/lib/server/ops/run');
 		const op = getOperation(name);
 		if (!op) throw new Error(`no operation ${name}`);
-		return runOperation(op, { staffId, via: { kind: 'console' as const } }, input, {
-			locale: 'en'
-		});
+		return runOperation(
+			op,
+			{ kind: 'staff' as const, staffId, via: { kind: 'console' as const } },
+			input,
+			{
+				locale: 'en'
+			}
+		);
 	}
 
 	it('stores a framework ref upper case and finds it by either case', async () => {

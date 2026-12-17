@@ -128,6 +128,7 @@ export function categoryOperations(kind: CategoryKind) {
 		title: `List ${kind.nouns}`,
 		summary: `List every ${kind.noun} with its names${kind.description ? ' and descriptions' : ''} per locale.`,
 		role: 'approver',
+		scope: 'content:read',
 		readOnly: true,
 		agent: 'allowed',
 		input: z.object({}),
@@ -140,6 +141,7 @@ export function categoryOperations(kind: CategoryKind) {
 		title: `Create ${kind.noun}`,
 		summary: `Create a ${kind.noun}. ${skipped}${kind.description ? '; a description needs a name' : ''}. Without a slug, one is made from the name in the default locale.`,
 		role: 'approver',
+		scope: 'content:write',
 		agent: 'allowed',
 		uniqueField: 'slug',
 		input: z.object({
@@ -168,6 +170,7 @@ export function categoryOperations(kind: CategoryKind) {
 		title: `Update ${kind.noun}`,
 		summary: `Change a ${kind.noun}'s position and names. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged.`,
 		role: 'approver',
+		scope: 'content:write',
 		agent: 'allowed',
 		input: z.object({
 			id: z.string().uuid(),
@@ -198,6 +201,7 @@ export function categoryOperations(kind: CategoryKind) {
 		title: `Delete ${kind.noun}`,
 		summary: `Delete an empty ${kind.noun}. A ${kind.short} that still holds ${kind.holds.word} is refused.`,
 		role: 'approver',
+		scope: 'content:write',
 		destructive: true,
 		agent: 'allowed',
 		input: z.object({ id: z.string().uuid() }),

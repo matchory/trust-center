@@ -101,7 +101,7 @@ async function sweepPlans(): Promise<string[]> {
 }
 
 it('finds lapsed unspent tokens and revoked grants’ tokens by index', async () => {
-	const [lapsed, revoked, jtis, ...rest] = await sweepPlans();
+	const [lapsed, revoked, jtis, principalTokens, ...rest] = await sweepPlans();
 
 	expect(rest).toHaveLength(0);
 	// The unspent tokens by their expiry, and each one's sibling by the token
@@ -116,4 +116,7 @@ it('finds lapsed unspent tokens and revoked grants’ tokens by index', async ()
 	// Spent assertion ids by their expiry: one row per assertion ever exchanged.
 	expect(jtis).toContain('oauth_assertion_jti_expires_idx');
 	expect(jtis).not.toContain('Seq Scan');
+	// A service principal's lapsed tokens by their expiry: one row per token issued.
+	expect(principalTokens).toContain('service_principal_token_expires_idx');
+	expect(principalTokens).not.toContain('Seq Scan');
 });

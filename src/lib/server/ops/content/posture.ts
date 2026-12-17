@@ -115,6 +115,7 @@ export const listPosture = defineOperation({
 	title: 'List posture statements',
 	summary: 'List every posture statement, published or not, with its translations.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({}),
@@ -127,6 +128,7 @@ export const getPosture = defineOperation({
 	title: 'Get posture statement',
 	summary: 'Read one posture statement, including the updatedAt an update must send back.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: byId,
@@ -140,6 +142,7 @@ export const createPostureOp = defineOperation({
 	summary:
 		'Create an unpublished posture statement, with its label and statement per locale. Without a slug, one is made from the label in the default locale.',
 	role: 'approver',
+	scope: 'content:write',
 	// A new statement is never public (the console's create form has no
 	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
@@ -168,6 +171,8 @@ export const updatePostureOp = defineOperation({
 	summary:
 		"Change a posture statement's slug, status, position, published flag and link. linkKind names the one link field that is set (linkDocumentId, linkSection or an https linkUrl); the other two must be null, and all three are null for none. Publishing and withdrawing wait for your person and must be the only change; so does moving or renaming a published statement while more than six are published, because the portal shows six.",
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: { posture_statement_link_document_id_document_id_fk: 'linkDocumentId' },
 	input: z
@@ -310,6 +315,7 @@ export const setPostureTranslations = defineOperation({
 	summary:
 		"Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged.",
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: postureAdmin,
@@ -333,6 +339,8 @@ export const deletePostureOp = defineOperation({
 	summary:
 		'Delete a posture statement and its translations. Deleting a published one waits for your person to confirm it.',
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	destructive: true,
 	// Deleting a published statement takes it off the portal: a change of what
 	// visitors see, which is the person's to confirm, as a withdrawal is.

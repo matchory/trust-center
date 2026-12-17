@@ -35,6 +35,7 @@ function row(overrides: Partial<AuditRowText> = {}): AuditRowText {
 		request_id: 'req-1',
 		meta: '{"a": 1}',
 		actor_grant_id: null,
+		actor_credential_id: null,
 		actor_client_host: null,
 		...overrides
 	};
@@ -97,7 +98,7 @@ describe('the S3 adapter against MinIO', () => {
 
 		const keys = objectKeys(sink.id, new Date(CREATED_AT));
 		const manifest = await (await reader().fetch(objectUrl(keys.manifest))).json();
-		expect(manifest).toMatchObject({ batch_id: sink.id, digest: sink.digest, version: 2 });
+		expect(manifest).toMatchObject({ batch_id: sink.id, digest: sink.digest, version: 3 });
 	});
 
 	it('re-PUTs the same key on retry without error, adding a version', async () => {

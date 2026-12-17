@@ -21,3 +21,4 @@ export * from './auditsink';
 export * from './api';
 export * from './scim';
 export * from './oauth';
+export * from './service-principals';

@@ -1,3 +1,4 @@
+import type { Scope } from '../../scopes';
 import type { OpError, OpErrorCode, OpErrorReason } from '../ops/errors';
 
 /** Permanent once released: clients key on it. */
@@ -59,6 +60,8 @@ export interface Problem {
 	field?: string;
 	locale?: string;
 	reason?: OpErrorReason;
+	/** On a `forbidden` for a service principal: the scope its token lacked. */
+	scope?: Scope;
 }
 
 function problem(kind: ProblemKind, extra: Partial<Problem> = {}) {
@@ -91,6 +94,7 @@ export function opProblem(error: OpError): { status: number; body: Problem } {
 		...(error.field !== undefined && { field: error.field }),
 		...(error.locale !== undefined && { locale: error.locale }),
 		...(error.reason !== undefined && { reason: error.reason }),
-		...(error.detail !== undefined && { detail: error.detail })
+		...(error.detail !== undefined && { detail: error.detail }),
+		...(error.scope !== undefined && { scope: error.scope })
 	});
 }

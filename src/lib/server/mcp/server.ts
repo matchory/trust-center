@@ -4,7 +4,7 @@ import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import { ROLE_RANK } from '../auth/roles';
 import { pgErrorCode } from '../db/errors';
-import type { Actor, AnyOperation, Role } from '../ops/define';
+import type { AnyOperation, Role, StaffActor } from '../ops/define';
 import { OpError } from '../ops/errors';
 import { listOperations } from '../ops/index';
 import { runOperation } from '../ops/run';
@@ -80,7 +80,7 @@ const CLIENT_REFUSAL =
  */
 export function buildMcpServer(input: {
 	db: Db;
-	actor: Actor & { role: Role; via: { kind: 'oauth'; grantId: string; clientHost: string } };
+	actor: StaffActor & { role: Role; via: { kind: 'oauth'; grantId: string; clientHost: string } };
 	locale: string;
 	ip?: string;
 	ua?: string;

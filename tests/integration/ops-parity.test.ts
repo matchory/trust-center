@@ -32,6 +32,7 @@ beforeAll(async () => {
 	const probe = {
 		title: 'Probe operation',
 		summary: 'A probe.',
+		scope: null,
 		input: z.object({}),
 		output: z.object({})
 	};
@@ -59,6 +60,7 @@ async function toolsFor(role: 'approver' | 'admin'): Promise<string[]> {
 	const server = buildMcpServer({
 		db: getDb(),
 		actor: {
+			kind: 'staff',
 			staffId: '00000000-0000-4000-8000-000000000000',
 			role,
 			via: { kind: 'oauth', grantId: '00000000-0000-4000-8000-000000000001', clientHost: 'x' }

@@ -396,6 +396,67 @@ describe('the audit sentence', () => {
 		});
 	});
 
+	describe('an event an API client made on its own behalf', () => {
+		const NAMES = { 'service_principal:sp-1': { label: 'nightly-sync', erased: false } };
+		const service = (action: string, meta: Record<string, unknown>) =>
+			row({
+				action,
+				actorType: 'service',
+				actorId: 'sp-1',
+				subjectType: 'service_principal',
+				subjectId: 'sp-1',
+				meta
+			});
+
+		// No agent connection is involved, so the shared template's "through
+		// {subject}" (an oauth_grant noun read off a clientHost it has none of) was false.
+		it('a refused call names the scope it lacked', () => {
+			const refused = service('api_v2.call_refused', {
+				operation: 'controls.update',
+				scope: 'content:write'
+			});
+
+			expect(auditSubjectSentence(refused, NAMES, EN)).toBe(
+				'nightly-sync was refused a call — it needs the scope content:write'
+			);
+			expect(auditSubjectSentence(refused, NAMES, DE)).toBe(
+				'nightly-sync versuchte einen Aufruf und wurde abgewiesen — dafür fehlt der Scope content:write'
+			);
+		});
+
+		it('a refused call with no scope to name ends at the refusal', () => {
+			expect(
+				auditSubjectSentence(service('api_v2.call_refused', { operation: 'staff.list' }), NAMES, EN)
+			).toBe('nightly-sync was refused a call');
+		});
+
+		// The server issued the token, not the client: "X issued a token for X".
+		it('an issued token reads as issued to the client', () => {
+			const issued = service('service_principal.token_issued', { scopes: ['content:read'] });
+
+			expect(auditSubjectSentence(issued, NAMES, EN)).toBe(
+				'API client “nightly-sync” was issued a token'
+			);
+			expect(auditSubjectSentence(issued, NAMES, DE)).toBe(
+				'Für den API-Client „nightly-sync“ wurde ein Token ausgestellt'
+			);
+		});
+
+		it('a grant’s refused call still names its connection and no scope', () => {
+			expect(
+				auditSubjectSentence(
+					row({
+						action: 'api_v2.call_refused',
+						subjectType: 'oauth_grant',
+						meta: { operation: 'controls.update', clientHost: 'agent.example' }
+					}),
+					STAFF,
+					EN
+				)
+			).toBe('l.reiter was refused a call through the agent connection to agent.example');
+		});
+	});
+
 	it('says why a bearer token was turned away', () => {
 		expect(
 			auditSubjectSentence(

@@ -11,6 +11,7 @@ import {
 	unique,
 	uuid
 } from 'drizzle-orm/pg-core';
+import { servicePrincipal } from './service-principals';
 import { staffUser } from './staff';
 
 export const answerCategory = pgTable('answer_category', {
@@ -112,7 +113,10 @@ export const answerVariant = pgTable(
 	},
 	(table) => [
 		unique('answer_variant_unique').on(table.answerId, table.locale, table.normalized),
-		check('answer_variant_source_check', sql`${table.source} IN ('staff', 'agent', 'import')`)
+		check(
+			'answer_variant_source_check',
+			sql`${table.source} IN ('staff', 'agent', 'import', 'service')`
+		)
 	]
 );
 
@@ -133,6 +137,8 @@ export const answerOutcome = pgTable(
 		outcome: text('outcome').notNull(),
 		source: text('source').notNull(),
 		staffUserId: uuid('staff_user_id').references(() => staffUser.id, { onDelete: 'set null' }),
+		// No `ON DELETE`: a principal is never deleted.
+		servicePrincipalId: uuid('service_principal_id').references(() => servicePrincipal.id),
 		at: timestamp('at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
@@ -144,7 +150,14 @@ export const answerOutcome = pgTable(
 		),
 		// `buyer_agent` is unused until a buyer's agent can ask; it is here so that
 		// needs no migration, and it never counts towards acceptance.
-		check('answer_outcome_source_check', sql`${table.source} IN ('staff', 'agent', 'buyer_agent')`)
+		check(
+			'answer_outcome_source_check',
+			sql`${table.source} IN ('staff', 'agent', 'buyer_agent', 'service')`
+		),
+		check(
+			'answer_outcome_actor_check',
+			sql`num_nonnulls(${table.staffUserId}, ${table.servicePrincipalId}) <= 1`
+		)
 	]
 );
 

@@ -59,7 +59,11 @@ async function person(): Promise<string> {
 	return id;
 }
 
-const inConsole = (staffId: string) => ({ staffId, via: { kind: 'console' as const } });
+const inConsole = (staffId: string) => ({
+	kind: 'staff' as const,
+	staffId,
+	via: { kind: 'console' as const }
+});
 type Actor = ReturnType<typeof inConsole>;
 
 async function run(name: string, actor: Actor, input: unknown) {

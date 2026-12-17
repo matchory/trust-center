@@ -95,12 +95,17 @@ async function agentOf(staffId: string) {
 		.returning({ id: schema.oauthGrant.id });
 	grants.push(grant!.id);
 	return {
+		kind: 'staff' as const,
 		staffId,
 		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
 	};
 }
 
-const inConsole = (staffId: string) => ({ staffId, via: { kind: 'console' as const } });
+const inConsole = (staffId: string) => ({
+	kind: 'staff' as const,
+	staffId,
+	via: { kind: 'console' as const }
+});
 
 async function caught(promise: Promise<unknown>) {
 	try {
@@ -119,6 +124,7 @@ describe('runOperation', () => {
 			title: 'Test anything',
 			summary: 'Anything.',
 			role: 'approver',
+			scope: null,
 			agent: 'allowed',
 			input: z.object({}),
 			output: z.object({ ok: z.boolean() }),
@@ -140,6 +146,7 @@ describe('runOperation', () => {
 			title: 'Test admin only',
 			summary: 'Admin only.',
 			role: 'admin',
+			scope: null,
 			agent: 'allowed',
 			input: z.object({}),
 			output: z.object({ ok: z.boolean() }),
@@ -159,6 +166,7 @@ describe('runOperation', () => {
 			title: 'Test with slug',
 			summary: 'With a slug.',
 			role: 'approver',
+			scope: null,
 			agent: 'allowed',
 			input: z.object({ slug: z.string().regex(/^[a-z]+$/) }),
 			output: z.object({}),
@@ -178,6 +186,7 @@ describe('runOperation', () => {
 			title: 'Test publish',
 			summary: 'Publish something.',
 			role: 'approver',
+			scope: null,
 			agent: 'confirm',
 			input: z.object({ id: z.string() }),
 			output: z.object({}),
@@ -220,6 +229,7 @@ describe('runOperation', () => {
 			title: 'Test conditional',
 			summary: 'Conditional.',
 			role: 'approver',
+			scope: null,
 			agent: (input: { publish: boolean }) => (input.publish ? 'confirm' : 'allowed'),
 			input: z.object({ publish: z.boolean() }),
 			output: z.object({ ok: z.boolean() }),
@@ -240,6 +250,7 @@ describe('runOperation', () => {
 			title: 'Test never',
 			summary: 'Never through an agent.',
 			role: 'approver',
+			scope: null,
 			agent: 'never',
 			input: z.object({}),
 			output: z.object({ ok: z.boolean() }),
@@ -260,6 +271,7 @@ describe('runOperation', () => {
 			title: 'Test console publish',
 			summary: 'Publish from the console.',
 			role: 'approver',
+			scope: null,
 			agent: 'confirm',
 			input: z.object({}),
 			output: z.object({ ok: z.boolean() }),
@@ -278,6 +290,7 @@ describe('runOperation', () => {
 			title: 'Test half done',
 			summary: 'Writes, then fails.',
 			role: 'approver',
+			scope: null,
 			agent: 'allowed',
 			input: z.object({}),
 			output: z.object({}),
@@ -303,6 +316,7 @@ describe('runOperation', () => {
 			title: 'Test duplicate',
 			summary: 'Inserts a taken key.',
 			role: 'approver',
+			scope: null,
 			agent: 'allowed',
 			uniqueField: 'key',
 			input: z.object({}),
@@ -326,14 +340,14 @@ describe('runOperation', () => {
 			title: 'Test whoami',
 			summary: 'Who am I.',
 			role: 'approver',
+			scope: null,
 			agent: 'allowed',
 			input: z.object({}),
 			output: z.object({ staffId: z.string(), role: z.string(), kind: z.string() }),
-			run: async (ctx) => ({
-				staffId: ctx.actor.staffId,
-				role: ctx.actor.role,
-				kind: ctx.actor.via.kind
-			})
+			run: async (ctx) => {
+				if (ctx.actor.kind !== 'staff') throw new Error('expected a person');
+				return { staffId: ctx.actor.staffId, role: ctx.actor.role, kind: ctx.actor.via.kind };
+			}
 		});
 		const id = await person('admin');
 

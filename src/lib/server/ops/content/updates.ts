@@ -110,6 +110,7 @@ export const listUpdates = defineOperation({
 	title: 'List updates',
 	summary: 'List every update, draft, scheduled or live, with its translations.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({}),
@@ -122,6 +123,7 @@ export const getUpdate = defineOperation({
 	title: 'Get update',
 	summary: 'Read one update, including the updatedAt an update must send back.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: byId,
@@ -135,6 +137,7 @@ export const createUpdateOp = defineOperation({
 	summary:
 		'Create a draft update with no publication date, with its title and body per locale. Without a slug, one is made from the title in the default locale.',
 	role: 'approver',
+	scope: 'content:write',
 	// A post is a draft until somebody dates it, and the create form has no
 	// date: creating one shows nobody anything.
 	agent: 'allowed',
@@ -167,6 +170,8 @@ export const updateUpdateOp = defineOperation({
 	summary:
 		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors (the complete set of ids). Setting, moving or clearing the publication date, and changing the kind of a dated update, each wait for your person and must be the only change.",
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: {
 		update_post_subprocessor_subprocessor_id_subprocessor_id_fk: 'subprocessorIds'
@@ -288,6 +293,7 @@ export const setUpdateTranslations = defineOperation({
 	summary:
 		"Write an update's title and body (both required) per locale. A locale left out is unchanged.",
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: updateAdmin,
@@ -312,6 +318,8 @@ export const deleteUpdateOp = defineOperation({
 	summary:
 		'Delete an update and its translations. Deleting a published or scheduled one waits for your person to confirm it.',
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	destructive: true,
 	// A dated post is published for this purpose whether or not its date has
 	// come (spec §Left to the builder): a scheduled one goes out by itself, so

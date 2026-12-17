@@ -12,7 +12,11 @@ import { clientIp } from '#lib/server/http/client-ip.ts';
 import { mcpMaxBodyBytes } from '#lib/server/mcp/limits.ts';
 import { buildMcpServer } from '#lib/server/mcp/server.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
-import { recordTokenRefusal, verifyAccessToken } from '#lib/server/oauth/tokens.ts';
+import {
+	recordTokenRefusal,
+	verifyAccessToken,
+	type GrantCaller
+} from '#lib/server/oauth/tokens.ts';
 import type { Role } from '#lib/server/ops/define.ts';
 import { lowerRole } from '#lib/server/ops/run.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
@@ -67,9 +71,14 @@ export const POST: RequestHandler = async (event) => {
 		ip: clientIp(event) ?? undefined,
 		ua: request.headers.get('user-agent') ?? undefined
 	};
-	let who: Awaited<ReturnType<typeof verifyAccessToken>>;
+	let who: GrantCaller;
 	try {
-		who = await verifyAccessToken(db, bearer, `${config.baseUrl}/mcp`);
+		const verified = await verifyAccessToken(db, bearer, `${config.baseUrl}/mcp`);
+		// A principal's resource is only ever `/api/v2`, so its token already fails
+		// the resource check in `verifyAccessToken`: this is the second of two locks, so that no
+		// later change to either alone lets a principal act through MCP.
+		if (verified.kind !== 'grant') return unauthorized('invalid_token');
+		who = verified;
 	} catch (cause) {
 		if (!(cause instanceof OAuthError)) throw cause;
 		await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
@@ -119,6 +128,7 @@ export const POST: RequestHandler = async (event) => {
 	const server = buildMcpServer({
 		db,
 		actor: {
+			kind: 'staff',
 			staffId: who.staffId,
 			role: lowerRole(person.role as Role, who.consentedRole),
 			via: { kind: 'oauth', grantId: who.grantId, clientHost: who.clientHost }

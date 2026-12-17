@@ -108,12 +108,17 @@ async function agentOf(staffId: string) {
 		.returning({ id: schema.oauthGrant.id });
 	grants.push(grant!.id);
 	return {
+		kind: 'staff' as const,
 		staffId,
 		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
 	};
 }
 
-const inConsole = (staffId: string) => ({ staffId, via: { kind: 'console' as const } });
+const inConsole = (staffId: string) => ({
+	kind: 'staff' as const,
+	staffId,
+	via: { kind: 'console' as const }
+});
 type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
 
 async function run(name: string, actor: Actor, input: unknown) {

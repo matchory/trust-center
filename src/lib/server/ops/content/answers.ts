@@ -38,7 +38,13 @@ import {
 } from '../../db/schema';
 import { IMPORT_ROWS_MAX } from '../../answers/sheet';
 import { slugAllocator, slugField, slugFrom } from '../../slug';
-import { actorToAudit, defineOperation, type OpContext } from '../define';
+import {
+	actorColumns,
+	actorToAudit,
+	defineOperation,
+	requireStaffId,
+	type OpContext
+} from '../define';
 import { getConfig } from '../../config';
 import { lockKey } from '../../jobs/runner';
 import { OpError } from '../errors';
@@ -167,14 +173,19 @@ function enabledLocale(locale: string) {
 	}
 }
 
-/** Who wrote a variant or an outcome: an agent through its grant, else the person. */
-const sourceOf = (ctx: OpContext) => (ctx.actor.via.kind === 'oauth' ? 'agent' : 'staff');
+/**
+ * Who wrote a variant or an outcome: a service principal, an agent through its
+ * grant, else the person.
+ */
+const sourceOf = (ctx: OpContext) =>
+	ctx.actor.kind === 'service' ? 'service' : ctx.actor.via.kind === 'oauth' ? 'agent' : 'staff';
 
 export const listAnswers = defineOperation({
 	name: 'answers.list',
 	title: 'List answers',
 	summary: 'List every FAQ answer, published or not, with its translations.',
 	role: 'contributor',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({}),
@@ -187,6 +198,7 @@ export const getAnswer = defineOperation({
 	title: 'Get answer',
 	summary: 'Read one FAQ answer, including the updatedAt an update must send back.',
 	role: 'contributor',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: byId,
@@ -200,6 +212,7 @@ export const createAnswerOp = defineOperation({
 	summary:
 		'Create an unpublished FAQ answer in a category, with its tier (default request) and its question and answer per locale. Without a slug, one is made from the question in the default locale.',
 	role: 'approver',
+	scope: 'content:write',
 	// An answer starts unpublished (the console's create form offers no
 	// publish), so creating one needs nobody's confirmation.
 	agent: 'allowed',
@@ -238,6 +251,8 @@ export const updateAnswerOp = defineOperation({
 	summary:
 		"Change an FAQ answer's slug, category, published flag, tier, position, owner and review interval (days, 1 to 1095; null for the default). Publishing, withdrawing, changing the tier of a published answer, or changing the review interval of an answer approved for sending without review waits for your person to confirm it, and must be the only change in its call.",
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: {
 		answer_category_id_answer_category_id_fk: 'categoryId',
@@ -400,6 +415,8 @@ export const markAnswerReviewed = defineOperation({
 	summary:
 		'Record that someone has read this FAQ answer and it still holds. It waits for your person to confirm it: a review is a claim made in their name. Editing the text does not count as a review.',
 	role: 'approver',
+	// A person's judgement, never a service principal's (spec §Scopes, "Never for service principals").
+	scope: null,
 	current: (ctx, input) => stateCurrent(ctx, input.id),
 	agent: 'confirm',
 	describe: (input, current) => `Mark the FAQ answer ${current?.label ?? input.id} as reviewed`,
@@ -410,7 +427,7 @@ export const markAnswerReviewed = defineOperation({
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		await updateAnswer(ctx.db, input.id, {
 			reviewedAt: new Date(),
-			reviewedByStaffId: ctx.actor.staffId
+			reviewedByStaffId: requireStaffId(ctx.actor)
 		});
 		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {
@@ -436,6 +453,8 @@ export const setAnswerAutoSend = defineOperation({
 	summary:
 		'Approve this FAQ answer for sending without review, or take that approval back. It waits for your person to confirm it, unless the answer is already in that state. Only a published answer can be approved, and the approval counts only while the answer is published, its review is not overdue, and its text has not changed since that review.',
 	role: 'approver',
+	// A person's judgement, never a service principal's (spec §Scopes, "Never for service principals").
+	scope: null,
 	current: (ctx, input) => stateCurrent(ctx, input.id),
 	agent: (input, current) => {
 		if (!current) return 'allowed';
@@ -461,7 +480,7 @@ export const setAnswerAutoSend = defineOperation({
 		if (input.approved === (row.autoSendApprovedAt !== null)) return adminShape(ctx, input.id);
 		await updateAnswer(ctx.db, input.id, {
 			autoSendApprovedAt: input.approved ? new Date() : null,
-			autoSendApprovedByStaffId: input.approved ? ctx.actor.staffId : null
+			autoSendApprovedByStaffId: input.approved ? requireStaffId(ctx.actor) : null
 		});
 		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {
@@ -499,6 +518,7 @@ export const addAnswerVariantOp = defineOperation({
 	title: 'Create answer question variant',
 	summary: `Record another way this answer's question is asked, in a locale (up to ${VARIANT_QUESTION_MAX} characters; an answer holds at most ${VARIANTS_MAX}). It is matched without regard to case, spacing and a trailing question mark, so a variant that only differs in those is refused as a duplicate.`,
 	role: 'approver',
+	scope: 'content:write',
 	// A variant only helps find the answer; nothing a visitor reads changes.
 	agent: 'allowed',
 	input: z.object({
@@ -542,6 +562,7 @@ export const deleteAnswerVariantOp = defineOperation({
 	title: 'Delete answer question variant',
 	summary: 'Remove one question variant from an FAQ answer.',
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), variantId: z.string().uuid() }),
 	output: answerAdmin,
@@ -563,6 +584,7 @@ export const setAnswerReferencesOp = defineOperation({
 	title: 'Set answer references',
 	summary: `Replace the controls, documents and certifications this FAQ answer cites (the complete set, at most ${ANSWER_REFERENCES_MAX}; an empty set clears it). Each target must exist.`,
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({
 		id: z.string().uuid(),
@@ -599,6 +621,7 @@ export const setAnswerFrameworkRefsOp = defineOperation({
 	title: 'Set answer framework mappings',
 	summary: `Replace the framework questions (CAIQ v4 or HECVAT, such as EKM-01 or DATA-04.1) this FAQ answer answers: the complete set, at most ${FRAMEWORK_REFS_MAX}. A question can be mapped to one answer only.`,
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({
 		id: z.string().uuid(),
@@ -652,6 +675,7 @@ export const searchAnswersOp = defineOperation({
 	summary:
 		"Find the library answers for one questionnaire question, best first: the answer mapped to the framework question you name (CAIQ v4 or HECVAT), then one whose question or a variant is the same question, then the closest by its words. Answers marked as a wrong match for this question are left out. Each comes with its state (review freshness, acceptance, references) for you to weigh; it never decides what to send. Drafts are included unless publishedOnly; check each answer's tier and published flag before giving it to anyone.",
 	role: 'contributor',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({
@@ -673,6 +697,7 @@ export const recordAnswerOutcomeOp = defineOperation({
 	title: 'Record answer outcome',
 	summary: `Report what happened to a library answer for one questionnaire question: accepted, edited (used after a change), rejected_match (the answer does not fit this question; it is then left out of search for it until a later accepted or edited outcome, or a phrasing staff add, for the same question; a phrasing staff already had does not count until it is deleted and added again) or rejected_answer (it fits but is wrong or out of date). An accepted or edited answer keeps the question as another phrasing of it (while the answer has fewer than ${VARIANTS_MAX}) and closes a reported gap for it.`,
 	role: 'approver',
+	scope: 'content:write',
 	// A signal about the library, not a change to anything a visitor reads.
 	agent: 'allowed',
 	input: z.object({
@@ -688,6 +713,7 @@ export const recordAnswerOutcomeOp = defineOperation({
 		// An outcome is a signal, not a decision, so it is no audit event: the row
 		// carries its actor. The source is by who asked; `buyer_agent` is M5's.
 		const source = sourceOf(ctx);
+		const { staffId, servicePrincipalId } = actorColumns(ctx.actor);
 		const [outcome] = await ctx.db
 			.insert(answerOutcome)
 			.values({
@@ -697,7 +723,8 @@ export const recordAnswerOutcomeOp = defineOperation({
 				normalized,
 				outcome: input.outcome,
 				source,
-				staffUserId: ctx.actor.staffId
+				staffUserId: staffId,
+				servicePrincipalId
 			})
 			.returning({ id: answerOutcome.id });
 		const none = { id: outcome!.id, variantAdded: false };
@@ -707,8 +734,11 @@ export const recordAnswerOutcomeOp = defineOperation({
 		if (input.outcome === 'rejected_match') {
 			// Only a phrasing an agent added goes with the rejection: one staff wrote
 			// or imported is their claim, and deleting it here would leave no audit
-			// event for it. Search leaves the answer out for this question either
-			// way, until something later says otherwise (`searchLibrary`).
+			// event for it. A `service` phrasing stays too: an integration an
+			// operator configured wrote it, which makes it the operator's claim as
+			// much as staff's (S1b open question 3). Search leaves the answer out for
+			// this question either way, until something later says otherwise
+			// (`searchLibrary`).
 			await ctx.db
 				.delete(answerVariant)
 				.where(
@@ -760,6 +790,7 @@ export const reportAnswerGapOp = defineOperation({
 	summary:
 		'Report a questionnaire question the library had no answer for. The same question (regardless of case, spacing and a trailing question mark) is counted, not listed again, so staff see which gaps recur.',
 	role: 'contributor',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ locale: z.string().min(1), question: textField(QUESTION_MAX).trim().min(1) }),
 	output: z.object({ id: z.string(), count: z.number() }),
@@ -785,6 +816,7 @@ export const dismissAnswerGapOp = defineOperation({
 	summary:
 		'Remove a reported gap, because it is answered elsewhere or not worth answering. Asking the question again reports it anew.',
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid() }),
 	output: z.object({ deleted: z.literal(true) }),
@@ -804,6 +836,7 @@ export const listAnswerGapsOp = defineOperation({
 	summary:
 		'The questionnaire questions the library had no answer for, most often asked first (then most recently), at most 200.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({}),
@@ -840,6 +873,7 @@ export const setAnswerTranslations = defineOperation({
 	summary:
 		"Write an FAQ answer's question and answer per locale; both are required in a locale you send.",
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: answerAdmin,
@@ -866,6 +900,8 @@ export const deleteAnswerOp = defineOperation({
 	summary:
 		'Delete an FAQ answer and its translations. Deleting a published one waits for your person to confirm it.',
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	destructive: true,
 	// Deleting a published answer takes it from its readers (see controls.delete).
 	current: async (ctx, input) => {
@@ -924,6 +960,7 @@ export const importAnswersOp = defineOperation({
 	title: 'Import questionnaire answers',
 	summary: `Import rows of a past questionnaire (question and answer, up to ${IMPORT_ROWS_MAX}) as unpublished draft answers in a category, at a tier (default request), in one locale. A row whose question the library already has is never overwritten: it is a duplicate when the answer is the same, a conflict when it differs, and the conflicts are listed. With dryRun nothing is written and the result is what a real run would give.`,
 	role: 'approver',
+	scope: 'content:write',
 	// Everything it creates is unpublished, which is the same reason
 	// answers.create needs no confirmation.
 	agent: 'allowed',

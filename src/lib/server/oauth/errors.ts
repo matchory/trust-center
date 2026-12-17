@@ -11,6 +11,7 @@ export type OAuthErrorCode =
 	| 'unauthorized_client'
 	| 'unsupported_grant_type'
 	| 'unsupported_response_type'
+	| 'invalid_scope'
 	| 'invalid_target'
 	| 'access_denied'
 	| 'invalid_token';

@@ -20,7 +20,7 @@ import { accessGroup, document, documentFile, documentTranslation } from '../../
 import { slugField } from '../../slug';
 import { getStorage, newStorageKey } from '../../storage';
 import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '../../upload';
-import { actorToAudit, defineOperation, type OpContext } from '../define';
+import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	auditName,
@@ -141,6 +141,7 @@ export const listDocuments = defineOperation({
 	title: 'List documents',
 	summary: 'List every document, published or not, with its titles.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: z.object({}),
@@ -154,6 +155,7 @@ export const getDocument = defineOperation({
 	summary:
 		'Read one document with its translations, access groups and files (no storage keys), including the updatedAt an update must send back.',
 	role: 'approver',
+	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
 	input: byId,
@@ -167,6 +169,7 @@ export const createDocumentOp = defineOperation({
 	summary:
 		'Create a draft document in a category and tier, with its title (and summary) per locale. Without a slug, one is made from the title in the default locale.',
 	role: 'approver',
+	scope: 'content:write',
 	// A new document is a draft, which no visitor sees, so creating one needs
 	// nobody's confirmation.
 	agent: 'allowed',
@@ -215,6 +218,8 @@ export const updateDocumentOp = defineOperation({
 	summary:
 		"Change a document's slug, category, tier, position and access groups (the full list; one left out is removed). Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else.",
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: {
 		document_category_id_document_category_id_fk: 'categoryId',
@@ -326,6 +331,7 @@ export const setDocumentTranslations = defineOperation({
 	summary:
 		"Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged.",
 	role: 'approver',
+	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: documentAdmin,
@@ -350,6 +356,8 @@ export const setDocumentStatus = defineOperation({
 	summary:
 		'Publish a document, archive it, or return it to draft. It waits for your person to confirm it, unless the document already has that status, which changes nothing.',
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -428,6 +436,7 @@ export const deleteDocumentOp = defineOperation({
 	summary:
 		'Delete a draft or archived document, its translations and every stored file. A published document is refused: unpublish it first.',
 	role: 'approver',
+	scope: 'content:write',
 	destructive: true,
 	// Never needs confirmation: a published document is refused, and what is
 	// left is not visible to anyone.
@@ -531,6 +540,8 @@ export const uploadDocumentFile = defineOperation({
 	summary:
 		"Upload a PDF as a document's next version in one locale, which becomes its current file. Send the bytes as base64 in contentBase64; the filename is display only. validFrom and validUntil are optional dates. On a published document it waits for your person to confirm it: visitors download the current file. It changes the document's updatedAt, so read the document again before you update it.",
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	// A new version of a published document is what its readers download from
 	// then on, so an agent's waits for its person, as deleting one does. A
 	// draft's or an archived one's is uploaded freely.
@@ -590,6 +601,7 @@ export const uploadDocumentFile = defineOperation({
 					.for('update');
 				if (!locked) throw new OpError('not_found');
 			}
+			const uploader = actorColumns(ctx.actor);
 			const fileId = await addDocumentFile(ctx.db, {
 				documentId: input.documentId,
 				locale: input.locale,
@@ -601,7 +613,8 @@ export const uploadDocumentFile = defineOperation({
 				pageCount,
 				validFrom: input.validFrom ? new Date(input.validFrom) : null,
 				validUntil: input.validUntil ? new Date(input.validUntil) : null,
-				uploadedByStaffId: ctx.actor.staffId
+				uploadedByStaffId: uploader.staffId,
+				uploadedByServicePrincipalId: uploader.servicePrincipalId
 			});
 			await recordEvent(ctx.db, {
 				action: 'document_file.uploaded',
@@ -641,6 +654,8 @@ export const deleteDocumentFileOp = defineOperation({
 	summary:
 		"Delete one stored file of a document. On a published document it waits for your person to confirm it: visitors may be reading that file. It changes the document's updatedAt, so read the document again before you update it.",
 	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
 	destructive: true,
 	current: async (ctx, input) => {
 		const [row] = await ctx.db

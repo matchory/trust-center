@@ -9,7 +9,7 @@ export const CLAUDE_CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metada
 const ASSERTION_TYP = 'oauth-id-jag+jwt';
 
 /** Seconds of clock skew allowed on `exp` and `iat`, both ways. */
-const SKEW_S = 60;
+export const SKEW_S = 60;
 
 /**
  * The longest assertion read at all. Anyone may send one, and decoding parses

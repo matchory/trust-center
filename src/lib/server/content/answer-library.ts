@@ -200,14 +200,14 @@ export async function searchLibrary(
 				AND NOT EXISTS (SELECT 1 FROM ${answerOutcome} r
 					WHERE r.answer_id = ${answer.id}
 						AND r.outcome = 'rejected_match'
-						AND r.source IN ('staff', 'agent')
+						AND r.source IN ('staff', 'agent', 'service')
 						AND r.locale = ${input.locale}
 						AND r.normalized = ${exact}
 						AND NOT EXISTS (SELECT 1 FROM ${answerOutcome} later
 							WHERE later.answer_id = r.answer_id AND later.locale = r.locale
 								AND later.normalized = r.normalized
 								AND later.outcome IN ('accepted', 'edited')
-								AND later.source IN ('staff', 'agent')
+								AND later.source IN ('staff', 'agent', 'service')
 								AND later.at > r.at)
 						AND NOT EXISTS (SELECT 1 FROM ${answerVariant} sv
 							WHERE sv.answer_id = r.answer_id AND sv.locale = r.locale

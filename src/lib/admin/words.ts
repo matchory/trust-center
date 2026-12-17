@@ -43,7 +43,8 @@ const ACTOR: Record<AuditActor['type'], () => string> = {
 	requester: m.admin_audit_actor_type_requester,
 	subscriber: m.admin_audit_actor_type_subscriber,
 	system: m.admin_audit_actor_type_system,
-	'api-token': m.admin_audit_actor_type_api_token
+	'api-token': m.admin_audit_actor_type_api_token,
+	service: m.admin_audit_actor_type_service
 };
 
 export function actorTypeLabel(type: AuditActor['type']): string {

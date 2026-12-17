@@ -27,6 +27,14 @@ import {
 } from '../db/schema';
 import type { Role } from '../ops/define';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
+import {
+	isPrincipalToken,
+	recordPrincipalTokenRefusal,
+	revokePrincipalToken,
+	sweepPrincipalTokens,
+	verifyPrincipalToken,
+	type ServiceCaller
+} from '../service-principals/tokens';
 import { OAuthError } from './errors';
 import { revokeGrant } from './grants';
 
@@ -558,20 +566,38 @@ export async function sweepOAuthTokens(db: Db, now: Date = new Date()): Promise<
 	await db
 		.delete(oauthAssertionJti)
 		.where(lt(oauthAssertionJti.expiresAt, new Date(now.getTime() - JTI_SWEEP_GRACE_MS)));
+	// A service principal's lapsed tokens, which have no refresh chain to keep.
+	await sweepPrincipalTokens(db, now);
 }
 
+/** A person's agent, through the grant it was given. */
+export interface GrantCaller {
+	kind: 'grant';
+	staffId: string;
+	grantId: string;
+	clientHost: string;
+	consentedRole: Role;
+}
+
+export type { ServiceCaller };
+
 /**
- * Who a bearer token acts for, at `resource`, and the most its person
- * consented to. The person's role is not here: the operation runner reads it
- * from `staff_user` on every call.
+ * Who a bearer token acts for, at `resource`: a person's agent and the most
+ * its person consented to, or a service principal. The person's role is not
+ * here: the operation runner reads it from `staff_user` on every call.
+ *
+ * The prefix picks the one table a token is looked up in: a `tct_` token is a
+ * principal's and is never read against `oauth_token`, and no other token is
+ * read against `service_principal_token`.
  */
 export async function verifyAccessToken(
 	db: Db,
 	token: string,
 	resource: string,
 	opts: { now?: Date } = {}
-): Promise<{ staffId: string; grantId: string; clientHost: string; consentedRole: Role }> {
+): Promise<GrantCaller | ServiceCaller> {
 	const now = opts.now ?? new Date();
+	if (isPrincipalToken(token)) return verifyPrincipalToken(db, token, resource, now);
 	const row = await lookup(db, token, 'access');
 	// One answer for the client, `invalid_token`; the descriptions are for the
 	// record of the refusal (`recordTokenRefusal`), and are never sent.
@@ -596,6 +622,7 @@ export async function verifyAccessToken(
 		);
 
 	return {
+		kind: 'grant',
 		staffId: row.staffId,
 		grantId: row.grantId,
 		clientHost: row.clientHost,
@@ -606,9 +633,11 @@ export async function verifyAccessToken(
 /**
  * RFC 7009: the grant a token of any kind belongs to ends, recorded as the
  * person's act through their client, from the address that asked. Unknown
- * tokens change nothing.
+ * tokens change nothing. A service principal's token ends alone
+ * (`revokePrincipalToken`).
  */
 export async function revokeByToken(db: Db, token: string, caller?: TokenCaller): Promise<void> {
+	if (isPrincipalToken(token)) return revokePrincipalToken(db, token, caller);
 	const [row] = await db
 		.select({ grantId: oauthToken.grantId, staffId: oauthGrant.staffUserId })
 		.from(oauthToken)
@@ -708,6 +737,11 @@ export async function recordTokenRefusal(
 		caller?: TokenCaller;
 	}
 ): Promise<void> {
+	if (isPrincipalToken(input.token)) {
+		// Only ever an access token, and recorded against its principal.
+		if (input.kind === 'access') await recordPrincipalTokenRefusal(db, input);
+		return;
+	}
 	if (input.kind === 'access' && input.cause.description === 'access token expired') return;
 	const row = await lookup(db, input.token, input.kind);
 	if (!row) return;

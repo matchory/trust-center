@@ -80,6 +80,7 @@ it('a database fault reaches the agent as an internal error and the operator as 
 			title: 'Test divide',
 			summary: 'Fails in the database.',
 			role: 'approver',
+			scope: null,
 			agent: 'allowed',
 			input: z.object({ secret: z.string() }),
 			output: z.object({}),
@@ -93,6 +94,7 @@ it('a database fault reaches the agent as an internal error and the operator as 
 	const server = buildMcpServer({
 		db,
 		actor: {
+			kind: 'staff',
 			staffId,
 			role: 'approver',
 			via: { kind: 'oauth', grantId, clientHost: 'x' }

@@ -6,10 +6,11 @@ import { pgConstraintName, pgErrorCode } from '../db/errors';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { getDb } from '../db/instance';
-import { oauthGrant, staffUser } from '../db/schema';
+import { oauthGrant, servicePrincipal, staffUser } from '../db/schema';
 import type { ConfirmedVia } from '../db/schema';
 import { discardObjects, getStorage } from '../storage';
-import type { Actor, AnyOperation, OpContext, Role } from './define';
+import type { Scope } from '../../scopes';
+import type { Actor, AnyOperation, OpContext, Role, ServiceActor, StaffActor } from './define';
 import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
 import { createPendingAction } from './pending';
 
@@ -43,7 +44,9 @@ export interface RunOptions {
  * Every call of every operation, from every transport, goes through here and
  * in this order (operations spec §Operations): the person is read fresh, the
  * role checked, the input parsed, the agent mode applied, and the work done in
- * one transaction. A check added here is a check every entry point has.
+ * one transaction. A service principal is read fresh in the person's place and
+ * checked by scope instead of role, the scope decided with the mode. A check
+ * added here is a check every entry point has.
  */
 export async function runOperation(
 	op: AnyOperation,
@@ -52,27 +55,10 @@ export async function runOperation(
 	opts: RunOptions = {}
 ): Promise<unknown> {
 	const db = opts.db ?? getDb();
-
-	// Read per call, never carried by the token or the session: a person
-	// disabled through SCIM or demoted at sign-in is refused on the next call.
-	const [person] = await db
-		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
-		.from(staffUser)
-		.where(eq(staffUser.id, actor.staffId));
-	if (!person || person.disabledAt) throw new OpError('forbidden');
-	let role = person.role as Role;
-	// Read per call as the person is, from the grant the agent acts through, so
-	// every transport and a confirmed pending action are capped alike.
-	if (actor.via.kind === 'oauth') {
-		const [grant] = await db
-			.select({ consentedRole: oauthGrant.consentedRole })
-			.from(oauthGrant)
-			.where(eq(oauthGrant.id, actor.via.grantId));
-		if (!grant) throw new OpError('forbidden');
-		role = lowerRole(role, grant.consentedRole as Role);
-	}
-	if (ROLE_RANK[role] < ROLE_RANK[op.role]) throw new OpError('forbidden');
-
+	const who =
+		actor.kind === 'service'
+			? await servicePrincipalOf(db, actor, op)
+			: await personOf(db, actor, op);
 	const parsed = op.input.safeParse(rawInput);
 	if (!parsed.success) {
 		const issue = parsed.error.issues[0];
@@ -89,7 +75,7 @@ export async function runOperation(
 	const discarded: string[] = [];
 	const ctx: OpContext = {
 		db,
-		actor: { ...actor, role },
+		actor: who,
 		now: new Date(),
 		locale: opts.locale ?? getConfig().defaultLocale,
 		confirmedVia: opts.confirmedVia,
@@ -100,11 +86,16 @@ export async function runOperation(
 		}
 	};
 
-	// The console is the person acting; only an agent's call has a mode. It is
-	// decided in the operation's own transaction, from a `current` that locks
-	// what it reads, so a row published between the decision and the write
-	// cannot be deleted under an `allowed` the decision no longer holds for.
-	const grantId = actor.via.kind === 'oauth' && !opts.skipAgentMode ? actor.via.grantId : undefined;
+	// The console is the person acting; only an agent's or a service
+	// principal's call has a mode. It is decided in the operation's own
+	// transaction, from a `current` that locks what it reads, so a row published
+	// between the decision and the write cannot be deleted under an `allowed`
+	// the decision no longer holds for. A confirmation skips it: the person
+	// decided. That is a staff actor's alone; a principal has no person to ask.
+	const grantId =
+		who.kind === 'staff' && who.via.kind === 'oauth' && !opts.skipAgentMode
+			? who.via.grantId
+			: undefined;
 	let pending: { id: string } | undefined;
 
 	try {
@@ -113,16 +104,25 @@ export async function runOperation(
 		const output = await db.transaction(async (raw) => {
 			const tx = raw as unknown as Db;
 			const txCtx = { ...ctx, db: tx };
-			if (grantId) {
+			// Decided once for every caller that has a mode: a principal and an
+			// agent read the same `current` and the same mode, and differ only in
+			// what `confirm` means for them.
+			if (who.kind === 'service' || grantId) {
 				const current = op.current ? await op.current(txCtx, input) : undefined;
 				const mode = typeof op.agent === 'function' ? op.agent(input, current) : op.agent;
 				if (mode === 'never') throw new OpError('forbidden');
-				if (mode === 'confirm') {
+				if (who.kind === 'service') {
+					// What would wait for an agent's person needs the strong scope
+					// instead: there is no person to ask, and no pending action is made.
+					const required = mode === 'confirm' ? op.strongScope : op.scope;
+					if (!required) throw new OpError('forbidden');
+					if (!who.scopes.includes(required)) throw new OpError('forbidden', { scope: required });
+				} else if (mode === 'confirm') {
 					// Committed with the transaction, and the error thrown after it:
 					// thrown here, it would roll the pending action back.
 					pending = {
 						id: await createPendingAction(tx, {
-							grantId,
+							grantId: grantId!,
 							operation: op.name,
 							input: op.pin ? op.pin(input, current) : input,
 							description: op.describe?.(input, current) ?? op.summary
@@ -157,6 +157,66 @@ export async function runOperation(
 		}
 		throw cause;
 	}
+}
+
+/**
+ * The person, read per call, never carried by the token or the session: one
+ * disabled through SCIM or demoted at sign-in is refused on the next call.
+ */
+async function personOf(
+	db: Db,
+	actor: StaffActor,
+	op: AnyOperation
+): Promise<StaffActor & { role: Role }> {
+	const [person] = await db
+		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
+		.from(staffUser)
+		.where(eq(staffUser.id, actor.staffId));
+	if (!person || person.disabledAt) throw new OpError('forbidden');
+	let role = person.role as Role;
+	// Read per call as the person is, from the grant the agent acts through, so
+	// every transport and a confirmed pending action are capped alike.
+	if (actor.via.kind === 'oauth') {
+		const [grant] = await db
+			.select({ consentedRole: oauthGrant.consentedRole })
+			.from(oauthGrant)
+			.where(eq(oauthGrant.id, actor.via.grantId));
+		if (!grant) throw new OpError('forbidden');
+		role = lowerRole(role, grant.consentedRole as Role);
+	}
+	if (ROLE_RANK[role] < ROLE_RANK[op.role]) throw new OpError('forbidden');
+	return { ...actor, role };
+}
+
+/**
+ * The principal, read per call as a person is: disabled, or a scope taken
+ * away, is refused on the next call rather than at the token's expiry. It acts
+ * with what both its token and its current grant allow, so an empty set may do
+ * nothing. Which scope the call needs is decided later, in the transaction,
+ * because a mode that would ask an agent's person needs the strong one; one
+ * holding neither scope is refused here, before anything is read.
+ */
+async function servicePrincipalOf(
+	db: Db,
+	actor: ServiceActor,
+	op: AnyOperation
+): Promise<ServiceActor & { scopes: readonly Scope[] }> {
+	const [principal] = await db
+		.select({ scopes: servicePrincipal.scopes, disabledAt: servicePrincipal.disabledAt })
+		.from(servicePrincipal)
+		.where(eq(servicePrincipal.id, actor.principalId));
+	if (!principal || principal.disabledAt) throw new OpError('forbidden');
+	const scopes = actor.tokenScopes.filter((scope) => principal.scopes.includes(scope));
+	// A person's judgement (no scope at all) is not a principal's to make.
+	if (op.scope === null) throw new OpError('forbidden');
+	// Refused before the transaction when it holds neither scope the call could
+	// need: `current` locks a row and answers `not_found` or `conflict`, which
+	// would tell a principal with no business here which ids exist.
+	const strong = op.strongScope;
+	if (!scopes.includes(op.scope) && !(strong && scopes.includes(strong))) {
+		throw new OpError('forbidden', { scope: op.scope });
+	}
+	return { ...actor, scopes };
 }
 
 /**

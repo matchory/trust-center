@@ -6,7 +6,12 @@ import { getDb } from '../db/instance';
 import { staffUser } from '../db/schema/index';
 import { clientIp } from '../http/client-ip';
 import { OAuthError } from '../oauth/errors';
-import { recordTokenRefusal, verifyAccessToken } from '../oauth/tokens';
+import {
+	recordTokenRefusal,
+	verifyAccessToken,
+	type GrantCaller,
+	type ServiceCaller
+} from '../oauth/tokens';
 import { getOperation } from '../ops/index';
 import { OpError } from '../ops/errors';
 import { runOperation } from '../ops/run';
@@ -88,7 +93,7 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 		ip: clientIp(event) ?? undefined,
 		ua: request.headers.get('user-agent') ?? undefined
 	};
-	let who: Awaited<ReturnType<typeof verifyAccessToken>>;
+	let who: GrantCaller | ServiceCaller;
 	try {
 		who = await verifyAccessToken(db, bearer, `${config.baseUrl}${PREFIX}`);
 	} catch (cause) {
@@ -98,9 +103,13 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 	}
 
 	// The same allowance as `/mcp`, in its own bucket. A grant is for one
-	// resource, so no grant draws on both.
+	// resource, so no grant draws on both. A principal's bucket is its own
+	// too: the limit follows who is calling, not which token it holds.
 	const limited = await consumeRateLimit(db, {
-		key: rateLimitKey('api2:grant', who.grantId),
+		key:
+			who.kind === 'service'
+				? rateLimitKey('api2:service', who.principalId)
+				: rateLimitKey('api2:grant', who.grantId),
 		limit: config.mcp.rateLimitPerMinute,
 		windowSeconds: 60
 	});
@@ -108,14 +117,18 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 		return problemResponse(routeProblem('rate-limited'), { 'retry-after': '60' });
 
 	// Disabled is a dead token, as at `/mcp`; the runner reads the person again.
-	const [person] = await db
-		.select({ disabledAt: staffUser.disabledAt })
-		.from(staffUser)
-		.where(eq(staffUser.id, who.staffId));
-	if (!person || person.disabledAt) {
-		const cause = new OAuthError('invalid_token', 'person disabled');
-		await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
-		return unauthorized('invalid_token');
+	// A principal has no person: `verifyAccessToken` has already refused a
+	// disabled one, and the runner reads its scopes and `disabled_at` again.
+	if (who.kind === 'grant') {
+		const [person] = await db
+			.select({ disabledAt: staffUser.disabledAt })
+			.from(staffUser)
+			.where(eq(staffUser.id, who.staffId));
+		if (!person || person.disabledAt) {
+			const cause = new OAuthError('invalid_token', 'person disabled');
+			await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
+			return unauthorized('invalid_token');
+		}
 	}
 
 	const path = routePath(event.url.pathname);
@@ -130,10 +143,21 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 	const decoded = await decodeRequest(request, match, op, config.maxUploadBytes);
 	if ('problem' in decoded) return problemResponse(decoded.problem);
 
-	const actor = {
-		staffId: who.staffId,
-		via: { kind: 'oauth' as const, grantId: who.grantId, clientHost: who.clientHost }
-	};
+	// `scopes: []` is a principal that may do nothing, never an unrestricted one:
+	// the runner reads it as the whole of what the token allows.
+	const actor =
+		who.kind === 'service'
+			? {
+					kind: 'service' as const,
+					principalId: who.principalId,
+					credentialId: who.credentialId,
+					tokenScopes: who.scopes
+				}
+			: {
+					kind: 'staff' as const,
+					staffId: who.staffId,
+					via: { kind: 'oauth' as const, grantId: who.grantId, clientHost: who.clientHost }
+				};
 	const { ip, ua } = caller;
 	try {
 		const output = await runOperation(op, actor, decoded.input, {
@@ -154,7 +178,18 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 		}
 		// Audited as MCP's are: an agent reaching for what its person may not
 		// do is a confused agent or a probe, and either is worth seeing.
-		if (cause.code === 'forbidden') {
+		if (cause.code === 'forbidden' && who.kind === 'service') {
+			await recordEvent(db, {
+				action: 'api_v2.call_refused',
+				actor: { type: 'service', id: who.principalId, credentialId: who.credentialId },
+				subjectType: 'service_principal',
+				subjectId: who.principalId,
+				ip,
+				ua,
+				// Absent when the operation has no scope for a principal at all.
+				meta: { operation: op.name, scope: cause.scope }
+			});
+		} else if (cause.code === 'forbidden' && who.kind === 'grant') {
 			await recordEvent(db, {
 				action: 'api_v2.call_refused',
 				actor: {
@@ -178,6 +213,12 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 			(problem.body.field === upload.content || problem.body.field === upload.filename)
 		) {
 			problem.body.field = upload.part;
+		}
+		// RFC 6750 §3.1: a client that lacks a scope is told which one.
+		if (cause.code === 'forbidden' && cause.scope !== undefined) {
+			return problemResponse(problem, {
+				'www-authenticate': `Bearer error="insufficient_scope", scope="${cause.scope}"`
+			});
 		}
 		return problemResponse(problem);
 	}

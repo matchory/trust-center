@@ -183,9 +183,16 @@ describe('metadata', () => {
 			token_endpoint: `${BASE}/oauth/token`,
 			revocation_endpoint: `${BASE}/oauth/revoke`,
 			response_types_supported: ['code'],
-			grant_types_supported: ['authorization_code', 'refresh_token'],
+			grant_types_supported: ['authorization_code', 'refresh_token', 'client_credentials'],
 			code_challenge_methods_supported: ['S256'],
-			token_endpoint_auth_methods_supported: ['none'],
+			token_endpoint_auth_methods_supported: [
+				'none',
+				'client_secret_basic',
+				'client_secret_post',
+				'private_key_jwt'
+			],
+			token_endpoint_auth_signing_alg_values_supported: ['RS256', 'ES256', 'EdDSA'],
+			scopes_supported: ['content:read', 'content:write', 'content:publish'],
 			client_id_metadata_document_supported: true
 		});
 		expect(body).not.toHaveProperty('registration_endpoint');
@@ -199,12 +206,27 @@ describe('metadata', () => {
 				const { body } = await outcome(GET(event('/.well-known/oauth-authorization-server')));
 				return (body as { grant_types_supported: string[] }).grant_types_supported;
 			});
-		expect(await grants('')).toEqual(['authorization_code', 'refresh_token']);
+		expect(await grants('')).toEqual(['authorization_code', 'refresh_token', 'client_credentials']);
 		expect(await grants(CLAUDE_ISSUER)).toEqual([
 			'authorization_code',
 			'refresh_token',
+			'client_credentials',
 			JWT_BEARER
 		]);
+	});
+
+	it('metadata lists client credentials only while the JSON API is on', async () => {
+		const body = await withSwitches('true', 'false', async () => {
+			const { GET } =
+				await import('../../src/routes/.well-known/oauth-authorization-server/+server');
+			return (await outcome(GET(event('/.well-known/oauth-authorization-server')))).body;
+		});
+		expect(body).toMatchObject({
+			grant_types_supported: ['authorization_code', 'refresh_token'],
+			token_endpoint_auth_methods_supported: ['none']
+		});
+		expect(body).not.toHaveProperty('scopes_supported');
+		expect(body).not.toHaveProperty('token_endpoint_auth_signing_alg_values_supported');
 	});
 
 	it('the MCP endpoint names this server as its authorization server', async () => {
@@ -453,6 +475,19 @@ describe('/oauth/token', () => {
 		});
 	});
 
+	// The bare 401 is the client credentials grant's alone: this grant has one
+	// fixed client, so its reason gives nothing away and is the operator's only clue.
+	it('jwt-bearer for another client is 400 invalid_client with its reason', async () => {
+		await withIssuers(CLAUDE_ISSUER, async () => {
+			expect(
+				await token({ grant_type: JWT_BEARER, assertion: 'a.b.c', client_id: clientIdUrl })
+			).toMatchObject({
+				status: 400,
+				body: { error: 'invalid_client', error_description: 'this grant is only for Claude' }
+			});
+		});
+	});
+
 	// Refused by the route, before the exchange decodes anything: the exchange's
 	// own refusal of the same assertion is `invalid_grant`.
 	it('an assertion over the length cap is invalid_request before it is read', async () => {
@@ -506,6 +541,238 @@ describe('/oauth/token', () => {
 			status: 400,
 			body: { error: 'invalid_request' }
 		});
+	});
+});
+
+describe('/oauth/token: client credentials', () => {
+	const principals: string[] = [];
+	const clientIds: string[] = [];
+	// An address of this block's own, so its refusals spend no other case's allowance.
+	const ADDRESS = `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
+
+	afterAll(async () => {
+		const { db, schema } = await modules();
+		const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+		if (principals.length > 0) {
+			await db
+				.delete(schema.servicePrincipalToken)
+				.where(inArray(schema.servicePrincipalToken.principalId, principals));
+			await db
+				.delete(schema.servicePrincipalCredential)
+				.where(inArray(schema.servicePrincipalCredential.principalId, principals));
+			await db
+				.delete(schema.servicePrincipal)
+				.where(inArray(schema.servicePrincipal.id, principals));
+		}
+		const keys = [
+			rateLimitKey('sp-auth:ip', ADDRESS),
+			...clientIds.map((id) => rateLimitKey('sp-auth:client', id)),
+			...principals.map((id) => rateLimitKey('sp-issue:principal', id))
+		];
+		await db.delete(schema.rateLimit).where(inArray(schema.rateLimit.key, keys));
+	});
+
+	async function withSecret(scopes: ('content:read' | 'content:write')[] = ['content:read']) {
+		const { db } = await modules();
+		const { addSecretCredential, createPrincipal } =
+			await import('../../src/lib/server/service-principals/store');
+		const staffId = await seedStaff(db);
+		const { id, clientId } = await createPrincipal(db, {
+			name: 'CRM sync',
+			description: '',
+			scopes,
+			byStaffId: staffId
+		});
+		principals.push(id);
+		clientIds.push(clientId);
+		const added = await addSecretCredential(db, {
+			principalId: id,
+			expiresAt: null,
+			byStaffId: staffId
+		});
+		if (typeof added !== 'object' || added === null) throw new Error('secret not added');
+		return { id, clientId, secret: added.secret };
+	}
+
+	const basic = (id: string, secret: string) =>
+		'Basic ' +
+		Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString('base64');
+
+	async function post(form: Record<string, string>, headers: Record<string, string> = {}) {
+		const { POST } = await import('../../src/routes/oauth/token/+server');
+		const response = (await POST(
+			event(
+				'/oauth/token',
+				{
+					method: 'POST',
+					headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
+					body: new URLSearchParams(form).toString()
+				},
+				ADDRESS
+			)
+		)) as Response;
+		return {
+			status: response.status,
+			headers: response.headers,
+			body: (await response.json()) as Record<string, unknown>
+		};
+	}
+
+	const grant = (p: { clientId: string; secret: string }, extra: Record<string, string> = {}) => ({
+		grant_type: 'client_credentials',
+		client_id: p.clientId,
+		client_secret: p.secret,
+		resource: `${BASE}/api/v2`,
+		...extra
+	});
+
+	it('issues a fifteen-minute bearer token with its scope and no refresh token', async () => {
+		const p = await withSecret(['content:read', 'content:write']);
+		const { status, headers, body } = await post(grant(p));
+		expect(status).toBe(200);
+		expect(headers.get('cache-control')).toBe('no-store');
+		expect(body).toMatchObject({
+			token_type: 'Bearer',
+			expires_in: 900,
+			scope: 'content:read content:write'
+		});
+		expect(body.access_token).toMatch(/^tct_/);
+		expect(body).not.toHaveProperty('refresh_token');
+	});
+
+	it('authenticates by Basic as well, and narrows to the scope asked for', async () => {
+		const p = await withSecret(['content:read', 'content:write']);
+		const { status, body } = await post(
+			{ grant_type: 'client_credentials', resource: `${BASE}/api/v2`, scope: 'content:read' },
+			{ authorization: basic(p.clientId, p.secret) }
+		);
+		expect(status).toBe(200);
+		expect(body).toMatchObject({ scope: 'content:read' });
+	});
+
+	it('is unsupported_grant_type while API_ENABLED is off', async () => {
+		const p = await withSecret();
+		const answer = await withSwitches('true', 'false', () => post(grant(p)));
+		expect(answer.status).toBe(400);
+		expect(answer.body.error).toBe('unsupported_grant_type');
+		expect(answer.body.error_description).not.toContain('client_credentials');
+	});
+
+	it('requires the JSON API as the resource', async () => {
+		const p = await withSecret();
+		const withoutResource: Record<string, string> = grant(p);
+		delete withoutResource.resource;
+		expect((await post(withoutResource)).body.error).toBe('invalid_target');
+		expect((await post(grant(p, { resource: `${BASE}/mcp` }))).body.error).toBe('invalid_target');
+	});
+
+	it('refuses a scope the principal does not hold, or that does not exist', async () => {
+		const p = await withSecret(['content:read']);
+		for (const scope of ['content:publish', 'settings:write', 'content:read content:write']) {
+			const { status, body } = await post(grant(p, { scope }));
+			expect(status).toBe(400);
+			expect(body.error).toBe('invalid_scope');
+			expect(body).not.toHaveProperty('access_token');
+		}
+	});
+
+	it('answers a bad secret 401 invalid_client and nothing more', async () => {
+		const p = await withSecret();
+		const inBody = await post(grant(p, { client_secret: 'tcs_wrong' }));
+		expect(inBody.status).toBe(401);
+		expect(inBody.body).toEqual({ error: 'invalid_client' });
+		expect(inBody.headers.get('cache-control')).toBe('no-store');
+		expect(inBody.headers.get('www-authenticate')).toBeNull();
+
+		const byBasic = await post(
+			{ grant_type: 'client_credentials', resource: `${BASE}/api/v2` },
+			{ authorization: basic(p.clientId, 'tcs_wrong') }
+		);
+		expect(byBasic.status).toBe(401);
+		expect(byBasic.body).toEqual({ error: 'invalid_client' });
+		expect(byBasic.headers.get('www-authenticate')).toBe('Basic realm="trust-center"');
+	});
+
+	it('refuses a principal its 61st token in an hour, and no other principal', async () => {
+		const { db, schema } = await modules();
+		const { consumeRateLimit, rateLimitKey } = await import('../../src/lib/server/ratelimit');
+		const p = await withSecret();
+		const other = await withSecret();
+		// Fifty-nine issued already: the sixtieth is the last the hour admits.
+		await consumeRateLimit(db, {
+			key: rateLimitKey('sp-issue:principal', p.id),
+			limit: 60,
+			windowSeconds: 3600,
+			cost: 59
+		});
+		expect((await post(grant(p))).status).toBe(200);
+		const rows = () =>
+			db
+				.select({ id: schema.servicePrincipalToken.id })
+				.from(schema.servicePrincipalToken)
+				.where(eq(schema.servicePrincipalToken.principalId, p.id));
+		const events = () =>
+			db
+				.select({ seq: schema.auditEvent.seq })
+				.from(schema.auditEvent)
+				.where(
+					and(
+						eq(schema.auditEvent.action, 'service_principal.token_issued'),
+						eq(schema.auditEvent.subjectId, p.id)
+					)
+				);
+		const [tokensBefore, eventsBefore] = [(await rows()).length, (await events()).length];
+
+		const refused = await post(grant(p));
+		expect(refused.status).toBe(429);
+		expect(refused.body).toEqual({
+			error: 'invalid_request',
+			error_description: 'too many tokens; reuse the access token until it expires'
+		});
+		expect(refused.headers.get('cache-control')).toBe('no-store');
+		const retryAfter = Number(refused.headers.get('retry-after'));
+		expect(retryAfter).toBeGreaterThan(0);
+		expect(retryAfter).toBeLessThanOrEqual(3600);
+		expect((await rows()).length).toBe(tokensBefore);
+		expect((await events()).length).toBe(eventsBefore);
+
+		expect((await post(grant(other))).status).toBe(200);
+	});
+
+	it('refuses a client authentication field given twice as invalid_request', async () => {
+		const p = await withSecret();
+		for (const name of ['client_secret', 'client_assertion', 'client_assertion_type']) {
+			const body = new URLSearchParams(grant(p));
+			// For the assertion fields, the only authentication offered: with the
+			// secret beside them the request would be refused for carrying two.
+			if (name !== 'client_secret') {
+				body.delete('client_secret');
+				body.append(name, 'first');
+			}
+			body.append(name, 'second');
+			const { POST } = await import('../../src/routes/oauth/token/+server');
+			const response = (await POST(
+				event(
+					'/oauth/token',
+					{
+						method: 'POST',
+						headers: { 'content-type': 'application/x-www-form-urlencoded' },
+						body: body.toString()
+					},
+					ADDRESS
+				)
+			)) as Response;
+			expect(response.status, name).toBe(400);
+			expect(await response.json(), name).toMatchObject({ error: 'invalid_request' });
+		}
+	});
+
+	it('refuses two client authentications at once as invalid_request', async () => {
+		const p = await withSecret();
+		const { status, body } = await post(grant(p), { authorization: basic(p.clientId, p.secret) });
+		expect(status).toBe(400);
+		expect(body).toMatchObject({ error: 'invalid_request' });
+		expect(body.error_description).toEqual(expect.any(String));
 	});
 });
 

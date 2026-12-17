@@ -36,6 +36,9 @@ export const AUDIT_VERB_TONE = {
 	code_exchanged: 'ok',
 	confirmed: 'ok',
 	created: 'ok',
+	// A credential was added to a service principal, or it was issued a token.
+	credential_added: 'ok',
+	token_issued: 'ok',
 	enabled: 'ok',
 	invited: 'ok',
 	published: 'ok',
@@ -70,6 +73,8 @@ export const AUDIT_VERB_TONE = {
 	// An agent's pending action a person turned down, or that lapsed.
 	rejected: 'danger',
 	retired: 'danger',
+	credential_revoked: 'danger',
+	token_revoked: 'danger',
 	retracted: 'danger',
 	revoked: 'danger',
 	unpublished: 'danger',

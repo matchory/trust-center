@@ -3,24 +3,42 @@ import type { AuditActor } from '../audit';
 import type { StaffRole } from '../auth/roles';
 import type { Db } from '../db';
 import type { ConfirmedVia } from '../db/schema';
+import type { Scope } from '../../scopes';
+import { OpError } from './errors';
 
 export type Role = StaffRole;
 export type AgentMode = 'allowed' | 'confirm' | 'never';
 
 /**
- * Who is acting, and how (operations spec §Operations). The role is not part
+ * A person acting, and how (operations spec §Operations). The role is not part
  * of it: the runner reads it from `staff_user` on every call, so a demotion
  * or a disabling takes effect on the next call whatever the caller holds.
  */
-export type Actor = {
+export type StaffActor = {
+	kind: 'staff';
 	staffId: string;
 	via: { kind: 'console' } | { kind: 'oauth'; grantId: string; clientHost: string };
 };
 
+/**
+ * A service principal acting on its own account (S1b). `tokenScopes` is what
+ * its token was issued for; the runner reads the principal's own scopes fresh
+ * on every call and acts on the intersection, so a scope removed while a token
+ * is live is gone on the next call.
+ */
+export type ServiceActor = {
+	kind: 'service';
+	principalId: string;
+	credentialId: string;
+	tokenScopes: readonly Scope[];
+};
+
+export type Actor = StaffActor | ServiceActor;
+
 export interface OpContext {
 	/** The transaction the operation runs in. */
 	db: Db;
-	actor: Actor & { role: Role };
+	actor: (StaffActor & { role: Role }) | (ServiceActor & { scopes: readonly Scope[] });
 	now: Date;
 	locale: string;
 	/** Set when a person confirmed an agent's pending action, for the audit meta. */
@@ -54,6 +72,17 @@ export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C
 	summary: string;
 	/** The minimum role, matching the console exactly (spec §Operations). */
 	role: Role;
+	/**
+	 * The scope a service principal needs to call it; `null` means none may
+	 * (a person's judgement: marking reviewed, approving auto-send).
+	 */
+	scope: Scope | null;
+	/**
+	 * The scope a call needs when `agent` evaluates to `confirm`. A service
+	 * principal has no person to ask, so what would wait for one needs the
+	 * stronger scope instead.
+	 */
+	strongScope?: Scope;
 	readOnly?: boolean;
 	destructive?: boolean;
 	/** What an agent may do: run it, ask its person first, or never. */
@@ -113,10 +142,14 @@ export function defineOperation<I extends z.ZodType, O extends z.ZodType, C = un
 }
 
 /**
- * The audit actor for an operation's event: always the person, with the agent
- * beside them when one acted (spec §Audit attribution).
+ * The audit actor for an operation's event: the person, with the agent beside
+ * them when one acted (spec §Audit attribution), or the service principal with
+ * the credential its token came from.
  */
 export function actorToAudit(actor: Actor): AuditActor {
+	if (actor.kind === 'service') {
+		return { type: 'service', id: actor.principalId, credentialId: actor.credentialId };
+	}
 	return actor.via.kind === 'oauth'
 		? {
 				type: 'staff',
@@ -124,4 +157,25 @@ export function actorToAudit(actor: Actor): AuditActor {
 				via: { grantId: actor.via.grantId, clientHost: actor.via.clientHost }
 			}
 		: { type: 'staff', id: actor.staffId };
+}
+
+/** The who-did-it columns a row an operation writes carries: one or the other. */
+export function actorColumns(actor: Actor): {
+	staffId: string | null;
+	servicePrincipalId: string | null;
+} {
+	return actor.kind === 'service'
+		? { staffId: null, servicePrincipalId: actor.principalId }
+		: { staffId: actor.staffId, servicePrincipalId: null };
+}
+
+/**
+ * The person, for a write that records a person's judgement (a review, an
+ * approval to send). Such operations have no scope, so the runner never lets a
+ * principal reach them; this keeps a principal's id out of a staff column even
+ * if one did.
+ */
+export function requireStaffId(actor: Actor): string {
+	if (actor.kind !== 'staff') throw new OpError('forbidden');
+	return actor.staffId;
 }

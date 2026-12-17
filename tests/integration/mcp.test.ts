@@ -78,6 +78,7 @@ beforeAll(async () => {
 			title: 'Run admin only operation',
 			summary: 'Admins only.',
 			role: 'admin',
+			scope: null,
 			agent: 'allowed',
 			input: z.object({}),
 			output: z.object({}),
@@ -94,6 +95,7 @@ beforeAll(async () => {
 			title: 'Run unbound operation',
 			summary: 'Registered, with no MCP tool.',
 			role: 'contributor',
+			scope: null,
 			agent: 'allowed',
 			input: z.object({}),
 			output: z.object({}),
@@ -658,6 +660,48 @@ describe('/mcp', () => {
 				const response = await modern(token, 'tools/list');
 				expect(response.status).toBe(401);
 				expect(response.headers.get('www-authenticate')).toMatch(/error="invalid_token"/);
+			});
+
+			it("a service principal's token is a 401 naming invalid_token", async () => {
+				const { db, schema } = await modules();
+				const store = await import('../../src/lib/server/service-principals/store');
+				const { issuePrincipalToken } =
+					await import('../../src/lib/server/service-principals/tokens');
+				const byStaffId = await seedStaff(db);
+				staff.push(byStaffId);
+				const { id } = await store.createPrincipal(db, {
+					name: 'CRM sync',
+					description: '',
+					scopes: ['content:read'],
+					byStaffId
+				});
+				try {
+					const added = await store.addSecretCredential(db, {
+						principalId: id,
+						expiresAt: null,
+						byStaffId
+					});
+					if (typeof added !== 'object' || added === null) throw new Error('secret not added');
+					const issued = await issuePrincipalToken(db, {
+						principalId: id,
+						credentialId: added.credentialId,
+						scopes: ['content:read'],
+						resource: `${BASE}/api/v2`,
+						now: new Date(),
+						caller: { ip: '203.0.113.20', ua: 'test' }
+					});
+					const response = await modern(issued.access_token, 'tools/list');
+					expect(response.status).toBe(401);
+					expect(response.headers.get('www-authenticate')).toMatch(/error="invalid_token"/);
+				} finally {
+					await db
+						.delete(schema.servicePrincipalToken)
+						.where(eq(schema.servicePrincipalToken.principalId, id));
+					await db
+						.delete(schema.servicePrincipalCredential)
+						.where(eq(schema.servicePrincipalCredential.principalId, id));
+					await db.delete(schema.servicePrincipal).where(eq(schema.servicePrincipal.id, id));
+				}
 			});
 
 			it('a disabled person is a 401 naming invalid_token', async () => {

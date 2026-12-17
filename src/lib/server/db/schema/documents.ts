@@ -12,6 +12,7 @@ import {
 	uuid
 } from 'drizzle-orm/pg-core';
 import type { DocumentStatus, DocumentTier } from '../../../content-types';
+import { servicePrincipal } from './service-principals';
 import { staffUser } from './staff';
 
 // Re-exported so schema consumers need only one import; the values themselves
@@ -101,9 +102,17 @@ export const documentFile = pgTable(
 		uploadedByStaffId: uuid('uploaded_by_staff_id').references(() => staffUser.id, {
 			onDelete: 'set null'
 		}),
+		// No `ON DELETE`: a principal is never deleted, so its uploads keep naming it.
+		uploadedByServicePrincipalId: uuid('uploaded_by_service_principal_id').references(
+			() => servicePrincipal.id
+		),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
+		check(
+			'document_file_uploader_check',
+			sql`num_nonnulls(${table.uploadedByStaffId}, ${table.uploadedByServicePrincipalId}) <= 1`
+		),
 		uniqueIndex('document_file_version_idx').on(table.documentId, table.locale, table.version),
 		// Exactly one current file per (document, locale), enforced by the
 		// database rather than by the code that swaps them.

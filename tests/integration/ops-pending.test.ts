@@ -70,6 +70,7 @@ beforeAll(async () => {
 			title: 'Set test value',
 			summary: 'Set a test value.',
 			role: 'approver',
+			scope: null,
 			agent: 'confirm',
 			input: z.object({ key: z.string(), expected: z.string(), value: z.string() }),
 			output: z.object({ ok: z.boolean() }),
@@ -154,6 +155,7 @@ async function agentOf(staffId: string) {
 		.returning({ id: schema.oauthGrant.id });
 	grants.push(grant!.id);
 	return {
+		kind: 'staff' as const,
 		staffId,
 		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
 	};
@@ -602,6 +604,7 @@ describe('pending_actions.get', () => {
 	}
 	async function runGet(
 		actor: {
+			kind: 'staff';
 			staffId: string;
 			via: { kind: 'console' } | { kind: 'oauth'; grantId: string; clientHost: string };
 		},
@@ -642,7 +645,7 @@ describe('pending_actions.get', () => {
 	});
 
 	it('past expiresAt with no outcome it reads expired', async () => {
-		const { db, schema } = await modules();
+		const { db, schema, pending } = await modules();
 		const agent = await agentOf(await person());
 		const { id } = await pendingSet(agent);
 		await db
@@ -650,7 +653,13 @@ describe('pending_actions.get', () => {
 			.set({ expiresAt: new Date(Date.now() - 1000) })
 			.where(eq(schema.pendingAction.id, id));
 
-		expect(await get(agent, id)).toMatchObject({ state: 'expired', decidedAt: null });
+		try {
+			expect(await get(agent, id)).toMatchObject({ state: 'expired', decidedAt: null });
+		} finally {
+			// Expired here, so the lapsed row is not left for "expire marks actions
+			// older than 24 hours" to count: it sweeps every grant in `grants`.
+			await pending.expirePendingActions(db, new Date(), { grantIds: [agent.via.grantId] });
+		}
 	});
 
 	it('another grant gets not_found', async () => {
@@ -664,7 +673,9 @@ describe('pending_actions.get', () => {
 		const staffId = await person();
 		const { id } = await pendingSet(await agentOf(staffId));
 
-		expect(await caught(get({ staffId, via: { kind: 'console' } }, id))).toMatchObject({
+		expect(
+			await caught(get({ kind: 'staff', staffId, via: { kind: 'console' } }, id))
+		).toMatchObject({
 			code: 'not_found'
 		});
 	});
