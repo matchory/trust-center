@@ -2,13 +2,7 @@ import { isRedirect } from '@sveltejs/kit';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { applyHandleEnv } from '../helpers/hooks';
 
-/**
- * A download that did not happen is never recorded (red-team F-15). HEAD
- * transfers no body, and the framework answers it with a route's GET when the
- * route names no HEAD, so each download route names one that does nothing; and
- * "Download all" is not built for a navigation another site started. Each
- * answer here arrives before any database work, so none is needed.
- */
+// Each answer here arrives before any database work, so none is needed.
 beforeAll(applyHandleEnv);
 
 const routes = {

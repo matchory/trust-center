@@ -518,11 +518,7 @@ test('console page data is never served without a staff session, whatever the in
 	}
 });
 
-// The cookie-free half of the portal's promise, for the visitor who still
-// carries a staff cookie whose session has ended: the browser sends a
-// `__Host-` cookie on every path, so the first portal page after a lapse is a
-// public, shared-cacheable response. A Set-Cookie on it is what a cache that
-// stores such responses would replay to every other visitor.
+// A Set-Cookie on a cacheable portal page would be replayed to every visitor.
 test('a public page answers a stale session cookie without setting one', async ({ request }) => {
 	for (const path of ['/de', '/de/documents', '/sitemap.xml', '/branding.css']) {
 		const response = await request.get(path, {
@@ -534,10 +530,6 @@ test('a public page answers a stale session cookie without setting one', async (
 	}
 });
 
-// Console pages carry requester names, addresses and justifications. A 200
-// with no directive is one a shared cache may keep by heuristic (RFC 9111
-// §4.2.2), as the hook already says of 404s; the page data under the same
-// layout is no-store, and the HTML it renders must be too.
 test('a console page is never storable by a shared cache', async ({ page }) => {
 	await signInAsAdmin(page);
 	for (const path of [
@@ -555,8 +547,6 @@ test('a console page is never storable by a shared cache', async ({ page }) => {
 	}
 });
 
-// The hook's floor covers what the framework writes under /api/v2; the agent
-// surface is /mcp as well, and a preflight is answered before the floor runs.
 test("every answer on the agent surface is no-store, the framework's and the preflight included", async ({
 	request
 }) => {

@@ -41,7 +41,7 @@ async function modules() {
 beforeAll(async () => {
 	const { db, schema } = await modules();
 	staffId = await seedStaff(db);
-	// Agreements are an admin's (red-team F-03); `seedStaff` makes an approver.
+	// `seedStaff` makes an approver; agreements are an admin's.
 	await db.update(schema.staffUser).set({ role: 'admin' }).where(eq(schema.staffUser.id, staffId));
 });
 

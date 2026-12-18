@@ -88,9 +88,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 	{ path: '/admin', label: () => m.nav_overview(), group: 'work', icon: LayoutDashboard },
 	{ path: '/admin/requests', label: () => m.nav_requests(), group: 'work', icon: Inbox },
 	{ path: '/admin/grants', label: () => m.nav_grants(), group: 'work', icon: KeyRound },
-	// Admin only, as the hook's `ADMIN_ONLY_ROUTES` says (red-team F-03): rules
-	// and groups decide who gets what, agreements what requesters sign, and the
-	// requester pages hold erasure.
+	// Admin only, matching `ADMIN_ONLY_ROUTES`.
 	{ path: '/admin/rules', label: () => m.nav_rules(), role: 'admin', group: 'work', icon: Scale },
 	{
 		path: '/admin/groups',
@@ -179,7 +177,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 		group: 'settings',
 		icon: Bot
 	},
-	// Admin only, as the hook's `ADMIN_ONLY_ROUTES` says (red-team F-03).
+	// Admin only, matching `ADMIN_ONLY_ROUTES`.
 	{
 		path: '/admin/settings/branding',
 		label: () => m.admin_branding(),

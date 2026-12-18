@@ -63,8 +63,7 @@ afterAll(async () => {
 		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
 });
 
-// An admin: agreements are an admin's (red-team F-03), and `seedStaff` makes
-// an approver.
+// `seedStaff` makes an approver; agreements are an admin's.
 async function person(role: 'admin' | 'approver' = 'admin'): Promise<string> {
 	const { db, schema } = await modules();
 	const id = await seedStaff(db);
@@ -763,8 +762,6 @@ describe('agreement operations', () => {
 
 // The console names things, it does not slug them (12 Dec 2026): an agreement
 // is created from its name, and every sentence about it quotes the name.
-// What requesters sign is an admin's to write (red-team F-03). By role, so
-// MCP and /api/v2 hold the same boundary the console's hook does.
 describe('an approver and agreements', () => {
 	it.each([
 		['agreements.list', () => ({})],

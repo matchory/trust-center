@@ -25,13 +25,8 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async (event) => {
 	const { locals, request } = event;
 
-	// A navigation another site started is not the person asking: the
-	// requester cookie is `SameSite=Lax`, so a foreign page that sends the
-	// browser here would build the archive, record every file as downloaded in
-	// the requester's name and spend their allowance (red-team F-15). Sent to
-	// the access page instead, where the button is, before any work. Same-site
-	// counts as foreign too: a sibling subdomain is not this app. A browser
-	// that sends no fetch metadata is let through, as is a typed URL (`none`).
+	// The requester cookie is `SameSite=Lax`, so another site could otherwise
+	// log every file as downloaded in the requester's name (red-team F-15).
 	const site = request.headers.get('sec-fetch-site');
 	if (site === 'cross-site' || site === 'same-site') {
 		redirect(303, localizePath('/access', locals.locale));

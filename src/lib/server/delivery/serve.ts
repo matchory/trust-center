@@ -155,12 +155,8 @@ export async function serveDocumentFile(
 }
 
 /**
- * The download routes' answer to HEAD. The framework answers HEAD with a
- * route's GET when the route names none, and GET here reads, stamps and
- * records: a HEAD transfers no body, so no download happened, and none may be
- * logged (red-team F-15). Named on each route rather than left out, as the
- * public pack does, so the refusal does not rest on what the framework does
- * with a missing method.
+ * The download routes' answer to HEAD. The framework would otherwise run GET,
+ * which records a download that never happened (red-team F-15).
  */
 export function headRefused(): Response {
 	return new Response(null, { status: 405, headers: { allow: 'GET' } });

@@ -173,11 +173,7 @@ export const init: ServerInit = async () => {
 	}
 };
 
-/**
- * The routes a staff session belongs to: the console, the sign-in flow and the
- * authorization server, where a person signs in or consents. By the matched
- * route, as every other gate here is.
- */
+/** The routes a staff session belongs to: the console, sign-in and the authorization server. */
 function isStaffRoute(routeId: string | null): boolean {
 	return (
 		routeId !== null &&
@@ -275,23 +271,15 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 			};
 		} else if (isStaffRoute(event.route.id)) {
 			// As with the requester cookie below, every attribute must match the
-			// set or the deletion is rejected — see STAFF_COOKIE_OPTIONS.
-			//
-			// Only where staff sign in and work. The `__Host-` cookie is sent on
-			// every path, so the first portal page after a lapse would otherwise
-			// carry a Set-Cookie on a shared-cacheable answer, which a cache that
-			// stores such answers replays to every visitor (red-team F-11).
-			// Elsewhere the stale cookie is simply not a session.
+			// set or the deletion is rejected — see STAFF_COOKIE_OPTIONS. Only on
+			// staff routes: a Set-Cookie on a cacheable portal page would be replayed
+			// to every visitor (red-team F-11).
 			event.cookies.delete(SESSION_COOKIE, STAFF_COOKIE_OPTIONS);
 		}
 	}
 
-	// A form body from anyone without a staff session is bounded before any
-	// route parses it, so one anonymous request cannot hold the event loop
-	// (red-team F-26; see `form-limit.ts`). After the session lookup, because
-	// staff uploads are bounded by their own routes and `BODY_SIZE_LIMIT`; and
-	// not on the JSON API, which authenticates before it reads a body and
-	// bounds an upload by `MAX_UPLOAD_MB` itself.
+	// One anonymous form body must not hold the event loop (red-team F-26). Staff
+	// uploads and the JSON API bound their bodies themselves.
 	if (
 		!event.locals.staff &&
 		!event.route.id?.startsWith('/api/v2/') &&
@@ -346,10 +334,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		if (!contributorMayReach(event.route.id)) error(403, 'Forbidden');
 	}
 
-	// The approver's boundary, the same way: by the matched route, for every
-	// method, before any load or action runs. Per-route guards once decided
-	// this, and the routes that had none (erasure, rules, groups, agreements,
-	// Branding, Access) were an approver's (red-team F-03).
+	// The approver's boundary, by matched route for every method (red-team F-03).
 	if (event.locals.staff?.role === 'approver' && !approverMayReach(event.route.id)) {
 		error(403, 'This page is restricted to administrators.');
 	}
@@ -369,9 +354,8 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 			};
 		} else if (isAccessRoute(event.route.id)) {
 			// Every attribute must match how it was set, or the delete silently
-			// does nothing — see requesterCookieOptions. Only under `/access`,
-			// the cookie's own path, for the reason the staff cookie's deletion
-			// is scoped above: a public page never sets a cookie.
+			// does nothing — see requesterCookieOptions. Only under `/access`: a
+			// public page never sets a cookie.
 			event.cookies.delete(REQUESTER_SESSION_COOKIE, requesterCookieOptions(event.locals.locale));
 		}
 	}
@@ -421,8 +405,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		// The JSON API's own answers each say `no-store`; the ones the framework
 		// writes for it do not: a method it has no handler for, a body over the
 		// limit, a fault. By the matched route, as the agent gate is. The OpenAPI
-		// document sets its own directive and keeps it. `/mcp` too: its `PUT` is
-		// the framework's 405, which said nothing (red-team F-24).
+		// document sets its own directive and keeps it. `/mcp` too (red-team F-24).
 		if (
 			(event.route.id?.startsWith('/api/v2/') || event.route.id === '/mcp') &&
 			!response.headers.has('cache-control')
@@ -430,11 +413,8 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 			response.headers.set('cache-control', 'no-store');
 		}
 
-		// The console, sign-in and consent answer with a staff member's view:
-		// requester names, addresses, justifications. The framework marks their
-		// page data `private, no-store` and not the HTML it renders, and with no
-		// directive a shared cache may keep a 200 by heuristic (RFC 9111
-		// §4.2.2; red-team F-12). A route that sets its own directive keeps it.
+		// Staff pages carry requester data, and a 200 with no directive may be
+		// cached by heuristic (RFC 9111 §4.2.2; red-team F-12).
 		if (isStaffRoute(event.route.id) && !response.headers.has('cache-control')) {
 			response.headers.set('cache-control', 'private, no-store');
 		}

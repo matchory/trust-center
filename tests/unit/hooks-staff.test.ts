@@ -2,12 +2,7 @@ import { isHttpError } from '@sveltejs/kit';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { applyHandleEnv, fakeEvent, fakeResolve } from '../helpers/hooks';
 
-/**
- * What `handle` does with a staff session cookie, decided by the route the
- * router matched: which console routes each role reaches, where a stale
- * cookie is cleared, and which answers no shared cache may store. The session
- * lookup is stubbed by token, so no database is needed.
- */
+// The session lookup is stubbed by token, so no database is needed.
 vi.mock('../../src/lib/server/auth/session', async (original) => ({
 	...(await original<typeof import('../../src/lib/server/auth/session')>()),
 	validateStaffSession: vi.fn(async (_db: unknown, token: string) =>
@@ -20,8 +15,7 @@ vi.mock('../../src/lib/server/auth/session', async (original) => ({
 	)
 }));
 
-// Agents on, so the consent page and `/oauth` reach the session work rather
-// than the agent gate's 404.
+// Agents on, so these routes are not the agent gate's 404.
 beforeAll(() => {
 	applyHandleEnv();
 	process.env.MCP_ENABLED = 'true';
@@ -71,8 +65,6 @@ async function statusOf(run: Response | Promise<Response>): Promise<number> {
 	}
 }
 
-// The owner's approver boundary (red-team F-03): these families are an
-// admin's, every route below them and every method.
 const ADMIN_ONLY: [string, string][] = [
 	['/de/admin/requesters', '/(admin)/admin/requesters'],
 	['/de/admin/requesters/x', '/(admin)/admin/requesters/[id=uuid]'],
@@ -148,9 +140,6 @@ describe('handle: the approver boundary', () => {
 });
 
 describe('handle: a stale staff cookie', () => {
-	// The portal is cookie-free and shared-cacheable: a deletion header there is
-	// what a cache that stores such answers would replay to every visitor
-	// (red-team F-11).
 	it.each([
 		['/de', '/(portal)'],
 		['/de/documents', '/(portal)/documents'],
@@ -183,8 +172,6 @@ describe('handle: a stale staff cookie', () => {
 });
 
 describe('handle: console answers and shared caches', () => {
-	// A console page carries requester names and addresses; with no directive a
-	// shared cache may keep a 200 by heuristic (red-team F-12).
 	it.each([
 		['/de/admin/requests', '/(admin)/admin/requests'],
 		['/de/admin/grants', '/(admin)/admin/grants'],

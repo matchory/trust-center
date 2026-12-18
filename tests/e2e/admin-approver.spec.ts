@@ -10,15 +10,8 @@ import { signInAsApprover } from '../helpers/admin';
 import { SeededRows, seedAgreement } from '../setup/fixtures';
 
 /**
- * The approver's boundary: requester erasure, Settings → Branding and Access,
- * access rules, access groups and agreements are an admin's, and an approver
- * is refused each of them by route and by action, not only by a navigation
- * that leaves them out. An `app` spec: every row it reads or posts to is one
- * it seeded, and every body it posts to a shared setting is one the setting
- * would refuse, so nothing global changes whichever way the guard answers.
- *
- * Each case asserts the refusal arriving (403) for the page and for each
- * action, softly, so a failure names every surface that answered.
+ * An `app` spec: it posts only to rows it seeded, and only bodies a shared
+ * setting would refuse, so nothing global changes whichever way the guard answers.
  */
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
@@ -43,8 +36,7 @@ test.beforeAll(async () => {
 	});
 	requesterId = person.id;
 	seeded.requesters.push(requesterId);
-	// A pattern no requester in any other spec can match, so the rule decides
-	// nothing anywhere else while it exists.
+	// A pattern no other spec's requester matches.
 	ruleId = await createRule(db, {
 		pattern: `*.approver-boundary-${suffix}.example`,
 		action: 'auto_approve',
@@ -112,7 +104,6 @@ test('an approver is refused requester erasure by route and by action', async ({
 test('an approver is refused Settings → Branding by route and by action', async ({ page }) => {
 	await signInAsApprover(page);
 
-	// A colour the setting refuses: should the action run, it saves nothing.
 	await expectRefused(
 		page,
 		['/en/admin/settings/branding'],
@@ -123,7 +114,6 @@ test('an approver is refused Settings → Branding by route and by action', asyn
 test('an approver is refused Settings → Access by route and by action', async ({ page }) => {
 	await signInAsApprover(page);
 
-	// A grant length the setting refuses: should the action run, it saves nothing.
 	await expectRefused(
 		page,
 		['/en/admin/settings/access'],

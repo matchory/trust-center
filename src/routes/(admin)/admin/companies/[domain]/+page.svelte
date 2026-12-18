@@ -23,8 +23,7 @@
 			<DescriptionList>
 				{#each data.detail.requesters as person (person.id)}
 					<dt>
-						<!-- A link for an admin only: the requester pages answer an
-						     approver 403 (ADMIN_ONLY_ROUTES). -->
+						<!-- Requester pages are admin only. -->
 						{#if data.staff.role === 'admin'}
 							<a
 								href={localizePath(`/admin/requesters/${person.id}`, data.locale)}

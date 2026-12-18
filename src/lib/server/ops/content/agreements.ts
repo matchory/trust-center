@@ -161,10 +161,7 @@ const audited = (ctx: OpContext, subjectType: string, id: string) => ({
 
 // --- Templates --------------------------------------------------------------
 
-// Every agreement operation is an admin's, reads included: the console's
-// agreement pages are (`ADMIN_ONLY_ROUTES`, red-team F-03), and an approver's
-// agent must not read or write through MCP or /api/v2 what the console refuses
-// the approver. The role is the person's; a service principal is held by scope.
+// Admin only, reads included, matching the console's `ADMIN_ONLY_ROUTES`.
 
 export const listAgreements = defineOperation({
 	name: 'agreements.list',

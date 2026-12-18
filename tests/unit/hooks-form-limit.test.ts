@@ -1,13 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { applyHandleEnv, fakeEvent } from '../helpers/hooks';
 
-/**
- * A form body from someone with no staff session is bounded before anything
- * parses it (red-team F-26): the runtime's urlencoded parser takes time
- * quadratic in the number of value-less fields, and one request of a megabyte
- * held the event loop for seconds. Staff upload routes and the JSON API keep
- * their own, larger limits.
- */
 vi.mock('../../src/lib/server/auth/session', async (original) => ({
 	...(await original<typeof import('../../src/lib/server/auth/session')>()),
 	validateStaffSession: vi.fn(async (_db: unknown, token: string) =>
@@ -20,8 +13,7 @@ vi.mock('../../src/lib/server/auth/session', async (original) => ({
 	)
 }));
 
-// Agents on, so the token endpoint and the JSON API reach the hook's checks
-// rather than the agent gate's 404.
+// Agents on, so these routes are not the agent gate's 404.
 beforeAll(() => {
 	applyHandleEnv();
 	process.env.MCP_ENABLED = 'true';
@@ -97,7 +89,6 @@ describe('handle: anonymous form bodies', () => {
 		expect(resolve).not.toHaveBeenCalled();
 	});
 
-	// Content-Length is only a hint: a chunked body declares none.
 	it('counts what arrives when no length is declared', async () => {
 		const handle = await loadHandle();
 		const resolve = parsingRoute();
@@ -113,7 +104,6 @@ describe('handle: anonymous form bodies', () => {
 		expect(resolve).not.toHaveBeenCalled();
 	});
 
-	// Small in bytes and still many fields: the count is bounded on its own.
 	it('refuses a small body of too many fields', async () => {
 		const handle = await loadHandle();
 		const resolve = parsingRoute();
@@ -145,7 +135,6 @@ describe('handle: anonymous form bodies', () => {
 		expect(response.status).toBe(413);
 	});
 
-	// The check reads a copy: the route still parses the body it was sent.
 	it('lets an ordinary form through, readable by the route', async () => {
 		const handle = await loadHandle();
 		const resolve = parsingRoute();
@@ -161,8 +150,6 @@ describe('handle: anonymous form bodies', () => {
 		expect(await response.text()).toBe('someone@example.com');
 	});
 
-	// The JSON API authenticates before it reads a body, and bounds an upload
-	// by MAX_UPLOAD_MB itself.
 	it('leaves a JSON API upload to the API', async () => {
 		const handle = await loadHandle();
 		const resolve = vi.fn(async () => new Response(null, { status: 201 }));
@@ -181,7 +168,6 @@ describe('handle: anonymous form bodies', () => {
 		expect(resolve).toHaveBeenCalledOnce();
 	});
 
-	// A staff upload is bounded by MAX_UPLOAD_MB and BODY_SIZE_LIMIT, not here.
 	it('leaves a staff member’s upload to the route', async () => {
 		const handle = await loadHandle();
 		const resolve = vi.fn(async () => new Response(null, { status: 200 }));

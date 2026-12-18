@@ -139,9 +139,6 @@ describe('with agents on', () => {
 	});
 });
 
-// Every answer on the agent surface is no-store: the framework's own 405 for
-// a method `/mcp` has no handler for, and a preflight, which is answered
-// before the floor that marks the rest (red-team F-24).
 describe('no-store on the agent surface', () => {
 	it.each(['PUT', 'PATCH'])('marks the framework’s %s 405 on /mcp', async (method) => {
 		const handle = await handleWith(true);

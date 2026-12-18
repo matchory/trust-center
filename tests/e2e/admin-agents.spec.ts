@@ -248,8 +248,7 @@ test('rejecting a pending action leaves the control unpublished', async ({ page 
 });
 
 // What requesters would sign is the text, which the description does not
-// carry. The agent wrote it, so it arrives as the characters it sent. An
-// admin's: agreements are refused to an approver (red-team F-03).
+// carry. The agent wrote it, so it arrives as the characters it sent.
 test('a pending change to an agreement text shows the text, as text', async ({ page }) => {
 	const me = await signedIn(page, 'admin');
 	const grant = await grantFor(me);

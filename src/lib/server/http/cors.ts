@@ -64,12 +64,7 @@ export function agentCorsMethods(routeId: string | null): string | null {
 	return (routeId !== null && AGENT_CORS_METHODS[routeId]) || null;
 }
 
-/**
- * The answer to a preflight on an agent route. `no-store` as every answer on
- * the agent surface is (red-team F-24): it is answered before the hook's floor
- * runs. How long a browser keeps the preflight is `access-control-max-age`'s
- * to say, which `cache-control` does not touch.
- */
+/** The answer to a preflight on an agent route. `no-store` set here: it skips the hook's floor. */
 export function agentPreflight(methods: string): Response {
 	return new Response(null, {
 		status: 204,

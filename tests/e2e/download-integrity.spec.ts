@@ -15,11 +15,7 @@ import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers
 import { blankPdf } from '../helpers/pdf';
 import { storage } from '../helpers/theme';
 
-/**
- * What the log says left through the download routes. Which methods reach a
- * GET handler is decided by the framework in front of the routes, so it is
- * held over HTTP against the built server.
- */
+// Over HTTP: which methods reach a GET handler is the framework's decision.
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -108,7 +104,6 @@ test('a request that downloads nothing records no download', async ({ page, cont
 	const gated = seed.ready[0]!.fileId;
 	const bundled = seed.ready.map((doc) => doc.fileId);
 
-	// HEAD transfers no body, so no download happened and none may be logged.
 	let before = await downloadEvents([pub.fileId]);
 	await page.request.head(`/api/documents/${pub.fileId}`);
 	expect.soft(await downloadEvents([pub.fileId]), 'HEAD /api/documents/{fileId}').toBe(before);
@@ -121,7 +116,6 @@ test('a request that downloads nothing records no download', async ({ page, cont
 	await page.request.head('/en/access/documents/all');
 	expect.soft(await downloadEvents(bundled), 'HEAD /en/access/documents/all').toBe(before);
 
-	// A navigation another site started is not the person asking for the archive.
 	before = await downloadEvents(bundled);
 	await page.request.get('/en/access/documents/all', {
 		headers: { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' }
@@ -130,8 +124,7 @@ test('a request that downloads nothing records no download', async ({ page, cont
 		.soft(await downloadEvents(bundled), 'cross-site GET /en/access/documents/all')
 		.toBe(before);
 
-	// Positive control: a real download is recorded at once, so the counts
-	// above were read after the requests had done whatever they were going to.
+	// A real download is recorded at once, so the counts above were not read too early.
 	before = await downloadEvents([gated]);
 	const real = await page.request.get(`/en/access/documents/${gated}`);
 	expect(real.status()).toBe(200);
