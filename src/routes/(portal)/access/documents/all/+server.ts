@@ -50,7 +50,10 @@ export const GET: RequestHandler = async (event) => {
 		limit: 10,
 		windowSeconds: 3600
 	});
-	if (!limited.allowed) error(429, 'Too many requests');
+	if (!limited.allowed) {
+		event.setHeaders({ 'retry-after': String(limited.retryAfterSeconds) });
+		error(429, 'Too many requests');
+	}
 
 	const requester = locals.requester;
 	if (!requester) error(404, 'Not found');
@@ -62,7 +65,10 @@ export const GET: RequestHandler = async (event) => {
 		limit: 10,
 		windowSeconds: 3600
 	});
-	if (!perRequester.allowed) error(429, 'Too many requests');
+	if (!perRequester.allowed) {
+		event.setHeaders({ 'retry-after': String(perRequester.retryAfterSeconds) });
+		error(429, 'Too many requests');
+	}
 
 	// The same list the page drew its links from, so the archive holds what the
 	// page offered and nothing else.

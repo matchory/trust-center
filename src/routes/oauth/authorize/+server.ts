@@ -23,7 +23,10 @@ export const GET: RequestHandler = async (event) => {
 		limit: AUTHORIZE_LIMIT_PER_MINUTE,
 		windowSeconds: 60
 	});
-	if (!limited.allowed) error(429, 'Too many requests');
+	if (!limited.allowed) {
+		event.setHeaders({ 'retry-after': String(limited.retryAfterSeconds) });
+		error(429, 'Too many requests');
+	}
 
 	try {
 		await validateAuthorizeRequest(getDb(), url.searchParams);

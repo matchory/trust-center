@@ -114,7 +114,9 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 		windowSeconds: 60
 	});
 	if (!limited.allowed)
-		return problemResponse(routeProblem('rate-limited'), { 'retry-after': '60' });
+		return problemResponse(routeProblem('rate-limited'), {
+			'retry-after': String(limited.retryAfterSeconds)
+		});
 
 	// Disabled is a dead token, as at `/mcp`; the runner reads the person again.
 	// A principal has no person: `verifyAccessToken` has already refused a

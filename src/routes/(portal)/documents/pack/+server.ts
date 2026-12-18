@@ -99,7 +99,10 @@ async function packFileIds(event: RequestEvent, ip: string | null): Promise<stri
 		limit: 10,
 		windowSeconds: 3600
 	});
-	if (!limited.allowed) error(429, 'Too many requests');
+	if (!limited.allowed) {
+		event.setHeaders({ 'retry-after': String(limited.retryAfterSeconds) });
+		error(429, 'Too many requests');
+	}
 
 	const categories = await listPortalDocuments(db, {
 		locale: event.locals.locale,

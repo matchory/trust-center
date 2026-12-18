@@ -1948,7 +1948,9 @@ endpoint and change nothing. See *Labels and facts* below before you mint one.
 
 One token may make `API_RATE_LIMIT_PER_MINUTE` authenticated calls a minute —
 120 unless you say otherwise, counted **per token** rather than per deployment.
-Past it every call answers `429` and names the seconds left in the window. The
+Past it every call answers `429`, with the seconds left in the window in a
+`Retry-After` header, which is what a client that backs off should read; the
+body names the same number for a person reading a log. The
 window is a fixed minute; only the budget is a setting.
 
 The counter is one row in Postgres, keyed by a hash of the token id, so it

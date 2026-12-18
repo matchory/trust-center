@@ -105,6 +105,8 @@ export async function requireToken(
 		windowSeconds: RATE_LIMIT_WINDOW_SECONDS
 	});
 	if (!limit.allowed) {
+		// `error()` cannot carry headers; `setHeaders` reaches error responses too.
+		event.setHeaders({ 'retry-after': String(limit.retryAfterSeconds) });
 		error(429, `rate limited; retry after ${limit.retryAfterSeconds}s`);
 	}
 

@@ -32,7 +32,10 @@ export const GET: RequestHandler = async (event) => {
 		limit: 120,
 		windowSeconds: 3600
 	});
-	if (!limited.allowed) error(429, 'Too many requests');
+	if (!limited.allowed) {
+		event.setHeaders({ 'retry-after': String(limited.retryAfterSeconds) });
+		error(429, 'Too many requests');
+	}
 
 	const requester = locals.requester;
 	if (!requester) error(404, 'Not found');
