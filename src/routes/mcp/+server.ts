@@ -108,7 +108,11 @@ export const POST: RequestHandler = async (event) => {
 	if (!limited.allowed) {
 		return new Response(JSON.stringify({ error: 'rate_limited' }), {
 			status: 429,
-			headers: { ...NO_STORE, 'content-type': 'application/json', 'retry-after': '60' }
+			headers: {
+				...NO_STORE,
+				'content-type': 'application/json',
+				'retry-after': String(limited.retryAfterSeconds)
+			}
 		});
 	}
 	if (malformed) return rpcError(400, -32700, 'Parse error: Invalid JSON');

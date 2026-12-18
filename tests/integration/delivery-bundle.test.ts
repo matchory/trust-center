@@ -716,12 +716,16 @@ describe('the end date the page states', () => {
 });
 
 describe('GET /access/documents/all', () => {
-	async function get(holder: Holder | null) {
+	async function get(
+		holder: Holder | null,
+		setHeaders?: (headers: Record<string, string>) => void
+	) {
 		const { GET } = await import('../../src/routes/(portal)/access/documents/all/+server');
 		return GET(
 			fakeRequestEvent({
 				params: {},
 				locals: { locale: 'de', requester: holder },
+				setHeaders,
 				// Its own address per call, so this file never exhausts its own bucket.
 				clientAddress: await address('download-all:ip')
 			}) as Parameters<typeof GET>[0]
@@ -795,7 +799,13 @@ describe('GET /access/documents/all', () => {
 		for (let attempt = 0; attempt < 10; attempt++) {
 			await expect(get(holder)).rejects.toMatchObject({ status: 404 });
 		}
-		await expect(get(holder)).rejects.toMatchObject({ status: 429 });
+		const headers: Record<string, string> = {};
+		await expect(get(holder, (set) => Object.assign(headers, set))).rejects.toMatchObject({
+			status: 429
+		});
+		const wait = Number(headers['retry-after']);
+		expect(wait).toBeGreaterThan(0);
+		expect(wait).toBeLessThanOrEqual(3600);
 	});
 
 	// BUNDLE_CONCURRENCY per process: past it, the person is sent back to the

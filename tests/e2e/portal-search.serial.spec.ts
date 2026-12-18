@@ -210,6 +210,7 @@ test('the 61st search in a minute from one address is refused with a message', a
 	const response = await page.goto('/en/search?q=penetr');
 	expect(response?.status()).toBe(429);
 	expect(response?.headers()['cache-control']).toContain('no-store');
+	expect(Number(response?.headers()['retry-after'])).toBeGreaterThan(0);
 	await expect(page.getByTestId('search-throttled')).toHaveText(
 		'Too many searches. Please wait a minute.'
 	);

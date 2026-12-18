@@ -18,6 +18,8 @@ export function fakeRequestEvent<Params extends Partial<Record<string, string>>>
 	headers?: Record<string, string>;
 	clientAddress?: string | null;
 	url?: string;
+	/** What a rate-limit refusal names its wait through; a no-op unless a test reads it. */
+	setHeaders?: (headers: Record<string, string>) => void;
 }): RequestEvent<Params> {
 	const url = new URL(input.url ?? 'https://trust.example.com/');
 
@@ -26,6 +28,7 @@ export function fakeRequestEvent<Params extends Partial<Record<string, string>>>
 		url,
 		request: new Request(url, { headers: input.headers ?? {} }),
 		locals: (input.locals ?? {}) as App.Locals,
+		setHeaders: input.setHeaders ?? (() => {}),
 		// `clientIp` catches the throw and falls back to null, which is the
 		// behaviour a misconfigured ADDRESS_HEADER produces in production — so
 		// `clientAddress: null` exercises a real path rather than an invented one.

@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
  * route stops at its address limit with nothing written, and the refusal
  * arriving is what shows the case reached the limiter it names.
  */
-const seen = vi.hoisted(() => ({ keys: [] as string[] }));
+const seen = vi.hoisted(() => ({ keys: [] as string[], headers: {} as Record<string, string> }));
 
 vi.mock('../../src/lib/server/ratelimit', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../src/lib/server/ratelimit')>();
@@ -21,7 +21,9 @@ vi.mock('../../src/lib/server/ratelimit', async (importOriginal) => {
 		consumeRateLimit: async (_db: unknown, input: { key: string }) => {
 			const addressKeyed = /^[a-z-]+:ip:/.test(input.key);
 			if (addressKeyed) seen.keys.push(input.key);
-			return { allowed: !addressKeyed, retryAfterSeconds: addressKeyed ? 60 : 0 };
+			// Not the window: a route that hardcodes the window instead of passing
+			// this through is what the Retry-After case below catches.
+			return { allowed: !addressKeyed, retryAfterSeconds: addressKeyed ? 37 : 0 };
 		}
 	};
 });
@@ -65,7 +67,7 @@ function event({ ip, path = '/de', form, locals = {}, params = {} }: Call) {
 		locals: { locale: 'de', pathLocale: 'de', requester: null, ...locals } as App.Locals,
 		route: { id: null },
 		getClientAddress: () => ip,
-		setHeaders: () => {},
+		setHeaders: (headers: Record<string, string>) => Object.assign(seen.headers, headers),
 		parent: async () => ({})
 	} as never;
 }
@@ -135,6 +137,7 @@ const FAMILIES: Record<string, (ip: string) => Promise<unknown>> = {
 async function keyFor(family: string, ip: string): Promise<string> {
 	const scope = family.split(' ')[0]!;
 	seen.keys.length = 0;
+	seen.headers = {};
 	const outcome = await FAMILIES[family]!(ip).catch((thrown: unknown) => thrown);
 	expect(refused(outcome)).toBe(true);
 	const keys = seen.keys.filter((key) => key.startsWith(`${scope}:`));
@@ -147,6 +150,26 @@ function refused(outcome: unknown): boolean {
 	const shape = outcome as { status?: number; failed?: boolean } | null;
 	return shape?.status === 429 || shape?.failed === true;
 }
+
+/**
+ * The endpoints answer a refusal with the wait in `Retry-After`. Not the form
+ * actions: their 429 re-renders a form for a person, who reads the page.
+ */
+const ENDPOINTS = [
+	'download:ip',
+	'download:ip (acceptance record)',
+	'download-all:ip',
+	'public-pack:ip',
+	'search:ip',
+	'oauth-authorize:ip'
+];
+
+describe.each(ENDPOINTS)('%s', (family) => {
+	it('names the wait left in Retry-After', async () => {
+		await keyFor(family, '198.51.100.30');
+		expect(seen.headers['retry-after']).toBe('37');
+	});
+});
 
 describe.each(Object.keys(FAMILIES))('%s', (family) => {
 	it('counts two addresses in one IPv6 /64 as one client', async () => {

@@ -24,7 +24,10 @@ export const load: PageServerLoad = async (event) => {
 	});
 	// `error()` rather than a flag: a load cannot set a status of its own. The
 	// code is what the portal's error page words this refusal by (+error.svelte).
-	if (!limited.allowed) error(429, 'Too many searches', { code: 'search-throttled' });
+	if (!limited.allowed) {
+		event.setHeaders({ 'retry-after': String(limited.retryAfterSeconds) });
+		error(429, 'Too many searches', { code: 'search-throttled' });
+	}
 
 	const [{ sections }, result] = await Promise.all([
 		event.parent(),

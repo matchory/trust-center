@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import type { RequestEvent } from '@sveltejs/kit';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -889,7 +889,9 @@ describe('/mcp', () => {
 	});
 
 	it('requests over MCP_RATE_LIMIT_PER_MINUTE get 429', async () => {
-		const { token } = await connected();
+		const { db, schema } = await modules();
+		const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+		const { grantId, token } = await connected();
 		const call = () =>
 			route(
 				new Request(`${BASE}/mcp`, {
@@ -903,7 +905,18 @@ describe('/mcp', () => {
 				})
 			);
 		for (let i = 0; i < RATE_LIMIT; i++) expect((await call()).status).not.toBe(429);
-		expect((await call()).status).toBe(429);
+
+		// Half the window gone, so the wait left is distinct from the window.
+		await db
+			.update(schema.rateLimit)
+			.set({ windowStart: sql`now() - interval '30 seconds'` })
+			.where(eq(schema.rateLimit.key, rateLimitKey('mcp:grant', grantId)));
+
+		const refused = await call();
+		expect(refused.status).toBe(429);
+		const wait = Number(refused.headers.get('retry-after'));
+		expect(wait).toBeGreaterThan(0);
+		expect(wait).toBeLessThanOrEqual(30);
 	});
 
 	// The transport takes up to a hundred messages in one request, so a limit
