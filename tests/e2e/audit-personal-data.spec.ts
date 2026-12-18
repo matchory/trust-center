@@ -92,7 +92,9 @@ test("a requester's name, company, address and justification stay out of audit m
 	await page.fill('input[name="name"]', `Name ${MARK}`);
 	await page.fill('input[name="company"]', `Company ${MARK}`);
 	await page.fill('textarea[name="justification"]', `Reason ${MARK}`);
-	await page.getByTestId('request-everything').check();
+	// Its own document, not everything: another spec's agreement-gated document would send a
+	// blanket to review instead of the rule.
+	await page.getByTestId(`request-document-${SLUG}`).check();
 	await page.getByTestId('request-submit').click();
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 
