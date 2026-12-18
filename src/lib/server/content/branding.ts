@@ -57,7 +57,6 @@ const schema = z.object({
 
 export type Branding = z.infer<typeof schema>;
 
-/** Branding without its storage keys, for page data (spec §6.5). */
 export function pageBranding(branding: Branding) {
 	const { logoStorageKey, darkLogoStorageKey, fonts, ...rest } = branding;
 	return {

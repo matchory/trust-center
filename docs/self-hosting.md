@@ -951,15 +951,6 @@ canonical URLs, the sitemap and the OIDC redirect; the adapter never reads it. T
 two can disagree, and when they do, `BASE_URL` is what appears in links while
 `ORIGIN` is what decides whether a POST is accepted.
 
-### Leave the app's `Content-Security-Policy` alone
-
-Every response carries its own policy. Logos, typefaces and documents leave
-with a sandboxing one, because these are files staff upload, and an SVG logo
-can carry script. Your proxy or CDN may *add* a policy, since browsers enforce
-every policy they receive, but it must never *replace* the app's: nginx's
-`proxy_hide_header Content-Security-Policy`, or a CDN rule that sets the
-header, lets an uploaded SVG run script in the trust center's origin.
-
 ### Caddy
 
 ```caddy
