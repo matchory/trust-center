@@ -173,6 +173,25 @@ export const init: ServerInit = async () => {
 };
 
 /**
+ * The routes a staff session belongs to: the console, the sign-in flow and the
+ * authorization server, where a person signs in or consents. By the matched
+ * route, as every other gate here is.
+ */
+function isStaffRoute(routeId: string | null): boolean {
+	return (
+		routeId !== null &&
+		(routeId.startsWith('/(admin)/') ||
+			routeId.startsWith('/auth/') ||
+			routeId.startsWith('/oauth/'))
+	);
+}
+
+/** The gated subtree the requester cookie is scoped to. */
+function isAccessRoute(routeId: string | null): boolean {
+	return routeId === '/(portal)/access' || (routeId?.startsWith('/(portal)/access/') ?? false);
+}
+
+/**
  * Everything `handle` did before instrumentation, unchanged and at its original
  * indentation: the span belongs around this, not woven through it.
  */
@@ -253,9 +272,15 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 				name: session.user.name,
 				role
 			};
-		} else {
+		} else if (isStaffRoute(event.route.id)) {
 			// As with the requester cookie below, every attribute must match the
 			// set or the deletion is rejected — see STAFF_COOKIE_OPTIONS.
+			//
+			// Only where staff sign in and work. The `__Host-` cookie is sent on
+			// every path, so the first portal page after a lapse would otherwise
+			// carry a Set-Cookie on a shared-cacheable answer, which a cache that
+			// stores such answers replays to every visitor (red-team F-11).
+			// Elsewhere the stale cookie is simply not a session.
 			event.cookies.delete(SESSION_COOKIE, STAFF_COOKIE_OPTIONS);
 		}
 	}
@@ -324,9 +349,11 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 				name: session.requester.name,
 				company: session.requester.company
 			};
-		} else {
+		} else if (isAccessRoute(event.route.id)) {
 			// Every attribute must match how it was set, or the delete silently
-			// does nothing — see requesterCookieOptions.
+			// does nothing — see requesterCookieOptions. Only under `/access`,
+			// the cookie's own path, for the reason the staff cookie's deletion
+			// is scoped above: a public page never sets a cookie.
 			event.cookies.delete(REQUESTER_SESSION_COOKIE, requesterCookieOptions(event.locals.locale));
 		}
 	}

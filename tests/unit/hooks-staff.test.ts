@@ -146,3 +146,38 @@ describe('handle: the approver boundary', () => {
 		expect(resolve).toHaveBeenCalledOnce();
 	});
 });
+
+describe('handle: a stale staff cookie', () => {
+	// The portal is cookie-free and shared-cacheable: a deletion header there is
+	// what a cache that stores such answers would replay to every visitor
+	// (red-team F-11).
+	it.each([
+		['/de', '/(portal)'],
+		['/de/documents', '/(portal)/documents'],
+		['/sitemap.xml', '/sitemap.xml'],
+		['/branding.css', '/branding.css'],
+		['/api/documents/x', '/api/documents/[fileId=uuid]'],
+		['/nowhere', null]
+	])('is left alone on %s', async (path, id) => {
+		const handle = await loadHandle();
+		const { event, remove } = staffEvent(path, id, 'stale');
+
+		await handle({ event, resolve: fakeResolve() });
+
+		expect(remove).not.toHaveBeenCalled();
+		expect(event.locals.staff).toBeNull();
+	});
+
+	it.each([
+		['/de/admin/requests', '/(admin)/admin/requests'],
+		['/auth/login', '/auth/login'],
+		['/oauth/authorize', '/oauth/authorize']
+	])('is cleared on %s, where staff sign in', async (path, id) => {
+		const handle = await loadHandle();
+		const { event, remove } = staffEvent(path, id, 'stale');
+
+		await statusOf(handle({ event, resolve: fakeResolve() }));
+
+		expect(remove).toHaveBeenCalledWith('__Host-tc_staff_session', expect.anything());
+	});
+});

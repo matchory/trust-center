@@ -20,6 +20,7 @@ import {
 import { createAnswer, setAnswerTranslation } from '../../src/lib/server/content/answers';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
+import { SESSION_COOKIE } from '../../src/lib/server/auth/session';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is not set — see .env.example');
@@ -514,5 +515,21 @@ test('console page data is never served without a staff session, whatever the in
 			expect.soft(response.status(), `${url} must answer`).toBeLessThan(500);
 			expect.soft(body.includes('"type":"data"'), `${url} served data anonymously`).toBe(false);
 		}
+	}
+});
+
+// The cookie-free half of the portal's promise, for the visitor who still
+// carries a staff cookie whose session has ended: the browser sends a
+// `__Host-` cookie on every path, so the first portal page after a lapse is a
+// public, shared-cacheable response. A Set-Cookie on it is what a cache that
+// stores such responses would replay to every other visitor.
+test('a public page answers a stale session cookie without setting one', async ({ request }) => {
+	for (const path of ['/de', '/de/documents', '/sitemap.xml', '/branding.css']) {
+		const response = await request.get(path, {
+			headers: { cookie: `${SESSION_COOKIE}=stale-${crypto.randomUUID()}` },
+			maxRedirects: 0
+		});
+		expect.soft(response.status(), `${path} must render`).toBe(200);
+		expect.soft(response.headers()['set-cookie'], `${path} must set no cookie`).toBeUndefined();
 	}
 });
