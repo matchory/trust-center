@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { MarkdownNotInSubset, parseAgreementBody } from '../../../markdown/subset';
 import { translationAction } from '../../admin/actions';
@@ -33,6 +33,7 @@ import { OpError } from '../errors';
 import {
 	AGREEMENT_BODY_MAX,
 	auditName,
+	changesOf,
 	createSlug,
 	expectedUpdatedAt,
 	lockCurrent,
@@ -41,6 +42,8 @@ import {
 	namesOf,
 	pinUpdatedAt,
 	readTranslationInput,
+	reviewedChange,
+	reviewedText,
 	textField,
 	translationsInput,
 	withIsoUpdatedAt
@@ -163,6 +166,24 @@ const audited = (ctx: OpContext, subjectType: string, id: string) => ({
 
 // Admin only, reads included, matching the console's `ADMIN_ONLY_ROUTES`.
 
+/** Published once any version has been, since requesters may be asked to sign it. */
+async function templateCurrent(ctx: OpContext, id: string) {
+	const [row] = await ctx.db
+		.select({ slug: ndaTemplate.slug, updatedAt: ndaTemplate.updatedAt })
+		.from(ndaTemplate)
+		.where(eq(ndaTemplate.id, id));
+	if (!row) return null;
+	const published = await ctx.db.$count(
+		ndaTemplateVersion,
+		and(eq(ndaTemplateVersion.templateId, id), isNotNull(ndaTemplateVersion.effectiveFrom))
+	);
+	return {
+		...row,
+		published: published > 0,
+		label: named(await namesOfTemplate(ctx.db, id), ctx.locale, row.slug)
+	};
+}
+
 export const listAgreements = defineOperation({
 	name: 'agreements.list',
 	title: 'List agreements',
@@ -226,13 +247,25 @@ export const createAgreement = defineOperation({
 export const updateAgreement = defineOperation({
 	name: 'agreements.update',
 	title: 'Update agreement',
-	summary: "Change an agreement template's slug.",
+	summary:
+		"Change an agreement template's slug. When an admin has put agreements under review, a change to one with a published version waits for your person.",
 	role: 'admin',
 	scope: 'content:write',
 	agent: 'allowed',
 	uniqueField: 'slug',
 	input: templateSchema.extend({ id: z.string().uuid(), expectedUpdatedAt }),
 	output: templateAdmin,
+	current: (ctx, input) => templateCurrent(ctx, input.id),
+	review: {
+		type: 'agreements',
+		when: (input, current) => !!current?.published && input.slug !== current.slug
+	},
+	describe: (input, current) =>
+		reviewedChange(
+			`published agreement ${current!.label}`,
+			changesOf(input, current!, { slug: 'web address' })
+		),
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
 		await updateTemplate(ctx.db, input.id, { slug: input.slug });
@@ -252,12 +285,20 @@ export const setAgreementTranslations = defineOperation({
 	name: 'agreements.set_translations',
 	title: 'Set agreement translations',
 	summary:
-		"Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged.",
+		"Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged. When an admin has put agreements under review, a change to one with a published version waits for your person.",
 	role: 'admin',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: templateAdmin,
+	current: (ctx, input) => templateCurrent(ctx, input.id),
+	review: { type: 'agreements', when: (_input, current) => !!current?.published },
+	describe: (input, current) =>
+		reviewedText(
+			`published agreement ${current?.label ?? input.id}`,
+			readTranslations(input.translations).keys()
+		),
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
 		const values = readTranslations(input.translations);

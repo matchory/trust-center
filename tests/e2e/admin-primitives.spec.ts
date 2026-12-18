@@ -180,21 +180,12 @@ test('the Requests entry carries a count when something is waiting', async ({ pa
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/requests');
 
-	// This file's own pending request is waiting, so the badge must be there.
-	// An absence assertion could not fail here — `toHaveCount(0)` is satisfied
-	// the instant it is evaluated — so this asserts the badge arrives.
-	//
-	// Visibility rather than the number: the count is deployment-wide and other
-	// workers are seeding requests of their own, so any exact figure asserted
-	// here would be a race.
-	//
-	// Given a window longer than the memo behind the badge
-	// (`OPEN_REQUEST_CACHE_MS`, 5s): that memo lives in the server process and
-	// is shared by every worker, so a count taken before this file seeded its
-	// request can still be the one being served. Without the wait this passes
-	// alone and fails in the suite, which is how the memo's window came to be
-	// re-derived rather than copied from the audit sink's.
-	await expect(page.getByTestId('admin-nav-requests-count')).toBeVisible({ timeout: 15_000 });
+	// This file's own request is waiting, so the badge must arrive. The count is memoised for 5 s
+	// server-wide and loaded once per navigation, so a stale zero only clears on a reload.
+	await expect(async () => {
+		await page.reload();
+		await expect(page.getByTestId('admin-nav-requests-count')).toBeVisible({ timeout: 1_000 });
+	}).toPass({ timeout: 15_000 });
 });
 
 test('the grants table sheds two columns at a narrow viewport', async ({ page }) => {

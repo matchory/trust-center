@@ -5,6 +5,7 @@ import type { Db } from '../db';
 import type { ConfirmedVia } from '../db/schema';
 import type { Scope } from '../../scopes';
 import { OpError } from './errors';
+import type { ReviewType } from './review';
 
 export type Role = StaffRole;
 export type AgentMode = 'allowed' | 'confirm' | 'never';
@@ -97,6 +98,8 @@ export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C
 	destructive?: boolean;
 	/** What an agent may do: run it, ask its person first, or never. */
 	agent: AgentMode | ((input: z.infer<I>, current: C) => AgentMode);
+	/** With `type` under review, an agent's allowed call for which `when` holds waits instead. */
+	review?: { type: ReviewType; when: (input: z.infer<I>, current: C) => boolean };
 	/** The state `agent` and `describe` need, read before the mode is decided. */
 	current?: (ctx: OpContext, input: z.infer<I>) => Promise<C>;
 	/** The pending action's description, as the person will read it. */
@@ -147,6 +150,10 @@ export function defineOperation<I extends z.ZodType, O extends z.ZodType, C = un
 ): Operation<I, O, C> {
 	if (!NAME.test(def.name)) {
 		throw new Error(`operation name ${JSON.stringify(def.name)} must match ${NAME}`);
+	}
+	// A waiting call is confirmed from its sentence, and a stale confirmation must fail.
+	if (def.review && !(def.describe && def.pin)) {
+		throw new Error(`operation ${def.name} has a review setting without describe and pin`);
 	}
 	return def;
 }

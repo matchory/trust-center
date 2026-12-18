@@ -133,6 +133,7 @@ export const AUDIT_VERB_SENTENCE = {
 	rejected: m.audit_sentence_rejected,
 	requested: m.audit_sentence_requested,
 	response_time_set: m.audit_sentence_response_time_set,
+	review_set: m.audit_sentence_review_set,
 	retired: m.audit_sentence_retired,
 	retracted: m.audit_sentence_retracted,
 	reviewed: m.audit_sentence_reviewed,
@@ -738,6 +739,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'settings.access.updated': { kind: 'setting', name: id },
 	'settings.access.response_time_set': { kind: 'setting', name: id },
 	'settings.access.personal_email_notice_set': { kind: 'setting', name: id },
+	'settings.agents.review_set': { kind: 'setting', name: id },
 	'settings.branding.updated': { kind: 'setting', name: id, detail: 'changed' },
 
 	// --- Event endpoints (egress) -------------------------------------------

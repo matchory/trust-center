@@ -286,6 +286,38 @@ export function publishOnly<I extends object, C extends object>(
 }
 
 /**
+ * Every field the call moves, so what the person confirms is the whole call. An
+ * id means nothing to a person, so one in `ids` is named without its value.
+ */
+export function changesOf<I extends object, C extends object>(
+	input: I,
+	current: C,
+	fields: Partial<Record<keyof I & keyof C, string>>,
+	ids: readonly (keyof I & keyof C)[] = []
+): string[] {
+	return (Object.entries(fields) as [keyof I & keyof C, string][])
+		.filter(([key]) => !sameValue(input[key], current[key]))
+		.map(([key, word]) =>
+			ids.includes(key)
+				? `${word} changed`
+				: `${word} from ${shownValue(current[key])} to ${shownValue(input[key])}`
+		);
+}
+
+/** A value in a pending action's sentence; a string may be the agent's, so it is `quoted`. */
+function shownValue(value: unknown): string {
+	if (value === null || value === undefined || value === '') return 'none';
+	return typeof value === 'string' ? quoted(value, 'none') : String(value);
+}
+
+export const reviewedChange = (item: string, changes: readonly string[]) =>
+	`Change the ${item}: ${changes.join('; ')}`;
+
+/** The text is too long for a sentence, so the Agents page shows it beside this. */
+export const reviewedText = (item: string, locales: Iterable<string>) =>
+	`Change the text of the ${item} in ${[...locales].join(', ')}`;
+
+/**
  * An item's name per locale, from its translation table: what a person reads
  * an item by, which the slug is not (the console names things, it does not
  * slug them). The table is the owner column's own.

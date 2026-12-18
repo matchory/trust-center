@@ -20,6 +20,7 @@ import type {
 } from './define';
 import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
 import { createPendingAction } from './pending';
+import { reviewedTypes } from './review';
 
 /**
  * The role an agent acts with: the lower of the one its person consented to
@@ -116,8 +117,17 @@ export async function runOperation(
 			// what `confirm` means for them.
 			if (who.kind === 'service' || grantId) {
 				const current = op.current ? await op.current(txCtx, input) : undefined;
-				const mode = typeof op.agent === 'function' ? op.agent(input, current) : op.agent;
+				let mode = typeof op.agent === 'function' ? op.agent(input, current) : op.agent;
 				if (mode === 'never') throw new OpError('forbidden');
+				// A principal has no person to ask, so review never applies to it.
+				if (
+					mode === 'allowed' &&
+					grantId &&
+					op.review?.when(input, current) &&
+					(await reviewedTypes(tx)).includes(op.review.type)
+				) {
+					mode = 'confirm';
+				}
 				if (who.kind === 'service') {
 					// What would wait for an agent's person needs the strong scope
 					// instead: there is no person to ask, and no pending action is made.

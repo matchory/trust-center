@@ -2509,6 +2509,9 @@ library and report gaps, and no other tool is offered to it.
   added to or deleted from the document, confirming it fails and nothing is
   done. One connection may leave 50 requests waiting; a further one
   is refused until some are decided.
+- **An admin can make more wait.** Under **Review agent changes** on the Agents
+  page, an admin ticks the sections whose published content agents may no
+  longer change without confirmation. Drafts and API clients are not affected.
 - **Some deletes are refused outright.** An agent cannot delete a published
   document: it first asks for the status change to be confirmed, then deletes.
   A control group that still holds controls and a document category that still

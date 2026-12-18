@@ -16,6 +16,7 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	changesOf,
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
@@ -27,6 +28,8 @@ import {
 	publishOnly,
 	quoted,
 	readTranslationInput,
+	reviewedChange,
+	reviewedText,
 	SHORT_TEXT_MAX,
 	textField,
 	translationsInput,
@@ -79,6 +82,17 @@ async function frameworkOf(db: Db, id: string) {
 }
 
 const TRANSLATED = { required: ['scope'] } as const;
+
+/** What `certifications.update` names when it waits under review; the flag has its own rule. */
+const REVIEWED = {
+	slug: 'web address',
+	framework: 'framework',
+	issuer: 'issuer',
+	position: 'position',
+	certificateDocumentId: 'certificate document',
+	validFrom: 'valid from',
+	validUntil: 'valid until'
+} as const;
 
 async function writeTranslations(
 	db: Db,
@@ -175,7 +189,7 @@ export const updateCertificationOp = defineOperation({
 	name: 'certifications.update',
 	title: 'Update certification',
 	summary:
-		"Change a certification's slug, framework, issuer (null for none), position, published flag, certificate document and validity dates (YYYY-MM-DD, null for none).",
+		"Change a certification's slug, framework, issuer (null for none), position, published flag, certificate document and validity dates (YYYY-MM-DD, null for none). When an admin has put certifications under review, any change to a published one waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -234,8 +248,17 @@ export const updateCertificationOp = defineOperation({
 			],
 			field: 'published'
 		}),
+	review: {
+		type: 'certifications',
+		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
+	},
 	describe: (input, current) =>
-		`${input.published ? 'Publish' : 'Withdraw'} the certification ${current?.label ?? input.slug}`,
+		current && input.published === current.published
+			? reviewedChange(
+					`published certification ${current.label}`,
+					changesOf(input, current, REVIEWED, ['certificateDocumentId'])
+				)
+			: `${input.published ? 'Publish' : 'Withdraw'} the certification ${current?.label ?? input.slug}`,
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
@@ -268,12 +291,32 @@ export const updateCertificationOp = defineOperation({
 export const setCertificationTranslations = defineOperation({
 	name: 'certifications.set_translations',
 	title: 'Set certification translations',
-	summary: "Write a certification's scope (required) per locale. A locale left out is unchanged.",
+	summary:
+		"Write a certification's scope (required) per locale. A locale left out is unchanged. When an admin has put certifications under review, a change to a published one waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: certificationAdmin,
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({
+				slug: certification.slug,
+				framework: certification.framework,
+				published: certification.published,
+				updatedAt: certification.updatedAt
+			})
+			.from(certification)
+			.where(eq(certification.id, input.id));
+		return row ? { ...row, label: quoted(row.framework, row.slug) } : null;
+	},
+	review: { type: 'certifications', when: (_input, current) => !!current?.published },
+	describe: (input, current) =>
+		reviewedText(
+			`published certification ${current?.label ?? input.id}`,
+			readTranslationInput(input.translations, TRANSLATED).keys()
+		),
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
 		const values = readTranslationInput(input.translations, TRANSLATED);

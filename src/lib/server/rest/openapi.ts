@@ -134,7 +134,7 @@ function operationObject(binding: RestBinding, op: AnyOperation) {
 			content: { 'application/json': { schema: output } }
 		}
 	};
-	if (op.agent === 'confirm' || typeof op.agent === 'function') {
+	if (op.agent === 'confirm' || typeof op.agent === 'function' || op.review) {
 		responses['202'] = {
 			description: 'Waiting for the person to confirm it in the console.',
 			headers: { Location: { schema: { type: 'string' } } },

@@ -11,6 +11,17 @@
 
 	let { data, form }: PageProps = $props();
 
+	const REVIEW_LABELS: Record<NonNullable<typeof data.review>['types'][number], () => string> = {
+		answers: m.nav_faq,
+		controls: m.nav_controls,
+		certifications: m.nav_certifications,
+		subprocessors: m.nav_subprocessors,
+		posture: m.nav_posture,
+		documents: m.nav_documents,
+		updates: m.nav_updates,
+		agreements: m.nav_agreements
+	};
+
 	/** The issuer's own id, the last segment of its URL, which tells two workspaces apart. */
 	const issuerId = (issuer: string) => issuer.slice(issuer.lastIndexOf('/') + 1);
 </script>
@@ -73,6 +84,16 @@
 									class="mt-1 max-h-64 overflow-auto rounded bg-panel-muted p-2 text-xs whitespace-pre-wrap">{entry.body}</pre>
 							</div>
 						{/each}
+						{#each action.translations ?? [] as entry (`${entry.locale}-${entry.field}`)}
+							<div class="basis-full">
+								<span class="block text-xs font-medium text-ink-muted">
+									{m.admin_agents_pending_field({ field: entry.field, locale: entry.locale })}
+								</span>
+								<pre
+									data-testid="pending-text-{action.id}-{entry.locale}-{entry.field}"
+									class="mt-1 max-h-64 overflow-auto rounded bg-panel-muted p-2 text-xs whitespace-pre-wrap">{entry.text}</pre>
+							</div>
+						{/each}
 					</li>
 				{/each}
 			</ul>
@@ -131,6 +152,36 @@
 		{/if}
 	</Panel>
 </section>
+
+{#if data.review}
+	<section class="mt-8" data-testid="agents-review">
+		<Panel title={m.admin_agents_review()}>
+			<p class="mb-3 max-w-2xl text-sm text-ink-muted">{m.admin_agents_review_intro()}</p>
+			<form method="POST" action="?/review" use:enhance={guardSubmit} class="grid gap-3">
+				<div class="grid gap-1 sm:grid-cols-2">
+					{#each data.review.types as type (type)}
+						<label class="flex items-center gap-2 text-sm">
+							<input
+								type="checkbox"
+								name="review"
+								value={type}
+								checked={data.review.reviewed.includes(type)}
+								data-testid="agents-review-{type}"
+							/>
+							{REVIEW_LABELS[type]()}
+						</label>
+					{/each}
+				</div>
+				<div class="flex items-center gap-3">
+					<Button size="sm" data-testid="agents-review-save">{m.admin_agents_review_save()}</Button>
+					{#if form?.reviewSaved}
+						<p data-testid="agents-review-saved" class="text-sm text-ok">{m.admin_saved()}</p>
+					{/if}
+				</div>
+			</form>
+		</Panel>
+	</section>
+{/if}
 
 {#if data.blocked.length > 0}
 	<section class="mt-8" data-testid="agents-blocked">

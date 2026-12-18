@@ -1,8 +1,11 @@
 import { error, fail } from '@sveltejs/kit';
-import { inArray } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp } from '#lib/server/http/client-ip.ts';
 import { pendingAction } from '#lib/server/db/schema/index.ts';
 import {
 	grantOwner,
@@ -18,6 +21,7 @@ import {
 	listPendingActions,
 	rejectPendingAction
 } from '#lib/server/ops/pending.ts';
+import { REVIEW_TYPES, reviewedTypes, setReviewedTypes } from '#lib/server/ops/review.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -29,14 +33,16 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals }) => {
 	const db = getDb();
 	const scope = locals.staff!.role === 'admin' ? {} : { staffId: locals.staff!.id };
-	const [grants, blocked, pending] = await Promise.all([
+	const isAdmin = locals.staff!.role === 'admin';
+	const [grants, blocked, pending, reviewed] = await Promise.all([
 		listGrants(db, scope),
 		listBlockedIssuerGrants(db, scope),
-		listPendingActions(db, scope)
+		listPendingActions(db, scope),
+		isAdmin ? reviewedTypes(db) : null
 	]);
-	const bodies = await proposedBodies(
+	const proposed = await proposedText(
 		db,
-		pending.filter((action) => action.operation === 'agreements.set_body').map(({ id }) => id)
+		pending.map(({ id }) => id)
 	);
 	// Every block is listed, liftable or not, so the person knows why Claude
 	// cannot connect; one they may not lift says who can instead of a button.
@@ -46,36 +52,59 @@ export const load: PageServerLoad = async ({ locals }) => {
 			...row,
 			reallowable: mayReallow({ revokedByStaffId }, locals.staff!)
 		})),
-		pending: pending.map((action) => ({ ...action, bodies: bodies.get(action.id) ?? null })),
-		isAdmin: locals.staff!.role === 'admin'
+		pending: pending.map((action) => ({
+			...action,
+			bodies: proposed.get(action.id)?.bodies ?? null,
+			translations: proposed.get(action.id)?.translations ?? null
+		})),
+		isAdmin,
+		review: reviewed && { types: REVIEW_TYPES, reviewed }
 	};
 };
 
-const storedBodies = z.object({ bodies: z.record(z.string(), z.string()) });
+const storedBodies = z.record(z.string(), z.string());
+const storedTranslations = z.record(z.string(), z.record(z.string(), z.string()));
 
 /**
- * The text a pending `agreements.set_body` would write, per locale, as it
- * would write it: trimmed, an empty locale left out, in the enabled order.
- * Its description names only the version, and what the person confirms is
- * what requesters sign, so the page shows the text itself. It is the agent's,
- * so the page prints it as text and never renders it.
+ * The person confirms the text itself, not a description of it. It is the
+ * agent's, so the page prints it as text and never renders it.
  */
-async function proposedBodies(db: ReturnType<typeof getDb>, ids: string[]) {
-	const result = new Map<string, { locale: string; body: string }[]>();
+async function proposedText(db: Db, ids: string[]) {
+	const result = new Map<
+		string,
+		{
+			bodies?: { locale: string; body: string }[];
+			translations?: { locale: string; field: string; text: string }[];
+		}
+	>();
 	if (ids.length === 0) return result;
+	// The two keys alone: an upload's input holds its whole file.
 	const rows = await db
-		.select({ id: pendingAction.id, input: pendingAction.input })
+		.select({
+			id: pendingAction.id,
+			bodies: sql<unknown>`${pendingAction.input}->'bodies'`,
+			translations: sql<unknown>`${pendingAction.input}->'translations'`
+		})
 		.from(pendingAction)
 		.where(inArray(pendingAction.id, ids));
+	const { locales } = getConfig();
 	for (const row of rows) {
-		const parsed = storedBodies.safeParse(row.input);
-		if (!parsed.success) continue;
-		result.set(
-			row.id,
-			getConfig()
-				.locales.map((locale) => ({ locale, body: (parsed.data.bodies[locale] ?? '').trim() }))
-				.filter((entry) => entry.body.length > 0)
-		);
+		const bodies = storedBodies.safeParse(row.bodies);
+		const translations = storedTranslations.safeParse(row.translations);
+		result.set(row.id, {
+			...(bodies.success && {
+				bodies: locales
+					.map((locale) => ({ locale, body: (bodies.data[locale] ?? '').trim() }))
+					.filter((entry) => entry.body.length > 0)
+			}),
+			...(translations.success && {
+				translations: locales.flatMap((locale) =>
+					Object.entries(translations.data[locale] ?? {})
+						.map(([field, text]) => ({ locale, field, text: text.trim() }))
+						.filter((entry) => entry.text.length > 0)
+				)
+			})
+		});
 	}
 	return result;
 }
@@ -144,6 +173,31 @@ export const actions: Actions = {
 			return decisionFailure(cause);
 		}
 		return { saved: true };
+	},
+
+	review: async (event) => {
+		if (event.locals.staff!.role !== 'admin') error(403, 'Forbidden');
+		const parsed = z
+			.array(z.enum(REVIEW_TYPES))
+			.safeParse((await event.request.formData()).getAll('review'));
+		if (!parsed.success) return fail(400, { message: 'invalid' });
+		const db = getDb();
+		await db.transaction(async (raw) => {
+			const tx = raw as unknown as Db;
+			const before = await reviewedTypes(tx);
+			await setReviewedTypes(tx, parsed.data);
+			const after = await reviewedTypes(tx);
+			if (before.join() === after.join()) return;
+			await recordEvent(tx, {
+				action: 'settings.agents.review_set',
+				actor: { type: 'staff', id: event.locals.staff!.id },
+				subjectType: 'setting',
+				subjectId: 'agents',
+				ip: clientIp(event) ?? undefined,
+				meta: { review: after }
+			});
+		});
+		return { reviewSaved: true };
 	},
 
 	reject: async ({ request, locals }) => {

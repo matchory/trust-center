@@ -51,6 +51,7 @@ import { OpError } from '../errors';
 import {
 	ANSWER_REFERENCES_MAX,
 	auditName,
+	changesOf,
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
@@ -63,6 +64,8 @@ import {
 	positionField,
 	QUESTION_MAX,
 	readTranslationInput,
+	reviewedChange,
+	reviewedText,
 	textField,
 	TRANSLATION_MAX,
 	translationsInput,
@@ -144,6 +147,17 @@ const questionsOf = (db: Db, id: string) =>
 	namesOf(db, answerTranslation.answerId, answerTranslation.question, id);
 
 const TRANSLATED = { required: ['question', 'answer'] } as const;
+
+/**
+ * What a reader of a published answer sees, so changing it is reviewed; a call
+ * that waits names every field it moves.
+ */
+const REVIEWED = { slug: 'web address', categoryId: 'category', position: 'position' } as const;
+const DESCRIBED = {
+	...REVIEWED,
+	ownerStaffId: 'owner',
+	reviewIntervalDays: 'review interval in days'
+} as const;
 
 /** Both fields are required (`TRANSLATED`), so every locale read carries both. */
 const answerTexts = (values: Map<string, Record<string, string | null>>) =>
@@ -249,7 +263,7 @@ export const updateAnswerOp = defineOperation({
 	name: 'answers.update',
 	title: 'Update answer',
 	summary:
-		"Change an FAQ answer's slug, category, published flag, tier, position, owner and review interval (days, 1 to 1095; null for the default). Publishing, withdrawing, changing the tier of a published answer, or changing the review interval of an answer approved for sending without review waits for your person to confirm it, and must be the only change in its call.",
+		"Change an FAQ answer's slug, category, published flag, tier, position, owner and review interval (days, 1 to 1095; null for the default). Publishing, withdrawing, changing the tier of a published answer, or changing the review interval of an answer approved for sending without review waits for your person to confirm it, and must be the only change in its call. When an admin has put answers under review, a change to the slug, category or position of a published answer waits too.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -333,9 +347,17 @@ export const updateAnswerOp = defineOperation({
 		}
 		return 'confirm';
 	},
+	review: {
+		type: 'answers',
+		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
+	},
 	describe: (input, current) => {
 		const label = current?.label ?? input.slug;
-		if (current && input.reviewIntervalDays !== current.reviewIntervalDays) {
+		if (
+			current &&
+			current.autoSendApprovedAt !== null &&
+			input.reviewIntervalDays !== current.reviewIntervalDays
+		) {
 			// Waits only on an approved answer, and alone (see agent above).
 			const every = (days: number | null) =>
 				days === null
@@ -350,6 +372,12 @@ export const updateAnswerOp = defineOperation({
 				return `Take the published FAQ answer ${label} out of the public tier, to ${input.tier}`;
 			}
 			return `Move the published FAQ answer ${label} from the ${current.tier} tier to ${input.tier}`;
+		}
+		if (current && input.published === current.published) {
+			return reviewedChange(
+				`published FAQ answer ${label}`,
+				changesOf(input, current, DESCRIBED, ['categoryId', 'ownerStaffId'])
+			);
 		}
 		if (!input.published) return `Withdraw the FAQ answer ${label}`;
 		// Publishing a public-tier answer opens it to every visitor, which the
@@ -871,12 +899,27 @@ export const setAnswerTranslations = defineOperation({
 	name: 'answers.set_translations',
 	title: 'Set answer translations',
 	summary:
-		"Write an FAQ answer's question and answer per locale; both are required in a locale you send.",
+		"Write an FAQ answer's question and answer per locale; both are required in a locale you send. When an admin has put answers under review, a change to a published one waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: answerAdmin,
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({ slug: answer.slug, published: answer.published, updatedAt: answer.updatedAt })
+			.from(answer)
+			.where(eq(answer.id, input.id));
+		if (!row) return null;
+		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
+	},
+	review: { type: 'answers', when: (_input, current) => !!current?.published },
+	describe: (input, current) =>
+		reviewedText(
+			`published FAQ answer ${current?.label ?? input.id}`,
+			readTranslationInput(input.translations, TRANSLATED).keys()
+		),
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const values = readTranslationInput(input.translations, TRANSLATED);
