@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RequestEvent } from '@sveltejs/kit';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -546,12 +546,23 @@ describe('/api/v2', () => {
 	});
 
 	it('requests over MCP_RATE_LIMIT_PER_MINUTE get 429', async () => {
-		const { token } = await connected();
+		const { db, schema } = await modules();
+		const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+		const { grantId, token } = await connected();
 		const call = () => rest('GET', '/controls', { token });
 		for (let i = 0; i < RATE_LIMIT; i++) expect((await call()).status).not.toBe(429);
+
+		// Half the window gone, so the wait left is distinct from the window.
+		await db
+			.update(schema.rateLimit)
+			.set({ windowStart: sql`now() - interval '30 seconds'` })
+			.where(eq(schema.rateLimit.key, rateLimitKey('api2:grant', grantId)));
+
 		const limited = await call();
 		expectProblem(limited, 429, 'rate-limited');
-		expect(limited.headers.get('retry-after')).toBe('60');
+		const wait = Number(limited.headers.get('retry-after'));
+		expect(wait).toBeGreaterThan(0);
+		expect(wait).toBeLessThanOrEqual(30);
 	});
 });
 
