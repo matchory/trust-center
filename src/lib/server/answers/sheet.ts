@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
+import { SaxesParser } from 'saxes';
 import { inflateWithinBounds, ZipRefused, ZipTooLarge } from '../zip-bounds';
 
 /** More non-empty rows than the import takes in one go; the caller says how many it allows. */
@@ -167,36 +168,56 @@ const MERGED_CELLS_MAX = (SKIP_ROWS_MAX + IMPORT_ROWS_MAX) * 26;
 /** The widest a sheet can be (XFD). exceljs builds a column object for every one a `<col>` spans. */
 const COLUMNS_MAX = 16_384;
 
+/** Parts exceljs expands cell by cell and the import never reads. */
+const UNREAD = new Set(['dataValidations', 'dataValidation', 'definedNames', 'definedName']);
+const UNREAD_OPEN = /<((?:[\w.-]+:)?)(dataValidations|definedNames)\b/g;
+
 /**
- * Parts exceljs expands cell by cell and the import never reads. Stripped rather than refused:
- * Excel writes a whole-column validation for an ordinary Yes/No dropdown.
+ * The part without the elements exceljs expands and the import never reads. Stripped rather than
+ * refused: Excel writes a whole-column validation for an ordinary Yes/No dropdown. One forward
+ * pass; what it leaves is checked again by `checkPart`.
  */
-const STRIPPED =
-	/<((?:[\w.-]+:)?)(dataValidations|definedNames)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1\2\s*>)/g;
-const STRIPPED_LEFT = /<(?:[\w.-]+:)?(?:dataValidation|definedName)\b/;
+function stripUnread(xml: string): string {
+	let out = '';
+	let kept = 0;
+	UNREAD_OPEN.lastIndex = 0;
+	for (let open = UNREAD_OPEN.exec(xml); open; open = UNREAD_OPEN.exec(xml)) {
+		const startEnd = xml.indexOf('>', UNREAD_OPEN.lastIndex);
+		if (startEnd === -1) throw new WorkbookRefused('a part this server does not read');
+		let end = startEnd + 1;
+		if (xml[startEnd - 1] !== '/') {
+			const close = xml.indexOf(`</${open[1]}${open[2]}`, end);
+			const closeEnd = close === -1 ? -1 : xml.indexOf('>', close);
+			if (closeEnd === -1) throw new WorkbookRefused('a part this server does not read');
+			end = closeEnd + 1;
+		}
+		out += xml.slice(kept, open.index);
+		kept = end;
+		UNREAD_OPEN.lastIndex = end;
+	}
+	return kept === 0 ? xml : out + xml.slice(kept);
+}
 
 /** A plain cell reference, as Excel writes one; anything else in a `ref` is refused unread. */
 const CELL_RANGE = /^\$?([A-Z]{1,3})\$?(\d{1,7})(?::\$?([A-Z]{1,3})\$?(\d{1,7}))?$/i;
 
-/** The value of one attribute in a start tag's text, or null when it is absent. */
-function attribute(tag: string, name: string): string | null {
-	const match = new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`).exec(tag);
-	return match ? match[2]! : null;
-}
-
 /**
- * The workbook as exceljs may load it. Every XML part is checked, because exceljs matches part
- * names without anchoring them; anything spelled the way Excel does not write it is refused.
+ * Checks a part as exceljs will parse it, with the parser exceljs parses it with, so a tag or an
+ * attribute cannot read one way here and another way there. Returns the cells its merges cover.
  */
-async function boundedWorkbook(zip: JSZip): Promise<Uint8Array | null> {
+function checkPart(xml: string): number {
 	let merged = 0;
-	let changed = false;
-	for (const entry of Object.values(zip.files)) {
-		if (entry.dir || !entry.name.includes('.xml')) continue;
-		const xml = await entry.async('string');
-
-		for (const [tag] of xml.matchAll(/<(?:[\w.-]+:)?mergeCell\b[^>]*>/g)) {
-			const range = CELL_RANGE.exec(attribute(tag, 'ref') ?? '');
+	const parser = new SaxesParser();
+	parser.on('error', () => {
+		throw new WorkbookRefused('a part this server does not read');
+	});
+	parser.on('opentag', ({ name, attributes }) => {
+		const local = name.slice(name.indexOf(':') + 1);
+		if (UNREAD.has(local)) {
+			throw new WorkbookRefused('a validation or name this server does not read');
+		}
+		if (local === 'mergeCell') {
+			const range = CELL_RANGE.exec(String(attributes.ref ?? ''));
 			if (!range) throw new WorkbookRefused('a merged range this server does not read');
 			const [, left, top, right = left, bottom = top] = range;
 			const width = Math.abs(columnNumber(right!) - columnNumber(left!)) + 1;
@@ -204,20 +225,33 @@ async function boundedWorkbook(zip: JSZip): Promise<Uint8Array | null> {
 			merged += width * height;
 			if (merged > MERGED_CELLS_MAX) throw new WorkbookRefused('too many merged cells');
 		}
-
-		for (const [tag] of xml.matchAll(/<(?:[\w.-]+:)?col\b[^>]*>/g)) {
-			for (const name of ['min', 'max']) {
-				const value = attribute(tag, name);
-				if (value !== null && !(/^\d{1,5}$/.test(value) && Number(value) <= COLUMNS_MAX)) {
+		if (local === 'col') {
+			for (const bound of [attributes.min, attributes.max]) {
+				if (bound === undefined) continue;
+				const value = String(bound);
+				if (!(/^\d{1,5}$/.test(value) && Number(value) <= COLUMNS_MAX)) {
 					throw new WorkbookRefused('a column span past the edge of a sheet');
 				}
 			}
 		}
+	});
+	parser.write(xml).close();
+	return merged;
+}
 
-		const stripped = xml.replace(STRIPPED, '');
-		if (STRIPPED_LEFT.test(stripped)) {
-			throw new WorkbookRefused('a validation or name this server does not read');
-		}
+/**
+ * The workbook as exceljs may load it. Every XML part is checked, because exceljs matches part
+ * names without anchoring them.
+ */
+async function boundedWorkbook(zip: JSZip): Promise<Uint8Array | null> {
+	let merged = 0;
+	let changed = false;
+	for (const entry of Object.values(zip.files)) {
+		if (entry.dir || !entry.name.includes('.xml')) continue;
+		const xml = await entry.async('string');
+		const stripped = stripUnread(xml);
+		merged += checkPart(stripped);
+		if (merged > MERGED_CELLS_MAX) throw new WorkbookRefused('too many merged cells');
 		if (stripped !== xml) {
 			zip.file(entry.name, stripped);
 			changed = true;

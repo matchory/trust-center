@@ -103,6 +103,59 @@ describe('an upload that inflates far beyond its size is refused before it is pa
 		expect(run.ms).toBeLessThan(REFUSAL_MS);
 	}, 60_000);
 
+	it.each([
+		[
+			'a merge the strip would join together',
+			(xml: string) =>
+				xml.replace(
+					'</sheetData>',
+					'</sheetData><mergeCells count="1"><mer<dataValidations/>geCell ref="A3:J1048576"/></mergeCells>'
+				)
+		],
+		[
+			'a merge behind a decoy attribute',
+			(xml: string) =>
+				xml.replace(
+					'</sheetData>',
+					`</sheetData><mergeCells count="1"><mergeCell x=" ref='A3'" ref="A3:J1048576"/></mergeCells>`
+				)
+		],
+		[
+			'a column span behind a decoy attribute',
+			(xml: string) =>
+				xml.replace(
+					'<sheetData>',
+					`<cols><col x=" max='2'" min="1" max="2000000" width="9"/></cols><sheetData>`
+				)
+		]
+	])(
+		'refuses %s',
+		async (_, sheet) => {
+			const run = await boundedParse('xlsx', await patchedXlsx({ sheet }), {
+				timeoutMs: CHILD_TIMEOUT_MS
+			});
+
+			expect(run.result?.outcome, described(run)).toBe('refused');
+			expect(run.result?.name).toBe('WorkbookRefused');
+			expect(run.ms).toBeLessThan(REFUSAL_MS);
+		},
+		60_000
+	);
+
+	it.each(['<definedNames>', '<mergeCell ', '<col '])(
+		'refuses a part of unclosed %s tags in linear time',
+		async (tag) => {
+			const filler = tag.repeat(Math.ceil((2 * 1024 * 1024) / tag.length));
+			const run = await boundedParse('xlsx', await patchedXlsx({ sheet: (xml) => xml + filler }), {
+				timeoutMs: CHILD_TIMEOUT_MS
+			});
+
+			expect(run.result?.outcome, described(run)).toBe('refused');
+			expect(run.ms).toBeLessThan(REFUSAL_MS);
+		},
+		60_000
+	);
+
 	it('refuses an agreement DOCX that unpacks to 64 MB before converting it', async () => {
 		const bytes = await inflatingDocx(64);
 		expect(bytes.byteLength).toBeLessThan(1024 * 1024);
