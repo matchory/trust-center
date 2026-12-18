@@ -8,7 +8,8 @@ beforeAll(applyHandleEnv);
 const routes = {
 	public: () => import('../../src/routes/api/documents/[fileId=uuid]/+server'),
 	gated: () => import('../../src/routes/(portal)/access/documents/[fileId=uuid]/+server'),
-	all: () => import('../../src/routes/(portal)/access/documents/all/+server')
+	all: () => import('../../src/routes/(portal)/access/documents/all/+server'),
+	record: () => import('../../src/routes/(portal)/access/records/[acceptanceId=uuid]/+server')
 };
 
 type Handler = (event: never) => Response | Promise<Response>;
@@ -18,7 +19,10 @@ function event(path: string, headers: Record<string, string> = {}) {
 	return {
 		url,
 		request: new Request(url, { headers }),
-		params: { fileId: '00000000-0000-4000-8000-000000000000' },
+		params: {
+			fileId: '00000000-0000-4000-8000-000000000000',
+			acceptanceId: '00000000-0000-4000-8000-000000000000'
+		},
 		locals: { locale: 'en', requester: { id: 'r' } },
 		getClientAddress: () => '192.0.2.1'
 	} as never;
@@ -39,21 +43,22 @@ describe('HEAD on a download route', () => {
 	);
 });
 
-describe('"Download all" asked for by another site', () => {
-	it.each(['cross-site', 'same-site'])(
-		'sends a %s navigation to the access page, building nothing',
-		async (site) => {
-			const { GET } = (await routes.all()) as unknown as { GET: Handler };
+describe('a gated download asked for by another site', () => {
+	it.each(
+		(['gated', 'all', 'record'] as const).flatMap((name) =>
+			['cross-site', 'same-site'].map((site) => [name, site] as const)
+		)
+	)('sends a %s request from a %s navigation to the access page', async (name, site) => {
+		const { GET } = (await routes[name]()) as unknown as { GET: Handler };
 
-			let thrown: unknown;
-			try {
-				await GET(event('/en/access/documents/all', { 'sec-fetch-site': site }));
-			} catch (caught) {
-				thrown = caught;
-			}
-
-			expect(isRedirect(thrown)).toBe(true);
-			expect(thrown).toMatchObject({ status: 303, location: '/en/access' });
+		let thrown: unknown;
+		try {
+			await GET(event('/en/access/documents/x', { 'sec-fetch-site': site }));
+		} catch (caught) {
+			thrown = caught;
 		}
-	);
+
+		expect(isRedirect(thrown)).toBe(true);
+		expect(thrown).toMatchObject({ status: 303, location: '/en/access' });
+	});
 });

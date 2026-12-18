@@ -279,19 +279,6 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		}
 	}
 
-	// One anonymous form body must not hold the event loop (red-team F-26). Staff
-	// uploads and the JSON API bound their bodies themselves.
-	if (
-		!event.locals.staff &&
-		!event.route.id?.startsWith('/api/v2/') &&
-		(await formBodyTooLarge(event.request))
-	) {
-		return new Response('Payload too large', {
-			status: 413,
-			headers: { 'cache-control': 'no-store' }
-		});
-	}
-
 	// A form action and a `+server.ts` handler both run without the console
 	// layout's load, so its redirect guards pages that are read and nothing that
 	// is posted. Refused here, on the route the router matched rather than on the
@@ -304,6 +291,20 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		event.request.method !== 'HEAD'
 	) {
 		redirect(303, '/auth/login');
+	}
+
+	// One anonymous form body must not hold the event loop (red-team F-26). Staff
+	// uploads and the JSON API bound their bodies themselves; an anonymous
+	// console post was redirected above, before its body is read.
+	if (
+		!event.locals.staff &&
+		!event.route.id?.startsWith('/api/v2/') &&
+		(await formBodyTooLarge(event.request))
+	) {
+		return new Response('Payload too large', {
+			status: 413,
+			headers: { 'cache-control': 'no-store' }
+		});
 	}
 
 	// Page data is a read the layout does not guard either: `__data.json` runs

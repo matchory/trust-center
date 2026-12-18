@@ -1,4 +1,9 @@
-import { GATED_TIERS, headRefused, serveDocumentFile } from '#lib/server/delivery/serve.ts';
+import {
+	GATED_TIERS,
+	headRefused,
+	refuseForeignNavigation,
+	serveDocumentFile
+} from '#lib/server/delivery/serve.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -15,7 +20,9 @@ import type { RequestHandler } from './$types';
  * conferred only by a grant whose agreements are satisfied, which
  * `mayDownload` already asks.
  */
-export const GET: RequestHandler = (event) =>
-	serveDocumentFile(event, { tiers: GATED_TIERS, gated: true });
+export const GET: RequestHandler = (event) => {
+	refuseForeignNavigation(event);
+	return serveDocumentFile(event, { tiers: GATED_TIERS, gated: true });
+};
 
 export const HEAD: RequestHandler = headRefused;

@@ -4,7 +4,12 @@ import { grantedDocumentList, readyFileIds } from '#lib/server/access/your-docum
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { archiveBody, bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
-import { fileResponse, GATED_TIERS, headRefused } from '#lib/server/delivery/serve.ts';
+import {
+	fileResponse,
+	GATED_TIERS,
+	headRefused,
+	refuseForeignNavigation
+} from '#lib/server/delivery/serve.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
@@ -25,12 +30,7 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async (event) => {
 	const { locals, request } = event;
 
-	// The requester cookie is `SameSite=Lax`, so another site could otherwise
-	// log every file as downloaded in the requester's name (red-team F-15).
-	const site = request.headers.get('sec-fetch-site');
-	if (site === 'cross-site' || site === 'same-site') {
-		redirect(303, localizePath('/access', locals.locale));
-	}
+	refuseForeignNavigation(event);
 
 	const db = getDb();
 	const ip = clientIp(event);

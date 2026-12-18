@@ -188,4 +188,26 @@ describe('handle: anonymous form bodies', () => {
 
 		expect(resolve).toHaveBeenCalledOnce();
 	});
+
+	it('sends a console upload whose session lapsed to sign in, not a 413', async () => {
+		const handle = await loadHandle();
+		const resolve = vi.fn(async () => new Response(null, { status: 200 }));
+		const form = new FormData();
+		form.set('file', new Blob([new Uint8Array(256 * 1024)]), 'big.pdf');
+		const request = new Request(SELF, { method: 'POST', body: form });
+
+		await expect(
+			handle({
+				event: post(
+					'/de/admin/documents/x',
+					'/(admin)/admin/documents/[id=uuid]',
+					await request.arrayBuffer(),
+					{ 'content-type': request.headers.get('content-type')! },
+					'lapsed'
+				),
+				resolve
+			})
+		).rejects.toMatchObject({ status: 303, location: '/auth/login' });
+		expect(resolve).not.toHaveBeenCalled();
+	});
 });
