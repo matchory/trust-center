@@ -1,5 +1,8 @@
-import { PDFDocument } from 'pdf-lib';
-import { assertPdfInflationWithinBounds, PdfInflationRefused } from './pdf/inflation';
+import {
+	assertPdfInflationWithinBounds,
+	loadPdfWithinBounds,
+	PdfInflationRefused
+} from './pdf/inflation';
 
 export interface UploadedFile {
 	filename: string;
@@ -83,26 +86,20 @@ export function checkUploadBytes(file: UploadedFile, limits: UploadLimits): void
  * one we cannot prove we stamped, and an unstamped gated download is worse than
  * a refused upload.
  *
- * pdf-lib inflates every object stream on load, so `maxInflatedBytes` is checked first.
+ * pdf-lib inflates every object stream on load, so the load is bounded by `maxInflatedBytes`.
  */
 export async function readPdfPageCount(
 	bytes: Uint8Array,
 	maxPages: number,
 	maxInflatedBytes: number
 ): Promise<number> {
+	let pages: number;
 	try {
-		await assertPdfInflationWithinBounds(bytes, maxInflatedBytes);
+		pages = (await loadPdfWithinBounds(bytes, maxInflatedBytes)).getPageCount();
 	} catch (cause) {
 		if (cause instanceof PdfInflationRefused) {
 			throw new UploadRejected(`This PDF cannot be accepted: ${cause.message}.`);
 		}
-		throw cause;
-	}
-
-	let pages: number;
-	try {
-		pages = (await PDFDocument.load(bytes)).getPageCount();
-	} catch {
 		throw new UploadRejected('This file could not be read as a PDF.');
 	}
 
@@ -111,4 +108,22 @@ export async function readPdfPageCount(
 	}
 
 	return pages;
+}
+
+/**
+ * The bound pdfjs needs beyond pdf-lib's load: it finds objects by offset and decodes more
+ * streams, so it gets the conservative check, which refuses encodings it cannot count.
+ */
+export async function assertPdfjsWithinBounds(
+	bytes: Uint8Array,
+	maxInflatedBytes: number
+): Promise<void> {
+	try {
+		await assertPdfInflationWithinBounds(bytes, maxInflatedBytes);
+	} catch (cause) {
+		if (cause instanceof PdfInflationRefused) {
+			throw new UploadRejected(`This PDF cannot be accepted: ${cause.message}.`);
+		}
+		throw cause;
+	}
 }

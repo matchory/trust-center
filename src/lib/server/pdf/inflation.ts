@@ -1,4 +1,14 @@
 import { constants, createInflateRaw, inflateRawSync } from 'node:zlib';
+import {
+	decodePDFRawStream,
+	ParseSpeeds,
+	PDFDocument,
+	PDFName,
+	PDFParser,
+	PDFRawStream,
+	type PDFContext,
+	type PDFObject
+} from 'pdf-lib';
 
 /** A PDF that unpacks past its bound, or is encoded in a way the bound cannot be counted for. */
 export class PdfInflationRefused extends Error {}
@@ -263,4 +273,85 @@ export async function assertPdfInflationWithinBounds(
 			if (total > maxInflatedBytes) throw new PdfInflationRefused('too large once unpacked');
 		}
 	}
+}
+
+/** What pdf-lib's decoders hold: each stage buffers its output and reads the stage before it. */
+interface DecodeStage {
+	ensureBuffer?: (requested: number) => Uint8Array;
+	stream?: DecodeStage;
+	getBytes(length: number): Uint8Array;
+}
+
+const DECODE_CHUNK = 64 * 1024;
+
+/**
+ * What pdf-lib holds to decode `stream`, with pdf-lib's own decoders: every filter it knows, an
+ * indirect one resolved, damaged data as leniently as it reads it. Each stage's buffer is refused
+ * before it grows past `budget`, because one deflate block can inflate without limit in one step.
+ */
+function decodedSize(stream: PDFRawStream, budget: number): number {
+	const decoded = decodePDFRawStream(stream) as unknown as DecodeStage;
+	let held = 0;
+	for (let stage: DecodeStage | undefined = decoded; stage?.ensureBuffer; stage = stage.stream) {
+		const ensure = stage.ensureBuffer.bind(stage);
+		let asked = 0;
+		stage.ensureBuffer = (requested) => {
+			held += Math.max(0, requested - asked);
+			asked = Math.max(asked, requested);
+			if (held > budget) throw new PdfInflationRefused('too large once unpacked');
+			return ensure(requested);
+		};
+	}
+	let size = 0;
+	for (let read = DECODE_CHUNK; read === DECODE_CHUNK; size += read) {
+		read = decoded.getBytes(DECODE_CHUNK).length;
+	}
+	return Math.max(size, held);
+}
+
+/** The streams pdf-lib decodes while it loads; every other stream it keeps as bytes. */
+const decodedOnLoad = (stream: PDFRawStream) => {
+	const type = stream.dict.lookup(PDFName.of('Type'));
+	return type === PDFName.of('ObjStm') || type === PDFName.of('XRef');
+};
+
+/**
+ * `PDFDocument.load`, refusing a PDF whose object and cross-reference streams, the only ones
+ * pdf-lib decodes on load, would inflate past `maxInflatedBytes`. Each is measured as pdf-lib
+ * parses it, just before pdf-lib decodes it, so this and the load cannot read the file apart.
+ */
+export async function loadPdfWithinBounds(
+	bytes: Uint8Array,
+	maxInflatedBytes: number
+): Promise<PDFDocument> {
+	const parser = PDFParser.forBytesWithOptions(bytes, ParseSpeeds.Slow);
+	const internals = parser as unknown as { parseObject(): PDFObject };
+	const parseObject = internals.parseObject.bind(parser);
+	let total = 0;
+	// pdf-lib's parser catches what an object throws and reads on, so a refusal is kept here.
+	let refused: PdfInflationRefused | undefined;
+	internals.parseObject = () => {
+		if (refused) throw refused;
+		const object = parseObject();
+		if (object instanceof PDFRawStream && decodedOnLoad(object)) {
+			try {
+				total += decodedSize(object, maxInflatedBytes - total);
+			} catch (cause) {
+				if (cause instanceof PdfInflationRefused) refused = cause;
+				throw cause;
+			}
+			if (total > maxInflatedBytes)
+				throw (refused = new PdfInflationRefused('too large once unpacked'));
+		}
+		return object;
+	};
+	const context = await parser.parseDocument();
+	if (refused) throw refused;
+	// What `PDFDocument.load` does with the context, with its defaults.
+	const Document = PDFDocument as unknown as new (
+		context: PDFContext,
+		ignoreEncryption: boolean,
+		updateMetadata: boolean
+	) => PDFDocument;
+	return new Document(context, false, true);
 }

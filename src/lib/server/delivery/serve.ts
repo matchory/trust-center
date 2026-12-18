@@ -10,11 +10,7 @@ import { STORED_BYTES_CSP } from '../http/stored-bytes';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { getStorage, StorageObjectNotFound } from '../storage';
 import { withSpan } from '../telemetry';
-import {
-	assertPdfInflationWithinBounds,
-	pdfInflatedMax,
-	PdfInflationRefused
-} from '../pdf/inflation';
+import { loadPdfWithinBounds, pdfInflatedMax, PdfInflationRefused } from '../pdf/inflation';
 import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
@@ -288,8 +284,9 @@ export async function deliverGatedFile(
 				const source = new Uint8Array(await new Response(stream).arrayBuffer());
 				// The upload's bound again, for files stored before uploads were bounded; the error
 				// names the file so an operator knows which to replace.
+				let document;
 				try {
-					await assertPdfInflationWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
+					document = await loadPdfWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
 				} catch (cause) {
 					if (!(cause instanceof PdfInflationRefused)) throw cause;
 					throw new Error(
@@ -298,7 +295,7 @@ export async function deliverGatedFile(
 					);
 				}
 
-				return stampPdf(source, config.ndaFontDir, {
+				return stampPdf(document, config.ndaFontDir, {
 					name: requester.name,
 					company: requester.company,
 					email: requester.email,
