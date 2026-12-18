@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { recordEvent } from './audit';
-import { ndaAcceptance, outboundEmail, requester } from './db/schema';
+import { magicLink, ndaAcceptance, outboundEmail, requester } from './db/schema';
 import { revokeAllRequesterSessions } from './identity/requester';
 import type { Db } from './db';
 import type { StorageAdapter } from './storage';
@@ -48,6 +48,16 @@ export async function purgeRequester(
 	}
 ): Promise<{ eventsPseudonymized: number }> {
 	return db.transaction(async (tx) => {
+		// Locked first, before anything is read: `consumeSignInLink` takes this
+		// row `FOR SHARE` before it writes `requester.signed_in`. A sign-in that
+		// got there first is committed by the time the UPDATE below reads, and so
+		// is pseudonymised with the rest; one that comes after sees `purged_at`.
+		await tx
+			.select({ id: requester.id })
+			.from(requester)
+			.where(eq(requester.id, input.requesterId))
+			.for('update');
+
 		// Exactly the three columns spec §10 names. Written as an explicit SET of
 		// three NULLs rather than a dynamic column list, so widening it is a
 		// visible code change and not a configuration accident.
@@ -77,6 +87,12 @@ export async function purgeRequester(
 		`);
 
 		await revokeAllRequesterSessions(tx, input.requesterId);
+
+		// An unspent sign-in link outlived the erasure: used afterwards it wrote a
+		// `requester.signed_in` event naming the old id with a fresh address and
+		// browser, which no second purge can clear. Deleted rather than stamped
+		// as consumed: a link is worth nothing once its person is gone.
+		await tx.delete(magicLink).where(eq(magicLink.requesterId, input.requesterId));
 
 		const [row] = await tx
 			.select({ email: requester.email })
