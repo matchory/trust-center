@@ -495,7 +495,7 @@ after its interval if that is shorter, and then on its interval.
 | `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, and agents' expired tokens. |
 | `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
-| `requests:sweep` | 15m | Deletes access requests whose verification link expired unused. |
+| `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, clears the IP address and user agent their submission's audit event recorded, and strips their confirmation mail of its address and payload. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
@@ -562,7 +562,9 @@ same retention and access rules as the database.
 A prospect finds a gated document on the public portal and asks for it at
 `/{locale}/request`, naming the documents they want. Nothing is stored against
 a person until they confirm the address: the submission holds the email inline
-and a magic link goes out. Following the link renders a confirmation page and
+and a magic link goes out. A submission nobody confirms is swept four link
+lifetimes after it was made, and takes with it the address on its confirmation
+mail and the IP address and user agent its audit event recorded. Following the link renders a confirmation page and
 consumes nothing — enterprise mail gateways prefetch links to scan them, and
 the POST is what spends the token. Confirming creates the requester, evaluates
 the access rules, and either mints a grant or leaves the request in the staff
@@ -1054,7 +1056,11 @@ nobody can until the retention period expires. See
   to them, and the payload of every one of those notifications. A notification
   still waiting to go out is stopped.
 - Their actor id, IP address, and user agent from every audit event they caused.
-- Every active session they hold.
+- The purpose they wrote on each of their requests, which the request page then
+  shows as erased.
+- Every active session they hold, and every sign-in link not yet used. A link
+  issued in a race with the purge is refused when it is followed, and writes
+  nothing.
 
 **What it deliberately keeps**
 
@@ -1066,7 +1072,9 @@ nobody can until the retention period expires. See
 - **The `requester` row itself**, blanked. Their grants and requests reference
   it, and dropping the row would take that history with it.
 - **Their grants and requests**, which continue to show what was asked for and
-  what was decided.
+  what was decided. The reason a staff member gave for a decision stays with
+  it: staff wrote it, and it is the record of why the request was decided as
+  it was.
 - **The identifying columns on any agreement they accepted** — the typed name,
   address, company, domain, and the hash of the text. This is the one exception
   to everything above, and it is confined to `nda_acceptance`: either the record
@@ -1108,7 +1116,10 @@ that produced it are the same identifier.
 user agent, session or magic-link token, URL query string, or SQL parameter.
 This is a hard boundary, not a setting: telemetry leaves the reach of the
 erasure path in §10, so it carries nothing that erasure would need to reach.
-`tests/unit/telemetry-request.test.ts` asserts it on every run.
+`tests/unit/telemetry-request.test.ts` asserts it on every run. The server's
+error log holds to the same line: an unanticipated error is logged by its name,
+its code and, for a failed query, its statement with placeholders, never by its
+message, which can quote the values a visitor sent.
 
 **The mail queue gauge is the one to alert on.** Nothing in this deployment
 sends mail inline — everything is queued and drained by the job runner — so a
