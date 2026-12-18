@@ -154,6 +154,18 @@ export async function serveDocumentFile(
 	return fileResponse(row, { body, contentLength: row.sizeBytes });
 }
 
+/**
+ * The download routes' answer to HEAD. The framework answers HEAD with a
+ * route's GET when the route names none, and GET here reads, stamps and
+ * records: a HEAD transfers no body, so no download happened, and none may be
+ * logged (red-team F-15). Named on each route rather than left out, as the
+ * public pack does, so the refusal does not rest on what the framework does
+ * with a missing method.
+ */
+export function headRefused(): Response {
+	return new Response(null, { status: 405, headers: { allow: 'GET' } });
+}
+
 /** The one header set a download leaves with, single file or bundle. */
 export function fileResponse(
 	file: { contentType: string; filename: string },

@@ -1,4 +1,4 @@
-import { GATED_TIERS, serveDocumentFile } from '#lib/server/delivery/serve.ts';
+import { GATED_TIERS, headRefused, serveDocumentFile } from '#lib/server/delivery/serve.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -17,3 +17,5 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = (event) =>
 	serveDocumentFile(event, { tiers: GATED_TIERS, gated: true });
+
+export const HEAD: RequestHandler = headRefused;

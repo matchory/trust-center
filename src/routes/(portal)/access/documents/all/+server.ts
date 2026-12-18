@@ -4,7 +4,7 @@ import { grantedDocumentList, readyFileIds } from '#lib/server/access/your-docum
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { archiveBody, bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
-import { fileResponse, GATED_TIERS } from '#lib/server/delivery/serve.ts';
+import { fileResponse, GATED_TIERS, headRefused } from '#lib/server/delivery/serve.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
@@ -24,6 +24,19 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = async (event) => {
 	const { locals, request } = event;
+
+	// A navigation another site started is not the person asking: the
+	// requester cookie is `SameSite=Lax`, so a foreign page that sends the
+	// browser here would build the archive, record every file as downloaded in
+	// the requester's name and spend their allowance (red-team F-15). Sent to
+	// the access page instead, where the button is, before any work. Same-site
+	// counts as foreign too: a sibling subdomain is not this app. A browser
+	// that sends no fetch metadata is let through, as is a typed URL (`none`).
+	const site = request.headers.get('sec-fetch-site');
+	if (site === 'cross-site' || site === 'same-site') {
+		redirect(303, localizePath('/access', locals.locale));
+	}
+
 	const db = getDb();
 	const ip = clientIp(event);
 
@@ -96,3 +109,5 @@ export const GET: RequestHandler = async (event) => {
 		{ body: archiveBody(bundle.bytes, release), contentLength: bundle.bytes.byteLength }
 	);
 };
+
+export const HEAD: RequestHandler = headRefused;
