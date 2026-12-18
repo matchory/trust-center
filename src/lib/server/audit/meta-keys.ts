@@ -172,7 +172,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// --- Agents' pending actions (src/lib/server/ops/pending.ts) -------------
 	// `reason` is `rejected` (by a person), `revoked` (with the grant) or
 	// `expired` (left for 24 hours); the operation's own event, when it runs,
-	// carries `confirmedVia` itself.
+	// carries `confirmedVia`, `confirmedBy` and `pendingActionId` itself.
 	'pending_action.confirmed': ['operation', 'confirmedVia'],
 	// Confirmed, and the operation refused or faulted. `error` is the refusal's
 	// code (`conflict`, `invalid`, ...) or `fault`, never its detail.
@@ -233,18 +233,28 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'tier',
 		'position',
 		'groupIds',
-		'confirmedVia'
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
 	],
 	'document.translation.updated': ['name', 'locales'],
-	'document.published': ['status', 'confirmedVia'],
-	'document.archived': ['status', 'confirmedVia'],
-	'document.unpublished': ['status', 'confirmedVia'],
+	'document.published': ['status', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.archived': ['status', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.unpublished': ['status', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'document.deleted': ['name', 'files'],
 	'document.downloaded': ['documentId', 'locale', 'version', 'sha256', 'tier', 'watermarked'],
-	'document_file.uploaded': ['documentId', 'locale', 'sha256', 'filename', 'confirmedVia'],
+	'document_file.uploaded': [
+		'documentId',
+		'locale',
+		'sha256',
+		'filename',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	// `confirmedVia` when a person confirmed an agent's deletion from a published
 	// document (operations spec §Agent modes).
-	'document_file.deleted': ['documentId', 'confirmedVia'],
+	'document_file.deleted': ['documentId', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	// The storage sweep's run: how many objects no row named, never which.
 	'stored_object.deleted': ['objectCount'],
 	'document_category.created': ['name', 'slug'],
@@ -270,7 +280,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'position',
 		'ownerStaffId',
 		'reviewIntervalDays',
-		'confirmedVia'
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
 	],
 	'answer.published': [
 		'name',
@@ -281,13 +293,15 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'position',
 		'ownerStaffId',
 		'reviewIntervalDays',
-		'confirmedVia'
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
 	],
 	// Review and auto-send approval: who and when are the row's own columns and
 	// the event's actor; `confirmedVia` when a person confirmed an agent's.
-	'answer.reviewed': ['name', 'confirmedVia'],
-	'answer.auto_send_approved': ['name', 'confirmedVia'],
-	'answer.auto_send_revoked': ['name', 'confirmedVia'],
+	'answer.reviewed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'answer.auto_send_approved': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'answer.auto_send_revoked': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	// Variants, references and framework mappings: the question text and the
 	// targets are the rows' own; the event says which answer, in which locale,
 	// and how many.
@@ -296,7 +310,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'answer.references_set': ['name', 'count'],
 	'answer.framework_refs_set': ['name', 'count'],
 	'answer.translation.updated': ['name', 'locales'],
-	'answer.deleted': ['name', 'confirmedVia'],
+	'answer.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- Certifications ------------------------------------------------------
 	'certification.created': ['name', 'slug', 'framework'],
@@ -312,7 +326,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'certificateDocumentId',
 		'validFrom',
 		'validUntil',
-		'confirmedVia'
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
 	],
 	'certification.published': [
 		'name',
@@ -324,10 +340,12 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'certificateDocumentId',
 		'validFrom',
 		'validUntil',
-		'confirmedVia'
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
 	],
 	'certification.translation.updated': ['name', 'locales'],
-	'certification.deleted': ['name', 'confirmedVia'],
+	'certification.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- Posture statements --------------------------------------------------
 	'posture.created': ['name', 'slug'],
@@ -343,7 +361,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkUrl',
 		'position',
 		'published',
-		'confirmedVia'
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
 	],
 	'posture.published': [
 		'name',
@@ -355,10 +375,12 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkUrl',
 		'position',
 		'published',
-		'confirmedVia'
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
 	],
 	'posture.translation.updated': ['name', 'locales'],
-	'posture.deleted': ['name', 'confirmedVia'],
+	'posture.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- Controls ------------------------------------------------------------
 	// `evidence` is a set of document ids the editor's `meta` override replaces
@@ -374,7 +396,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'position',
 		'published',
 		'evidenceIds',
-		'confirmedVia'
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
 	],
 	'control.published': [
 		'name',
@@ -384,10 +408,12 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'position',
 		'published',
 		'evidenceIds',
-		'confirmedVia'
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
 	],
 	'control.translation.updated': ['name', 'locales'],
-	'control.deleted': ['name', 'confirmedVia'],
+	'control.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.created': ['name', 'slug'],
 	'control_group.updated': ['name'],
 	'control_group.deleted': ['name'],
@@ -408,7 +434,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'dpaUrl',
 		'startedAt',
 		'endedAt',
-		'confirmedVia'
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
 	],
 	'subprocessor.published': [
 		'slug',
@@ -422,10 +450,12 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'dpaUrl',
 		'startedAt',
 		'endedAt',
-		'confirmedVia'
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
 	],
 	'subprocessor.translation.updated': ['name', 'locales'],
-	'subprocessor.deleted': ['name', 'confirmedVia'],
+	'subprocessor.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- Update posts --------------------------------------------------------
 	// The subject type is `update_post` while the action reads `update.*`.
@@ -433,10 +463,28 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// publication date, or its deletion of a dated post (operations spec
 	// §Agent modes).
 	'update.created': ['name', 'slug', 'kind'],
-	'update.updated': ['name', 'slug', 'kind', 'publishedAt', 'subprocessorIds', 'confirmedVia'],
-	'update.published': ['name', 'slug', 'kind', 'publishedAt', 'subprocessorIds', 'confirmedVia'],
+	'update.updated': [
+		'name',
+		'slug',
+		'kind',
+		'publishedAt',
+		'subprocessorIds',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
+	'update.published': [
+		'name',
+		'slug',
+		'kind',
+		'publishedAt',
+		'subprocessorIds',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'update.translation.updated': ['name', 'locales'],
-	'update.deleted': ['name', 'confirmedVia'],
+	'update.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- NDA templates (schema: src/lib/server/nda/templates.ts) -------------
 	// `confirmedVia` when a person confirmed an agent's change of the text of a
@@ -446,9 +494,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'nda_template.updated': ['name', 'slug'],
 	'nda_template.translation.updated': ['name', 'locales'],
 	'nda_template_version.created': ['version'],
-	'nda_template_version.updated': ['locales', 'confirmedVia'],
-	'nda_template_version.published': ['confirmedVia'],
-	'nda_template_version.retired': ['version', 'confirmedVia'],
+	'nda_template_version.updated': ['locales', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'nda_template_version.published': ['confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'nda_template_version.retired': ['version', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'nda_acceptance.recorded': ['templateId', 'versionId'],
 	'nda_record.downloaded': ['slug', 'version'],
 

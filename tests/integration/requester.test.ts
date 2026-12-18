@@ -7,6 +7,7 @@ import {
 	createRequesterSession,
 	revokeAllRequesterSessions,
 	revokeRequesterSession,
+	signInRequester,
 	upsertRequester,
 	validateRequesterSession
 } from '../../src/lib/server/identity/requester';
@@ -192,6 +193,31 @@ describe('requester sessions', () => {
 
 		expect(await validateRequesterSession(db, a.token)).toBeNull();
 		expect(await validateRequesterSession(db, b.token)).toBeNull();
+	});
+});
+
+describe('signing in again', () => {
+	it("ends the requester's earlier sessions and no one else's", async () => {
+		const person = await upsertRequester(db, {
+			email: email(),
+			name: 'A',
+			company: 'Acme',
+			locale: 'de'
+		});
+		const other = await upsertRequester(db, {
+			email: email(),
+			name: 'B',
+			company: 'Acme',
+			locale: 'de'
+		});
+		const earlier = await createRequesterSession(db, { requesterId: person.id, ttlHours: 24 });
+		const unrelated = await createRequesterSession(db, { requesterId: other.id, ttlHours: 24 });
+
+		const fresh = await signInRequester(db, { requesterId: person.id, ttlHours: 24 });
+
+		expect(await validateRequesterSession(db, earlier.token)).toBeNull();
+		expect((await validateRequesterSession(db, fresh.token))?.requester.id).toBe(person.id);
+		expect((await validateRequesterSession(db, unrelated.token))?.requester.id).toBe(other.id);
 	});
 });
 

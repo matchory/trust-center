@@ -6,7 +6,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import {
-	createRequesterSession,
+	signInRequester,
 	REQUESTER_SESSION_COOKIE,
 	requesterCookieOptions
 } from '#lib/server/identity/requester.ts';
@@ -70,7 +70,7 @@ export const actions: Actions = {
 		// A spent, expired, or unknown token all end here, saying the same thing.
 		if (!requesterId) return { failed: true };
 
-		const { token: sessionToken, expiresAt } = await createRequesterSession(db, {
+		const { token: sessionToken, expiresAt } = await signInRequester(db, {
 			requesterId,
 			ttlHours: config.requesterSessionTtlHours,
 			ip,

@@ -10,9 +10,9 @@ import {
 	documentCategory,
 	documentCategoryTranslation,
 	documentFile,
-	documentTranslation,
-	type ConfirmedVia
+	documentTranslation
 } from '../db/schema';
+import type { Confirmation } from '../ops/define';
 
 export type { DocumentStatus, DocumentTier } from '../../content-types';
 
@@ -560,7 +560,7 @@ export async function deleteDocumentFile(
 		ip: string | undefined;
 		ua?: string;
 		/** Set when a person confirmed an agent's pending deletion. */
-		confirmedVia?: ConfirmedVia;
+		confirmation?: Confirmation;
 	}
 ): Promise<string | null> {
 	return db.transaction(async (tx) => {
@@ -582,7 +582,7 @@ export async function deleteDocumentFile(
 			ua: input.ua,
 			meta: {
 				documentId: input.documentId,
-				...(input.confirmedVia && { confirmedVia: input.confirmedVia })
+				...input.confirmation
 			}
 		});
 		return row.storageKey;

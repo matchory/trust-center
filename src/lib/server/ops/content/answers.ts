@@ -384,7 +384,7 @@ export const updateAnswerOp = defineOperation({
 			meta: {
 				...meta,
 				name: auditName(shape.questions),
-				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+				...ctx.confirmation
 			}
 		});
 		return shape;
@@ -435,7 +435,7 @@ export const markAnswerReviewed = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				name: auditName(shape.questions),
-				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+				...ctx.confirmation
 			}
 		});
 		return shape;
@@ -488,7 +488,7 @@ export const setAnswerAutoSend = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				name: auditName(shape.questions),
-				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+				...ctx.confirmation
 			}
 		});
 		return shape;
@@ -931,10 +931,7 @@ export const deleteAnswerOp = defineOperation({
 			action: 'answer.deleted',
 			...audited(ctx, input.id),
 			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
-			meta:
-				name || ctx.confirmedVia
-					? { name, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
-					: undefined
+			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
 		});
 		return { deleted: true as const };
 	}
