@@ -36,13 +36,8 @@ const ASCII_PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/g;
  * is evidence about. CommonMark backslash-escapes are consumed by the parser,
  * so the escaped character still reads normally in the rendered PDF.
  *
- * Line breaks become spaces first: an escape works within a line, and a value
- * that may start a line of its own starts a block — a list item that reads as
- * a genuine entry, a setext heading, a fence that takes the report out of the
- * subset. Then every character CommonMark lets a backslash escape is escaped,
- * the whole ASCII punctuation set rather than the ones known to matter today:
- * `+`, `=`, `~`, `|` and a digit run's `.` or `)` were each missed by a shorter
- * list, and an escape of a character that needed none costs nothing.
+ * Line breaks become spaces first, since a value on a line of its own starts a block; then all
+ * ASCII punctuation is escaped rather than a list of the characters known to matter.
  */
 function escapeInline(text: string): string {
 	return text.replace(LINE_BREAK, ' ').replace(ASCII_PUNCTUATION, (char) => `\\${char}`);

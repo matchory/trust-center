@@ -445,14 +445,8 @@ export const handle: Handle = async (input) => {
 };
 
 /**
- * What the log says about an error nobody anticipated: its name, the code the
- * driver or the runtime gave it, and for a failed query the statement as
- * written, never its message. drizzle's message is the statement followed by
- * every value bound to it, so a NUL in a request form put the submitter's
- * address, name and company into the log; and Postgres' own messages quote
- * the input they refused (`invalid input syntax for type uuid: "…"`). The
- * statement carries placeholders, not values, and the trace id joins the line
- * to the rest of the request.
+ * An unanticipated error is logged by name, code and, for a failed query, its statement with
+ * placeholders, never by its message: drizzle's and Postgres' messages quote the values sent.
  */
 function unknownFault(caught: unknown): { name: string; code?: string; query?: string } {
 	if (!(caught instanceof Error)) return { name: typeof caught };

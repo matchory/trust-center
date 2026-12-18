@@ -48,10 +48,8 @@ export async function purgeRequester(
 	}
 ): Promise<{ eventsPseudonymized: number }> {
 	return db.transaction(async (tx) => {
-		// Locked first, before anything is read: `consumeSignInLink` takes this
-		// row `FOR SHARE` before it writes `requester.signed_in`. A sign-in that
-		// got there first is committed by the time the UPDATE below reads, and so
-		// is pseudonymised with the rest; one that comes after sees `purged_at`.
+		// Locked first: `consumeSignInLink` takes this row `FOR SHARE`, so a racing sign-in is
+		// either pseudonymised below or sees `purged_at`.
 		await tx
 			.select({ id: requester.id })
 			.from(requester)
@@ -88,17 +86,11 @@ export async function purgeRequester(
 
 		await revokeAllRequesterSessions(tx, input.requesterId);
 
-		// An unspent sign-in link outlived the erasure: used afterwards it wrote a
-		// `requester.signed_in` event naming the old id with a fresh address and
-		// browser, which no second purge can clear. Deleted rather than stamped
-		// as consumed: a link is worth nothing once its person is gone.
+		// A link used after the erasure would record a fresh address no second purge can clear.
 		await tx.delete(magicLink).where(eq(magicLink.requesterId, input.requesterId));
 
-		// The purpose is the requester's own words, and people put a phone number
-		// or their role there. `reason` stays: staff wrote it, it is the record of
-		// why a request was decided as it was, and it is staff's to keep (it says
-		// nothing the requester typed; a question asked of them lives only in its
-		// mail, which is blanked below).
+		// The purpose is the requester's own words. `reason` stays: staff wrote it, and it is the
+		// record of the decision.
 		await tx
 			.update(accessRequest)
 			.set({ justification: null })

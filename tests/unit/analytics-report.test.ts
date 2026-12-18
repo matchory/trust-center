@@ -88,8 +88,7 @@ async function readerText(input = detail): Promise<string> {
 }
 
 describe('reportBody', () => {
-	// On the parsed text: every value nobody on our side chose is escaped down
-	// to its full stops, so `acme.example` is `acme\.example` in the source.
+	// The parsed text: in the source, `acme.example` is escaped to `acme\.example`.
 	it('names the company, the people, who took what and who they were', async () => {
 		const body = await readerText();
 

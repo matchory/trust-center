@@ -12,14 +12,7 @@ import { limiterAddress } from '../../src/lib/server/http/client-ip';
 import { rateLimitKey } from '../../src/lib/server/ratelimit';
 import { seedDocument } from '../setup/fixtures';
 
-/**
- * Nothing is kept against a person who never confirmed their address: once the
- * link lapses and the sweep removes the request, the address and browser the
- * submission recorded, and the confirmation mail naming them, go with it.
- *
- * Submitted through the request form's own action, so whatever that action
- * records — the request, the mail, the event — is what the sweep is held to.
- */
+/** Submitted through the form's own action, so the sweep is held to whatever it records. */
 
 const LINK_TTL_MINUTES = 30;
 const CLIENT = '198.51.100.23';
@@ -111,7 +104,6 @@ it('an unconfirmed request swept after its link lapses leaves no address or brow
 
 	await sweepUnverifiedRequests(db, LINK_TTL_MINUTES);
 
-	// The control: the sweep did remove this request.
 	expect(await db.select().from(accessRequest).where(eq(accessRequest.id, requestId))).toEqual([]);
 
 	const kept = await db

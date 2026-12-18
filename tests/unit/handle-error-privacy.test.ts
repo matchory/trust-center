@@ -10,9 +10,7 @@ describe('handleError', () => {
 		const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const infos = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-		// What the database driver raises when Postgres refuses a bound value (a
-		// NUL in a form field is enough): the statement and every parameter of
-		// it, with the driver's own error as the cause.
+		// What drizzle raises when Postgres refuses a bound value.
 		const personal = [
 			'someone-else@acme.example',
 			'Nina Example',
@@ -34,7 +32,6 @@ describe('handleError', () => {
 		});
 
 		const log = [...errors.mock.calls, ...infos.mock.calls].flat().map(String).join('\n');
-		// The fault is still logged — an absence check on an empty log proves nothing.
 		expect(log).toContain('/(portal)/request');
 		for (const value of personal) expect.soft(log, 'error log line').not.toContain(value);
 		expect.soft(log, 'error log line').not.toContain('params:');

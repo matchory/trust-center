@@ -4,11 +4,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { accessRequest } from '../../src/lib/server/db/schema';
 import { fakeEvent } from '../helpers/hooks';
 
-/**
- * The unit test holds `handleError` to a hand-built `DrizzleQueryError`; this
- * one lets Postgres refuse a real insert, so the error the hook logs is the one
- * a NUL in the request form actually raises, cause and code included.
- */
+/** Postgres refuses a real insert, so the logged error carries the driver's cause and code. */
 
 let db: Db;
 let close: () => Promise<void>;

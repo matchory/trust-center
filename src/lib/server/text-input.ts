@@ -1,15 +1,8 @@
 import { z } from 'zod';
 
 /**
- * Free text a visitor types, refused at the schema when it holds what no
- * keyboard puts in a form field. A NUL is refused by the `text` column itself
- * (22021), which turned a public form into a 500; a line break in a name or a
- * company starts new blocks in the Markdown the company access report is built
- * from. A browser's single-line input drops both, so only a hand-made request
- * carries them, and refusing it costs nobody anything.
- *
- * The refinement names its reason, as `textField`'s does, so a page can tell
- * this refusal from a missing or overlong value.
+ * Free text a visitor types, refused when it holds control characters: a NUL fails the `text`
+ * column as a 500, and a line break in a name shapes the company access report's Markdown.
  */
 const CONTROL = /[\u0000-\u001f\u007f]/;
 /** The same set without tab, line feed and carriage return, which a textarea sends. */

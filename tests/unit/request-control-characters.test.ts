@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { actions } from '../../src/routes/(portal)/request/+page.server';
 
-/**
- * A NUL in a request form reached the `text` column, which refused it as a 500
- * whose log line carried every value of the insert; a line break in a name
- * shaped the company access report. Both are refused at the form's schema,
- * before anything is limited, stored or mailed, so no database is needed here.
- */
+/** Refused at the form's schema, before anything is stored, so no database is needed. */
 function submission(fields: Record<string, string>) {
 	const url = new URL('/en/request?/request', 'https://trust.example.test');
 	const body = new FormData();

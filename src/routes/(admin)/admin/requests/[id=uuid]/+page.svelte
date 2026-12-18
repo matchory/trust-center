@@ -127,8 +127,7 @@
 			<ScopeSummary tiers={data.request.tiers} documentCount={data.request.documentCount} />
 		</dd>
 
-		<!-- The purge clears the purpose, the requester's own words; said here
-		     rather than left out, so its absence is not read as "none given". -->
+		<!-- Said rather than left out, so an erased purpose is not read as none given. -->
 		{#if data.request.requesterPurged}
 			<dt>{m.admin_justification()}</dt>
 			<dd class="text-ink-muted" data-testid="request-detail-purpose-erased">

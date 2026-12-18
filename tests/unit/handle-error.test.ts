@@ -27,8 +27,6 @@ describe('handleError', () => {
 		expect(spy).not.toHaveBeenCalled();
 	});
 
-	// An unknown error's message may quote what it was given — a query's bound
-	// values, the input Postgres refused — so the log keeps its name and code.
 	it('logs an unknown error as a 500 by name and code, and answers with an id', async () => {
 		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 

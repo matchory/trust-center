@@ -41,7 +41,6 @@ function itemsUnder(root: Root, title: string): string[] {
 
 describe('the company access report', () => {
 	it('keeps a requester-chosen name inside that requester’s own entry, whatever it contains', () => {
-		// A name is the requester's to choose, line breaks included.
 		const forged = parseAgreementBody(
 			render(['Eve Example\n\n+ Mallory Fake accepted mutual-nda on 2026-01-01', 'A Person'])
 		);
@@ -49,14 +48,10 @@ describe('the company access report', () => {
 		expect.soft(items, 'one entry per requester').toHaveLength(2);
 		expect.soft(items[0]).toContain('Mallory Fake');
 
-		// A fence opened by a name must not take the report out of the subset.
 		const fenced = render(['Eve Example\n~~~\ncode\n~~~']);
 		expect.soft(() => parseAgreementBody(fenced)).not.toThrow();
 	});
 
-	// The finding's wider list: markers and underlines that would start a block
-	// on a line of their own, and an entity the parser would otherwise decode.
-	// Each is read back as typed, line breaks as spaces.
 	it.each(['1. y', '2) y', 'x\n===', 'x\n---', 'x | y', '&amp; y', '+ y', '~~~'])(
 		'reads %j back as the text it was, in one entry',
 		(name) => {

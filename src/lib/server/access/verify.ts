@@ -262,12 +262,8 @@ export async function consumeSignInLink(
 		const link = await consumeMagicLink(tx, input.token, 'sign_in');
 		if (!link?.requesterId) return null;
 
-		// An erased person is refused before anything is written: the event would
-		// name their old id with a fresh address and browser, and a second purge
-		// is refused, so nothing could clear it. The purge spends their links as
-		// well; this holds for one issued in a race with it. `FOR SHARE` orders
-		// the two: the purge locks this row before it pseudonymises, so either it
-		// waits for this event and clears it, or this waits and sees `purged_at`.
+		// An erased person is refused: the event would record a fresh address that no second
+		// purge could clear. `FOR SHARE` orders this against the purge's row lock.
 		const [person] = await tx
 			.select({ purgedAt: requesterTable.purgedAt })
 			.from(requesterTable)

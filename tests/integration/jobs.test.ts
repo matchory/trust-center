@@ -181,9 +181,6 @@ describe('sweepUnverifiedRequests', () => {
 		).toHaveLength(1);
 	});
 
-	// The confirmation mail names no request, so the sweep finds it by its
-	// address, and must not blank one a live request for that address still
-	// needs: blanked while queued, that link would never arrive.
 	it('blanks a swept request’s confirmation mail and leaves one a live request needs', async () => {
 		const { sweepUnverifiedRequests } = await import('../../src/lib/server/jobs');
 		const gone = `gone-${randomUUID()}@acme.example`;
@@ -195,12 +192,10 @@ describe('sweepUnverifiedRequests', () => {
 			.values([
 				{ status: 'unverified', submittedEmail: gone, createdAt: old },
 				{ status: 'unverified', submittedEmail: again, createdAt: old },
-				// The same address asked again a minute ago; its link is live.
 				{ status: 'unverified', submittedEmail: again }
 			])
 			.returning({ id: accessRequest.id });
-		// Queued, but not before the far future: no other file's drain may
-		// claim these and count a send it did not make.
+		// Far in the future, so no other file's drain claims them.
 		const later = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
 		const mails = await db
 			.insert(outboundEmail)

@@ -48,14 +48,8 @@ export async function cleanupExpiredSessions(db: Db): Promise<void> {
  * linger. The window is a multiple of the link TTL so a slow mail relay cannot
  * delete a request out from under a prospect who is about to click.
  *
- * The row was not all the submission left. Its `access_request.submitted`
- * event carries the submitter's address and browser, and the confirmation
- * mail carries the email address; the purge reaches neither, because nobody
- * who never confirmed becomes a requester. Both go in the same transaction as
- * the row: the event's ip and ua by the column-scoped UPDATE the audit trigger
- * allows (spec §10), the mail by blanking it as the purge does. They stay
- * recorded at submission, where they are the abuse signal while the link is
- * live.
+ * The submission's audit event ip and ua and its confirmation mail are cleared with the row:
+ * nobody unconfirmed becomes a requester, so the purge never reaches them.
  */
 export async function sweepUnverifiedRequests(db: Db, linkTtlMinutes: number): Promise<void> {
 	await db.transaction(async (tx) => {
@@ -68,8 +62,7 @@ export async function sweepUnverifiedRequests(db: Db, linkTtlMinutes: number): P
 			.returning({ id: accessRequest.id, email: accessRequest.submittedEmail });
 		if (swept.length === 0) return;
 
-		// Only `system` events: nobody else acts on a request before it is
-		// confirmed, and a staff row's address would be the operator's.
+		// Only `system` events: a staff row's address would be the operator's.
 		await tx
 			.update(auditEvent)
 			.set({ ip: null, ua: null })
@@ -84,9 +77,8 @@ export async function sweepUnverifiedRequests(db: Db, linkTtlMinutes: number): P
 				)
 			);
 
-		// The mail names no request, so it is found by its address. One that a
-		// live request for the same address still needs is left alone: the
-		// unverified requests that survived the delete above are exactly those.
+		// The mail names no request, so it is found by its address, sparing one that a surviving
+		// unverified request for that address still needs.
 		const emails = [...new Set(swept.flatMap((row) => (row.email ? [row.email] : [])))];
 		if (emails.length === 0) return;
 		const settled = and(

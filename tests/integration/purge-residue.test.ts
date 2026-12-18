@@ -17,12 +17,6 @@ import { purgeRequester } from '../../src/lib/server/purge';
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * After an erasure nothing in the product shows the person's data, and nothing
- * starts recording them again: what the purge leaves behind is what an admin
- * still reads, and the audit log cannot be erased a second time.
- */
-
 let db: Db;
 let close: () => Promise<void>;
 let staffUserId: string;
@@ -68,7 +62,6 @@ describe('erasing a requester', () => {
 		});
 
 		await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });
-		// Spent by the purge itself, not only refused when presented.
 		expect.soft(await db.select().from(magicLink).where(eq(magicLink.requesterId, id))).toEqual([]);
 
 		const signedIn = await consumeSignInLink(db, {
@@ -77,15 +70,12 @@ describe('erasing a requester', () => {
 			ua: 'Mail client link follower'
 		});
 
-		// The purge nulled actor_id on every earlier event, so any row naming the
-		// person now was written after the erasure — with an address and a
-		// browser no second purge can clear.
+		// The purge nulled actor_id on earlier events, so any row naming them is from after it.
 		expect.soft(await db.select().from(auditEvent).where(eq(auditEvent.actorId, id))).toEqual([]);
 		expect(signedIn).toBeNull();
 	});
 
-	// The purge spends the links it finds; this is one it could not have
-	// found, issued in a race with it, and the sign-in is what refuses it.
+	// Issued after the purge, as in a race with it.
 	it('refuses a sign-in link that names an erased person, writing nothing', async () => {
 		const id = await person();
 		await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });
@@ -114,7 +104,6 @@ describe('erasing a requester', () => {
 			.from(accessRequest)
 			.where(eq(accessRequest.id, request!.id));
 		expect(after?.justification ?? null).toBeNull();
-		// What the request page reads to say the purpose was erased, not absent.
 		expect((await getRequestForAdmin(db, request!.id))?.requesterPurged).toBe(true);
 	});
 });
