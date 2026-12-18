@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { getRequestForAdmin } from '../../src/lib/server/access/requests';
 import { consumeSignInLink } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -96,5 +97,24 @@ describe('erasing a requester', () => {
 
 		expect(await consumeSignInLink(db, { token, ip: '203.0.113.8', ua: 'Raced link' })).toBeNull();
 		expect(await db.select().from(auditEvent).where(eq(auditEvent.actorId, id))).toEqual([]);
+	});
+
+	it('blanks the free text they wrote on their requests', async () => {
+		const id = await person();
+		const marker = `call me on +49 170 ${randomUUID().slice(0, 8)}`;
+		const [request] = await db
+			.insert(accessRequest)
+			.values({ requesterId: id, status: 'approved', justification: `Vendor review, ${marker}` })
+			.returning({ id: accessRequest.id });
+
+		await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });
+
+		const [after] = await db
+			.select({ justification: accessRequest.justification })
+			.from(accessRequest)
+			.where(eq(accessRequest.id, request!.id));
+		expect(after?.justification ?? null).toBeNull();
+		// What the request page reads to say the purpose was erased, not absent.
+		expect((await getRequestForAdmin(db, request!.id))?.requesterPurged).toBe(true);
 	});
 });

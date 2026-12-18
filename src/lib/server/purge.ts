@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { recordEvent } from './audit';
-import { magicLink, ndaAcceptance, outboundEmail, requester } from './db/schema';
+import { accessRequest, magicLink, ndaAcceptance, outboundEmail, requester } from './db/schema';
 import { revokeAllRequesterSessions } from './identity/requester';
 import type { Db } from './db';
 import type { StorageAdapter } from './storage';
@@ -93,6 +93,16 @@ export async function purgeRequester(
 		// browser, which no second purge can clear. Deleted rather than stamped
 		// as consumed: a link is worth nothing once its person is gone.
 		await tx.delete(magicLink).where(eq(magicLink.requesterId, input.requesterId));
+
+		// The purpose is the requester's own words, and people put a phone number
+		// or their role there. `reason` stays: staff wrote it, it is the record of
+		// why a request was decided as it was, and it is staff's to keep (it says
+		// nothing the requester typed; a question asked of them lives only in its
+		// mail, which is blanked below).
+		await tx
+			.update(accessRequest)
+			.set({ justification: null })
+			.where(eq(accessRequest.requesterId, input.requesterId));
 
 		const [row] = await tx
 			.select({ email: requester.email })

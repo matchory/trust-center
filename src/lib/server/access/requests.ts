@@ -1278,6 +1278,8 @@ export interface AdminRequestDetail extends AdminRequestRow {
 	reason: string | null;
 	requesterId: string;
 	requesterLocale: string;
+	/** Erased: the purpose was the requester's own words and went with the rest. */
+	requesterPurged: boolean;
 	questionAskedAt: Date | null;
 	/**
 	 * What the prospect asked for. The approver may narrow or widen it, so the
@@ -1303,7 +1305,8 @@ export async function getRequestForAdmin(db: Db, id: string): Promise<AdminReque
 			name: requester.name,
 			company: requester.company,
 			companyDomain: requester.companyDomain,
-			requesterLocale: requester.locale
+			requesterLocale: requester.locale,
+			requesterPurgedAt: requester.purgedAt
 		})
 		.from(accessRequest)
 		.innerJoin(requester, eq(accessRequest.requesterId, requester.id))
@@ -1320,8 +1323,10 @@ export async function getRequestForAdmin(db: Db, id: string): Promise<AdminReque
 		requestTiers(db, row.id)
 	]);
 
+	const { requesterPurgedAt, ...rest } = row;
 	return {
-		...row,
+		...rest,
+		requesterPurged: requesterPurgedAt !== null,
 		status: row.status as AccessRequestStatus,
 		tiers,
 		documentCount: scoped.length,
