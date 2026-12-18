@@ -63,10 +63,12 @@ afterAll(async () => {
 		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
 });
 
-async function person(): Promise<string> {
-	const { db } = await modules();
+// `seedStaff` makes an approver; agreements are an admin's.
+async function person(role: 'admin' | 'approver' = 'admin'): Promise<string> {
+	const { db, schema } = await modules();
 	const id = await seedStaff(db);
 	staff.push(id);
+	await db.update(schema.staffUser).set({ role }).where(eq(schema.staffUser.id, id));
 	return id;
 }
 
@@ -755,6 +757,28 @@ describe('agreement operations', () => {
 		expect(
 			await caught(run('agreements.retire_version', inConsole(id), { versionId: draft.version.id }))
 		).toMatchObject({ code: 'precondition', field: 'retire', detail: 'not-published' });
+	});
+});
+
+describe('an approver and agreements', () => {
+	it.each([
+		['agreements.list', () => ({})],
+		['agreements.get', () => ({ id: randomUUID() })],
+		['agreements.create', () => ({ slug: `ops-nda-${randomUUID().slice(0, 8)}` })],
+		[
+			'agreements.update',
+			() => ({ id: randomUUID(), expectedUpdatedAt: new Date().toISOString() })
+		],
+		['agreements.set_translations', () => ({ id: randomUUID(), translations: {} })],
+		['agreements.create_version', () => ({ templateId: randomUUID() })],
+		['agreements.set_body', () => ({ versionId: randomUUID(), bodies: {} })],
+		['agreements.publish_version', () => ({ versionId: randomUUID() })],
+		['agreements.retire_version', () => ({ versionId: randomUUID() })]
+	])('%s is forbidden to an approver', async (name, input) => {
+		const id = await person('approver');
+		for (const actor of [inConsole(id), await agentOf(id)]) {
+			expect(await caught(run(name, actor, input()))).toMatchObject({ code: 'forbidden' });
+		}
 	});
 });
 

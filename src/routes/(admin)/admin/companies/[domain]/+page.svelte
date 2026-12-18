@@ -23,12 +23,17 @@
 			<DescriptionList>
 				{#each data.detail.requesters as person (person.id)}
 					<dt>
-						<a
-							href={localizePath(`/admin/requesters/${person.id}`, data.locale)}
-							class="underline underline-offset-4"
-						>
+						<!-- Requester pages are admin only. -->
+						{#if data.staff.role === 'admin'}
+							<a
+								href={localizePath(`/admin/requesters/${person.id}`, data.locale)}
+								class="underline underline-offset-4"
+							>
+								{person.name}
+							</a>
+						{:else}
 							{person.name}
-						</a>
+						{/if}
 					</dt>
 					<dd>{person.email} · {formatDay(person.firstSeenAt, data.locale)}</dd>
 				{/each}

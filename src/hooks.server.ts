@@ -15,6 +15,7 @@ import {
 	STAFF_COOKIE_OPTIONS,
 	validateStaffSession
 } from '#lib/server/auth/session.ts';
+import { approverMayReach } from '#lib/server/auth/admin-routes.ts';
 import { contributorMayReach } from '#lib/server/auth/contributor-routes.ts';
 import { isStaffRole } from '#lib/server/auth/roles.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -22,6 +23,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { agentRefused } from '#lib/server/http/agent-surface.ts';
 import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/http/cors.ts';
 import { isCrossSiteFormRequest } from '#lib/server/http/csrf.ts';
+import { formBodyTooLarge } from '#lib/server/http/form-limit.ts';
 import { waitForDatabase } from '#lib/server/db/wait.ts';
 import {
 	REQUESTER_SESSION_COOKIE,
@@ -172,6 +174,21 @@ export const init: ServerInit = async () => {
 	}
 };
 
+/** The routes a staff session belongs to: the console, sign-in and the authorization server. */
+function isStaffRoute(routeId: string | null): boolean {
+	return (
+		routeId !== null &&
+		(routeId.startsWith('/(admin)/') ||
+			routeId.startsWith('/auth/') ||
+			routeId.startsWith('/oauth/'))
+	);
+}
+
+/** The gated subtree the requester cookie is scoped to. */
+function isAccessRoute(routeId: string | null): boolean {
+	return routeId === '/(portal)/access' || (routeId?.startsWith('/(portal)/access/') ?? false);
+}
+
 /**
  * Everything `handle` did before instrumentation, unchanged and at its original
  * indentation: the span belongs around this, not woven through it.
@@ -253,9 +270,11 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 				name: session.user.name,
 				role
 			};
-		} else {
+		} else if (isStaffRoute(event.route.id)) {
 			// As with the requester cookie below, every attribute must match the
-			// set or the deletion is rejected — see STAFF_COOKIE_OPTIONS.
+			// set or the deletion is rejected — see STAFF_COOKIE_OPTIONS. Only on
+			// staff routes: a Set-Cookie on a cacheable portal page would be replayed
+			// to every visitor (red-team F-11).
 			event.cookies.delete(SESSION_COOKIE, STAFF_COOKIE_OPTIONS);
 		}
 	}
@@ -272,6 +291,20 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		event.request.method !== 'HEAD'
 	) {
 		redirect(303, '/auth/login');
+	}
+
+	// One anonymous form body must not hold the event loop (red-team F-26). Staff
+	// uploads and the JSON API bound their bodies themselves; an anonymous
+	// console post was redirected above, before its body is read.
+	if (
+		!event.locals.staff &&
+		!event.route.id?.startsWith('/api/v2/') &&
+		(await formBodyTooLarge(event.request))
+	) {
+		return new Response('Payload too large', {
+			status: 413,
+			headers: { 'cache-control': 'no-store' }
+		});
 	}
 
 	// Page data is a read the layout does not guard either: `__data.json` runs
@@ -303,6 +336,11 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		if (!contributorMayReach(event.route.id)) error(403, 'Forbidden');
 	}
 
+	// The approver's boundary, by matched route for every method (red-team F-03).
+	if (event.locals.staff?.role === 'approver' && !approverMayReach(event.route.id)) {
+		error(403, 'This page is restricted to administrators.');
+	}
+
 	event.locals.requester = null;
 	const requesterToken = event.cookies.get(REQUESTER_SESSION_COOKIE);
 
@@ -316,9 +354,10 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 				name: session.requester.name,
 				company: session.requester.company
 			};
-		} else {
+		} else if (isAccessRoute(event.route.id)) {
 			// Every attribute must match how it was set, or the delete silently
-			// does nothing — see requesterCookieOptions.
+			// does nothing — see requesterCookieOptions. Only under `/access`: a
+			// public page never sets a cookie.
 			event.cookies.delete(REQUESTER_SESSION_COOKIE, requesterCookieOptions(event.locals.locale));
 		}
 	}
@@ -368,9 +407,18 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		// The JSON API's own answers each say `no-store`; the ones the framework
 		// writes for it do not: a method it has no handler for, a body over the
 		// limit, a fault. By the matched route, as the agent gate is. The OpenAPI
-		// document sets its own directive and keeps it.
-		if (event.route.id?.startsWith('/api/v2/') && !response.headers.has('cache-control')) {
+		// document sets its own directive and keeps it. `/mcp` too (red-team F-24).
+		if (
+			(event.route.id?.startsWith('/api/v2/') || event.route.id === '/mcp') &&
+			!response.headers.has('cache-control')
+		) {
 			response.headers.set('cache-control', 'no-store');
+		}
+
+		// Staff pages carry requester data, and a 200 with no directive may be
+		// cached by heuristic (RFC 9111 §4.2.2; red-team F-12).
+		if (isStaffRoute(event.route.id) && !response.headers.has('cache-control')) {
+			response.headers.set('cache-control', 'private, no-store');
 		}
 
 		// On every answer of an agent route, the framework's own included, so a

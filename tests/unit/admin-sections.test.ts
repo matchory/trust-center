@@ -5,6 +5,7 @@ import {
 	SECTION_GROUPS,
 	sectionShownTo
 } from '../../src/lib/admin/sections';
+import { approverMayReach } from '../../src/lib/server/auth/admin-routes';
 
 describe('isSectionActive', () => {
 	it('activates the section a page belongs to', () => {
@@ -152,5 +153,13 @@ describe('sectionShownTo', () => {
 	it('keeps admin-only sections from an approver', () => {
 		expect(shown('approver')).not.toContain('/admin/audit');
 		expect(shown('admin')).toContain('/admin/audit');
+	});
+
+	it('offers an approver what the hook lets them reach, and nothing it refuses', () => {
+		for (const section of ADMIN_SECTIONS.filter(({ role }) => role !== 'contributor')) {
+			expect(sectionShownTo(section, 'approver'), section.path).toBe(
+				approverMayReach(`/(admin)${section.path}`)
+			);
+		}
 	});
 });
