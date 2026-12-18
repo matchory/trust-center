@@ -1,7 +1,12 @@
 import { PDFDocument, type PDFFont } from 'pdf-lib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { embedFace } from '../../src/lib/server/pdf/fonts';
-import { coverageOf, degradeToCoverage, fitSize } from '../../src/lib/server/pdf/text';
+import {
+	coverageOf,
+	degradeToCoverage,
+	fitSize,
+	MIN_LEGIBLE_SIZE
+} from '../../src/lib/server/pdf/text';
 
 const FONT_DIR = './assets/fonts';
 
@@ -81,5 +86,10 @@ describe('fitSize', () => {
 
 		expect(size).toBeLessThan(42);
 		expect(font.widthOfTextAtSize(text, size)).toBeLessThanOrEqual(500);
+	});
+
+	it('stops at the legible minimum and lets the line run past the width instead', () => {
+		// A typed name long enough to shrink the footer to a hairline unnamed its own recipient (F-27).
+		expect(fitSize(font, 'W'.repeat(200), 7, 500)).toBe(MIN_LEGIBLE_SIZE);
 	});
 });

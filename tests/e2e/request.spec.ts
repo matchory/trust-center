@@ -177,6 +177,21 @@ test('a purpose that is too long is refused with a reason, and the text is kept'
 	).toHaveLength(0);
 });
 
+test('a name past the bound is refused with its length named', async ({ request }) => {
+	// Posted directly, past the input's `maxlength`: the watermark prints the name (F-27).
+	const email = `e2e-long-name-${Date.now()}@acme.example`;
+	const response = await request.post('/en/request?/request', {
+		headers: { origin: 'http://localhost:4173', accept: 'text/html' },
+		form: { everything: 'on', email, name: 'n'.repeat(201), company: 'Acme' }
+	});
+
+	expect(response.status()).toBe(400);
+	expect(await response.text()).toContain('Maximum 200 characters.');
+	expect(
+		await db.select().from(accessRequest).where(eq(accessRequest.submittedEmail, email))
+	).toHaveLength(0);
+});
+
 test('the form is cacheable; every answer to a submission is private', async ({ request }) => {
 	// The GET's header is the one the page has always sent.
 	const page = await request.get('/en/request');

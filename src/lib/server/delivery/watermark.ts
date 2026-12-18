@@ -1,4 +1,16 @@
-import { degrees, PDFDocument, rgb } from 'pdf-lib';
+import {
+	decodePDFRawStream,
+	degrees,
+	PDFArray,
+	PDFDocument,
+	PDFHexString,
+	PDFName,
+	PDFRawStream,
+	PDFRef,
+	PDFFlateStream,
+	rgb,
+	type PDFPage
+} from 'pdf-lib';
 import { embedFace } from '../pdf/fonts';
 import { coverageOf, degradeToCoverage, fitSize } from '../pdf/text';
 import { withSpan } from '../telemetry';
@@ -14,6 +26,12 @@ export interface WatermarkRecipient {
 }
 
 /**
+ * The longest name or company the stamp draws. The request form refuses longer, and a row stored
+ * before it did is clipped here rather than measured and drawn on every page of every download.
+ */
+export const STAMP_FIELD_MAX = 200;
+
+/**
  * Loads, stamps every page, and re-saves. This is why gated delivery buffers
  * rather than streams (spec §6.5): pdf-lib holds the whole document in memory.
  * The bound is MAX_UPLOAD_MB, the same ceiling that admitted the file.
@@ -25,9 +43,12 @@ export interface WatermarkRecipient {
 export async function stampPdf(
 	source: Uint8Array | PDFDocument,
 	fontDir: string,
-	recipient: WatermarkRecipient
+	recipient: WatermarkRecipient,
+	deliveryId: string
 ): Promise<Uint8Array> {
-	return withSpan('document watermark', {}, (span) => stamp(source, fontDir, recipient, span));
+	return withSpan('document watermark', {}, (span) =>
+		stamp(source, fontDir, recipient, deliveryId, span)
+	);
 }
 
 /**
@@ -40,6 +61,7 @@ async function stamp(
 	source: Uint8Array | PDFDocument,
 	fontDir: string,
 	recipient: WatermarkRecipient,
+	deliveryId: string,
 	span: Span
 ): Promise<Uint8Array> {
 	// `ignoreEncryption` is deliberately NOT set: a document we cannot fully
@@ -61,7 +83,8 @@ async function stamp(
 
 	const timestamp = `${recipient.at.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
 	const identity = attribution(recipient, coverage);
-	const line = `${identity} · ${recipient.company} · ${recipient.email} · ${timestamp}`;
+	const company = recipient.company.slice(0, STAMP_FIELD_MAX);
+	const line = `${identity} · ${company} · ${recipient.email} · ${timestamp}`;
 
 	// Every line is degraded as a whole, separators included: `·` is Latin-1 and
 	// the bundled face has it, but an operator who swapped the four files for a
@@ -69,9 +92,11 @@ async function stamp(
 	// than one that boxes a name. `degradeToCoverage` is idempotent, so `identity`
 	// having been through it already costs nothing.
 	const footer = degradeToCoverage(line, coverage);
-	const band = degradeToCoverage(recipient.company, coverage);
+	// The band names the verified address: name and company are whatever the requester typed.
+	const band = degradeToCoverage(recipient.email, coverage);
 	const notice = degradeToCoverage(recipient.notice, coverage);
 
+	const replaced = new Set<PDFRef>();
 	for (const page of pdf.getPages()) {
 		const { width, height } = page.getSize();
 
@@ -109,9 +134,53 @@ async function stamp(
 			color: rgb(0.25, 0.25, 0.25),
 			opacity: 0.85
 		});
+
+		for (const ref of mergeContents(page, deliveryId)) replaced.add(ref);
 	}
+	// After every page, because two pages may share a content stream.
+	for (const ref of replaced) pdf.context.delete(ref);
+
+	// The delivery's identifier also goes in the trailer, where a re-save keeps it after the
+	// visible stamp is gone; `document.downloaded` records the same id.
+	const id = PDFHexString.of(deliveryId);
+	pdf.context.trailerInfo.ID = pdf.context.obj([id, id]);
 
 	return pdf.save();
+}
+
+/**
+ * Rewrites the page's content streams and the stamp as one stream, so the stamp is not an object
+ * that can be dropped on its own; the delivery id rides along as a comment. Returns the streams
+ * it replaced, which must be deleted: re-pointing `/Contents` at them restores the unstamped page.
+ */
+function mergeContents(page: PDFPage, deliveryId: string): PDFRef[] {
+	const { node, doc } = page;
+	const contents = node.Contents();
+	const refs =
+		contents instanceof PDFArray ? contents.asArray() : [node.get(PDFName.of('Contents'))];
+
+	const parts: Uint8Array[] = [new TextEncoder().encode(`% ${deliveryId}\n`)];
+	for (const ref of refs) {
+		const stream = doc.context.lookup(ref);
+		if (stream instanceof PDFRawStream) parts.push(decodePDFRawStream(stream).decode());
+		else if (stream instanceof PDFFlateStream) parts.push(stream.getUnencodedContents());
+		else throw new Error('A page content entry is not a stream.');
+		// Content streams are split only at token boundaries, so a newline between them is safe.
+		parts.push(new Uint8Array([0x0a]));
+	}
+
+	node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream(concat(parts))));
+	return refs.filter((ref) => ref instanceof PDFRef);
+}
+
+function concat(parts: readonly Uint8Array[]): Uint8Array {
+	const out = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0));
+	let offset = 0;
+	for (const part of parts) {
+		out.set(part, offset);
+		offset += part.byteLength;
+	}
+	return out;
 }
 
 /**
@@ -126,7 +195,7 @@ async function stamp(
  * worse than a failed download.
  */
 function attribution(recipient: WatermarkRecipient, coverage: ReadonlySet<number>): string {
-	const name = degradeToCoverage(recipient.name, coverage).trim();
+	const name = degradeToCoverage(recipient.name.slice(0, STAMP_FIELD_MAX), coverage).trim();
 	if (name.length > 0) return name;
 
 	return recipient.email.split('@')[0]!;

@@ -242,7 +242,15 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'document.archived': ['status', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'document.unpublished': ['status', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'document.deleted': ['name', 'files'],
-	'document.downloaded': ['documentId', 'locale', 'version', 'sha256', 'tier', 'watermarked'],
+	'document.downloaded': [
+		'documentId',
+		'locale',
+		'version',
+		'sha256',
+		'tier',
+		'watermarked',
+		'deliveryId'
+	],
 	'document_file.uploaded': [
 		'documentId',
 		'locale',

@@ -1414,6 +1414,7 @@
 	"portal_request_email_hint": "We send a confirmation link to this address.",
 	"portal_error_control_characters": "This field contains characters it cannot hold.",
 	"portal_request_error_purpose": "Maximum 2,000 characters.",
+	"portal_request_error_length": "Maximum 200 characters.",
 	"portal_request_error_scope": "Select at least one option.",
 	"portal_request_everything_description": "All restricted documents your company is eligible for.",
 	"portal_request_everything_title": "Everything available to my company",

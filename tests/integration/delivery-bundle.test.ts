@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { unzipSync } from 'fflate';
+import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { blankPdf, drawnText } from '../helpers/pdf';
+import { trailerId } from '../helpers/pdf-runs';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { inDays, SeededRows, seedAgreement, seedInertGrant } from '../setup/fixtures';
 import type { Db } from '../../src/lib/server/db';
@@ -286,6 +288,7 @@ describe('bundleReadyDocuments', () => {
 			{ tiers: TIERS, gated: true }
 		);
 		expect(response.status).toBe(200);
+		const served = await PDFDocument.load(new Uint8Array(await response.arrayBuffer()));
 		expect(await bundle(holder, [bundled.fileId, another.fileId])).not.toBeNull();
 
 		const [one] = await downloadEvents([single.fileId]);
@@ -299,6 +302,7 @@ describe('bundleReadyDocuments', () => {
 		});
 		expect(shape(two)).toEqual(shape(one));
 		expect(two!.meta).toMatchObject({ documentId: bundled.documentId, locale: 'de', version: 1 });
+		expect((one!.meta as { deliveryId: string }).deliveryId).toBe(trailerId(served));
 	});
 
 	it('returns null and records nothing when one stored object is gone', async () => {
@@ -505,24 +509,29 @@ describe('bundleReadyDocuments', () => {
 		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
 	});
 
-	it('produces the same bytes for the same input at the same time', async () => {
+	it('gives each copy its own delivery id, the one its event records', async () => {
+		// F-14: the id survives removal of the visible stamp and leads a leaked copy to its event.
 		const holder = await seedHolder();
-		const first = await seedFile();
-		const second = await seedFile();
+		const first = await seedFile({ filename: 'first.pdf' });
+		const second = await seedFile({ filename: 'second.pdf' });
 		await grant(holder, [first.documentId, second.documentId]);
-
-		// pdf-lib stamps its own modification date from the clock while loading,
-		// so the clock is part of the input; `at` is the rest of it.
 		const at = new Date('2026-11-02T10:00:00.000Z');
-		vi.useFakeTimers({ toFake: ['Date'], now: at });
-		try {
-			const one = await bundle(holder, [first.fileId, second.fileId], at);
-			const two = await bundle(holder, [first.fileId, second.fileId], at);
-			expect(one!.filename).toBe(two!.filename);
-			expect(Buffer.from(one!.bytes).equals(Buffer.from(two!.bytes))).toBe(true);
-		} finally {
-			vi.useRealTimers();
-		}
+
+		const one = unzipSync((await bundle(holder, [first.fileId, second.fileId], at))!.bytes);
+		const events = await downloadEvents([first.fileId, second.fileId]);
+		const recorded = (fileId: string) =>
+			(events.find((event) => event.subjectId === fileId)!.meta as { deliveryId: string })
+				.deliveryId;
+
+		const firstId = trailerId(await PDFDocument.load(one['first.pdf']!));
+		expect(firstId).toMatch(/^[0-9a-f]{32}$/);
+		expect(firstId).toBe(recorded(first.fileId));
+		expect(trailerId(await PDFDocument.load(one['second.pdf']!))).toBe(recorded(second.fileId));
+		expect(firstId).not.toBe(recorded(second.fileId));
+
+		// The same files at the same time, delivered again, are a different delivery.
+		const two = unzipSync((await bundle(holder, [first.fileId], at))!.bytes);
+		expect(trailerId(await PDFDocument.load(two['first.pdf']!))).not.toBe(firstId);
 	});
 
 	it('names the archive after the organisation and the day', async () => {

@@ -84,6 +84,9 @@
 		if (field === 'email') return m.request_error_email();
 		// The one optional field: it can only be too long, never missing.
 		if (field === 'justification') return m.portal_request_error_purpose();
+		// Filled in and still refused: past the length the watermark prints.
+		if ((field === 'name' || field === 'company') && refused[field].trim().length > 0)
+			return m.portal_request_error_length();
 		return m.request_error_required();
 	}
 </script>
@@ -189,6 +192,7 @@
 						name="name"
 						value={refused?.name ?? ''}
 						required
+						maxlength={200}
 						autocomplete="name"
 						aria-describedby={describedBy}
 						aria-invalid={invalid ? 'true' : undefined}
@@ -204,6 +208,7 @@
 						name="company"
 						value={refused?.company ?? ''}
 						required
+						maxlength={200}
 						autocomplete="organization"
 						aria-describedby={describedBy}
 						aria-invalid={invalid ? 'true' : undefined}

@@ -130,8 +130,9 @@ const schema = z.object({
 	// longer can receive the link, and the domain behind it is matched against
 	// rules and facts.
 	email: z.string().trim().toLowerCase().max(254).email(),
-	name: singleLineText().trim().min(1),
-	company: singleLineText().trim().min(1),
+	// Bounded because the watermark prints them on every page of every gated download.
+	name: singleLineText().trim().min(1).max(200),
+	company: singleLineText().trim().min(1).max(200),
 	justification: multiLineText().trim().max(2000).optional()
 });
 

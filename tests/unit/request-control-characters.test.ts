@@ -34,4 +34,10 @@ describe('the request form', () => {
 		const result = await actions.request!(submission({ [field]: value }));
 		expect(result).toMatchObject({ status: 400, data: { field, control: true } });
 	});
+
+	it.each(['name', 'company'])('refuses a %s past 200 characters as that field', async (field) => {
+		// The watermark prints both on every page of a gated download (F-27).
+		const result = await actions.request!(submission({ [field]: 'x'.repeat(201) }));
+		expect(result).toMatchObject({ status: 400, data: { field } });
+	});
 });
