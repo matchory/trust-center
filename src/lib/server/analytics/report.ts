@@ -11,6 +11,11 @@ function formatAt(date: Date): string {
 	return `${date.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
 }
 
+/** CommonMark's line endings, and the ones a renderer or a reader may also break on. */
+const LINE_BREAK = /\r\n|[\n\r\u000b\u000c\u0085\u2028\u2029]/g;
+/** Every character CommonMark's backslash escape applies to (CommonMark §2.4). */
+const ASCII_PUNCTUATION = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/g;
+
 /**
  * Backslash-escapes every Markdown-significant character in a value nobody on
  * our side chose — a requester's own name or address, a document slug, the
@@ -30,9 +35,17 @@ function formatAt(date: Date): string {
  * the report impossible to generate at all, for exactly the person the report
  * is evidence about. CommonMark backslash-escapes are consumed by the parser,
  * so the escaped character still reads normally in the rendered PDF.
+ *
+ * Line breaks become spaces first: an escape works within a line, and a value
+ * that may start a line of its own starts a block — a list item that reads as
+ * a genuine entry, a setext heading, a fence that takes the report out of the
+ * subset. Then every character CommonMark lets a backslash escape is escaped,
+ * the whole ASCII punctuation set rather than the ones known to matter today:
+ * `+`, `=`, `~`, `|` and a digit run's `.` or `)` were each missed by a shorter
+ * list, and an escape of a character that needed none costs nothing.
  */
 function escapeInline(text: string): string {
-	return text.replace(/[\\`*_[\]<>!#-]/g, (char) => `\\${char}`);
+	return text.replace(LINE_BREAK, ' ').replace(ASCII_PUNCTUATION, (char) => `\\${char}`);
 }
 
 function requesterList(detail: CompanyDetail): string {
