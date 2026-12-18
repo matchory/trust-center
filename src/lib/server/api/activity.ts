@@ -184,10 +184,7 @@ export class CursorSuperseded extends Error {
 	}
 }
 
-/**
- * The cursor is well-formed and current but names no event: every cursor this
- * server issues names the last event of a page, so this one was made up.
- */
+/** A well-formed, current cursor naming no event: every issued one names a page's last event. */
 export class CursorUnknown extends Error {
 	constructor() {
 		super('the cursor names no event');
@@ -269,8 +266,6 @@ export async function readActivity(
 	if (input.cursor && (input.cursor.generation !== generation || input.cursor.xid >= horizon)) {
 		throw new CursorSuperseded();
 	}
-	// One primary-key probe. A MAC would also refuse a position copied from a
-	// real event, but such a position is one the server could have issued.
 	if (input.cursor) {
 		const named = await db.execute(sql`
 			SELECT 1 FROM audit_event_xid WHERE xid = ${input.cursor.xid} AND seq = ${input.cursor.seq}

@@ -8,10 +8,10 @@ import { createHmac } from 'node:crypto';
 export const CANARY_SETTING_KEY = 'egress.signing_key_canary';
 
 /**
- * `event_endpoint` has no secret column. What derivation buys is that **a database-only compromise
- * yields no signing material**: a leaked backup, a read replica or a
- * SQL-injection read gives an attacker every endpoint row and still no ability
- * to forge a signature (spec §7.1).
+ * `event_endpoint` has no secret column, so **a database-only compromise yields
+ * no signing material**: a leaked backup, a read replica or a SQL-injection read
+ * gives an attacker every endpoint row and still no ability to forge a
+ * signature (spec §7.1).
  */
 export function endpointSecret(rootKey: string, endpointId: string, version: number): Buffer {
 	return createHmac('sha256', rootKey).update(`${endpointId}:${version}`).digest();

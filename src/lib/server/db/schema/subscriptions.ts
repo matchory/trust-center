@@ -59,9 +59,8 @@ export const subscription = pgTable(
 );
 
 /**
- * Every manage link ever mailed, as a SHA-256 digest only, so a database read
- * yields no link that works. Each mail carries a freshly minted token and none
- * is ever retired, which is what keeps an old mail's unsubscribe link working.
+ * Every manage link ever mailed, as a SHA-256 digest so a database read yields no
+ * working link. None is retired, so an old mail's unsubscribe link keeps working.
  */
 export const subscriptionManageToken = pgTable(
 	'subscription_manage_token',

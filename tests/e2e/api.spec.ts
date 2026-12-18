@@ -94,7 +94,6 @@ test('refuses a well-formed cursor the server never issued', async ({ page, requ
 	const { token } = await mintTokenViaAdmin(page, ['activity:read']);
 	const authorization = { authorization: `Bearer ${token}` };
 
-	// A cursor the server did issue, as the positive control: it pages on.
 	const first = await request.get('/api/v1/activity?limit=1', { headers: authorization });
 	expect(first.status()).toBe(200);
 	const issued = (await first.json()).cursor as string;
@@ -103,8 +102,7 @@ test('refuses a well-formed cursor the server never issued', async ({ page, requ
 		(await request.get(`/api/v1/activity?cursor=${issued}`, { headers: authorization })).status()
 	).toBe(200);
 
-	// The same shape, built by the caller: the issued position moved past every
-	// event, and the bare two-value form. Neither names an event.
+	// Forged: the issued position moved past every event, and the legacy `1:0`.
 	const parts = Buffer.from(issued, 'base64url').toString('utf8').split(':');
 	const seq = BigInt(parts.at(-1)!) + (1n << 40n);
 	const forged = [

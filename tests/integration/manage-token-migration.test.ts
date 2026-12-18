@@ -10,12 +10,8 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { subscriptionByManageToken } from '../../src/lib/server/subscriptions';
 
 /**
- * The migration that stops storing manage tokens as issued (F-21), against a
- * subscription confirmed before it: the link already in that subscriber's
- * mailbox must keep working, or an unsubscribe link dies on deploy.
- *
- * In a database of its own, migrated to the migration before, seeded, then
- * migrated the rest of the way through the same migrator boot uses.
+ * F-21's migration must keep an already-mailed manage link working. Runs in its own database,
+ * migrated to the migration before, seeded, then migrated the rest of the way.
  */
 const BEFORE = '0051_service_principals';
 const LEGACY_TOKEN = randomBytes(32).toString('base64url');

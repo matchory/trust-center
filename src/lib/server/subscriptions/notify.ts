@@ -202,8 +202,7 @@ export async function notifySubscribers(
 				id: row.subscription_id,
 				email: row.email,
 				locale: row.locale,
-				// A fresh link per mail: only its digest is stored, so the one a
-				// previous mail carried cannot be produced again.
+				// Fresh per mail: only digests are stored, so an earlier link cannot be reproduced.
 				manageToken: newToken(),
 				posts: []
 			};
@@ -240,8 +239,7 @@ export async function notifySubscribers(
 
 	await db.transaction(async (tx) => {
 		if (mails.length > 0) {
-			// An unsubscribe since the select fails this tick on the foreign key,
-			// and the next tick no longer finds the row, so nobody gone is mailed.
+			// A concurrent unsubscribe fails this tick on the foreign key: nobody gone is mailed.
 			await tx.insert(subscriptionManageToken).values(
 				mails.map((plan) => ({
 					tokenHash: hashToken(bySubscription.get(plan.subscriptionId)!.manageToken),

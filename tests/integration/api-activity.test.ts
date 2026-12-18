@@ -276,8 +276,7 @@ describe('activity window', () => {
 		expect(next.events).toEqual([]);
 	});
 
-	// F-22: every cursor the server issues names the last event of a page, so a
-	// current, well-formed one naming no event was made up by the caller.
+	// F-22: every issued cursor names a page's last event.
 	it('refuses a well-formed cursor that names no event, and resumes from an issued one', async () => {
 		const marker = `forged-${crypto.randomUUID()}`;
 		await recordEvent(db, { action: `${marker}.event`, actor: { type: 'system', id: null } });

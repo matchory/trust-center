@@ -154,8 +154,7 @@ export async function issueManageToken(
 	id: string
 ): Promise<{ token: string; locale: string } | null> {
 	return db.transaction(async (tx) => {
-		// Locked so an unsubscribe cannot delete the row between this read and
-		// the insert, which would fail on the foreign key.
+		// Locked so a concurrent unsubscribe cannot fail the insert's foreign key.
 		const [row] = await tx
 			.select({ locale: subscription.locale })
 			.from(subscription)

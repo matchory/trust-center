@@ -10,11 +10,7 @@ import {
 	subscriptionByManageToken
 } from '../../src/lib/server/subscriptions';
 
-/**
- * Reading the database yields no working credential (F-21): the manage link
- * changes topics and unsubscribes without a sign-in, so neither the
- * subscription row nor the token table may hold it as issued.
- */
+/** F-21: reading the database yields no working manage link. */
 
 let db: Db;
 let close: () => Promise<void>;
@@ -58,7 +54,6 @@ it('stores no manage token as issued, and every issued one keeps working', async
 	const first = await issueManageToken(db, subscriptionId);
 	const second = await issueManageToken(db, subscriptionId);
 
-	// The control: the tokens handed out are the working credentials.
 	expect((await subscriptionByManageToken(db, first!.token))?.id).toBe(subscriptionId);
 	expect((await subscriptionByManageToken(db, second!.token))?.id).toBe(subscriptionId);
 
