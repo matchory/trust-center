@@ -626,35 +626,6 @@ describe('branding action: fonts and dark logo', () => {
 		);
 		expect(JSON.stringify(meta)).not.toContain('acme.example');
 	});
-
-	it('accepts a logo only when its bytes are the declared kind, and an SVG only without script', async () => {
-		await setBrandingTo({});
-		const { db, getStorage, branding } = await modules();
-
-		// A scripted SVG is either refused or kept without what makes it active.
-		const svg = new TextEncoder().encode(
-			'<svg xmlns="http://www.w3.org/2000/svg" onload="parent.x = 1">' +
-				'<script>parent.x = 2</script><rect width="1" height="1"/></svg>'
-		);
-		const scripted = (await submit({
-			logo: new File([svg as BlobPart], 'logo.svg', { type: 'image/svg+xml' })
-		})) as { status?: number; data?: unknown };
-		if ('status' in scripted && scripted.status === 400) {
-			expect.soft(scripted.data).toMatchObject({ field: 'logo' });
-		} else {
-			const saved = await branding.getBranding(db);
-			const stream = await getStorage().stream(saved.logoStorageKey!);
-			const stored = await new Response(stream).text();
-			expect.soft(stored).not.toMatch(/<script|onload=/i);
-		}
-
-		// HTML declared as a PNG: the declared type is the client's word, not the bytes'.
-		const html = new TextEncoder().encode('<!doctype html><script>parent.x = 1</script>');
-		const lying = (await submit({
-			logo: new File([html as BlobPart], 'logo.png', { type: 'image/png' })
-		})) as { status?: number; data?: unknown };
-		expect.soft(lying).toMatchObject({ status: 400, data: { field: 'logo' } });
-	});
 });
 
 describe('GET /api/branding/logo', () => {

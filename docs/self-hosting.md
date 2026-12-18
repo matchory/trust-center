@@ -790,7 +790,7 @@ setting.
 | Corners | Crisp (4 px) or soft (8 px) rounding on cards, buttons and fields. Status pills are always round. | Soft. |
 | Body text weight | Light (300) or regular (400) for paragraphs. Light suits a fine typeface and is harder to read. | Regular. |
 | Typeface | The whole portal set in your face. | Atkinson Hyperlegible Next, bundled. |
-| Logo | The header, on light grounds. PNG or WebP; an SVG is not accepted, because an SVG can carry script. A logo already stored as SVG keeps showing. | The organisation name as text. |
+| Logo | The header, on light grounds. PNG, SVG or WebP. | The organisation name as text. |
 | Logo for dark backgrounds | The footer, and the header in dark mode. | Your logo on a small light tile wherever the ground is dark, so a dark wordmark never sits on a dark ground. |
 | Imprint and privacy links | Footer links; the privacy link also appears in the request form's privacy line. | Not shown. |
 | Contact email | Offered where a visitor may be stuck: the search page when nothing matches, and a signed-in visitor's page when nothing is shared with them. | Not shown. |
@@ -950,6 +950,15 @@ failure to read from the outside. Either:
 canonical URLs, the sitemap and the OIDC redirect; the adapter never reads it. The
 two can disagree, and when they do, `BASE_URL` is what appears in links while
 `ORIGIN` is what decides whether a POST is accepted.
+
+### Leave the app's `Content-Security-Policy` alone
+
+Every response carries its own policy. Logos, typefaces and documents leave
+with a sandboxing one, because these are files staff upload, and an SVG logo
+can carry script. Your proxy or CDN may *add* a policy, since browsers enforce
+every policy they receive, but it must never *replace* the app's: nginx's
+`proxy_hide_header Content-Security-Policy`, or a CDN rule that sets the
+header, lets an uploaded SVG run script in the trust center's origin.
 
 ### Caddy
 

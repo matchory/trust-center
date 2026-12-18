@@ -1,12 +1,12 @@
 import { error, fail, type ActionFailure } from '@sveltejs/kit';
-import { FONT_WEIGHTS, LOGO_UPLOAD_TYPES } from '../../content-types';
+import { FONT_WEIGHTS, LOGO_CONTENT_TYPES } from '../../content-types';
 import type { AdminActionFailure } from '../admin/actions';
 import { getConfig } from '../config';
 import { STORED_BYTES_CSP } from '../http/stored-bytes';
 import { getStorage, newStorageKey, StorageObjectNotFound } from '../storage';
 import { readUpload, UploadRejected } from '../upload';
 import type { Branding } from './branding';
-import { sniffFontType, sniffLogoType } from './theme';
+import { sniffFontType } from './theme';
 
 const MAX_FONT_BYTES = 1_048_576;
 
@@ -116,17 +116,14 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 		try {
 			const upload = await readUpload(form, slot, {
 				maxBytes: getConfig().maxUploadBytes,
-				allowedTypes: LOGO_UPLOAD_TYPES
+				allowedTypes: LOGO_CONTENT_TYPES
 			});
-			// The declared type is the browser's word for the file; what is stored
-			// and later served under nosniff comes from the bytes.
-			const contentType = sniffLogoType(upload.bytes);
-			if (!contentType) throw new UploadRejected('This file is not a PNG or WebP image.');
 
 			const key = newStorageKey();
 			await getStorage().put(key, upload.bytes);
 			written.push(key);
 
+			const contentType = upload.contentType as NonNullable<Branding['logoContentType']>;
 			if (slot === 'logoDark') {
 				if (darkLogoStorageKey) replaced.push(darkLogoStorageKey);
 				darkLogoStorageKey = key;

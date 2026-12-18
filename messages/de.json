@@ -266,7 +266,7 @@
 	"admin_branding_logo_dark": "Logo für dunkle Hintergründe",
 	"admin_branding_logo_dark_hint": "Erscheint in der Fußzeile und im dunklen Modus. Ohne dieses Logo steht Ihr Logo auf einer hellen Fläche.",
 	"admin_branding_logo_dark_remove": "Dieses Logo entfernen",
-	"admin_branding_logo_hint": "PNG oder WebP, mindestens 104×52 Pixel",
+	"admin_branding_logo_hint": "SVG, PNG oder WebP, mindestens 104×52 Pixel",
 	"admin_branding_logo_none": "Noch kein Logo",
 	"admin_branding_logo_replace": "Logo hochladen",
 	"admin_branding_logos": "Logos",

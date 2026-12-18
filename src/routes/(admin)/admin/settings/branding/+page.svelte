@@ -347,7 +347,7 @@
 								type="file"
 								data-testid="branding-logo"
 								name="logo"
-								accept="image/png,image/webp"
+								accept="image/png,image/svg+xml,image/webp"
 							/>
 						</FileDropzone>
 					</div>
@@ -385,7 +385,7 @@
 								type="file"
 								data-testid="branding-logo-dark"
 								name="logoDark"
-								accept="image/png,image/webp"
+								accept="image/png,image/svg+xml,image/webp"
 							/>
 						</FileDropzone>
 					</div>
