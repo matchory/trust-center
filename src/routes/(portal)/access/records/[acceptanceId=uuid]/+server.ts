@@ -4,6 +4,7 @@ import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ndaAcceptance, ndaTemplate, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
+import { STORED_BYTES_CSP } from '#lib/server/http/stored-bytes.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { getStorage, StorageObjectNotFound } from '#lib/server/storage/index.ts';
 import type { RequestHandler } from './$types';
@@ -90,7 +91,8 @@ export const GET: RequestHandler = async (event) => {
 			'content-length': String(size),
 			'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
 			'cache-control': 'no-store',
-			'x-content-type-options': 'nosniff'
+			'x-content-type-options': 'nosniff',
+			'content-security-policy': STORED_BYTES_CSP
 		}
 	});
 };

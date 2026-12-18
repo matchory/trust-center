@@ -288,7 +288,6 @@ export interface AdminDocumentFile {
 	/** Null for a non-PDF file and for every row stored before page counts were. */
 	pageCount: number | null;
 	sha256: string;
-	storageKey: string;
 	validFrom: Date | null;
 	validUntil: Date | null;
 	isCurrent: boolean;
@@ -336,7 +335,20 @@ export async function getDocumentForAdmin(db: Db, id: string): Promise<AdminDocu
 	const [translations, files] = await Promise.all([
 		db.select().from(documentTranslation).where(eq(documentTranslation.documentId, id)),
 		db
-			.select()
+			.select({
+				id: documentFile.id,
+				locale: documentFile.locale,
+				version: documentFile.version,
+				filename: documentFile.filename,
+				contentType: documentFile.contentType,
+				sizeBytes: documentFile.sizeBytes,
+				pageCount: documentFile.pageCount,
+				sha256: documentFile.sha256,
+				validFrom: documentFile.validFrom,
+				validUntil: documentFile.validUntil,
+				isCurrent: documentFile.isCurrent,
+				createdAt: documentFile.createdAt
+			})
 			.from(documentFile)
 			.where(eq(documentFile.documentId, id))
 			.orderBy(asc(documentFile.locale), asc(documentFile.version))
