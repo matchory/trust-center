@@ -98,7 +98,7 @@ beforeAll(async () => {
 					actor: actorToAudit(ctx.actor),
 					subjectType: 'test',
 					subjectId: input.key,
-					meta: { confirmedVia: ctx.confirmedVia }
+					meta: { ...ctx.confirmation }
 				});
 				return { ok: true };
 			}
@@ -256,7 +256,7 @@ async function crashingAt(method: 'update' | 'insert', table: unknown, nth: numb
 }
 
 describe('pending actions', () => {
-	it('confirm runs the operation once as the person, with via and confirmedVia', async () => {
+	it('confirm runs the operation once as the person, with via, confirmedVia and who confirmed which action', async () => {
 		const { db, pending } = await modules();
 		const id = await person();
 		const agent = await agentOf(id);
@@ -278,7 +278,7 @@ describe('pending actions', () => {
 			actorId: id,
 			actorGrantId: agent.via.grantId,
 			actorClientHost: 'agent.example',
-			meta: { confirmedVia: 'console' }
+			meta: { confirmedVia: 'console', confirmedBy: id, pendingActionId: pendingId }
 		});
 		expect(await rowOf(pendingId)).toMatchObject({
 			outcome: 'confirmed',

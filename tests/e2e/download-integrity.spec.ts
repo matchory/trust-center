@@ -9,7 +9,12 @@ import {
 	updateDocument
 } from '../../src/lib/server/content/documents';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { auditEvent, document, documentCategory } from '../../src/lib/server/db/schema';
+import {
+	auditEvent,
+	document,
+	documentCategory,
+	documentFile
+} from '../../src/lib/server/db/schema';
 import { newStorageKey } from '../../src/lib/server/storage/local';
 import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
 import { blankPdf } from '../helpers/pdf';
@@ -84,6 +89,45 @@ async function addFile(documentId: string, keys: string[]): Promise<string> {
 		uploadedByStaffId: null
 	});
 }
+
+async function isCurrent(fileId: string): Promise<boolean> {
+	const [row] = await db
+		.select({ isCurrent: documentFile.isCurrent })
+		.from(documentFile)
+		.where(eq(documentFile.id, fileId));
+	return row!.isCurrent;
+}
+
+test('a replaced file is no longer served by its old id, on the public or the gated route', async ({
+	page,
+	context
+}) => {
+	const pub = await seedPublicDocument();
+	const publicOld = pub.fileId;
+	const publicCurrent = await addFile(pub.documentId, pub.keys);
+	expect(await isCurrent(publicOld)).toBe(false);
+	expect(await isCurrent(publicCurrent)).toBe(true);
+
+	const seed = await seedAccess(db, { ready: 1, waiting: 0 });
+	seeds.push(seed);
+	const gatedOld = seed.ready[0]!.fileId;
+	const gatedCurrent = await addFile(seed.ready[0]!.id, seed.storageKeys);
+	expect(await isCurrent(gatedOld)).toBe(false);
+	await signInAs(db, context, seed.requesterId, 'en');
+
+	expect((await page.request.get(`/api/documents/${publicCurrent}`)).status()).toBe(200);
+	expect((await page.request.get(`/en/access/documents/${gatedCurrent}`)).status()).toBe(200);
+
+	// A superseded id answers as an unknown one does.
+	const unknown = await page.request.get(`/api/documents/${randomUUID()}`);
+	expect(unknown.status()).toBe(404);
+
+	const publicStale = await page.request.get(`/api/documents/${publicOld}`);
+	expect.soft(publicStale.status(), 'public route, superseded file id').toBe(404);
+
+	const gatedStale = await page.request.get(`/en/access/documents/${gatedOld}`);
+	expect.soft(gatedStale.status(), 'gated route, superseded file id').toBe(404);
+});
 
 async function downloadEvents(fileIds: string[]): Promise<number> {
 	const [row] = await db

@@ -279,7 +279,7 @@
 		<Panel title={m.admin_branding_typeface()} description={m.admin_branding_typeface_hint()}>
 			<div class="grid gap-3">
 				{#each FONT_WEIGHTS as weight (weight)}
-					{@const stored = data.branding.fonts[weight]}
+					{@const stored = data.branding.fontWeights.includes(weight)}
 					<div class="grid items-center gap-2 sm:grid-cols-[6rem_minmax(0,1fr)_auto]">
 						<span class="text-sm font-medium text-ink">
 							{m.admin_branding_font_weight({ weight })}
@@ -327,7 +327,7 @@
 							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
 								bg-panel-muted px-3 py-4"
 						>
-							{#if data.branding.logoStorageKey}
+							{#if data.branding.hasLogo}
 								<img
 									src="/api/branding/logo"
 									alt={data.branding.organizationName}
@@ -363,7 +363,7 @@
 								px-3 py-4"
 							style="background: var(--ui-dark-canvas)"
 						>
-							{#if data.branding.darkLogoStorageKey}
+							{#if data.branding.hasDarkLogo}
 								<img
 									src="/api/branding/logo-dark"
 									alt={data.branding.organizationName}
@@ -391,7 +391,7 @@
 					</div>
 				</Field>
 
-				{#if data.branding.darkLogoStorageKey}
+				{#if data.branding.hasDarkLogo}
 					<label class="flex items-center gap-2 text-sm">
 						<input type="checkbox" name="removeLogoDark" data-testid="branding-logo-dark-remove" />
 						{m.admin_branding_logo_dark_remove()}

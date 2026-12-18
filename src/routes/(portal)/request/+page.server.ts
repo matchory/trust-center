@@ -19,6 +19,7 @@ import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import { senderAddress } from '#lib/server/mail/sender.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
+import { multiLineText, refusedForControl, singleLineText } from '#lib/server/text-input.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Answers that carry what a visitor typed, their address included. */
@@ -119,7 +120,7 @@ type RequestEcho = {
 	company: string;
 	justification: string;
 };
-type RequestFailure = { field: string } & RequestEcho;
+type RequestFailure = { field: string; control?: true } & RequestEcho;
 type ResumeFailure = { resumeField: string };
 
 const uuid = z.string().uuid();
@@ -129,9 +130,9 @@ const schema = z.object({
 	// longer can receive the link, and the domain behind it is matched against
 	// rules and facts.
 	email: z.string().trim().toLowerCase().max(254).email(),
-	name: z.string().trim().min(1),
-	company: z.string().trim().min(1),
-	justification: z.string().trim().max(2000).optional()
+	name: singleLineText().trim().min(1),
+	company: singleLineText().trim().min(1),
+	justification: multiLineText().trim().max(2000).optional()
 });
 
 export const actions: Actions = {
@@ -171,6 +172,7 @@ export const actions: Actions = {
 		if (!parsed.success) {
 			return fail<RequestFailure>(400, {
 				field: String(parsed.error.issues[0]?.path[0] ?? 'email'),
+				...(refusedForControl(parsed.error) ? { control: true as const } : {}),
 				...echo
 			});
 		}

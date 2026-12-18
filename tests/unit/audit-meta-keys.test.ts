@@ -184,8 +184,8 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	},
 	{
 		file: 'src/lib/server/ops/content/controls.ts',
-		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
-		keys: ['confirmedVia'],
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
@@ -204,8 +204,8 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	},
 	{
 		file: 'src/lib/server/ops/content/answers.ts',
-		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
-		keys: ['confirmedVia'],
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
@@ -225,8 +225,8 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	},
 	{
 		file: 'src/lib/server/ops/content/certifications.ts',
-		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
-		keys: ['confirmedVia'],
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
@@ -249,8 +249,8 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	},
 	{
 		file: 'src/lib/server/ops/content/subprocessors.ts',
-		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
-		keys: ['confirmedVia'],
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
@@ -261,8 +261,8 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	},
 	{
 		file: 'src/lib/server/ops/content/updates.ts',
-		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
-		keys: ['confirmedVia'],
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
@@ -282,26 +282,26 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	},
 	{
 		file: 'src/lib/server/ops/content/posture.ts',
-		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
-		keys: ['confirmedVia'],
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
 		file: 'src/lib/server/ops/content/documents.ts',
-		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
-		keys: ['confirmedVia'],
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
 		file: 'src/lib/server/ops/content/agreements.ts',
-		expr: 'ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }',
-		keys: ['confirmedVia'],
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
 		file: 'src/lib/server/content/documents.ts',
-		expr: 'input.confirmedVia && { confirmedVia: input.confirmedVia }',
-		keys: ['confirmedVia'],
+		expr: 'input.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'document_file.deleted: set only when a person confirmed an agent’s pending deletion (operations spec §Agent modes).'
 	},
 	{
@@ -1004,7 +1004,7 @@ describe('audit meta keys are frozen per action name', () => {
 	// confirmation of an agent's pending action is recorded on the operation's
 	// own event (operations spec §Agent modes). Check A still holds every
 	// operation call site to its declaration.
-	const OPERATION_ONLY_KEYS = ['confirmedVia'];
+	const OPERATION_ONLY_KEYS = ['confirmedVia', 'confirmedBy', 'pendingActionId'];
 
 	it('C — declares exactly what each of the ten content editors publishes', () => {
 		const problems: string[] = [];

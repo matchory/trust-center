@@ -1,7 +1,11 @@
 import { desc, eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { outboundEmail } from '../../src/lib/server/db/schema';
-import { upsertRequester } from '../../src/lib/server/identity/requester';
+import {
+	createRequesterSession,
+	REQUESTER_SESSION_COOKIE,
+	upsertRequester
+} from '../../src/lib/server/identity/requester';
 import { expect, test } from './fixtures';
 
 // Spec §9.9's return visit. The consuming half of this flow has existed since
@@ -137,4 +141,42 @@ test('an unknown address still spends the budget, so the form cannot be used to 
 	// absence assertion is satisfied the instant it is evaluated, before the
 	// form response has landed, so it passes whatever the server did.
 	await expect(page.getByTestId('resume-throttled')).toBeVisible();
+});
+
+test("signing back in by link ends the requester's earlier session", async ({ page, request }) => {
+	const person = await upsertRequester(db, {
+		email: `e2e-resume-earlier-${Date.now()}@acme.example`,
+		name: 'E2E Person',
+		company: 'Acme',
+		locale: 'de'
+	});
+	const earlier = await createRequesterSession(db, { requesterId: person.id, ttlHours: 1 });
+	const withEarlier = () =>
+		request.get('/de/access', {
+			headers: { cookie: `${REQUESTER_SESSION_COOKIE}=${earlier.token}` },
+			maxRedirects: 0
+		});
+	expect((await withEarlier()).status()).toBe(200);
+
+	await page.goto('/de/request?resume=1');
+	await page.getByTestId('resume-email').fill(person.email);
+	await page.getByTestId('resume-send').click();
+	await expect(page.getByTestId('resume-submitted')).toBeVisible();
+	const [queued] = await db
+		.select({ payload: outboundEmail.payload })
+		.from(outboundEmail)
+		.where(eq(outboundEmail.to, person.email))
+		.orderBy(desc(outboundEmail.createdAt))
+		.limit(1);
+	const token = new URL(
+		String((queued?.payload as { url?: string } | null)?.url ?? '')
+	).searchParams.get('token');
+	expect(token).toBeTruthy();
+	await page.goto(`/de/access/verify?token=${encodeURIComponent(token!)}`);
+	await page.click('button[type="submit"]');
+	await expect(page).toHaveURL(/\/de\/access$/);
+
+	const after = await withEarlier();
+	expect(after.status()).toBe(303);
+	expect(after.headers()['location']).toMatch(/\/de\/request\?resume=1$/);
 });

@@ -88,8 +88,9 @@ async function readerText(input = detail): Promise<string> {
 }
 
 describe('reportBody', () => {
-	it('names the company, the people, who took what and who they were', () => {
-		const body = render();
+	// The parsed text: in the source, `acme.example` is escaped to `acme\.example`.
+	it('names the company, the people, who took what and who they were', async () => {
+		const body = await readerText();
 
 		expect(body).toContain('acme.example');
 		expect(body).toContain('a@acme.example');
