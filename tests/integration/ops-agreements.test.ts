@@ -760,8 +760,6 @@ describe('agreement operations', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): an agreement
-// is created from its name, and every sentence about it quotes the name.
 describe('an approver and agreements', () => {
 	it.each([
 		['agreements.list', () => ({})],
@@ -784,6 +782,8 @@ describe('an approver and agreements', () => {
 	});
 });
 
+// The console names things, it does not slug them (12 Dec 2026): an agreement
+// is created from its name, and every sentence about it quotes the name.
 describe('an agreement is named by its name', () => {
 	const title = () => `Mutual NDA ${randomUUID().slice(0, 8)}`;
 
