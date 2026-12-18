@@ -51,6 +51,14 @@ export type PostureLinkKind = (typeof POSTURE_LINK_KINDS)[number];
 export const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
 export const LOGO_CONTENT_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
 /**
+ * The logo types an upload may be: raster only. An SVG is a document that can
+ * carry script, and one opened directly ran in the trust center's origin
+ * (F-01); a raster image cannot. `image/svg+xml` stays in the list above so a
+ * logo stored before this keeps parsing and showing, served under the stored
+ * bytes' sandbox.
+ */
+export const LOGO_UPLOAD_TYPES = ['image/png', 'image/webp'] as const;
+/**
  * The home page's own title and lead, when the operator writes them. The title
  * gets the organisation name's limit, since it is set in the same large type in
  * the same narrow measure; the lead is a short paragraph, also the page's

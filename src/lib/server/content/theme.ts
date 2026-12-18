@@ -228,6 +228,21 @@ export function brandingCss(branding: Branding): string {
 	);
 }
 
+/**
+ * The type of an uploaded logo, decided by its bytes as a font's is (below):
+ * PNG by its eight-byte signature, WebP by its RIFF container's `WEBP` form.
+ * Anything else, an SVG included, is not a logo this accepts.
+ */
+export function sniffLogoType(bytes: Uint8Array): 'image/png' | 'image/webp' | null {
+	const at = (offset: number, signature: number[]) =>
+		bytes.length >= offset + signature.length &&
+		signature.every((byte, index) => bytes[offset + index] === byte);
+
+	if (at(0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+	if (at(0, [0x52, 0x49, 0x46, 0x46]) && at(8, [0x57, 0x45, 0x42, 0x50])) return 'image/webp';
+	return null;
+}
+
 const FONT_SIGNATURES: [string, number[]][] = [
 	['font/woff2', [0x77, 0x4f, 0x46, 0x32]],
 	['font/woff', [0x77, 0x4f, 0x46, 0x46]],

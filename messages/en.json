@@ -266,7 +266,7 @@
 	"admin_branding_logo_dark": "Logo for dark backgrounds",
 	"admin_branding_logo_dark_hint": "Used in the footer and in dark mode. Without it, your logo is shown on a light tile.",
 	"admin_branding_logo_dark_remove": "Remove this logo",
-	"admin_branding_logo_hint": "SVG, PNG or WebP, at least 104×52 pixels",
+	"admin_branding_logo_hint": "PNG or WebP, at least 104×52 pixels",
 	"admin_branding_logo_none": "No logo yet",
 	"admin_branding_logo_replace": "Upload logo",
 	"admin_branding_logos": "Logos",
