@@ -6,6 +6,7 @@ import { getDb } from '../db/instance';
 import { document, documentFile } from '../db/schema';
 import { getConfig } from '../config';
 import { clientIp, limiterAddress } from '../http/client-ip';
+import { STORED_BYTES_CSP } from '../http/stored-bytes';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { getStorage, StorageObjectNotFound } from '../storage';
 import { withSpan } from '../telemetry';
@@ -169,7 +170,8 @@ export function fileResponse(
 			// one on our behalf. This costs bandwidth and buys the audit trail
 			// the product exists to provide.
 			'cache-control': 'no-store',
-			'x-content-type-options': 'nosniff'
+			'x-content-type-options': 'nosniff',
+			'content-security-policy': STORED_BYTES_CSP
 		}
 	});
 }

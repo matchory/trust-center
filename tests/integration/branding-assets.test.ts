@@ -627,3 +627,31 @@ describe('branding action: fonts and dark logo', () => {
 		expect(JSON.stringify(meta)).not.toContain('acme.example');
 	});
 });
+
+describe('GET /api/branding/logo', () => {
+	it('serves a stored SVG logo so that opening it directly cannot run script', async () => {
+		const { getStorage, newStorageKey } = await modules();
+		const key = newStorageKey();
+		await getStorage().put(
+			key,
+			new TextEncoder().encode(
+				'<svg xmlns="http://www.w3.org/2000/svg"><script>parent.x = 1</script></svg>'
+			)
+		);
+		await setBrandingTo({ logoStorageKey: key, logoContentType: 'image/svg+xml' });
+		const { GET } = await import('../../src/routes/api/branding/logo/+server');
+
+		const response = (await GET(
+			Object.assign(fakeRequestEvent({ params: {} }), { setHeaders: () => {} }) as never
+		)) as Response;
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+		// A sandbox, or a policy that allows no script, is what keeps an SVG opened
+		// as a top-level document from running in the trust center's origin; the
+		// page CSP does not reach a +server.ts response.
+		expect(response.headers.get('content-security-policy') ?? '').toMatch(
+			/sandbox|script-src 'none'|default-src 'none'/
+		);
+	});
+});

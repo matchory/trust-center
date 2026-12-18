@@ -2,6 +2,7 @@ import { error, fail, type ActionFailure } from '@sveltejs/kit';
 import { FONT_WEIGHTS, LOGO_CONTENT_TYPES } from '../../content-types';
 import type { AdminActionFailure } from '../admin/actions';
 import { getConfig } from '../config';
+import { STORED_BYTES_CSP } from '../http/stored-bytes';
 import { getStorage, newStorageKey, StorageObjectNotFound } from '../storage';
 import { readUpload, UploadRejected } from '../upload';
 import type { Branding } from './branding';
@@ -180,7 +181,8 @@ export async function serveThemeAsset(
 		headers: {
 			'content-type': contentType,
 			'cache-control': cacheControl,
-			'x-content-type-options': 'nosniff'
+			'x-content-type-options': 'nosniff',
+			'content-security-policy': STORED_BYTES_CSP
 		}
 	});
 }
