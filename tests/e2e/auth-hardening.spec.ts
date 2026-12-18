@@ -81,7 +81,7 @@ test('signing in again revokes the session held elsewhere', async ({ browser }) 
 test('a callback with no state cookie is refused and recorded', async ({ page }) => {
 	const from = new Date(Date.now() - 5_000);
 
-	// Straight to the callback, so neither `tc_oidc_state` nor `tc_oidc_verifier`
+	// Straight to the callback, so neither `__Host-tc_oidc_state` nor `__Host-tc_oidc_verifier`
 	// was ever set — the shape a replayed or forged callback link arrives in.
 	const response = await page.goto('/auth/callback?code=forged&state=forged');
 	// Followed to the sign-in failure page, which answers with the refusal's
@@ -113,13 +113,16 @@ test('a callback whose state does not match the cookie is refused as expired', a
 	// above records a `state_mismatch` too, and may run beside it.
 	const ua = `state-mismatch-${crypto.randomUUID()}`;
 	await page.setExtraHTTPHeaders({ 'user-agent': ua });
-	const url = new URL('/auth', baseURL);
+	// The names and attributes the login sets, so the refusal is the mismatch
+	// and not a cookie the callback never received.
+	const url = new URL('/', baseURL);
 	await context.addCookies(
-		['tc_oidc_state', 'tc_oidc_verifier'].map((name) => ({
+		['__Host-tc_oidc_state', '__Host-tc_oidc_verifier'].map((name) => ({
 			name,
 			value: 'from-the-newer-sign-in',
 			domain: url.hostname,
-			path: '/auth'
+			path: '/',
+			secure: true
 		}))
 	);
 
@@ -140,4 +143,55 @@ test('an unknown sign-in failure reason is a plain not-found page', async ({ pag
 	const response = await page.goto('/en/auth/failed?reason=made-up');
 	expect(response?.status()).toBe(404);
 	await expect(page.getByTestId('root-error-sign-in')).toHaveCount(0);
+});
+
+// State binds a sign-in to the browser that began it only if no other host can
+// set the cookie that carries it. A cookie without the `__Host-` prefix can be
+// planted for the whole site by any sibling host (Domain=) or over plain http,
+// and the callback then completes an attacker's sign-in in the victim's browser.
+test('the sign-in flow cookies are host-locked', async ({ request }) => {
+	const response = await request.get('/auth/login', { maxRedirects: 0 });
+	expect(response.status()).toBe(303);
+	const cookies = response
+		.headersArray()
+		.filter(({ name }) => name.toLowerCase() === 'set-cookie')
+		.map(({ value }) => value);
+	expect(cookies.length).toBeGreaterThan(0);
+	for (const cookie of cookies) {
+		const name = cookie.split('=')[0]!;
+		expect.soft(name, `${cookie}`).toMatch(/^__Host-/);
+		expect.soft(cookie, `${name} path`).toMatch(/;\s*Path=\/(;|$)/i);
+		expect.soft(cookie, `${name} secure`).toMatch(/;\s*Secure/i);
+	}
+});
+
+test('a callback carrying only flow cookies another host could plant is refused as expired', async ({
+	page,
+	context,
+	baseURL
+}) => {
+	const ua = `planted-flow-${crypto.randomUUID()}`;
+	await page.setExtraHTTPHeaders({ 'user-agent': ua });
+	const url = new URL('/auth', baseURL);
+	// What a sibling host sets for the whole site: the plain names, at /auth,
+	// carrying a state the attacker knows and a verifier of their own.
+	await context.addCookies([
+		{ name: 'tc_oidc_state', value: 'planted-state', domain: url.hostname, path: '/auth' },
+		{ name: 'tc_oidc_verifier', value: 'planted-verifier', domain: url.hostname, path: '/auth' }
+	]);
+
+	const response = await page.goto('/auth/callback?code=attacker-code&state=planted-state');
+	expect(response?.status()).toBe(400);
+
+	const failures = await db
+		.select({ meta: auditEvent.meta })
+		.from(auditEvent)
+		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
+	const reasons = failures.map((row) => (row.meta as { reason?: string } | null)?.reason);
+	// Refused before any exchange: the planted state was never the browser's.
+	expect(reasons).toEqual(['state_mismatch']);
+	await expect(page).toHaveURL(/\/auth\/failed\?reason=expired$/);
+	expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain(
+		'__Host-tc_staff_session'
+	);
 });

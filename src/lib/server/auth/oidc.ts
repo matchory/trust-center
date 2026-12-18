@@ -46,28 +46,31 @@ export interface PendingLogin {
 	codeVerifier: string;
 }
 
-export const OIDC_STATE_COOKIE = 'tc_oidc_state';
-export const OIDC_VERIFIER_COOKIE = 'tc_oidc_verifier';
+export const OIDC_STATE_COOKIE = '__Host-tc_oidc_state';
+export const OIDC_VERIFIER_COOKIE = '__Host-tc_oidc_verifier';
 /** Where to send the person after signing in; a console path, see `safeReturnPath`. */
-export const OIDC_RETURN_COOKIE = 'tc_oidc_return';
+export const OIDC_RETURN_COOKIE = '__Host-tc_oidc_return';
 
 /**
- * The two cookies that carry a login across the redirect to the identity
- * provider, scoped to `/auth` where the callback reads them. One object for
- * the set and the delete, as with the session cookies: a deletion whose
- * attributes differ from the set's is one a browser may not apply. `secure`
- * follows the deployment's scheme rather than being unconditional, because
- * these have no `__Host-` prefix to require it and a plain-HTTP development
- * origin other than localhost must still be able to start a login.
+ * The cookies that carry a login across the redirect to the identity provider.
+ * State binds the callback to the browser that began the login only if no
+ * other host can set the cookie that carries it: without the `__Host-` prefix,
+ * any host under the same site (or a plain-HTTP response on one) could plant
+ * an attacker's state and verifier with `Domain=`, and the callback would then
+ * complete the attacker's sign-in in the victim's browser. The prefix makes
+ * the browser refuse such a cookie, and requires `Secure`, `Path=/` and no
+ * `Domain`, as `STAFF_COOKIE_OPTIONS` does; a plain-HTTP origin other than
+ * localhost could not hold the staff session either (docs/self-hosting.md §3).
+ *
+ * One object for the set and the delete: a deletion whose attributes differ
+ * from the set's is one a browser may not apply.
  */
-export function oidcFlowCookieOptions() {
-	return {
-		path: '/auth',
-		httpOnly: true,
-		sameSite: 'lax',
-		secure: getConfig().baseUrl.startsWith('https://')
-	} as const;
-}
+export const OIDC_FLOW_COOKIE_OPTIONS = {
+	path: '/',
+	httpOnly: true,
+	sameSite: 'lax',
+	secure: true
+} as const;
 
 export async function beginLogin(): Promise<PendingLogin> {
 	const oidc = await getOidcConfig();
