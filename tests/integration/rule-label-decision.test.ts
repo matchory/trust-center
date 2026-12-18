@@ -172,13 +172,17 @@ async function labelledDomain() {
 	return { domain, key, labelId, tokenId, ruleId };
 }
 
-async function submitFrom(domain: string, tiers: readonly string[] = []) {
+async function submitFrom(
+	domain: string,
+	tiers: readonly string[] = [],
+	documentIds: readonly string[] = [docId]
+) {
 	return submitRequest(db, {
 		email: `person-${randomUUID()}@${domain}`,
 		name: 'A Person',
 		company: 'Acme',
 		justification: null,
-		documentIds: [docId],
+		documentIds: [...documentIds],
 		tiers,
 		locale: 'de',
 		linkTtlMinutes: 60
@@ -335,8 +339,10 @@ describe('a retraction does not widen the tier axis (spec §6.5)', () => {
 		return { domain, key, tokenId, narrowId, broadId };
 	}
 
+	// A blanket alone: a named document above the narrow rule's empty set would
+	// send the request to a person, and this is about the blanket's tiers.
 	async function approvedTiers(domain: string) {
-		const { magicLinkToken } = await submitFrom(domain, ['request']);
+		const { magicLinkToken } = await submitFrom(domain, ['request'], []);
 		const outcome = await verify(magicLinkToken);
 
 		expect(outcome.ok && outcome.status).toBe('approved');
@@ -362,7 +368,7 @@ describe('a retraction does not widen the tier axis (spec §6.5)', () => {
 		// The broad rule still decided — §6.1's fall-through is intact — and the
 		// filtered rule is still named, so the clamp is reconstructible from the
 		// event alone.
-		const { requestId, magicLinkToken } = await submitFrom(domain, ['request']);
+		const { requestId, magicLinkToken } = await submitFrom(domain, ['request'], []);
 		await verify(magicLinkToken);
 		expect(await decisionMeta(requestId)).toMatchObject({
 			ruleId: broadId,

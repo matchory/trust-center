@@ -577,8 +577,11 @@ exact domain (`acme.example`) or a single leading wildcard
 can reason about at decision time is worse than no rule. The action is
 `auto_approve`, `review`, or `deny`. A rule also names the **tiers** it may
 approve — whole tiers, ticked individually — which applies to `auto_approve`
-only; a rule that names none approves no blanket, and an address matching no
-rule becomes a pending request. A rule never decides a request whose scope
+only. The tiers bound the documents a request names as well as any blanket it
+asks for: a request naming a document at a tier the rule does not name goes to
+the queue rather than being approved without it, so a rule that names none
+approves no blanket and no document. An address matching no rule becomes a
+pending request. A rule never decides a request whose scope
 carries an agreement — an `nda`-tier document, or one in a group that carries
 an agreement, whether named or reached through a tier: that request goes to the
 queue for a person to decide.

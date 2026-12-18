@@ -143,11 +143,19 @@ export async function verifyRequest(
 		const named =
 			status === 'approved'
 				? await tx
-						.select({ id: document.id })
+						.select({ id: document.id, tier: document.tier })
 						.from(accessRequestDocument)
 						.innerJoin(document, eq(document.id, accessRequestDocument.documentId))
 						.where(eq(accessRequestDocument.requestId, request.id))
 				: [];
+
+		// The rule's tiers bound the documents a request names, not only its
+		// blanket. The person naming them is the unvetted requester, not staff, so
+		// a named document above the rule's tiers is decided by a person — not
+		// dropped, which would approve something other than what was asked with
+		// nobody seeing why (red-team F-02).
+		const aboveRule =
+			status === 'approved' && named.some((doc) => !decision.tiers.includes(doc.tier as ScopeTier));
 
 		// §10.1: a pattern match may not hand out access an agreement gates.
 		// Without this, a stranger from an allow-listed domain verifies by magic
@@ -163,13 +171,16 @@ export async function verifyRequest(
 		// approver grants. Both are needed and they answer different questions:
 		// that one asks what a document requires at delivery, this one asks
 		// whether a rule may decide at all.
-		const blockedBy =
-			status === 'approved' &&
-			(await scopeNeedsAHuman(
-				tx,
-				named.map((doc) => doc.id),
-				tiers
-			));
+		const blockedBy = aboveRule
+			? 'tier'
+			: status === 'approved' &&
+				  (await scopeNeedsAHuman(
+						tx,
+						named.map((doc) => doc.id),
+						tiers
+				  ))
+				? 'requirement'
+				: null;
 		if (blockedBy) status = 'pending';
 
 		// Clearing the submitted columns and setting requesterId in the same
@@ -222,7 +233,7 @@ export async function verifyRequest(
 			// the company's, not the person's — a personal address is not what
 			// rules match on, and spec §10 keeps the address itself out of meta.
 			// `blockedBy` is why a domain an operator allow-listed reached the queue
-			// anyway. No email, name or company — spec §10.
+			// anyway: a named document above the rule's tiers, or an agreement. No email, name or company — spec §10.
 			// `labelFiltered` names the higher-priority rules a missing label took
 			// out of the running. Without it an operator debugging "why didn't the
 			// customer rule fire?" sees an ordinary `review` and nothing else —
@@ -233,7 +244,7 @@ export async function verifyRequest(
 				ruleId: decision.ruleId,
 				domain,
 				grantId,
-				...(blockedBy ? { blockedBy: 'requirement' } : {}),
+				...(blockedBy ? { blockedBy } : {}),
 				...(decision.labelFiltered.length > 0 ? { labelFiltered: decision.labelFiltered } : {})
 			}
 		});
