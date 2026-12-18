@@ -301,8 +301,6 @@ describe('document repository', () => {
 		expect(admin?.files).toHaveLength(2);
 	});
 
-	// The console's document page returns these rows as page data, so a key in
-	// them is a key in the HTML (F-23).
 	it('gives the console no storage key for a file', async () => {
 		const { documentId } = await seedPublishedDocument();
 		const storageKey = 'ab/cd/44444444-4444-4444-8444-444444444444';

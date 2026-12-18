@@ -647,17 +647,12 @@ describe('GET /api/branding/logo', () => {
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get('x-content-type-options')).toBe('nosniff');
-		// A sandbox, or a policy that allows no script, is what keeps an SVG opened
-		// as a top-level document from running in the trust center's origin; the
-		// page CSP does not reach a +server.ts response.
 		expect(response.headers.get('content-security-policy') ?? '').toMatch(
 			/sandbox|script-src 'none'|default-src 'none'/
 		);
 	});
 });
 
-// Every page carries the root layout's data, and the branding settings page
-// its own; a storage key in either is a key in the HTML (F-23).
 describe('branding in page data', () => {
 	it('carries no storage key, only whether a logo or a weight is there', async () => {
 		const keys = {
@@ -691,7 +686,6 @@ describe('branding in page data', () => {
 			for (const key of Object.values(keys)) {
 				expect.soft(serialised.includes(key) ? key : null, name).toBeNull();
 			}
-			// The positive control: the page still knows what is set.
 			expect.soft(serialised, name).toContain('"hasLogo":true');
 		}
 	});

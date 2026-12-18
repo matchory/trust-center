@@ -334,9 +334,7 @@ export async function getDocumentForAdmin(db: Db, id: string): Promise<AdminDocu
 
 	const [translations, files] = await Promise.all([
 		db.select().from(documentTranslation).where(eq(documentTranslation.documentId, id)),
-		// Named columns, without the storage key: these rows are the console's
-		// page data, and a key never appears in the HTML (spec §6.5). What reads
-		// an object by its key queries the key for itself.
+		// No storage key: these rows are page data (spec §6.5).
 		db
 			.select({
 				id: documentFile.id,

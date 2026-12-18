@@ -15,11 +15,6 @@ import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers
 import { blankPdf } from '../helpers/pdf';
 import { storage } from '../helpers/theme';
 
-/**
- * Which file id a download route still answers for, held over HTTP against the
- * built server: a replaced file is one the operator withdrew.
- */
-
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
@@ -100,14 +95,12 @@ test('a replaced file is no longer served by its old id, on the public or the ga
 	page,
 	context
 }) => {
-	// Public: replace the file of a published public document.
 	const pub = await seedPublicDocument();
 	const publicOld = pub.fileId;
 	const publicCurrent = await addFile(pub.documentId, pub.keys);
 	expect(await isCurrent(publicOld)).toBe(false);
 	expect(await isCurrent(publicCurrent)).toBe(true);
 
-	// Gated: replace the English file of a request-tier document the requester holds.
 	const seed = await seedAccess(db, { ready: 1, waiting: 0 });
 	seeds.push(seed);
 	const gatedOld = seed.ready[0]!.fileId;
@@ -115,11 +108,10 @@ test('a replaced file is no longer served by its old id, on the public or the ga
 	expect(await isCurrent(gatedOld)).toBe(false);
 	await signInAs(db, context, seed.requesterId, 'en');
 
-	// Positive controls: the current files are delivered.
 	expect((await page.request.get(`/api/documents/${publicCurrent}`)).status()).toBe(200);
 	expect((await page.request.get(`/en/access/documents/${gatedCurrent}`)).status()).toBe(200);
 
-	// A superseded file answers exactly as an unknown id does.
+	// A superseded id answers as an unknown one does.
 	const unknown = await page.request.get(`/api/documents/${randomUUID()}`);
 	expect(unknown.status()).toBe(404);
 

@@ -57,12 +57,7 @@ const schema = z.object({
 
 export type Branding = z.infer<typeof schema>;
 
-/**
- * The branding as a page may carry it: everything but the storage keys, which
- * stay on the server (spec §6.5: a key never appears in a URL, a header or the
- * HTML). A page needs only to know that a logo or a weight is there; the bytes
- * come from `/api/branding/…`, which reads the full record itself.
- */
+/** Branding without its storage keys, for page data (spec §6.5). */
 export function pageBranding(branding: Branding) {
 	const { logoStorageKey, darkLogoStorageKey, fonts, ...rest } = branding;
 	return {

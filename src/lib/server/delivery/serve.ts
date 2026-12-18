@@ -178,10 +178,7 @@ export function fileResponse(
 
 /**
  * The current file of a published document at one of the declared tiers, or
- * nothing. Current, here and only here: every path that delivers by file id
- * (the public route, the public pack, a gated download and "Download all")
- * comes through this query, and a replaced file is one an operator withdrew,
- * so its old id answers as an unknown one does rather than a version behind.
+ * nothing. A replaced file was withdrawn, so its old id answers as unknown.
  */
 async function findFile(db: Db, fileId: string, tiers: readonly DocumentTier[]) {
 	const [row] = await db

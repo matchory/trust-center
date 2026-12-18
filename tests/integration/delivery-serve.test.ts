@@ -177,9 +177,6 @@ describe('the delivery span', () => {
 	});
 });
 
-// A replaced file is what an operator withdrew (a corrected report, a redacted
-// one), so its old id must answer as an unknown id does on every path that
-// delivers by id: the public route, the public pack and the gated route.
 describe('a superseded file', () => {
 	it('is not delivered by its old id, public or gated', async () => {
 		const { serveDocumentFile, deliverPublicFile, deliverGatedFile } =
@@ -192,7 +189,6 @@ describe('a superseded file', () => {
 			db.update(documentFile).set({ isCurrent: false }).where(eq(documentFile.id, fileId));
 
 		const pub = await seedFile('public');
-		// The positive control: the same row is delivered while it is current.
 		expect(await deliverPublicFile(db, pub.fileId)).not.toBeNull();
 		await supersede(pub.fileId);
 
