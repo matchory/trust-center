@@ -4,15 +4,8 @@ import { constants, createInflateRaw, inflateRawSync } from 'node:zlib';
 export class PdfInflationRefused extends Error {}
 
 /**
- * How many times `MAX_UPLOAD_MB` a PDF's compressed streams may inflate to in
- * all, images aside. pdf-lib inflates every object stream and xref stream on
- * load, and pdfjs (the agreement import) every content stream and font, each
- * into memory without a limit: a 1 MB upload whose one object stream inflated
- * to 1000 MB killed the server, at upload and, stored, at every watermarked
- * download. Measured, pdf-lib holds about twice what such a stream inflates
- * to, so four times the default 25 MB costs about 200 MB at worst; a real
- * document's text and fonts inflate to far less than four of the largest file
- * the deployment takes.
+ * How many times `MAX_UPLOAD_MB` a PDF's compressed streams may inflate to, images aside.
+ * pdf-lib and pdfjs inflate them into memory without a limit.
  */
 export const PDF_INFLATION_RATIO = 4;
 
@@ -25,11 +18,8 @@ const END = '(?![^\\x00\\t\\n\\f\\r /<>[\\]()%{}])';
 const NAME = '/[^\\x00\\t\\n\\f\\r /<>[\\]()%{}]*';
 
 /**
- * Filters the two libraries decode that expand without a zlib stream to
- * count, full names and pdfjs's abbreviations. Modern producers write Flate
- * and the image codecs; these are refused by name anywhere in the file rather
- * than decoded here, so a chain that hides a Flate stream behind one cannot
- * pass uncounted.
+ * Filters that expand without a zlib stream to count. Refused by name anywhere in the file, so
+ * a chain cannot hide a Flate stream behind one.
  */
 const UNCOUNTED_FILTER = new RegExp(
 	`/(?:LZWDecode|LZW|RunLengthDecode|RL|ASCII85Decode|A85|ASCIIHexDecode|AHx)${END}`
@@ -40,10 +30,8 @@ const FILTER_VALUE = new RegExp(`${WS}*(?:${NAME}|\\[(?:${WS}*${NAME})*${WS}*\\]
 const FLATE = new RegExp(`/(?:FlateDecode|Fl)${END}`, 'g');
 
 /**
- * The filters as both libraries will read them: named directly (an indirect
- * one could resolve to any name, from inside a stream this scan does not
- * read), none of `UNCOUNTED_FILTER`, and Flate at most once per stream, since
- * a second layer would inflate what the first is counted for.
+ * Filters must be named directly (an indirect one could resolve to anything) and use Flate at
+ * most once per stream, since a second layer would inflate past what is counted.
  */
 function assertCountableFilters(names: string): void {
 	if (UNCOUNTED_FILTER.test(names)) {
@@ -65,14 +53,8 @@ const TYPE = new RegExp(`/Type${END}`, 'g');
 const XOBJECT_TYPE = new RegExp(`/Type${WS}*/XObject${END}`, 'g');
 
 /**
- * Whether the stream whose keyword is at `keyword` is, beyond doubt, an image:
- * neither library decodes one on the paths that read here (load, stamp, text
- * extraction), so its pixels are not counted and a report full of screenshots
- * is not refused for them. Beyond doubt means the text from the object's
- * header to the keyword holds no string, comment, hex string or name escape
- * that could hide a key, says `/Subtype /Image`, and names no `/Type` but
- * `/XObject`: an object stream that also calls itself an image is still an
- * object stream to pdf-lib.
+ * Whether the stream at `keyword` is beyond doubt an image, which neither library decodes, so a
+ * report of screenshots is not refused for its pixels. Anything that could hide a key is doubt.
  */
 function isImage(text: string, keyword: number): boolean {
 	const before = text.slice(Math.max(0, keyword - 4096), keyword);
@@ -91,11 +73,8 @@ const isZlibHeader = (a: number, b: number) => (a & 0x0f) === 8 && ((a << 8) | b
 const SYNC_MAX = 4 * 1024 * 1024;
 
 /**
- * What one raw deflate stream inflates to, stopping past `budget`. A
- * truncated stream counts what it yields, as a lenient reader would. One that
- * does not decode is refused rather than skipped: pdfjs's inflater accepts a
- * back-reference zlib rejects, so a stream zlib gives up on early may be one
- * the libraries inflate to any size.
+ * What one raw deflate stream inflates to, stopping past `budget`. One that does not decode is
+ * refused, not skipped: pdfjs's inflater accepts input zlib rejects.
  */
 async function inflatedSize(data: Uint8Array, budget: number): Promise<number> {
 	const options = { finishFlush: constants.Z_SYNC_FLUSH };
@@ -125,15 +104,9 @@ async function inflatedSize(data: Uint8Array, budget: number): Promise<number> {
 }
 
 /**
- * Refuses a PDF whose compressed streams inflate to more than
- * `maxInflatedBytes`, before a library that inflates them without a limit is
- * handed it. Streams are found by their keyword rather than by parsing the
- * file: a parser of ours that disagreed with pdf-lib's or pdfjs's about where
- * a stream starts would be a way past the bound, whereas a stray keyword costs
- * only a little counting. Each keyword is tried at both libraries' starts
- * (pdf-lib after one line ending, pdfjs after the rest of the line), and
- * every start with a zlib header is inflated and counted unless the stream is
- * an image beyond doubt (`isImage`).
+ * Refuses a PDF whose compressed streams inflate past `maxInflatedBytes`. Streams are found by
+ * keyword, at both libraries' notion of where one starts, rather than by a parser of our own
+ * that could disagree with theirs.
  */
 export async function assertPdfInflationWithinBounds(
 	bytes: Uint8Array,
@@ -146,9 +119,7 @@ export async function assertPdfInflationWithinBounds(
 	);
 
 	let total = 0;
-	// The next line endings, -1 once there are none. Kept by pointers that only
-	// move forward, so a file of keywords and no line breaks is not searched to
-	// its end once per keyword.
+	// Forward-only pointers, so a file of keywords and no line breaks is not quadratic.
 	let cr = 0;
 	let lf = 0;
 	for (let at = text.indexOf('stream'); at !== -1; at = text.indexOf('stream', at + 1)) {

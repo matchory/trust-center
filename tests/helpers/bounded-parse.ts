@@ -1,17 +1,11 @@
 /**
- * Child-process entry for `boundedParse` (bounded-child.ts). Runs one upload
- * parser over one file and prints what happened as a single JSON line.
- *
- * Run by Node directly (type stripping), not through Vite: the point of the
- * child is that a parser which does not bound its own work exhausts *this*
- * process's capped heap, not the test runner's. Only erasable TypeScript here.
+ * Child-process entry for `boundedParse`, run by Node directly (type stripping), so only
+ * erasable TypeScript here. Prints what happened as one JSON line.
  */
 import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 
-// Source modules import their siblings without an extension, which Vite
-// resolves and Node does not. Retrying a relative specifier with `.ts` is the
-// whole of what is needed to load them unbundled.
+// Source modules import siblings without an extension, which Node does not resolve.
 registerHooks({
 	resolve(specifier, context, nextResolve) {
 		try {

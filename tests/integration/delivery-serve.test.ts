@@ -180,9 +180,7 @@ describe('the delivery span', () => {
 });
 
 describe('a stored file past the upload bound', () => {
-	// A file stored before uploads were bounded by what they inflate to (F-10):
-	// every watermarked download of it loaded 128 MB here, and a 1000 MB one
-	// killed the process. Refused before pdf-lib sees it, with nothing recorded.
+	// A file stored before uploads were bounded by what they inflate to (F-10).
 	it('fails the gated download, names the file, and records nothing', async () => {
 		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
 		const { getDb } = await import('../../src/lib/server/db/instance');

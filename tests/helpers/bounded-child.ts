@@ -4,11 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/**
- * What a parser did with one file, observed from outside the process it ran in.
- * `result` is absent when the child never got to say: killed for its heap, or
- * for the time limit.
- */
+/** What a parser did with one file; `result` is absent when the child was killed. */
 export interface BoundedRun {
 	result?: { outcome: 'accepted' | 'refused'; name?: string; detail: string };
 	exitCode: number | null;
@@ -23,11 +19,7 @@ export const CHILD_HEAP_MB = 512;
 
 const ENTRY = fileURLToPath(new URL('./bounded-parse.ts', import.meta.url));
 
-/**
- * Runs one upload parser over `bytes` in a child Node process with a capped
- * heap and a wall-clock limit, so an input that makes the parser grow without
- * bound kills the child, never the test runner or the machine it shares.
- */
+/** Runs one upload parser in a child with a capped heap and a time limit, so a bomb kills it. */
 export async function boundedParse(
 	kind: 'xlsx' | 'pdf',
 	bytes: Uint8Array,
@@ -73,8 +65,6 @@ export async function boundedParse(
 					signal,
 					timedOut,
 					ms: Date.now() - started,
-					// V8's native stack frames (`12: 0x…`) say nothing a reader can use;
-					// the line above them names why the child died.
 					stderrTail: stderr
 						.trim()
 						.split('\n')

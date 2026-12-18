@@ -83,9 +83,7 @@ export function checkUploadBytes(file: UploadedFile, limits: UploadLimits): void
  * one we cannot prove we stamped, and an unstamped gated download is worse than
  * a refused upload.
  *
- * Neither bound is read until pdf-lib has loaded the file, and loading
- * inflates every object stream whole, so what the streams inflate to is
- * bounded first (`maxInflatedBytes`, `pdfInflatedMax`).
+ * pdf-lib inflates every object stream on load, so `maxInflatedBytes` is checked first.
  */
 export async function readPdfPageCount(
 	bytes: Uint8Array,

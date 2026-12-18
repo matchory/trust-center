@@ -2,11 +2,7 @@ import { createDeflate, createDeflateRaw, crc32 } from 'node:zlib';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 
-/**
- * Small files that make a parser do disproportionate work. Each is built by
- * streaming so the process that builds it never holds the inflated size: the
- * file is the size of its compressed form from start to finish.
- */
+/** Small files that make a parser do disproportionate work, built without holding them inflated. */
 
 const MB = 1024 * 1024;
 
@@ -41,11 +37,7 @@ async function deflated(
 	return { data: Buffer.concat(out), crc, size };
 }
 
-/**
- * A questionnaire workbook a few kilobytes long, inside every inflation and
- * row bound, whose one merge range covers ten columns of every row a sheet
- * can have.
- */
+/** A questionnaire workbook a few kilobytes long whose one merge range covers millions of cells. */
 export async function mergeRangeXlsx(ref = 'A3:J1048576'): Promise<Uint8Array> {
 	const book = new ExcelJS.Workbook();
 	const sheet = book.addWorksheet('Questions');
@@ -65,11 +57,7 @@ export async function mergeRangeXlsx(ref = 'A3:J1048576'): Promise<Uint8Array> {
 	return new Uint8Array(await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
 }
 
-/**
- * The same questionnaire with its parts rewritten: `sheet` gets the first
- * worksheet's XML, `workbook` the workbook part's. For the other elements
- * exceljs expands cell by cell, which a few bytes can make millions.
- */
+/** The same questionnaire with its first worksheet's or workbook part's XML rewritten. */
 export async function patchedXlsx(patch: {
 	sheet?: (xml: string) => string;
 	workbook?: (xml: string) => string;
@@ -89,10 +77,7 @@ export async function patchedXlsx(patch: {
 	return new Uint8Array(await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
 }
 
-/**
- * A .docx of `paragraphs` short paragraphs: a few hundred kilobytes of markup
- * that mammoth turns into a node per element, about a gigabyte at 150,000.
- */
+/** A .docx of `paragraphs` short paragraphs, for mammoth to build a node per element of. */
 export async function denseDocx(paragraphs: number): Promise<Uint8Array> {
 	const zip = new JSZip();
 	zip.file('[Content_Types].xml', DOCX_CONTENT_TYPES);
@@ -170,11 +155,7 @@ const DOCX_RELS =
 	'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
 	'</Relationships>';
 
-/**
- * A valid .docx whose `word/document.xml` is one paragraph followed by an XML
- * comment of `mb` MiB, deflated: a file of tens of kilobytes that unpacks to
- * `mb` MiB.
- */
+/** A valid .docx of tens of kilobytes whose `word/document.xml` unpacks to `mb` MiB. */
 export async function inflatingDocx(mb: number): Promise<Uint8Array> {
 	const document = await deflated(true, {
 		prefix:

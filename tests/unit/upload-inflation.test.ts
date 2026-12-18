@@ -11,10 +11,7 @@ import {
 	patchedXlsx
 } from '../helpers/bombs';
 
-// The converter is replaced, so nothing in this process ever inflates the
-// agreement below: what is under test is whether the import refuses it before
-// the converter is reached, and a real converter would be the thing that
-// exhausts memory if it does not.
+// Mocked so a failure to refuse cannot exhaust this process's memory.
 vi.mock('mammoth', () => ({
 	default: {
 		convertToHtml: vi.fn(async () => ({
@@ -24,12 +21,7 @@ vi.mock('mammoth', () => ({
 	}
 }));
 
-/**
- * Each pathological parse runs in a child process with a heap of
- * CHILD_HEAP_MB and a wall-clock limit, so a parser that does not bound its own
- * work kills the child rather than the runner. A refusal takes milliseconds; the
- * limit is there so an unbounded parse ends as a failed test, not a hung one.
- */
+/** So an unbounded parse ends as a failed test, not a hung one. */
 const CHILD_TIMEOUT_MS = 20_000;
 /** What a refusal may cost, child start-up included. */
 const REFUSAL_MS = 5_000;
@@ -46,7 +38,6 @@ function described(run: BoundedRun): string {
 describe('an upload that inflates far beyond its size is refused before it is parsed', () => {
 	it('refuses a small workbook whose merge range covers millions of cells', async () => {
 		const bytes = await mergeRangeXlsx('A3:J1048576');
-		// Inside the upload, inflation and row bounds: the file is a few kilobytes.
 		expect(bytes.byteLength).toBeLessThan(16 * 1024);
 
 		const run = await boundedParse('xlsx', bytes, { timeoutMs: CHILD_TIMEOUT_MS });
@@ -127,7 +118,6 @@ describe('an upload that inflates far beyond its size is refused before it is pa
 	});
 
 	it('refuses an agreement DOCX whose markup is dense, inside the byte bound', async () => {
-		// A few megabytes unpacked, but a node per element for mammoth to build.
 		const bytes = await denseDocx(150_000);
 
 		const imported = importAgreementBody({

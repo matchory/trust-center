@@ -12,15 +12,8 @@ const toMdast = unified().use(rehypeParse, { fragment: true }).use(rehypeRemark)
 const serializer = unified().use(remarkStringify, { bullet: '-', rule: '-' });
 
 /**
- * What an agreement may unpack to before mammoth is handed it. mammoth reads
- * every part whole and builds a node per element and attribute, so its cost
- * follows the markup, not the bytes: measured, 10 MB of short paragraphs (a
- * 32 KB upload) took 1.4 GB, and 22 MB of paragraphs carrying many attributes
- * 813 MB, while a real document of about 80,000 `<` and `=` took 137 MB. The
- * markup bound is two and a half times that document (the densest shape
- * measured at it peaked under 300 MB); the byte bound leaves room for the
- * images a contract carries (inflated, a picture is about its own size), which
- * hold almost no markup.
+ * mammoth builds a node per element and attribute, so its memory follows the markup, not the
+ * bytes. The markup bound is about two and a half times a large real contract's.
  */
 const DOCX_BOUNDS = { maxEntries: 1000, maxBytes: 20 * 1024 * 1024, maxMarkup: 200_000 };
 

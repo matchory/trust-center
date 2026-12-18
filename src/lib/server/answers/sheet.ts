@@ -159,13 +159,8 @@ function columnNumber(letters: string): number {
 }
 
 /**
- * Merged cells a workbook may declare in all: every row the import can read
- * or skip, twenty-six columns wide. exceljs allocates a row and a cell object
- * for every cell a merge covers, before a row is read, so one
- * `<mergeCell ref="A3:J1048576"/>` in a 6 KB file is ten million cells and the
- * process is killed, inside every byte and row bound. Refused rather than
- * stripped: a merge is what makes a question spanning two answer rows read as
- * one (`cellText`), and a questionnaire merges a few hundred cells, not this.
+ * exceljs allocates a cell for every cell a merge covers, so one whole-column merge in a few
+ * kilobytes kills the process. Refused rather than stripped: `cellText` reads merges.
  */
 const MERGED_CELLS_MAX = (SKIP_ROWS_MAX + IMPORT_ROWS_MAX) * 26;
 
@@ -173,12 +168,8 @@ const MERGED_CELLS_MAX = (SKIP_ROWS_MAX + IMPORT_ROWS_MAX) * 26;
 const COLUMNS_MAX = 16_384;
 
 /**
- * Parts exceljs expands cell by cell and the import never reads: data
- * validations (each `sqref` range becomes one entry per address) and defined
- * names (each range becomes a cell matrix). Stripped rather than refused,
- * because Excel writes a validation over a whole column when one is set on the
- * column header, and a Yes/No dropdown on the answer column is ordinary in a
- * questionnaire. The prefix is matched so `x14:` extension copies go too.
+ * Parts exceljs expands cell by cell and the import never reads. Stripped rather than refused:
+ * Excel writes a whole-column validation for an ordinary Yes/No dropdown.
  */
 const STRIPPED =
 	/<((?:[\w.-]+:)?)(dataValidations|definedNames)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1\2\s*>)/g;
@@ -194,13 +185,8 @@ function attribute(tag: string, name: string): string | null {
 }
 
 /**
- * The workbook as exceljs may load it: merges and column spans bounded, the
- * parts it would expand and the import does not read removed. Every XML part
- * is checked, not only `xl/worksheets/sheetN.xml`, because exceljs matches part
- * names without anchoring them. The checks read the text as written, so a
- * reference spelled any way Excel does not write one (an entity, whitespace)
- * is refused rather than interpreted, and whatever the stripping misses is
- * refused rather than loaded.
+ * The workbook as exceljs may load it. Every XML part is checked, because exceljs matches part
+ * names without anchoring them; anything spelled the way Excel does not write it is refused.
  */
 async function boundedWorkbook(zip: JSZip): Promise<Uint8Array | null> {
 	let merged = 0;

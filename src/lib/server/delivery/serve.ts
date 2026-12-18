@@ -276,11 +276,8 @@ export async function deliverGatedFile(
 				// uploads are PDF-only, so the stamper always applies.
 				const stream = await getStorage().stream(row.storageKey);
 				const source = new Uint8Array(await new Response(stream).arrayBuffer());
-				// The upload's bound again, before pdf-lib loads the file: one stored
-				// before uploads were bounded by what they inflate to would otherwise
-				// cost the process that, or its life, at every download. It fails
-				// this download and records nothing, and the logged error names the
-				// file so an operator knows which to replace.
+				// The upload's bound again, for files stored before uploads were bounded; the error
+				// names the file so an operator knows which to replace.
 				try {
 					await assertPdfInflationWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
 				} catch (cause) {
