@@ -88,10 +88,31 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 	{ path: '/admin', label: () => m.nav_overview(), group: 'work', icon: LayoutDashboard },
 	{ path: '/admin/requests', label: () => m.nav_requests(), group: 'work', icon: Inbox },
 	{ path: '/admin/grants', label: () => m.nav_grants(), group: 'work', icon: KeyRound },
-	{ path: '/admin/rules', label: () => m.nav_rules(), group: 'work', icon: Scale },
-	{ path: '/admin/groups', label: () => m.nav_groups(), group: 'work', icon: UsersRound },
-	{ path: '/admin/agreements', label: () => m.nav_agreements(), group: 'work', icon: FilePen },
-	{ path: '/admin/requesters', label: () => m.nav_requesters(), group: 'work', icon: Contact },
+	// Admin only, as the hook's `ADMIN_ONLY_ROUTES` says (red-team F-03): rules
+	// and groups decide who gets what, agreements what requesters sign, and the
+	// requester pages hold erasure.
+	{ path: '/admin/rules', label: () => m.nav_rules(), role: 'admin', group: 'work', icon: Scale },
+	{
+		path: '/admin/groups',
+		label: () => m.nav_groups(),
+		role: 'admin',
+		group: 'work',
+		icon: UsersRound
+	},
+	{
+		path: '/admin/agreements',
+		label: () => m.nav_agreements(),
+		role: 'admin',
+		group: 'work',
+		icon: FilePen
+	},
+	{
+		path: '/admin/requesters',
+		label: () => m.nav_requesters(),
+		role: 'admin',
+		group: 'work',
+		icon: Contact
+	},
 	{ path: '/admin/documents', label: () => m.nav_documents(), group: 'content', icon: FileText },
 	{ path: '/admin/controls', label: () => m.nav_controls(), group: 'content', icon: ShieldCheck },
 	{
@@ -158,15 +179,18 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 		group: 'settings',
 		icon: Bot
 	},
+	// Admin only, as the hook's `ADMIN_ONLY_ROUTES` says (red-team F-03).
 	{
 		path: '/admin/settings/branding',
 		label: () => m.admin_branding(),
+		role: 'admin',
 		group: 'settings',
 		icon: Palette
 	},
 	{
 		path: '/admin/settings/access',
 		label: () => m.admin_access_settings(),
+		role: 'admin',
 		group: 'settings',
 		icon: LockKeyhole
 	},

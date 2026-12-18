@@ -5,6 +5,7 @@ import {
 	SECTION_GROUPS,
 	sectionShownTo
 } from '../../src/lib/admin/sections';
+import { approverMayReach } from '../../src/lib/server/auth/admin-routes';
 
 describe('isSectionActive', () => {
 	it('activates the section a page belongs to', () => {
@@ -152,5 +153,16 @@ describe('sectionShownTo', () => {
 	it('keeps admin-only sections from an approver', () => {
 		expect(shown('approver')).not.toContain('/admin/audit');
 		expect(shown('admin')).toContain('/admin/audit');
+	});
+
+	// The hook's table decides what an approver reaches; the nav offers an
+	// approver exactly the sections it lets through, so no link 403s. A
+	// section path is its route id without the group.
+	it('offers an approver what the hook lets them reach, and nothing it refuses', () => {
+		for (const section of ADMIN_SECTIONS.filter(({ role }) => role !== 'contributor')) {
+			expect(sectionShownTo(section, 'approver'), section.path).toBe(
+				approverMayReach(`/(admin)${section.path}`)
+			);
+		}
 	});
 });

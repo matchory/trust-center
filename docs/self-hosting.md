@@ -75,7 +75,7 @@ refusal is recorded in the audit log.
 | `OIDC_CLIENT_ID` | yes | — | Confidential client id. |
 | `OIDC_CLIENT_SECRET` | yes | — | Confidential client secret. |
 | `OIDC_ADMIN_GROUP` | yes | — | Group whose members get the `admin` role. |
-| `OIDC_APPROVER_GROUP` | no | — | Group whose members get the `approver` role. Leave unset if you do not separate the two. |
+| `OIDC_APPROVER_GROUP` | no | — | Group whose members get the `approver` role: they decide requests and edit content. Requesters and their erasure, settings, access rules, groups, agreements, labels, facts, tokens, API clients, the audit log and the company report stay with admins. Leave unset if you do not separate the two. |
 | `OIDC_CONTRIBUTOR_GROUP` | no | — | Group whose members get the `contributor` role: they read the answer library and, through an agent when agents are enabled, report gaps. Besides the library they reach only their own Agents page and an agent's consent page. Leave unset if nobody needs it. |
 | `OIDC_GROUPS_CLAIM` | no | `groups` | Claim your IdP returns group memberships under. Entra ID uses `roles` for app roles. |
 | `OIDC_USERNAME_CLAIM` | no | `preferred_username` | Claim holding the sign-in name that SCIM's `userName` is matched against. Stored at every sign-in, so SCIM can reach someone who signed in before it was set up, though not a session from before the upgrade that added SCIM — see §15. |

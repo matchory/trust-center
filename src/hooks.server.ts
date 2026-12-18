@@ -14,6 +14,7 @@ import {
 	STAFF_COOKIE_OPTIONS,
 	validateStaffSession
 } from '#lib/server/auth/session.ts';
+import { approverMayReach } from '#lib/server/auth/admin-routes.ts';
 import { contributorMayReach } from '#lib/server/auth/contributor-routes.ts';
 import { isStaffRole } from '#lib/server/auth/roles.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -300,6 +301,14 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 			redirect(303, localizePath('/admin/library', event.locals.locale));
 		}
 		if (!contributorMayReach(event.route.id)) error(403, 'Forbidden');
+	}
+
+	// The approver's boundary, the same way: by the matched route, for every
+	// method, before any load or action runs. Per-route guards once decided
+	// this, and the routes that had none (erasure, rules, groups, agreements,
+	// Branding, Access) were an approver's (red-team F-03).
+	if (event.locals.staff?.role === 'approver' && !approverMayReach(event.route.id)) {
+		error(403, 'This page is restricted to administrators.');
 	}
 
 	event.locals.requester = null;

@@ -63,10 +63,13 @@ afterAll(async () => {
 		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
 });
 
-async function person(): Promise<string> {
-	const { db } = await modules();
+// An admin: agreements are an admin's (red-team F-03), and `seedStaff` makes
+// an approver.
+async function person(role: 'admin' | 'approver' = 'admin'): Promise<string> {
+	const { db, schema } = await modules();
 	const id = await seedStaff(db);
 	staff.push(id);
+	await db.update(schema.staffUser).set({ role }).where(eq(schema.staffUser.id, id));
 	return id;
 }
 
@@ -760,6 +763,30 @@ describe('agreement operations', () => {
 
 // The console names things, it does not slug them (12 Dec 2026): an agreement
 // is created from its name, and every sentence about it quotes the name.
+// What requesters sign is an admin's to write (red-team F-03). By role, so
+// MCP and /api/v2 hold the same boundary the console's hook does.
+describe('an approver and agreements', () => {
+	it.each([
+		['agreements.list', () => ({})],
+		['agreements.get', () => ({ id: randomUUID() })],
+		['agreements.create', () => ({ slug: `ops-nda-${randomUUID().slice(0, 8)}` })],
+		[
+			'agreements.update',
+			() => ({ id: randomUUID(), expectedUpdatedAt: new Date().toISOString() })
+		],
+		['agreements.set_translations', () => ({ id: randomUUID(), translations: {} })],
+		['agreements.create_version', () => ({ templateId: randomUUID() })],
+		['agreements.set_body', () => ({ versionId: randomUUID(), bodies: {} })],
+		['agreements.publish_version', () => ({ versionId: randomUUID() })],
+		['agreements.retire_version', () => ({ versionId: randomUUID() })]
+	])('%s is forbidden to an approver', async (name, input) => {
+		const id = await person('approver');
+		for (const actor of [inConsole(id), await agentOf(id)]) {
+			expect(await caught(run(name, actor, input()))).toMatchObject({ code: 'forbidden' });
+		}
+	});
+});
+
 describe('an agreement is named by its name', () => {
 	const title = () => `Mutual NDA ${randomUUID().slice(0, 8)}`;
 
