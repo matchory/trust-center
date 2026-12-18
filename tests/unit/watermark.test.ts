@@ -7,7 +7,6 @@ import { expectNoSensitiveAttributes, recordingSpans } from '../helpers/telemetr
 
 const FONT_DIR = './assets/fonts';
 const DELIVERY_ID = '0123456789abcdef0123456789abcdef';
-/** Every stamp is bounded by what its content streams inflate to. */
 const BOUND = 64 * 1024 * 1024;
 
 const recipient = {

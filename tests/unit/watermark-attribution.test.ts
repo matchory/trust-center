@@ -14,7 +14,6 @@ import { everyText, sizedRuns, trailerId } from '../helpers/pdf-runs';
 
 const FONT_DIR = './assets/fonts';
 const DELIVERY_ID = '5f0c2a9e7d4b41e8a3c6b2d1f0e9a8b7';
-/** Every stamp is bounded by what its content streams inflate to. */
 const BOUND = 64 * 1024 * 1024;
 
 const recipient = {
@@ -57,11 +56,7 @@ function dropAddedResources(pdf: PDFDocument, before: PDFDocument, index: number
 	return dropped;
 }
 
-/**
- * What any holder of the file can do with a general-purpose PDF library: keep
- * only the content streams the unstamped document had, drop every resource the
- * stamp brought with it, and delete the objects nothing points at any more.
- */
+/** What any holder can do with a PDF library: keep only the original streams and resources. */
 async function stripAddedStreams(original: Uint8Array, stamped: Uint8Array): Promise<Uint8Array> {
 	const before = await PDFDocument.load(original);
 	const pdf = await PDFDocument.load(stamped);
@@ -80,10 +75,7 @@ async function stripAddedStreams(original: Uint8Array, stamped: Uint8Array): Pro
 	return pdf.save();
 }
 
-/**
- * The next step up: edit the content itself, cutting every text object drawn in
- * a font the original page did not have, which takes the whole visible stamp.
- */
+/** Cuts every text object drawn in a font the original page did not have: the visible stamp. */
 async function stripStampText(original: Uint8Array, stamped: Uint8Array): Promise<Uint8Array> {
 	const before = await PDFDocument.load(original);
 	const pdf = await PDFDocument.load(stamped);
@@ -141,7 +133,6 @@ describe('the watermark attributes a gated file to its recipient', () => {
 		const cut = await PDFDocument.load(await stripStampText(original, stamped));
 		const text = everyText(cut);
 
-		// A usable copy with the stamp gone: this is the leak the id exists for.
 		expect(text).toContain('Quarterly control figures');
 		expect(text).not.toContain(recipient.email);
 		expect(trailerId(cut)).toBe(DELIVERY_ID);
@@ -171,7 +162,6 @@ describe('the watermark attributes a gated file to its recipient', () => {
 			0,
 			...runs.filter((run) => run.text.includes(self.email)).map((r) => r.size)
 		);
-		// Six points is about the smallest print anybody reads without a loupe.
 		expect.soft(own, 'largest size the verified address is drawn at').toBeGreaterThanOrEqual(6);
 		expect
 			.soft(
@@ -181,7 +171,6 @@ describe('the watermark attributes a gated file to its recipient', () => {
 				'another address drawn larger than the recipient’s own'
 			)
 			.toEqual([]);
-		// No identity line shrinks below legibility, however long what was typed.
 		expect(Math.min(...runs.map((run) => run.size))).toBeGreaterThanOrEqual(6);
 	});
 });

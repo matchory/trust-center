@@ -11,12 +11,7 @@ import {
 	type PDFPageLeaf
 } from 'pdf-lib';
 
-/**
- * Two readings of a PDF that `drawnText` (pdf.ts) does not give: the size each
- * run of text is drawn at, and every string the file carries anywhere. Both
- * read pdf-lib's own output only — Identity-H fonts with a `bfchar` ToUnicode
- * map, as `drawnText` explains.
- */
+/** Readings `drawnText` does not give, of pdf-lib's own output only: run sizes and every string. */
 
 export interface SizedRun {
 	text: string;
@@ -44,11 +39,7 @@ export function sizedRuns(pdf: PDFDocument, pageIndex = 0): SizedRun[] {
 	return runs;
 }
 
-/**
- * Every text the file holds, wherever it sits: the drawn page text, string
- * values in any dictionary (the Info dictionary included), and the decoded
- * bytes of every stream (XMP metadata, content, anything else).
- */
+/** Every text the file holds: drawn text, dictionary strings and decoded stream bytes. */
 export function everyText(pdf: PDFDocument): string {
 	const out: string[] = [];
 

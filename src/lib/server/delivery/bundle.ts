@@ -137,8 +137,8 @@ export const claimPublicPackSlot = slotPool(PUBLIC_PACK_CONCURRENCY);
  * watermark — and each recorded with the same `document.downloaded` event.
  *
  * `at` is stamped on every page and is the archive's modification time. Each
- * file carries its own delivery id, so no two bundles have the same bytes. `maxBytes` exists for
- * tests: the route does not pass it.
+ * file carries its own delivery id, so no two bundles have the same bytes.
+ * `maxBytes` exists for tests: the route does not pass it.
  */
 export function bundleReadyDocuments(
 	db: Db,

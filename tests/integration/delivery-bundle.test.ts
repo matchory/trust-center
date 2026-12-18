@@ -529,7 +529,6 @@ describe('bundleReadyDocuments', () => {
 		expect(trailerId(await PDFDocument.load(one['second.pdf']!))).toBe(recorded(second.fileId));
 		expect(firstId).not.toBe(recorded(second.fileId));
 
-		// The same files at the same time, delivered again, are a different delivery.
 		const two = unzipSync((await bundle(holder, [first.fileId], at))!.bytes);
 		expect(trailerId(await PDFDocument.load(two['first.pdf']!))).not.toBe(firstId);
 	});

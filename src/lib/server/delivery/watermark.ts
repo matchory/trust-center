@@ -25,10 +25,7 @@ export interface WatermarkRecipient {
 	notice: string;
 }
 
-/**
- * The longest name or company the stamp draws. The request form refuses longer, and a row stored
- * before it did is clipped here rather than measured and drawn on every page of every download.
- */
+/** The longest name or company the stamp draws; a row stored before the form's bound is clipped. */
 export const STAMP_FIELD_MAX = 200;
 
 /**
@@ -154,9 +151,8 @@ async function stamp(
 }
 
 /**
- * Rewrites the page's content streams and the stamp as one stream, so the stamp is not an object
- * that can be dropped on its own; the delivery id rides along as a comment. Returns the streams
- * it replaced, which must be deleted: re-pointing `/Contents` at them restores the unstamped page.
+ * Merges the page's content and the stamp into one stream, so the stamp cannot be dropped on its
+ * own. The replaced streams must be deleted: pointing `/Contents` back at them unstamps the page.
  */
 function mergeContents(page: PDFPage, deliveryId: string, budget: { left: number }): PDFRef[] {
 	const { node, doc } = page;
