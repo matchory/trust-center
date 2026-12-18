@@ -4,6 +4,7 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import { parseAgreementBody } from '#lib/markdown/subset.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import { agreementOwed } from '#lib/server/access/grants.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ndaTemplate, ndaTemplateTranslation } from '#lib/server/db/schema/index.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
@@ -35,8 +36,10 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	// Not a 404 with a reason: which agreements exist is not this reader's
 	// business, and an id that names nothing looks the same as one they were
-	// never asked for.
-	if (!template) redirect(303, localizePath('/access/agreements', locals.locale));
+	// never asked for — which is also what one they were never asked for gets.
+	if (!template || !(await agreementOwed(db, requester.id, template.id))) {
+		redirect(303, localizePath('/access/agreements', locals.locale));
+	}
 
 	// The reader's language first. Any one row stood here, so an English
 	// reader could be shown the German title above an English text.
@@ -85,6 +88,14 @@ export const actions: Actions = {
 			windowSeconds: 3600
 		});
 		if (!limited.allowed) return fail<AcceptFailure>(429, { failed: true });
+
+		// Only an agreement a grant or an open request of theirs asks for. Without
+		// this the agreement step was self-service: anybody signed in could accept
+		// any template, and a grant that picked up a gated document some other way
+		// then delivered it with nobody having asked them to sign (red-team F-02).
+		if (!(await agreementOwed(db, requester.id, event.params.templateId))) {
+			return fail<AcceptFailure>(403, { failed: true });
+		}
 
 		const form = await event.request.formData();
 		const typedName = String(form.get('typedName') ?? '').trim();

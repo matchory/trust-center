@@ -711,7 +711,10 @@ takes documents away, never adds them.
 ### What a person signs, and what is kept
 
 The requester reads the agreement at `/{locale}/access/agreements`, types their
-name, and accepts. That produces an **acceptance record**: a PDF carrying the
+name, and accepts. Only an agreement something asks of them can be accepted
+there — a grant of theirs, or a request of theirs still waiting for a decision;
+any other agreement is neither shown nor recorded, so signing is never a way
+for a person to let themselves in. That produces an **acceptance record**: a PDF carrying the
 exact text they were shown, their typed name, email, company, the timestamp in
 UTC, the IP address, and the SHA-256 of the text. It is stored, mailed to them,
 mailed to `STAFF_NOTIFICATION_EMAIL` if you have set one, and downloadable from
