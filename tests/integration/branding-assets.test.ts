@@ -684,3 +684,44 @@ describe('GET /api/branding/logo', () => {
 		);
 	});
 });
+
+// Every page carries the root layout's data, and the branding settings page
+// its own; a storage key in either is a key in the HTML (F-23).
+describe('branding in page data', () => {
+	it('carries no storage key, only whether a logo or a weight is there', async () => {
+		const keys = {
+			logo: 'aa/aa/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+			dark: 'bb/bb/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+			font: 'cc/cc/cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+		};
+		await setBrandingTo({
+			logoStorageKey: keys.logo,
+			logoContentType: 'image/png',
+			darkLogoStorageKey: keys.dark,
+			darkLogoContentType: 'image/png',
+			fonts: { '400': { storageKey: keys.font, contentType: 'font/woff2', sha256: 'e'.repeat(64) } }
+		});
+		const root = await import('../../src/routes/+layout.server');
+		const settings = await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
+
+		const pages = {
+			root: await root.load(
+				fakeRequestEvent({
+					params: {},
+					locals: { locale: 'en', pathLocale: 'en' },
+					url: 'https://trust.example.com/en'
+				}) as never
+			),
+			settings: await settings.load(fakeRequestEvent({ params: {} }) as never)
+		};
+
+		for (const [name, data] of Object.entries(pages)) {
+			const serialised = JSON.stringify(data);
+			for (const key of Object.values(keys)) {
+				expect.soft(serialised.includes(key) ? key : null, name).toBeNull();
+			}
+			// The positive control: the page still knows what is set.
+			expect.soft(serialised, name).toContain('"hasLogo":true');
+		}
+	});
+});

@@ -301,6 +301,29 @@ describe('document repository', () => {
 		expect(admin?.files).toHaveLength(2);
 	});
 
+	// The console's document page returns these rows as page data, so a key in
+	// them is a key in the HTML (F-23).
+	it('gives the console no storage key for a file', async () => {
+		const { documentId } = await seedPublishedDocument();
+		const storageKey = 'ab/cd/44444444-4444-4444-8444-444444444444';
+		await addDocumentFile(db, {
+			documentId,
+			locale: 'de',
+			storageKey,
+			sha256: 'd'.repeat(64),
+			sizeBytes: 10,
+			filename: 'keys.pdf',
+			contentType: 'application/pdf',
+			validFrom: null,
+			validUntil: null,
+			uploadedByStaffId: null
+		});
+
+		const serialised = JSON.stringify(await getDocumentForAdmin(db, documentId));
+		expect(serialised).toContain('keys.pdf');
+		expect(serialised).not.toContain(storageKey);
+	});
+
 	it('stores the page count the upload guard already read', async () => {
 		const { documentId } = await seedPublishedDocument();
 		// The route persists exactly this value: the count `readPdfPageCount`

@@ -6,6 +6,7 @@ import { recordEvent } from '#lib/server/audit/index.ts';
 import {
 	BRANDING_SETTING_KEY,
 	getBranding,
+	pageBranding,
 	parseBranding,
 	setBranding,
 	type Branding
@@ -42,7 +43,7 @@ export const load: PageServerLoad = async () => {
 	// Issues of the *stored* value: a theme saved before these rules existed
 	// keeps rendering, and the page warns until it is corrected.
 	return {
-		branding,
+		branding: pageBranding(branding),
 		locales: getConfig().locales,
 		updatedAt: row[0]?.updatedAt ?? null,
 		issues: themeIssues(branding).map(issueView),

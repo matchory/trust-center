@@ -16,8 +16,8 @@
 		locale?: string;
 		branding?: {
 			organizationName: string;
-			logoStorageKey: string | null;
-			darkLogoStorageKey: string | null;
+			hasLogo: boolean;
+			hasDarkLogo: boolean;
 		};
 	};
 	let data = $derived(page.data as RootData);
@@ -28,8 +28,8 @@
 			'en'
 	);
 	let organizationName = $derived(data.branding?.organizationName ?? m.site_title());
-	let hasLogo = $derived(Boolean(data.branding?.logoStorageKey));
-	let hasDarkLogo = $derived(Boolean(data.branding?.darkLogoStorageKey));
+	let hasLogo = $derived(data.branding?.hasLogo ?? false);
+	let hasDarkLogo = $derived(data.branding?.hasDarkLogo ?? false);
 	let notFound = $derived(page.status === 404);
 	// A sign-in that ended without a session (`/auth/failed`). The way out is
 	// another attempt, so that is the first action offered.
