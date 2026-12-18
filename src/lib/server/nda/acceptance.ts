@@ -177,11 +177,7 @@ export async function validAcceptance(
 	const effective = await effectiveVersion(db, input.templateId, input.locales);
 	if (!effective) return null;
 
-	// Domain scope only ever widens: a person's own acceptance counts for them
-	// whatever the scope. Returning nothing for a domain no rule matches, as
-	// this once did, withdrew access from every staff-approved requester the
-	// moment an operator switched to per-company acceptance — the setting meant
-	// to cover *more* people.
+	// A person's own acceptance counts whatever the scope: domain scope only widens.
 	const widen = input.scope === 'domain' && (await domainIsRuleMatched(db, input.companyDomain));
 
 	const [row] = await db

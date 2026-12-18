@@ -125,9 +125,7 @@ export async function verifyRequest(
 					? 'denied'
 					: 'pending';
 
-		// The scope an auto-approval would mint, resolved before the status is
-		// written — because the guards below may send it to a human after all, and
-		// the row must not first record an approval that never happened.
+		// Resolved before the status is written: the guards below may still send it to a person.
 		//
 		// P3.18: the rule's set bounds what its auto-approval may hand out, and
 		// the request's set bounds it further. `decision.tiers` was computed and
@@ -137,10 +135,7 @@ export async function verifyRequest(
 		const tiers =
 			status === 'approved' ? decision.tiers.filter((tier) => requested.includes(tier)) : [];
 
-		// The named documents, read here rather than when the grant is minted:
-		// the guard below asks about them as well as the blanket. Only on the
-		// approved branch, because a denied or reviewed verification grants
-		// nothing and should not pay for the query.
+		// Read here because the guard below asks about them too; only an approval needs them.
 		const named =
 			status === 'approved'
 				? await tx
@@ -150,11 +145,8 @@ export async function verifyRequest(
 						.where(eq(accessRequestDocument.requestId, request.id))
 				: [];
 
-		// The rule's tiers bound the documents a request names, not only its
-		// blanket. The person naming them is the unvetted requester, not staff, so
-		// a named document above the rule's tiers is decided by a person — not
-		// dropped, which would approve something other than what was asked with
-		// nobody seeing why (red-team F-02).
+		// The rule's tiers bound the named documents too; one above them goes to a person rather
+		// than being dropped (red-team F-02).
 		const aboveRule =
 			status === 'approved' && named.some((doc) => !decision.tiers.includes(doc.tier as ScopeTier));
 

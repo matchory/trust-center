@@ -401,21 +401,9 @@ export async function decideRequest(
 }
 
 /**
- * What an approval freezes onto its grant: every agreement the decided scope
- * carries right now, required unless the approver waived it.
- *
- * Recomputed here, inside the decision's transaction, rather than taken from
- * the form. The page proposes for the *requested* scope when it renders; a
- * stale tab, a scope the approver widened, or a form posted without its
- * requirement fields would otherwise write a grant that waits on nothing, and
- * an event saying no agreement was required (red-team F-19). An `nda`-tier
- * document with no default agreement configured is refused here as on the
- * page (§4.4), so it cannot be granted at all.
- *
- * Only waivers come from the form, because a waiver is the one thing here a
- * person decides. A waiver of an agreement the scope does not carry is
- * refused rather than dropped: it would be a recorded decision about nothing
- * the grant holds.
+ * What an approval freezes onto its grant: every agreement the decided scope carries, required
+ * unless waived. Recomputed here rather than read from the form, so a stale form cannot leave one
+ * out (red-team F-19); a waiver of one the scope does not carry is refused.
  */
 async function confirmedRequirements(
 	tx: Db,

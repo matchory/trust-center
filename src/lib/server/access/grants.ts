@@ -549,20 +549,8 @@ export async function documentsAwaitingAcceptance(
 }
 
 /**
- * Whether this requester has any reason to accept this agreement: a live grant
- * of theirs requires it, or a request of theirs still waiting for a decision
- * would. The acceptance route asks before it records anything, so the
- * agreement step is something a grant asks of a person rather than something
- * anybody may complete on their own (red-team F-02).
- *
- * A live grant requires it in either of the two ways delivery reads: frozen
- * onto the grant as `required` at approval, or required now by a document the
- * grant confers and not waived on that grant — §7.3's re-check, for a document
- * that gained an agreement after the approval. The second is `proposeFrom` over
- * the rows `grantedDocuments` starts from, not a second statement of the rule.
- *
- * An open request counts so a person may sign while they wait, which confers
- * nothing until somebody approves.
+ * Whether a live grant or an open request of this requester requires this agreement, so the
+ * agreement step is asked of a person rather than self-service (red-team F-02).
  */
 export async function agreementOwed(
 	db: Db,

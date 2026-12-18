@@ -90,10 +90,7 @@ export const actions: Actions = {
 		});
 		if (!limited.allowed) return fail<AcceptFailure>(429, { failed: true });
 
-		// Only an agreement a grant or an open request of theirs asks for. Without
-		// this the agreement step was self-service: anybody signed in could accept
-		// any template, and a grant that picked up a gated document some other way
-		// then delivered it with nobody having asked them to sign (red-team F-02).
+		// Only an agreement a grant or an open request of theirs asks for (red-team F-02).
 		if (!(await agreementOwed(db, requester.id, event.params.templateId))) {
 			return fail<AcceptFailure>(403, { failed: true });
 		}
