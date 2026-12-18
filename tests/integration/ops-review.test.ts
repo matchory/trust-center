@@ -49,8 +49,10 @@ const track = (table: string, id: string) => {
 let staffId: string;
 
 beforeAll(async () => {
-	const { db } = await modules();
+	const { db, schema } = await modules();
 	staffId = await seedStaff(db);
+	// An admin, so every type is theirs to change, agreements included.
+	await db.update(schema.staffUser).set({ role: 'admin' }).where(eq(schema.staffUser.id, staffId));
 });
 
 afterEach(async () => {
