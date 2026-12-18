@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
+import { inflateWithinBounds, ZipRefused, ZipTooLarge } from '../zip-bounds';
 
 /** More non-empty rows than the import takes in one go; the caller says how many it allows. */
 export class SheetTooLarge extends Error {}
@@ -32,33 +33,13 @@ const INFLATED_MAX = INFLATED_MAX_MB * 1024 * 1024;
 /** A workbook has tens of entries (parts, sheets, styles); thousands is not one. */
 const ENTRIES_MAX = 1000;
 
-/**
- * Counts the bytes each entry really inflates to, aborting past the cap. The
- * sizes a zip declares are the attacker's to choose, so they are not read.
- */
-async function assertInflatedWithinBounds(bytes: Uint8Array): Promise<void> {
-	let zip: JSZip;
+async function openWithinBounds(bytes: Uint8Array): Promise<JSZip> {
 	try {
-		zip = await JSZip.loadAsync(bytes);
-	} catch {
-		throw new WorkbookRefused('this is not a workbook');
-	}
-	const entries = Object.values(zip.files).filter((entry) => !entry.dir);
-	if (entries.length > ENTRIES_MAX) throw new WorkbookRefused('too many parts');
-	let total = 0;
-	for (const entry of entries) {
-		await new Promise<void>((resolve, reject) => {
-			const stream = entry.nodeStream();
-			stream.on('data', (chunk: Buffer) => {
-				total += chunk.length;
-				if (total > INFLATED_MAX) {
-					(stream as Readable).destroy();
-					reject(new WorkbookTooLarge('too large once unpacked'));
-				}
-			});
-			stream.on('end', resolve);
-			stream.on('error', reject);
-		});
+		return await inflateWithinBounds(bytes, { maxEntries: ENTRIES_MAX, maxBytes: INFLATED_MAX });
+	} catch (cause) {
+		if (cause instanceof ZipRefused) throw new WorkbookRefused(cause.message);
+		if (cause instanceof ZipTooLarge) throw new WorkbookTooLarge(cause.message);
+		throw cause;
 	}
 }
 
@@ -178,6 +159,88 @@ function columnNumber(letters: string): number {
 }
 
 /**
+ * Merged cells a workbook may declare in all: every row the import can read
+ * or skip, twenty-six columns wide. exceljs allocates a row and a cell object
+ * for every cell a merge covers, before a row is read, so one
+ * `<mergeCell ref="A3:J1048576"/>` in a 6 KB file is ten million cells and the
+ * process is killed, inside every byte and row bound. Refused rather than
+ * stripped: a merge is what makes a question spanning two answer rows read as
+ * one (`cellText`), and a questionnaire merges a few hundred cells, not this.
+ */
+const MERGED_CELLS_MAX = (SKIP_ROWS_MAX + IMPORT_ROWS_MAX) * 26;
+
+/** The widest a sheet can be (XFD). exceljs builds a column object for every one a `<col>` spans. */
+const COLUMNS_MAX = 16_384;
+
+/**
+ * Parts exceljs expands cell by cell and the import never reads: data
+ * validations (each `sqref` range becomes one entry per address) and defined
+ * names (each range becomes a cell matrix). Stripped rather than refused,
+ * because Excel writes a validation over a whole column when one is set on the
+ * column header, and a Yes/No dropdown on the answer column is ordinary in a
+ * questionnaire. The prefix is matched so `x14:` extension copies go too.
+ */
+const STRIPPED =
+	/<((?:[\w.-]+:)?)(dataValidations|definedNames)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1\2\s*>)/g;
+const STRIPPED_LEFT = /<(?:[\w.-]+:)?(?:dataValidation|definedName)\b/;
+
+/** A plain cell reference, as Excel writes one; anything else in a `ref` is refused unread. */
+const CELL_RANGE = /^\$?([A-Z]{1,3})\$?(\d{1,7})(?::\$?([A-Z]{1,3})\$?(\d{1,7}))?$/i;
+
+/** The value of one attribute in a start tag's text, or null when it is absent. */
+function attribute(tag: string, name: string): string | null {
+	const match = new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`).exec(tag);
+	return match ? match[2]! : null;
+}
+
+/**
+ * The workbook as exceljs may load it: merges and column spans bounded, the
+ * parts it would expand and the import does not read removed. Every XML part
+ * is checked, not only `xl/worksheets/sheetN.xml`, because exceljs matches part
+ * names without anchoring them. The checks read the text as written, so a
+ * reference spelled any way Excel does not write one (an entity, whitespace)
+ * is refused rather than interpreted, and whatever the stripping misses is
+ * refused rather than loaded.
+ */
+async function boundedWorkbook(zip: JSZip): Promise<Uint8Array | null> {
+	let merged = 0;
+	let changed = false;
+	for (const entry of Object.values(zip.files)) {
+		if (entry.dir || !entry.name.includes('.xml')) continue;
+		const xml = await entry.async('string');
+
+		for (const [tag] of xml.matchAll(/<(?:[\w.-]+:)?mergeCell\b[^>]*>/g)) {
+			const range = CELL_RANGE.exec(attribute(tag, 'ref') ?? '');
+			if (!range) throw new WorkbookRefused('a merged range this server does not read');
+			const [, left, top, right = left, bottom = top] = range;
+			const width = Math.abs(columnNumber(right!) - columnNumber(left!)) + 1;
+			const height = Math.abs(Number(bottom) - Number(top)) + 1;
+			merged += width * height;
+			if (merged > MERGED_CELLS_MAX) throw new WorkbookRefused('too many merged cells');
+		}
+
+		for (const [tag] of xml.matchAll(/<(?:[\w.-]+:)?col\b[^>]*>/g)) {
+			for (const name of ['min', 'max']) {
+				const value = attribute(tag, name);
+				if (value !== null && !(/^\d{1,5}$/.test(value) && Number(value) <= COLUMNS_MAX)) {
+					throw new WorkbookRefused('a column span past the edge of a sheet');
+				}
+			}
+		}
+
+		const stripped = xml.replace(STRIPPED, '');
+		if (STRIPPED_LEFT.test(stripped)) {
+			throw new WorkbookRefused('a validation or name this server does not read');
+		}
+		if (stripped !== xml) {
+			zip.file(entry.name, stripped);
+			changed = true;
+		}
+	}
+	return changed ? new Uint8Array(await zip.generateAsync({ type: 'uint8array' })) : null;
+}
+
+/**
  * The question and answer columns of a spreadsheet, row by row, for the
  * import of past questionnaires. A row with neither is dropped; a row with
  * one is kept so the import can say it was incomplete rather than lose it.
@@ -196,8 +259,8 @@ export async function readSheetRows(
 	const book = new ExcelJS.Workbook();
 	let sheet: ExcelJS.Worksheet | undefined;
 	if (kind === 'xlsx') {
-		await assertInflatedWithinBounds(bytes);
-		await book.xlsx.load(bytes as unknown as ExcelJS.Buffer);
+		const workbook = (await boundedWorkbook(await openWithinBounds(bytes))) ?? bytes;
+		await book.xlsx.load(workbook as unknown as ExcelJS.Buffer);
 		sheet = opts.sheet ? book.getWorksheet(opts.sheet) : book.worksheets[0];
 	} else {
 		let text: string;
