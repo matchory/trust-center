@@ -23,11 +23,11 @@ export interface WatermarkRecipient {
  * survive a casual re-save is not evidence of anything.
  */
 export async function stampPdf(
-	bytes: Uint8Array,
+	source: Uint8Array | PDFDocument,
 	fontDir: string,
 	recipient: WatermarkRecipient
 ): Promise<Uint8Array> {
-	return withSpan('document watermark', {}, (span) => stamp(bytes, fontDir, recipient, span));
+	return withSpan('document watermark', {}, (span) => stamp(source, fontDir, recipient, span));
 }
 
 /**
@@ -37,7 +37,7 @@ export async function stampPdf(
  * until the document is loaded, so it is set here rather than passed in.
  */
 async function stamp(
-	bytes: Uint8Array,
+	source: Uint8Array | PDFDocument,
 	fontDir: string,
 	recipient: WatermarkRecipient,
 	span: Span
@@ -45,7 +45,7 @@ async function stamp(
 	// `ignoreEncryption` is deliberately NOT set: a document we cannot fully
 	// parse is one we cannot prove we stamped, and a silently unstamped gated
 	// download is worse than a failed one.
-	const pdf = await PDFDocument.load(bytes);
+	const pdf = source instanceof PDFDocument ? source : await PDFDocument.load(source);
 	span.setAttribute('document.pages', pdf.getPageCount());
 	// The same embedded typeface the record PDF draws with. A standard font is
 	// WinAnsi-only, and the name it could not encode is exactly the one this
