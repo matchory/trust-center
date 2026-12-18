@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { recordEvent } from './audit';
-import { ndaAcceptance, outboundEmail, requester } from './db/schema';
+import { accessRequest, magicLink, ndaAcceptance, outboundEmail, requester } from './db/schema';
 import { revokeAllRequesterSessions } from './identity/requester';
 import type { Db } from './db';
 import type { StorageAdapter } from './storage';
@@ -48,6 +48,14 @@ export async function purgeRequester(
 	}
 ): Promise<{ eventsPseudonymized: number }> {
 	return db.transaction(async (tx) => {
+		// Locked first: `consumeSignInLink` takes this row `FOR SHARE`, so a racing sign-in is
+		// either pseudonymised below or sees `purged_at`.
+		await tx
+			.select({ id: requester.id })
+			.from(requester)
+			.where(eq(requester.id, input.requesterId))
+			.for('update');
+
 		// Exactly the three columns spec §10 names. Written as an explicit SET of
 		// three NULLs rather than a dynamic column list, so widening it is a
 		// visible code change and not a configuration accident.
@@ -77,6 +85,16 @@ export async function purgeRequester(
 		`);
 
 		await revokeAllRequesterSessions(tx, input.requesterId);
+
+		// A link used after the erasure would record a fresh address no second purge can clear.
+		await tx.delete(magicLink).where(eq(magicLink.requesterId, input.requesterId));
+
+		// The purpose is the requester's own words. `reason` stays: staff wrote it, and it is the
+		// record of the decision.
+		await tx
+			.update(accessRequest)
+			.set({ justification: null })
+			.where(eq(accessRequest.requesterId, input.requesterId));
 
 		const [row] = await tx
 			.select({ email: requester.email })
