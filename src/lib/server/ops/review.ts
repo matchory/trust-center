@@ -3,11 +3,7 @@ import { z } from 'zod';
 import type { Db } from '../db';
 import { setting } from '../db/schema';
 
-/**
- * The content types an admin can put under review: with one on, an agent's
- * change to a published item of that type waits for its person, as a publish
- * does. Stored as names, so they are permanent once written.
- */
+/** Stored as names, so they are permanent once written. */
 export const REVIEW_TYPES = [
 	'answers',
 	'controls',
@@ -25,9 +21,8 @@ export const REVIEW_SETTING_KEY = 'agents.review';
 const stored = z.array(z.enum(REVIEW_TYPES));
 
 /**
- * The types under review. Read per call inside the operation's transaction,
- * never cached, so every replica acts on a change at once. A malformed row
- * reads as none, today's behaviour, rather than failing every agent call.
+ * Read per call, never cached, so every replica acts on a change at once. A
+ * malformed row reads as none rather than failing every agent call.
  */
 export async function reviewedTypes(db: Db): Promise<ReviewType[]> {
 	const [row] = await db
@@ -38,7 +33,6 @@ export async function reviewedTypes(db: Db): Promise<ReviewType[]> {
 	return parsed.success ? parsed.data : [];
 }
 
-/** The complete set, in `REVIEW_TYPES` order, as the Agents page submits it. */
 export async function setReviewedTypes(db: Db, types: readonly ReviewType[]): Promise<void> {
 	const value = REVIEW_TYPES.filter((type) => types.includes(type));
 	await db

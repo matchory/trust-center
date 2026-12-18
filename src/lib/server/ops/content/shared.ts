@@ -286,10 +286,8 @@ export function publishOnly<I extends object, C extends object>(
 }
 
 /**
- * The fields a call moves among `fields` (key to the word a person reads), as
- * the sentence of a change that waits under review names them: every one, so
- * what the person confirms is the whole call. An id reads as nothing to a
- * person, so one in `ids` is named without its values.
+ * Every field the call moves, so what the person confirms is the whole call. An
+ * id means nothing to a person, so one in `ids` is named without its value.
  */
 export function changesOf<I extends object, C extends object>(
 	input: I,
@@ -312,14 +310,10 @@ function shownValue(value: unknown): string {
 	return typeof value === 'string' ? quoted(value, 'none') : String(value);
 }
 
-/** The sentence of a change to a published item that waits because its type is under review. */
 export const reviewedChange = (item: string, changes: readonly string[]) =>
 	`Change the ${item}: ${changes.join('; ')}`;
 
-/**
- * The sentence of a `set_translations` under review. The text is the agent's
- * and too long for a sentence, so the Agents page shows it beside this.
- */
+/** The text is too long for a sentence, so the Agents page shows it beside this. */
 export const reviewedText = (item: string, locales: Iterable<string>) =>
 	`Change the text of the ${item} in ${[...locales].join(', ')}`;
 

@@ -11,7 +11,6 @@
 
 	let { data, form }: PageProps = $props();
 
-	/** Each section by its name in the console's navigation. */
 	const REVIEW_LABELS: Record<NonNullable<typeof data.review>['types'][number], () => string> = {
 		answers: m.nav_faq,
 		controls: m.nav_controls,
@@ -85,7 +84,6 @@
 									class="mt-1 max-h-64 overflow-auto rounded bg-panel-muted p-2 text-xs whitespace-pre-wrap">{entry.body}</pre>
 							</div>
 						{/each}
-						<!-- The text an item under review would get, for the same reason. -->
 						{#each action.translations ?? [] as entry (`${entry.locale}-${entry.field}`)}
 							<div class="basis-full">
 								<span class="block text-xs font-medium text-ink-muted">

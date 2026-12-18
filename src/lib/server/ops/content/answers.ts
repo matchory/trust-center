@@ -149,9 +149,8 @@ const questionsOf = (db: Db, id: string) =>
 const TRANSLATED = { required: ['question', 'answer'] } as const;
 
 /**
- * What `answers.update` changes that a reader of a published answer sees,
- * which is what puts the call under review; the owner and the review interval
- * are the console's, but a call that waits names them too.
+ * What a reader of a published answer sees, so changing it is reviewed; a call
+ * that waits names every field it moves.
  */
 const REVIEWED = { slug: 'web address', categoryId: 'category', position: 'position' } as const;
 const DESCRIBED = {

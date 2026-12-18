@@ -58,7 +58,6 @@ export const load: PageServerLoad = async ({ locals }) => {
 			translations: proposed.get(action.id)?.translations ?? null
 		})),
 		isAdmin,
-		// The admin's alone to see and change, as every other setting is.
 		review: reviewed && { types: REVIEW_TYPES, reviewed }
 	};
 };
@@ -67,10 +66,7 @@ const storedBodies = z.record(z.string(), z.string());
 const storedTranslations = z.record(z.string(), z.record(z.string(), z.string()));
 
 /**
- * The text a pending action would write, per locale, as it would write it:
- * trimmed, an empty one left out, in the enabled order. A description names
- * only what changes, and the person confirms the text itself: an agreement
- * version's `bodies`, or the `translations` of an item under review. It is the
+ * The person confirms the text itself, not a description of it. It is the
  * agent's, so the page prints it as text and never renders it.
  */
 async function proposedText(db: Db, ids: string[]) {
@@ -179,7 +175,6 @@ export const actions: Actions = {
 		return { saved: true };
 	},
 
-	// A settings change, the admin's alone; a no-op save writes no event.
 	review: async (event) => {
 		if (event.locals.staff!.role !== 'admin') error(403, 'Forbidden');
 		const parsed = z

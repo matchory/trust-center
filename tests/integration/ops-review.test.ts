@@ -7,11 +7,6 @@ import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The admin's review setting per content type: with one on, an agent's change
- * to a published item of that type waits on the Agents page; drafts and
- * service principals are not affected, and with it off nothing changes.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -187,9 +182,7 @@ interface Case {
 	type: string;
 	/** The table `bump` moves the version of, as another edit would. */
 	table: string;
-	/** An item, published or a draft, made in the console. */
 	make: (publish: boolean) => Promise<Row>;
-	/** The agent's change: operation and input. */
 	change: (item: Row) => { op: string; input: Record<string, unknown> };
 	/** The item as the change leaves it, and the value the change writes. */
 	read: (id: string) => Promise<unknown>;

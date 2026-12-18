@@ -98,12 +98,7 @@ export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C
 	destructive?: boolean;
 	/** What an agent may do: run it, ask its person first, or never. */
 	agent: AgentMode | ((input: z.infer<I>, current: C) => AgentMode);
-	/**
-	 * The admin's review setting this operation follows, and whether this call
-	 * changes a published item: with the type under review, an agent's call that
-	 * `agent` allows waits for its person instead. A service principal is not
-	 * affected. An operation with one needs `describe` and `pin`.
-	 */
+	/** With `type` under review, an agent's allowed call for which `when` holds waits instead. */
 	review?: { type: ReviewType; when: (input: z.infer<I>, current: C) => boolean };
 	/** The state `agent` and `describe` need, read before the mode is decided. */
 	current?: (ctx: OpContext, input: z.infer<I>) => Promise<C>;
@@ -156,8 +151,7 @@ export function defineOperation<I extends z.ZodType, O extends z.ZodType, C = un
 	if (!NAME.test(def.name)) {
 		throw new Error(`operation name ${JSON.stringify(def.name)} must match ${NAME}`);
 	}
-	// A call that waits under review is put to a person as a sentence, and a
-	// stale confirmation of it must fail.
+	// A waiting call is confirmed from its sentence, and a stale confirmation must fail.
 	if (def.review && !(def.describe && def.pin)) {
 		throw new Error(`operation ${def.name} has a review setting without describe and pin`);
 	}

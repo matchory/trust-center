@@ -164,10 +164,7 @@ const audited = (ctx: OpContext, subjectType: string, id: string) => ({
 
 // --- Templates --------------------------------------------------------------
 
-/**
- * A template as a change under review is decided and described from: it is
- * published once any version has been, since requesters may be asked to sign it.
- */
+/** Published once any version has been, since requesters may be asked to sign it. */
 async function templateCurrent(ctx: OpContext, id: string) {
 	const [row] = await ctx.db
 		.select({ slug: ndaTemplate.slug, updatedAt: ndaTemplate.updatedAt })

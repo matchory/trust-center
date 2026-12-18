@@ -7,11 +7,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The review setting on the Agents page: an admin's to see and change, saved
- * whole and audited when it moves, and the text an item under review would get
- * shown beside the request.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -136,7 +131,6 @@ describe('the review setting on the Agents page', () => {
 		expect(await review.reviewedTypes(db)).toEqual(['controls', 'updates']);
 		expect((await load(admin)).review?.reviewed).toEqual(['controls', 'updates']);
 
-		// The same set again is no change, and the log records none.
 		await save(admin, ['controls', 'updates']);
 		await save(admin, []);
 		expect(await review.reviewedTypes(db)).toEqual([]);

@@ -119,8 +119,7 @@ export async function runOperation(
 				const current = op.current ? await op.current(txCtx, input) : undefined;
 				let mode = typeof op.agent === 'function' ? op.agent(input, current) : op.agent;
 				if (mode === 'never') throw new OpError('forbidden');
-				// An admin's review setting turns an agent's change to a published item
-				// into a request; a principal has no person to ask, so it is not one.
+				// A principal has no person to ask, so review never applies to it.
 				if (
 					mode === 'allowed' &&
 					grantId &&

@@ -49,11 +49,7 @@ export interface CategoryKind {
 	 * the foreign key, because two of the three cascade.
 	 */
 	holds: { column: PgColumn; word: string };
-	/**
-	 * The review setting an update follows, and which of what it holds is
-	 * published: renaming a category that holds a published item changes a
-	 * heading visitors read. Creating or deleting one never does.
-	 */
+	/** Renaming a category that holds a published item changes a heading visitors read. */
 	review: { type: ReviewType; published: SQL };
 	/** A control group carries a description per locale beside its name. */
 	description: boolean;
