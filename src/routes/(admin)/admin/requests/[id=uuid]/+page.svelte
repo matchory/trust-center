@@ -127,7 +127,13 @@
 			<ScopeSummary tiers={data.request.tiers} documentCount={data.request.documentCount} />
 		</dd>
 
-		{#if data.request.justification}
+		<!-- Said rather than left out, so an erased purpose is not read as none given. -->
+		{#if data.request.requesterPurged}
+			<dt>{m.admin_justification()}</dt>
+			<dd class="text-ink-muted" data-testid="request-detail-purpose-erased">
+				{m.admin_requester_purged()}
+			</dd>
+		{:else if data.request.justification}
 			<dt>{m.admin_justification()}</dt>
 			<dd class="whitespace-pre-line">{data.request.justification}</dd>
 		{/if}

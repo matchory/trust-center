@@ -302,7 +302,7 @@ export const updatePostureOp = defineOperation({
 			meta: {
 				...meta,
 				name: auditName(await labelsOf(ctx.db, input.id)),
-				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+				...ctx.confirmation
 			}
 		});
 		return adminShape(ctx.db, input.id);
@@ -376,10 +376,7 @@ export const deletePostureOp = defineOperation({
 			action: 'posture.deleted',
 			...audited(ctx, input.id),
 			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
-			meta:
-				name || ctx.confirmedVia
-					? { name, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
-					: undefined
+			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
 		});
 		return { deleted: true as const };
 	}

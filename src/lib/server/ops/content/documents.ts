@@ -19,6 +19,7 @@ import type { Db } from '../../db';
 import { accessGroup, document, documentFile, documentTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
 import { getStorage, newStorageKey } from '../../storage';
+import { pdfInflatedMax } from '../../pdf/inflation';
 import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '../../upload';
 import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
@@ -318,7 +319,7 @@ export const updateDocumentOp = defineOperation({
 				tier,
 				position,
 				groupIds,
-				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+				...ctx.confirmation
 			}
 		});
 		return shape;
@@ -423,7 +424,7 @@ export const setDocumentStatus = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				status: input.status,
-				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+				...ctx.confirmation
 			}
 		});
 		return adminShape(ctx.db, input.id);
@@ -525,7 +526,12 @@ async function checkUpload(input: z.infer<typeof uploadInput>): Promise<CheckedU
 		});
 		// Bytes are not what watermarking costs, pages are (readPdfPageCount):
 		// refused before storage, and the count it read is kept on the file.
-		return { ...file, pageCount: await readPdfPageCount(bytes, config.maxPdfPages) };
+		const pageCount = await readPdfPageCount(
+			bytes,
+			config.maxPdfPages,
+			pdfInflatedMax(config.maxUploadBytes)
+		);
+		return { ...file, pageCount };
 	} catch (cause) {
 		if (cause instanceof UploadRejected) {
 			throw new OpError('invalid', { field: 'contentBase64', detail: cause.message });
@@ -628,7 +634,7 @@ export const uploadDocumentFile = defineOperation({
 					locale: input.locale,
 					sha256: stored.sha256,
 					filename: file.filename,
-					...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+					...ctx.confirmation
 				}
 			});
 			const [row] = await ctx.db
@@ -710,7 +716,7 @@ export const deleteDocumentFileOp = defineOperation({
 			actor: actorToAudit(ctx.actor),
 			ip: ctx.ip,
 			ua: ctx.ua,
-			confirmedVia: ctx.confirmedVia
+			confirmation: ctx.confirmation
 		});
 		if (key === null) throw new OpError('not_found');
 		ctx.discard([key]);

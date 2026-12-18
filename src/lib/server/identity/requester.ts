@@ -217,6 +217,21 @@ export async function createRequesterSession(
 	return { token, expiresAt };
 }
 
+/**
+ * Ends the requester's earlier sessions and starts a new one, as a staff
+ * sign-in does: signing in again takes access back from a forgotten device.
+ */
+export async function signInRequester(
+	db: Db,
+	input: { requesterId: string; ttlHours: number; ip?: string | null; ua?: string | null }
+): Promise<{ token: string; expiresAt: Date }> {
+	return db.transaction(async (raw) => {
+		const tx = raw as unknown as Db;
+		await revokeAllRequesterSessions(tx, input.requesterId);
+		return createRequesterSession(tx, input);
+	});
+}
+
 export async function validateRequesterSession(
 	db: Db,
 	token: string
@@ -246,7 +261,7 @@ export async function revokeRequesterSession(db: Db, token: string): Promise<voi
 		.where(eq(requesterSession.tokenHash, hashToken(token)));
 }
 
-/** Used by purgeRequester, and whenever a requester re-authenticates. */
+/** Used by purgeRequester, and by `signInRequester` whenever a requester signs in. */
 export async function revokeAllRequesterSessions(db: Db, requesterId: string): Promise<void> {
 	await db
 		.update(requesterSession)

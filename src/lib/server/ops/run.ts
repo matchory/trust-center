@@ -7,10 +7,17 @@ import { getConfig } from '../config';
 import type { Db } from '../db';
 import { getDb } from '../db/instance';
 import { oauthGrant, servicePrincipal, staffUser } from '../db/schema';
-import type { ConfirmedVia } from '../db/schema';
 import { discardObjects, getStorage } from '../storage';
 import type { Scope } from '../../scopes';
-import type { Actor, AnyOperation, OpContext, Role, ServiceActor, StaffActor } from './define';
+import type {
+	Actor,
+	AnyOperation,
+	Confirmation,
+	OpContext,
+	Role,
+	ServiceActor,
+	StaffActor
+} from './define';
 import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
 import { createPendingAction } from './pending';
 
@@ -28,7 +35,7 @@ export interface RunOptions {
 	db?: Db;
 	/** For a confirmed pending action: the person already decided. */
 	skipAgentMode?: boolean;
-	confirmedVia?: ConfirmedVia;
+	confirmation?: Confirmation;
 	/**
 	 * Given when `db` is a transaction this call does not own (a confirmation's):
 	 * the keys the operation discarded go to the owner, to be deleted after its
@@ -78,7 +85,7 @@ export async function runOperation(
 		actor: who,
 		now: new Date(),
 		locale: opts.locale ?? getConfig().defaultLocale,
-		confirmedVia: opts.confirmedVia,
+		confirmation: opts.confirmation,
 		ip: opts.ip,
 		ua: opts.ua,
 		discard: (keys) => {

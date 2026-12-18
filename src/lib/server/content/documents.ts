@@ -10,9 +10,9 @@ import {
 	documentCategory,
 	documentCategoryTranslation,
 	documentFile,
-	documentTranslation,
-	type ConfirmedVia
+	documentTranslation
 } from '../db/schema';
+import type { Confirmation } from '../ops/define';
 
 export type { DocumentStatus, DocumentTier } from '../../content-types';
 
@@ -288,7 +288,6 @@ export interface AdminDocumentFile {
 	/** Null for a non-PDF file and for every row stored before page counts were. */
 	pageCount: number | null;
 	sha256: string;
-	storageKey: string;
 	validFrom: Date | null;
 	validUntil: Date | null;
 	isCurrent: boolean;
@@ -336,7 +335,20 @@ export async function getDocumentForAdmin(db: Db, id: string): Promise<AdminDocu
 	const [translations, files] = await Promise.all([
 		db.select().from(documentTranslation).where(eq(documentTranslation.documentId, id)),
 		db
-			.select()
+			.select({
+				id: documentFile.id,
+				locale: documentFile.locale,
+				version: documentFile.version,
+				filename: documentFile.filename,
+				contentType: documentFile.contentType,
+				sizeBytes: documentFile.sizeBytes,
+				pageCount: documentFile.pageCount,
+				sha256: documentFile.sha256,
+				validFrom: documentFile.validFrom,
+				validUntil: documentFile.validUntil,
+				isCurrent: documentFile.isCurrent,
+				createdAt: documentFile.createdAt
+			})
 			.from(documentFile)
 			.where(eq(documentFile.documentId, id))
 			.orderBy(asc(documentFile.locale), asc(documentFile.version))
@@ -548,7 +560,7 @@ export async function deleteDocumentFile(
 		ip: string | undefined;
 		ua?: string;
 		/** Set when a person confirmed an agent's pending deletion. */
-		confirmedVia?: ConfirmedVia;
+		confirmation?: Confirmation;
 	}
 ): Promise<string | null> {
 	return db.transaction(async (tx) => {
@@ -570,7 +582,7 @@ export async function deleteDocumentFile(
 			ua: input.ua,
 			meta: {
 				documentId: input.documentId,
-				...(input.confirmedVia && { confirmedVia: input.confirmedVia })
+				...input.confirmation
 			}
 		});
 		return row.storageKey;

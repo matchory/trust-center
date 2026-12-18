@@ -28,6 +28,8 @@
 		/** What the visitor sent last time, when the server refused it. */
 		refused: {
 			field: string;
+			/** Refused for a control character, which only a hand-made request sends. */
+			control?: true;
 			documents: string[];
 			everything: boolean;
 			email: string;
@@ -78,6 +80,7 @@
 
 	function fieldError(field: string): string | null {
 		if (refused?.field !== field) return null;
+		if (refused.control) return m.portal_error_control_characters();
 		if (field === 'email') return m.request_error_email();
 		// The one optional field: it can only be too long, never missing.
 		if (field === 'justification') return m.portal_request_error_purpose();

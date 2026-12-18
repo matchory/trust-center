@@ -6,7 +6,8 @@ import {
 	accessRequestDocument,
 	accessRule,
 	accessRuleTier,
-	document
+	document,
+	requester as requesterTable
 } from '../db/schema';
 import { consumeMagicLink } from '../identity/magic-link';
 import { domainOf, upsertRequester } from '../identity/requester';
@@ -281,19 +282,30 @@ export async function consumeSignInLink(
 	db: Db,
 	input: { token: string; ip: string | null; ua: string | null }
 ): Promise<{ requesterId: string } | null> {
-	const link = await consumeMagicLink(db, input.token, 'sign_in');
-	if (!link?.requesterId) return null;
+	return db.transaction(async (tx) => {
+		const link = await consumeMagicLink(tx, input.token, 'sign_in');
+		if (!link?.requesterId) return null;
 
-	await recordEvent(db, {
-		action: 'requester.signed_in',
-		actor: { type: 'requester', id: link.requesterId },
-		subjectType: 'requester',
-		subjectId: link.requesterId,
-		ip: input.ip ?? undefined,
-		ua: input.ua ?? undefined
+		// An erased person is refused: the event would record a fresh address that no second
+		// purge could clear. `FOR SHARE` orders this against the purge's row lock.
+		const [person] = await tx
+			.select({ purgedAt: requesterTable.purgedAt })
+			.from(requesterTable)
+			.where(eq(requesterTable.id, link.requesterId))
+			.for('share');
+		if (!person || person.purgedAt) return null;
+
+		await recordEvent(tx, {
+			action: 'requester.signed_in',
+			actor: { type: 'requester', id: link.requesterId },
+			subjectType: 'requester',
+			subjectId: link.requesterId,
+			ip: input.ip ?? undefined,
+			ua: input.ua ?? undefined
+		});
+
+		return { requesterId: link.requesterId };
 	});
-
-	return { requesterId: link.requesterId };
 }
 
 /**

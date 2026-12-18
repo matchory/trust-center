@@ -305,7 +305,7 @@ export const updateSubprocessorOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction('subprocessor', meta, (data) => data.published),
 			...audited(ctx, input.id),
-			meta: { ...meta, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
+			meta: { ...meta, ...ctx.confirmation }
 		});
 		return adminShape(ctx.db, input.id);
 	}
@@ -378,10 +378,7 @@ export const deleteSubprocessorOp = defineOperation({
 			action: 'subprocessor.deleted',
 			...audited(ctx, input.id),
 			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
-			meta:
-				name || ctx.confirmedVia
-					? { name, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
-					: undefined
+			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
 		});
 		return { deleted: true as const };
 	}

@@ -1,4 +1,4 @@
-import { lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { getConfig } from '../config';
 import { getDb } from '../db/instance';
 import {
@@ -7,7 +7,13 @@ import {
 	sendExpiryReminders
 } from '../access/expiry';
 import { runAuditSinkBatch, runAuditSinkShip } from '../auditsink';
-import { accessRequest, requesterSession, staffSession } from '../db/schema';
+import {
+	accessRequest,
+	auditEvent,
+	outboundEmail,
+	requesterSession,
+	staffSession
+} from '../db/schema';
 import { runEgressClaim, runEgressDeliveries } from '../egress';
 import { getMailer, MailNotConfigured } from '../mail';
 import { drainOutbox } from '../mail/queue';
@@ -41,12 +47,56 @@ export async function cleanupExpiredSessions(db: Db): Promise<void> {
  * Once its magic link can no longer be used it has no purpose, so it does not
  * linger. The window is a multiple of the link TTL so a slow mail relay cannot
  * delete a request out from under a prospect who is about to click.
+ *
+ * The submission's audit event ip and ua and its confirmation mail are cleared with the row:
+ * nobody unconfirmed becomes a requester, so the purge never reaches them.
  */
 export async function sweepUnverifiedRequests(db: Db, linkTtlMinutes: number): Promise<void> {
-	await db.delete(accessRequest).where(
-		sql`${accessRequest.status} = 'unverified'
-			    AND ${accessRequest.createdAt} < now() - make_interval(mins => ${linkTtlMinutes * 4})`
-	);
+	await db.transaction(async (tx) => {
+		const swept = await tx
+			.delete(accessRequest)
+			.where(
+				sql`${accessRequest.status} = 'unverified'
+				    AND ${accessRequest.createdAt} < now() - make_interval(mins => ${linkTtlMinutes * 4})`
+			)
+			.returning({ id: accessRequest.id, email: accessRequest.submittedEmail });
+		if (swept.length === 0) return;
+
+		// Only `system` events: a staff row's address would be the operator's.
+		await tx
+			.update(auditEvent)
+			.set({ ip: null, ua: null })
+			.where(
+				and(
+					eq(auditEvent.actorType, 'system'),
+					eq(auditEvent.subjectType, 'access_request'),
+					inArray(
+						auditEvent.subjectId,
+						swept.map((row) => row.id)
+					)
+				)
+			);
+
+		// The mail names no request, so it is found by its address, sparing one that a surviving
+		// unverified request for that address still needs.
+		const emails = [...new Set(swept.flatMap((row) => (row.email ? [row.email] : [])))];
+		if (emails.length === 0) return;
+		const settled = and(
+			eq(outboundEmail.template, 'verify_request'),
+			inArray(outboundEmail.to, emails),
+			sql`NOT EXISTS (
+				SELECT 1 FROM ${accessRequest}
+				WHERE ${accessRequest.status} = 'unverified'
+				  AND ${accessRequest.submittedEmail} = ${outboundEmail.to}
+			)`
+		);
+		// A queued one carries a lapsed link, and blanked it could only fail.
+		await tx
+			.update(outboundEmail)
+			.set({ status: 'failed' })
+			.where(and(settled, eq(outboundEmail.status, 'pending')));
+		await tx.update(outboundEmail).set({ to: '', payload: {} }).where(settled);
+	});
 }
 
 /** Drains the outbound queue, resolving the mailer and from-address here. */

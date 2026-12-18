@@ -51,7 +51,7 @@ describe('readUpload', () => {
 
 describe('readPdfPageCount', () => {
 	it('accepts a document within the page limit', async () => {
-		await expect(readPdfPageCount(await blankPdf(3), 10)).resolves.toBe(3);
+		await expect(readPdfPageCount(await blankPdf(3), 10, 1024 * 1024)).resolves.toBe(3);
 	});
 
 	it('rejects a document over the page limit', async () => {
@@ -59,12 +59,14 @@ describe('readPdfPageCount', () => {
 		// MAX_UPLOAD_MB ceiling, 16,200 pages cost 9.1s and 1.4 GB of resident
 		// memory to serve once, while 100 pages of the same size cost 0.4s and
 		// 77 MB. A byte limit alone admits the first one.
-		await expect(readPdfPageCount(await blankPdf(12), 10)).rejects.toThrow(/pages/i);
+		await expect(readPdfPageCount(await blankPdf(12), 10, 1024 * 1024)).rejects.toThrow(/pages/i);
 	});
 
 	it('rejects bytes it cannot parse as a PDF', async () => {
 		// A file we cannot open is one we cannot stamp, and an unstamped gated
 		// download is worse than a refused upload.
-		await expect(readPdfPageCount(new Uint8Array([1, 2, 3]), 10)).rejects.toThrow(/pdf/i);
+		await expect(readPdfPageCount(new Uint8Array([1, 2, 3]), 10, 1024 * 1024)).rejects.toThrow(
+			/pdf/i
+		);
 	});
 });

@@ -17,9 +17,10 @@ import { effectiveVersion } from '#lib/server/nda/templates.ts';
 import type { EffectiveVersion } from '#lib/server/nda/templates.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { getStorage } from '#lib/server/storage/index.ts';
+import { singleLineText } from '#lib/server/text-input.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-type AcceptFailure = { failed: true; moved?: true; nameRequired?: true };
+type AcceptFailure = { failed: true; moved?: true; nameRequired?: true; nameControl?: true };
 
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const requester = locals.requester;
@@ -105,6 +106,11 @@ export const actions: Actions = {
 		// A signature needs a name on it. Refused here rather than by a database
 		// constraint, so the reader is told which field to fix.
 		if (!typedName) return fail<AcceptFailure>(400, { failed: true, nameRequired: true });
+		// The name is printed on the record and listed in the company access
+		// report; a line break or a NUL is nothing a person signs with.
+		if (!singleLineText().safeParse(typedName).success) {
+			return fail<AcceptFailure>(400, { failed: true, nameControl: true });
+		}
 
 		let acceptanceId: string;
 		let created: boolean;

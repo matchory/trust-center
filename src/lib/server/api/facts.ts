@@ -125,13 +125,23 @@ export async function assertFacts(
 						.returning({ labelId: domainLabel.labelId })
 				: [];
 
-		if (removed.length > 0) {
-			await tx
-				.delete(domainLabel)
-				.where(and(eq(domainLabel.pattern, input.pattern), inArray(domainLabel.labelId, removed)));
-		}
+		// Only what this DELETE removed is a retraction of this call's: a concurrent
+		// one may have removed the row since the read.
+		const deleted =
+			removed.length > 0
+				? await tx
+						.delete(domainLabel)
+						.where(
+							and(eq(domainLabel.pattern, input.pattern), inArray(domainLabel.labelId, removed))
+						)
+						.returning({ labelId: domainLabel.labelId })
+				: [];
 
-		return { added: added.map((row) => row.labelId), removed, keyOf };
+		return {
+			added: added.map((row) => row.labelId),
+			removed: deleted.map((row) => row.labelId),
+			keyOf
+		};
 	});
 
 	// One event per transition, outside the transaction in the shape
