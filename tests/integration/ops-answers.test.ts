@@ -358,11 +358,7 @@ describe('answer operations', () => {
 		});
 		expect(decided.outcome).toBe('confirmed');
 
-		// The publication record is what "who published this?" is answered from
-		// (the answer's history, an activity consumer filtering by subject), so it
-		// names the person who approved it, not only the person whose agent asked.
-		// Either the actor column or a confirmer recorded beside the agent's person
-		// satisfies this; the adjacent pending_action.confirmed row does not.
+		// The answer's own events name who approved it, as actor or as `confirmedBy`.
 		const written = [
 			...(await events('answer.updated', created.id)),
 			...(await events('answer.published', created.id))

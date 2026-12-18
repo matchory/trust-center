@@ -113,8 +113,7 @@ test('a callback whose state does not match the cookie is refused as expired', a
 	// above records a `state_mismatch` too, and may run beside it.
 	const ua = `state-mismatch-${crypto.randomUUID()}`;
 	await page.setExtraHTTPHeaders({ 'user-agent': ua });
-	// The names and attributes the login sets, so the refusal is the mismatch
-	// and not a cookie the callback never received.
+	// As the login sets them, so the refusal is the mismatch, not a missing cookie.
 	const url = new URL('/', baseURL);
 	await context.addCookies(
 		['__Host-tc_oidc_state', '__Host-tc_oidc_verifier'].map((name) => ({
@@ -145,10 +144,7 @@ test('an unknown sign-in failure reason is a plain not-found page', async ({ pag
 	await expect(page.getByTestId('root-error-sign-in')).toHaveCount(0);
 });
 
-// State binds a sign-in to the browser that began it only if no other host can
-// set the cookie that carries it. A cookie without the `__Host-` prefix can be
-// planted for the whole site by any sibling host (Domain=) or over plain http,
-// and the callback then completes an attacker's sign-in in the victim's browser.
+// Login CSRF: a cookie without `__Host-` can be planted by a sibling host.
 test('the sign-in flow cookies are host-locked', async ({ request }) => {
 	const response = await request.get('/auth/login', { maxRedirects: 0 });
 	expect(response.status()).toBe(303);
@@ -173,8 +169,7 @@ test('a callback carrying only flow cookies another host could plant is refused 
 	const ua = `planted-flow-${crypto.randomUUID()}`;
 	await page.setExtraHTTPHeaders({ 'user-agent': ua });
 	const url = new URL('/auth', baseURL);
-	// What a sibling host sets for the whole site: the plain names, at /auth,
-	// carrying a state the attacker knows and a verifier of their own.
+	// What a sibling host could plant: the unprefixed names, with the attacker's state.
 	await context.addCookies([
 		{ name: 'tc_oidc_state', value: 'planted-state', domain: url.hostname, path: '/auth' },
 		{ name: 'tc_oidc_verifier', value: 'planted-verifier', domain: url.hostname, path: '/auth' }
@@ -188,7 +183,6 @@ test('a callback carrying only flow cookies another host could plant is refused 
 		.from(auditEvent)
 		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
 	const reasons = failures.map((row) => (row.meta as { reason?: string } | null)?.reason);
-	// Refused before any exchange: the planted state was never the browser's.
 	expect(reasons).toEqual(['state_mismatch']);
 	await expect(page).toHaveURL(/\/auth\/failed\?reason=expired$/);
 	expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain(

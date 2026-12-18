@@ -143,10 +143,8 @@ async function claim(db: Db, id: string, now: Date) {
 
 /**
  * Runs what the agent asked for, as the grant's person (spec §Agent modes):
- * the operation's own audit event names the person with the agent beside them,
- * and carries `confirmedVia`, `confirmedBy` (whoever decided, who is not that
- * person when an admin confirms) and `pendingActionId`;
- * `pending_action.confirmed` names whoever decided as its actor.
+ * the operation's own audit event names the person with the agent beside them
+ * and the `confirmation`; `pending_action.confirmed` names whoever decided.
  *
  * The claim, the operation and the outcome are one transaction, the operation
  * nested in it as a savepoint. A stale input rolls back only the savepoint, so

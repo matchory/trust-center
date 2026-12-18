@@ -143,9 +143,6 @@ test('an unknown address still spends the budget, so the form cannot be used to 
 	await expect(page.getByTestId('resume-throttled')).toBeVisible();
 });
 
-// Signing in again is how a person takes their access back from a device they
-// left signed in; staff sessions end each other the same way. The earlier
-// session is held here the way a shared device or a copied cookie holds it.
 test("signing back in by link ends the requester's earlier session", async ({ page, request }) => {
 	const person = await upsertRequester(db, {
 		email: `e2e-resume-earlier-${Date.now()}@acme.example`,
@@ -159,7 +156,6 @@ test("signing back in by link ends the requester's earlier session", async ({ pa
 			headers: { cookie: `${REQUESTER_SESSION_COOKIE}=${earlier.token}` },
 			maxRedirects: 0
 		});
-	// The positive control: before the second sign-in the earlier session is live.
 	expect((await withEarlier()).status()).toBe(200);
 
 	await page.goto('/de/request?resume=1');
@@ -180,7 +176,6 @@ test("signing back in by link ends the requester's earlier session", async ({ pa
 	await page.click('button[type="submit"]');
 	await expect(page).toHaveURL(/\/de\/access$/);
 
-	// The earlier session is the one refused now: sent to sign in again.
 	const after = await withEarlier();
 	expect(after.status()).toBe(303);
 	expect(after.headers()['location']).toMatch(/\/de\/request\?resume=1$/);

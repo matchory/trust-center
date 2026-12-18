@@ -10,15 +10,8 @@ import { apiToken, apiTokenLabel, domainLabel, label } from '../../src/lib/serve
 import { seedStaff } from '../setup/fixtures';
 
 /**
- * Every fact change writes one event, and only a change writes one. Two
- * retractions of the same label that race each other remove one row between
- * them, so the log may narrate one retraction, not two: the log is
- * append-only, and an event for a transition that did not happen stays.
- *
- * The interleaving is forced rather than hoped for. A third connection holds
- * the fact row locked; both retractions read the row, then queue behind that
- * lock on their DELETE; only once both are seen waiting is the lock released.
- * The first DELETE removes the row, the second finds nothing to remove.
+ * Two racing retractions of one fact remove one row, so they write one event.
+ * A third connection holds the row locked until both retractions wait on it.
  */
 
 let db: Db;
@@ -57,11 +50,7 @@ afterAll(async () => {
 	await close();
 });
 
-/**
- * Backends waiting on a lock in a statement on the fact table. Any statement,
- * not only the DELETE: a fix that locks the row when it reads it queues both
- * retractions there instead, and is the same interleaving.
- */
+/** Backends waiting on a lock in any statement on the fact table. */
 async function waitingOnFacts(): Promise<number> {
 	const rows = await db.execute<{ n: string }>(sql`
 		SELECT count(*)::text AS n FROM pg_stat_activity
@@ -91,8 +80,6 @@ it('two concurrent retractions of one fact write one retraction event', async ()
 	const first = assertFacts(db, { tokenId, pattern, labelKeys: [] });
 	const second = assertFacts(db, { tokenId, pattern, labelKeys: [] });
 
-	// Both are queued on the row's lock: the interleaving the claim has to
-	// survive.
 	const deadline = Date.now() + 10_000;
 	while ((await waitingOnFacts()) < 2) {
 		if (Date.now() > deadline) throw new Error('the two retractions never both waited on the lock');

@@ -36,13 +36,8 @@ export type ServiceActor = {
 export type Actor = StaffActor | ServiceActor;
 
 /**
- * What a confirmed pending action adds to the operation's own audit event. The
- * event's actor stays the grant's person with the agent beside them, since it
- * is their agent's change; `confirmedBy` is the staff member who approved it,
- * who need not be that person (an admin may confirm anyone's), and
- * `pendingActionId` ties the event to the request it carried out. Without the
- * two, "who published this?" read from the content's own event named a person
- * who never approved it.
+ * What a confirmed pending action adds to the operation's audit event.
+ * `confirmedBy` need not be the event's actor: an admin may confirm anyone's.
  */
 export type Confirmation = {
 	confirmedVia: ConfirmedVia;

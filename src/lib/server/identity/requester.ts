@@ -218,12 +218,8 @@ export async function createRequesterSession(
 }
 
 /**
- * A completed sign-in: the requester's earlier sessions end and the new one
- * begins, in one transaction. Signing in again is how a person takes their
- * access back from a device they left signed in or a cookie somebody copied,
- * as a staff sign-in does with `revokeAllStaffSessions`; a revocation outside
- * the transaction could leave both live if the insert failed after it, or
- * neither if the revocation failed after the insert.
+ * Ends the requester's earlier sessions and starts a new one, as a staff
+ * sign-in does: signing in again takes access back from a forgotten device.
  */
 export async function signInRequester(
 	db: Db,

@@ -1008,10 +1008,9 @@ Postgres is down would restart every replica at once, which cures nothing.
 - **No cookies for public visitors.** The product sets exactly two session
   cookies, both after someone signs in and neither on a public page: the staff
   session, which the `__Host-` prefix requires be scoped to the whole site, and
-  the requester session, scoped to `/{locale}/access`. A staff sign-in also
-  carries its state to the identity provider and back in short-lived
-  `__Host-tc_oidc_*` cookies, set by `/auth/login` and cleared by the callback.
-  A visitor who never signs in is never given one.
+  the requester session, scoped to `/{locale}/access`. A staff sign-in in
+  progress also holds a few short-lived cookies. A visitor who never signs in
+  is never given one.
 
 - **No outbound events unless you configure them.** `EVENT_EGRESS_ENABLED` is
   unset by default, and with it unset nothing is delivered to anywhere, no

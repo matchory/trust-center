@@ -172,9 +172,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// --- Agents' pending actions (src/lib/server/ops/pending.ts) -------------
 	// `reason` is `rejected` (by a person), `revoked` (with the grant) or
 	// `expired` (left for 24 hours); the operation's own event, when it runs,
-	// carries `confirmedVia` itself, with `confirmedBy` (the deciding staff id,
-	// not requester data) and `pendingActionId`. Every action below that declares
-	// `confirmedVia` declares those two with it.
+	// carries `confirmedVia`, `confirmedBy` and `pendingActionId` itself.
 	'pending_action.confirmed': ['operation', 'confirmedVia'],
 	// Confirmed, and the operation refused or faulted. `error` is the refusal's
 	// code (`conflict`, `invalid`, ...) or `fault`, never its detail.

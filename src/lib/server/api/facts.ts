@@ -125,11 +125,8 @@ export async function assertFacts(
 						.returning({ labelId: domainLabel.labelId })
 				: [];
 
-		// The same rule on the way out: `removed` comes from the read above, and a
-		// concurrent retraction of the same label can delete the row between that
-		// read and this DELETE, which then removes nothing. Only what this DELETE
-		// returned is a transition this call made; narrating `removed` instead
-		// wrote a retraction event for each racing caller, permanently.
+		// Only what this DELETE removed is a retraction of this call's: a concurrent
+		// one may have removed the row since the read.
 		const deleted =
 			removed.length > 0
 				? await tx
