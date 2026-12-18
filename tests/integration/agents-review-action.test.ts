@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
@@ -111,6 +111,7 @@ async function load(as: { id: string; role: string }) {
 
 async function eventsBy(actorId: string) {
 	const { db, schema } = await modules();
+	// Ordered, or Postgres may return them in any order; CI once did.
 	return db
 		.select({ meta: schema.auditEvent.meta })
 		.from(schema.auditEvent)
@@ -119,7 +120,8 @@ async function eventsBy(actorId: string) {
 				eq(schema.auditEvent.action, 'settings.agents.review_set'),
 				eq(schema.auditEvent.actorId, actorId)
 			)
-		);
+		)
+		.orderBy(asc(schema.auditEvent.seq));
 }
 
 describe('the review setting on the Agents page', () => {
