@@ -1,4 +1,4 @@
-import { and, eq, isNull, inArray } from 'drizzle-orm';
+import { and, eq, isNull, inArray, or } from 'drizzle-orm';
 import {
 	accessGrant,
 	accessGrantNda,
@@ -152,8 +152,8 @@ export async function recordAcceptance(
  * Whether this requester is covered for this agreement right now, and by which
  * acceptance. The query §7.4's activation predicate leans on.
  *
- * Under `person` the acceptance must be theirs. Under `domain` a colleague's
- * counts — but only for a domain an `auto_approve` rule matches. Nothing in the
+ * Their own acceptance always counts. Under `domain` a colleague's counts as
+ * well — but only for a domain an `auto_approve` rule matches. Nothing in the
  * schema distinguishes a corporate domain from `gmail.com`, and
  * `decideFromRules` returns `review` for an unmatched domain rather than
  * denying it, so without that bound one hand-approved free-mail requester would
@@ -177,9 +177,12 @@ export async function validAcceptance(
 	const effective = await effectiveVersion(db, input.templateId, input.locales);
 	if (!effective) return null;
 
-	if (input.scope === 'domain' && !(await domainIsRuleMatched(db, input.companyDomain))) {
-		return null;
-	}
+	// Domain scope only ever widens: a person's own acceptance counts for them
+	// whatever the scope. Returning nothing for a domain no rule matches, as
+	// this once did, withdrew access from every staff-approved requester the
+	// moment an operator switched to per-company acceptance — the setting meant
+	// to cover *more* people.
+	const widen = input.scope === 'domain' && (await domainIsRuleMatched(db, input.companyDomain));
 
 	const [row] = await db
 		.select({ id: ndaAcceptance.id })
@@ -187,8 +190,11 @@ export async function validAcceptance(
 		.where(
 			and(
 				eq(ndaAcceptance.versionId, effective.versionId),
-				input.scope === 'domain'
-					? eq(ndaAcceptance.companyDomain, input.companyDomain)
+				widen
+					? or(
+							eq(ndaAcceptance.requesterId, input.requesterId),
+							eq(ndaAcceptance.companyDomain, input.companyDomain)
+						)
 					: eq(ndaAcceptance.requesterId, input.requesterId)
 			)
 		)

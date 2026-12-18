@@ -733,7 +733,9 @@ This is what DACH practice usually expects and what Conveyor defaults to, and it
 is a real widening: a colleague of the person who signed gets access without
 signing anything, and without a record naming them. It is bounded to domains an
 `auto_approve` rule matches, so a free-mail address that reached you through a
-hand-approval cannot spread coverage to everybody else on that provider. Turn it
+hand-approval cannot spread coverage to everybody else on that provider. It
+only ever widens: a person's own acceptance still counts for them at a domain no
+rule matches, so switching to `domain` takes access away from nobody. Turn it
 on deliberately, not by default.
 
 ### Typefaces
