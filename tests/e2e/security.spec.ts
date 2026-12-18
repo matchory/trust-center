@@ -20,6 +20,7 @@ import {
 import { createAnswer, setAnswerTranslation } from '../../src/lib/server/content/answers';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
+import { SESSION_COOKIE } from '../../src/lib/server/auth/session';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is not set — see .env.example');
@@ -514,5 +515,66 @@ test('console page data is never served without a staff session, whatever the in
 			expect.soft(response.status(), `${url} must answer`).toBeLessThan(500);
 			expect.soft(body.includes('"type":"data"'), `${url} served data anonymously`).toBe(false);
 		}
+	}
+});
+
+// A Set-Cookie on a cacheable portal page would be replayed to every visitor.
+test('a public page answers a stale session cookie without setting one', async ({ request }) => {
+	for (const path of ['/de', '/de/documents', '/sitemap.xml', '/branding.css']) {
+		const response = await request.get(path, {
+			headers: { cookie: `${SESSION_COOKIE}=stale-${crypto.randomUUID()}` },
+			maxRedirects: 0
+		});
+		expect.soft(response.status(), `${path} must render`).toBe(200);
+		expect.soft(response.headers()['set-cookie'], `${path} must set no cookie`).toBeUndefined();
+	}
+});
+
+test('a console page is never storable by a shared cache', async ({ page }) => {
+	await signInAsAdmin(page);
+	for (const path of [
+		'/en/admin',
+		'/en/admin/requests',
+		'/en/admin/grants',
+		'/en/admin/requesters',
+		'/en/admin/settings/access'
+	]) {
+		const response = await page.request.get(path, { maxRedirects: 0 });
+		expect.soft(response.status(), `${path} must render`).toBe(200);
+		expect
+			.soft(response.headers()['cache-control'] ?? '', `${path} cache-control`)
+			.toMatch(/no-store|private/);
+	}
+});
+
+test("every answer on the agent surface is no-store, the framework's and the preflight included", async ({
+	request
+}) => {
+	const answers = [
+		['PUT /mcp', () => request.put('/mcp', { data: {} })],
+		['PATCH /mcp', () => request.patch('/mcp', { data: {} })],
+		['PUT /%6Dcp', () => request.put('/%6Dcp', { data: {} })],
+		...['/mcp', '/api/v2/documents'].map(
+			(path) =>
+				[
+					`OPTIONS ${path}`,
+					() =>
+						request.fetch(path, {
+							method: 'OPTIONS',
+							headers: {
+								origin: 'https://agent-ui.example',
+								'access-control-request-method': 'POST',
+								'access-control-request-headers': 'authorization, content-type'
+							}
+						})
+				] as const
+		)
+	] as const;
+	for (const [name, send] of answers) {
+		const response = await send();
+		expect.soft(response.status(), `${name} must arrive`).toBeLessThan(500);
+		expect
+			.soft(response.headers()['cache-control'] ?? '', `${name} cache-control`)
+			.toContain('no-store');
 	}
 });

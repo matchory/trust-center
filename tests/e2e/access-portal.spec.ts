@@ -20,6 +20,7 @@ import {
 	accessRule,
 	documentCategory,
 	document,
+	ndaAcceptance,
 	outboundEmail,
 	requester
 } from '../../src/lib/server/db/schema';
@@ -304,6 +305,45 @@ test.describe('your documents (P4)', () => {
 		// The waiting row arrives first, so the lead's absence is read on a drawn page.
 		await expect(page.getByTestId(`access-waiting-${seed.waiting[0]!.slug}`)).toBeVisible();
 		await expect(page.getByTestId('access-lead')).toHaveCount(0);
+	});
+
+	test('nobody accepts an agreement that none of their grants asks for', async ({
+		page,
+		context
+	}) => {
+		const owner = await seedAccess(db, { ready: 0, waiting: 1 });
+		const stranger = await seedAccess(db, { ready: 1, waiting: 0 });
+		seeds.push(owner, stranger);
+		const path = `/en/access/agreements/${owner.templateId}`;
+
+		// The form's hidden fields as the person it is meant for sees them.
+		await signInAs(db, context, owner.requesterId, 'en');
+		await page.goto(path);
+		const form = page.locator('form:has([name="versionId"])');
+		const versionId = await form.locator('[name="versionId"]').inputValue();
+		const sha256 = await form.locator('[name="sha256"]').inputValue();
+
+		await context.clearCookies();
+		await signInAs(db, context, stranger.requesterId, 'en');
+		await page.goto(path);
+		await expect(page).toHaveURL(/\/en\/access\/agreements$/);
+
+		const status = await page.evaluate(
+			async ({ path, versionId, sha256 }) => {
+				const body = new FormData();
+				body.set('typedName', 'Someone Else');
+				body.set('versionId', versionId);
+				body.set('sha256', sha256);
+				return (await fetch(path, { method: 'POST', body })).status;
+			},
+			{ path, versionId, sha256 }
+		);
+		expect(status).toBe(403);
+		const accepted = await db
+			.select({ id: ndaAcceptance.id })
+			.from(ndaAcceptance)
+			.where(eq(ndaAcceptance.requesterId, stranger.requesterId));
+		expect(accepted).toHaveLength(0);
 	});
 
 	test('lists ready and waiting documents, says who they are shared with, and offers all at once', async ({

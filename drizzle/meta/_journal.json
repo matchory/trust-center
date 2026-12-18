@@ -365,6 +365,13 @@
       "when": 1797239506315,
       "tag": "0051_service_principals",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797587757341,
+      "tag": "0052_subscription_manage_tokens",
+      "breakpoints": true
     }
   ]
 }

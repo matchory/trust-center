@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { error, type RequestEvent } from '@sveltejs/kit';
+import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
 import { mayDownload } from '../access/grants';
 import { recordEvent } from '../audit';
@@ -15,6 +15,7 @@ import { loadPdfWithinBounds, pdfInflatedMax, PdfInflationRefused } from '../pdf
 import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
+import { localizePath } from '../../i18n/locale';
 import type { DocumentTier } from '../../content-types';
 import { isUuid } from '../../uuid';
 import type { Db } from '../db';
@@ -155,6 +156,26 @@ export async function serveDocumentFile(
 	);
 
 	return fileResponse(row, { body, contentLength: row.sizeBytes });
+}
+
+/**
+ * The download routes' answer to HEAD. The framework would otherwise run GET,
+ * which records a download that never happened (red-team F-15).
+ */
+export function headRefused(): Response {
+	return new Response(null, { status: 405, headers: { allow: 'GET' } });
+}
+
+/**
+ * A gated download another site navigated to is sent to `/access` instead: the
+ * requester cookie is `SameSite=Lax`, so it would log a download in their name
+ * (red-team F-15).
+ */
+export function refuseForeignNavigation(event: RequestEvent): void {
+	const site = event.request.headers.get('sec-fetch-site');
+	if (site === 'cross-site' || site === 'same-site') {
+		redirect(303, localizePath('/access', event.locals.locale));
+	}
 }
 
 /** The one header set a download leaves with, single file or bundle. */

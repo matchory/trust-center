@@ -89,6 +89,34 @@ test('refuses a cursor the caller made up', async ({ page, request }) => {
 	expect(response.status()).toBe(400);
 });
 
+test('refuses a well-formed cursor the server never issued', async ({ page, request }) => {
+	await signInAsAdmin(page);
+	const { token } = await mintTokenViaAdmin(page, ['activity:read']);
+	const authorization = { authorization: `Bearer ${token}` };
+
+	const first = await request.get('/api/v1/activity?limit=1', { headers: authorization });
+	expect(first.status()).toBe(200);
+	const issued = (await first.json()).cursor as string;
+	expect(typeof issued).toBe('string');
+	expect(
+		(await request.get(`/api/v1/activity?cursor=${issued}`, { headers: authorization })).status()
+	).toBe(200);
+
+	// Forged: the issued position moved past every event, and the legacy `1:0`.
+	const parts = Buffer.from(issued, 'base64url').toString('utf8').split(':');
+	const seq = BigInt(parts.at(-1)!) + (1n << 40n);
+	const forged = [
+		Buffer.from([...parts.slice(0, -1), String(seq)].join(':')).toString('base64url'),
+		Buffer.from('1:0').toString('base64url')
+	];
+	for (const cursor of forged) {
+		const response = await request.get(`/api/v1/activity?cursor=${cursor}`, {
+			headers: authorization
+		});
+		expect.soft({ cursor, status: response.status() }).toEqual({ cursor, status: 400 });
+	}
+});
+
 test('a token whose expiry is today still authenticates today', async ({ page, request }) => {
 	await signInAsAdmin(page);
 

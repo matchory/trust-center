@@ -4,7 +4,12 @@ import { grantedDocumentList, readyFileIds } from '#lib/server/access/your-docum
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { archiveBody, bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
-import { fileResponse, GATED_TIERS } from '#lib/server/delivery/serve.ts';
+import {
+	fileResponse,
+	GATED_TIERS,
+	headRefused,
+	refuseForeignNavigation
+} from '#lib/server/delivery/serve.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
@@ -24,6 +29,9 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = async (event) => {
 	const { locals, request } = event;
+
+	refuseForeignNavigation(event);
+
 	const db = getDb();
 	const ip = clientIp(event);
 
@@ -96,3 +104,5 @@ export const GET: RequestHandler = async (event) => {
 		{ body: archiveBody(bundle.bytes, release), contentLength: bundle.bytes.byteLength }
 	);
 };
+
+export const HEAD: RequestHandler = headRefused;

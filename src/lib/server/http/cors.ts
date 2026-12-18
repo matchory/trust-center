@@ -64,7 +64,7 @@ export function agentCorsMethods(routeId: string | null): string | null {
 	return (routeId !== null && AGENT_CORS_METHODS[routeId]) || null;
 }
 
-/** The answer to a preflight on an agent route. */
+/** The answer to a preflight on an agent route. `no-store` set here: it skips the hook's floor. */
 export function agentPreflight(methods: string): Response {
 	return new Response(null, {
 		status: 204,
@@ -72,7 +72,8 @@ export function agentPreflight(methods: string): Response {
 			'access-control-allow-origin': '*',
 			'access-control-allow-methods': methods,
 			'access-control-allow-headers': ALLOWED_HEADERS,
-			'access-control-max-age': String(MAX_AGE_SECONDS)
+			'access-control-max-age': String(MAX_AGE_SECONDS),
+			'cache-control': 'no-store'
 		}
 	});
 }

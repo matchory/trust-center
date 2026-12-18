@@ -15,6 +15,7 @@ import {
 import { issueMagicLink } from '../identity/magic-link';
 import { domainOf, findOrCreateInvitedRequester } from '../identity/requester';
 import { activateGrants } from '../nda/activation';
+import { defaultTemplateId } from '../nda/settings';
 import {
 	DefaultTemplateMissing,
 	proposeRequirements,
@@ -201,8 +202,9 @@ export interface DecideRequestInput {
 	termDays: number;
 	reason: string | null;
 	/**
-	 * The agreements this approval requires or waives, as the approver confirmed
-	 * them. Frozen onto the grant; an outstanding one mints it inert.
+	 * The approver's choices about the agreements the decided scope carries. Only
+	 * the waivers are read from it: which agreements are required is recomputed
+	 * here, and a waiver naming one the scope does not carry is refused.
 	 */
 	requirements: readonly RequirementChoice[];
 	/** How long the requester has to accept. The route resolves the setting. */
@@ -239,6 +241,8 @@ export async function decideRequest(
 	grantId: string | null;
 	/** Whether the grant opened at once — the return-visit fast path below. */
 	active: boolean;
+	/** What was frozen onto the grant, for the decision's event. Empty unless approved. */
+	requirements: RequirementChoice[];
 }> {
 	return db.transaction(async (tx) => {
 		const [request] = await tx
@@ -291,7 +295,7 @@ export async function decideRequest(
 
 			if (asked.length === 0) throw new QuestionNotCurrent();
 
-			return { status: 'info_requested', grantId: null, active: false };
+			return { status: 'info_requested', grantId: null, active: false, requirements: [] };
 		}
 
 		await withdrawPendingQuestions(tx, request.id);
@@ -307,7 +311,7 @@ export async function decideRequest(
 				})
 				.where(eq(accessRequest.id, request.id));
 
-			return { status: 'denied', grantId: null, active: false };
+			return { status: 'denied', grantId: null, active: false, requirements: [] };
 		}
 
 		const documentIds = [...new Set(input.documentIds)];
@@ -342,8 +346,12 @@ export async function decideRequest(
 			}
 		}
 
-		const outstanding = input.requirements.filter((entry) => entry.disposition === 'required');
-		const inert = outstanding.length > 0;
+		const requirements = await confirmedRequirements(
+			tx,
+			{ documentIds, tiers, groupIds },
+			input.requirements
+		);
+		const inert = requirements.some((entry) => entry.disposition === 'required');
 
 		const { grantId } = await createGrant(tx, {
 			requesterId: request.requesterId,
@@ -359,7 +367,7 @@ export async function decideRequest(
 			acceptanceDueAt: inert ? new Date(Date.now() + input.acceptanceDueDays * 86_400_000) : null
 		});
 
-		await recordRequirements(tx, grantId, input.requirements, input.staffUserId, {
+		await recordRequirements(tx, grantId, requirements, input.staffUserId, {
 			locales: input.locales
 		});
 
@@ -383,8 +391,54 @@ export async function decideRequest(
 			})
 			.where(eq(accessRequest.id, request.id));
 
-		return { status: 'approved', grantId, active: !inert || activated.includes(grantId) };
+		return {
+			status: 'approved',
+			grantId,
+			active: !inert || activated.includes(grantId),
+			requirements
+		};
 	});
+}
+
+/**
+ * What an approval freezes onto its grant: every agreement the decided scope carries, required
+ * unless waived. Recomputed here rather than read from the form, so a stale form cannot leave one
+ * out (red-team F-19); a waiver of one the scope does not carry is refused.
+ */
+async function confirmedRequirements(
+	tx: Db,
+	scope: { documentIds: readonly string[]; tiers: readonly string[]; groupIds: readonly string[] },
+	choices: readonly RequirementChoice[]
+): Promise<RequirementChoice[]> {
+	let proposed: string[];
+	try {
+		proposed = await proposeRequirements(tx, scope, {
+			defaultTemplateId: await defaultTemplateId(tx)
+		});
+	} catch (cause) {
+		if (cause instanceof DefaultTemplateMissing) {
+			throw new DecisionRejected(
+				'an nda-tier document is in scope and no default agreement is set'
+			);
+		}
+		throw cause;
+	}
+
+	const waivers = new Map(
+		choices
+			.filter((choice) => choice.disposition === 'waived')
+			.map((choice) => [choice.templateId, choice])
+	);
+
+	for (const templateId of waivers.keys()) {
+		if (!proposed.includes(templateId)) {
+			throw new DecisionRejected('a waiver names an agreement the scope does not carry');
+		}
+	}
+
+	return proposed.map(
+		(templateId) => waivers.get(templateId) ?? { templateId, disposition: 'required', reason: null }
+	);
 }
 
 /**

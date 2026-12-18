@@ -9,6 +9,8 @@ import {
 import { createGroup } from '../../src/lib/server/access/groups';
 import { grantGroups, grantTiers } from '../../src/lib/server/access/scope';
 import { verifyRequest } from '../../src/lib/server/access/verify';
+import { grantRequirements } from '../../src/lib/server/nda/requirements';
+import { defaultTemplateId, setDefaultTemplateId } from '../../src/lib/server/nda/settings';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -18,6 +20,7 @@ import {
 	document as documentTable,
 	staffUser
 } from '../../src/lib/server/db/schema';
+import { seedAgreement } from '../setup/fixtures';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -276,29 +279,46 @@ describe('decideRequest', () => {
 		expect(await grantsFor(requestId)).toHaveLength(1);
 	});
 
-	it('approves a decision naming an NDA-tier document now that the tier is honoured', async () => {
+	it('approves a decision naming an NDA-tier document, waiting on the default agreement', async () => {
 		// This refused until 3b, because nothing could record an acceptance. What
-		// stands in its place is not a refusal but a wait: with no requirement
-		// confirmed the grant is minted live, and §7.3's delivery re-check is what
-		// keeps the document itself closed until its agreement is satisfied.
-		const requestId = await pendingRequest();
-
-		await decideRequest(db, {
-			requestId,
-			staffUserId: staffId,
-			decision: 'approve',
-			documentIds: [docA, ndaDoc],
-			tiers: [],
-			groupIds: [],
-			termDays: DEFAULT_TTL_DAYS,
-			reason: null,
-			requirements: [],
-			acceptanceDueDays: 14,
-			locales: LOCALES,
-			acceptanceScope: 'person'
+		// stands in its place is not a refusal but a wait — and the wait does not
+		// depend on the form: with no requirement posted, the decision still
+		// recomputes the default agreement the nda tier carries and mints the
+		// grant inert behind it (red-team F-19).
+		const previous = await defaultTemplateId(db);
+		const { templateId } = await seedAgreement(db, {
+			slug: `dec-nda-${randomUUID().slice(0, 8)}`,
+			locales: LOCALES
 		});
+		await setDefaultTemplateId(db, templateId);
 
-		expect(await grantsFor(requestId)).toHaveLength(1);
+		try {
+			const requestId = await pendingRequest();
+
+			const { grantId } = await decideRequest(db, {
+				requestId,
+				staffUserId: staffId,
+				decision: 'approve',
+				documentIds: [docA, ndaDoc],
+				tiers: [],
+				groupIds: [],
+				termDays: DEFAULT_TTL_DAYS,
+				reason: null,
+				requirements: [],
+				acceptanceDueDays: 14,
+				locales: LOCALES,
+				acceptanceScope: 'person'
+			});
+
+			const [grant] = await grantsFor(requestId);
+			expect(grant?.expiresAt).toBeNull();
+			expect(grant?.acceptanceDueAt).not.toBeNull();
+			expect(await grantRequirements(db, grantId!)).toMatchObject([
+				{ templateId, disposition: 'required' }
+			]);
+		} finally {
+			await setDefaultTemplateId(db, previous);
+		}
 	});
 
 	it('grants the staff-chosen scope, not the requested one', async () => {
