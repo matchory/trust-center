@@ -107,6 +107,9 @@ importers:
       remark-stringify:
         specifier: ^11.0.0
         version: 11.0.0
+      saxes:
+        specifier: 5.0.1
+        version: 5.0.1
       unified:
         specifier: ^11.0.5
         version: 11.0.5
