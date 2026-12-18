@@ -1,5 +1,17 @@
-import { degrees, PDFDocument, rgb } from 'pdf-lib';
+import {
+	degrees,
+	PDFArray,
+	PDFDocument,
+	PDFHexString,
+	PDFName,
+	PDFRawStream,
+	PDFRef,
+	PDFFlateStream,
+	rgb,
+	type PDFPage
+} from 'pdf-lib';
 import { embedFace } from '../pdf/fonts';
+import { decodeWithinBounds, loadPdfWithinBounds } from '../pdf/inflation';
 import { coverageOf, degradeToCoverage, fitSize } from '../pdf/text';
 import { withSpan } from '../telemetry';
 import type { Span } from '@opentelemetry/api';
@@ -13,6 +25,9 @@ export interface WatermarkRecipient {
 	notice: string;
 }
 
+/** The longest name or company the stamp draws; a row stored before the form's bound is clipped. */
+export const STAMP_FIELD_MAX = 200;
+
 /**
  * Loads, stamps every page, and re-saves. This is why gated delivery buffers
  * rather than streams (spec §6.5): pdf-lib holds the whole document in memory.
@@ -25,9 +40,13 @@ export interface WatermarkRecipient {
 export async function stampPdf(
 	source: Uint8Array | PDFDocument,
 	fontDir: string,
-	recipient: WatermarkRecipient
+	recipient: WatermarkRecipient,
+	deliveryId: string,
+	maxInflatedBytes: number
 ): Promise<Uint8Array> {
-	return withSpan('document watermark', {}, (span) => stamp(source, fontDir, recipient, span));
+	return withSpan('document watermark', {}, (span) =>
+		stamp(source, fontDir, recipient, deliveryId, maxInflatedBytes, span)
+	);
 }
 
 /**
@@ -40,12 +59,17 @@ async function stamp(
 	source: Uint8Array | PDFDocument,
 	fontDir: string,
 	recipient: WatermarkRecipient,
+	deliveryId: string,
+	maxInflatedBytes: number,
 	span: Span
 ): Promise<Uint8Array> {
 	// `ignoreEncryption` is deliberately NOT set: a document we cannot fully
 	// parse is one we cannot prove we stamped, and a silently unstamped gated
 	// download is worse than a failed one.
-	const pdf = source instanceof PDFDocument ? source : await PDFDocument.load(source);
+	const pdf =
+		source instanceof PDFDocument ? source : await loadPdfWithinBounds(source, maxInflatedBytes);
+	// Merging decodes every page's content, which loading never did, so it has a bound of its own.
+	const budget = { left: maxInflatedBytes };
 	span.setAttribute('document.pages', pdf.getPageCount());
 	// The same embedded typeface the record PDF draws with. A standard font is
 	// WinAnsi-only, and the name it could not encode is exactly the one this
@@ -61,7 +85,8 @@ async function stamp(
 
 	const timestamp = `${recipient.at.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
 	const identity = attribution(recipient, coverage);
-	const line = `${identity} · ${recipient.company} · ${recipient.email} · ${timestamp}`;
+	const company = recipient.company.slice(0, STAMP_FIELD_MAX);
+	const line = `${identity} · ${company} · ${recipient.email} · ${timestamp}`;
 
 	// Every line is degraded as a whole, separators included: `·` is Latin-1 and
 	// the bundled face has it, but an operator who swapped the four files for a
@@ -69,9 +94,11 @@ async function stamp(
 	// than one that boxes a name. `degradeToCoverage` is idempotent, so `identity`
 	// having been through it already costs nothing.
 	const footer = degradeToCoverage(line, coverage);
-	const band = degradeToCoverage(recipient.company, coverage);
+	// The band names the verified address: name and company are whatever the requester typed.
+	const band = degradeToCoverage(recipient.email, coverage);
 	const notice = degradeToCoverage(recipient.notice, coverage);
 
+	const replaced = new Set<PDFRef>();
 	for (const page of pdf.getPages()) {
 		const { width, height } = page.getSize();
 
@@ -109,9 +136,55 @@ async function stamp(
 			color: rgb(0.25, 0.25, 0.25),
 			opacity: 0.85
 		});
+
+		for (const ref of mergeContents(page, deliveryId, budget)) replaced.add(ref);
 	}
+	// After every page, because two pages may share a content stream.
+	for (const ref of replaced) pdf.context.delete(ref);
+
+	// The delivery's identifier also goes in the trailer, where a re-save keeps it after the
+	// visible stamp is gone; `document.downloaded` records the same id.
+	const id = PDFHexString.of(deliveryId);
+	pdf.context.trailerInfo.ID = pdf.context.obj([id, id]);
 
 	return pdf.save();
+}
+
+/**
+ * Merges the page's content and the stamp into one stream, so the stamp cannot be dropped on its
+ * own. The replaced streams must be deleted: pointing `/Contents` back at them unstamps the page.
+ */
+function mergeContents(page: PDFPage, deliveryId: string, budget: { left: number }): PDFRef[] {
+	const { node, doc } = page;
+	const contents = node.Contents();
+	const refs =
+		contents instanceof PDFArray ? contents.asArray() : [node.get(PDFName.of('Contents'))];
+
+	const parts: Uint8Array[] = [new TextEncoder().encode(`% ${deliveryId}\n`)];
+	for (const ref of refs) {
+		const stream = doc.context.lookup(ref);
+		if (stream instanceof PDFRawStream) {
+			const decoded = decodeWithinBounds(stream, budget.left);
+			budget.left -= decoded.byteLength;
+			parts.push(decoded);
+		} else if (stream instanceof PDFFlateStream) parts.push(stream.getUnencodedContents());
+		else throw new Error('A page content entry is not a stream.');
+		// Content streams are split only at token boundaries, so a newline between them is safe.
+		parts.push(new Uint8Array([0x0a]));
+	}
+
+	node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream(concat(parts))));
+	return refs.filter((ref) => ref instanceof PDFRef);
+}
+
+function concat(parts: readonly Uint8Array[]): Uint8Array {
+	const out = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0));
+	let offset = 0;
+	for (const part of parts) {
+		out.set(part, offset);
+		offset += part.byteLength;
+	}
+	return out;
 }
 
 /**
@@ -126,7 +199,7 @@ async function stamp(
  * worse than a failed download.
  */
 function attribution(recipient: WatermarkRecipient, coverage: ReadonlySet<number>): string {
-	const name = degradeToCoverage(recipient.name, coverage).trim();
+	const name = degradeToCoverage(recipient.name.slice(0, STAMP_FIELD_MAX), coverage).trim();
 	if (name.length > 0) return name;
 
 	return recipient.email.split('@')[0]!;

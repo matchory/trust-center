@@ -75,8 +75,12 @@ export function degradeToCoverage(text: string, coverage: ReadonlySet<number>): 
 	return out;
 }
 
+/** The smallest size a line is drawn at: below it a stamp that names someone names nobody legibly. */
+export const MIN_LEGIBLE_SIZE = 6;
+
 /**
- * The largest size at or below `preferred` at which `text` fits `width`.
+ * The largest size at or below `preferred` at which `text` fits `width`, but never below
+ * `MIN_LEGIBLE_SIZE`: a line too long for that runs off the edge instead of shrinking to a hairline.
  *
  * Degrading lengthens — `[U+5317 U+4EAC …]` is several times the width of the
  * characters it replaces — and a stamp draws single lines at a fixed x with no
@@ -90,7 +94,7 @@ export function fitSize(font: PDFFont, text: string, preferred: number, width: n
 	const natural = font.widthOfTextAtSize(text, preferred);
 	if (natural <= width) return preferred;
 
-	return (preferred * width) / natural;
+	return Math.max(MIN_LEGIBLE_SIZE, (preferred * width) / natural);
 }
 
 function codePointName(code: number): string {

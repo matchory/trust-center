@@ -570,7 +570,8 @@ the POST is what spends the token. Confirming creates the requester, evaluates
 the access rules, and either mints a grant or leaves the request in the staff
 queue at `/admin/requests`. A grant makes the documents downloadable at
 `/{locale}/access`, each copy watermarked with the recipient's name, company,
-and the moment it was issued. Every one of those steps writes an audit event.
+and the moment it was issued. The watermark deters and helps trace a leaked
+copy; it is not tamper-proof. Every one of those steps writes an audit event.
 
 **Access rules** live at `/admin/rules` and are matched against the email
 domain by ascending priority; the first match decides. A pattern is either an

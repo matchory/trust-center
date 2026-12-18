@@ -280,16 +280,17 @@ interface DecodeStage {
 	ensureBuffer?: (requested: number) => Uint8Array;
 	stream?: DecodeStage;
 	getBytes(length: number): Uint8Array;
+	decode(): Uint8Array;
 }
 
 const DECODE_CHUNK = 64 * 1024;
 
 /**
- * What pdf-lib holds to decode `stream`, with pdf-lib's own decoders: every filter it knows, an
- * indirect one resolved, damaged data as leniently as it reads it. Each stage's buffer is refused
- * before it grows past `budget`, because one deflate block can inflate without limit in one step.
+ * pdf-lib's decoder for `stream`, every filter it knows and damaged data read as leniently as it
+ * reads them. Each stage's buffer is refused before it grows past `budget`, because one deflate
+ * block can inflate without limit in one step.
  */
-function decodedSize(stream: PDFRawStream, budget: number): number {
+function guardedDecoder(stream: PDFRawStream, budget: number) {
 	const decoded = decodePDFRawStream(stream) as unknown as DecodeStage;
 	let held = 0;
 	for (let stage: DecodeStage | undefined = decoded; stage?.ensureBuffer; stage = stage.stream) {
@@ -302,11 +303,24 @@ function decodedSize(stream: PDFRawStream, budget: number): number {
 			return ensure(requested);
 		};
 	}
+	return { decoded, held: () => held };
+}
+
+/** What pdf-lib holds to decode `stream`, refused past `budget`. */
+function decodedSize(stream: PDFRawStream, budget: number): number {
+	const { decoded, held } = guardedDecoder(stream, budget);
 	let size = 0;
 	for (let read = DECODE_CHUNK; read === DECODE_CHUNK; size += read) {
 		read = decoded.getBytes(DECODE_CHUNK).length;
 	}
-	return Math.max(size, held);
+	return Math.max(size, held());
+}
+
+/** `stream`'s decoded bytes, as pdf-lib decodes them, refused past `budget`. */
+export function decodeWithinBounds(stream: PDFRawStream, budget: number): Uint8Array {
+	const bytes = guardedDecoder(stream, budget).decoded.decode();
+	if (bytes.length > budget) throw new PdfInflationRefused('too large once unpacked');
+	return bytes;
 }
 
 /** The streams pdf-lib decodes while it loads; every other stream it keeps as bytes. */

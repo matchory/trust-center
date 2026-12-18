@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
 import { mayDownload } from '../access/grants';
@@ -238,8 +239,17 @@ export interface DeliveredFile {
 	filename: string;
 	contentType: string;
 	bytes: Uint8Array;
-	/** What `recordDownload` writes to `meta`: the file's own locale, not the reader's. */
-	audit: { locale: string; version: number; sha256: string; tier: DocumentTier };
+	/**
+	 * What `recordDownload` writes to `meta`: the file's own locale, not the reader's. `deliveryId`
+	 * is the random id a stamped copy carries, so a leaked copy leads back to this event.
+	 */
+	audit: {
+		locale: string;
+		version: number;
+		sha256: string;
+		tier: DocumentTier;
+		deliveryId?: string;
+	};
 }
 
 /**
@@ -279,6 +289,7 @@ export async function deliverGatedFile(
 		return null;
 
 	let bytes: Uint8Array;
+	const deliveryId = randomBytes(16).toString('hex');
 
 	try {
 		// Spec §7.2's delivery span. It wraps the storage read as well as the
@@ -305,9 +316,24 @@ export async function deliverGatedFile(
 				const source = new Uint8Array(await new Response(stream).arrayBuffer());
 				// The upload's bound again, for files stored before uploads were bounded; the error
 				// names the file so an operator knows which to replace.
-				let document;
 				try {
-					document = await loadPdfWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
+					const document = await loadPdfWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
+					return await stampPdf(
+						document,
+						config.ndaFontDir,
+						{
+							name: requester.name,
+							company: requester.company,
+							email: requester.email,
+							at: input.at ?? new Date(),
+							notice: m.download_confidentiality_notice(
+								{},
+								{ locale: assertIsLocale(input.locale) }
+							)
+						},
+						deliveryId,
+						pdfInflatedMax(config.maxUploadBytes)
+					);
 				} catch (cause) {
 					if (!(cause instanceof PdfInflationRefused)) throw cause;
 					throw new Error(
@@ -315,14 +341,6 @@ export async function deliverGatedFile(
 						{ cause }
 					);
 				}
-
-				return stampPdf(document, config.ndaFontDir, {
-					name: requester.name,
-					company: requester.company,
-					email: requester.email,
-					at: input.at ?? new Date(),
-					notice: m.download_confidentiality_notice({}, { locale: assertIsLocale(input.locale) })
-				});
 			}
 		);
 	} catch (cause) {
@@ -342,7 +360,8 @@ export async function deliverGatedFile(
 			version: row.version,
 			sha256: row.sha256,
 			// The column is text; the query admitted only a member of `tiers`.
-			tier: row.tier as DocumentTier
+			tier: row.tier as DocumentTier,
+			deliveryId
 		}
 	};
 }
@@ -418,7 +437,8 @@ export async function recordDownload(
 			version: file.audit.version,
 			sha256: file.audit.sha256,
 			tier: file.audit.tier,
-			watermarked: ctx.watermarked
+			watermarked: ctx.watermarked,
+			...(file.audit.deliveryId ? { deliveryId: file.audit.deliveryId } : {})
 		}
 	});
 }
