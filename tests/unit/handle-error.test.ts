@@ -27,12 +27,16 @@ describe('handleError', () => {
 		expect(spy).not.toHaveBeenCalled();
 	});
 
-	it('logs an unknown error as a 500 and answers with an id, never its message', async () => {
+	// An unknown error's message may quote what it was given — a query's bound
+	// values, the input Postgres refused — so the log keeps its name and code.
+	it('logs an unknown error as a 500 by name and code, and answers with an id', async () => {
 		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
 		const result = await handleError({
 			kind: 'unknown',
-			error: new Error('connection refused at 10.0.0.5'),
+			error: Object.assign(new TypeError('connection refused at 10.0.0.5'), {
+				code: 'ECONNREFUSED'
+			}),
 			event: fakeEvent('/de/documents', '', '/(portal)/documents')
 		});
 
@@ -41,8 +45,10 @@ describe('handleError', () => {
 			level: 'error',
 			status: 500,
 			route: '/(portal)/documents',
-			message: 'connection refused at 10.0.0.5'
+			name: 'TypeError',
+			code: 'ECONNREFUSED'
 		});
+		expect(JSON.stringify(line)).not.toContain('10.0.0.5');
 		expect(result).toEqual({ id: line.id });
 	});
 

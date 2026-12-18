@@ -3,6 +3,7 @@ import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks'
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SpanKind } from '@opentelemetry/api';
 import { sql } from 'drizzle-orm';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
 
 // Two pure functions, and no part of `requireToken`. Spec §2.1 keeps API
 // *identity resolution* out of `hooks` — a token lookup on every page load for
@@ -444,11 +445,35 @@ export const handle: Handle = async (input) => {
 };
 
 /**
+ * What the log says about an error nobody anticipated: its name, the code the
+ * driver or the runtime gave it, and for a failed query the statement as
+ * written, never its message. drizzle's message is the statement followed by
+ * every value bound to it, so a NUL in a request form put the submitter's
+ * address, name and company into the log; and Postgres' own messages quote
+ * the input they refused (`invalid input syntax for type uuid: "…"`). The
+ * statement carries placeholders, not values, and the trace id joins the line
+ * to the rest of the request.
+ */
+function unknownFault(caught: unknown): { name: string; code?: string; query?: string } {
+	if (!(caught instanceof Error)) return { name: typeof caught };
+	const code = errorCode(caught) ?? errorCode(caught.cause);
+	if (caught instanceof DrizzleQueryError)
+		return { name: 'DrizzleQueryError', code, query: caught.query };
+	return { name: caught.name, code };
+}
+
+function errorCode(value: unknown): string | undefined {
+	const code = (value as { code?: unknown } | null | undefined)?.code;
+	return typeof code === 'string' ? code : undefined;
+}
+
+/**
  * Deliberately does not log `error.cause`. `openid-client` attaches the
  * callback request — including the authorization code, and on some flows the
  * client secret — as the cause of its errors, and SvelteKit's default handler
  * `console.error`s the whole chain, writing credentials into the operator's
- * logs. Message, route, and a correlation id are enough to investigate.
+ * logs. Route, a correlation id and what `unknownFault` keeps are enough to
+ * investigate.
  */
 export const handleError: HandleServerError = ({ kind, error: caught, event }) => {
 	// `error(...)` calls arrive here too. Those are answers the app chose, not
@@ -479,12 +504,7 @@ export const handleError: HandleServerError = ({ kind, error: caught, event }) =
 			// A framework error's message is only the status text, and `route` is
 			// null for an unmatched path, so without this a 404 names no request.
 			path: event.url.pathname,
-			message:
-				kind !== 'unknown'
-					? caught.message
-					: caught instanceof Error
-						? caught.message
-						: String(caught)
+			...(kind !== 'unknown' ? { message: caught.message } : unknownFault(caught))
 		})
 	);
 
