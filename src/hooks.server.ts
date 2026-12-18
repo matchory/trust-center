@@ -22,6 +22,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { agentRefused } from '#lib/server/http/agent-surface.ts';
 import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/http/cors.ts';
 import { isCrossSiteFormRequest } from '#lib/server/http/csrf.ts';
+import { formBodyTooLarge } from '#lib/server/http/form-limit.ts';
 import { waitForDatabase } from '#lib/server/db/wait.ts';
 import {
 	REQUESTER_SESSION_COOKIE,
@@ -283,6 +284,23 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 			// Elsewhere the stale cookie is simply not a session.
 			event.cookies.delete(SESSION_COOKIE, STAFF_COOKIE_OPTIONS);
 		}
+	}
+
+	// A form body from anyone without a staff session is bounded before any
+	// route parses it, so one anonymous request cannot hold the event loop
+	// (red-team F-26; see `form-limit.ts`). After the session lookup, because
+	// staff uploads are bounded by their own routes and `BODY_SIZE_LIMIT`; and
+	// not on the JSON API, which authenticates before it reads a body and
+	// bounds an upload by `MAX_UPLOAD_MB` itself.
+	if (
+		!event.locals.staff &&
+		!event.route.id?.startsWith('/api/v2/') &&
+		(await formBodyTooLarge(event.request))
+	) {
+		return new Response('Payload too large', {
+			status: 413,
+			headers: { 'cache-control': 'no-store' }
+		});
 	}
 
 	// A form action and a `+server.ts` handler both run without the console
