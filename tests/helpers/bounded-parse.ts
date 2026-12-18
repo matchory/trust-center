@@ -47,7 +47,8 @@ try {
 		report({ outcome: 'accepted', detail: `${rows.length} rows read` });
 	} else if (kind === 'pdf') {
 		const { readPdfPageCount } = await import(src('upload.ts'));
-		const pages = await readPdfPageCount(bytes, 500);
+		const { pdfInflatedMax } = await import(src('pdf/inflation.ts'));
+		const pages = await readPdfPageCount(bytes, 500, pdfInflatedMax(25 * 1024 * 1024));
 		report({ outcome: 'accepted', detail: `page count ${pages}` });
 	} else {
 		throw new TypeError(`unknown kind ${kind}`);

@@ -1,4 +1,5 @@
 import { PDFDocument } from 'pdf-lib';
+import { assertPdfInflationWithinBounds, PdfInflationRefused } from './pdf/inflation';
 
 export interface UploadedFile {
 	filename: string;
@@ -81,8 +82,25 @@ export function checkUploadBytes(file: UploadedFile, limits: UploadLimits): void
  * Bytes that will not parse are refused here too: a document we cannot open is
  * one we cannot prove we stamped, and an unstamped gated download is worse than
  * a refused upload.
+ *
+ * Neither bound is read until pdf-lib has loaded the file, and loading
+ * inflates every object stream whole, so what the streams inflate to is
+ * bounded first (`maxInflatedBytes`, `pdfInflatedMax`).
  */
-export async function readPdfPageCount(bytes: Uint8Array, maxPages: number): Promise<number> {
+export async function readPdfPageCount(
+	bytes: Uint8Array,
+	maxPages: number,
+	maxInflatedBytes: number
+): Promise<number> {
+	try {
+		await assertPdfInflationWithinBounds(bytes, maxInflatedBytes);
+	} catch (cause) {
+		if (cause instanceof PdfInflationRefused) {
+			throw new UploadRejected(`This PDF cannot be accepted: ${cause.message}.`);
+		}
+		throw cause;
+	}
+
 	let pages: number;
 	try {
 		pages = (await PDFDocument.load(bytes)).getPageCount();

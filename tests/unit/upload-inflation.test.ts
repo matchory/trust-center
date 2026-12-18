@@ -7,6 +7,7 @@ import {
 	denseDocx,
 	inflatingDocx,
 	mergeRangeXlsx,
+	objectStreamPdf,
 	patchedXlsx
 } from '../helpers/bombs';
 
@@ -138,4 +139,15 @@ describe('an upload that inflates far beyond its size is refused before it is pa
 		await expect(imported).rejects.toBeInstanceOf(UploadRejected);
 		expect(mammoth.convertToHtml).not.toHaveBeenCalled();
 	});
+
+	it('refuses a one-page PDF whose object stream unpacks to 128 MB', async () => {
+		const bytes = await objectStreamPdf(128);
+		expect(bytes.byteLength).toBeLessThan(1024 * 1024);
+
+		const run = await boundedParse('pdf', bytes, { timeoutMs: CHILD_TIMEOUT_MS });
+
+		expect(run.result?.outcome, described(run)).toBe('refused');
+		expect(run.result?.name).toBe('UploadRejected');
+		expect(run.ms).toBeLessThan(REFUSAL_MS);
+	}, 60_000);
 });

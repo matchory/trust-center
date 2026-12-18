@@ -19,6 +19,7 @@ import type { Db } from '../../db';
 import { accessGroup, document, documentFile, documentTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
 import { getStorage, newStorageKey } from '../../storage';
+import { pdfInflatedMax } from '../../pdf/inflation';
 import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '../../upload';
 import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
@@ -525,7 +526,12 @@ async function checkUpload(input: z.infer<typeof uploadInput>): Promise<CheckedU
 		});
 		// Bytes are not what watermarking costs, pages are (readPdfPageCount):
 		// refused before storage, and the count it read is kept on the file.
-		return { ...file, pageCount: await readPdfPageCount(bytes, config.maxPdfPages) };
+		const pageCount = await readPdfPageCount(
+			bytes,
+			config.maxPdfPages,
+			pdfInflatedMax(config.maxUploadBytes)
+		);
+		return { ...file, pageCount };
 	} catch (cause) {
 		if (cause instanceof UploadRejected) {
 			throw new OpError('invalid', { field: 'contentBase64', detail: cause.message });

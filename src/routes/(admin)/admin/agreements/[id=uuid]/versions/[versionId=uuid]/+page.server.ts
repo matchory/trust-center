@@ -15,6 +15,7 @@ import {
 	setAgreementBody
 } from '#lib/server/ops/content/agreements.ts';
 import type { OpError } from '#lib/server/ops/errors.ts';
+import { pdfInflatedMax } from '#lib/server/pdf/inflation.ts';
 import { readPdfPageCount, readUpload, UploadRejected } from '#lib/server/upload.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -117,7 +118,11 @@ export const actions: Actions = {
 			if (upload.contentType === 'application/pdf') {
 				// The count itself is discarded: a template version has no column for
 				// it, and this route wants only the cap.
-				await readPdfPageCount(upload.bytes, getConfig().maxPdfPages);
+				await readPdfPageCount(
+					upload.bytes,
+					getConfig().maxPdfPages,
+					pdfInflatedMax(getConfig().maxUploadBytes)
+				);
 			}
 
 			const imported = await importAgreementBody(upload);

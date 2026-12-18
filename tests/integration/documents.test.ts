@@ -305,7 +305,7 @@ describe('document repository', () => {
 		const { documentId } = await seedPublishedDocument();
 		// The route persists exactly this value: the count `readPdfPageCount`
 		// computed to enforce the cap, never a second parse of the same bytes.
-		const pageCount = await readPdfPageCount(await blankPdf(3), 10);
+		const pageCount = await readPdfPageCount(await blankPdf(3), 10, 1024 * 1024);
 
 		await addDocumentFile(db, {
 			documentId,
