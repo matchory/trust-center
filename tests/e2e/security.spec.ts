@@ -533,3 +533,24 @@ test('a public page answers a stale session cookie without setting one', async (
 		expect.soft(response.headers()['set-cookie'], `${path} must set no cookie`).toBeUndefined();
 	}
 });
+
+// Console pages carry requester names, addresses and justifications. A 200
+// with no directive is one a shared cache may keep by heuristic (RFC 9111
+// §4.2.2), as the hook already says of 404s; the page data under the same
+// layout is no-store, and the HTML it renders must be too.
+test('a console page is never storable by a shared cache', async ({ page }) => {
+	await signInAsAdmin(page);
+	for (const path of [
+		'/en/admin',
+		'/en/admin/requests',
+		'/en/admin/grants',
+		'/en/admin/requesters',
+		'/en/admin/settings/access'
+	]) {
+		const response = await page.request.get(path, { maxRedirects: 0 });
+		expect.soft(response.status(), `${path} must render`).toBe(200);
+		expect
+			.soft(response.headers()['cache-control'] ?? '', `${path} cache-control`)
+			.toMatch(/no-store|private/);
+	}
+});

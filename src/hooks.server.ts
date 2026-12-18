@@ -408,6 +408,15 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 			response.headers.set('cache-control', 'no-store');
 		}
 
+		// The console, sign-in and consent answer with a staff member's view:
+		// requester names, addresses, justifications. The framework marks their
+		// page data `private, no-store` and not the HTML it renders, and with no
+		// directive a shared cache may keep a 200 by heuristic (RFC 9111
+		// §4.2.2; red-team F-12). A route that sets its own directive keeps it.
+		if (isStaffRoute(event.route.id) && !response.headers.has('cache-control')) {
+			response.headers.set('cache-control', 'private, no-store');
+		}
+
 		// On every answer of an agent route, the framework's own included, so a
 		// browser client can read a 405 or a 413 as well as a route's answers.
 		if (corsMethods) applyAgentCors(response.headers);

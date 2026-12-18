@@ -181,3 +181,49 @@ describe('handle: a stale staff cookie', () => {
 		expect(remove).toHaveBeenCalledWith('__Host-tc_staff_session', expect.anything());
 	});
 });
+
+describe('handle: console answers and shared caches', () => {
+	// A console page carries requester names and addresses; with no directive a
+	// shared cache may keep a 200 by heuristic (red-team F-12).
+	it.each([
+		['/de/admin/requests', '/(admin)/admin/requests'],
+		['/de/admin/grants', '/(admin)/admin/grants'],
+		['/de/admin/oauth/consent', '/(admin)/admin/oauth/consent'],
+		['/oauth/authorize', '/oauth/authorize'],
+		['/auth/login', '/auth/login']
+	])('marks %s private and no-store', async (path, id) => {
+		const handle = await loadHandle();
+
+		const response = await handle({
+			event: staffEvent(path, id, 'admin').event,
+			resolve: fakeResolve()
+		});
+
+		expect(response.headers.get('cache-control')).toBe('private, no-store');
+	});
+
+	it('keeps a directive the route set itself', async () => {
+		const handle = await loadHandle();
+		const resolve = vi.fn(
+			async () => new Response(null, { headers: { 'cache-control': 'no-store, max-age=0' } })
+		);
+
+		const response = await handle({
+			event: staffEvent('/de/admin/audit/export', '/(admin)/admin/audit/export', 'admin').event,
+			resolve
+		});
+
+		expect(response.headers.get('cache-control')).toBe('no-store, max-age=0');
+	});
+
+	it('leaves a portal page to its own directive', async () => {
+		const handle = await loadHandle();
+
+		const response = await handle({
+			event: staffEvent('/de', '/(portal)', undefined).event,
+			resolve: fakeResolve()
+		});
+
+		expect(response.headers.has('cache-control')).toBe(false);
+	});
+});
