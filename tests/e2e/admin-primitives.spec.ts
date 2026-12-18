@@ -245,9 +245,12 @@ test('a wide table scrolls to its last column in German at 900px', async ({ page
 
 	// A wheel, not `scrollLeft`: script can scroll an `overflow: hidden` box,
 	// a person cannot, and the person is who this is about.
-	await wrapper.hover();
-	await page.mouse.wheel(2000, 0);
-	await expect.poll(() => wrapper.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+	// Repeated, because a wheel that lands before the page settles scrolls nothing.
+	await expect(async () => {
+		await wrapper.hover();
+		await page.mouse.wheel(2000, 0);
+		expect(await wrapper.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+	}).toPass({ timeout: 10_000 });
 });
 
 test('a status badge stays on one line in German at 900px', async ({ page }) => {
