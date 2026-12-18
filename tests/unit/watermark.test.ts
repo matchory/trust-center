@@ -1,11 +1,14 @@
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { stampPdf } from '../../src/lib/server/delivery/watermark';
+import { PdfInflationRefused } from '../../src/lib/server/pdf/inflation';
 import { blankPdf, drawnText } from '../helpers/pdf';
 import { expectNoSensitiveAttributes, recordingSpans } from '../helpers/telemetry';
 
 const FONT_DIR = './assets/fonts';
 const DELIVERY_ID = '0123456789abcdef0123456789abcdef';
+/** Every stamp is bounded by what its content streams inflate to. */
+const BOUND = 64 * 1024 * 1024;
 
 const recipient = {
 	name: 'A Person',
@@ -19,7 +22,7 @@ const spans = recordingSpans();
 
 describe('stampPdf', () => {
 	it('returns a valid PDF with the same page count', async () => {
-		const stamped = await stampPdf(await blankPdf(3), FONT_DIR, recipient, DELIVERY_ID);
+		const stamped = await stampPdf(await blankPdf(3), FONT_DIR, recipient, DELIVERY_ID, BOUND);
 		const reloaded = await PDFDocument.load(stamped);
 
 		expect(reloaded.getPageCount()).toBe(3);
@@ -27,7 +30,7 @@ describe('stampPdf', () => {
 
 	it('embeds the recipient identity in the document text', async () => {
 		const drawn = await drawnText(
-			await stampPdf(await blankPdf(1), FONT_DIR, recipient, DELIVERY_ID)
+			await stampPdf(await blankPdf(1), FONT_DIR, recipient, DELIVERY_ID, BOUND)
 		);
 
 		expect(drawn).toContain('Acme GmbH');
@@ -39,12 +42,13 @@ describe('stampPdf', () => {
 		// The whole point of a per-recipient watermark: two copies of the same
 		// document must not be interchangeable.
 		const source = await blankPdf(1);
-		const a = await stampPdf(source, FONT_DIR, recipient, DELIVERY_ID);
+		const a = await stampPdf(source, FONT_DIR, recipient, DELIVERY_ID, BOUND);
 		const b = await stampPdf(
 			source,
 			FONT_DIR,
 			{ ...recipient, email: 'other@acme.example' },
-			DELIVERY_ID
+			DELIVERY_ID,
+			BOUND
 		);
 
 		expect(Buffer.from(a).equals(Buffer.from(b))).toBe(false);
@@ -52,7 +56,7 @@ describe('stampPdf', () => {
 
 	it('rejects bytes that are not a PDF rather than emitting a broken file', async () => {
 		await expect(
-			stampPdf(new Uint8Array([1, 2, 3]), FONT_DIR, recipient, DELIVERY_ID)
+			stampPdf(new Uint8Array([1, 2, 3]), FONT_DIR, recipient, DELIVERY_ID, BOUND)
 		).rejects.toThrow();
 	});
 
@@ -60,7 +64,7 @@ describe('stampPdf', () => {
 		// Cheap proof that content was actually added: a stamper that silently
 		// returned its input would pass every assertion above this one.
 		const source = await blankPdf(1);
-		const stamped = await stampPdf(source, FONT_DIR, recipient, DELIVERY_ID);
+		const stamped = await stampPdf(source, FONT_DIR, recipient, DELIVERY_ID, BOUND);
 
 		expect(stamped.byteLength).toBeGreaterThan(source.byteLength);
 	});
@@ -78,7 +82,8 @@ describe('stampPdf', () => {
 				at: new Date('2026-06-01T00:00:00Z'),
 				notice: 'Vertraulich'
 			},
-			DELIVERY_ID
+			DELIVERY_ID,
+			BOUND
 		);
 
 		expect(await drawnText(stamped)).toContain('Šimon Čech');
@@ -88,7 +93,7 @@ describe('stampPdf', () => {
 		// The degradation pass must be invisible on the overwhelming majority of
 		// stamps: this is the whole footer, character for character.
 		const drawn = await drawnText(
-			await stampPdf(await blankPdf(1), FONT_DIR, recipient, DELIVERY_ID)
+			await stampPdf(await blankPdf(1), FONT_DIR, recipient, DELIVERY_ID, BOUND)
 		);
 
 		expect(drawn.split('\n')).toContain(
@@ -111,7 +116,8 @@ describe('stampPdf', () => {
 				at: new Date('2026-06-01T00:00:00Z'),
 				notice: '機密'
 			},
-			DELIVERY_ID
+			DELIVERY_ID,
+			BOUND
 		);
 
 		const drawn = await drawnText(stamped);
@@ -123,7 +129,13 @@ describe('stampPdf', () => {
 
 	it('keeps the part of a name the face can draw', async () => {
 		const drawn = await drawnText(
-			await stampPdf(await blankPdf(), FONT_DIR, { ...recipient, name: 'Li 李 Wei' }, DELIVERY_ID)
+			await stampPdf(
+				await blankPdf(),
+				FONT_DIR,
+				{ ...recipient, name: 'Li 李 Wei' },
+				DELIVERY_ID,
+				BOUND
+			)
 		);
 
 		expect(drawn).toContain('Li [U+674E] Wei');
@@ -142,7 +154,8 @@ describe('stampPdf', () => {
 					company: 'محمد',
 					notice: '🙂'
 				},
-				DELIVERY_ID
+				DELIVERY_ID,
+				BOUND
 			)
 		);
 
@@ -154,7 +167,7 @@ describe('stampPdf', () => {
 		// failed download: the email local part is the weaker identifier that is
 		// always there.
 		const drawn = await drawnText(
-			await stampPdf(await blankPdf(), FONT_DIR, { ...recipient, name: '' }, DELIVERY_ID)
+			await stampPdf(await blankPdf(), FONT_DIR, { ...recipient, name: '' }, DELIVERY_ID, BOUND)
 		);
 
 		expect(drawn).toContain('a.person · Acme GmbH · a.person@acme.example');
@@ -167,7 +180,8 @@ describe('stampPdf', () => {
 				await blankPdf(),
 				FONT_DIR,
 				{ ...recipient, name: 'N'.repeat(5000) },
-				DELIVERY_ID
+				DELIVERY_ID,
+				BOUND
 			)
 		);
 
@@ -179,11 +193,28 @@ describe('stampPdf', () => {
 		// Cropping the stamped page out is the obvious attack on a first-page
 		// watermark, so each page carries its own.
 		const drawn = await drawnText(
-			await stampPdf(await blankPdf(3), FONT_DIR, recipient, DELIVERY_ID)
+			await stampPdf(await blankPdf(3), FONT_DIR, recipient, DELIVERY_ID, BOUND)
 		);
 
 		// Twice a page: the band and the footer.
 		expect(drawn.split('a.person@acme.example').length - 1).toBe(6);
+	});
+});
+
+describe('stampPdf bound', () => {
+	it('refuses page content that inflates past the bound before holding it', async () => {
+		const pdf = await PDFDocument.create();
+		const page = pdf.addPage();
+		const spaces = new Uint8Array(4 * 1024 * 1024).fill(0x20);
+		page.node.set(PDFName.of('Contents'), pdf.context.register(pdf.context.flateStream(spaces)));
+		const bytes = await pdf.save();
+
+		await expect(
+			stampPdf(bytes, FONT_DIR, recipient, DELIVERY_ID, 1024 * 1024)
+		).rejects.toBeInstanceOf(PdfInflationRefused);
+		await expect(stampPdf(bytes, FONT_DIR, recipient, DELIVERY_ID, BOUND)).resolves.toBeInstanceOf(
+			Uint8Array
+		);
 	});
 });
 
@@ -193,7 +224,7 @@ describe('stampPdf telemetry', () => {
 	// the span with the most dangerous neighbours: `recipient` carries a name,
 	// a company and an email, and every one of them is forbidden (spec §8).
 	it('emits a span with the page count and nothing about the recipient', async () => {
-		await stampPdf(await blankPdf(3), FONT_DIR, recipient, DELIVERY_ID);
+		await stampPdf(await blankPdf(3), FONT_DIR, recipient, DELIVERY_ID, BOUND);
 
 		const finished = spans();
 		expect(finished).toHaveLength(1);

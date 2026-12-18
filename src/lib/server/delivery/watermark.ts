@@ -1,5 +1,4 @@
 import {
-	decodePDFRawStream,
 	degrees,
 	PDFArray,
 	PDFDocument,
@@ -12,6 +11,7 @@ import {
 	type PDFPage
 } from 'pdf-lib';
 import { embedFace } from '../pdf/fonts';
+import { decodeWithinBounds, loadPdfWithinBounds } from '../pdf/inflation';
 import { coverageOf, degradeToCoverage, fitSize } from '../pdf/text';
 import { withSpan } from '../telemetry';
 import type { Span } from '@opentelemetry/api';
@@ -44,10 +44,11 @@ export async function stampPdf(
 	source: Uint8Array | PDFDocument,
 	fontDir: string,
 	recipient: WatermarkRecipient,
-	deliveryId: string
+	deliveryId: string,
+	maxInflatedBytes: number
 ): Promise<Uint8Array> {
 	return withSpan('document watermark', {}, (span) =>
-		stamp(source, fontDir, recipient, deliveryId, span)
+		stamp(source, fontDir, recipient, deliveryId, maxInflatedBytes, span)
 	);
 }
 
@@ -62,12 +63,16 @@ async function stamp(
 	fontDir: string,
 	recipient: WatermarkRecipient,
 	deliveryId: string,
+	maxInflatedBytes: number,
 	span: Span
 ): Promise<Uint8Array> {
 	// `ignoreEncryption` is deliberately NOT set: a document we cannot fully
 	// parse is one we cannot prove we stamped, and a silently unstamped gated
 	// download is worse than a failed one.
-	const pdf = source instanceof PDFDocument ? source : await PDFDocument.load(source);
+	const pdf =
+		source instanceof PDFDocument ? source : await loadPdfWithinBounds(source, maxInflatedBytes);
+	// Merging decodes every page's content, which loading never did, so it has a bound of its own.
+	const budget = { left: maxInflatedBytes };
 	span.setAttribute('document.pages', pdf.getPageCount());
 	// The same embedded typeface the record PDF draws with. A standard font is
 	// WinAnsi-only, and the name it could not encode is exactly the one this
@@ -135,7 +140,7 @@ async function stamp(
 			opacity: 0.85
 		});
 
-		for (const ref of mergeContents(page, deliveryId)) replaced.add(ref);
+		for (const ref of mergeContents(page, deliveryId, budget)) replaced.add(ref);
 	}
 	// After every page, because two pages may share a content stream.
 	for (const ref of replaced) pdf.context.delete(ref);
@@ -153,7 +158,7 @@ async function stamp(
  * that can be dropped on its own; the delivery id rides along as a comment. Returns the streams
  * it replaced, which must be deleted: re-pointing `/Contents` at them restores the unstamped page.
  */
-function mergeContents(page: PDFPage, deliveryId: string): PDFRef[] {
+function mergeContents(page: PDFPage, deliveryId: string, budget: { left: number }): PDFRef[] {
 	const { node, doc } = page;
 	const contents = node.Contents();
 	const refs =
@@ -162,8 +167,11 @@ function mergeContents(page: PDFPage, deliveryId: string): PDFRef[] {
 	const parts: Uint8Array[] = [new TextEncoder().encode(`% ${deliveryId}\n`)];
 	for (const ref of refs) {
 		const stream = doc.context.lookup(ref);
-		if (stream instanceof PDFRawStream) parts.push(decodePDFRawStream(stream).decode());
-		else if (stream instanceof PDFFlateStream) parts.push(stream.getUnencodedContents());
+		if (stream instanceof PDFRawStream) {
+			const decoded = decodeWithinBounds(stream, budget.left);
+			budget.left -= decoded.byteLength;
+			parts.push(decoded);
+		} else if (stream instanceof PDFFlateStream) parts.push(stream.getUnencodedContents());
 		else throw new Error('A page content entry is not a stream.');
 		// Content streams are split only at token boundaries, so a newline between them is safe.
 		parts.push(new Uint8Array([0x0a]));

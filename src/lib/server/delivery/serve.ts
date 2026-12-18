@@ -295,9 +295,24 @@ export async function deliverGatedFile(
 				const source = new Uint8Array(await new Response(stream).arrayBuffer());
 				// The upload's bound again, for files stored before uploads were bounded; the error
 				// names the file so an operator knows which to replace.
-				let document;
 				try {
-					document = await loadPdfWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
+					const document = await loadPdfWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
+					return await stampPdf(
+						document,
+						config.ndaFontDir,
+						{
+							name: requester.name,
+							company: requester.company,
+							email: requester.email,
+							at: input.at ?? new Date(),
+							notice: m.download_confidentiality_notice(
+								{},
+								{ locale: assertIsLocale(input.locale) }
+							)
+						},
+						deliveryId,
+						pdfInflatedMax(config.maxUploadBytes)
+					);
 				} catch (cause) {
 					if (!(cause instanceof PdfInflationRefused)) throw cause;
 					throw new Error(
@@ -305,19 +320,6 @@ export async function deliverGatedFile(
 						{ cause }
 					);
 				}
-
-				return stampPdf(
-					document,
-					config.ndaFontDir,
-					{
-						name: requester.name,
-						company: requester.company,
-						email: requester.email,
-						at: input.at ?? new Date(),
-						notice: m.download_confidentiality_notice({}, { locale: assertIsLocale(input.locale) })
-					},
-					deliveryId
-				);
 			}
 		);
 	} catch (cause) {
