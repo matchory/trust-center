@@ -1,6 +1,27 @@
-import { describe, expect, it } from 'vitest';
+import mammoth from 'mammoth';
+import { describe, expect, it, vi } from 'vitest';
+import { IMPORT_TYPES, importAgreementBody } from '../../src/lib/server/nda/import';
+import { UploadRejected } from '../../src/lib/server/upload';
 import { boundedParse, CHILD_HEAP_MB, type BoundedRun } from '../helpers/bounded-child';
-import { mergeRangeXlsx, patchedXlsx } from '../helpers/bombs';
+import {
+	denseDocx,
+	inflatingDocx,
+	mergeRangeXlsx,
+	patchedXlsx
+} from '../helpers/bombs';
+
+// The converter is replaced, so nothing in this process ever inflates the
+// agreement below: what is under test is whether the import refuses it before
+// the converter is reached, and a real converter would be the thing that
+// exhausts memory if it does not.
+vi.mock('mammoth', () => ({
+	default: {
+		convertToHtml: vi.fn(async () => ({
+			value: '<p>Mutual non-disclosure agreement</p>',
+			messages: []
+		}))
+	}
+}));
 
 /**
  * Each pathological parse runs in a child process with a heap of
@@ -89,4 +110,32 @@ describe('an upload that inflates far beyond its size is refused before it is pa
 		expect(run.result?.name).toBe('WorkbookRefused');
 		expect(run.ms).toBeLessThan(REFUSAL_MS);
 	}, 60_000);
+
+	it('refuses an agreement DOCX that unpacks to 64 MB before converting it', async () => {
+		const bytes = await inflatingDocx(64);
+		expect(bytes.byteLength).toBeLessThan(1024 * 1024);
+
+		const imported = importAgreementBody({
+			filename: 'nda.docx',
+			contentType: IMPORT_TYPES[1],
+			bytes
+		});
+
+		await expect(imported).rejects.toBeInstanceOf(UploadRejected);
+		expect(mammoth.convertToHtml).not.toHaveBeenCalled();
+	});
+
+	it('refuses an agreement DOCX whose markup is dense, inside the byte bound', async () => {
+		// A few megabytes unpacked, but a node per element for mammoth to build.
+		const bytes = await denseDocx(150_000);
+
+		const imported = importAgreementBody({
+			filename: 'nda.docx',
+			contentType: IMPORT_TYPES[1],
+			bytes
+		});
+
+		await expect(imported).rejects.toBeInstanceOf(UploadRejected);
+		expect(mammoth.convertToHtml).not.toHaveBeenCalled();
+	});
 });
