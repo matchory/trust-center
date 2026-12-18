@@ -35,6 +35,16 @@ export type ServiceActor = {
 
 export type Actor = StaffActor | ServiceActor;
 
+/**
+ * What a confirmed pending action adds to the operation's audit event.
+ * `confirmedBy` need not be the event's actor: an admin may confirm anyone's.
+ */
+export type Confirmation = {
+	confirmedVia: ConfirmedVia;
+	confirmedBy: string;
+	pendingActionId: string;
+};
+
 export interface OpContext {
 	/** The transaction the operation runs in. */
 	db: Db;
@@ -42,7 +52,7 @@ export interface OpContext {
 	now: Date;
 	locale: string;
 	/** Set when a person confirmed an agent's pending action, for the audit meta. */
-	confirmedVia?: ConfirmedVia;
+	confirmation?: Confirmation;
 	/**
 	 * The calling transport's address and user agent, for the audit event: the
 	 * browser's in the console, the agent's client's through OAuth (spec §Audit

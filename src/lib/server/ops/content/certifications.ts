@@ -258,7 +258,7 @@ export const updateCertificationOp = defineOperation({
 			meta: {
 				...meta,
 				name: input.framework,
-				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+				...ctx.confirmation
 			}
 		});
 		return adminShape(ctx.db, input.id);
@@ -331,10 +331,7 @@ export const deleteCertificationOp = defineOperation({
 			action: 'certification.deleted',
 			...audited(ctx, input.id),
 			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
-			meta:
-				name || ctx.confirmedVia
-					? { name, ...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia }) }
-					: undefined
+			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
 		});
 		return { deleted: true as const };
 	}

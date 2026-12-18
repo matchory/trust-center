@@ -627,3 +627,66 @@ describe('branding action: fonts and dark logo', () => {
 		expect(JSON.stringify(meta)).not.toContain('acme.example');
 	});
 });
+
+describe('GET /api/branding/logo', () => {
+	it('serves a stored SVG logo so that opening it directly cannot run script', async () => {
+		const { getStorage, newStorageKey } = await modules();
+		const key = newStorageKey();
+		await getStorage().put(
+			key,
+			new TextEncoder().encode(
+				'<svg xmlns="http://www.w3.org/2000/svg"><script>parent.x = 1</script></svg>'
+			)
+		);
+		await setBrandingTo({ logoStorageKey: key, logoContentType: 'image/svg+xml' });
+		const { GET } = await import('../../src/routes/api/branding/logo/+server');
+
+		const response = (await GET(
+			Object.assign(fakeRequestEvent({ params: {} }), { setHeaders: () => {} }) as never
+		)) as Response;
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+		expect(response.headers.get('content-security-policy') ?? '').toMatch(
+			/sandbox|script-src 'none'|default-src 'none'/
+		);
+	});
+});
+
+describe('branding in page data', () => {
+	it('carries no storage key, only whether a logo or a weight is there', async () => {
+		const keys = {
+			logo: 'aa/aa/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+			dark: 'bb/bb/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+			font: 'cc/cc/cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+		};
+		await setBrandingTo({
+			logoStorageKey: keys.logo,
+			logoContentType: 'image/png',
+			darkLogoStorageKey: keys.dark,
+			darkLogoContentType: 'image/png',
+			fonts: { '400': { storageKey: keys.font, contentType: 'font/woff2', sha256: 'e'.repeat(64) } }
+		});
+		const root = await import('../../src/routes/+layout.server');
+		const settings = await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
+
+		const pages = {
+			root: await root.load(
+				fakeRequestEvent({
+					params: {},
+					locals: { locale: 'en', pathLocale: 'en' },
+					url: 'https://trust.example.com/en'
+				}) as never
+			),
+			settings: await settings.load(fakeRequestEvent({ params: {} }) as never)
+		};
+
+		for (const [name, data] of Object.entries(pages)) {
+			const serialised = JSON.stringify(data);
+			for (const key of Object.values(keys)) {
+				expect.soft(serialised.includes(key) ? key : null, name).toBeNull();
+			}
+			expect.soft(serialised, name).toContain('"hasLogo":true');
+		}
+	});
+});

@@ -6,6 +6,7 @@ import { getDb } from '../db/instance';
 import { document, documentFile } from '../db/schema';
 import { getConfig } from '../config';
 import { clientIp, limiterAddress } from '../http/client-ip';
+import { STORED_BYTES_CSP } from '../http/stored-bytes';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { getStorage, StorageObjectNotFound } from '../storage';
 import { withSpan } from '../telemetry';
@@ -174,12 +175,16 @@ export function fileResponse(
 			// one on our behalf. This costs bandwidth and buys the audit trail
 			// the product exists to provide.
 			'cache-control': 'no-store',
-			'x-content-type-options': 'nosniff'
+			'x-content-type-options': 'nosniff',
+			'content-security-policy': STORED_BYTES_CSP
 		}
 	});
 }
 
-/** The published file at one of the declared tiers, or nothing. */
+/**
+ * The current file of a published document at one of the declared tiers, or
+ * nothing. A replaced file was withdrawn, so its old id answers as unknown.
+ */
 async function findFile(db: Db, fileId: string, tiers: readonly DocumentTier[]) {
 	const [row] = await db
 		.select({
@@ -197,7 +202,12 @@ async function findFile(db: Db, fileId: string, tiers: readonly DocumentTier[]) 
 		.from(documentFile)
 		.innerJoin(document, eq(documentFile.documentId, document.id))
 		.where(
-			and(eq(documentFile.id, fileId), publishedDocument(), inArray(document.tier, [...tiers]))
+			and(
+				eq(documentFile.id, fileId),
+				eq(documentFile.isCurrent, true),
+				publishedDocument(),
+				inArray(document.tier, [...tiers])
+			)
 		)
 		.limit(1);
 

@@ -57,6 +57,16 @@ const schema = z.object({
 
 export type Branding = z.infer<typeof schema>;
 
+export function pageBranding(branding: Branding) {
+	const { logoStorageKey, darkLogoStorageKey, fonts, ...rest } = branding;
+	return {
+		...rest,
+		hasLogo: logoStorageKey !== null,
+		hasDarkLogo: darkLogoStorageKey !== null,
+		fontWeights: FONT_WEIGHTS.filter((weight) => fonts[weight] !== undefined)
+	};
+}
+
 /** Throws on invalid input rather than silently defaulting: a stored value
  * that fails validation is a configuration error an operator must see. */
 export function parseBranding(value: unknown): Branding {

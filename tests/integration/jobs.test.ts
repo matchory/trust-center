@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../../src/lib/server/db';
 import {
 	accessRequest,
+	outboundEmail,
 	requesterSession,
 	staffSession,
 	staffUser
@@ -178,6 +179,71 @@ describe('sweepUnverifiedRequests', () => {
 		expect(
 			await db.select().from(accessRequest).where(eq(accessRequest.id, verified!.id))
 		).toHaveLength(1);
+	});
+
+	it('blanks a swept request’s confirmation mail and leaves one a live request needs', async () => {
+		const { sweepUnverifiedRequests } = await import('../../src/lib/server/jobs');
+		const gone = `gone-${randomUUID()}@acme.example`;
+		const again = `again-${randomUUID()}@acme.example`;
+		const old = new Date(Date.now() - 48 * 60 * 60 * 1000);
+
+		const requests = await db
+			.insert(accessRequest)
+			.values([
+				{ status: 'unverified', submittedEmail: gone, createdAt: old },
+				{ status: 'unverified', submittedEmail: again, createdAt: old },
+				{ status: 'unverified', submittedEmail: again }
+			])
+			.returning({ id: accessRequest.id });
+		// Far in the future, so no other file's drain claims them.
+		const later = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+		const mails = await db
+			.insert(outboundEmail)
+			.values(
+				[gone, again].map((to) => ({
+					to,
+					template: 'verify_request',
+					locale: 'en',
+					payload: { url: 'https://trust.example.test/en/access/verify?token=x' },
+					nextAttemptAt: later
+				}))
+			)
+			.returning({ id: outboundEmail.id });
+
+		try {
+			await sweepUnverifiedRequests(db, 30);
+
+			const after = await db
+				.select({ id: outboundEmail.id, to: outboundEmail.to, status: outboundEmail.status })
+				.from(outboundEmail)
+				.where(
+					inArray(
+						outboundEmail.id,
+						mails.map((mail) => mail.id)
+					)
+				);
+			expect(after.find((mail) => mail.id === mails[0]!.id)).toMatchObject({
+				to: '',
+				status: 'failed'
+			});
+			expect(after.find((mail) => mail.id === mails[1]!.id)).toMatchObject({
+				to: again,
+				status: 'pending'
+			});
+		} finally {
+			await db.delete(outboundEmail).where(
+				inArray(
+					outboundEmail.id,
+					mails.map((mail) => mail.id)
+				)
+			);
+			await db.delete(accessRequest).where(
+				inArray(
+					accessRequest.id,
+					requests.map((row) => row.id)
+				)
+			);
+		}
 	});
 });
 

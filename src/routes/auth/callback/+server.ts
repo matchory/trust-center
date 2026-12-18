@@ -6,7 +6,7 @@ import {
 	OIDC_RETURN_COOKIE,
 	OIDC_STATE_COOKIE,
 	OIDC_VERIFIER_COOKIE,
-	oidcFlowCookieOptions
+	OIDC_FLOW_COOKIE_OPTIONS
 } from '#lib/server/auth/oidc.ts';
 import { extractGroups, mapRole } from '#lib/server/auth/roles.ts';
 import {
@@ -102,9 +102,9 @@ export const GET: RequestHandler = async (event) => {
 	// browser's to send, and only a console path may come back out of it.
 	const returnTo = safeReturnPath(cookies.get(OIDC_RETURN_COOKIE) ?? null);
 
-	cookies.delete(OIDC_STATE_COOKIE, oidcFlowCookieOptions());
-	cookies.delete(OIDC_VERIFIER_COOKIE, oidcFlowCookieOptions());
-	cookies.delete(OIDC_RETURN_COOKIE, oidcFlowCookieOptions());
+	cookies.delete(OIDC_STATE_COOKIE, OIDC_FLOW_COOKIE_OPTIONS);
+	cookies.delete(OIDC_VERIFIER_COOKIE, OIDC_FLOW_COOKIE_OPTIONS);
+	cookies.delete(OIDC_RETURN_COOKIE, OIDC_FLOW_COOKIE_OPTIONS);
 
 	// Compared here as well as by openid-client, which would refuse a mismatch
 	// too, but as an opaque "invalid response" indistinguishable from a forged

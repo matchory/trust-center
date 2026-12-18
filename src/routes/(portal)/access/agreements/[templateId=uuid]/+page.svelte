@@ -62,7 +62,11 @@
 		<div class="max-w-[420px]">
 			<PortalField
 				label={m.agreement_typed_name()}
-				error={form?.nameRequired ? m.agreement_typed_name_required() : null}
+				error={form?.nameRequired
+					? m.agreement_typed_name_required()
+					: form?.nameControl
+						? m.portal_error_control_characters()
+						: null}
 				errorTestid="agreement-name-required"
 			>
 				{#snippet children({ id, describedBy, invalid })}
@@ -86,7 +90,7 @@
 			<FieldError data-testid="agreement-moved">
 				{m.agreement_moved()}
 			</FieldError>
-		{:else if form?.failed && !form?.nameRequired}
+		{:else if form?.failed && !form?.nameRequired && !form?.nameControl}
 			<FieldError data-testid="agreement-error">
 				{m.agreement_unavailable()}
 			</FieldError>

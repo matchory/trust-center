@@ -1412,6 +1412,7 @@
 	"portal_request_again": "Schon bestätigt oder eingeladen?",
 	"portal_request_again_link": "Anmeldelink anfordern",
 	"portal_request_email_hint": "An diese Adresse senden wir einen Bestätigungslink.",
+	"portal_error_control_characters": "Dieses Feld enthält Zeichen, die es nicht aufnehmen kann.",
 	"portal_request_error_purpose": "Höchstens 2.000 Zeichen.",
 	"portal_request_error_scope": "Bitte wählen Sie mindestens eine Option.",
 	"portal_request_everything_description": "Alle vertraulichen Dokumente, die für Ihr Unternehmen freigegeben werden können.",

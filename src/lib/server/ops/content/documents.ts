@@ -319,7 +319,7 @@ export const updateDocumentOp = defineOperation({
 				tier,
 				position,
 				groupIds,
-				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+				...ctx.confirmation
 			}
 		});
 		return shape;
@@ -424,7 +424,7 @@ export const setDocumentStatus = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				status: input.status,
-				...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+				...ctx.confirmation
 			}
 		});
 		return adminShape(ctx.db, input.id);
@@ -634,7 +634,7 @@ export const uploadDocumentFile = defineOperation({
 					locale: input.locale,
 					sha256: stored.sha256,
 					filename: file.filename,
-					...(ctx.confirmedVia && { confirmedVia: ctx.confirmedVia })
+					...ctx.confirmation
 				}
 			});
 			const [row] = await ctx.db
@@ -716,7 +716,7 @@ export const deleteDocumentFileOp = defineOperation({
 			actor: actorToAudit(ctx.actor),
 			ip: ctx.ip,
 			ua: ctx.ua,
-			confirmedVia: ctx.confirmedVia
+			confirmation: ctx.confirmation
 		});
 		if (key === null) throw new OpError('not_found');
 		ctx.discard([key]);
