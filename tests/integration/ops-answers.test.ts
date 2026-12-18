@@ -339,6 +339,44 @@ describe('answer operations', () => {
 		expect(event).toMatchObject({ meta: { published: true, confirmedVia: 'console' } });
 	});
 
+	it("an admin confirming another person's agent publish is named on the answer's own events", async () => {
+		const { confirmPendingAction, db, schema } = await modules();
+		const owner = await person();
+		const admin = await person();
+		await db.update(schema.staffUser).set({ role: 'admin' }).where(eq(schema.staffUser.id, admin));
+		const agent = await agentOf(owner);
+		const created = await newAnswer(agent);
+		const refusal = (await caught(
+			run('answers.update', agent, updateInput(created, { published: true, position: 0 }))
+		)) as { code: string; pendingActionId: string };
+		expect(refusal.code).toBe('confirmation_required');
+
+		const decided = await confirmPendingAction(db, {
+			id: refusal.pendingActionId,
+			staffId: admin,
+			via: 'console'
+		});
+		expect(decided.outcome).toBe('confirmed');
+
+		// The publication record is what "who published this?" is answered from
+		// (the answer's history, an activity consumer filtering by subject), so it
+		// names the person who approved it, not only the person whose agent asked.
+		// Either the actor column or a confirmer recorded beside the agent's person
+		// satisfies this; the adjacent pending_action.confirmed row does not.
+		const written = [
+			...(await events('answer.updated', created.id)),
+			...(await events('answer.published', created.id))
+		];
+		expect(written.length).toBeGreaterThan(0);
+		for (const event of written) {
+			const meta = (event.meta ?? {}) as Record<string, unknown>;
+			expect({
+				action: event.action,
+				confirmer: event.actorId === admin ? admin : meta.confirmedBy
+			}).toEqual({ action: event.action, confirmer: admin });
+		}
+	});
+
 	it('changing the tier of an unpublished answer through an agent runs; of a published one needs confirmation', async () => {
 		const id = await person();
 		const agent = await agentOf(id);

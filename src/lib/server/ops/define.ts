@@ -35,6 +35,21 @@ export type ServiceActor = {
 
 export type Actor = StaffActor | ServiceActor;
 
+/**
+ * What a confirmed pending action adds to the operation's own audit event. The
+ * event's actor stays the grant's person with the agent beside them, since it
+ * is their agent's change; `confirmedBy` is the staff member who approved it,
+ * who need not be that person (an admin may confirm anyone's), and
+ * `pendingActionId` ties the event to the request it carried out. Without the
+ * two, "who published this?" read from the content's own event named a person
+ * who never approved it.
+ */
+export type Confirmation = {
+	confirmedVia: ConfirmedVia;
+	confirmedBy: string;
+	pendingActionId: string;
+};
+
 export interface OpContext {
 	/** The transaction the operation runs in. */
 	db: Db;
@@ -42,7 +57,7 @@ export interface OpContext {
 	now: Date;
 	locale: string;
 	/** Set when a person confirmed an agent's pending action, for the audit meta. */
-	confirmedVia?: ConfirmedVia;
+	confirmation?: Confirmation;
 	/**
 	 * The calling transport's address and user agent, for the audit event: the
 	 * browser's in the console, the agent's client's through OAuth (spec §Audit
