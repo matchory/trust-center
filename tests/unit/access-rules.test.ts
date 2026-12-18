@@ -224,7 +224,7 @@ describe('decideFromRules', () => {
 	it('keeps both tiers now that the phase honours them', () => {
 		// `nda` used to be dropped here, because nothing could record an
 		// acceptance. It is kept now — what stops a pattern match handing out
-		// gated documents is `blanketNeedsAHuman` in verify.ts, which sends a
+		// gated documents is `scopeNeedsAHuman` in verify.ts, which sends a
 		// blanket carrying an agreement to a person instead of dropping the tier
 		// and quietly granting the rest.
 		const decision = decideFromRules(

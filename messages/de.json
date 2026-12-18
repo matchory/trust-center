@@ -825,7 +825,7 @@
 	"admin_rule_pattern_hint": "acme.example oder *.acme.example für ihre Subdomains. *.acme.example schließt acme.example selbst nicht ein.",
 	"admin_rule_tier_nda_pending": "wird zur Prüfung vorgelegt statt automatisch angenommen",
 	"admin_rule_tiers": "Zugangsstufen",
-	"admin_rule_tiers_hint": "Gilt nur für die automatische Annahme. Freigegeben werden die angefragten Dokumente und, falls angefragt, alle Dokumente der gewählten Zugangsstufen.",
+	"admin_rule_tiers_hint": "Gilt nur für die automatische Annahme. Freigegeben werden die angefragten Dokumente der gewählten Zugangsstufen und, falls angefragt, alle Dokumente dieser Stufen. Eine Anfrage nach einem Dokument einer anderen Stufe wird zur Prüfung vorgelegt.",
 	"admin_rules_intro": "Eine Regel entscheidet über eine Anfrage anhand der E-Mail-Domain, sobald die Adresse bestätigt ist. Passt keine Regel, geht die Anfrage zur Prüfung.",
 	"admin_save": "Speichern",
 	"admin_saved": "Gespeichert.",

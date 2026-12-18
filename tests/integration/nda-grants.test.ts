@@ -7,7 +7,7 @@ import {
 	grantedDocuments
 } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
-import { decideRequest } from '../../src/lib/server/access/requests';
+import { decideRequest, DecisionRejected } from '../../src/lib/server/access/requests';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -88,6 +88,18 @@ beforeEach(async () => {
 	await db.delete(ndaTemplate);
 	await db.delete(requester);
 });
+
+/** A request-tier document whose one group carries this agreement. */
+async function documentCarrying(templateId: string): Promise<string> {
+	const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
+	const groupId = await createGroup(db, {
+		slug: `carries-${randomUUID().slice(0, 8)}`,
+		position: 0,
+		ndaTemplateId: templateId
+	});
+	await setDocumentGroups(db, documentId, [groupId]);
+	return documentId;
+}
 
 /**
  * What the unit tests cannot reach: that the *rows* handed to `proposeFrom`
@@ -286,7 +298,7 @@ describe('recording what a grant is waiting on', () => {
 
 	it('mints a live grant when every requirement is waived', async () => {
 		// Nothing is outstanding, so nothing is waited on. The clock starts now.
-		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
+		const documentId = await documentCarrying(acme);
 		const requestId = await seedRequest(db, { requesterId });
 
 		const { status, grantId } = await decideRequest(db, {
@@ -310,8 +322,35 @@ describe('recording what a grant is waiting on', () => {
 		expect(row?.acceptanceDueAt).toBeNull();
 	});
 
+	it('refuses a waiver of an agreement the decided scope does not carry', async () => {
+		// A waiver is a recorded decision, so one about an agreement the grant
+		// holds nothing behind is refused rather than stored or dropped.
+		const documentId = await documentCarrying(acme);
+		const requestId = await seedRequest(db, { requesterId });
+
+		await expect(
+			decideRequest(db, {
+				requestId,
+				staffUserId: staffId,
+				decision: 'approve',
+				documentIds: [documentId],
+				tiers: [],
+				groupIds: [],
+				termDays: 30,
+				reason: null,
+				requirements: [{ templateId: bosch, disposition: 'waived', reason: 'on paper' }],
+				acceptanceDueDays: 14,
+				locales: LOCALES,
+				acceptanceScope: 'person'
+			})
+		).rejects.toBeInstanceOf(DecisionRejected);
+		expect(
+			await db.select().from(accessGrant).where(eq(accessGrant.requestId, requestId))
+		).toHaveLength(0);
+	});
+
 	it('mints an inert grant with a deadline when a requirement stands', async () => {
-		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
+		const documentId = await documentCarrying(acme);
 		const requestId = await seedRequest(db, { requesterId });
 
 		const { grantId } = await decideRequest(db, {
@@ -323,7 +362,8 @@ describe('recording what a grant is waiting on', () => {
 			groupIds: [],
 			termDays: 30,
 			reason: null,
-			requirements: [{ templateId: acme, disposition: 'required', reason: null }],
+			// What a stale form posts: the requirement is recomputed, not read here.
+			requirements: [],
 			acceptanceDueDays: 14,
 			locales: LOCALES,
 			acceptanceScope: 'person'
@@ -418,7 +458,7 @@ describe('activating what an acceptance completes', () => {
 		// made at approval, not a path of its own.
 		await accept();
 
-		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
+		const documentId = await documentCarrying(templateId);
 		const requestId = await seedRequest(db, { requesterId });
 
 		const { grantId } = await decideRequest(db, {

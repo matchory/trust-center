@@ -195,7 +195,7 @@ describe('verifyRequest', () => {
 		expect(String((queued[0]?.payload as { url?: string })?.url)).toContain(pending.requestId);
 
 		const domain = `quiet${Date.now()}.example`;
-		await db.insert(accessRule).values({ pattern: domain, action: 'auto_approve', priority: 10 });
+		await seedRule(db, { pattern: domain, priority: 10, tiers: ['request'] });
 		const approved = await submitFrom(domain);
 		await verify(approved.magicLinkToken, notify);
 
@@ -262,10 +262,11 @@ describe('what an auto-approval may hand out', () => {
 		expect(await grantTiers(db, (outcome as { grantId: string }).grantId)).toEqual(['request']);
 	});
 
-	it('still grants explicitly named documents when the rule permits no blanket', async () => {
-		// A rule with an empty set auto-approves explicit documents only. That is the
-		// useful shape: "auto-approve this domain, but never the blanket".
-		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: [] });
+	it('grants named documents at the rule tiers without a blanket', async () => {
+		// "Auto-approve this domain's requests for request-tier documents": the
+		// rule's tiers bound the documents a request names, and a request that
+		// asks for no blanket is handed none.
+		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: ['request'] });
 		const { magicLinkToken } = await submitFrom('acme.example', {
 			tiers: [],
 			documentIds: [docId]
@@ -273,11 +274,35 @@ describe('what an auto-approval may hand out', () => {
 
 		const outcome = await verify(magicLinkToken);
 
+		expect(outcome.ok && outcome.status).toBe('approved');
+		expect(await grantTiers(db, (outcome as { grantId: string }).grantId)).toEqual([]);
 		expect(
 			await grantedDocuments(db, (outcome as { requesterId: string }).requesterId, {
 				locales: LOCALES
 			})
 		).toHaveLength(1);
+	});
+
+	it('sends a request naming a document above the rule tiers to a person', async () => {
+		// The person naming the document is the unvetted requester, not staff, so
+		// a rule permitting no tier hands out no document either (red-team F-02).
+		// Not dropped from the grant: that would approve something other than
+		// what was asked, and nobody would see why.
+		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: [] });
+		const { requestId, magicLinkToken } = await submitFrom('acme.example', {
+			tiers: [],
+			documentIds: [docId]
+		});
+
+		const outcome = await verify(magicLinkToken);
+
+		expect(outcome.ok && outcome.status).toBe('pending');
+		expect(outcome.ok && outcome.grantId).toBeNull();
+		const [event] = await db
+			.select({ meta: auditEvent.meta })
+			.from(auditEvent)
+			.where(eq(auditEvent.subjectId, requestId));
+		expect(event?.meta).toMatchObject({ blockedBy: 'tier' });
 	});
 
 	it('refuses to auto-approve a blanket whose proposal carries an agreement', async () => {
@@ -299,6 +324,31 @@ describe('what an auto-approval may hand out', () => {
 		const { magicLinkToken } = await submitFrom('acme.example', {
 			tiers: ['request'],
 			documentIds: []
+		});
+
+		const outcome = await verify(magicLinkToken);
+
+		expect(outcome.ok && outcome.status).toBe('pending');
+		expect(outcome.ok && outcome.grantId).toBeNull();
+	});
+
+	it('refuses to auto-approve a named document whose group carries an agreement', async () => {
+		// The same rule asked of what the request names: the requester, not staff,
+		// chose those documents, so a pattern match may not hand out one an
+		// agreement gates either (red-team F-02).
+		const group = await createGroup(db, {
+			slug: `gated-${randomUUID().slice(0, 8)}`,
+			position: 0,
+			ndaTemplateId: (
+				await seedAgreement(db, { slug: `nda-${randomUUID().slice(0, 8)}`, locales: LOCALES })
+			).templateId
+		});
+		await setDocumentGroups(db, docId, [group]);
+
+		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: ['request'] });
+		const { magicLinkToken } = await submitFrom('acme.example', {
+			tiers: [],
+			documentIds: [docId]
 		});
 
 		const outcome = await verify(magicLinkToken);

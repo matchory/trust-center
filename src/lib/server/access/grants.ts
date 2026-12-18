@@ -7,6 +7,8 @@ import {
 	accessGrantNda,
 	accessGrantTier,
 	accessGroup,
+	accessRequest,
+	accessRequestDocument,
 	document,
 	documentGroup,
 	requester,
@@ -14,9 +16,17 @@ import {
 } from '../db/schema';
 import { groupByKey } from '../collections';
 import { validAcceptance } from '../nda/acceptance';
-import { DefaultTemplateMissing, proposeFrom } from '../nda/requirements';
+import { DefaultTemplateMissing, proposeFrom, proposeRequirements } from '../nda/requirements';
 import { acceptanceScope, defaultTemplateId } from '../nda/settings';
-import { grantGroups, grantTiers, PHASE_TIERS, setGrantGroups, setGrantTiers } from './scope';
+import {
+	grantGroups,
+	grantTiers,
+	PHASE_TIERS,
+	requestTiers,
+	setGrantGroups,
+	setGrantTiers
+} from './scope';
+import { OPEN_REQUEST_STATUSES } from '../../access-types';
 import type { ScopeTier } from '../../access-types';
 import type { GrantState } from '../../nda-types';
 import type { Db } from '../db';
@@ -536,6 +546,106 @@ export async function documentsAwaitingAcceptance(
 		);
 
 	return rows.map((row) => row.documentId);
+}
+
+/**
+ * Whether a live grant or an open request of this requester requires this agreement, so the
+ * agreement step is asked of a person rather than self-service (red-team F-02).
+ */
+export async function agreementOwed(
+	db: Db,
+	requesterId: string,
+	templateId: string,
+	now = new Date()
+): Promise<boolean> {
+	const [frozen] = await db
+		.select({ grantId: accessGrantNda.grantId })
+		.from(accessGrantNda)
+		.innerJoin(accessGrant, eq(accessGrant.id, accessGrantNda.grantId))
+		.where(
+			and(
+				eq(accessGrant.requesterId, requesterId),
+				eq(accessGrantNda.ndaTemplateId, templateId),
+				eq(accessGrantNda.disposition, 'required'),
+				grantIsLive(now)
+			)
+		)
+		.limit(1);
+	if (frozen) return true;
+
+	const defaultTemplate = await defaultTemplateId(db);
+	const requires = (scoped: Parameters<typeof proposeFrom>[0]): boolean => {
+		try {
+			return proposeFrom(scoped, { defaultTemplateId: defaultTemplate }).includes(templateId);
+		} catch (cause) {
+			// Nobody can be asked to sign an agreement that is not configured.
+			if (cause instanceof DefaultTemplateMissing) return false;
+			throw cause;
+		}
+	};
+
+	const conferred = foldConferred(
+		await conferredSelect(db, eq(accessGrant.requesterId, requesterId))
+	);
+	if (conferred.length > 0) {
+		const waived = new Set(
+			(
+				await db
+					.select({ grantId: accessGrantNda.grantId })
+					.from(accessGrantNda)
+					.where(
+						and(
+							inArray(
+								accessGrantNda.grantId,
+								conferred.map((row) => row.grantId)
+							),
+							eq(accessGrantNda.ndaTemplateId, templateId),
+							eq(accessGrantNda.disposition, 'waived')
+						)
+					)
+			).map((row) => row.grantId)
+		);
+
+		const owed = conferred.some(
+			(row) =>
+				!waived.has(row.grantId) &&
+				requires([{ id: row.documentId, tier: row.tier, groupTemplateIds: row.groupTemplateIds }])
+		);
+		if (owed) return true;
+	}
+
+	const open = await db
+		.select({ id: accessRequest.id })
+		.from(accessRequest)
+		.where(
+			and(
+				eq(accessRequest.requesterId, requesterId),
+				inArray(accessRequest.status, [...OPEN_REQUEST_STATUSES])
+			)
+		);
+
+	for (const request of open) {
+		const [named, tiers] = await Promise.all([
+			db
+				.select({ documentId: accessRequestDocument.documentId })
+				.from(accessRequestDocument)
+				.where(eq(accessRequestDocument.requestId, request.id)),
+			requestTiers(db, request.id)
+		]);
+
+		try {
+			const proposal = await proposeRequirements(
+				db,
+				{ documentIds: named.map((row) => row.documentId), tiers, groupIds: [] },
+				{ defaultTemplateId: defaultTemplate }
+			);
+			if (proposal.includes(templateId)) return true;
+		} catch (cause) {
+			if (!(cause instanceof DefaultTemplateMissing)) throw cause;
+		}
+	}
+
+	return false;
 }
 
 /** True when this requester may download this specific document. */

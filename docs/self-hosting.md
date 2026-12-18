@@ -578,8 +578,14 @@ exact domain (`acme.example`) or a single leading wildcard
 can reason about at decision time is worse than no rule. The action is
 `auto_approve`, `review`, or `deny`. A rule also names the **tiers** it may
 approve — whole tiers, ticked individually — which applies to `auto_approve`
-only; a rule that names none approves no blanket, and an address matching no
-rule becomes a pending request.
+only. The tiers bound the documents a request names as well as any blanket it
+asks for: a request naming a document at a tier the rule does not name goes to
+the queue rather than being approved without it, so a rule that names none
+approves no blanket and no document. An address matching no rule becomes a
+pending request. A rule never decides a request whose scope
+carries an agreement — an `nda`-tier document, or one in a group that carries
+an agreement, whether named or reached through a tier: that request goes to the
+queue for a person to decide.
 
 **What a grant covers** is three independent sets: the documents named on it,
 whole tiers, and whole **access groups**. None of the three implies the others.
@@ -684,7 +690,11 @@ page says so rather than quietly granting an ungated document.
 For each agreement the approver either **confirms** it or **waives** it with a
 reason. A waiver is recorded as a row, not as an omission — "we have this on
 paper, signed last year" is a decision somebody made, and the record of it is
-what stops the requirement being silently re-imposed later.
+what stops the requirement being silently re-imposed later. What the page lists
+is a proposal for the scope as requested; the decision itself works out again
+what the scope you approve carries, so an agreement you did not see — because
+you widened the scope, or the page was open while a colleague changed a group —
+is required rather than left out. Only a waiver is ever taken from the form.
 
 **The clock starts at acceptance, not at approval.** An approval with an
 outstanding agreement mints a grant that confers nothing yet: it has no expiry,
@@ -705,7 +715,10 @@ takes documents away, never adds them.
 ### What a person signs, and what is kept
 
 The requester reads the agreement at `/{locale}/access/agreements`, types their
-name, and accepts. That produces an **acceptance record**: a PDF carrying the
+name, and accepts. Only an agreement something asks of them can be accepted
+there — a grant of theirs, or a request of theirs still waiting for a decision;
+any other agreement is neither shown nor recorded, so signing is never a way
+for a person to let themselves in. That produces an **acceptance record**: a PDF carrying the
 exact text they were shown, their typed name, email, company, the timestamp in
 UTC, the IP address, and the SHA-256 of the text. It is stored, mailed to them,
 mailed to `STAFF_NOTIFICATION_EMAIL` if you have set one, and downloadable from
@@ -734,7 +747,9 @@ This is what DACH practice usually expects and what Conveyor defaults to, and it
 is a real widening: a colleague of the person who signed gets access without
 signing anything, and without a record naming them. It is bounded to domains an
 `auto_approve` rule matches, so a free-mail address that reached you through a
-hand-approval cannot spread coverage to everybody else on that provider. Turn it
+hand-approval cannot spread coverage to everybody else on that provider. It
+only ever widens: a person's own acceptance still counts for them at a domain no
+rule matches, so switching to `domain` takes access away from nobody. Turn it
 on deliberately, not by default.
 
 ### Typefaces
@@ -2201,8 +2216,9 @@ auto-approval that grants **narrow** tiers, sitting above an unconditional
 auto-approval that grants **broader** ones, hands out more on retraction than
 on assertion — because the broad rule underneath is what then decides. If you
 gate a rule on a label, the rule underneath it should be `review`, not a wider
-auto-approval. (Anything blanket that carries an agreement still goes to a
-human regardless, which bounds the damage but does not remove it.)
+auto-approval. (Anything that carries an agreement, blanket or named document,
+still goes to a human regardless, which bounds the damage but does not remove
+it.)
 
 ### What a `facts:write` token can reach
 

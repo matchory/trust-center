@@ -6,6 +6,7 @@ import {
 	accessRequestDocument,
 	accessRule,
 	accessRuleTier,
+	document,
 	requester as requesterTable
 } from '../db/schema';
 import { consumeMagicLink } from '../identity/magic-link';
@@ -124,11 +125,7 @@ export async function verifyRequest(
 					? 'denied'
 					: 'pending';
 
-		// The blanket an auto-approval would mint, resolved before the status is
-		// written — because §10.1's guard may send it to a human after all, and the
-		// row must not first record an approval that never happened. The explicit
-		// documents are read later, inside the approved branch: the guard does not
-		// look at them, and a denied verification should not pay for the query.
+		// Resolved before the status is written: the guards below may still send it to a person.
 		//
 		// P3.18: the rule's set bounds what its auto-approval may hand out, and
 		// the request's set bounds it further. `decision.tiers` was computed and
@@ -138,21 +135,45 @@ export async function verifyRequest(
 		const tiers =
 			status === 'approved' ? decision.tiers.filter((tier) => requested.includes(tier)) : [];
 
+		// Read here because the guard below asks about them too; only an approval needs them.
+		const named =
+			status === 'approved'
+				? await tx
+						.select({ id: document.id, tier: document.tier })
+						.from(accessRequestDocument)
+						.innerJoin(document, eq(document.id, accessRequestDocument.documentId))
+						.where(eq(accessRequestDocument.requestId, request.id))
+				: [];
+
+		// The rule's tiers bound the named documents too; one above them goes to a person rather
+		// than being dropped (red-team F-02).
+		const aboveRule =
+			status === 'approved' && named.some((doc) => !decision.tiers.includes(doc.tier as ScopeTier));
+
 		// §10.1: a pattern match may not hand out access an agreement gates.
 		// Without this, a stranger from an allow-listed domain verifies by magic
 		// link, is auto-approved with nobody involved, clicks through, and holds
-		// every gated document the blanket covers — including ones published next
-		// month — for the full term. Every step is something an operator
-		// configured, and nobody looked.
+		// every gated document the scope covers — including, for a blanket, ones
+		// published next month — for the full term. Every step is something an
+		// operator configured, and nobody looked.
 		//
-		// Only a blanket is guarded. Explicitly named documents were named by a
-		// person and are unaffected at any tier.
+		// Asked of the named documents as well as the blanket: a request-tier
+		// document in a group that carries an agreement is gated just the same.
 		//
 		// This does **not** close §7.3's gap, which is about blankets a *staff*
 		// approver grants. Both are needed and they answer different questions:
 		// that one asks what a document requires at delivery, this one asks
 		// whether a rule may decide at all.
-		const blockedBy = status === 'approved' && (await blanketNeedsAHuman(tx, tiers));
+		const blockedBy = aboveRule
+			? 'tier'
+			: status === 'approved' &&
+				  (await scopeNeedsAHuman(
+						tx,
+						named.map((doc) => doc.id),
+						tiers
+				  ))
+				? 'requirement'
+				: null;
 		if (blockedBy) status = 'pending';
 
 		// Clearing the submitted columns and setting requesterId in the same
@@ -173,15 +194,10 @@ export async function verifyRequest(
 		let grantId: string | null = null;
 
 		if (status === 'approved') {
-			const scoped = await tx
-				.select({ documentId: accessRequestDocument.documentId })
-				.from(accessRequestDocument)
-				.where(eq(accessRequestDocument.requestId, request.id));
-
 			({ grantId } = await createGrant(tx, {
 				requesterId: requester.id,
 				requestId: request.id,
-				documentIds: scoped.map((row) => row.documentId),
+				documentIds: named.map((doc) => doc.id),
 				tiers,
 				// An auto-approved decision grants no groups: §10.1 says a pattern
 				// match may not hand out a blanket, and in this phase the simplest
@@ -210,7 +226,7 @@ export async function verifyRequest(
 			// the company's, not the person's — a personal address is not what
 			// rules match on, and spec §10 keeps the address itself out of meta.
 			// `blockedBy` is why a domain an operator allow-listed reached the queue
-			// anyway. No email, name or company — spec §10.
+			// anyway: a named document above the rule's tiers, or an agreement. No email, name or company — spec §10.
 			// `labelFiltered` names the higher-priority rules a missing label took
 			// out of the running. Without it an operator debugging "why didn't the
 			// customer rule fire?" sees an ordinary `review` and nothing else —
@@ -221,7 +237,7 @@ export async function verifyRequest(
 				ruleId: decision.ruleId,
 				domain,
 				grantId,
-				...(blockedBy ? { blockedBy: 'requirement' } : {}),
+				...(blockedBy ? { blockedBy } : {}),
 				...(decision.labelFiltered.length > 0 ? { labelFiltered: decision.labelFiltered } : {})
 			}
 		});
@@ -285,22 +301,27 @@ export async function consumeSignInLink(
 }
 
 /**
- * Whether the blanket a rule is about to hand out carries an agreement — in
- * which case a person decides, not a pattern.
+ * Whether the scope a rule is about to hand out — the documents the request
+ * names and the blanket — carries an agreement, in which case a person
+ * decides, not a pattern.
  *
  * The proposal is the same one an approver would be shown (§4.4), asked of the
  * scope the rule would mint. A tier with no documents in it proposes nothing
- * and passes; an `nda`-tier blanket with no default agreement configured cannot
- * be resolved at all and is refused, which is §4.4's fail-closed rule reaching
- * the same answer by a different route.
+ * and passes; an `nda`-tier document with no default agreement configured
+ * cannot be resolved at all and is refused, which is §4.4's fail-closed rule
+ * reaching the same answer by a different route.
  */
-async function blanketNeedsAHuman(db: Db, tiers: readonly ScopeTier[]): Promise<boolean> {
-	if (tiers.length === 0) return false;
+async function scopeNeedsAHuman(
+	db: Db,
+	documentIds: readonly string[],
+	tiers: readonly ScopeTier[]
+): Promise<boolean> {
+	if (documentIds.length === 0 && tiers.length === 0) return false;
 
 	try {
 		const proposal = await proposeRequirements(
 			db,
-			{ documentIds: [], tiers, groupIds: [] },
+			{ documentIds, tiers, groupIds: [] },
 			{ defaultTemplateId: await defaultTemplateId(db) }
 		);
 		return proposal.length > 0;
