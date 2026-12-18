@@ -11,8 +11,9 @@ import { updatePost } from './updates';
  *
  * Two tokens with opposite lifetimes, neither a `magic_link` row (P4.2). The
  * confirmation token expires — that expiry is what makes the sweep possible.
- * The management token never does: an unsubscribe link in a mail from eighteen
- * months ago must still work, and a dead one is a compliance defect.
+ * The management tokens never do (`subscription_manage_token`): an unsubscribe
+ * link in a mail from eighteen months ago must still work, and a dead one is a
+ * compliance defect.
  */
 export const subscription = pgTable(
 	'subscription',
@@ -25,11 +26,6 @@ export const subscription = pgTable(
 		confirmTokenHash: text('confirm_token_hash').unique(),
 		confirmExpiresAt: timestamp('confirm_expires_at', { withTimezone: true }),
 		confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
-		// NOT hashed, unlike the confirmation token, and §4.2 is worth reading
-		// before this looks like an oversight: every notice mail carries the
-		// manage link, so the sending job has to be able to produce the token.
-		// A one-way hash could be mailed once, at confirmation, and never again.
-		manageToken: text('manage_token').unique(),
 		lastNotifiedAt: timestamp('last_notified_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
@@ -56,14 +52,27 @@ export const subscription = pgTable(
 			sql`(${table.confirmedAt} IS NULL) = (${table.confirmExpiresAt} IS NOT NULL)`
 		),
 		check(
-			'subscription_manage_token_check',
-			sql`(${table.confirmedAt} IS NULL) = (${table.manageToken} IS NULL)`
-		),
-		check(
 			'subscription_cursor_check',
 			sql`(${table.confirmedAt} IS NULL) = (${table.lastNotifiedAt} IS NULL)`
 		)
 	]
+);
+
+/**
+ * Every manage link ever mailed, as a SHA-256 digest so a database read yields no
+ * working link. None is retired, so an old mail's unsubscribe link keeps working.
+ */
+export const subscriptionManageToken = pgTable(
+	'subscription_manage_token',
+	{
+		tokenHash: text('token_hash').primaryKey(),
+		subscriptionId: uuid('subscription_id')
+			.notNull()
+			.references(() => subscription.id, { onDelete: 'cascade' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	// For the cascade from an unsubscribe, which otherwise scans the table.
+	(table) => [index('subscription_manage_token_subscription_idx').on(table.subscriptionId)]
 );
 
 /**

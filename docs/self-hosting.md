@@ -555,7 +555,8 @@ signing in. It is valid indefinitely, by design — a dead unsubscribe link is a
 compliance problem. It follows that if your reverse proxy logs full request
 lines, those logs accumulate working management tokens. Treat them accordingly:
 either do not log query strings for `/*/subscribe/*`, or hold those logs to the
-same retention and access rules as the database.
+same retention and access rules as the database. A queued mail, link included,
+stays in `outbound_email` until `MAIL_RETENTION_DAYS` clears it.
 
 ## 7b. Access governance
 

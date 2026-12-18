@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
-import { outboundEmail } from '../../src/lib/server/db/schema';
+import { outboundEmail, subscriptionManageToken } from '../../src/lib/server/db/schema';
 import type { Db } from '../../src/lib/server/db';
 
 /**
@@ -33,4 +34,14 @@ export async function lastMailUrl(db: Db, to: string, template: string): Promise
 	const payload = row.payload as { url?: string };
 	if (!payload.url) throw new Error(`${template} mail carried no url`);
 	return payload.url;
+}
+
+/** A manage link for a seeded subscription, stored as the product stores one: its digest. */
+export async function seedManageToken(
+	db: Db,
+	subscriptionId: string,
+	token: string
+): Promise<void> {
+	const tokenHash = createHash('sha256').update(token).digest('hex');
+	await db.insert(subscriptionManageToken).values({ subscriptionId, tokenHash });
 }

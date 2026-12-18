@@ -9,6 +9,7 @@ import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers
 import { signInAsAdmin } from '../helpers/admin';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
 import { applyFixtureTheme, FIXTURE_THEME, resetTheme, withBranding } from '../helpers/theme';
+import { seedManageToken } from '../helpers/db';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -332,11 +333,11 @@ test.describe('fixture theme', () => {
 				email: `shell-${randomUUID()}@example.test`,
 				locale: 'en',
 				confirmedAt: new Date(),
-				manageToken,
 				lastNotifiedAt: new Date()
 			})
 			.returning({ id: subscription.id });
 		await db.insert(subscriptionTopic).values({ subscriptionId: row!.id, topic: 'document' });
+		await seedManageToken(db, row!.id, manageToken);
 
 		try {
 			for (const [path, status] of [

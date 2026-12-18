@@ -20,6 +20,7 @@ import {
 } from '../../src/lib/server/db/schema';
 import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
+import { seedManageToken } from '../helpers/db';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -84,11 +85,11 @@ test.beforeAll(async () => {
 			email: address('manage'),
 			locale: 'en',
 			confirmedAt: new Date(),
-			manageToken,
 			lastNotifiedAt: new Date()
 		})
 		.returning({ id: subscription.id });
 	await db.insert(subscriptionTopic).values({ subscriptionId: row!.id, topic: 'document' });
+	await seedManageToken(db, row!.id, manageToken);
 
 	const [stored] = await db.select().from(setting).where(eq(setting.key, BRANDING_SETTING_KEY));
 	previousBranding = stored ? { value: stored.value } : null;

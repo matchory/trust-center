@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { localizePath, pickTranslation } from '../../i18n/locale';
-import { managePath, subscriptionLocale } from './index';
-import { outboundEmail } from '../db/schema';
+import { hashToken, managePath, newToken, subscriptionLocale } from './index';
+import { outboundEmail, subscriptionManageToken } from '../db/schema';
 import type { Db } from '../db';
 import type { MailNoticeItem, MailTemplate } from '../mail/templates';
 
@@ -142,7 +142,7 @@ export async function notifySubscribers(
 	// how many subscribers it serves.
 	const rows = (await db.execute(sql`
 		WITH due AS (
-			SELECT s.id, s.email, s.locale, s.manage_token, s.last_notified_at
+			SELECT s.id, s.email, s.locale, s.last_notified_at
 			FROM subscription s
 			WHERE s.confirmed_at IS NOT NULL
 			  AND EXISTS (
@@ -160,7 +160,6 @@ export async function notifySubscribers(
 			due.id            AS subscription_id,
 			due.email         AS email,
 			due.locale        AS locale,
-			due.manage_token  AS manage_token,
 			p.id              AS post_id,
 			p.slug            AS slug,
 			p.published_at    AS published_at,
@@ -179,7 +178,6 @@ export async function notifySubscribers(
 		subscription_id: string;
 		email: string;
 		locale: string;
-		manage_token: string;
 		post_id: string;
 		slug: string;
 		published_at: Date;
@@ -204,7 +202,8 @@ export async function notifySubscribers(
 				id: row.subscription_id,
 				email: row.email,
 				locale: row.locale,
-				manageToken: row.manage_token,
+				// Fresh per mail: only digests are stored, so an earlier link cannot be reproduced.
+				manageToken: newToken(),
 				posts: []
 			};
 			bySubscription.set(row.subscription_id, item);
@@ -240,6 +239,13 @@ export async function notifySubscribers(
 
 	await db.transaction(async (tx) => {
 		if (mails.length > 0) {
+			// A concurrent unsubscribe fails this tick on the foreign key: nobody gone is mailed.
+			await tx.insert(subscriptionManageToken).values(
+				mails.map((plan) => ({
+					tokenHash: hashToken(bySubscription.get(plan.subscriptionId)!.manageToken),
+					subscriptionId: plan.subscriptionId
+				}))
+			);
 			await tx.insert(outboundEmail).values(
 				mails.map((plan) => ({
 					to: plan.mail!.to,
