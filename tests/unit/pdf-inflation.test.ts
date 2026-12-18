@@ -93,6 +93,54 @@ describe('assertPdfInflationWithinBounds', () => {
 		await refused(pdfWith('/Subtype /Im#61ge /Filter /FlateDecode', flate(2 * BOUND)));
 	});
 
+	it('counts an object stream behind an object header the libraries never read', async () => {
+		const bomb = flate(2 * BOUND);
+		const objStm = '/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode';
+		// In a comment, and as tokens pdfjs skips inside a dictionary.
+		await refused(pdfWith(`${objStm} % 9 0 obj\n/Subtype /Image`, bomb));
+		await refused(pdfWith(`${objStm} endobj\n9 0 obj\n<< /Subtype /Image >>`, bomb));
+		// After the real dictionary has closed, in a comment before the keyword.
+		await refused(pdfWith(objStm, bomb, '% 9 0 obj << /Subtype /Image >>\nstream\n'));
+	});
+
+	it('reads a long run of digits before many streams in linear time', async () => {
+		const unit = Buffer.from(`${'1'.repeat(4090)}\nstream\nx\x9c\x03\x00\n`, 'latin1');
+		const pdf = new Uint8Array(Buffer.concat(Array.from({ length: 2000 }, () => unit)));
+
+		const started = performance.now();
+		await assertPdfInflationWithinBounds(pdf, BOUND);
+		expect(performance.now() - started).toBeLessThan(2_000);
+	});
+
+	it('does not read a filter name into the bytes of an image', async () => {
+		const jpeg = Buffer.from('\xff\xd8\xff\xe0 /RL \x00 /A85\n /LZW] /AHx> \xff\xd9', 'latin1');
+		const dict = '/Type /XObject /Subtype /Image /Width 1 /Height 1 /Filter /DCTDecode';
+		await expect(
+			assertPdfInflationWithinBounds(pdfWith(dict, new Uint8Array(jpeg)), BOUND)
+		).resolves.toBeUndefined();
+	});
+
+	it('reads `/F` as pdfjs does, a filter when it names one', async () => {
+		const small = flate(10);
+		await refused(pdfWith('/F /LZWDecode', small));
+		await refused(pdfWith('/F [/FlateDecode % a comment\n /LZWDecode]', small));
+		const pointedAt = (object: string, dict: string) =>
+			new Uint8Array(
+				Buffer.concat([Buffer.from(`9 0 obj\n${object}\nendobj\n`), pdfWith(dict, small)])
+			);
+		await refused(pointedAt('/LZWDecode', '/F 9 0 R'));
+		// An embedded file's specification, which is not a filter.
+		await expect(
+			assertPdfInflationWithinBounds(
+				pointedAt('<< /Type /EmbeddedFile >>', '/EF << /F 9 0 R >> /Filter /FlateDecode'),
+				BOUND
+			)
+		).resolves.toBeUndefined();
+		await expect(
+			assertPdfInflationWithinBounds(pdfWith('/F 4 /Filter /FlateDecode', small), BOUND)
+		).resolves.toBeUndefined();
+	});
+
 	it('counts a stream where pdfjs starts it, after the rest of the keyword line', async () => {
 		await refused(pdfWith('/Filter /FlateDecode', flate(2 * BOUND), 'stream  \n'));
 	});

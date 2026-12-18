@@ -17,52 +17,165 @@ const WS = '[\\x00\\t\\n\\f\\r ]';
 const END = '(?![^\\x00\\t\\n\\f\\r /<>[\\]()%{}])';
 const NAME = '/[^\\x00\\t\\n\\f\\r /<>[\\]()%{}]*';
 
-/**
- * Filters that expand without a zlib stream to count. Refused by name anywhere in the file, so
- * a chain cannot hide a Flate stream behind one.
- */
+/** Filters that expand without a zlib stream to count. */
 const UNCOUNTED_FILTER = new RegExp(
 	`/(?:LZWDecode|LZW|RunLengthDecode|RL|ASCII85Decode|A85|ASCIIHexDecode|AHx)${END}`
 );
-const FILTER_KEY = new RegExp(`/Filter${END}`, 'g');
-/** A filter named directly: one name, or an array of names. */
-const FILTER_VALUE = new RegExp(`${WS}*(?:${NAME}|\\[(?:${WS}*${NAME})*${WS}*\\])`, 'y');
 const FLATE = new RegExp(`/(?:FlateDecode|Fl)${END}`, 'g');
+/** `/Filter`, and `/F`, which pdfjs reads as a filter too. */
+const FILTER_KEY = new RegExp(`/(Filter|F)${END}`, 'g');
+const NAME_AT = new RegExp(NAME, 'y');
+const REF_AT = new RegExp(`(\\d+)${WS}+(\\d+)${WS}+R${END}`, 'y');
+const SPACE = /[\x00\t\n\f\r ]/;
+/** How far a filter's value is read; one that runs on is refused. */
+const VALUE_MAX = 4096;
+
+/**
+ * The names a filter key's value gives directly, comments skipped as both libraries skip them:
+ * `null` when the value is not a name or an array of names, the object's `N G` when it is
+ * indirect.
+ */
+function filterNames(text: string, from: number): string | null | { ref: string } {
+	const limit = Math.min(text.length, from + VALUE_MAX);
+	let names = '';
+	let inArray = false;
+	for (let i = from; i < limit;) {
+		const char = text[i]!;
+		if (SPACE.test(char)) i++;
+		else if (char === '%') {
+			while (i < limit && text[i] !== '\r' && text[i] !== '\n') i++;
+		} else if (char === '/') {
+			NAME_AT.lastIndex = i;
+			const name = NAME_AT.exec(text)![0];
+			names += `${name} `;
+			if (!inArray) return names;
+			i += name.length;
+		} else if (char === '[' && !inArray) {
+			inArray = true;
+			i++;
+		} else if (char === ']' && inArray) return names;
+		else {
+			REF_AT.lastIndex = i;
+			const ref = REF_AT.exec(text);
+			return ref ? { ref: `${Number(ref[1])} ${Number(ref[2])}` } : null;
+		}
+	}
+	throw new PdfInflationRefused('a filter this server does not read');
+}
+
+const isSpace = (char: string | undefined) => char !== undefined && SPACE.test(char);
+const isDigit = (char: string | undefined) => char !== undefined && char >= '0' && char <= '9';
+
+/** Where the `N G obj` that ends at `obj` starts, or -1 when the text there is not one. */
+function headerStart(text: string, obj: number): number {
+	const after = text[obj + 3];
+	if (after !== undefined && !/[\x00\t\n\f\r /<>[\]()%{}]/.test(after)) return -1;
+	let i = obj - 1;
+	for (const run of [isSpace, isDigit, isSpace, isDigit]) {
+		if (!run(text[i])) return -1;
+		while (run(text[i])) i--;
+	}
+	return i + 1;
+}
 
 /**
  * Filters must be named directly (an indirect one could resolve to anything) and use Flate at
- * most once per stream, since a second layer would inflate past what is counted.
+ * most once per stream, since a second layer would inflate past what is counted. Read from the
+ * keys' values, not the whole file, so the bytes of an image cannot spell one by chance.
  */
-function assertCountableFilters(names: string): void {
-	if (UNCOUNTED_FILTER.test(names)) {
-		throw new PdfInflationRefused('an encoding this server does not open');
-	}
-	for (const key of names.matchAll(FILTER_KEY)) {
-		FILTER_VALUE.lastIndex = key.index + key[0].length;
-		const value = FILTER_VALUE.exec(names)?.[0];
-		if (value === undefined) throw new PdfInflationRefused('a filter this server does not read');
-		if ((value.match(FLATE)?.length ?? 0) > 1) {
+function assertCountableFilters(text: string): void {
+	const assertNames = (names: string) => {
+		if (UNCOUNTED_FILTER.test(names)) {
+			throw new PdfInflationRefused('an encoding this server does not open');
+		}
+		if ((names.match(FLATE)?.length ?? 0) > 1) {
 			throw new PdfInflationRefused('a stream compressed twice');
 		}
+	};
+	// `/F` is also a file specification or an annotation's flags, so an indirect one is read
+	// where it points rather than refused; an indirect `/Filter` is refused.
+	const pointedAt = new Set<string>();
+	for (const key of text.matchAll(FILTER_KEY)) {
+		const names = filterNames(text, key.index + key[0].length);
+		if (typeof names === 'string') assertNames(names);
+		else if (key[1] === 'Filter')
+			throw new PdfInflationRefused('a filter this server does not read');
+		else if (names) pointedAt.add(names.ref);
+	}
+	if (pointedAt.size === 0) return;
+	for (let obj = text.indexOf('obj'); obj !== -1; obj = text.indexOf('obj', obj + 1)) {
+		const start = headerStart(text, obj);
+		if (start === -1) continue;
+		const [number, generation] = text
+			.slice(start, obj)
+			.trim()
+			.split(/[\x00\t\n\f\r ]+/);
+		if (!pointedAt.has(`${Number(number)} ${Number(generation)}`)) continue;
+		const names = filterNames(text, obj + 3);
+		if (typeof names === 'string') assertNames(names);
+		else if (names) throw new PdfInflationRefused('a filter this server does not read');
 	}
 }
 
-const OBJ_HEADER = new RegExp(`\\d+${WS}+\\d+${WS}+obj${END}`, 'g');
 const IMAGE = new RegExp(`/Subtype${WS}*/Image${END}`);
 const TYPE = new RegExp(`/Type${END}`, 'g');
 const XOBJECT_TYPE = new RegExp(`/Type${WS}*/XObject${END}`, 'g');
+/**
+ * Object headers in file order, each with whether a comment begins earlier on its line. Every
+ * pointer only moves forward, so a file of digits and keywords is read once.
+ */
+function objectHeaders(text: string) {
+	let obj = text.indexOf('obj');
+	const last = { percent: -1, eol: -1 };
+	const next = { percent: text.indexOf('%'), cr: text.indexOf('\r'), lf: text.indexOf('\n') };
+	let header: { start: number; end: number; commented: boolean } | null = null;
+	return (before: number) => {
+		for (; obj !== -1 && obj + 3 <= before; obj = text.indexOf('obj', obj + 1)) {
+			const start = headerStart(text, obj);
+			if (start === -1) continue;
+			for (
+				;
+				next.percent !== -1 && next.percent < start;
+				next.percent = text.indexOf('%', next.percent + 1)
+			) {
+				last.percent = next.percent;
+			}
+			for (; next.cr !== -1 && next.cr < start; next.cr = text.indexOf('\r', next.cr + 1)) {
+				last.eol = Math.max(last.eol, next.cr);
+			}
+			for (; next.lf !== -1 && next.lf < start; next.lf = text.indexOf('\n', next.lf + 1)) {
+				last.eol = Math.max(last.eol, next.lf);
+			}
+			header = { start, end: obj + 3, commented: last.percent > last.eol };
+		}
+		return header;
+	};
+}
 
 /**
  * Whether the stream at `keyword` is beyond doubt an image, which neither library decodes, so a
- * report of screenshots is not refused for its pixels. Anything that could hide a key is doubt.
+ * report of screenshots is not refused for its pixels. Its dictionary must open right after an
+ * object header outside a comment and close right before the keyword: a header faked inside
+ * another object's dictionary leaves that dictionary's `>>` unmatched here.
  */
-function isImage(text: string, keyword: number): boolean {
-	const before = text.slice(Math.max(0, keyword - 4096), keyword);
-	const header = [...before.matchAll(OBJ_HEADER)].at(-1);
-	if (!header) return false;
-	const head = before.slice(header.index + header[0].length);
-	if (/[()%#]|endobj/.test(head) || /[<>]/.test(head.replace(/<<|>>/g, ''))) return false;
-	if (!IMAGE.test(head)) return false;
+function isImage(
+	text: string,
+	keyword: number,
+	header: { end: number; commented: boolean } | null,
+	previousKeyword: number
+): boolean {
+	if (!header || header.commented || previousKeyword > header.end) return false;
+	if (keyword - header.end > 4096) return false;
+	const head = text.slice(header.end, keyword).trim();
+	if (/[()%#]|endobj/.test(head) || !head.startsWith('<<') || !head.endsWith('>>')) return false;
+	const brackets = head.match(/<<|>>|[<>]/g) ?? [];
+	let depth = 0;
+	for (const [index, bracket] of brackets.entries()) {
+		if (bracket.length === 1) return false;
+		depth += bracket === '<<' ? 1 : -1;
+		if (depth === 0 && index !== brackets.length - 1) return false;
+	}
+	if (depth !== 0 || !IMAGE.test(head)) return false;
 	return (head.match(TYPE)?.length ?? 0) === (head.match(XOBJECT_TYPE)?.length ?? 0);
 }
 
@@ -122,7 +235,11 @@ export async function assertPdfInflationWithinBounds(
 	// Forward-only pointers, so a file of keywords and no line breaks is not quadratic.
 	let cr = 0;
 	let lf = 0;
+	const headerBefore = objectHeaders(text);
+	let previousKeyword = -1;
 	for (let at = text.indexOf('stream'); at !== -1; at = text.indexOf('stream', at + 1)) {
+		const previous = previousKeyword;
+		previousKeyword = at;
 		// `endstream` closes a stream; neither library starts one there.
 		if (text.startsWith('end', at - 3)) continue;
 		const after = at + 'stream'.length;
@@ -141,7 +258,7 @@ export async function assertPdfInflationWithinBounds(
 
 		for (const start of pdfjs === pdfLib ? [pdfLib] : [pdfLib, pdfjs]) {
 			if (start + 2 > bytes.length || !isZlibHeader(bytes[start]!, bytes[start + 1]!)) continue;
-			if (isImage(text, at)) break;
+			if (isImage(text, at, headerBefore(at), previous)) break;
 			total += await inflatedSize(bytes.subarray(start + 2), maxInflatedBytes - total);
 			if (total > maxInflatedBytes) throw new PdfInflationRefused('too large once unpacked');
 		}
