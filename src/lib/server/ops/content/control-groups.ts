@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { controlGroups } from '../../content/categories';
 import { control } from '../../db/schema';
 import { categoryOperations } from './categories';
@@ -16,6 +17,7 @@ const ops = categoryOperations({
 	store: controlGroups,
 	holds: { column: control.groupId, word: 'controls' },
 	description: true,
+	review: { type: 'controls', published: eq(control.published, true) },
 	requireDefaultName: false
 });
 

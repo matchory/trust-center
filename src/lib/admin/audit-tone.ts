@@ -102,6 +102,7 @@ export const AUDIT_VERB_TONE = {
 	framework_refs_set: 'neutral',
 	variant_deleted: 'neutral',
 	response_time_set: 'neutral',
+	review_set: 'neutral',
 	sign_in_requested: 'neutral',
 	signed_out: 'neutral',
 	submitted: 'neutral',

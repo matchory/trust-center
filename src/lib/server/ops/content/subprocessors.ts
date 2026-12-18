@@ -16,6 +16,7 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	changesOf,
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
@@ -26,6 +27,8 @@ import {
 	positionField,
 	quoted,
 	readTranslationInput,
+	reviewedChange,
+	reviewedText,
 	SHORT_TEXT_MAX,
 	textField,
 	translationsInput,
@@ -200,11 +203,25 @@ const UPDATE_COMPARED = [
 	'endedAt'
 ] as const;
 
+/** What `subprocessors.update` names when it waits under review. */
+const REVIEWED = {
+	slug: 'web address',
+	name: 'name',
+	legalEntity: 'legal entity',
+	country: 'country',
+	region: 'region',
+	position: 'position',
+	hostingProvider: 'hosting provider',
+	dpaUrl: 'DPA address',
+	startedAt: 'start date',
+	endedAt: 'end date'
+} as const;
+
 export const updateSubprocessorOp = defineOperation({
 	name: 'subprocessors.update',
 	title: 'Update subprocessor',
 	summary:
-		"Change a subprocessor's slug, name, legal entity, country, region, position, published flag, hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change.",
+		"Change a subprocessor's slug, name, legal entity, country, region, position, published flag, hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -274,10 +291,17 @@ export const updateSubprocessorOp = defineOperation({
 		}
 		return 'confirm';
 	},
+	review: {
+		type: 'subprocessors',
+		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
+	},
 	describe: (input, current) => {
 		const label = current?.label ?? input.slug;
 		if (!current || input.published !== current.published) {
 			return `${input.published ? 'Publish' : 'Withdraw'} the subprocessor ${label}`;
+		}
+		if (input.endedAt === current.endedAt) {
+			return reviewedChange(`published subprocessor ${label}`, changesOf(input, current, REVIEWED));
 		}
 		return input.endedAt
 			? `End the published subprocessor ${label} on ${input.endedAt}: from that day the portal lists it under former subprocessors`
@@ -315,12 +339,31 @@ export const setSubprocessorTranslations = defineOperation({
 	name: 'subprocessors.set_translations',
 	title: 'Set subprocessor translations',
 	summary:
-		"Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged.",
+		"Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged. When an admin has put subprocessors under review, a change to a published one waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: subprocessorAdmin,
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({
+				slug: subprocessor.slug,
+				name: subprocessor.name,
+				published: subprocessor.published,
+				updatedAt: subprocessor.updatedAt
+			})
+			.from(subprocessor)
+			.where(eq(subprocessor.id, input.id));
+		return row ? { ...row, label: quoted(row.name, row.slug) } : null;
+	},
+	review: { type: 'subprocessors', when: (_input, current) => !!current?.published },
+	describe: (input, current) =>
+		reviewedText(
+			`published subprocessor ${current?.label ?? input.id}`,
+			readTranslationInput(input.translations, TRANSLATED).keys()
+		),
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
 		const values = readTranslationInput(input.translations, TRANSLATED);

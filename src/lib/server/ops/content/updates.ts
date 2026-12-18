@@ -20,6 +20,7 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	auditName,
+	changesOf,
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
@@ -30,6 +31,8 @@ import {
 	namesOf,
 	pinUpdatedAt,
 	readTranslationInput,
+	reviewedChange,
+	reviewedText,
 	sameSet,
 	translationsInput,
 	withIsoUpdatedAt
@@ -71,6 +74,9 @@ const titlesOf = (db: Db, id: string) =>
 	namesOf(db, updatePostTranslation.postId, updatePostTranslation.title, id);
 
 const TRANSLATED = { required: ['title', 'body'] } as const;
+
+/** What `updates.update` names when it waits under review; date and kind have their own rule. */
+const REVIEWED = { slug: 'web address', subprocessorIds: 'announced subprocessors' } as const;
 
 async function writeTranslations(
 	db: Db,
@@ -168,7 +174,7 @@ export const updateUpdateOp = defineOperation({
 	name: 'updates.update',
 	title: 'Edit update',
 	summary:
-		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors (the complete set of ids). Setting, moving or clearing the publication date, and changing the kind of a dated update, each wait for your person and must be the only change.",
+		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors (the complete set of ids). Setting, moving or clearing the publication date, and changing the kind of a dated update, each wait for your person and must be the only change. When an admin has put updates under review, any change to a dated one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -240,9 +246,20 @@ export const updateUpdateOp = defineOperation({
 	// `notifySubscribers` mails only subscribers to the post's kind who have not
 	// yet been told of it, once it is live: "may be emailed" is what holds on
 	// every deployment, with or without a mail server.
+	review: {
+		type: 'updates',
+		when: (input, current) =>
+			current?.publishedAt != null && changesOf(input, current, REVIEWED).length > 0
+	},
 	describe: (input, current) => {
 		const label = current?.label ?? input.slug;
 		if (current && sameInstant(input.publishedAt, current.publishedAt)) {
+			if (input.kind === current.kind) {
+				return reviewedChange(
+					`dated update ${label}`,
+					changesOf(input, current, REVIEWED, ['subprocessorIds'])
+				);
+			}
 			return `Move the update ${label} from ${current.kind} to ${input.kind} updates; subscribers to ${input.kind} updates may be emailed about it`;
 		}
 		if (input.publishedAt === null) return `Withdraw the update ${label} from the portal`;
@@ -291,12 +308,32 @@ export const setUpdateTranslations = defineOperation({
 	name: 'updates.set_translations',
 	title: 'Set update translations',
 	summary:
-		"Write an update's title and body (both required) per locale. A locale left out is unchanged.",
+		"Write an update's title and body (both required) per locale. A locale left out is unchanged. When an admin has put updates under review, a change to a dated one waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: updateAdmin,
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({
+				slug: updatePost.slug,
+				publishedAt: updatePost.publishedAt,
+				updatedAt: updatePost.updatedAt
+			})
+			.from(updatePost)
+			.where(eq(updatePost.id, input.id));
+		if (!row) return null;
+		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
+	},
+	// A dated update is published, or will be by itself with nobody asked again.
+	review: { type: 'updates', when: (_input, current) => current?.publishedAt != null },
+	describe: (input, current) =>
+		reviewedText(
+			`dated update ${current?.label ?? input.id}`,
+			readTranslationInput(input.translations, TRANSLATED).keys()
+		),
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
 		const values = readTranslationInput(input.translations, TRANSLATED);

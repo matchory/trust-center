@@ -528,6 +528,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'settings.access.response_time_set': ['responseTimeDays'],
 	'settings.access.personal_email_notice_set': ['refusesPersonalEmail'],
+	'settings.agents.review_set': ['review'],
 	'settings.branding.updated': ['changed', 'logoReplaced'],
 
 	// --- Event endpoints (egress) -------------------------------------------

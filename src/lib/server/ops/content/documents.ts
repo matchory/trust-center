@@ -25,6 +25,7 @@ import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../
 import { OpError } from '../errors';
 import {
 	auditName,
+	changesOf,
 	createSlug,
 	expectedUpdatedAt,
 	idListField,
@@ -36,6 +37,8 @@ import {
 	pinUpdatedAt,
 	positionField,
 	readTranslationInput,
+	reviewedChange,
+	reviewedText,
 	sameSet,
 	textField,
 	translationsInput,
@@ -114,6 +117,14 @@ const titlesOf = (db: Db, id: string) =>
 	namesOf(db, documentTranslation.documentId, documentTranslation.title, id);
 
 const TRANSLATED = { required: ['title'], optional: ['summary'] } as const;
+
+/** What `documents.update` names when it waits under review; the tier has its own rule. */
+const REVIEWED = {
+	slug: 'web address',
+	categoryId: 'category',
+	position: 'position',
+	groupIds: 'access groups'
+} as const;
 
 async function writeTranslations(
 	db: Db,
@@ -217,7 +228,7 @@ export const updateDocumentOp = defineOperation({
 	name: 'documents.update',
 	title: 'Update document',
 	summary:
-		"Change a document's slug, category, tier, position and access groups (the full list; one left out is removed). Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else.",
+		"Change a document's slug, category, tier, position and access groups (the full list; one left out is removed). Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else. When an admin has put documents under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -286,6 +297,11 @@ export const updateDocumentOp = defineOperation({
 		}
 		return 'confirm';
 	},
+	// `current` is null for a document that is not published.
+	review: {
+		type: 'documents',
+		when: (input, current) => !!current && changesOf(input, current, REVIEWED).length > 0
+	},
 	describe: (input, current) => {
 		const label = current?.label ?? input.slug;
 		if (current && input.tier !== current.tier) {
@@ -294,6 +310,12 @@ export const updateDocumentOp = defineOperation({
 				return `Take the published document ${label} out of the public tier, to ${input.tier}`;
 			}
 			return `Move the published document ${label} from the ${current.tier} tier to ${input.tier}`;
+		}
+		if (current && (current.tier === 'public' || sameSet(input.groupIds, current.groupIds))) {
+			return reviewedChange(
+				`published document ${label}`,
+				changesOf(input, current, REVIEWED, ['categoryId', 'groupIds'])
+			);
 		}
 		const groups = current?.askedGroupSlugs.join(', ') || 'none';
 		return `Set the access groups of the published document ${label} to: ${groups}`;
@@ -330,12 +352,27 @@ export const setDocumentTranslations = defineOperation({
 	name: 'documents.set_translations',
 	title: 'Set document translations',
 	summary:
-		"Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged.",
+		"Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged. When an admin has put documents under review, a change to a published one waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: documentAdmin,
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({ slug: document.slug, status: document.status, updatedAt: document.updatedAt })
+			.from(document)
+			.where(eq(document.id, input.id));
+		if (!row) return null;
+		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
+	},
+	review: { type: 'documents', when: (_input, current) => current?.status === 'published' },
+	describe: (input, current) =>
+		reviewedText(
+			`published document ${current?.label ?? input.id}`,
+			readTranslationInput(input.translations, TRANSLATED).keys()
+		),
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
 		const values = readTranslationInput(input.translations, TRANSLATED);

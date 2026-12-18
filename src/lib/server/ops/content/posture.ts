@@ -24,6 +24,7 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	auditName,
+	changesOf,
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
@@ -36,6 +37,8 @@ import {
 	positionField,
 	publishOnly,
 	readTranslationInput,
+	reviewedChange,
+	reviewedText,
 	translationsInput,
 	URL_MAX,
 	withIsoUpdatedAt
@@ -75,6 +78,17 @@ const labelsOf = (db: Db, id: string) =>
 	namesOf(db, postureStatementTranslation.statementId, postureStatementTranslation.label, id);
 
 const TRANSLATED = { required: ['label', 'statement'] } as const;
+
+/** What `posture.update` names when it waits under review; the flag has its own rule. */
+const REVIEWED = {
+	slug: 'web address',
+	status: 'status',
+	linkKind: 'link kind',
+	linkDocumentId: 'linked document',
+	linkSection: 'linked section',
+	linkUrl: 'link',
+	position: 'position'
+} as const;
 
 async function writeTranslations(
 	db: Db,
@@ -169,7 +183,7 @@ export const updatePostureOp = defineOperation({
 	name: 'posture.update',
 	title: 'Update posture statement',
 	summary:
-		"Change a posture statement's slug, status, position, published flag and link. linkKind names the one link field that is set (linkDocumentId, linkSection or an https linkUrl); the other two must be null, and all three are null for none. Publishing and withdrawing wait for your person and must be the only change; so does moving or renaming a published statement while more than six are published, because the portal shows six.",
+		"Change a posture statement's slug, status, position, published flag and link. linkKind names the one link field that is set (linkDocumentId, linkSection or an https linkUrl); the other two must be null, and all three are null for none. Publishing and withdrawing wait for your person and must be the only change; so does moving or renaming a published statement while more than six are published, because the portal shows six. When an admin has put posture statements under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -272,9 +286,20 @@ export const updatePostureOp = defineOperation({
 		}
 		return 'confirm';
 	},
+	review: {
+		type: 'posture',
+		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
+	},
 	describe: (input, current) => {
 		if (!current || input.published !== current.published) {
 			return `${input.published ? 'Publish' : 'Withdraw'} the posture statement ${current?.label ?? input.slug}`;
+		}
+		const moves = input.position !== current.position || input.slug !== current.slug;
+		if (!moves || current.publishedCount <= MAX_PUBLIC_POSTURE_STATEMENTS) {
+			return reviewedChange(
+				`published posture statement ${current.label}`,
+				changesOf(input, current, REVIEWED, ['linkDocumentId'])
+			);
 		}
 		const renamed =
 			input.slug === current.slug ? '' : ` and change its web address to ${input.slug}`;
@@ -313,12 +338,31 @@ export const setPostureTranslations = defineOperation({
 	name: 'posture.set_translations',
 	title: 'Set posture statement translations',
 	summary:
-		"Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged.",
+		"Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged. When an admin has put posture statements under review, a change to a published one waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: postureAdmin,
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({
+				slug: postureStatement.slug,
+				published: postureStatement.published,
+				updatedAt: postureStatement.updatedAt
+			})
+			.from(postureStatement)
+			.where(eq(postureStatement.id, input.id));
+		if (!row) return null;
+		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
+	},
+	review: { type: 'posture', when: (_input, current) => !!current?.published },
+	describe: (input, current) =>
+		reviewedText(
+			`published posture statement ${current?.label ?? input.id}`,
+			readTranslationInput(input.translations, TRANSLATED).keys()
+		),
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
 		const values = readTranslationInput(input.translations, TRANSLATED);

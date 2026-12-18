@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { answerCategories } from '../../content/categories';
 import { answer } from '../../db/schema';
 import { categoryOperations } from './categories';
@@ -12,6 +13,7 @@ const ops = categoryOperations({
 	store: answerCategories,
 	holds: { column: answer.categoryId, word: 'answers' },
 	description: false,
+	review: { type: 'answers', published: eq(answer.published, true) },
 	requireDefaultName: true
 });
 

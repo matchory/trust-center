@@ -19,6 +19,7 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	auditName,
+	changesOf,
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
@@ -30,6 +31,8 @@ import {
 	pinUpdatedAt,
 	positionField,
 	readTranslationInput,
+	reviewedChange,
+	reviewedText,
 	sameSet,
 	translationsInput,
 	withIsoUpdatedAt
@@ -74,6 +77,16 @@ const titlesOf = (db: Db, id: string) =>
 	namesOf(db, controlTranslation.controlId, controlTranslation.title, id);
 
 const TRANSLATED = { required: ['title'], optional: ['description'] } as const;
+
+/** What `controls.update` names when it waits under review; the flag has its own rule. */
+const REVIEWED = {
+	slug: 'web address',
+	groupId: 'group',
+	status: 'status',
+	position: 'position',
+	evidence: 'evidence'
+} as const;
+const REVIEWED_IDS = ['groupId', 'evidence'] as const;
 
 async function writeTranslations(
 	db: Db,
@@ -166,7 +179,7 @@ export const updateControlOp = defineOperation({
 	name: 'controls.update',
 	title: 'Update control',
 	summary:
-		"Change a control's slug, group, status, position, published flag and evidence (the complete set of document ids). Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change.",
+		"Change a control's slug, group, status, position, published flag and evidence (the complete set of document ids). Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change. When an admin has put controls under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -239,10 +252,20 @@ export const updateControlOp = defineOperation({
 		}
 		return 'confirm';
 	},
+	review: {
+		type: 'controls',
+		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
+	},
 	describe: (input, current) => {
 		const label = current?.label ?? input.slug;
 		if (!current || input.published !== current.published) {
 			return `${input.published ? 'Publish' : 'Withdraw'} the control ${label}`;
+		}
+		if (shownStatus(input.status) === shownStatus(current.status)) {
+			return reviewedChange(
+				`published control ${label}`,
+				changesOf(input, current, REVIEWED, REVIEWED_IDS)
+			);
 		}
 		return `Set the published control ${label} to ${input.status.replace('_', ' ')}, which ${
 			shownStatus(input.status) ? 'shows it on' : 'takes it off'
@@ -283,12 +306,27 @@ export const setControlTranslations = defineOperation({
 	name: 'controls.set_translations',
 	title: 'Set control translations',
 	summary:
-		"Write a control's title (required) and description per locale. A locale left out is unchanged.",
+		"Write a control's title (required) and description per locale. A locale left out is unchanged. When an admin has put controls under review, a change to a published one waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: controlAdmin,
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({ slug: control.slug, published: control.published, updatedAt: control.updatedAt })
+			.from(control)
+			.where(eq(control.id, input.id));
+		if (!row) return null;
+		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
+	},
+	review: { type: 'controls', when: (_input, current) => !!current?.published },
+	describe: (input, current) =>
+		reviewedText(
+			`published control ${current?.label ?? input.id}`,
+			readTranslationInput(input.translations, TRANSLATED).keys()
+		),
+	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
 		const values = readTranslationInput(input.translations, TRANSLATED);

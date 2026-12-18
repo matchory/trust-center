@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { recordEvent } from '../../audit';
@@ -8,15 +8,19 @@ import type { Db } from '../../db';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
+import type { ReviewType } from '../review';
 import {
 	auditName,
 	createSlug,
 	expectedUpdatedAt,
 	lockCurrent,
+	named,
 	namesFromInput,
 	namesOf,
+	pinUpdatedAt,
 	positionField,
 	readTranslationInput,
+	reviewedChange,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -25,8 +29,8 @@ import {
  * The list, create, update and delete operations of a kind of category (FAQ
  * categories, document categories, control groups), one to one with its
  * console page, so their audit events are the console's events. A category has
- * no published state, so every operation is open to an agent; what nobody may
- * do is delete one that still holds anything.
+ * no published state, so every operation is open to an agent unless its type
+ * is under review; what nobody may do is delete one that still holds anything.
  */
 export interface CategoryKind {
 	/** The operations' prefix, permanent: `answer_categories`. */
@@ -45,6 +49,12 @@ export interface CategoryKind {
 	 * the foreign key, because two of the three cascade.
 	 */
 	holds: { column: PgColumn; word: string };
+	/**
+	 * The review setting an update follows, and which of what it holds is
+	 * published: renaming a category that holds a published item changes a
+	 * heading visitors read. Creating or deleting one never does.
+	 */
+	review: { type: ReviewType; published: SQL };
 	/** A control group carries a description per locale beside its name. */
 	description: boolean;
 	/**
@@ -168,7 +178,7 @@ export function categoryOperations(kind: CategoryKind) {
 	const update = defineOperation({
 		name: `${kind.plural}.update`,
 		title: `Update ${kind.noun}`,
-		summary: `Change a ${kind.noun}'s position and names. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged.`,
+		summary: `Change a ${kind.noun}'s position and names. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
 		role: 'approver',
 		scope: 'content:write',
 		agent: 'allowed',
@@ -180,6 +190,46 @@ export function categoryOperations(kind: CategoryKind) {
 			translations: translationsInput
 		}),
 		output: shape,
+		current: async (ctx, input) => {
+			const table = store.table as PgTable & typeof store.table;
+			const [row] = await ctx.db
+				.select({
+					slug: store.table.slug,
+					position: store.table.position,
+					updatedAt: store.table.updatedAt
+				})
+				.from(table)
+				.where(eq(store.table.id, input.id));
+			if (!row) return null;
+			const [held] = await ctx.db
+				.select({ id: kind.holds.column })
+				.from(kind.holds.column.table)
+				.where(and(eq(kind.holds.column, input.id), kind.review.published))
+				.limit(1);
+			const names = await namesOf(ctx.db, store.key, store.translations.name, input.id);
+			return { ...row, published: !!held, label: named(names, ctx.locale, row.slug) };
+		},
+		review: {
+			type: kind.review.type,
+			when: (input, current) =>
+				!!current?.published &&
+				((input.position !== undefined && input.position !== current.position) ||
+					readNames(input.translations).size > 0)
+		},
+		describe: (input, current) => {
+			const locales = [...readNames(input.translations).keys()];
+			const what = kind.description ? 'names and descriptions' : 'names';
+			return reviewedChange(
+				`${kind.noun} ${current!.label}, which holds published ${kind.holds.word}`,
+				[
+					...(locales.length > 0 ? [`${what} in ${locales.join(', ')}`] : []),
+					...(input.position !== undefined && input.position !== current!.position
+						? [`position from ${current!.position} to ${input.position}`]
+						: [])
+				]
+			);
+		},
+		pin: pinUpdatedAt,
 		run: async (ctx, input) => {
 			await lockCurrent(ctx.db, store.table, input.id, input.expectedUpdatedAt);
 			await store.update(ctx.db, input.id, {
