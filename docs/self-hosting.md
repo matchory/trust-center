@@ -683,7 +683,11 @@ page says so rather than quietly granting an ungated document.
 For each agreement the approver either **confirms** it or **waives** it with a
 reason. A waiver is recorded as a row, not as an omission — "we have this on
 paper, signed last year" is a decision somebody made, and the record of it is
-what stops the requirement being silently re-imposed later.
+what stops the requirement being silently re-imposed later. What the page lists
+is a proposal for the scope as requested; the decision itself works out again
+what the scope you approve carries, so an agreement you did not see — because
+you widened the scope, or the page was open while a colleague changed a group —
+is required rather than left out. Only a waiver is ever taken from the form.
 
 **The clock starts at acceptance, not at approval.** An approval with an
 outstanding agreement mints a grant that confers nothing yet: it has no expiry,
