@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { objectStreamPdf } from '../helpers/bombs';
 import { blankPdf } from '../helpers/pdf';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { expectNoSensitiveAttributes, recordingSpans } from '../helpers/telemetry';
@@ -37,7 +38,8 @@ beforeAll(async () => {
 const spans = recordingSpans();
 
 async function seedFile(
-	tier: 'public' | 'request'
+	tier: 'public' | 'request',
+	bytes?: Uint8Array
 ): Promise<{ fileId: string; documentId: string }> {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const { getStorage, newStorageKey } = await import('../../src/lib/server/storage');
@@ -47,7 +49,7 @@ async function seedFile(
 	const documentId = await seedDocument(db, { slug: `serve-${randomUUID()}`, tier });
 
 	const key = newStorageKey();
-	const stored = await getStorage().put(key, await blankPdf(3));
+	const stored = await getStorage().put(key, bytes ?? (await blankPdf(3)));
 
 	const [row] = await db
 		.insert(documentFile)
@@ -174,5 +176,51 @@ describe('the delivery span', () => {
 		const deliver = spans().filter((span) => span.name === 'document deliver');
 		expect(deliver).toHaveLength(1);
 		expect(deliver[0]?.status.code).toBe(2); // SpanStatusCode.ERROR
+	});
+});
+
+describe('a stored file past the upload bound', () => {
+	// A file stored before uploads were bounded by what they inflate to (F-10):
+	// every watermarked download of it loaded 128 MB here, and a 1000 MB one
+	// killed the process. Refused before pdf-lib sees it, with nothing recorded.
+	it('fails the gated download, names the file, and records nothing', async () => {
+		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
+		const { getDb } = await import('../../src/lib/server/db/instance');
+		const { createGrant } = await import('../../src/lib/server/access/grants');
+		const { auditEvent } = await import('../../src/lib/server/db/schema');
+
+		const db = getDb();
+		const { fileId, documentId } = await seedFile('request', await objectStreamPdf(128));
+		const requesterId = await seedRequester(db, { email: `holder-${randomUUID()}@acme.example` });
+		await createGrant(db, {
+			requesterId,
+			requestId: null,
+			documentIds: [documentId],
+			tiers: [],
+			groupIds: [],
+			termDays: 30,
+			expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+			acceptanceDueAt: null
+		});
+
+		await expect(
+			serveDocumentFile(
+				fakeRequestEvent({
+					params: { fileId },
+					locals: {
+						locale: 'de',
+						requester: { id: requesterId, email: 'holder@acme.example', name: 'A', company: 'Acme' }
+					}
+				}),
+				{ tiers: ['request'], gated: true }
+			)
+		).rejects.toThrow(`Stored file ${fileId} is refused for watermarking`);
+
+		const events = await db
+			.select()
+			.from(auditEvent)
+			.where(and(eq(auditEvent.action, 'document.downloaded'), eq(auditEvent.subjectId, fileId)));
+		expect(events).toHaveLength(0);
+		expect(spans().find((span) => span.name === 'document watermark')).toBeUndefined();
 	});
 });

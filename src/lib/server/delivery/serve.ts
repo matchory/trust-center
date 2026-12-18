@@ -9,6 +9,11 @@ import { clientIp, limiterAddress } from '../http/client-ip';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { getStorage, StorageObjectNotFound } from '../storage';
 import { withSpan } from '../telemetry';
+import {
+	assertPdfInflationWithinBounds,
+	pdfInflatedMax,
+	PdfInflationRefused
+} from '../pdf/inflation';
 import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
@@ -271,6 +276,20 @@ export async function deliverGatedFile(
 				// uploads are PDF-only, so the stamper always applies.
 				const stream = await getStorage().stream(row.storageKey);
 				const source = new Uint8Array(await new Response(stream).arrayBuffer());
+				// The upload's bound again, before pdf-lib loads the file: one stored
+				// before uploads were bounded by what they inflate to would otherwise
+				// cost the process that, or its life, at every download. It fails
+				// this download and records nothing, and the logged error names the
+				// file so an operator knows which to replace.
+				try {
+					await assertPdfInflationWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
+				} catch (cause) {
+					if (!(cause instanceof PdfInflationRefused)) throw cause;
+					throw new Error(
+						`Stored file ${row.fileId} is refused for watermarking (${cause.message}); upload it again.`,
+						{ cause }
+					);
+				}
 
 				return stampPdf(source, config.ndaFontDir, {
 					name: requester.name,
