@@ -403,8 +403,12 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		// The JSON API's own answers each say `no-store`; the ones the framework
 		// writes for it do not: a method it has no handler for, a body over the
 		// limit, a fault. By the matched route, as the agent gate is. The OpenAPI
-		// document sets its own directive and keeps it.
-		if (event.route.id?.startsWith('/api/v2/') && !response.headers.has('cache-control')) {
+		// document sets its own directive and keeps it. `/mcp` too: its `PUT` is
+		// the framework's 405, which said nothing (red-team F-24).
+		if (
+			(event.route.id?.startsWith('/api/v2/') || event.route.id === '/mcp') &&
+			!response.headers.has('cache-control')
+		) {
 			response.headers.set('cache-control', 'no-store');
 		}
 

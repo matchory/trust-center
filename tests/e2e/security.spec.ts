@@ -554,3 +554,37 @@ test('a console page is never storable by a shared cache', async ({ page }) => {
 			.toMatch(/no-store|private/);
 	}
 });
+
+// The hook's floor covers what the framework writes under /api/v2; the agent
+// surface is /mcp as well, and a preflight is answered before the floor runs.
+test("every answer on the agent surface is no-store, the framework's and the preflight included", async ({
+	request
+}) => {
+	const answers = [
+		['PUT /mcp', () => request.put('/mcp', { data: {} })],
+		['PATCH /mcp', () => request.patch('/mcp', { data: {} })],
+		['PUT /%6Dcp', () => request.put('/%6Dcp', { data: {} })],
+		...['/mcp', '/api/v2/documents'].map(
+			(path) =>
+				[
+					`OPTIONS ${path}`,
+					() =>
+						request.fetch(path, {
+							method: 'OPTIONS',
+							headers: {
+								origin: 'https://agent-ui.example',
+								'access-control-request-method': 'POST',
+								'access-control-request-headers': 'authorization, content-type'
+							}
+						})
+				] as const
+		)
+	] as const;
+	for (const [name, send] of answers) {
+		const response = await send();
+		expect.soft(response.status(), `${name} must arrive`).toBeLessThan(500);
+		expect
+			.soft(response.headers()['cache-control'] ?? '', `${name} cache-control`)
+			.toContain('no-store');
+	}
+});

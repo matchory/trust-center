@@ -139,6 +139,40 @@ describe('with agents on', () => {
 	});
 });
 
+// Every answer on the agent surface is no-store: the framework's own 405 for
+// a method `/mcp` has no handler for, and a preflight, which is answered
+// before the floor that marks the rest (red-team F-24).
+describe('no-store on the agent surface', () => {
+	it.each(['PUT', 'PATCH'])('marks the framework’s %s 405 on /mcp', async (method) => {
+		const handle = await handleWith(true);
+		const resolve = vi.fn(async () => new Response('not allowed', { status: 405 }));
+
+		const response = await handle({
+			event: request('/mcp', '/mcp', {
+				method,
+				headers: { 'content-type': 'application/json' },
+				body: '{}'
+			}),
+			resolve
+		});
+
+		expect(response.status).toBe(405);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+	});
+
+	it.each([
+		['/mcp', '/mcp'],
+		['/api/v2/documents', '/api/v2/[...path]']
+	])('marks a preflight to %s', async (path, routeId) => {
+		const handle = await handleWith(true);
+
+		const response = await handle({ event: preflight(path, routeId), resolve: fakeResolve() });
+
+		expect(response.status).toBe(204);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+	});
+});
+
 describe('with agents off', () => {
 	it('a preflight to /mcp is the gate’s 404, with no CORS header', async () => {
 		const handle = await handleWith(false);
