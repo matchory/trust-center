@@ -216,6 +216,8 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 	// unchecked checkbox posts nothing, so a single field would need a hidden
 	// twin per row and a rule for which of the two wins. `requirements` is the
 	// set the approver confirmed applies; `waived` is the subset they excused.
+	// `decideRequest` reads only the waivers: it recomputes what the decided
+	// scope requires itself, so a stale form cannot leave an agreement out.
 	const waived = new Set(form.getAll('waived').map(String));
 	const requirements: RequirementChoice[] = [
 		...new Set(form.getAll('requirements').map(String).filter(Boolean))
@@ -225,7 +227,6 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		reason: String(form.get(`reason.${templateId}`) ?? '').trim() || null
 	}));
 
-	const outstanding = requirements.filter((entry) => entry.disposition === 'required');
 	const dueDays = await acceptanceDueDays(db, config.ndaAcceptanceDueDays);
 	const scope = await acceptanceScope(db);
 
@@ -274,8 +275,11 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 					documentCount: documentIds.length,
 					// Which agreements were required and which excused is the part of a
 					// decision an auditor asks about. Template ids are the company's own
-					// objects, not the requester's data.
-					requirements: requirements.map((entry) => `${entry.templateId}:${entry.disposition}`)
+					// objects, not the requester's data. What the decision froze, not what
+					// the form posted: the two differ for a stale form.
+					requirements: decided.requirements.map(
+						(entry) => `${entry.templateId}:${entry.disposition}`
+					)
 				}
 			});
 
@@ -343,7 +347,8 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 				outcome.grantId && outcome.active
 					? await countGrantDocuments(db, outcome.grantId, { locales: config.locales })
 					: 0,
-			agreementCount: outstanding.length,
+			agreementCount: outcome.requirements.filter((entry) => entry.disposition === 'required')
+				.length,
 			// Only meaningful for a grant whose clock has started; the
 			// acceptance-required body does not render it.
 			expiresAt: new Date(Date.now() + termDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),

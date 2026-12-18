@@ -164,6 +164,8 @@ const audited = (ctx: OpContext, subjectType: string, id: string) => ({
 
 // --- Templates --------------------------------------------------------------
 
+// Admin only, reads included, matching the console's `ADMIN_ONLY_ROUTES`.
+
 /** Published once any version has been, since requesters may be asked to sign it. */
 async function templateCurrent(ctx: OpContext, id: string) {
 	const [row] = await ctx.db
@@ -187,7 +189,7 @@ export const listAgreements = defineOperation({
 	title: 'List agreements',
 	summary:
 		'List every agreement template with its names per locale and the version in force, if any.',
-	role: 'approver',
+	role: 'admin',
 	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
@@ -201,7 +203,7 @@ export const getAgreement = defineOperation({
 	title: 'Get agreement',
 	summary:
 		'Read one agreement template with every version and its body per locale, including the updatedAt an update must send back.',
-	role: 'approver',
+	role: 'admin',
 	scope: 'content:read',
 	readOnly: true,
 	agent: 'allowed',
@@ -215,7 +217,7 @@ export const createAgreement = defineOperation({
 	title: 'Create agreement',
 	summary:
 		'Create an agreement template with no versions, with its name (and description) per locale. Without a slug, one is made from the name in the default locale. Draft its text with agreements.create_version.',
-	role: 'approver',
+	role: 'admin',
 	scope: 'content:write',
 	// A template with no version in force is shown to nobody: no requester is
 	// asked to accept it until a person publishes a version.
@@ -247,7 +249,7 @@ export const updateAgreement = defineOperation({
 	title: 'Update agreement',
 	summary:
 		"Change an agreement template's slug. When an admin has put agreements under review, a change to one with a published version waits for your person.",
-	role: 'approver',
+	role: 'admin',
 	scope: 'content:write',
 	agent: 'allowed',
 	uniqueField: 'slug',
@@ -284,7 +286,7 @@ export const setAgreementTranslations = defineOperation({
 	title: 'Set agreement translations',
 	summary:
 		"Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged. When an admin has put agreements under review, a change to one with a published version waits for your person.",
-	role: 'approver',
+	role: 'admin',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
@@ -321,7 +323,7 @@ export const createAgreementVersion = defineOperation({
 	title: 'Create agreement version',
 	summary:
 		'Start the next version of an agreement template, numbered after the highest so far, as an empty draft.',
-	role: 'approver',
+	role: 'admin',
 	scope: 'content:write',
 	// A draft is shown to nobody until it is published.
 	agent: 'allowed',
@@ -459,7 +461,7 @@ export const setAgreementBody = defineOperation({
 	title: 'Set agreement version text',
 	summary:
 		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out or empty is unchanged. The text of a published version waits for your person; a version somebody has accepted cannot change.",
-	role: 'approver',
+	role: 'admin',
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	input: z.object({
@@ -525,7 +527,7 @@ export const publishAgreementVersion = defineOperation({
 	title: 'Publish agreement version',
 	summary:
 		'Publish a version once it has a text in every enabled locale: requesters are asked to sign it from then on. Waits for your person.',
-	role: 'approver',
+	role: 'admin',
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	input: versionInput,
@@ -580,7 +582,7 @@ export const retireAgreementVersion = defineOperation({
 	title: 'Retire agreement version',
 	summary:
 		'Retire a published version: requesters are no longer asked to sign it, and the version published before it is in force again if it is complete. Waits for your person.',
-	role: 'approver',
+	role: 'admin',
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	destructive: true,

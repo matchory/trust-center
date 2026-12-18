@@ -9,8 +9,8 @@ import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import {
+	issueManageToken,
 	managePath,
-	manageTokenFor,
 	subscribe,
 	subscriptionLocale
 } from '#lib/server/subscriptions/index.ts';
@@ -84,15 +84,14 @@ export const actions: Actions = {
 			// It carries the manage link, which is the recovery path for someone
 			// who has lost every mail we sent them.
 			//
-			// The token is read here rather than returned by `subscribe`, so a
+			// The token is issued here rather than returned by `subscribe`, so a
 			// stranger's credential never reaches a response body — only their
-			// mailbox. A confirmed row always has one (the check constraint says
-			// so), but a null must not become the string "null" in a mailed link.
+			// mailbox. Null only when an unsubscribe has just removed the row.
 			//
 			// The subscription's own locale, not the submitter's (spec §6.4): a
 			// re-submission from a browser in another language must still mail the
 			// address the language it originally chose, with a matching link.
-			const found = await manageTokenFor(db, result.subscriptionId);
+			const found = await issueManageToken(db, result.subscriptionId);
 			if (found) {
 				// Clamped, as every other subscriber-facing mail is: a locale the
 				// operator has since disabled would make this recovery link 404.

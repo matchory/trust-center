@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { headRefused, refuseForeignNavigation } from '#lib/server/delivery/serve.ts';
 import { ndaAcceptance, ndaTemplate, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { STORED_BYTES_CSP } from '#lib/server/http/stored-bytes.ts';
@@ -20,6 +21,7 @@ import type { RequestHandler } from './$types';
  * there is.
  */
 export const GET: RequestHandler = async (event) => {
+	refuseForeignNavigation(event);
 	const { params, request, locals } = event;
 
 	const db = getDb();
@@ -96,3 +98,5 @@ export const GET: RequestHandler = async (event) => {
 		}
 	});
 };
+
+export const HEAD: RequestHandler = headRefused;

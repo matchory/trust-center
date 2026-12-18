@@ -3,6 +3,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import {
 	ActivityIdsUnfit,
 	CursorSuperseded,
+	CursorUnknown,
 	decodeCursor,
 	readActivity,
 	serializeActivityPage
@@ -39,6 +40,7 @@ export const GET: RequestHandler = async (event) => {
 				'stale cursor: the activity ids were rebuilt or the database restored since it was issued; start again without a cursor'
 			);
 		}
+		if (cause instanceof CursorUnknown) error(400, 'invalid cursor');
 		// Nothing the consumer can do, and not a fault to retry past: the
 		// operator has a command to run (docs/self-hosting.md §6).
 		if (cause instanceof ActivityIdsUnfit) {

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { subscription } from '../../src/lib/server/db/schema';
 import { lastMailUrl } from '../helpers/db';
@@ -63,7 +63,21 @@ test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 	[row] = await db.select().from(subscription).where(eq(subscription.email, email));
 	expect(row?.confirmedAt).not.toBeNull();
 
-	const manageUrl = `/de/subscribe/manage?token=${encodeURIComponent(row!.manageToken!)}`;
+	// Subscribing again is how a subscriber gets a manage link outside a notice.
+	await page.goto('/de/subscribe');
+	await awaitHydration(page);
+	await page.getByTestId('subscribe-email').fill(email);
+	await page.getByTestId('subscribe-submit').click();
+	await expect(page.getByTestId('subscribe-submitted')).toBeVisible();
+	const manageUrl = await lastMailUrl(db, email, 'subscription_already');
+	const manageToken = new URL(manageUrl).searchParams.get('token')!;
+	// F-21: the database holds the link's digest, never the link.
+	const stored = await db.execute(
+		sql`SELECT row_to_json(t)::text AS row FROM subscription_manage_token t WHERE t.subscription_id = ${row!.id}`
+	);
+	expect(stored).toHaveLength(1);
+	expect(JSON.stringify(stored)).not.toContain(manageToken);
+
 	await page.goto(manageUrl);
 	await expect(page.getByTestId('manage-topic-advisory')).toBeChecked();
 

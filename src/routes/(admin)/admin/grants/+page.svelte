@@ -187,14 +187,16 @@
 		{#each row.blocked as blocked (blocked.slug)}
 			<!-- A4 and A9 both put an action on the right of this row — the only
 			     one that leads anywhere useful, since the repair is a version on
-			     the agreement and not anything on this screen. -->
+			     the agreement and not anything on this screen. Admin only. -->
 			<Notice
 				tone="danger"
 				title={m.admin_grant_state_blocked()}
-				action={{
-					href: localizePath(`/admin/agreements/${blocked.id}`, data.locale),
-					label: m.admin_grant_open_agreement()
-				}}
+				action={data.staff.role === 'admin'
+					? {
+							href: localizePath(`/admin/agreements/${blocked.id}`, data.locale),
+							label: m.admin_grant_open_agreement()
+						}
+					: null}
 				data-testid="grant-blocked-{row.id}"
 			>
 				{m.admin_grant_blocked({

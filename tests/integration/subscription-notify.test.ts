@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -11,7 +11,8 @@ import { JOBS } from '../../src/lib/server/jobs';
 import {
 	confirmSubscription,
 	saveSubscription,
-	subscribe
+	subscribe,
+	subscriptionByManageToken
 } from '../../src/lib/server/subscriptions';
 import { notifySubscribers } from '../../src/lib/server/subscriptions/notify';
 import type { UpdateKind } from '../../src/lib/content-types';
@@ -114,6 +115,25 @@ describe('notifySubscribers', () => {
 		const mails = await mailsFor(id);
 		expect(mails.filter((mail) => mail.template === 'subscription_notice')).toHaveLength(1);
 		expect((await cursorOf(id)).getTime()).toBe(publishedAt.getTime());
+	});
+
+	// F-21: each notice carries a link minted for it, and only its digest is kept.
+	it('mails a manage link that works and is not stored', async () => {
+		await makePost('advisory', new Date(Date.now() - 60_000));
+		const id = await makeSubscriber(['advisory'], new Date(Date.now() - 3_600_000));
+
+		await notifySubscribers(db, OPTIONS);
+
+		const [mail] = await mailsFor(id);
+		const token = new URL((mail!.payload as { url: string }).url).searchParams.get('token')!;
+		expect((await subscriptionByManageToken(db, token))?.id).toBe(id);
+		const stored = await db.execute(sql`
+			SELECT row_to_json(s)::text FROM subscription s WHERE s.id = ${id}
+			UNION ALL
+			SELECT row_to_json(t)::text FROM subscription_manage_token t WHERE t.subscription_id = ${id}
+		`);
+		expect(stored).toHaveLength(2);
+		expect(JSON.stringify(stored)).not.toContain(token);
 	});
 
 	it('sends nothing on a second tick with no new posts', async () => {
