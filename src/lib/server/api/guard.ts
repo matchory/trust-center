@@ -105,11 +105,7 @@ export async function requireToken(
 		windowSeconds: RATE_LIMIT_WINDOW_SECONDS
 	});
 	if (!limit.allowed) {
-		// The header is what a client that backs off reads; IdP SCIM clients
-		// follow it (issue #80). `error()` cannot carry headers, but the
-		// framework applies `setHeaders` to every response `resolve` returns,
-		// errors included: the 429 it builds here and the one `scim()` builds
-		// from this rejection alike.
+		// `error()` cannot carry headers; `setHeaders` reaches error responses too.
 		event.setHeaders({ 'retry-after': String(limit.retryAfterSeconds) });
 		error(429, `rate limited; retry after ${limit.retryAfterSeconds}s`);
 	}

@@ -77,7 +77,7 @@ function eventFor(credential: string) {
 			params: {},
 			headers: { authorization: `Bearer ${credential}` }
 		}),
-		// The 429's `Retry-After`; see `apiEvent` below for why a no-op.
+		// Proved over HTTP in `tests/e2e/api.spec.ts`.
 		setHeaders: () => {}
 	};
 }
@@ -157,9 +157,7 @@ function apiEvent(pathname: string, credential: string | null, routeId: string) 
 		locals: {} as App.Locals,
 		route: { id: routeId },
 		params: {},
-		// The guard's `Retry-After` on a 429. A no-op: the framework applies it
-		// after `resolve`, which `throughHooks` stands in for, so it is proved
-		// over HTTP in `tests/e2e/api.spec.ts` rather than here.
+		// Proved over HTTP in `tests/e2e/api.spec.ts`.
 		setHeaders: () => {},
 		getClientAddress: () => '203.0.113.7'
 	} as unknown as RequestEvent;

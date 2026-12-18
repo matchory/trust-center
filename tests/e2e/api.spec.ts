@@ -146,17 +146,8 @@ test('refuses a token without the capability', async ({ page, request }) => {
 });
 
 /**
- * Issue #80. A client that backs off reads `Retry-After`, not the body; an IdP
- * SCIM client that cannot find it retries on its own schedule and can get its
- * provisioning job quarantined. Over HTTP because the header reaches the
- * response through the framework's `setHeaders`, which no stand-in `resolve`
- * applies.
- *
- * The token holds `scim:write` alone, so it spends its budget on `/activity`
- * 403s: the limit is charged before the capability check, and a refused call
- * does no other work. Spent until refused rather than exactly the budget's
- * worth of calls, because the window is a fixed minute and may roll over
- * mid-loop.
+ * Over HTTP, because only the framework applies `setHeaders`. The budget is
+ * spent until refused, not counted, since the window may roll over mid-loop.
  */
 test('a rate-limited call names its wait in Retry-After, SCIM included', async ({
 	page,
