@@ -1,8 +1,10 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { readActivity } from '../../src/lib/server/api/activity';
+import { decodeCursor, readActivity } from '../../src/lib/server/api/activity';
+import { recordEvent } from '../../src/lib/server/audit';
 import { schema, type Db } from '../../src/lib/server/db';
+import { awaitHorizon } from '../helpers/horizon';
 
 /**
  * `ACTIVITY-SCAN`'s guard: an `/api/v1/activity` page walks
@@ -69,8 +71,12 @@ it('serves the first page from the keyset index, in order, without a sort', asyn
 });
 
 it('serves a page from a cursor and an action filter the same way', async () => {
+	// A cursor the server issued: one naming no event is refused before the page.
+	await recordEvent(db, { action: 'activity_plan.marker', actor: { type: 'system', id: null } });
+	await awaitHorizon(db);
+	const first = await readActivity(db, { cursor: null, limit: 1 });
 	const plan = await pagePlan({
-		cursor: { generation: 0n, xid: 1n, seq: 1n },
+		cursor: decodeCursor(first.cursor),
 		action: 'access_request',
 		limit: 100
 	});

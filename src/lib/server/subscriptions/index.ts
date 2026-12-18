@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, eq, gt, isNull, lt } from 'drizzle-orm';
+import { and, asc, eq, gt, isNotNull, isNull, lt } from 'drizzle-orm';
 import type { UpdateKind } from '../../content-types';
 import { localizePath } from '../../i18n/locale';
-import { subscription, subscriptionTopic } from '../db/schema';
+import { subscription, subscriptionManageToken, subscriptionTopic } from '../db/schema';
 import type { Db } from '../db';
 
 /** Drizzle's transaction handle is not exported anywhere, and `Db` is not
@@ -11,11 +11,11 @@ import type { Db } from '../db';
 type DbTransaction = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 /** As `magic_link` does: a database disclosure hands the reader no working link. */
-function hashToken(token: string): string {
+export function hashToken(token: string): string {
 	return createHash('sha256').update(token).digest('hex');
 }
 
-function newToken(): string {
+export function newToken(): string {
 	return randomBytes(32).toString('base64url');
 }
 
@@ -140,34 +140,41 @@ export async function subscribe(
 }
 
 /**
- * The manage link for a confirmed subscription, for the one caller that needs
- * it without holding the token: the `already` branch of §4.3, which mails it to
- * the address rather than returning it. Never surface this to a response body.
+ * A new manage link for a confirmed subscription, for the `already` branch of
+ * §4.3, which mails it to the address rather than returning it. Never surface
+ * this to a response body. Null for a row that is not (or no longer) confirmed.
  *
  * Returns the subscription's own locale alongside the token: spec §6.4 makes
  * the stored locale the rule for every subscriber-facing mail, not the
  * submitter's — a re-submission from a browser in a different language must
  * not mail the wrong language or link to it.
  */
-export async function manageTokenFor(
+export async function issueManageToken(
 	db: Db,
 	id: string
 ): Promise<{ token: string; locale: string } | null> {
-	const [row] = await db
-		.select({ token: subscription.manageToken, locale: subscription.locale })
-		.from(subscription)
-		.where(eq(subscription.id, id));
-	if (!row?.token) return null;
-	return { token: row.token, locale: row.locale };
+	return db.transaction(async (tx) => {
+		// Locked so an unsubscribe cannot delete the row between this read and
+		// the insert, which would fail on the foreign key.
+		const [row] = await tx
+			.select({ locale: subscription.locale })
+			.from(subscription)
+			.where(and(eq(subscription.id, id), isNotNull(subscription.confirmedAt)))
+			.for('update');
+		if (!row) return null;
+
+		const token = newToken();
+		await tx
+			.insert(subscriptionManageToken)
+			.values({ tokenHash: hashToken(token), subscriptionId: id });
+		return { token, locale: row.locale };
+	});
 }
 
 export interface ConfirmedSubscription {
 	subscriptionId: string;
 	email: string;
 	locale: string;
-	/** Stored as-is, not hashed — see §4.2. Every notice mail carries a link
-	 * built from it, so it has to be recoverable. */
-	manageToken: string;
 }
 
 /**
@@ -182,7 +189,6 @@ export async function confirmSubscription(
 	db: Db,
 	token: string
 ): Promise<ConfirmedSubscription | null> {
-	const manageToken = newToken();
 	const now = new Date();
 
 	const [row] = await db
@@ -191,7 +197,6 @@ export async function confirmSubscription(
 			confirmedAt: now,
 			confirmTokenHash: null,
 			confirmExpiresAt: null,
-			manageToken,
 			// `now()`, never null: this is what stops a new subscriber receiving
 			// the entire back catalogue in their first mail (P4.6).
 			lastNotifiedAt: now
@@ -210,7 +215,7 @@ export async function confirmSubscription(
 		});
 
 	if (!row) return null;
-	return { subscriptionId: row.id, email: row.email, locale: row.locale, manageToken };
+	return { subscriptionId: row.id, email: row.email, locale: row.locale };
 }
 
 export interface ManagedSubscription {
@@ -224,10 +229,8 @@ export interface ManagedSubscription {
 }
 
 /**
- * The management token is permanent and never rotated (P4.16): an unsubscribe
- * link in a mail from eighteen months ago must still work, and every mail
- * already sent carries this one. Compared directly rather than through a hash
- * — §4.2 explains why this one is not hashed and why the confirmation token is.
+ * Any manage token ever mailed, matched by its digest. None is retired (P4.16):
+ * an unsubscribe link in a mail from eighteen months ago must still work.
  */
 export async function subscriptionByManageToken(
 	db: Db,
@@ -237,11 +240,11 @@ export async function subscriptionByManageToken(
 		.select({
 			id: subscription.id,
 			email: subscription.email,
-			locale: subscription.locale,
-			manageToken: subscription.manageToken
+			locale: subscription.locale
 		})
-		.from(subscription)
-		.where(eq(subscription.manageToken, token));
+		.from(subscriptionManageToken)
+		.innerJoin(subscription, eq(subscription.id, subscriptionManageToken.subscriptionId))
+		.where(eq(subscriptionManageToken.tokenHash, hashToken(token)));
 
 	if (!row) return null;
 
@@ -251,11 +254,9 @@ export async function subscriptionByManageToken(
 		.where(eq(subscriptionTopic.subscriptionId, row.id))
 		.orderBy(asc(subscriptionTopic.topic));
 
-	// manageToken is nullable in the column type but never null on a confirmed
-	// row, and only a confirmed row has one to match against.
 	return {
 		...row,
-		manageToken: row.manageToken!,
+		manageToken: token,
 		topics: topics.map((item) => item.topic as UpdateKind)
 	};
 }
@@ -284,9 +285,9 @@ export async function saveSubscription(
 
 /**
  * Deletion rather than a suppression record (P4.13). The subscription has no
- * dependents needing referential integrity, so deleting reaches the same place
- * pseudonymisation reaches for a requester: the audit events survive, and the
- * UUID in `actor_id` now points at nothing.
+ * dependents needing referential integrity (its manage tokens cascade), so
+ * deleting reaches the same place pseudonymisation reaches for a requester: the
+ * audit events survive, and the UUID in `actor_id` now points at nothing.
  */
 export async function unsubscribe(db: Db, id: string): Promise<void> {
 	await db.delete(subscription).where(eq(subscription.id, id));

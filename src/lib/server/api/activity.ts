@@ -185,6 +185,16 @@ export class CursorSuperseded extends Error {
 }
 
 /**
+ * The cursor is well-formed and current but names no event: every cursor this
+ * server issues names the last event of a page, so this one was made up.
+ */
+export class CursorUnknown extends Error {
+	constructor() {
+		super('the cursor names no event');
+	}
+}
+
+/**
  * The database handles whose ids have been found to fit. A handle and not a
  * flag, so nothing is decided at import and a second database (a test's) is
  * asked for itself.
@@ -258,6 +268,14 @@ export async function readActivity(
 	const [horizon, generation] = await Promise.all([currentHorizon(db), currentGeneration(db)]);
 	if (input.cursor && (input.cursor.generation !== generation || input.cursor.xid >= horizon)) {
 		throw new CursorSuperseded();
+	}
+	// One primary-key probe. A MAC would also refuse a position copied from a
+	// real event, but such a position is one the server could have issued.
+	if (input.cursor) {
+		const named = await db.execute(sql`
+			SELECT 1 FROM audit_event_xid WHERE xid = ${input.cursor.xid} AND seq = ${input.cursor.seq}
+		`);
+		if (named.length === 0) throw new CursorUnknown();
 	}
 	const cursor = input.cursor ?? { xid: 0n, seq: 0n };
 	// `%` and `_` are LIKE metacharacters and action names contain `_`

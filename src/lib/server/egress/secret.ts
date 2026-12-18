@@ -8,10 +8,7 @@ import { createHmac } from 'node:crypto';
 export const CANARY_SETTING_KEY = 'egress.signing_key_canary';
 
 /**
- * `event_endpoint` has no secret column. What that buys is narrower than it
- * first looks — `subscription.manage_token` is already stored unhashed, with
- * its own written rationale, so this is not the codebase's only readable-back
- * secret. What derivation actually buys is that **a database-only compromise
+ * `event_endpoint` has no secret column. What derivation buys is that **a database-only compromise
  * yields no signing material**: a leaked backup, a read replica or a
  * SQL-injection read gives an attacker every endpoint row and still no ability
  * to forge a signature (spec §7.1).

@@ -23,6 +23,7 @@ import {
 	type PortalSeed
 } from '../helpers/portal';
 import { applyFixtureTheme, resetTheme } from '../helpers/theme';
+import { seedManageToken } from '../helpers/db';
 
 /**
  * Not a test: the portal's capture pass for the screenshot comparison against
@@ -114,11 +115,11 @@ async function confirmedSubscription(locale: Locale): Promise<string> {
 			email: address('manage'),
 			locale,
 			confirmedAt: new Date(),
-			manageToken: token,
 			lastNotifiedAt: new Date()
 		})
 		.returning({ id: subscription.id });
 	await db.insert(subscriptionTopic).values({ subscriptionId: row!.id, topic: 'document' });
+	await seedManageToken(db, row!.id, token);
 	return token;
 }
 

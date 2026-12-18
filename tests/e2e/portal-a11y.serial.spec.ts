@@ -24,6 +24,7 @@ import {
 	type PortalSeed
 } from '../helpers/portal';
 import { applyFixtureTheme, FIXTURE_THEME, resetTheme } from '../helpers/theme';
+import { seedManageToken } from '../helpers/db';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -466,11 +467,11 @@ async function confirmedSubscription(): Promise<string> {
 			email: address('manage'),
 			locale: 'en',
 			confirmedAt: new Date(),
-			manageToken: token,
 			lastNotifiedAt: new Date()
 		})
 		.returning({ id: subscription.id });
 	await db.insert(subscriptionTopic).values({ subscriptionId: row!.id, topic: 'document' });
+	await seedManageToken(db, row!.id, token);
 	return token;
 }
 

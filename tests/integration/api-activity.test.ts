@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { recordEvent } from '../../src/lib/server/audit';
 import {
+	CursorUnknown,
 	decodeCursor,
 	readActivity,
 	type ActivityPage,
@@ -273,6 +274,28 @@ describe('activity window', () => {
 
 		const next = await readActivity(db, { cursor: decodeCursor(page.cursor), action: marker });
 		expect(next.events).toEqual([]);
+	});
+
+	// F-22: every cursor the server issues names the last event of a page, so a
+	// current, well-formed one naming no event was made up by the caller.
+	it('refuses a well-formed cursor that names no event, and resumes from an issued one', async () => {
+		const marker = `forged-${crypto.randomUUID()}`;
+		await recordEvent(db, { action: `${marker}.event`, actor: { type: 'system', id: null } });
+		await awaitHorizon(db);
+		const page = await readActivity(db, { cursor: null, action: marker });
+		const issued = decodeCursor(page.cursor)!;
+
+		await expect(readActivity(db, { cursor: issued, action: marker })).resolves.toEqual({
+			events: [],
+			cursor: null
+		});
+		for (const forged of [
+			{ ...issued, seq: issued.seq + (1n << 40n) },
+			// Before the first event, as the legacy cursor `1:0` names it.
+			{ ...issued, xid: 1n, seq: 0n }
+		]) {
+			await expect(readActivity(db, { cursor: forged })).rejects.toBeInstanceOf(CursorUnknown);
+		}
 	});
 
 	it('pages without repeating or skipping', async () => {

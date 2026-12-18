@@ -7,6 +7,7 @@ import type { UpdateKind } from '../../src/lib/content-types';
 import { queryEvents } from '../../src/lib/server/audit';
 import {
 	confirmSubscription,
+	issueManageToken,
 	saveSubscription,
 	subscribe,
 	subscriptionByManageToken,
@@ -87,7 +88,6 @@ describe('subscription check constraints', () => {
 				email: `confirmed-${Date.now()}@example.test`,
 				locale: 'de',
 				confirmedAt: new Date(),
-				manageToken: `manage-${Date.now()}`,
 				lastNotifiedAt: new Date()
 			})
 			.returning({ id: subscription.id });
@@ -103,7 +103,6 @@ describe('subscription check constraints', () => {
 				locale: 'de',
 				confirmedAt: new Date(),
 				confirmTokenHash: `hash-${Date.now()}`,
-				manageToken: `manage-a-${Date.now()}`,
 				lastNotifiedAt: new Date()
 			})
 		);
@@ -120,23 +119,10 @@ describe('subscription check constraints', () => {
 				locale: 'de',
 				confirmedAt: new Date(),
 				confirmExpiresAt: new Date(),
-				manageToken: `manage-b-${Date.now()}`,
 				lastNotifiedAt: new Date()
 			})
 		);
 		expect(cause).toContain('subscription_confirm_expires_check');
-	});
-
-	it('rejects a confirmed row with no manage token', async () => {
-		const cause = await rejectionCause(
-			db.insert(subscription).values({
-				email: `halfc-${Date.now()}@example.test`,
-				locale: 'de',
-				confirmedAt: new Date(),
-				lastNotifiedAt: new Date()
-			})
-		);
-		expect(cause).toContain('subscription_manage_token_check');
 	});
 
 	it('rejects a confirmed row with no cursor', async () => {
@@ -144,24 +130,10 @@ describe('subscription check constraints', () => {
 			db.insert(subscription).values({
 				email: `halfd-${Date.now()}@example.test`,
 				locale: 'de',
-				confirmedAt: new Date(),
-				manageToken: `manage-d-${Date.now()}`
+				confirmedAt: new Date()
 			})
 		);
 		expect(cause).toContain('subscription_cursor_check');
-	});
-
-	it('rejects an unconfirmed row that already has a manage token', async () => {
-		const cause = await rejectionCause(
-			db.insert(subscription).values({
-				email: `halfe-${Date.now()}@example.test`,
-				locale: 'de',
-				confirmTokenHash: `hash-e-${Date.now()}`,
-				confirmExpiresAt: new Date(Date.now() + 3_600_000),
-				manageToken: `manage-e-${Date.now()}`
-			})
-		);
-		expect(cause).toContain('subscription_manage_token_check');
 	});
 });
 
@@ -261,7 +233,6 @@ describe('subscribe', () => {
 				confirmedAt: new Date(),
 				confirmTokenHash: null,
 				confirmExpiresAt: null,
-				manageToken: `manage-${Date.now()}`,
 				lastNotifiedAt: new Date()
 			})
 			.where(eq(subscription.id, created.subscriptionId));
@@ -289,7 +260,7 @@ describe('subscribe', () => {
 });
 
 describe('confirmSubscription', () => {
-	it('confirms once, mints a manage token, and starts the cursor at now', async () => {
+	it('confirms once and starts the cursor at now', async () => {
 		const email = `confirm-${Date.now()}@example.test`;
 		const created = await subscribe(db, {
 			email,
@@ -304,7 +275,6 @@ describe('confirmSubscription', () => {
 
 		expect(confirmed?.subscriptionId).toBe(created.subscriptionId);
 		expect(confirmed?.email).toBe(email);
-		expect(confirmed?.manageToken).toBeTruthy();
 
 		const [row] = await db
 			.select()
@@ -313,7 +283,6 @@ describe('confirmSubscription', () => {
 		expect(row?.confirmedAt).toBeTruthy();
 		expect(row?.confirmTokenHash).toBeNull();
 		expect(row?.confirmExpiresAt).toBeNull();
-		expect(row?.manageToken).toBeTruthy();
 		// P4.6: not null. A null cursor would hand a new subscriber the entire
 		// back catalogue in their first mail.
 		expect(row!.lastNotifiedAt!.getTime()).toBeGreaterThanOrEqual(before - 1000);
@@ -356,7 +325,8 @@ describe('managing a subscription', () => {
 		const token = created.kind === 'created' ? created.confirmToken : '';
 		const result = await confirmSubscription(db, token);
 		if (!result) throw new Error('fixture failed to confirm');
-		return result;
+		const issued = await issueManageToken(db, result.subscriptionId);
+		return { ...result, manageToken: issued!.token };
 	}
 
 	it('reads a subscription back by its manage token', async () => {
@@ -522,11 +492,8 @@ describe('the audit trail the routes write (spec §10.1, §10.2, §14)', () => {
 		const confirmUrl = await lastMailUrl(db, email, 'subscription_confirm');
 		await confirmActions.default!(fakeEvent({ token: tokenFrom(confirmUrl) }));
 		const id = await idFor(email);
-		const [row] = await db
-			.select({ manageToken: subscription.manageToken })
-			.from(subscription)
-			.where(eq(subscription.id, id));
-		return { id, manageToken: row!.manageToken! };
+		const issued = await issueManageToken(db, id);
+		return { id, manageToken: issued!.token };
 	}
 
 	it('records subscription.requested for a fresh address, with no address in meta', async () => {
