@@ -1,7 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import { groupByKey } from '../collections';
-import { accessRequest, accessRequestDocument, accessRule, accessRuleTier } from '../db/schema';
+import {
+	accessRequest,
+	accessRequestDocument,
+	accessRule,
+	accessRuleTier,
+	document
+} from '../db/schema';
 import { consumeMagicLink } from '../identity/magic-link';
 import { domainOf, upsertRequester } from '../identity/requester';
 import { enqueueEmail } from '../mail/queue';
@@ -118,11 +124,9 @@ export async function verifyRequest(
 					? 'denied'
 					: 'pending';
 
-		// The blanket an auto-approval would mint, resolved before the status is
-		// written — because §10.1's guard may send it to a human after all, and the
-		// row must not first record an approval that never happened. The explicit
-		// documents are read later, inside the approved branch: the guard does not
-		// look at them, and a denied verification should not pay for the query.
+		// The scope an auto-approval would mint, resolved before the status is
+		// written — because the guards below may send it to a human after all, and
+		// the row must not first record an approval that never happened.
 		//
 		// P3.18: the rule's set bounds what its auto-approval may hand out, and
 		// the request's set bounds it further. `decision.tiers` was computed and
@@ -132,21 +136,40 @@ export async function verifyRequest(
 		const tiers =
 			status === 'approved' ? decision.tiers.filter((tier) => requested.includes(tier)) : [];
 
+		// The named documents, read here rather than when the grant is minted:
+		// the guard below asks about them as well as the blanket. Only on the
+		// approved branch, because a denied or reviewed verification grants
+		// nothing and should not pay for the query.
+		const named =
+			status === 'approved'
+				? await tx
+						.select({ id: document.id })
+						.from(accessRequestDocument)
+						.innerJoin(document, eq(document.id, accessRequestDocument.documentId))
+						.where(eq(accessRequestDocument.requestId, request.id))
+				: [];
+
 		// §10.1: a pattern match may not hand out access an agreement gates.
 		// Without this, a stranger from an allow-listed domain verifies by magic
 		// link, is auto-approved with nobody involved, clicks through, and holds
-		// every gated document the blanket covers — including ones published next
-		// month — for the full term. Every step is something an operator
-		// configured, and nobody looked.
+		// every gated document the scope covers — including, for a blanket, ones
+		// published next month — for the full term. Every step is something an
+		// operator configured, and nobody looked.
 		//
-		// Only a blanket is guarded. Explicitly named documents were named by a
-		// person and are unaffected at any tier.
+		// Asked of the named documents as well as the blanket: a request-tier
+		// document in a group that carries an agreement is gated just the same.
 		//
 		// This does **not** close §7.3's gap, which is about blankets a *staff*
 		// approver grants. Both are needed and they answer different questions:
 		// that one asks what a document requires at delivery, this one asks
 		// whether a rule may decide at all.
-		const blockedBy = status === 'approved' && (await blanketNeedsAHuman(tx, tiers));
+		const blockedBy =
+			status === 'approved' &&
+			(await scopeNeedsAHuman(
+				tx,
+				named.map((doc) => doc.id),
+				tiers
+			));
 		if (blockedBy) status = 'pending';
 
 		// Clearing the submitted columns and setting requesterId in the same
@@ -167,15 +190,10 @@ export async function verifyRequest(
 		let grantId: string | null = null;
 
 		if (status === 'approved') {
-			const scoped = await tx
-				.select({ documentId: accessRequestDocument.documentId })
-				.from(accessRequestDocument)
-				.where(eq(accessRequestDocument.requestId, request.id));
-
 			({ grantId } = await createGrant(tx, {
 				requesterId: requester.id,
 				requestId: request.id,
-				documentIds: scoped.map((row) => row.documentId),
+				documentIds: named.map((doc) => doc.id),
 				tiers,
 				// An auto-approved decision grants no groups: §10.1 says a pattern
 				// match may not hand out a blanket, and in this phase the simplest
@@ -268,22 +286,27 @@ export async function consumeSignInLink(
 }
 
 /**
- * Whether the blanket a rule is about to hand out carries an agreement — in
- * which case a person decides, not a pattern.
+ * Whether the scope a rule is about to hand out — the documents the request
+ * names and the blanket — carries an agreement, in which case a person
+ * decides, not a pattern.
  *
  * The proposal is the same one an approver would be shown (§4.4), asked of the
  * scope the rule would mint. A tier with no documents in it proposes nothing
- * and passes; an `nda`-tier blanket with no default agreement configured cannot
- * be resolved at all and is refused, which is §4.4's fail-closed rule reaching
- * the same answer by a different route.
+ * and passes; an `nda`-tier document with no default agreement configured
+ * cannot be resolved at all and is refused, which is §4.4's fail-closed rule
+ * reaching the same answer by a different route.
  */
-async function blanketNeedsAHuman(db: Db, tiers: readonly ScopeTier[]): Promise<boolean> {
-	if (tiers.length === 0) return false;
+async function scopeNeedsAHuman(
+	db: Db,
+	documentIds: readonly string[],
+	tiers: readonly ScopeTier[]
+): Promise<boolean> {
+	if (documentIds.length === 0 && tiers.length === 0) return false;
 
 	try {
 		const proposal = await proposeRequirements(
 			db,
-			{ documentIds: [], tiers, groupIds: [] },
+			{ documentIds, tiers, groupIds: [] },
 			{ defaultTemplateId: await defaultTemplateId(db) }
 		);
 		return proposal.length > 0;

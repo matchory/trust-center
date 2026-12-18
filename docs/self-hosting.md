@@ -578,7 +578,10 @@ can reason about at decision time is worse than no rule. The action is
 `auto_approve`, `review`, or `deny`. A rule also names the **tiers** it may
 approve — whole tiers, ticked individually — which applies to `auto_approve`
 only; a rule that names none approves no blanket, and an address matching no
-rule becomes a pending request.
+rule becomes a pending request. A rule never decides a request whose scope
+carries an agreement — an `nda`-tier document, or one in a group that carries
+an agreement, whether named or reached through a tier: that request goes to the
+queue for a person to decide.
 
 **What a grant covers** is three independent sets: the documents named on it,
 whole tiers, and whole **access groups**. None of the three implies the others.
@@ -2202,8 +2205,9 @@ auto-approval that grants **narrow** tiers, sitting above an unconditional
 auto-approval that grants **broader** ones, hands out more on retraction than
 on assertion — because the broad rule underneath is what then decides. If you
 gate a rule on a label, the rule underneath it should be `review`, not a wider
-auto-approval. (Anything blanket that carries an agreement still goes to a
-human regardless, which bounds the damage but does not remove it.)
+auto-approval. (Anything that carries an agreement, blanket or named document,
+still goes to a human regardless, which bounds the damage but does not remove
+it.)
 
 ### What a `facts:write` token can reach
 

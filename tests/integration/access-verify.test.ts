@@ -307,6 +307,31 @@ describe('what an auto-approval may hand out', () => {
 		expect(outcome.ok && outcome.grantId).toBeNull();
 	});
 
+	it('refuses to auto-approve a named document whose group carries an agreement', async () => {
+		// The same rule asked of what the request names: the requester, not staff,
+		// chose those documents, so a pattern match may not hand out one an
+		// agreement gates either (red-team F-02).
+		const group = await createGroup(db, {
+			slug: `gated-${randomUUID().slice(0, 8)}`,
+			position: 0,
+			ndaTemplateId: (
+				await seedAgreement(db, { slug: `nda-${randomUUID().slice(0, 8)}`, locales: LOCALES })
+			).templateId
+		});
+		await setDocumentGroups(db, docId, [group]);
+
+		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: ['request'] });
+		const { magicLinkToken } = await submitFrom('acme.example', {
+			tiers: [],
+			documentIds: [docId]
+		});
+
+		const outcome = await verify(magicLinkToken);
+
+		expect(outcome.ok && outcome.status).toBe('pending');
+		expect(outcome.ok && outcome.grantId).toBeNull();
+	});
+
 	it('still auto-approves a blanket that carries no agreement', async () => {
 		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: ['request'] });
 		const { magicLinkToken } = await submitFrom('acme.example', {

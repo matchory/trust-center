@@ -309,7 +309,7 @@ describe('verification reads the domain labels (spec §6)', () => {
  * Spec §6.5 through the real path: the fact is asserted by a real token, the
  * decision runs inside `verifyRequest`, and the assertion is on the *grant's*
  * tiers — the access actually handed over, past `honouredTiers`, past the
- * request's own set and past §10.1's `blanketNeedsAHuman`.
+ * request's own set and past §10.1's `scopeNeedsAHuman`.
  *
  * Both halves request `['request']`, so the request's set is not what limits
  * the outcome. Before the tier ceiling the retracted half granted `['request']`

@@ -142,7 +142,7 @@ test('a labelled domain auto-approves, and the same domain without the label doe
 	await page.getByTestId('rule-action').selectOption('auto_approve');
 	// The form's own default blankets the `request` tier. Left checked, an
 	// auto-approval here would confer that blanket, and `verify.ts`'s
-	// `blanketNeedsAHuman` guard scans *every* `request`-tier document in the
+	// `scopeNeedsAHuman` guard scans *every* `request`-tier document in the
 	// database for one sitting in an NDA-carrying group — which is exactly
 	// what `nda-journey.spec.ts` creates, in the one database this whole suite
 	// shares (tests/setup/e2e-db.ts). That would send this rule's decision to
