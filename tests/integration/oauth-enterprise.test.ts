@@ -18,7 +18,7 @@ import { exchangeAssertion, REVOKED_DESCRIPTION } from '../../src/lib/server/oau
 import { OAuthError } from '../../src/lib/server/oauth/errors';
 import {
 	createGrant,
-	listBlockedIssuerGrants,
+	listBlockedGrants,
 	reallowGrant,
 	revokeGrant,
 	revokeStaffGrants
@@ -862,7 +862,7 @@ describe('exchangeAssertion', () => {
 				const { id, email, a, b } = await connectedTwice();
 				await revokeGrant(db, { grantId: a.id, byStaffId: id });
 
-				const blocked = (await listBlockedIssuerGrants(db, { staffId: id })).map((row) => row.id);
+				const blocked = (await listBlockedGrants(db, { staffId: id })).map((row) => row.id);
 				expect(blocked).toEqual([a.id]);
 				await refusal(exchange(await assertion(email, { iss: OTHER_ISS }), both));
 
@@ -875,7 +875,7 @@ describe('exchangeAssertion', () => {
 				expect(
 					await reallowGrant(db, { grantId: blocked[0]!, byStaffId: id, role: 'approver' })
 				).toBe(true);
-				expect(await listBlockedIssuerGrants(db, { staffId: id })).toEqual([]);
+				expect(await listBlockedGrants(db, { staffId: id })).toEqual([]);
 				await exchange(await assertion(email, { iss: OTHER_ISS }), both);
 				await exchange(await assertion(email), both);
 			});
@@ -883,17 +883,13 @@ describe('exchangeAssertion', () => {
 			it('a disabled person’s blocking grant is not listed, and is again once re-enabled', async () => {
 				const { id, a } = await connectedTwice();
 				await revokeGrant(db, { grantId: a.id, byStaffId: id });
-				expect((await listBlockedIssuerGrants(db, { staffId: id })).map((row) => row.id)).toEqual([
-					a.id
-				]);
+				expect((await listBlockedGrants(db, { staffId: id })).map((row) => row.id)).toEqual([a.id]);
 
 				await db.update(staffUser).set({ disabledAt: new Date() }).where(eq(staffUser.id, id));
-				expect(await listBlockedIssuerGrants(db, { staffId: id })).toEqual([]);
+				expect(await listBlockedGrants(db, { staffId: id })).toEqual([]);
 
 				await db.update(staffUser).set({ disabledAt: null }).where(eq(staffUser.id, id));
-				expect((await listBlockedIssuerGrants(db, { staffId: id })).map((row) => row.id)).toEqual([
-					a.id
-				]);
+				expect((await listBlockedGrants(db, { staffId: id })).map((row) => row.id)).toEqual([a.id]);
 			});
 
 			// By an admin: a revocation by the person themselves locks their row
@@ -1061,7 +1057,7 @@ describe('exchangeAssertion', () => {
 				await revokeByToken(db, tokens.access_token);
 				await exchange(await assertion(email, { sub: 'subject-two' }));
 				await revokeGrant(db, { grantId: first.id, byStaffId: admin.id });
-				expect(await listBlockedIssuerGrants(db, { staffId: id })).toEqual([]);
+				expect(await listBlockedGrants(db, { staffId: id })).toEqual([]);
 
 				const again = await exchange(await assertion(email, { sub: 'subject-two' }));
 				expect((await verifyAccessToken(db, again.access_token, MCP)).grantId).not.toBe(first.id);
@@ -1119,9 +1115,7 @@ describe('exchangeAssertion', () => {
 						description: REVOKED_DESCRIPTION
 					});
 				}
-				expect((await listBlockedIssuerGrants(db, { staffId: id })).map((r) => r.id)).toEqual([
-					mcp.id
-				]);
+				expect((await listBlockedGrants(db, { staffId: id })).map((r) => r.id)).toEqual([mcp.id]);
 			});
 
 			it('"Allow again" on the blocking grant lets both resources through', async () => {
@@ -1148,7 +1142,7 @@ describe('exchangeAssertion', () => {
 				const [ended] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, first.id));
 				expect(ended).toMatchObject({ revokedReason: 'agent', revokedByStaffId: null });
 				expect(ended!.revokedAt).not.toBeNull();
-				expect(await listBlockedIssuerGrants(db, { staffId: id })).toEqual([]);
+				expect(await listBlockedGrants(db, { staffId: id })).toEqual([]);
 
 				const again = await exchange(await assertion(email));
 				const grantId = (await verifyAccessToken(db, again.access_token, MCP)).grantId;

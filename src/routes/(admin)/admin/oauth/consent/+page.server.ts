@@ -5,9 +5,11 @@ import { SESSION_COOKIE } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { connectionBlocked } from '#lib/server/oauth/grants.ts';
 import {
 	approveAuthorization,
 	AuthorizeError,
+	ConnectionBlocked,
 	redirectWith,
 	validateAuthorizeRequest
 } from '#lib/server/oauth/authorize.ts';
@@ -96,6 +98,12 @@ export const load: PageServerLoad = async ({ url, cookies, locals }) => {
 		role: staff.role,
 		// The consent says when the connection ends, and the sign-in window is one way.
 		signInDays: getConfig().mcp.agentSignInMaxAgeDays,
+		// Said before the person decides, rather than refused after they allow;
+		// the approval checks again under the person's lock.
+		blocked: await connectionBlocked(getDb(), {
+			staffId: staff.id,
+			clientId: authorize.client.id
+		}),
 		request,
 		token: consentToken(cookies.get(SESSION_COOKIE) ?? '', request, staff.role)
 	};
@@ -124,11 +132,18 @@ export const actions: Actions = {
 		const result = await decide(event);
 		if ('location' in result) return { location: result.location };
 		const authorize = result.ok;
-		const code = await approveAuthorization(getDb(), authorize, {
-			staffId: event.locals.staff!.id,
-			role: event.locals.staff!.role,
-			ip: clientIp(event) ?? undefined
-		});
+		let code: string | null;
+		try {
+			code = await approveAuthorization(getDb(), authorize, {
+				staffId: event.locals.staff!.id,
+				role: event.locals.staff!.role,
+				ip: clientIp(event) ?? undefined
+			});
+		} catch (cause) {
+			// Blocked after this page was read: the page says so in place of the form.
+			if (cause instanceof ConnectionBlocked) return { blocked: true };
+			throw cause;
+		}
 		// Disabled after this page's session was read: nobody left to act for.
 		if (code === null) error(403, 'Your account has been disabled.');
 		return { location: redirectWith(authorize.redirectUri, { code }, authorize.state) };

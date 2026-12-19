@@ -92,20 +92,39 @@
 				{m.admin_oauth_consent_body({ role: staffRoleLabel(data.role), days: data.signInDays })}
 			</p>
 
-			<!-- Native POSTs, not enhanced: each answer is a redirect to the client. -->
+			{#if data.blocked || form?.blocked}
+				<Notice
+					tone="warn"
+					title={m.admin_oauth_consent_blocked_title()}
+					class="mb-6"
+					data-testid="consent-blocked"
+				>
+					<p>{m.admin_oauth_consent_blocked()}</p>
+					<p class="mt-2">
+						<a href="/admin/agents" class="text-accent underline underline-offset-4">
+							{m.admin_oauth_consent_blocked_link()}
+						</a>
+					</p>
+				</Notice>
+			{/if}
+
+			<!-- Native POSTs, not enhanced: each answer is a redirect to the client.
+			     Blocked, Cancel stays, so the agent hears the refusal. -->
 			<div class="mb-6 flex justify-end gap-3">
 				<form method="POST" action="?{data.request}&/deny">
 					<input type="hidden" name="request" value={data.request} />
 					<input type="hidden" name="token" value={data.token} />
 					<Button data-testid="consent-deny">{m.admin_oauth_consent_deny()}</Button>
 				</form>
-				<form method="POST" action="?{data.request}&/approve">
-					<input type="hidden" name="request" value={data.request} />
-					<input type="hidden" name="token" value={data.token} />
-					<Button variant="primary" data-testid="consent-approve">
-						{m.admin_oauth_consent_approve()}
-					</Button>
-				</form>
+				{#if !(data.blocked || form?.blocked)}
+					<form method="POST" action="?{data.request}&/approve">
+						<input type="hidden" name="request" value={data.request} />
+						<input type="hidden" name="token" value={data.token} />
+						<Button variant="primary" data-testid="consent-approve">
+							{m.admin_oauth_consent_approve()}
+						</Button>
+					</form>
+				{/if}
 			</div>
 
 			<Notice

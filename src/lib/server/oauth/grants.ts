@@ -7,6 +7,7 @@ import {
 	isNull,
 	ne,
 	notExists,
+	notInArray,
 	or,
 	sql,
 	type SQL
@@ -282,34 +283,58 @@ export interface BlockedGrantRow {
 	staffName: string;
 	clientHost: string;
 	resource: string;
-	issuer: string;
+	/** Null for a grant the person consented to. */
+	issuer: string | null;
 	revokedAt: Date;
 	/** Who revoked it on the console; null for SCIM, a refused sign-in or the server. */
 	revokedByStaffId: string | null;
 }
 
 /**
- * Whether an `oauth_grant` row blocks Claude from connecting its person
- * through its client (spec §Revocation sticks): the one rule both the
- * exchange and the Agents page read, so what is listed as blocking is exactly
- * what "Allow again" has to clear.
+ * Revocations the server makes on finding a grant's code or refresh token
+ * presented twice. They end a connection whose tokens somebody else may hold,
+ * and say nothing about whether the person should be connected.
+ */
+const REPLAY_REASONS = ['code_reused', 'refresh_reused'];
+
+/**
+ * Whether an `oauth_grant` row blocks its client from connecting its person
+ * (spec §Revocation sticks): the one rule the exchange, the consent page and
+ * the Agents page read, so what is listed as blocking is exactly what "Allow
+ * again" has to clear.
  *
- * A row blocks when it is an issuer grant, revoked, not allowed again, not
- * ended by the agent itself, and the newest (`created_at`, then `id`) of its
- * own issuer and resource among the person's grants for the client. Newest
- * per issuer and resource, so a newer grant of another issuer or the other
- * resource cannot hide an older revocation; and any blocking row refuses the
- * person and client whatever the resource and issuer asked for, so revoking
- * Claude's `/mcp` connection does not leave it `/api/v2`, or a second trusted
- * Claude organisation. Consent grants (null issuer) are outside it.
+ * A row blocks when it is revoked, not allowed again, not ended by the agent
+ * itself, and the newest (`created_at`, then `id`) of its own issuer and
+ * resource among the person's grants for the client. Newest per issuer and
+ * resource, so a newer grant of another issuer or the other resource cannot
+ * hide an older revocation; and any blocking row refuses the person and
+ * client whatever the resource and issuer asked for, so revoking Claude's
+ * `/mcp` connection does not leave it `/api/v2`, or a second trusted Claude
+ * organisation.
+ *
+ * A consent grant (null issuer) blocks only when somebody other than the
+ * person ended it: an admin, SCIM or a refused sign-in, which `mayReallow`
+ * already keeps the person from overruling, and which consent would otherwise
+ * overrule. The person's own revocation leaves consent theirs to give again,
+ * as does the server's on a replayed token. The exceptions are named rather
+ * than the reasons that block, so a reason added later blocks by default.
  */
 export function blocksConnection(db: Db): SQL {
 	const newer = alias(oauthGrant, 'newer');
 	return and(
-		isNotNull(oauthGrant.issuer),
 		isNotNull(oauthGrant.revokedAt),
 		isNull(oauthGrant.reallowedAt),
 		or(isNull(oauthGrant.revokedReason), ne(oauthGrant.revokedReason, 'agent')),
+		or(
+			isNotNull(oauthGrant.issuer),
+			and(
+				or(
+					isNull(oauthGrant.revokedByStaffId),
+					ne(oauthGrant.revokedByStaffId, oauthGrant.staffUserId)
+				),
+				or(isNull(oauthGrant.revokedReason), notInArray(oauthGrant.revokedReason, REPLAY_REASONS))
+			)
+		),
 		notExists(
 			db
 				.select({ one: sql`1` })
@@ -318,7 +343,7 @@ export function blocksConnection(db: Db): SQL {
 					and(
 						eq(newer.staffUserId, oauthGrant.staffUserId),
 						eq(newer.clientId, oauthGrant.clientId),
-						eq(newer.issuer, oauthGrant.issuer),
+						sql`${newer.issuer} IS NOT DISTINCT FROM ${oauthGrant.issuer}`,
 						eq(newer.resource, oauthGrant.resource),
 						or(
 							gt(newer.createdAt, oauthGrant.createdAt),
@@ -330,8 +355,27 @@ export function blocksConnection(db: Db): SQL {
 	)!;
 }
 
-/** Revoked issuer grants still blocking their person and client (`blocksConnection`). */
-export async function listBlockedIssuerGrants(
+/** Whether any revoked grant blocks `clientId` from connecting `staffId` (`blocksConnection`). */
+export async function connectionBlocked(
+	db: Db,
+	input: { staffId: string; clientId: string }
+): Promise<boolean> {
+	const [row] = await db
+		.select({ id: oauthGrant.id })
+		.from(oauthGrant)
+		.where(
+			and(
+				eq(oauthGrant.staffUserId, input.staffId),
+				eq(oauthGrant.clientId, input.clientId),
+				blocksConnection(db)
+			)
+		)
+		.limit(1);
+	return row !== undefined;
+}
+
+/** Revoked grants still blocking their person and client (`blocksConnection`). */
+export async function listBlockedGrants(
 	db: Db,
 	input: { staffId?: string } = {}
 ): Promise<BlockedGrantRow[]> {
@@ -358,7 +402,7 @@ export async function listBlockedIssuerGrants(
 			)
 		)
 		.orderBy(desc(oauthGrant.revokedAt));
-	return rows.map((row) => ({ ...row, issuer: row.issuer!, revokedAt: row.revokedAt! }));
+	return rows.map((row) => ({ ...row, revokedAt: row.revokedAt! }));
 }
 
 /**
@@ -375,7 +419,7 @@ export function mayReallow(
 }
 
 /**
- * Lets Claude reconnect after a revocation. Conditional, so the event is
+ * Lets a client reconnect its person after a revocation. Conditional, so the event is
  * recorded only when the row changed: a double submit or a stale tab records
  * nothing (the log is append-only). The `mayReallow` rule is part of the
  * condition, so it holds here and not only in the route that calls this.
@@ -391,9 +435,9 @@ export async function reallowGrant(
 			.where(
 				and(
 					eq(oauthGrant.id, input.grantId),
-					isNotNull(oauthGrant.issuer),
-					isNotNull(oauthGrant.revokedAt),
-					isNull(oauthGrant.reallowedAt),
+					// Only a row that blocks: one that does not has nothing to lift, and
+					// an event for it would record a decision that changed nothing.
+					blocksConnection(tx as unknown as Db),
 					input.role === 'admin' ? undefined : eq(oauthGrant.revokedByStaffId, input.byStaffId)
 				)
 			)

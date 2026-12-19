@@ -145,17 +145,6 @@ The specs they cite are not in the repository; the entry is the record.
     credentials this project does not have. Both premises hold against MinIO and are what the S3
     documentation specifies; the recipe is minutes once credentials exist (PUT, PUT the same key
     again and expect a second version, then a governance delete without and with the bypass right).
-  - **`ANALYTICS-TOP-FLAKE` — `analytics.test.ts` fails in some full integration runs.**
-    "splits public from gated and ranks documents" failed in two of five full runs during #114
-    (`expected undefined to be 2`: its document was not in `result.top`) and passes alone every
-    time. Likely cause, not yet proven: `downloads()` ranks only the top 10, and `audit_event` is
-    append-only, so download events other files write to the shared database stay and can outrank
-    or tie this file's two. A fix would rank within the test's own documents, or assert on a
-    query that is not capped, rather than clean up.
-  - **`AGENT-BLOCK-CONSENT` — an admin's block covers auto-connect only.** After an admin revokes
-    a person's auto-connected grant, that person can still connect Claude through the consent page
-    while signed in. Left as is because consent is the person's own act; decide whether an admin's
-    block should also refuse consent for the same client.
   - **`NO-ROLE-NEW-SUBJECT` — a refused sign-in under a new IdP subject finds no row.** When the
     IdP issues a new `sub` for the same address, the `no_role` refusal looks the row up by subject,
     finds nothing, and leaves `last_login_at` set: Claude can auto-connect the old row until the
@@ -191,6 +180,26 @@ The specs they cite are not in the repository; the entry is the record.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-20
+
+**`AGENT-BLOCK-CONSENT` — an ending the person may not overrule now holds against consent too.**
+Decided with the owner: a revocation by an admin, by SCIM or by a refused sign-in is, by
+`mayReallow`, not the person's to lift, and the consent page let them lift it anyway by connecting
+the same client again. `blocksConnection` now covers consent grants revoked by somebody other than
+the person, naming the exceptions (the agent's own, the person's own, `code_reused` and
+`refresh_reused`) so a reason added later blocks by default. It is still the one rule the
+exchange, the Agents page and now the consent page read: the page says so in place of **Allow**,
+`approveAuthorization` refuses under the person's lock (`ConnectionBlocked`), and **Allow again**
+lifts only a row that blocks. A person's own revocation of an auto-connected grant therefore also
+blocks their consent for that client, which they may lift themselves. Tests: `oauth-tokens.test.ts`
+(after a revocation) and `oauth-consent.spec.ts` over HTTP; `self-hosting.md` §Agents describes it.
+
+**`ANALYTICS-TOP-FLAKE` — already fixed when it was filed.** #113 rewrote the assertion 22 seconds
+after #115 recorded the entry: the test no longer looks for its own document in `top`, but asserts
+count deltas and that `top` is ordered. Integration files run one at a time
+(`fileParallelism: false`), so no other file can move the deltas mid-test. Probed, not only read:
+two full shuffled integration runs on 2026-12-19 and 2026-12-20 (seeds 4242, 777) passed.
 
 ### Closed 2026-12-19
 

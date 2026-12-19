@@ -194,3 +194,61 @@ test('a consent form submitted twice creates one grant', async ({ page }) => {
 	expect(codes).toHaveLength(2);
 	expect(new Set(codes.map((code) => code.grantId)).size).toBe(1);
 });
+
+// An ending the person may not overrule (an admin's, SCIM's, a refused
+// sign-in's) blocks consent for that client too, and the page says so before
+// the person decides. A client of its own, so the block refuses nothing the
+// other tests here consent to.
+test('consent is blocked for a client whose connection SCIM ended', async ({ page }) => {
+	const ownHost = `blocked-${randomUUID().slice(0, 8)}.example`;
+	const ownClientIdUrl = `https://${ownHost}/oauth/client.json`;
+	const [client] = await db
+		.insert(oauthClient)
+		.values({
+			clientIdUrl: ownClientIdUrl,
+			host: ownHost,
+			metadata: { client_id: ownClientIdUrl, client_name: 'Blocked', redirect_uris: [REDIRECT] },
+			fetchedAt: new Date(),
+			cacheUntil: new Date(Date.now() + 3_600_000)
+		})
+		.returning();
+	const ownQuery = (state: string) => {
+		const params = new URLSearchParams(query(state));
+		params.set('client_id', ownClientIdUrl);
+		return params.toString();
+	};
+	try {
+		await page.route('http://127.0.0.1:53682/**', (route) => route.fulfill({ body: 'agent' }));
+		await signInAsAdmin(page);
+		await page.goto(`/en/admin/oauth/consent?${ownQuery('s7')}`);
+		await expect(page.getByTestId('consent-blocked')).toHaveCount(0);
+		await page.getByTestId('consent-approve').click();
+		await page.waitForURL(/^http:\/\/127\.0\.0\.1:53682\/callback\?/);
+
+		await db
+			.update(oauthGrant)
+			.set({ revokedAt: new Date(), revokedReason: 'scim_deactivated' })
+			.where(eq(oauthGrant.clientId, client!.id));
+
+		await page.goto(`/en/admin/oauth/consent?${ownQuery('s8')}`);
+		await expect(page.getByTestId('consent-blocked')).toContainText(
+			'Your connection with this agent was ended, and it cannot connect again until the connection is allowed again on the Agents page.'
+		);
+		await expect(page.getByTestId('consent-approve')).toHaveCount(0);
+
+		await page.getByTestId('consent-deny').click();
+		await page.waitForURL(/^http:\/\/127\.0\.0\.1:53682\/callback\?/);
+		expect(new URL(page.url()).searchParams.get('error')).toBe('access_denied');
+	} finally {
+		const grants = await db
+			.select({ id: oauthGrant.id })
+			.from(oauthGrant)
+			.where(eq(oauthGrant.clientId, client!.id));
+		const ids = grants.map((grant) => grant.id);
+		if (ids.length > 0) {
+			await db.delete(oauthToken).where(inArray(oauthToken.grantId, ids));
+			await db.delete(oauthGrant).where(inArray(oauthGrant.id, ids));
+		}
+		await db.delete(oauthClient).where(eq(oauthClient.id, client!.id));
+	}
+});

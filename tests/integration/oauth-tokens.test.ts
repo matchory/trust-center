@@ -11,10 +11,10 @@ import {
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { createPendingAction } from '../../src/lib/server/ops/pending';
-import { approveAuthorization } from '../../src/lib/server/oauth/authorize';
+import { approveAuthorization, ConnectionBlocked } from '../../src/lib/server/oauth/authorize';
 import {
 	createGrant,
-	listBlockedIssuerGrants,
+	listBlockedGrants,
 	reallowGrant,
 	revokeGrant
 } from '../../src/lib/server/oauth/grants';
@@ -962,7 +962,7 @@ describe('grants', () => {
 		});
 	});
 
-	it('listBlockedIssuerGrants lists only the blocking one', async () => {
+	it('listBlockedGrants lists only the blocking one', async () => {
 		const context = await setup();
 		const issuer = 'https://identity.anthropic.com/issuers/a';
 		const older = await issuerGrant(context, issuer, new Date(Date.now() - 60_000));
@@ -970,12 +970,12 @@ describe('grants', () => {
 		const newer = await issuerGrant(context, issuer);
 
 		const listed = async () =>
-			(await listBlockedIssuerGrants(db, { staffId: context.staffId })).map((row) => row.id);
+			(await listBlockedGrants(db, { staffId: context.staffId })).map((row) => row.id);
 		expect(await listed()).toEqual([]);
 
 		await revokeGrant(db, { grantId: newer, byStaffId: context.staffId });
 		expect(await listed()).toEqual([newer]);
-		const [row] = await listBlockedIssuerGrants(db, { staffId: context.staffId });
+		const [row] = await listBlockedGrants(db, { staffId: context.staffId });
 		expect(row).toMatchObject({
 			staffUserId: context.staffId,
 			clientHost: 'agent.example',
@@ -1163,7 +1163,7 @@ describe('consent', () => {
 			grants.push(...rows.map((row) => row.id).filter((id) => !grants.includes(id)));
 			return rows;
 		};
-		return { staffId, request, grantsOf, clientIdUrl: client!.clientIdUrl };
+		return { staffId, request, grantsOf, clientId: client!.id, clientIdUrl: client!.clientIdUrl };
 	}
 
 	it('a consent form submitted twice creates one grant, and each code works', async () => {
@@ -1276,5 +1276,116 @@ describe('consent', () => {
 		await approveAuthorization(db, request(verifier()), { staffId, role: 'approver' });
 
 		expect(await grantsOf()).toHaveLength(2);
+	});
+
+	/**
+	 * A revocation that says the person should not be connected, an admin's,
+	 * SCIM's or a refused sign-in's, is not the person's to overrule
+	 * (`mayReallow`), so consent is refused for that client until it is
+	 * allowed again. The person's own, the agent's and the server's on a
+	 * replayed token say nothing of the kind, and consent goes ahead.
+	 */
+	describe('after a revocation', () => {
+		async function consentedThenRevoked(
+			revoke: (grantId: string, staffId: string) => Promise<void>
+		) {
+			const context = await consentRequest();
+			await approveAuthorization(db, context.request(verifier()), {
+				staffId: context.staffId,
+				role: 'approver'
+			});
+			const [grant] = await context.grantsOf();
+			await revoke(grant!.id, context.staffId);
+			return { ...context, grantId: grant!.id };
+		}
+
+		const admin = async () => {
+			const id = await seedStaff(db);
+			staff.push(id);
+			return id;
+		};
+
+		const blocking: [string, (grantId: string) => Promise<void>][] = [
+			['an admin', async (grantId) => revokeGrant(db, { grantId, byStaffId: await admin() })],
+			[
+				'SCIM',
+				(grantId) => revokeGrant(db, { grantId, byStaffId: null, reason: 'scim_deactivated' })
+			],
+			[
+				'a refused sign-in',
+				(grantId) => revokeGrant(db, { grantId, byStaffId: null, reason: 'no_role' })
+			]
+		];
+		for (const [who, revoke] of blocking) {
+			it(`refuses consent for that client after ${who} ended a consented grant`, async () => {
+				const { staffId, request, grantsOf, grantId } = await consentedThenRevoked(revoke);
+
+				await expect(
+					approveAuthorization(db, request(verifier()), { staffId, role: 'approver' })
+				).rejects.toBeInstanceOf(ConnectionBlocked);
+				expect(await grantsOf()).toHaveLength(1);
+				expect((await listBlockedGrants(db, { staffId })).map((row) => row.id)).toEqual([grantId]);
+			});
+		}
+
+		const notBlocking: [string, (grantId: string, staffId: string) => Promise<void>][] = [
+			['the person', (grantId, staffId) => revokeGrant(db, { grantId, byStaffId: staffId })],
+			[
+				'the agent',
+				(grantId, staffId) => revokeGrant(db, { grantId, byStaffId: staffId, throughAgent: {} })
+			],
+			[
+				'the server on a replayed token',
+				(grantId) => revokeGrant(db, { grantId, byStaffId: null, reason: 'refresh_reused' })
+			]
+		];
+		for (const [who, revoke] of notBlocking) {
+			it(`lets the person consent again after ${who} ended a consented grant`, async () => {
+				const { staffId, request, grantsOf } = await consentedThenRevoked(revoke);
+
+				expect(
+					await approveAuthorization(db, request(verifier()), { staffId, role: 'approver' })
+				).toEqual(expect.any(String));
+				expect(await grantsOf()).toHaveLength(2);
+				expect(await listBlockedGrants(db, { staffId })).toEqual([]);
+			});
+		}
+
+		it('an admin lifts the block with Allow again, and consent goes ahead', async () => {
+			const by = await admin();
+			const { staffId, request, grantsOf, grantId } = await consentedThenRevoked((id) =>
+				revokeGrant(db, { grantId: id, byStaffId: by })
+			);
+
+			expect(await reallowGrant(db, { grantId, byStaffId: staffId, role: 'approver' })).toBe(false);
+			expect(await reallowGrant(db, { grantId, byStaffId: by, role: 'admin' })).toBe(true);
+
+			expect(
+				await approveAuthorization(db, request(verifier()), { staffId, role: 'approver' })
+			).toEqual(expect.any(String));
+			expect(await grantsOf()).toHaveLength(2);
+		});
+
+		it('a revoked auto-connected grant refuses consent for the same client', async () => {
+			const { staffId, request, grantsOf, clientId } = await consentRequest();
+			const [issued] = await db
+				.insert(oauthGrant)
+				.values({
+					staffUserId: staffId,
+					clientId,
+					clientHost: 'agent.example',
+					resource: API,
+					consentedRole: 'admin',
+					issuer: 'https://identity.anthropic.com/issuers/consent'
+				})
+				.returning({ id: oauthGrant.id });
+			grants.push(issued!.id);
+			await revokeGrant(db, { grantId: issued!.id, byStaffId: await admin() });
+
+			await expect(
+				approveAuthorization(db, request(verifier()), { staffId, role: 'approver' })
+			).rejects.toBeInstanceOf(ConnectionBlocked);
+			expect(await grantsOf()).toHaveLength(1);
+		});
 	});
 });

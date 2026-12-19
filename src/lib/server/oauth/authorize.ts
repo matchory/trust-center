@@ -5,8 +5,15 @@ import { oauthGrant, oauthToken, staffUser } from '../db/schema';
 import type { Role } from '../ops/define';
 import { assertRedirectAllowed, resolveClient, type ResolvedClient } from './clients';
 import { OAuthError, type OAuthErrorCode } from './errors';
-import { createGrant } from './grants';
+import { connectionBlocked, createGrant } from './grants';
 import { issueCode } from './tokens';
+
+/** A consent refused because a revocation the person may not lift blocks the client. */
+export class ConnectionBlocked extends Error {
+	constructor() {
+		super('a revocation blocks this client from connecting this person');
+	}
+}
 
 export interface AuthorizeRequest {
 	client: ResolvedClient;
@@ -156,6 +163,13 @@ export async function approveAuthorization(
 			.where(eq(staffUser.id, input.staffId))
 			.for('update');
 		if (!person || person.disabledAt !== null) return null;
+		// An admin's, SCIM's or a refused sign-in's revocation is not the person's
+		// to overrule (`blocksConnection`). Read under the person's lock, which SCIM
+		// and a refused sign-in revoke under: one that committed first is seen
+		// here, and one after ends this grant with the rest.
+		if (await connectionBlocked(tx, { staffId: input.staffId, clientId: request.client.id })) {
+			throw new ConnectionBlocked();
+		}
 		const [existing] = await tx
 			.select({ id: oauthGrant.id })
 			.from(oauthGrant)
