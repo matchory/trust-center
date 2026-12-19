@@ -152,9 +152,6 @@ The specs they cite are not in the repository; the entry is the record.
     append-only, so download events other files write to the shared database stay and can outrank
     or tie this file's two. A fix would rank within the test's own documents, or assert on a
     query that is not capped, rather than clean up.
-  - **`LOGIN-SCIM-LOCK-ORDER` — a deadlock older than auto-connect.** `reconcileLogin` takes the
-    person (`NO KEY UPDATE`) and then the SCIM record (`FOR UPDATE`); SCIM `enforce` takes the record
-    and then the person. Found by the auto-connect security review (#114), outside its diff.
   - **`AGENT-BLOCK-CONSENT` — an admin's block covers auto-connect only.** After an admin revokes
     a person's auto-connected grant, that person can still connect Claude through the consent page
     while signed in. Left as is because consent is the person's own act; decide whether an admin's
@@ -194,6 +191,16 @@ The specs they cite are not in the repository; the entry is the record.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-19
+
+**`LOGIN-SCIM-LOCK-ORDER` — a sign-in and a SCIM update no longer deadlock.** `reconcileLogin`
+took the person (`NO KEY UPDATE`) and then the SCIM record (`FOR UPDATE`), while a SCIM update
+takes its record and then, in `enforce`, the person. It now locks every record it may change, the
+one its sign-in name matches and any old one still linked to the person, in id order before it
+touches the staff row. `tests/integration/scim-login-lock-order.test.ts` pauses a second
+connection between those two locks, for the matched record and for the old one; before the fix,
+both cases failed with `40P01 deadlock detected`.
 
 ### Closed 2026-12-14
 

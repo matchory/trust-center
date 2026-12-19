@@ -269,18 +269,34 @@ export async function reconcileLogin(
 	username: string | null
 ): Promise<LoginVerdict> {
 	return db.transaction(async (tx) => {
-		await tx.update(staffUser).set({ idpUsername: username }).where(eq(staffUser.id, staffUserId));
-
 		if (username === null) {
+			await tx.update(staffUser).set({ idpUsername: null }).where(eq(staffUser.id, staffUserId));
 			const [any] = await tx.select({ id: scimUser.id }).from(scimUser).limit(1);
 			return any === undefined ? 'allowed' : 'missing_username';
 		}
 
-		const [row] = await tx
-			.select()
+		// Every record this may change, locked before the staff row and in id
+		// order: a SCIM update locks its record and then, in `enforce`, the
+		// person, so a sign-in holding the person while it waits for a record
+		// deadlocks with it. That includes the old record let go of below.
+		const records = await tx
+			.select({
+				id: scimUser.id,
+				active: scimUser.active,
+				staffUserId: scimUser.staffUserId,
+				named: sql<boolean>`lower(${scimUser.userName}) = lower(${username})`
+			})
 			.from(scimUser)
-			.where(sql`lower(${scimUser.userName}) = lower(${username})`)
+			.where(
+				sql`lower(${scimUser.userName}) = lower(${username})
+					OR ${scimUser.staffUserId} = ${staffUserId}`
+			)
+			.orderBy(asc(scimUser.id))
 			.for('update');
+
+		await tx.update(staffUser).set({ idpUsername: username }).where(eq(staffUser.id, staffUserId));
+
+		const row = records.find((record) => record.named);
 		if (!row) return 'allowed';
 
 		if (row.staffUserId !== staffUserId) {
