@@ -9,7 +9,7 @@ import { clientIp } from '#lib/server/http/client-ip.ts';
 import { pendingAction } from '#lib/server/db/schema/index.ts';
 import {
 	grantOwner,
-	listBlockedIssuerGrants,
+	listBlockedGrants,
 	listGrants,
 	mayReallow,
 	reallowGrant,
@@ -36,7 +36,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const isAdmin = locals.staff!.role === 'admin';
 	const [grants, blocked, pending, reviewed] = await Promise.all([
 		listGrants(db, scope),
-		listBlockedIssuerGrants(db, scope),
+		listBlockedGrants(db, scope),
 		listPendingActions(db, scope),
 		isAdmin ? reviewedTypes(db) : null
 	]);

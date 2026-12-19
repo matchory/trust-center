@@ -2729,6 +2729,15 @@ until they sign in successfully again.
 anything it was still waiting on. Each person sees and ends their own; an admin
 sees and ends anyone's.
 
+An ending the person did not make holds against the consent page too. When an
+admin disconnects someone else's connection, or SCIM or a refused sign-in ends
+it, that agent cannot be connected again for that person, on either resource,
+until the connection is allowed again (see "A disconnection sticks" below):
+the consent page says so in place of **Allow**, and an approval that arrives
+anyway is refused. A connection the person disconnected themselves, or one the
+server ended because its credentials turned up in two hands, blocks nothing:
+the person reconnects the agent through the consent page.
+
 The server ends a connection itself when its credentials turn up in two hands.
 An agent in use renews its access every fifteen minutes with a credential that
 works once; one presented again more than ten seconds after it was used ends
@@ -2814,7 +2823,7 @@ in. The exception is Claude ending a connection itself (it revoked its own
 token): that blocks nothing, and Claude may connect again at its next
 assertion.
 
-The Agents page lists the blocking connections under **Claude cannot
+The Agents page lists the blocking connections under **Agents that cannot
 reconnect**, to the person and to admins. **Allow again** clears one; Claude
 connects that person again, as a new connection, at its next assertion once
 nothing else refuses it (another block, a disabled person, or a sign-in
@@ -2822,9 +2831,12 @@ outside the window). An admin may allow any of them again. Anyone else may
 allow again only a connection they disconnected themselves on the Agents
 page; one disconnected by an admin, by SCIM or by a refused sign-in is listed
 for them with a note that only an admin can allow it again. It records
-`oauth_grant.reallowed` with who allowed it. A connection the person made on
-the consent page is not affected: disconnecting one of those does not block
-Claude, and allowing again does not apply to it.
+`oauth_grant.reallowed` with who allowed it. A block also refuses the consent
+page for that agent, so a person cannot connect it themselves while one stands.
+
+A connection the person made on the consent page blocks only when somebody
+other than the person ended it, as "How long a connection lasts, and ending
+one" describes; it is then listed, and allowed again, the same way.
 
 ### In the audit log
 
