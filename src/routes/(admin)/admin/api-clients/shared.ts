@@ -3,20 +3,22 @@ import { isScope, STRONG_SCOPES, type Scope } from '#lib/scopes.ts';
 
 /**
  * What the store trusts and does not check: the lengths the page promises, and
- * a scope that exists. A scope is read from repeated `scopes` fields, one per
+ * a scope that exists. Scopes and labels are read from repeated fields, one per
  * checked box.
  */
 export const principalSchema = z.object({
 	name: z.string().trim().min(1).max(100),
 	description: z.string().trim().max(500),
-	scopes: z.array(z.string().refine(isScope)).transform((scopes) => scopes as Scope[])
+	scopes: z.array(z.string().refine(isScope)).transform((scopes) => scopes as Scope[]),
+	labelIds: z.array(z.string().uuid())
 });
 
 export function readPrincipalForm(form: FormData) {
 	return principalSchema.safeParse({
 		name: form.get('name') ?? '',
 		description: form.get('description') ?? '',
-		scopes: form.getAll('scopes').map(String)
+		scopes: form.getAll('scopes').map(String),
+		labelIds: form.getAll('labelIds').map(String)
 	});
 }
 

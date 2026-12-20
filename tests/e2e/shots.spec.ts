@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
-import { API_CAPABILITIES } from '../../src/lib/api-types';
 import { createDb } from '../../src/lib/server/db';
 import {
 	accessRequest,
@@ -13,6 +12,7 @@ import {
 	requester
 } from '../../src/lib/server/db/schema';
 import {
+	createApiClientViaAdmin,
 	gotoAdmin,
 	seedRequestForAgreement,
 	signInAsAdmin,
@@ -91,8 +91,8 @@ const ROUTES: [slug: string, path: string][] = [
 	['labels', '/admin/labels'],
 	['facts', '/admin/facts'],
 	['requesters', '/admin/requesters'],
-	['tokens', '/admin/tokens'], // A8
-	['tokens-new', '/admin/tokens/new'],
+	['api-clients', '/admin/api-clients'],
+	['api-clients-new', '/admin/api-clients/new'],
 	['settings-branding', '/admin/settings/branding'], // A7
 	['settings-access', '/admin/settings/access'],
 	['settings-sign-in', '/admin/settings/sign-in'],
@@ -161,21 +161,12 @@ async function seedRealisticRequest(
 }
 
 /**
- * Mints a token through the real form, leaving the browser on the list route
- * with the one-shot secret revealed.
- *
- * The landing is the point: A8's subject is that reveal, and phase 5 moved the
- * mint action onto the list so the secret appears where it is minted (§9.7).
- * It cannot be a manifest entry, because the walk's own `goto` is exactly what
- * dismisses it — so every pass mints its own and photographs where it lands.
+ * Creates a client with a static secret through the real pages, leaving the
+ * browser on the one response that shows the secret. It cannot be a manifest
+ * entry: the walk's own `goto` is exactly what dismisses it.
  */
-async function mintToken(page: Page, locale: string): Promise<void> {
-	await gotoAdmin(page, `/${locale}/admin/tokens/new`);
-	await page.getByTestId('token-name').fill(`SIEM export ${randomUUID().slice(0, 4)}`);
-	for (const capability of API_CAPABILITIES) {
-		await page.getByTestId(`token-capability-${capability}`).check();
-	}
-	await submitAndWait(page, 'token-create', '/admin/tokens');
+async function revealSecret(page: Page, locale: string): Promise<void> {
+	await createApiClientViaAdmin(page, ['activity:read'], { locale });
 }
 
 /**
@@ -289,7 +280,7 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 
 		// A8 needs a token on the list, minted through the form rather than
 		// inserted so the row reads as one an operator produced.
-		await mintToken(page, 'de');
+		await revealSecret(page, 'de');
 
 		// Two grants that are live *now*, which needs a document with no
 		// agreement behind it: §9.2's term "begins with acceptance", so a grant
@@ -417,7 +408,7 @@ test('photograph the console', async ({ page }) => {
 
 		// Outside the manifest loop, because the reveal does not survive a
 		// navigation and the loop's next `goto` is a navigation.
-		await mintToken(page, pass.locale);
+		await revealSecret(page, pass.locale);
 		await page.screenshot({ path: `screenshots/${pass.label}/tokens-reveal.png` });
 	}
 

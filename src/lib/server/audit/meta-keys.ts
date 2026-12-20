@@ -151,6 +151,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'api.fact.deleted': ['pattern'],
 
 	// --- Inbound API tokens --------------------------------------------------
+	// Historic: #163 made each token an API client, and nothing writes these now.
 	'api_token.created': ['name', 'capabilities', 'labelIds'],
 	'api_token.revoked': [],
 
@@ -159,8 +160,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// the log alone. A credential's secret or key never appears: `credentialId`
 	// names it. `reason` on a refused token is a closed word, never the value
 	// the caller presented.
-	'service_principal.created': ['name', 'scopes'],
-	'service_principal.updated': ['name', 'scopes', 'previousScopes'],
+	'service_principal.created': ['name', 'scopes', 'labelIds'],
+	'service_principal.updated': ['name', 'scopes', 'previousScopes', 'labelIds'],
 	'service_principal.disabled': [],
 	'service_principal.enabled': [],
 	'service_principal.credential_added': ['credentialId', 'kind', 'expiresAt'],

@@ -1,5 +1,5 @@
 import type { RequestEvent } from '@sveltejs/kit';
-import { bearerToken } from '../api/guard';
+import { bearerToken } from '../http/bearer';
 import { getDb } from '../db/instance';
 import { ScimError, scimErrorResponse } from './protocol';
 import { resolveScimSecret } from './secret';

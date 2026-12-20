@@ -1,16 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createDb, type Db } from '../../src/lib/server/db';
-import {
-	accessRule,
-	apiToken,
-	domainLabel,
-	label,
-	staffUser
-} from '../../src/lib/server/db/schema';
+import { accessRule, domainLabel, label, staffUser } from '../../src/lib/server/db/schema';
 import { eq, inArray } from 'drizzle-orm';
 import { patternMatches } from '../../src/lib/server/access/rules';
 import { rejectionCause } from '../helpers/db';
+import { createApiClient, deleteApiClients } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 import {
 	createLabel,
@@ -40,7 +35,7 @@ beforeAll(() => {
 // some other file's table-wide delete tripped over one.
 const createdRuleIds: string[] = [];
 const createdLabelIds: string[] = [];
-const createdTokenIds: string[] = [];
+const createdClientIds: string[] = [];
 const createdStaffIds: string[] = [];
 
 afterAll(async () => {
@@ -48,14 +43,13 @@ afterAll(async () => {
 	// referencing set, enumerated rather than discovered one failure at a time:
 	// `access_rule.required_label_id` is RESTRICT (23001), so the rules go
 	// first; `domain_label.label_id` would cascade with its label, but
-	// `domain_label.asserted_by` has *no* cascade onto `api_token` (23503), so
-	// the facts go before the tokens; and `api_token.created_by` has no cascade
-	// onto `staff_user`, so the tokens go before the staff rows. This file
-	// writes no `api_token_label` rows — it inserts tokens directly, with no
-	// label scope.
+	// `domain_label.asserted_by` has *no* cascade onto
+	// `service_principal` (23503), so the facts go before the clients; and
+	// `created_by_staff_id` has none onto `staff_user`, so the clients go before
+	// the staff rows.
 	await db.delete(accessRule).where(inArray(accessRule.id, createdRuleIds));
 	await db.delete(domainLabel).where(inArray(domainLabel.labelId, createdLabelIds));
-	await db.delete(apiToken).where(inArray(apiToken.id, createdTokenIds));
+	await deleteApiClients(db, createdClientIds);
 	await db.delete(label).where(inArray(label.id, createdLabelIds));
 	await db.delete(staffUser).where(inArray(staffUser.id, createdStaffIds));
 	await close();
@@ -87,22 +81,16 @@ async function seedRule(requiredLabelId: string): Promise<string> {
 	return row!.id;
 }
 
-async function seedApiToken(): Promise<string> {
+async function seedClient(): Promise<string> {
 	const createdBy = await seedStaff(db);
 	createdStaffIds.push(createdBy);
 
-	const [row] = await db
-		.insert(apiToken)
-		.values({
-			name: 'facts',
-			lookup: `l-${randomUUID()}`,
-			tokenHash: 'x'.repeat(64),
-			capabilities: ['facts:write'],
-			createdBy
-		})
-		.returning({ id: apiToken.id });
-	createdTokenIds.push(row!.id);
-	return row!.id;
+	const { principalId } = await createApiClient(db, {
+		scopes: ['facts:write'],
+		staffId: createdBy
+	});
+	createdClientIds.push(principalId);
+	return principalId;
 }
 
 describe('label schema', () => {
@@ -122,7 +110,7 @@ describe('label schema', () => {
 
 	it('refuses one pattern carrying the same label twice', async () => {
 		const labelId = await seedLabel();
-		const assertedBy = await seedApiToken();
+		const assertedBy = await seedClient();
 		const row = { pattern: '*.acme.example', labelId, assertedBy };
 
 		await db.insert(domainLabel).values(row);
@@ -153,7 +141,7 @@ describe('label schema', () => {
 		await db.insert(domainLabel).values({
 			pattern: 'gone.example',
 			labelId,
-			assertedBy: await seedApiToken()
+			assertedBy: await seedClient()
 		});
 
 		await db.delete(label).where(eq(label.id, labelId));
@@ -218,7 +206,7 @@ describe('labelIdsForDomain', () => {
 		const exact = await newLabel({ key: `exact-${base}`, description: null });
 		const wild = await newLabel({ key: `wild-${base}`, description: null });
 		const other = await newLabel({ key: `other-${base}`, description: null });
-		const assertedBy = await seedApiToken();
+		const assertedBy = await seedClient();
 
 		await db.insert(domainLabel).values([
 			{ pattern: `eu.${base}.example`, labelId: exact, assertedBy },
@@ -238,7 +226,7 @@ describe('labelIdsForDomain', () => {
 		await db.insert(domainLabel).values({
 			pattern: `*.${base}.example`,
 			labelId: wild,
-			assertedBy: await seedApiToken()
+			assertedBy: await seedClient()
 		});
 
 		expect(await labelIdsForDomain(db, `${base}.example`)).toEqual([]);
@@ -249,7 +237,7 @@ describe('labelIdsForDomain', () => {
 	// read, written out: every row, through `patternMatches`.
 	it('returns what a whole-table read through patternMatches returns', async () => {
 		const base = randomUUID().slice(0, 8);
-		const assertedBy = await seedApiToken();
+		const assertedBy = await seedClient();
 		const patterns = [
 			`${base}.example`,
 			`*.${base}.example`,

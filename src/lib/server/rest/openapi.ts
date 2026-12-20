@@ -9,7 +9,9 @@ import { PROBLEM_BASE, PROBLEM_STATUS, type ProblemKind } from './problem';
 const SCOPE_DESCRIPTION: Record<Scope, string> = {
 	'content:read': "Read the trust center's content.",
 	'content:write': 'Create, change and delete content, without publishing or withdrawing it.',
-	'content:publish': 'Publish and withdraw content, and the other changes that wait for a person.'
+	'content:publish': 'Publish and withdraw content, and the other changes that wait for a person.',
+	'activity:read': 'Read the activity feed.',
+	'facts:write': 'Report and read facts: which labels apply to a domain.'
 };
 
 const PROBLEM = {
@@ -29,6 +31,8 @@ const BODY_KINDS: ProblemKind[] = ['malformed-body', 'payload-too-large', 'unsup
 function problemResponses(options: { body: boolean; version: 'none' | 'optional' | 'required' }) {
 	const responses: Record<string, { description: string; [key: string]: unknown }> = {};
 	for (const kind of KINDS) {
+		// Only the activity feed answers it, and says so itself.
+		if (kind === 'unavailable') continue;
 		if (kind === 'stale' && options.version === 'none') continue;
 		if (kind === 'precondition-required' && options.version !== 'required') continue;
 		if (!options.body && BODY_KINDS.includes(kind)) continue;
@@ -155,7 +159,7 @@ function operationObject(binding: RestBinding, op: AnyOperation) {
 		description: binding.upload ? UPLOAD_DESCRIPTION : op.summary,
 		'x-required-role': op.role,
 		// An empty list is an operation no service principal may call (`scope: null`).
-		security: [{ oauth: op.scope === null ? [] : [op.scope] }],
+		security: op.scope === null ? [{ oauth: [] }] : [{ oauth: [op.scope] }, { bearer: [] }],
 		...(op.strongScope !== undefined && { 'x-strong-scope': op.strongScope }),
 		...(parameters.length > 0 && { parameters }),
 		...(requestBody !== undefined && { requestBody }),
@@ -163,14 +167,89 @@ function operationObject(binding: RestBinding, op: AnyOperation) {
 	};
 }
 
+const FACT_SET = {
+	type: 'object',
+	required: ['pattern', 'labels'],
+	properties: {
+		pattern: { type: 'string', description: 'A domain, or `*.` and a domain.' },
+		labels: { type: 'array', items: { type: 'string' }, maxItems: 50 }
+	}
+};
+
+const query = (name: string, type: string, description: string, required = false) => ({
+	name,
+	in: 'query',
+	required,
+	description,
+	schema: { type }
+});
+
 /**
- * The REST API's OpenAPI 3.1 document, generated from the bindings, so it
- * cannot describe a path the route does not serve or miss one it does. One
- * operation per binding; an operation with no binding is not over HTTP.
+ * The two endpoints that are no operations (`client-endpoint.ts`), written by
+ * hand because there is no binding to generate them from.
+ */
+const CLIENT_PATHS: Record<string, Record<string, unknown>> = {
+	'/activity': {
+		get: {
+			operationId: 'activity.read',
+			summary: 'Read the activity feed',
+			description: 'Audit events, oldest first, without personal data. API clients only.',
+			security: [{ oauth: ['activity:read'] }, { bearer: [] }],
+			parameters: [
+				query('cursor', 'string', 'Where the last page ended, as that page gave it.'),
+				query('action', 'string', 'Only events with this action.'),
+				query('limit', 'integer', 'At most 500.')
+			],
+			responses: {
+				'200': {
+					description: 'Done.',
+					content: { 'application/json': { schema: { type: 'object' } } }
+				},
+				...problemResponses({ body: false, version: 'none' }),
+				'503': { description: 'unavailable', content: PROBLEM }
+			}
+		}
+	},
+	'/facts': {
+		get: {
+			operationId: 'facts.read',
+			summary: 'Read the labels on a domain pattern',
+			description: 'API clients only.',
+			security: [{ oauth: ['facts:write'] }, { bearer: [] }],
+			parameters: [query('pattern', 'string', 'The pattern, exactly as reported.', true)],
+			responses: {
+				'200': { description: 'Done.', content: { 'application/json': { schema: FACT_SET } } },
+				...problemResponses({ body: false, version: 'none' })
+			}
+		},
+		put: {
+			operationId: 'facts.assert',
+			summary: 'Report the labels on a domain pattern',
+			description:
+				'The body is the complete set of labels this client reports for the pattern. ' +
+				'Labels it may not report are left as they are, and the answer holds them too. API clients only.',
+			security: [{ oauth: ['facts:write'] }, { bearer: [] }],
+			requestBody: { required: true, content: { 'application/json': { schema: FACT_SET } } },
+			responses: {
+				'200': { description: 'Done.', content: { 'application/json': { schema: FACT_SET } } },
+				...problemResponses({ body: true, version: 'none' })
+			}
+		}
+	}
+};
+
+/** The operation ids `CLIENT_PATHS` adds, for the tests that count what the document names. */
+export const CLIENT_OPERATION_IDS = ['activity.read', 'facts.read', 'facts.assert'];
+
+/**
+ * The REST API's OpenAPI 3.1 document. The operations are generated from the
+ * bindings, so it cannot describe a path the route does not serve or miss one
+ * it does. One operation per binding; an operation with no binding is not over
+ * HTTP.
  */
 export function openApiDocument(baseUrl: string, operations: AnyOperation[]) {
 	const byName = new Map(operations.map((op) => [op.name, op]));
-	const paths: Record<string, Record<string, unknown>> = {};
+	const paths: Record<string, Record<string, unknown>> = { ...CLIENT_PATHS };
 	for (const binding of REST_BINDINGS) {
 		const op = byName.get(binding.operation);
 		if (!op) continue;
@@ -191,14 +270,21 @@ export function openApiDocument(baseUrl: string, operations: AnyOperation[]) {
 				'Failures are application/problem+json.'
 		},
 		servers: [{ url: `${baseUrl}/api/v2` }],
-		security: [{ oauth: [] }],
+		security: [{ oauth: [] }, { bearer: [] }],
 		paths,
 		components: {
 			securitySchemes: {
+				bearer: {
+					type: 'http',
+					scheme: 'bearer',
+					description:
+						"An API client's static secret, for a caller that can only send a fixed header. " +
+						'It carries every scope the client holds.'
+				},
 				oauth: {
 					type: 'oauth2',
 					description:
-						"Two ways in. A person's agent uses authorization code with PKCE (S256), as a public client. The authorization " +
+						"Two ways in, beside an API client's static secret. A person's agent uses authorization code with PKCE (S256), as a public client. The authorization " +
 						`request must carry exactly one \`resource\`, \`${baseUrl}/api/v2\`; a token ` +
 						'for this API opens nothing else. `client_id` is the https URL of the ' +
 						"client's Client ID Metadata Document, which this server fetches: there is " +

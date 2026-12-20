@@ -29,6 +29,12 @@
 				update({ reset: false })
 	);
 
+	const KIND_LABEL = {
+		secret: m.admin_api_client_kind_secret,
+		bearer: m.admin_api_client_kind_bearer,
+		key: m.admin_api_client_kind_key
+	};
+
 	function stateOf(credential: { revokedAt: Date | null; expiresAt: Date | null }) {
 		// Revoked outranks expired, as on the token list: a revoked credential
 		// stays revoked once its expiry passes.
@@ -77,7 +83,13 @@
 	<!-- A block, not a modal, for the reason the token reveal is one. It renders
 	     only on the `?/addSecret` POST's own response: see the action. -->
 	<div class="mb-6 max-w-prose">
-		<Notice tone="warn" title={m.admin_api_client_secret_title()} data-testid="credential-secret">
+		<Notice
+			tone="warn"
+			title={form.kind === 'bearer'
+				? m.admin_api_client_kind_bearer()
+				: m.admin_api_client_secret_title()}
+			data-testid="credential-secret"
+		>
 			<div class="grid gap-2">
 				<p>{m.admin_api_client_secret_shown_once()}</p>
 				<code
@@ -172,6 +184,8 @@
 				<ApiClientScopes
 					coverage={data.coverage}
 					selected={principal.scopes}
+					labels={data.labels}
+					selectedLabels={principal.labelIds}
 					error={failed('scopes') ? m.admin_api_client_strong_unconfirmed() : null}
 				/>
 
@@ -201,9 +215,7 @@
 						class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
 					>
 						<span class="font-medium">
-							{credential.kind === 'secret'
-								? m.admin_api_client_kind_secret()
-								: m.admin_api_client_kind_key()}
+							{KIND_LABEL[credential.kind]()}
 						</span>
 						<Badge tone={state.tone} data-testid="credential-state-{credential.id}">
 							{state.label}
@@ -241,6 +253,29 @@
 		<form method="POST" action="?/addSecret" class="grid gap-4">
 			<Panel title={m.admin_api_client_add_secret()}>
 				<div class="grid gap-4">
+					<fieldset class="grid gap-2 text-sm">
+						<legend class="sr-only">{m.admin_api_client_secret_kind()}</legend>
+						<label class="flex items-start gap-2">
+							<input
+								type="radio"
+								name="kind"
+								value="secret"
+								checked
+								data-testid="credential-kind-secret"
+							/>
+							<span>
+								<span class="font-medium">{m.admin_api_client_kind_secret()}</span>:
+								{m.admin_api_client_kind_secret_hint()}
+							</span>
+						</label>
+						<label class="flex items-start gap-2">
+							<input type="radio" name="kind" value="bearer" data-testid="credential-kind-bearer" />
+							<span>
+								<span class="font-medium">{m.admin_api_client_kind_bearer()}</span>:
+								{m.admin_api_client_kind_bearer_hint()}
+							</span>
+						</label>
+					</fieldset>
 					<Field
 						label={m.admin_token_expiry()}
 						hint={m.admin_api_client_expiry_hint()}

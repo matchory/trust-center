@@ -2,6 +2,7 @@
 
 exports[`the catalogue 1`] = `
 {
+  "activity:read": [],
   "content:publish": [],
   "content:read": [
     "agreements.get",
@@ -83,6 +84,7 @@ exports[`the catalogue 1`] = `
     "updates.set_translations",
     "updates.update",
   ],
+  "facts:write": [],
   "none": [
     "answers.mark_reviewed",
     "answers.set_auto_send",

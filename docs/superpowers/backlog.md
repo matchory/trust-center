@@ -130,7 +130,7 @@ The specs they cite are not in the repository; the entry is the record.
 
 - **Moved here from Open on 2026-12-10, each with the reason it waits.** The full entries, with their
   measurements and arguments, are in this file's git history before the clear-out.
-  - **`RATE-PREAUTH` — an unauthenticated `/api/v1` caller consumes no rate-limit slot.** Deliberate:
+  - **`RATE-PREAUTH` — an unauthenticated `/api/v2` caller consumes no rate-limit slot.** Deliberate:
     a bad credential costs one indexed lookup and a plain SHA-256, so a pre-auth limiter would add a
     write to bound a read of the same order; and keyed on the address it would put every integration
     behind a proxy without `ADDRESS_HEADER` into one bucket. `RATE-GUESS` measured a single key's
@@ -182,6 +182,15 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-20
+
+**`ONE-API` — one API, and one place for sign-in (issue #163).** `/api/v1` is gone. Activity and
+facts answer under `/api/v2` for API clients with `activity:read` or `facts:write`, whatever
+`API_ENABLED` says, and an API client may hold a static secret for a caller that can only send a
+fixed header. Migrations `0054` and `0055` turn each API token into a client with the same id, so
+facts and old audit events still name it, and carry no secret over. SCIM answers at `/auth/scim`
+with a switch, a secret and an audit actor of its own; staff sign-in moved to `/auth/sso` and the
+authorization server to `/auth/oauth`. Tests: `api-token-migration.test.ts`,
+`api-client-endpoints.test.ts`, `scim-secret.test.ts`, and the e2e specs on the new paths.
 
 **`AGENT-BLOCK-CONSENT` — an ending the person may not overrule now holds against consent too.**
 Decided with the owner: a revocation by an admin, by SCIM or by a refused sign-in is, by

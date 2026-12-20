@@ -92,7 +92,7 @@ export const auditEvent = pgTable(
 
 /**
  * The id of the transaction that inserted each audit event, which is what
- * `xmin` is, kept where it can be indexed: `/api/v1/activity` pages on
+ * `xmin` is, kept where it can be indexed: `/api/v2/activity` pages on
  * `(xid, seq)` for the reason it once paged on `(xmin, seq)` — `seq` is
  * assigned at INSERT and a row becomes visible at COMMIT, so a consumer paging
  * on `seq` alone skips a row that commits late (backlog `ACTIVITY-SCAN`).
@@ -119,7 +119,7 @@ export const auditEventXid = pgTable(
 );
 
 /**
- * Which numbering `audit_event_xid` holds. An `/api/v1/activity` cursor names a
+ * Which numbering `audit_event_xid` holds. An `/api/v2/activity` cursor names a
  * position in one numbering, and the rebuild after a restore or a move
  * (tools/rebuild-activity-ids.js) replaces every id: a cursor kept across it
  * would pass over events or read them twice with nothing saying so. The

@@ -2,7 +2,7 @@ import { error } from '@sveltejs/kit';
 
 /**
  * The admin-only gate, in one place. Three surfaces need it — the audit log,
- * integrations and API tokens — and each has its own reason and its own
+ * integrations and API clients — and each has its own reason and its own
  * message, but the role test and the narrowing that follows it are the same
  * every time. Three copies of a role test is how one of them comes to be
  * forgotten, and a fourth admin-only surface must not have to rediscover that

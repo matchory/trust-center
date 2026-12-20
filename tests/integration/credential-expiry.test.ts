@@ -2,12 +2,10 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createGrant as createAccessGrant, mayDownload } from '../../src/lib/server/access/grants';
-import { createToken, resolveToken } from '../../src/lib/server/api/tokens';
 import { createStaffSession, validateStaffSession } from '../../src/lib/server/auth/session';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
-	apiToken,
 	document,
 	documentCategory,
 	magicLink,
@@ -50,6 +48,7 @@ import {
 	createPrincipal
 } from '../../src/lib/server/service-principals/store';
 import { issuePrincipalToken } from '../../src/lib/server/service-principals/tokens';
+import { createApiClient, deleteApiClients } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 
 // Each credential is refused past its expiry by the code that validates it, with the row still
@@ -69,7 +68,7 @@ const requesters: string[] = [];
 const clients: string[] = [];
 const oauthGrants: string[] = [];
 const principals: string[] = [];
-const apiTokens: string[] = [];
+const apiClients: string[] = [];
 const documents: string[] = [];
 const categories: string[] = [];
 
@@ -112,7 +111,7 @@ afterAll(async () => {
 			)
 		);
 	}
-	if (apiTokens.length > 0) await db.delete(apiToken).where(inArray(apiToken.id, apiTokens));
+	await deleteApiClients(db, apiClients);
 	// Sessions, magic links and grants go with their requester.
 	if (requesters.length > 0) await db.delete(requester).where(inArray(requester.id, requesters));
 	if (documents.length > 0) await db.delete(document).where(inArray(document.id, documents));
@@ -297,6 +296,7 @@ describe('a credential past its expiry, with no cleanup having run', () => {
 				name: 'Expiry sync',
 				description: '',
 				scopes: ['content:read'],
+				labelIds: [],
 				byStaffId
 			});
 			principals.push(principalId);
@@ -343,21 +343,25 @@ describe('a credential past its expiry, with no cleanup having run', () => {
 		});
 	});
 
-	it('an API token is refused', async () => {
-		const staffId = await newStaff();
-		const { id, token } = await createToken(db, {
-			name: `expiry-${randomUUID().slice(0, 8)}`,
-			capabilities: ['activity:read'],
+	it('a static API secret is refused', async () => {
+		const client = await createApiClient(db, {
+			scopes: ['activity:read'],
 			expiresAt: IN_A_MONTH(),
-			staffId,
-			labelIds: []
+			staffId: await newStaff()
 		});
-		apiTokens.push(id);
-		expect(await resolveToken(db, token)).not.toBeNull();
+		apiClients.push(client.principalId);
+		await expect(verifyAccessToken(db, client.secret, API)).resolves.toMatchObject({
+			principalId: client.principalId
+		});
 
-		await db.update(apiToken).set({ expiresAt: PAST() }).where(eq(apiToken.id, id));
+		await db
+			.update(servicePrincipalCredential)
+			.set({ expiresAt: PAST() })
+			.where(eq(servicePrincipalCredential.id, client.credentialId));
 
-		expect(await resolveToken(db, token)).toBeNull();
+		expect(await refusal(verifyAccessToken(db, client.secret, API))).toBe(
+			'invalid_token: credential expired'
+		);
 	});
 
 	it('a pending action is neither offered nor confirmable', async () => {

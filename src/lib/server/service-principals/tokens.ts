@@ -8,7 +8,7 @@ import { OAuthError } from '../oauth/errors';
 import type { AccessTokenResponse, TokenCaller } from '../oauth/tokens';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { tokenDigest } from '../api/token-format';
-import { liveCredential } from './store';
+import { BEARER_SECRET_PREFIX, liveCredential } from './store';
 
 /**
  * A service principal's access token (S1b): `tct_…`, fifteen minutes, no
@@ -33,7 +33,9 @@ export interface ServiceCaller {
 	scopes: Scope[];
 }
 
-export const isPrincipalToken = (token: string) => token.startsWith(PRINCIPAL_TOKEN_PREFIX);
+/** A principal's credential for `/api/v2`: an issued token, or its static bearer secret. */
+export const isPrincipalToken = (token: string) =>
+	token.startsWith(PRINCIPAL_TOKEN_PREFIX) || token.startsWith(BEARER_SECRET_PREFIX);
 
 /**
  * The scopes a token is issued with: those the request names (RFC 6749 §3.3,
@@ -166,6 +168,8 @@ export async function verifyPrincipalToken(
 	resource: string,
 	now: Date
 ): Promise<ServiceCaller> {
+	if (token.startsWith(BEARER_SECRET_PREFIX)) return verifyBearerSecret(db, token, resource, now);
+
 	const row = await lookup(db, token);
 	// As for a grant's token: one answer for the client, the description for the record.
 	if (!row) throw new OAuthError('invalid_token', 'unknown access token');
@@ -179,20 +183,7 @@ export async function verifyPrincipalToken(
 	}
 	if (row.disabledAt) throw new OAuthError('invalid_token', 'principal disabled');
 
-	// Decided from the row already read, so a call inside the window costs no
-	// statement; the predicate still guards the write against a racing call.
-	const stale = now.getTime() - LAST_USED_GRANULARITY_MS;
-	if (!row.lastUsedAt || row.lastUsedAt.getTime() < stale) {
-		await db
-			.update(servicePrincipal)
-			.set({ lastUsedAt: now })
-			.where(
-				and(
-					eq(servicePrincipal.id, row.principalId),
-					or(isNull(servicePrincipal.lastUsedAt), lt(servicePrincipal.lastUsedAt, new Date(stale)))
-				)
-			);
-	}
+	await touchPrincipal(db, row, now);
 
 	return {
 		kind: 'service',
@@ -204,10 +195,95 @@ export async function verifyPrincipalToken(
 	};
 }
 
+/** The last call, coarsened: a write per call would be a write per API call. */
+async function touchPrincipal(
+	db: Db,
+	row: { principalId: string; lastUsedAt: Date | null },
+	now: Date
+): Promise<void> {
+	// Decided from the row already read, so a call inside the window costs no
+	// statement; the predicate still guards the write against a racing call.
+	const stale = now.getTime() - LAST_USED_GRANULARITY_MS;
+	if (row.lastUsedAt && row.lastUsedAt.getTime() >= stale) return;
+	await db
+		.update(servicePrincipal)
+		.set({ lastUsedAt: now })
+		.where(
+			and(
+				eq(servicePrincipal.id, row.principalId),
+				or(isNull(servicePrincipal.lastUsedAt), lt(servicePrincipal.lastUsedAt, new Date(stale)))
+			)
+		);
+}
+
+/** The credential row of a static bearer secret with its principal, whatever their state. */
+async function bearerLookup(db: Db, secret: string) {
+	const [row] = await db
+		.select({
+			principalId: servicePrincipal.id,
+			credentialId: servicePrincipalCredential.id,
+			revokedAt: servicePrincipalCredential.revokedAt,
+			expiresAt: servicePrincipalCredential.expiresAt,
+			credentialUsedAt: servicePrincipalCredential.lastUsedAt,
+			disabledAt: servicePrincipal.disabledAt,
+			scopes: servicePrincipal.scopes,
+			lastUsedAt: servicePrincipal.lastUsedAt
+		})
+		.from(servicePrincipalCredential)
+		.innerJoin(servicePrincipal, eq(servicePrincipal.id, servicePrincipalCredential.principalId))
+		.where(
+			and(
+				eq(servicePrincipalCredential.secretHash, tokenDigest(secret)),
+				eq(servicePrincipalCredential.kind, 'bearer')
+			)
+		);
+	return row ?? null;
+}
+
+/**
+ * A static secret (`tcb_…`), for callers that can only send a fixed header: it
+ * is presented itself, on every call, and carries all the principal's scopes.
+ * It opens `/api/v2` and no other resource.
+ */
+async function verifyBearerSecret(
+	db: Db,
+	secret: string,
+	resource: string,
+	now: Date
+): Promise<ServiceCaller> {
+	const row = await bearerLookup(db, secret);
+	if (!row) throw new OAuthError('invalid_token', 'unknown access token');
+	if (!resource.endsWith('/api/v2')) {
+		throw new OAuthError('invalid_token', 'resource differs from the token');
+	}
+	if (row.revokedAt) throw new OAuthError('invalid_token', 'credential revoked');
+	if (row.expiresAt && row.expiresAt <= now) {
+		throw new OAuthError('invalid_token', 'credential expired');
+	}
+	if (row.disabledAt) throw new OAuthError('invalid_token', 'principal disabled');
+
+	await touchPrincipal(db, row, now);
+	const stale = now.getTime() - LAST_USED_GRANULARITY_MS;
+	if (!row.credentialUsedAt || row.credentialUsedAt.getTime() < stale) {
+		await db
+			.update(servicePrincipalCredential)
+			.set({ lastUsedAt: now })
+			.where(eq(servicePrincipalCredential.id, row.credentialId));
+	}
+
+	return {
+		kind: 'service',
+		principalId: row.principalId,
+		credentialId: row.credentialId,
+		scopes: row.scopes.filter(isScope)
+	};
+}
+
 /**
  * RFC 7009 for a principal's token: that token ends, and nothing else. The
  * credential is the operator's to revoke; a client dropping one token it holds
- * must not cut off the others, or its other process mid-rotation.
+ * must not cut off the others, or its other process mid-rotation. A static secret
+ * is a credential, so presenting one here changes nothing.
  */
 export async function revokePrincipalToken(
 	db: Db,
@@ -252,10 +328,9 @@ export async function recordPrincipalTokenRefusal(
 	input: { token: string; cause: OAuthError; caller?: TokenCaller }
 ): Promise<void> {
 	if (input.cause.description === 'access token expired') return;
-	const [row] = await db
-		.select({ principalId: servicePrincipalToken.principalId })
-		.from(servicePrincipalToken)
-		.where(eq(servicePrincipalToken.tokenHash, tokenDigest(input.token)));
+	const row = input.token.startsWith(BEARER_SECRET_PREFIX)
+		? await bearerLookup(db, input.token)
+		: await lookup(db, input.token);
 	if (!row) return;
 
 	const budget = await consumeRateLimit(db, {

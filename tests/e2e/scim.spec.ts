@@ -52,7 +52,7 @@ test('refuses SCIM to a missing, an unknown and a revoked secret', async ({ page
 	const headers = { authorization: `Bearer ${await createSecretViaAdmin(page)}` };
 	expect((await request.get('/auth/scim/Users', { headers })).status()).toBe(200);
 	// It opens SCIM and nothing else.
-	expect((await request.get('/api/v1/activity', { headers })).status()).toBe(401);
+	expect((await request.get('/api/v2/activity', { headers })).status()).toBe(401);
 
 	await revokeSecretsViaAdmin(page);
 	expect((await request.get('/auth/scim/Users', { headers })).status()).toBe(401);

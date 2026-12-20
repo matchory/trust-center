@@ -18,11 +18,18 @@ type Switches = {
 	scim: { enabled: boolean };
 };
 
+/**
+ * The activity feed and facts answer whatever `API_ENABLED` says: the switch is
+ * the content API's. Exact, so nothing else under the prefix is let through.
+ */
+const CLIENT_ENDPOINTS = new Set(['/api/v2/activity', '/api/v2/facts']);
+
 export function surfaceOfPath(path: string): AgentSurface | null {
 	// The per-resource metadata is tested before the generic well-known rule.
 	if (path === '/.well-known/oauth-protected-resource/mcp') return 'mcp';
 	if (path === '/.well-known/oauth-protected-resource/api/v2') return 'api';
 	if (path === '/mcp' || path.startsWith('/mcp/')) return 'mcp';
+	if (CLIENT_ENDPOINTS.has(path)) return null;
 	if (path === '/auth/scim' || path.startsWith('/auth/scim/')) return 'scim';
 	if (path === '/api/v2' || path.startsWith('/api/v2/')) return 'api';
 	if (
@@ -42,6 +49,7 @@ export function surfaceOfRoute(routeId: string | null): AgentSurface | null {
 	if (routeId === '/.well-known/oauth-protected-resource/mcp') return 'mcp';
 	if (routeId === '/.well-known/oauth-protected-resource/api/v2') return 'api';
 	if (routeId === '/mcp') return 'mcp';
+	if (CLIENT_ENDPOINTS.has(routeId)) return null;
 	if (routeId.startsWith('/auth/scim/')) return 'scim';
 	if (routeId === '/api/v2' || routeId.startsWith('/api/v2/')) return 'api';
 	if (

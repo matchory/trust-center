@@ -3,10 +3,10 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createLabel } from '../../src/lib/server/access/labels';
 import { assertFacts } from '../../src/lib/server/api/facts';
-import { createToken } from '../../src/lib/server/api/tokens';
 import { queryEvents } from '../../src/lib/server/audit';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { apiToken, apiTokenLabel, domainLabel, label } from '../../src/lib/server/db/schema';
+import { domainLabel, label } from '../../src/lib/server/db/schema';
+import { createApiClient, deleteApiClients, type TestClient } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 
 /**
@@ -19,7 +19,7 @@ let close: () => Promise<void>;
 let holder: Db;
 let closeHolder: () => Promise<void>;
 let labelId: string;
-let tokenId: string;
+let client: TestClient;
 const pattern = `race-${randomUUID().slice(0, 8)}.example`;
 
 beforeAll(async () => {
@@ -32,19 +32,16 @@ beforeAll(async () => {
 		key: `vetted-${randomUUID().slice(0, 8)}`,
 		description: null
 	});
-	({ id: tokenId } = await createToken(db, {
-		name: 'crm',
-		capabilities: ['facts:write'],
-		expiresAt: null,
+	client = await createApiClient(db, {
+		scopes: ['facts:write'],
 		staffId: await seedStaff(db),
 		labelIds: [labelId]
-	}));
+	});
 });
 
 afterAll(async () => {
 	await db.delete(domainLabel).where(eq(domainLabel.pattern, pattern));
-	await db.delete(apiTokenLabel).where(eq(apiTokenLabel.tokenId, tokenId));
-	await db.delete(apiToken).where(eq(apiToken.id, tokenId));
+	await deleteApiClients(db, [client.principalId]);
 	await db.delete(label).where(inArray(label.id, [labelId]));
 	await closeHolder();
 	await close();
@@ -63,7 +60,7 @@ it('two concurrent retractions of one fact write one retraction event', async ()
 	const [key] = (await db.select({ key: label.key }).from(label).where(eq(label.id, labelId))).map(
 		(row) => row.key
 	);
-	await assertFacts(db, { tokenId, pattern, labelKeys: [key!] });
+	await assertFacts(db, { ...client, pattern, labelKeys: [key!] });
 
 	let release!: () => void;
 	const released = new Promise<void>((resolve) => (release = resolve));
@@ -77,8 +74,8 @@ it('two concurrent retractions of one fact write one retraction event', async ()
 	});
 	await isLocked;
 
-	const first = assertFacts(db, { tokenId, pattern, labelKeys: [] });
-	const second = assertFacts(db, { tokenId, pattern, labelKeys: [] });
+	const first = assertFacts(db, { ...client, pattern, labelKeys: [] });
+	const second = assertFacts(db, { ...client, pattern, labelKeys: [] });
 
 	const deadline = Date.now() + 10_000;
 	while ((await waitingOnFacts()) < 2) {
@@ -92,6 +89,9 @@ it('two concurrent retractions of one fact write one retraction event', async ()
 
 	expect(await db.select().from(domainLabel).where(eq(domainLabel.pattern, pattern))).toEqual([]);
 
-	const retracted = await queryEvents(db, { action: 'api.fact.retracted', actorId: tokenId });
+	const retracted = await queryEvents(db, {
+		action: 'api.fact.retracted',
+		actorId: client.principalId
+	});
 	expect(retracted).toHaveLength(1);
 });

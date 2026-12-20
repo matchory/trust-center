@@ -64,12 +64,12 @@ export function patternMatches(pattern: string, domain: string): boolean {
  * candidate for `acme.example`, for the reason `patternMatches` gives.
  *
  * Exact for stored patterns in normal form (trimmed, lowercase), which the only
- * writer of `domain_label` guarantees — `/api/v1/facts` lowercases and trims
+ * writer of `domain_label` guarantees — `/api/v2/facts` lowercases and trims
  * before `RULE_PATTERN` sees the value.
  *
  * A domain longer than a DNS name has no candidates. The list is one entry per
  * label, each a suffix of the domain, so it grows with the square of an address
- * whose length no caller is obliged to cap; and `/api/v1/facts` stores no
+ * whose length no caller is obliged to cap; and `/api/v2/facts` stores no
  * pattern longer than `MAX_DOMAIN_LENGTH`, so nothing such a domain could match
  * is there to be found.
  */

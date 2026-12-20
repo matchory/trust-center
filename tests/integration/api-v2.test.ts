@@ -31,7 +31,7 @@ beforeAll(async () => {
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		MCP_ENABLED: 'true',
 		API_ENABLED: 'true',
-		MCP_RATE_LIMIT_PER_MINUTE: String(RATE_LIMIT),
+		API_RATE_LIMIT_PER_MINUTE: String(RATE_LIMIT),
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'api-v2-'))
 	});
 });
@@ -545,7 +545,7 @@ describe('/api/v2', () => {
 		expect(response.body).toMatchObject({ field: 'file' });
 	});
 
-	it('requests over MCP_RATE_LIMIT_PER_MINUTE get 429', async () => {
+	it('requests over API_RATE_LIMIT_PER_MINUTE get 429', async () => {
 		const { db, schema } = await modules();
 		const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
 		const { grantId, token } = await connected();
@@ -595,6 +595,7 @@ describe('a service principal', () => {
 			name: 'CRM sync',
 			description: '',
 			scopes,
+			labelIds: [],
 			byStaffId
 		});
 		principals.push(id);
@@ -687,7 +688,14 @@ describe('a service principal', () => {
 		const { updatePrincipal } = await import('../../src/lib/server/service-principals/store');
 		const { id, byStaffId, token } = await principalToken(['content:read']);
 		expect((await rest('GET', '/controls', { token })).status).toBe(200);
-		await updatePrincipal(db, { id, name: 'CRM sync', description: '', scopes: [], byStaffId });
+		await updatePrincipal(db, {
+			id,
+			name: 'CRM sync',
+			description: '',
+			scopes: [],
+			labelIds: [],
+			byStaffId
+		});
 		const response = await rest('GET', '/controls', { token });
 		expectProblem(response, 403, 'forbidden');
 		expect(response.body).toMatchObject({ scope: 'content:read' });
@@ -707,6 +715,7 @@ describe('/api/v2/openapi.json', () => {
 	it('serves the document built from the bindings', async () => {
 		const { GET } = await import('../../src/routes/api/v2/openapi.json/+server');
 		const { REST_BINDINGS } = await import('../../src/lib/server/rest/bindings');
+		const { CLIENT_OPERATION_IDS } = await import('../../src/lib/server/rest/openapi');
 		const response = await GET({} as never);
 		const document = (await response.json()) as {
 			openapi: string;
@@ -717,7 +726,7 @@ describe('/api/v2/openapi.json', () => {
 		expect(document.openapi).toBe('3.1.0');
 		expect(document.servers).toEqual([{ url: `${BASE}/api/v2` }]);
 		expect(Object.values(document.paths).flatMap((item) => Object.keys(item))).toHaveLength(
-			REST_BINDINGS.length
+			REST_BINDINGS.length + CLIENT_OPERATION_IDS.length
 		);
 	});
 });

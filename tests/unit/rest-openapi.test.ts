@@ -45,7 +45,13 @@ describe('the OpenAPI document', () => {
 			Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`)
 		);
 		expect(described.sort()).toEqual(
-			REST_BINDINGS.map((binding) => `${binding.method} ${binding.path}`).sort()
+			[
+				...REST_BINDINGS.map((binding) => `${binding.method} ${binding.path}`),
+				// The endpoints that are no operations, described by hand.
+				'GET /activity',
+				'GET /facts',
+				'PUT /facts'
+			].sort()
 		);
 	});
 
@@ -82,7 +88,7 @@ describe('the OpenAPI document', () => {
 
 	it('each operation names its scope, and its strong one', () => {
 		const update = at('put', '/controls/{id}') as unknown as Record<string, unknown>;
-		expect(update.security).toEqual([{ oauth: ['content:write'] }]);
+		expect(update.security).toEqual([{ oauth: ['content:write'] }, { bearer: [] }]);
 		expect(update['x-strong-scope']).toBe('content:publish');
 		// No principal may mark a review: an empty list, not a scope.
 		const reviewed = at('post', '/answers/{id}/review') as unknown as Record<string, unknown>;

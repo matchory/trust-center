@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireAdminRole } from '#lib/server/admin/guard.ts';
 import { deleteFact } from '#lib/server/api/facts.ts';
 import { patternsOverlap } from '#lib/server/access/rules.ts';
-import { apiToken, accessRule, domainLabel, label } from '#lib/server/db/schema/index.ts';
+import { accessRule, domainLabel, label, servicePrincipal } from '#lib/server/db/schema/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { asc, eq, isNotNull } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
@@ -25,11 +25,11 @@ export const load: PageServerLoad = async ({ locals }) => {
 			labelId: domainLabel.labelId,
 			labelKey: label.key,
 			assertedAt: domainLabel.assertedAt,
-			tokenName: apiToken.name
+			clientName: servicePrincipal.name
 		})
 		.from(domainLabel)
 		.innerJoin(label, eq(label.id, domainLabel.labelId))
-		.innerJoin(apiToken, eq(apiToken.id, domainLabel.assertedBy))
+		.innerJoin(servicePrincipal, eq(servicePrincipal.id, domainLabel.assertedBy))
 		.orderBy(asc(domainLabel.pattern), asc(label.key));
 
 	// Every rule that requires a label, so each fact can be asked whether any

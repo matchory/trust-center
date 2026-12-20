@@ -49,7 +49,7 @@ const ACCESS_TTL_MS = 15 * 60_000;
 const CODE_TTL_MS = 60_000;
 /** Bounded by the sign-in window anyway; this only lets an unused one lapse. */
 const REFRESH_TTL_MS = 30 * 86_400_000;
-/** As API tokens coarsen `last_used_at`: a write per call would be a write per tool call. */
+/** Coarsened like every `last_used_at`: a write per call would be a write per tool call. */
 const LAST_USED_GRANULARITY_MS = 5 * 60_000;
 /**
  * How long a rotated refresh token may be presented again before it counts as
@@ -131,7 +131,7 @@ async function issue(
 		parentId?: string;
 	}
 ): Promise<string> {
-	// Distinct prefixes from `/api/v1` tokens, so a token in a log or a paste
+	// Distinct prefixes from API clients' tokens, so a token in a log or a paste
 	// says which kind it is, and one can never be mistaken for the other.
 	const token = PREFIX[input.kind] + randomBytes(32).toString('base64url');
 	await db.insert(oauthToken).values({

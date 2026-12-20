@@ -5,11 +5,6 @@ import { SpanKind } from '@opentelemetry/api';
 import { sql } from 'drizzle-orm';
 import { DrizzleQueryError } from 'drizzle-orm/errors';
 
-// Two pure functions, and no part of `requireToken`. Spec §2.1 keeps API
-// *identity resolution* out of `hooks` — a token lookup on every page load for
-// the benefit of two routes — and importing the module the response headers are
-// declared in costs nothing on the critical path.
-import { applyApiHeaders, isApiV1Path } from '#lib/server/api/guard.ts';
 import {
 	SESSION_COOKIE,
 	STAFF_COOKIE_OPTIONS,
@@ -136,7 +131,7 @@ export const init: ServerInit = async () => {
 		);
 
 		// A database loaded from a dump or moved to another server keeps ids
-		// `/api/v1/activity` cannot read, and the command that repairs them is
+		// `/api/v2/activity` cannot read, and the command that repairs them is
 		// the operator's to run (docs/self-hosting.md §6). Said here, at the
 		// start that follows the restore, and not an exit: the reader refuses on
 		// its own while this holds, and nothing else the application serves
@@ -150,7 +145,7 @@ export const init: ServerInit = async () => {
 					level: 'error',
 					scope: 'activity',
 					message:
-						'the activity ids do not fit this database server, which was restored from a dump or moved: /api/v1/activity answers 503 until an operator runs `docker compose run --rm app tools/rebuild-activity-ids.js` (docs/self-hosting.md §6)'
+						'the activity ids do not fit this database server, which was restored from a dump or moved: /api/v2/activity answers 503 until an operator runs `docker compose run --rm app tools/rebuild-activity-ids.js` (docs/self-hosting.md §6)'
 				})
 			);
 		}
@@ -387,17 +382,6 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		if (route.kind === 'unprefixed' && response.status >= 300 && response.status < 400) {
 			response.headers.append('Vary', 'Accept-Language');
 		}
-
-		// Spec §2's "never cached" for the authenticated API, applied where
-		// thrown responses are shaped rather than at each success return: a
-		// rejection raised through `error()` is built by the framework, so no
-		// per-route return can reach it and every 4xx shipped without the
-		// directive (backlog NO-STORE-4XX). The per-route returns stay — this is
-		// a floor under them, not a replacement.
-		//
-		// Scoped to `/api/v1`: the portal's HTML is deliberately cacheable, and
-		// so is `/api/branding/logo`. See `isApiV1Path` for what it excludes.
-		if (isApiV1Path(event.url.pathname)) applyApiHeaders(response.headers);
 
 		// The JSON API's own answers each say `no-store`; the ones the framework
 		// writes for it do not: a method it has no handler for, a body over the

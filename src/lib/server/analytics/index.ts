@@ -292,7 +292,7 @@ export async function companies(
 			auditEvent,
 			and(
 				// `actor_type` first, and not optional. `actor_id` is bare text shared
-				// by staff, requester, api_token and system actors, so matching it
+				// by staff, requester, API client and system actors, so matching it
 				// alone is only correct by the accident that uuids do not collide
 				// across tables — and `purge.ts` (the module that must reach every
 				// event this one attributes) states ownership as the pair. It is also

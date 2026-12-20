@@ -78,6 +78,7 @@ async function principal(scopes: Scope[] = ['content:read', 'content:write']) {
 		name: 'CRM sync',
 		description: '',
 		scopes,
+		labelIds: [],
 		byStaffId: staff
 	});
 	principals.push(id);

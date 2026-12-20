@@ -134,6 +134,7 @@ async function principal() {
 		name: 'Review test',
 		description: '',
 		scopes: ['content:read', 'content:write'],
+		labelIds: [],
 		byStaffId: staffId
 	});
 	track('principal', id);

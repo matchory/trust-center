@@ -18,7 +18,6 @@ export * from './nda';
 export * from './subscriptions';
 export * from './egress';
 export * from './auditsink';
-export * from './api';
 export * from './scim';
 export * from './oauth';
 export * from './service-principals';

@@ -10,7 +10,6 @@ export const ADMIN_ONLY_ROUTES: readonly string[] = [
 	'/(admin)/admin/agreements',
 	'/(admin)/admin/labels',
 	'/(admin)/admin/facts',
-	'/(admin)/admin/tokens',
 	'/(admin)/admin/api-clients',
 	'/(admin)/admin/audit',
 	'/(admin)/admin/companies/[domain]/report'

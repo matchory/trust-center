@@ -673,6 +673,7 @@ describe('/mcp', () => {
 					name: 'CRM sync',
 					description: '',
 					scopes: ['content:read'],
+					labelIds: [],
 					byStaffId
 				});
 				try {
