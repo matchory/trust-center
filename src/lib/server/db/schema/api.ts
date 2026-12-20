@@ -45,7 +45,8 @@ export const apiToken = pgTable(
 	(table) => [
 		// Kept in sync with API_CAPABILITIES by hand — Drizzle cannot express a
 		// check over an array's elements, and a token carrying an unknown
-		// capability would be a credential nobody can reason about.
+		// capability would be a credential nobody can reason about. `scim:write`
+		// stays for rows minted with it: no code grants anything for it.
 		check(
 			'api_token_capabilities_check',
 			sql`${table.capabilities} <@ ARRAY['activity:read', 'facts:write', 'scim:write']::text[]`

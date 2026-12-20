@@ -95,6 +95,7 @@ const ROUTES: [slug: string, path: string][] = [
 	['tokens-new', '/admin/tokens/new'],
 	['settings-branding', '/admin/settings/branding'], // A7
 	['settings-access', '/admin/settings/access'],
+	['settings-sign-in', '/admin/settings/sign-in'],
 	['settings-integrations', '/admin/settings/integrations'],
 	['states', '/admin/_states'] // A10
 ];

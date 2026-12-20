@@ -275,7 +275,8 @@ describe('audit log', () => {
 			subscriber: { type: 'subscriber', id: 'sub-actor-1' },
 			system: { type: 'system', id: null },
 			'api-token': { type: 'api-token', id: '7c2c4f4e-0000-4000-8000-000000000002' },
-			service: { type: 'service', id: '7c2c4f4e-0000-4000-8000-000000000003' }
+			service: { type: 'service', id: '7c2c4f4e-0000-4000-8000-000000000003' },
+			scim: { type: 'scim', id: '7c2c4f4e-0000-4000-8000-000000000004' }
 		};
 
 		for (const actor of Object.values(actors)) {
@@ -291,7 +292,7 @@ describe('audit log', () => {
 		expect(events.map((event) => event.actorType).sort()).toEqual(Object.keys(actors).sort());
 	});
 
-	it('rejects an actor_type outside the six the application defines', async () => {
+	it('rejects an actor_type outside those the application defines', async () => {
 		expect(
 			await rejectionCause(
 				db.execute(

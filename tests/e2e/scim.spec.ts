@@ -1,50 +1,61 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from './fixtures';
 import { gotoAdmin, signInAs, signInAsAdmin, submitAndWait } from '../helpers/admin';
-import type { ApiCapability } from '../../src/lib/api-types';
 
 const USER_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:User';
 const PATCH_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 const ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error';
 
 /**
- * Through the real admin form, as `api.spec.ts` and `facts.spec.ts` do and for
- * their reason: a token minted by a fixture would not prove the surface that
- * mints it. A copy rather than an import because Playwright refuses to let one
- * spec import another.
+ * Through the real console page: a secret inserted by a fixture would not prove
+ * the surface that creates it. The deployment holds at most two live secrets, so
+ * every test that creates one revokes it.
  */
-async function mintTokenViaAdmin(page: Page, capabilities: ApiCapability[]): Promise<string> {
-	await gotoAdmin(page, '/de/admin/tokens/new');
+async function createSecretViaAdmin(page: Page): Promise<string> {
+	await gotoAdmin(page, '/de/admin/settings/sign-in');
+	await submitAndWait(page, 'scim-secret-create', '/admin/settings/sign-in');
 
-	await page.getByTestId('token-name').fill(`e2e-${randomUUID().slice(0, 8)}`);
-	for (const capability of capabilities) {
-		await page.getByTestId(`token-capability-${capability}`).check();
-	}
-	await submitAndWait(page, 'token-create', '/admin/tokens');
+	const secret = (await page.getByTestId('scim-secret-value').innerText()).trim();
+	expect(secret).toMatch(/^tcsc_[A-Za-z0-9_-]{43}$/);
+	// Dismissed by a real navigation, after which nothing can show it again.
+	await page.getByTestId('scim-secret-done').click();
+	await expect(page.getByTestId('scim-secret-value')).toHaveCount(0);
 
-	const token = (await page.getByTestId('token-value').innerText()).trim();
-	expect(token).toMatch(/^tc_[A-Z2-7]{8}_[A-Z2-7]{52}$/);
-
-	return token;
+	return secret;
 }
 
-test('refuses SCIM to a missing credential and to a token without scim:write', async ({
-	page,
-	request
-}) => {
-	const anonymous = await request.get('/api/v1/scim/Users');
+async function revokeSecretsViaAdmin(page: Page): Promise<void> {
+	await gotoAdmin(page, '/de/admin/settings/sign-in');
+	const revoke = page.locator('[data-testid^="scim-secret-revoke-"]');
+	for (let left = await revoke.count(); left > 0; left--) {
+		await revoke.first().click();
+		await expect(revoke).toHaveCount(left - 1);
+	}
+}
+
+// One after the other: the tests share the deployment's two live secrets.
+test.describe.configure({ mode: 'serial' });
+
+test('refuses SCIM to a missing, an unknown and a revoked secret', async ({ page, request }) => {
+	const anonymous = await request.get('/auth/scim/Users');
 	expect(anonymous.status()).toBe(401);
 	// The error schema, not SvelteKit's `{ message }`: a SCIM client reports
 	// what it can read, and an operator debugging provisioning reads that.
 	expect((await anonymous.json()).schemas).toEqual([ERROR_SCHEMA]);
 
-	await signInAsAdmin(page);
-	const reader = await mintTokenViaAdmin(page, ['activity:read']);
-
-	const forbidden = await request.get('/api/v1/scim/Users', {
-		headers: { authorization: `Bearer ${reader}` }
+	const unknown = await request.get('/auth/scim/Users', {
+		headers: { authorization: 'Bearer tcsc_made-up' }
 	});
-	expect(forbidden.status()).toBe(403);
+	expect(unknown.status()).toBe(401);
+
+	await signInAsAdmin(page);
+	const headers = { authorization: `Bearer ${await createSecretViaAdmin(page)}` };
+	expect((await request.get('/auth/scim/Users', { headers })).status()).toBe(200);
+	// It opens SCIM and nothing else.
+	expect((await request.get('/api/v1/activity', { headers })).status()).toBe(401);
+
+	await revokeSecretsViaAdmin(page);
+	expect((await request.get('/auth/scim/Users', { headers })).status()).toBe(401);
 });
 
 /**
@@ -61,7 +72,7 @@ test('a SCIM deactivation ends a live staff session on its next request', async 
 	request
 }) => {
 	await signInAsAdmin(page);
-	const headers = { authorization: `Bearer ${await mintTokenViaAdmin(page, ['scim:write'])}` };
+	const headers = { authorization: `Bearer ${await createSecretViaAdmin(page)}` };
 
 	const account = `admin9${randomUUID().replace(/\D/g, '').slice(0, 8)}`;
 	const userName = `${account}@example.test`;
@@ -71,13 +82,13 @@ test('a SCIM deactivation ends a live staff session on its next request', async 
 
 	// What Entra ID asks before it creates a user.
 	const lookup = await request.get(
-		`/api/v1/scim/Users?filter=${encodeURIComponent(`userName eq "${userName}"`)}`,
+		`/auth/scim/Users?filter=${encodeURIComponent(`userName eq "${userName}"`)}`,
 		{ headers }
 	);
 	expect(lookup.status()).toBe(200);
 	expect((await lookup.json()).totalResults).toBe(0);
 
-	const created = await request.post('/api/v1/scim/Users', {
+	const created = await request.post('/auth/scim/Users', {
 		headers: { ...headers, 'content-type': 'application/scim+json' },
 		data: {
 			schemas: [USER_SCHEMA],
@@ -95,7 +106,7 @@ test('a SCIM deactivation ends a live staff session on its next request', async 
 	await gotoAdmin(leaverPage, '/de/admin');
 	await expect(leaverPage).toHaveURL(/\/de\/admin$/);
 
-	const deactivated = await request.patch(`/api/v1/scim/Users/${user.id}`, {
+	const deactivated = await request.patch(`/auth/scim/Users/${user.id}`, {
 		headers: { ...headers, 'content-type': 'application/scim+json' },
 		data: {
 			schemas: [PATCH_SCHEMA],
@@ -115,13 +126,14 @@ test('a SCIM deactivation ends a live staff session on its next request', async 
 	await expect(leaverPage).not.toHaveURL(/\/admin$/);
 
 	// The record stays, deactivated, for the IdP's next sync to read back.
-	const after = await request.get(`/api/v1/scim/Users/${user.id}`, { headers });
+	const after = await request.get(`/auth/scim/Users/${user.id}`, { headers });
 	expect(after.status()).toBe(200);
 	expect((await after.json()).active).toBe(false);
 
-	const missing = await request.get(`/api/v1/scim/Users/${randomUUID()}`, { headers });
+	const missing = await request.get(`/auth/scim/Users/${randomUUID()}`, { headers });
 	expect(missing.status()).toBe(404);
 	expect((await missing.json()).schemas).toEqual([ERROR_SCHEMA]);
 
 	await leaver.close();
+	await revokeSecretsViaAdmin(page);
 });

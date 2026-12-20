@@ -45,7 +45,10 @@ export type AuditActor =
 	// issued from and is written to `actor_credential_id`, as a staff actor's
 	// `via` is to `actor_grant_id`; it is absent only on an event about a
 	// principal that no token caused (a staff member registering one).
-	| { type: 'service'; id: string; credentialId?: string };
+	| { type: 'service'; id: string; credentialId?: string }
+	// The identity provider's SCIM client. The id is always a `scim_secret.id`;
+	// before SCIM had a secret of its own it was recorded as an `api-token`.
+	| { type: 'scim'; id: string };
 
 /**
  * Every actor type, in the order the union declares them — for the admin
@@ -63,7 +66,8 @@ const ACTOR_TYPE_KEYS: Record<AuditActor['type'], null> = {
 	subscriber: null,
 	system: null,
 	'api-token': null,
-	service: null
+	service: null,
+	scim: null
 };
 
 export const ACTOR_TYPES = Object.keys(ACTOR_TYPE_KEYS) as readonly AuditActor['type'][];

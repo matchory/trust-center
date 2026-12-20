@@ -35,9 +35,7 @@ export class ScimError extends Error {
 }
 
 /**
- * `no-store` as on every `/api/v1` response (inbound API spec §2): a SCIM
- * resource names a staff member, and the `/api` subtree is otherwise
- * cacheable.
+ * `no-store`: a SCIM resource names a staff member.
  */
 export function scimResponse(body: unknown, status = 200, headers: HeadersInit = {}): Response {
 	return new Response(body === null ? null : JSON.stringify(body), {

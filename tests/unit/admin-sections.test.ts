@@ -105,9 +105,10 @@ describe('the admin sections registry', () => {
 	// Twenty-two: §7.2's twenty-one, which phase 2 seated as twenty because until
 	// phase 3 `/admin` only forwarded to Insights, plus "At a glance" (spec
 	// 2026-12-02 §7.1). Agents made it twenty-three, and the contributor's
-	// Library twenty-four, and API clients twenty-five.
-	it('seats twenty-five entries, the Overview, Agents, Library and API clients included', () => {
-		expect(ADMIN_SECTIONS).toHaveLength(25);
+	// Library twenty-four, API clients twenty-five, and the
+	// sign-in settings twenty-six.
+	it('seats twenty-six entries, the Overview, Agents, Library, API clients and Sign-in included', () => {
+		expect(ADMIN_SECTIONS).toHaveLength(26);
 		expect(ADMIN_SECTIONS[0]?.path).toBe('/admin');
 	});
 

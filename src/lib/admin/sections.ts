@@ -16,6 +16,7 @@ import {
 	LibraryBig,
 	ListChecks,
 	LockKeyhole,
+	LogIn,
 	Megaphone,
 	Palette,
 	Plug,
@@ -80,8 +81,8 @@ export interface AdminSection {
 
 /** One entry per section, in the order the admin nav shows them.
  *
- *  Twenty-five: the twenty-one §7.2 counted, "At a glance", Agents (operations
- *  spec, phase 1a; shown only with MCP_ENABLED or API_ENABLED), and the contributor's Library, then API clients.
+ *  Twenty-six: the twenty-one §7.2 counted, "At a glance", Agents (operations
+ *  spec, phase 1a; shown only with MCP_ENABLED or API_ENABLED), and the contributor's Library, then API clients and Sign-in.
  *  Phase 3 seated the Overview with the screen behind it, and `/admin` is that screen rather than a
  *  forward to Insights. `isSectionActive` carries the exact-match branch this entry needs. */
 export const ADMIN_SECTIONS: AdminSection[] = [
@@ -191,6 +192,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 		role: 'admin',
 		group: 'settings',
 		icon: LockKeyhole
+	},
+	{
+		path: '/admin/settings/sign-in',
+		label: () => m.admin_sign_in_settings(),
+		role: 'admin',
+		group: 'settings',
+		icon: LogIn
 	},
 	// Admin only, for the reason the route's own guard gives: an `activity:read`
 	// token reads a superset of what /admin/audit shows (spec §8.1).

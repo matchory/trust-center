@@ -120,6 +120,8 @@ An admin can put content types **under review** on the Agents page (`ops/review.
 
 **OAuth** (`src/lib/server/oauth/`) exists only for agents. A client is identified by a Client ID Metadata Document fetched over HTTPS through `fetch-guard.ts`, which pins the connection to an address it vetted as public; there is no dynamic registration and no client secret. A grant is one person, one client and one resource (`<BASE_URL>/mcp` or `<BASE_URL>/api/v2`), checked by equality on every call. Codes and tokens are stored as SHA-256 digests. A refresh token is spent by a conditional update in one transaction with the set it issues; one presented again within ten seconds gets a second set, each refresh token records the one it came from, and a grant whose two sets have both been renewed is revoked, as is one whose spent token turns up later.
 
+**SCIM** (`/auth/scim`, `src/lib/server/scim/`) is part of sign-in and not of the API: its own switch (`SCIM_ENABLED`), its own secret (`scim_secret`, created on the console's Sign-in page, two live at most), its own audit actor (`scim`), and no rate limit. No API credential opens it and its secret opens nothing else.
+
 Three properties of the surface are easy to undo by accident:
 
 - **`MCP_ENABLED` and `API_ENABLED` are off by default, and off means that switch's agent paths answer 404** (`src/lib/server/http/agent-surface.ts`: `/mcp` is MCP's, `/api/v2` the API's, OAuth and the Agents page answer while either is on). The hook decides by `event.route.id` as well as by the path: the router decodes a percent-escape before it matches, so a test on the path as written lets `/%6Dcp` through. `tests/e2e/api-only.spec.ts` and `mcp-only.spec.ts` hold the split over HTTP.

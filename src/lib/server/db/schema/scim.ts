@@ -39,3 +39,21 @@ export const scimUser = pgTable(
 		uniqueIndex('scim_user_staff_user_idx').on(table.staffUserId)
 	]
 );
+
+/**
+ * The bearer secret the IdP's SCIM client presents. Not an API client: it
+ * reaches `/auth/scim` and nothing else, and nothing else reaches that. Only a
+ * SHA-256 of it is kept. Revoked rather than deleted, because the audit log
+ * names it as an actor for the life of the log.
+ */
+export const scimSecret = pgTable('scim_secret', {
+	id: uuid('id').primaryKey().defaultRandom(),
+	secretHash: text('secret_hash').notNull().unique(),
+	createdByStaffId: uuid('created_by_staff_id')
+		.notNull()
+		.references(() => staffUser.id),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	revokedAt: timestamp('revoked_at', { withTimezone: true }),
+	// Coarsened to five minutes by the writer, as an API token's is.
+	lastUsedAt: timestamp('last_used_at', { withTimezone: true })
+});

@@ -180,6 +180,8 @@ export interface AppConfig {
 	apiRateLimitPerMinute: number;
 	/** The REST API at `/api/v2`; `enabled` gates it and its resource metadata. */
 	api: { enabled: boolean };
+	/** SCIM provisioning at `/auth/scim`; off, its paths answer 404. */
+	scim: { enabled: boolean };
 	/** Agents through OAuth and MCP; `enabled` gates `/mcp` and its resource metadata. */
 	mcp: {
 		enabled: boolean;
@@ -472,6 +474,9 @@ function buildSchema(compiledLocales: readonly string[]) {
 			// MCP_ENABLED: each switch governs its own paths, and the OAuth
 			// endpoints answer when either is on.
 			API_ENABLED: booleanFlag,
+			// SCIM provisioning at /auth/scim, part of sign-in and no part of the
+			// API, so neither switch above reaches it.
+			SCIM_ENABLED: booleanFlag,
 			// How long an agent outlives its person's last sign-in. A refresh past
 			// it is refused, so a demotion or removal at the IdP reaches the agent
 			// within this window even without SCIM.
@@ -707,6 +712,7 @@ export function parseConfig(
 		ndaFontDir: parsed.NDA_FONT_DIR,
 		apiRateLimitPerMinute: parsed.API_RATE_LIMIT_PER_MINUTE,
 		api: { enabled: parsed.API_ENABLED },
+		scim: { enabled: parsed.SCIM_ENABLED },
 		mcp: {
 			enabled: parsed.MCP_ENABLED,
 			agentSignInMaxAgeDays: parsed.AGENT_SIGNIN_MAX_AGE_DAYS,

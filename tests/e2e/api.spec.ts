@@ -149,12 +149,9 @@ test('refuses a token without the capability', async ({ page, request }) => {
  * Over HTTP, because only the framework applies `setHeaders`. The budget is
  * spent until refused, not counted, since the window may roll over mid-loop.
  */
-test('a rate-limited call names its wait in Retry-After, SCIM included', async ({
-	page,
-	request
-}) => {
+test('a rate-limited call names its wait in Retry-After', async ({ page, request }) => {
 	await signInAsAdmin(page);
-	const { token } = await mintTokenViaAdmin(page, ['scim:write']);
+	const { token } = await mintTokenViaAdmin(page, ['activity:read']);
 	const headers = { authorization: `Bearer ${token}` };
 
 	let limited = false;
@@ -168,12 +165,6 @@ test('a rate-limited call names its wait in Retry-After, SCIM included', async (
 	const plainWait = /retry after (\d+)s/.exec((await plain.json()).message)?.[1];
 	expect(plainWait).toBeDefined();
 	expect(plain.headers()['retry-after']).toBe(plainWait);
-
-	const scim = await request.get('/api/v1/scim/Users', { headers });
-	expect(scim.status()).toBe(429);
-	const scimWait = /retry after (\d+)s/.exec((await scim.json()).detail)?.[1];
-	expect(scimWait).toBeDefined();
-	expect(scim.headers()['retry-after']).toBe(scimWait);
 });
 
 test('an admin revokes a token and the API stops accepting it', async ({ page, request }) => {

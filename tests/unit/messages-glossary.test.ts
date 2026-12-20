@@ -46,6 +46,7 @@ const ENV_VAR = /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
  */
 const ENV_VAR_ALLOWED = new Set([
 	'admin_api_clients_api_off',
+	'admin_scim_off',
 	'admin_egress_reason_egress_disabled',
 	'admin_egress_reason_signing_key_missing',
 	'admin_integrations_egress_off',

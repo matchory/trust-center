@@ -21,9 +21,9 @@ import type { Db } from '../db';
 export type ScimUserRow = typeof scimUser.$inferSelect;
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
-/** Who caused a SCIM change: always the token the IdP presented. */
+/** Who caused a SCIM change: always the secret the IdP presented. */
 export interface ScimActor {
-	tokenId: string;
+	secretId: string;
 }
 
 export function toResource(row: ScimUserRow, baseUrl: string) {
@@ -38,7 +38,7 @@ export function toResource(row: ScimUserRow, baseUrl: string) {
 			resourceType: 'User',
 			created: row.createdAt.toISOString(),
 			lastModified: row.updatedAt.toISOString(),
-			location: `${baseUrl}/api/v1/scim/Users/${row.id}`
+			location: `${baseUrl}/auth/scim/Users/${row.id}`
 		}
 	};
 }
@@ -119,7 +119,7 @@ async function enforce(
 			await revokeStaffGrants(tx as unknown as Db, {
 				staffId: staff.id,
 				reason,
-				byTokenId: actor.tokenId
+				byScimSecretId: actor.secretId
 			});
 
 			if (staff.disabledAt !== null) continue;
@@ -144,7 +144,7 @@ async function enforce(
 
 		await recordEvent(tx, {
 			action: disabling ? 'staff.disabled' : 'staff.enabled',
-			actor: { type: 'api-token', id: actor.tokenId },
+			actor: { type: 'scim', id: actor.secretId },
 			subjectType: 'staff',
 			subjectId: staff.id,
 			meta: { reason }

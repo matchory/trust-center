@@ -1,28 +1,29 @@
-import { isHttpError, type RequestEvent } from '@sveltejs/kit';
-import { requireToken } from '../api/guard';
+import type { RequestEvent } from '@sveltejs/kit';
+import { bearerToken } from '../api/guard';
+import { getDb } from '../db/instance';
 import { ScimError, scimErrorResponse } from './protocol';
+import { resolveScimSecret } from './secret';
 import type { ScimActor } from './users';
 
 /**
- * Runs a SCIM handler behind `requireToken`, so a SCIM token gets the same
- * lookup, rate limit and capability check as every other `/api/v1` caller.
+ * Runs a SCIM handler for a caller that presents a live SCIM secret. Every
+ * refusal is answered in RFC 7644 §3.12's error schema: a SCIM client may log
+ * nothing useful without it.
  *
- * The guard rejects through SvelteKit's `error()`, whose body is `{ message }`;
- * a SCIM client expects RFC 7644 §3.12's error schema and may log nothing
- * useful without it, so both kinds of rejection are answered in that shape.
+ * Not rate-limited (#163): the only caller with a valid secret is the IdP, and
+ * a first sync is one call per person. A wrong secret costs one indexed lookup.
  */
 export async function scim(
 	event: RequestEvent,
 	handle: (actor: ScimActor) => Promise<Response>
 ): Promise<Response> {
 	try {
-		const token = await requireToken(event, 'scim:write');
-		return await handle({ tokenId: token.id });
+		const presented = bearerToken(event.request.headers.get('authorization'));
+		const secret = presented && (await resolveScimSecret(getDb(), presented));
+		if (!secret) throw new ScimError(401, undefined, 'unauthorized');
+		return await handle({ secretId: secret.id });
 	} catch (error) {
 		if (error instanceof ScimError) return scimErrorResponse(error);
-		if (isHttpError(error)) {
-			return scimErrorResponse(new ScimError(error.status, undefined, error.body.message));
-		}
 		throw error;
 	}
 }
