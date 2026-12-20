@@ -47,7 +47,7 @@ image was built from this repository by its release workflow
 (`gh attestation verify`).
 
 The application applies its own database migrations at start, so there is no
-separate setup step. Open `${BASE_URL}/auth/login` and sign in.
+separate setup step. Open `${BASE_URL}/auth/sso/login` and sign in.
 
 There is **no seeded administrator and no setup wizard**: the first person in
 your `OIDC_ADMIN_GROUP` who signs in becomes an admin, because that is where
@@ -150,7 +150,7 @@ page. Terminate TLS at your proxy and set `BASE_URL` to the `https://` origin.
 ## 4. Setting up the OIDC issuer
 
 Whatever the issuer, you need: a **confidential** client, the redirect URI
-`${BASE_URL}/auth/callback`, and a mapper that puts group names into the ID
+`${BASE_URL}/auth/sso/callback`, and a mapper that puts group names into the ID
 token. The application requests the scopes `openid email profile`, and more if
 you set `OIDC_SCOPES`.
 
@@ -160,7 +160,7 @@ you set `OIDC_SCOPES`.
    `trust-center`.
 2. Enable **Client authentication** (this makes it confidential) and the
    **Standard flow**. Disable direct access grants.
-3. **Valid redirect URIs**: `https://trust.example.com/auth/callback`.
+3. **Valid redirect URIs**: `https://trust.example.com/auth/sso/callback`.
 4. **Client scopes → trust-center-dedicated → Add mapper → By configuration →
    Group Membership.** Token Claim Name `groups`, **Full group path off** —
    otherwise the claim contains `/trust-center-admins` and will not match
@@ -174,7 +174,7 @@ you set `OIDC_SCOPES`.
 ### Authentik
 
 1. **Applications → Providers → Create → OAuth2/OpenID Provider.** Client type
-   `Confidential`, redirect URI `https://trust.example.com/auth/callback`.
+   `Confidential`, redirect URI `https://trust.example.com/auth/sso/callback`.
 2. Scopes: `openid`, `email`, `profile`, plus a **Scope mapping** named
    `groups` with the expression:
 
@@ -195,7 +195,7 @@ you set `OIDC_SCOPES`.
 ### Microsoft Entra ID
 
 1. **App registrations → New registration.** Add a **Web** redirect URI
-   `https://trust.example.com/auth/callback`, then create a client secret
+   `https://trust.example.com/auth/sso/callback`, then create a client secret
    under **Certificates & secrets**.
 2. **App roles:** create two roles whose **Value** is, for example,
    `trust-center-admins` and `trust-center-approvers`, and assign users or
@@ -458,6 +458,17 @@ refuses in any other encoding, so on a database created as `SQL_ASCII` or
 A database's encoding cannot be changed in place: dump it, create a UTF8
 database, restore into that and follow §6's steps for a restored database,
 then upgrade.
+
+**Before upgrading to the version that moves sign-in under `/auth/sso`,** add
+`${BASE_URL}/auth/sso/callback` to the redirect URIs your identity provider
+accepts for the trust center. Without it nobody can sign in to the console
+after the upgrade. Remove the old `${BASE_URL}/auth/callback` once the upgrade
+has gone through. The authorization server moved in the same version, from
+`/oauth/…` to `/auth/oauth/…`: clients that read
+`/.well-known/oauth-authorization-server` find the new addresses there, and an
+API client configured with the token endpoint's address needs
+`${BASE_URL}/auth/oauth/token` instead. An agent that kept the old address may
+have to be connected again. The old paths answer 404.
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
@@ -2413,7 +2424,7 @@ Two switches, each off by default, and each turns on one way in:
   OpenAPI document included, and its resource metadata,
   `/.well-known/oauth-protected-resource/api/v2`.
 
-What the two share answers while either is on: `/oauth/*`,
+What the two share answers while either is on: `/auth/oauth/*`,
 `/.well-known/oauth-authorization-server`, the consent page and the console's
 Agents page. A path whose switch is off answers 404, however it is spelled,
 and with both off the Agents entry is not in the console's navigation. An
@@ -2448,7 +2459,7 @@ registration, so a client that needs one cannot connect.
 
 A client that runs in a web page on another origin can connect too. The
 discovery documents (`/.well-known/oauth-authorization-server` and
-`/.well-known/oauth-protected-resource/*`), `/oauth/token`, `/oauth/revoke`,
+`/.well-known/oauth-protected-resource/*`), `/auth/oauth/token`, `/auth/oauth/revoke`,
 `/mcp` and `/api/v2` (its OpenAPI document included), each while its switch
 is on, answer any origin (`Access-Control-Allow-Origin: *`) and answer its
 preflight. The JSON API's `If-Match` may be sent, and its `ETag` and
@@ -2609,7 +2620,7 @@ A script or a sync job that has no person to sign in can be registered as an
 acts as itself, not as a person, and the audit log names it by the name you gave
 it. Clients work only with **`API_ENABLED=true`**. With it off, `/api/v2`
 answers 404, and the token request below is answered `unsupported_grant_type`
-while `MCP_ENABLED` is on; with both off, `/oauth/token` itself answers 404. A
+while `MCP_ENABLED` is on; with both off, `/auth/oauth/token` itself answers 404. A
 client never reaches `/mcp`, whatever its scopes.
 
 **Registering one.** Give it a name, tick the scopes it needs and create it. The
@@ -2658,7 +2669,7 @@ longer accepted.
   private key is ever sent here). The client signs a short assertion with the
   private key it keeps.
 
-**Getting a token.** `POST <BASE_URL>/oauth/token` with
+**Getting a token.** `POST <BASE_URL>/auth/oauth/token` with
 `grant_type=client_credentials` and `resource=<BASE_URL>/api/v2` (both
 required). A `scope` parameter may narrow the token to some of the client's
 scopes; naming one it does not hold is `invalid_scope`. The token (`tct_…`)
@@ -2670,7 +2681,7 @@ secret as HTTP Basic credentials, each URL-encoded before the two are joined
 with a colon and encoded as base64:
 
 ```sh
-curl -sS "$BASE_URL/oauth/token" \
+curl -sS "$BASE_URL/auth/oauth/token" \
   --user "$CLIENT_ID:$CLIENT_SECRET" \
   -d grant_type=client_credentials \
   -d resource="$BASE_URL/api/v2"
@@ -2681,7 +2692,7 @@ the console issues.) The secret may instead be sent as the body field
 `client_secret`, but never in both places. With a key, send a signed assertion:
 
 ```sh
-curl -sS "$BASE_URL/oauth/token" \
+curl -sS "$BASE_URL/auth/oauth/token" \
   -d grant_type=client_credentials \
   -d resource="$BASE_URL/api/v2" \
   -d client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer \
@@ -2705,7 +2716,7 @@ shares a limit. Then call `/api/v2` with `Authorization: Bearer <token>`, as
 "The JSON API" describes, except that a change a person would otherwise confirm
 needs `content:publish` and is then done, never answered 202. A call outside the
 client's scopes is 403, with `error="insufficient_scope"` and the scope it
-needed in the `WWW-Authenticate` challenge. `POST <BASE_URL>/oauth/revoke` with
+needed in the `WWW-Authenticate` challenge. `POST <BASE_URL>/auth/oauth/revoke` with
 `token=<tct_…>` ends a token at once.
 
 **In the audit log.** An event made by a client names it ("API client" in the
@@ -2753,7 +2764,7 @@ the agent.
 An organisation that uses Claude for work can have its Claude workspace
 connect its members to this deployment with no consent page: Claude vouches
 for the member with a signed identity assertion and exchanges it at
-`/oauth/token` for an access token. It is off until you trust an issuer, and
+`/auth/oauth/token` for an access token. It is off until you trust an issuer, and
 it works only while `MCP_ENABLED` or `API_ENABLED` is on; with both off, both
 settings below are read and ignored and every agent path answers 404.
 
@@ -2849,7 +2860,7 @@ and later (§13).
 
 A credential this server issued that is turned away is recorded too, with the
 system as the actor, the reason, and the address it came from: a refused
-sign-in code or renewal at `/oauth/token`, and an access token refused at
+sign-in code or renewal at `/auth/oauth/token`, and an access token refused at
 `/mcp` or `/api/v2` because its connection ended, it is for the other of the
 two, or its person is disabled. An access token refused only because it
 expired is not recorded: a client renews one every quarter of an hour, and

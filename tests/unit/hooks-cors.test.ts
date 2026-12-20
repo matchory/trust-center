@@ -43,8 +43,8 @@ describe('with agents on', () => {
 		['/api/v2/controls/x', '/api/v2/[...path]', 'PUT'],
 		['/api/v2/controls/x', '/api/v2/[...path]', 'DELETE'],
 		['/api/v2/openapi.json', '/api/v2/openapi.json', 'GET'],
-		['/oauth/token', '/oauth/token', 'POST'],
-		['/oauth/revoke', '/oauth/revoke', 'POST'],
+		['/auth/oauth/token', '/auth/oauth/token', 'POST'],
+		['/auth/oauth/revoke', '/auth/oauth/revoke', 'POST'],
 		['/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server', 'GET'],
 		[
 			'/.well-known/oauth-protected-resource/mcp',
@@ -109,7 +109,7 @@ describe('with agents on', () => {
 	// The consent page and the authorization endpoint are a person's browser
 	// on this origin, signed in by cookie: no other origin may read them.
 	it.each([
-		['the authorization endpoint', '/oauth/authorize', '/oauth/authorize'],
+		['the authorization endpoint', '/auth/oauth/authorize', '/auth/oauth/authorize'],
 		['the consent page', '/de/admin/oauth/consent', '/(admin)/admin/oauth/consent'],
 		['the Agents page', '/de/admin/agents', '/(admin)/admin/agents'],
 		['a console page', '/de/admin', '/(admin)/admin'],

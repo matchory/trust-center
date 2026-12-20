@@ -100,7 +100,7 @@ test('a secret client gets a token, creates a control and publishes it', async (
 	page,
 	request
 }) => {
-	const issued = await request.post('/oauth/token', {
+	const issued = await request.post('/auth/oauth/token', {
 		headers: { authorization: basic() },
 		form: { grant_type: 'client_credentials', resource: resource() }
 	});
@@ -154,7 +154,7 @@ test('a key client gets a token once per assertion', async ({ request }) => {
 		client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
 		client_assertion: jwt
 	};
-	const issued = await request.post('/oauth/token', { form });
+	const issued = await request.post('/auth/oauth/token', { form });
 	expect(issued.status()).toBe(200);
 	const { access_token: token } = await issued.json();
 
@@ -163,13 +163,13 @@ test('a key client gets a token once per assertion', async ({ request }) => {
 	});
 	expect(listed.status()).toBe(200);
 
-	const replayed = await request.post('/oauth/token', { form });
+	const replayed = await request.post('/auth/oauth/token', { form });
 	expect(replayed.status()).toBe(401);
 	expect(await replayed.json()).toEqual({ error: 'invalid_client' });
 });
 
 test('no escaped path or pending action opens to a principal', async ({ request }) => {
-	const issued = await request.post('/oauth/token', {
+	const issued = await request.post('/auth/oauth/token', {
 		headers: { authorization: basic() },
 		form: { grant_type: 'client_credentials', resource: resource() }
 	});
@@ -192,7 +192,7 @@ test('no escaped path or pending action opens to a principal', async ({ request 
 // refuses a write to an admin route without one, and decides by the route as
 // well as by the path, so a percent-escaped segment is refused too.
 test('a principal token cannot drive the console', async ({ request }) => {
-	const issued = await request.post('/oauth/token', {
+	const issued = await request.post('/auth/oauth/token', {
 		headers: { authorization: basic() },
 		form: { grant_type: 'client_credentials', resource: resource() }
 	});
@@ -214,7 +214,7 @@ test('a principal token cannot drive the console', async ({ request }) => {
 		// The hook sends a write without a staff session to sign in, as a 303
 		// for a browser's form post (as `{"type":"redirect"}` for an enhanced one).
 		expect(response.status(), path).toBe(303);
-		expect(response.headers()['location'], path).toBe('/auth/login');
+		expect(response.headers()['location'], path).toBe('/auth/sso/login');
 	}
 
 	expect(
@@ -229,7 +229,7 @@ test('a principal token cannot drive the console', async ({ request }) => {
 });
 
 test('the revocation endpoint ends a token at once', async ({ request }) => {
-	const issued = await request.post('/oauth/token', {
+	const issued = await request.post('/auth/oauth/token', {
 		headers: { authorization: basic() },
 		form: { grant_type: 'client_credentials', resource: resource() }
 	});
@@ -237,7 +237,7 @@ test('the revocation endpoint ends a token at once', async ({ request }) => {
 	const headers = { authorization: `Bearer ${token}` };
 	expect((await request.get('/api/v2/controls', { headers })).status()).toBe(200);
 
-	const revoked = await request.post('/oauth/revoke', { form: { token } });
+	const revoked = await request.post('/auth/oauth/revoke', { form: { token } });
 	expect(revoked.status()).toBe(200);
 	expect((await request.get('/api/v2/controls', { headers })).status()).toBe(401);
 });

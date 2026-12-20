@@ -37,7 +37,7 @@ test.afterAll(async () => {
 // "Sign-in" submit button. A second "Authorize" screen follows with a lone
 // "Continue" button.
 async function signIn(page: import('@playwright/test').Page, account: string) {
-	await page.goto('/auth/login');
+	await page.goto('/auth/sso/login');
 
 	// Started before the form is even filled in — Playwright's `response`
 	// listener is attached to the page immediately and survives the
@@ -45,7 +45,7 @@ async function signIn(page: import('@playwright/test').Page, account: string) {
 	// later action actually triggers the callback request instead of racing
 	// it. Returned so callers can assert on the callback's status.
 	const callbackResponse = page.waitForResponse((response) =>
-		response.url().includes('/auth/callback')
+		response.url().includes('/auth/sso/callback')
 	);
 
 	await page.getByPlaceholder('Enter any login').fill(account);
@@ -74,7 +74,7 @@ test('sends an anonymous visitor to the admin area on to the login', async ({ pa
 	expect(response.status()).toBe(303);
 	// With the page asked for as the return path (operations spec §Identity and
 	// OAuth: an agent's consent page survives the sign-in).
-	expect(response.headers()['location']).toBe('/auth/login?returnTo=%2Fen%2Fadmin');
+	expect(response.headers()['location']).toBe('/auth/sso/login?returnTo=%2Fen%2Fadmin');
 
 	await page.goto('/en/admin/documents');
 	await expect(page.getByPlaceholder('Enter any login')).toBeVisible();
@@ -98,10 +98,10 @@ test('a user in no mapped group is refused', async ({ page }) => {
 	// renders an endpoint's error as the bare static page, with no way back.
 	expect(response.status()).toBe(303);
 	const location = response.headers()['location'] ?? '';
-	expect(location).toMatch(/^\/[a-z]{2}\/auth\/failed\?reason=no_role$/);
+	expect(location).toMatch(/^\/[a-z]{2}\/auth\/sso\/failed\?reason=no_role$/);
 	expect((await page.request.get(location)).status()).toBe(403);
 	await expect(page.getByTestId('root-error')).toBeVisible();
-	await expect(page.getByTestId('root-error-sign-in')).toHaveAttribute('href', '/auth/login');
+	await expect(page.getByTestId('root-error-sign-in')).toHaveAttribute('href', '/auth/sso/login');
 
 	// The dev-IdP itself sets its own `_interaction`/`_session.legacy`
 	// cookies on the shared `localhost` domain (cookies aren't port-scoped),
@@ -127,7 +127,7 @@ test('signing out revokes the session immediately, at the server', async ({ page
 	// The server's own answer, not where the browser ends up: an anonymous
 	// `/admin` now starts the login, and the IdP, still holding its own session,
 	// would sign the browser straight back in and land it on `/admin` again.
-	expect(await adminAnswer(page)).toBe('/auth/login?returnTo=%2Fde%2Fadmin');
+	expect(await adminAnswer(page)).toBe('/auth/sso/login?returnTo=%2Fde%2Fadmin');
 
 	// Re-add the cookie the browser just cleared and request /admin again.
 	// This proves the session was revoked SERVER-SIDE: if `revokeStaffSession`
@@ -135,7 +135,7 @@ test('signing out revokes the session immediately, at the server', async ({ page
 	// /admin, since the browser-cleared cookie no longer matters once we
 	// hand the old value back ourselves.
 	await context.addCookies([sessionCookie]);
-	expect(await adminAnswer(page)).toBe('/auth/login?returnTo=%2Fde%2Fadmin');
+	expect(await adminAnswer(page)).toBe('/auth/sso/login?returnTo=%2Fde%2Fadmin');
 });
 
 test('records a succeeded login, a logout, and a denied login in the audit trail', async ({

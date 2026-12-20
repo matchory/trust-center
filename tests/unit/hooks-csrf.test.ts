@@ -73,7 +73,7 @@ describe('handle: cross-site form submissions', () => {
 
 	// The exemption is seen through the gate: with agents off the token route
 	// answers the gate's 404, which it can only do once the form check let it by.
-	it.each(['/oauth/token', '/oauth/revoke'])(
+	it.each(['/auth/oauth/token', '/auth/oauth/revoke'])(
 		'lets a form with no Origin through to %s',
 		async (path) => {
 			const response = await handle({ event: formPost(path, path), resolve: fakeResolve() });
@@ -84,7 +84,7 @@ describe('handle: cross-site form submissions', () => {
 
 	it('goes by the matched route, not the path as written', async () => {
 		const response = await handle({
-			event: formPost('/oauth/token', '/(portal)/request'),
+			event: formPost('/auth/oauth/token', '/(portal)/request'),
 			resolve: fakeResolve()
 		});
 

@@ -14,7 +14,7 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders, parent, url }
 	// for as the return path, so an agent's consent page survives the sign-in
 	// (operations spec §Identity and OAuth); the login keeps only console paths.
 	if (!locals.staff) {
-		redirect(303, `/auth/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
+		redirect(303, `/auth/sso/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
 	}
 	// On the response as well as in the head, so it covers the group's
 	// non-HTML responses too.

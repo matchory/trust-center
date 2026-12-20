@@ -311,7 +311,7 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'access_group.created spreads the parsed group form. Operator configuration.'
 	},
 	{
-		file: 'src/routes/auth/callback/+server.ts',
+		file: 'src/routes/auth/sso/callback/+server.ts',
 		expr: 'extra',
 		keys: ['error', 'errorDescription', 'hasSub', 'hasEmail'],
 		note:

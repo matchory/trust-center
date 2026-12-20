@@ -27,7 +27,7 @@
  * `purgeRequester` is allowed to clear. A company domain, a rule pattern, a
  * template id or a count is configuration or company data and is fine.
  * `staff.login.*` carries *staff* identity deliberately and permanently: spec
- * §10 restricts *requester* data only, and `src/routes/auth/callback/+server.ts`
+ * §10 restricts *requester* data only, and `src/routes/auth/sso/callback/+server.ts`
  * records why an access review needs the IdP claims of a login it refused.
  * Those keys are **written but never published** — see `WITHHELD_META_KEYS`
  * below, which is the other half of this declaration and lives here so that a
@@ -567,7 +567,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// --- Staff authentication ------------------------------------------------
 	// `oidcSub`, `email` and `groups` are the staff member's, on a login that
 	// was refused before any `staff_user` row existed. Deliberate and permanent
-	// *in the ledger*; see `src/routes/auth/callback/+server.ts`. They are in
+	// *in the ledger*; see `src/routes/auth/sso/callback/+server.ts`. They are in
 	// `WITHHELD_META_KEYS`, so no consumer of the read API or of event egress
 	// ever sees them. Same for `errorDescription`.
 	'staff.login_failed': ['reason', 'error', 'errorDescription', 'hasSub', 'hasEmail'],

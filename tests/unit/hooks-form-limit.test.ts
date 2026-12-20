@@ -74,7 +74,7 @@ function chunked(text: string): ReadableStream<Uint8Array> {
 
 describe('handle: anonymous form bodies', () => {
 	it.each([
-		['/oauth/token', '/oauth/token'],
+		['/auth/oauth/token', '/auth/oauth/token'],
 		['/de/subscribe', '/(portal)/subscribe']
 	])('refuses a megabyte of value-less fields to %s with 413, unparsed', async (path, id) => {
 		const handle = await loadHandle();
@@ -94,7 +94,7 @@ describe('handle: anonymous form bodies', () => {
 		const resolve = parsingRoute();
 
 		const response = await handle({
-			event: post('/oauth/token', '/oauth/token', chunked(VALUELESS), {
+			event: post('/auth/oauth/token', '/auth/oauth/token', chunked(VALUELESS), {
 				'content-type': URLENCODED
 			}),
 			resolve
@@ -109,7 +109,7 @@ describe('handle: anonymous form bodies', () => {
 		const resolve = parsingRoute();
 
 		const response = await handle({
-			event: post('/oauth/token', '/oauth/token', 'grant_type=x' + '&a'.repeat(5000), {
+			event: post('/auth/oauth/token', '/auth/oauth/token', 'grant_type=x' + '&a'.repeat(5000), {
 				'content-type': URLENCODED
 			}),
 			resolve
@@ -207,7 +207,7 @@ describe('handle: anonymous form bodies', () => {
 				),
 				resolve
 			})
-		).rejects.toMatchObject({ status: 303, location: '/auth/login' });
+		).rejects.toMatchObject({ status: 303, location: '/auth/sso/login' });
 		expect(resolve).not.toHaveBeenCalled();
 	});
 });

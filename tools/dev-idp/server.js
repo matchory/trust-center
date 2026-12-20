@@ -3,9 +3,9 @@ import Provider from 'oidc-provider';
 const ISSUER = process.env.ISSUER ?? 'http://localhost:5556';
 // Comma-separated so the same client registration can serve both `pnpm dev`
 // (port 5173) and the Playwright e2e preview server (port 4173).
-const REDIRECT_URIS = (process.env.REDIRECT_URIS ?? 'http://localhost:5173/auth/callback').split(
-	','
-);
+const REDIRECT_URIS = (
+	process.env.REDIRECT_URIS ?? 'http://localhost:5173/auth/sso/callback'
+).split(',');
 
 const USERS = {
 	'admin@example.test': {

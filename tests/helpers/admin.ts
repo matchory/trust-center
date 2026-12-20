@@ -27,7 +27,7 @@ function slotAccount(role: 'admin' | 'approver' | 'contributor'): string {
  * another.
  */
 export async function signInAs(page: Page, account: string, landing: RegExp = /\/admin$/) {
-	await page.goto('/auth/login');
+	await page.goto('/auth/sso/login');
 	await page.getByPlaceholder('Enter any login').fill(account);
 	await page.getByPlaceholder('and password').fill('any-password');
 	await page.getByRole('button', { name: /sign-?in|continue|login/i }).click();

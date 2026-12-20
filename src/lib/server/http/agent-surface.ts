@@ -20,8 +20,8 @@ export function surfaceOfPath(path: string): AgentSurface | null {
 	if (path === '/mcp' || path.startsWith('/mcp/')) return 'mcp';
 	if (path === '/api/v2' || path.startsWith('/api/v2/')) return 'api';
 	if (
-		path === '/oauth' ||
-		path.startsWith('/oauth/') ||
+		path === '/auth/oauth' ||
+		path.startsWith('/auth/oauth/') ||
 		path.startsWith('/.well-known/oauth-') ||
 		path.startsWith('/admin/oauth/') ||
 		path.startsWith('/admin/agents')
@@ -38,7 +38,7 @@ export function surfaceOfRoute(routeId: string | null): AgentSurface | null {
 	if (routeId === '/mcp') return 'mcp';
 	if (routeId === '/api/v2' || routeId.startsWith('/api/v2/')) return 'api';
 	if (
-		routeId.startsWith('/oauth/') ||
+		routeId.startsWith('/auth/oauth/') ||
 		routeId.startsWith('/.well-known/oauth-') ||
 		routeId.startsWith('/(admin)/admin/oauth/') ||
 		routeId.startsWith('/(admin)/admin/agents')

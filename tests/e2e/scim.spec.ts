@@ -110,7 +110,7 @@ test('a SCIM deactivation ends a live staff session on its next request', async 
 	// back in, and the callback refuses that login — one navigation that proves
 	// both halves, ending on the refusal rather than on any admin page.
 	await leaverPage.goto('/de/admin');
-	await expect(leaverPage).toHaveURL(/\/auth\/failed\?reason=scim_inactive$/);
+	await expect(leaverPage).toHaveURL(/\/auth\/sso\/failed\?reason=scim_inactive$/);
 	await expect(leaverPage.getByTestId('root-error-sign-in')).toBeVisible();
 	await expect(leaverPage).not.toHaveURL(/\/admin$/);
 

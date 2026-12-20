@@ -65,9 +65,9 @@ test('portal pages carry Open Graph metadata', async ({ page }) => {
 });
 
 test('the admin area is noindex', async ({ page }) => {
-	// Signed in, because an anonymous visitor is redirected to `/auth/login` and
+	// Signed in, because an anonymous visitor is redirected to `/auth/sso/login` and
 	// would be asserted against the wrong page.
-	await page.goto('/auth/login');
+	await page.goto('/auth/sso/login');
 	await page.getByPlaceholder('Enter any login').fill('admin');
 	await page.getByPlaceholder('and password').fill('any-password');
 	await page.getByRole('button', { name: /sign-?in|continue|login/i }).click();
