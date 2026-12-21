@@ -13,6 +13,7 @@ const DENIED: [string, string][] = [
 	['6to4, 2002::/16', '2002:a00:1::1'],
 	['Teredo, 2001::/32', '2001:0:4136:e378:8000:63bf:3fff:fdd2'],
 	['IPv4-compatible, ::/96', '::a00:1'],
+	['IPv4-translated (SIIT) metadata endpoint, ::ffff:0:0:0/96', '::ffff:0:a9fe:a9fe'],
 	['IETF protocol assignments, 192.0.0.0/24', '192.0.0.170'],
 	['benchmarking, 198.18.0.0/15', '198.19.255.1'],
 	['site-local, fec0::/10', 'fec0::1'],

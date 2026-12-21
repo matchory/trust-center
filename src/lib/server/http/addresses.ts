@@ -49,9 +49,9 @@ function blockList(v4: [string, number][], v6: [string, number][]): BlockList {
  * link-local (the cloud metadata service is 169.254.169.254), unspecified,
  * multicast, broadcast and the reserved, benchmarking and documentation
  * blocks. The IPv6 tunnelling and translation prefixes (IPv4-compatible,
- * NAT64, 6to4, Teredo) each carry an IPv4 address inside, which may be a
- * private one, and nothing that needs them is a destination this server has
- * any business with; `100::/64` is the discard prefix and `fec0::/10` the
+ * IPv4-translated for SIIT, NAT64, 6to4, Teredo) each carry an IPv4 address
+ * inside, which may be a private one, and nothing that needs them is a
+ * destination this server has any business with; `100::/64` is the discard prefix and `fec0::/10` the
  * deprecated site-local space.
  */
 const DENIED = blockList(
@@ -70,6 +70,7 @@ const DENIED = blockList(
 	],
 	[
 		['::', 96],
+		['::ffff:0:0:0', 96],
 		['64:ff9b::', 96],
 		['64:ff9b:1::', 48],
 		['100::', 64],
