@@ -15,15 +15,20 @@
 </script>
 
 {#if logoUrl}
+	<!-- Capped in width, scaled to fit: an operator's logo can be any shape, and
+	     a wide one at 20px tall pushed the request button and the menu off a
+	     390px header row. -->
 	<PortalLogo
 		name={organizationName}
 		{logoUrl}
 		{darkLogoUrl}
 		ground="page"
-		class="h-5 w-auto"
+		class="h-5 w-auto max-w-36 object-contain object-left min-[900px]:max-w-60"
 		testid="header-logo"
 	/>
-	<span class="border-l border-line-strong pl-3 text-ink-muted">{m.site_title()}</span>
+	<span class="border-l border-line-strong pl-3 whitespace-nowrap text-ink-muted">
+		{m.site_title()}
+	</span>
 {:else}
 	<span class="min-w-0 p-group wrap-anywhere">{organizationName}</span>
 	<!-- An unnamed portal's stored name is the title; once is enough. -->

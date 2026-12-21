@@ -183,3 +183,11 @@ test('a refused sign-in keeps its own sentence, not the generic refusal', async 
 		'Ihr Konto gehört keiner Gruppe an, die dieses Trust Center nutzen darf.'
 	);
 });
+
+test('a sign-in failure another attempt can fix still offers "Sign in again"', async ({ page }) => {
+	const response = await page.goto('/en/auth/sso/failed?reason=expired');
+	expect(response?.status()).toBe(400);
+	await expect(page.getByTestId('root-error-sign-in')).toHaveAttribute('href', '/auth/sso/login');
+	await expect(page.getByTestId('root-error-sign-in')).toHaveText('Sign in again');
+	await expect(page.getByTestId('root-error-ask-admin')).toHaveCount(0);
+});

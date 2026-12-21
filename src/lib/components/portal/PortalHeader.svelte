@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Menu, X } from '@lucide/svelte';
 	import { onMount, tick } from 'svelte';
@@ -15,6 +15,7 @@
 		locale,
 		locales,
 		sections,
+		hasGatedDocuments,
 		organizationName,
 		logoUrl,
 		darkLogoUrl,
@@ -23,6 +24,8 @@
 		locale: string;
 		locales: readonly string[];
 		sections: readonly PortalSectionKey[];
+		/** Whether any published document is gated, from the portal layout's load. */
+		hasGatedDocuments: boolean;
 		organizationName: string;
 		logoUrl: string | null;
 		darkLogoUrl: string | null;
@@ -44,8 +47,9 @@
 	// "Your documents" is a plain link to `/access`, the same for every visitor:
 	// the requester cookie never reaches a public page, so the header cannot
 	// know who holds documents, and `/access` sends a stranger to the sign-in
-	// form. Only where documents exist at all, since nothing else is shared.
-	let showYourDocuments = $derived(sections.includes('documents'));
+	// form. Only while a gated document is published: public ones need no
+	// access, so without a gated one nothing can ever be shared.
+	let showYourDocuments = $derived(hasGatedDocuments);
 	// Current on the list itself only: the agreement pages under it are steps
 	// on the way there.
 	let yourDocumentsCurrent = $derived(path === '/access');
@@ -92,14 +96,35 @@
 	let drawerOpen = $state(false);
 	let hydrated = $state(false);
 
+	// The page behind the open drawer does not scroll. Set through the CSSOM:
+	// CSP allows no style attribute in markup, and this one exists only while
+	// the drawer is open.
+	function lockScroll(locked: boolean) {
+		if (locked) document.documentElement.style.setProperty('overflow', 'hidden');
+		else document.documentElement.style.removeProperty('overflow');
+	}
+
 	async function openDrawer() {
 		drawerOpen = true;
 		await tick();
 		drawer?.showModal();
+		lockScroll(true);
 	}
 
 	onMount(() => {
 		hydrated = true;
+		// A visitor who pressed the no-script menu link before the page hydrated
+		// left `#portal-menu` in the address. The links fold away once hydrated
+		// (see the wrapper below); the address is tidied too, so a reload does
+		// not reopen them before hydration.
+		if (page.url.hash === '#portal-menu') {
+			// The page's own address, already locale-prefixed: `resolve()` takes a
+			// route id, and `/de/…` is not one (reroute strips the prefix).
+			void tick().then(() =>
+				// eslint-disable-next-line svelte/no-navigation-without-resolve
+				replaceState(`${page.url.pathname}${page.url.search}`, page.state)
+			);
+		}
 		// A modal left open while the window widens past 900px would keep the page
 		// inert behind a drawer that is no longer drawn.
 		const wide = window.matchMedia('(width >= 900px)');
@@ -144,10 +169,13 @@
 
 		<!-- Folded away below 900px, where the drawer carries the same links; the
 		     no-script menu link targets it, and it unfolds under the row. From
-		     900px `contents`, so its children sit in the header row as before. -->
+		     900px `contents`, so its children sit in the header row as before.
+		     The fragment unfolds it only until hydration: `:target` does not
+		     follow `replaceState`, so clearing the hash alone leaves it open. -->
 		<div
 			id="portal-menu"
-			class="p-noprint order-last hidden w-full flex-col gap-3 target:flex
+			class="p-noprint order-last hidden w-full flex-col gap-3
+				{hydrated ? '' : 'max-[899px]:target:flex'}
 				min-[900px]:order-none min-[900px]:contents"
 		>
 			<nav aria-label={m.portal_nav_label()} class="min-[900px]:order-last min-[900px]:w-full">
@@ -251,7 +279,10 @@
 	bind:this={drawer}
 	data-testid="portal-drawer"
 	aria-label={m.portal_menu()}
-	onclose={() => (drawerOpen = false)}
+	onclose={() => {
+		drawerOpen = false;
+		lockScroll(false);
+	}}
 	onclick={(event) => event.target === drawer && drawer.close()}
 	class="my-0 mr-0 ml-auto h-dvh max-h-none w-80 max-w-[85vw] bg-panel text-ink backdrop:bg-canvas/70 backdrop:backdrop-blur-sm"
 >
@@ -302,7 +333,7 @@
 				</p>
 			{/if}
 			<div class="mt-auto border-t border-line px-3 pt-4 pb-2">
-				<LocaleSwitcher {locales} current={locale} testids={false} />
+				<LocaleSwitcher {locales} current={locale} testids={false} onnavigate={closeDrawer} />
 			</div>
 		</div>
 	{/if}

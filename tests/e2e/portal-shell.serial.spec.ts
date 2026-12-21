@@ -10,6 +10,8 @@ import { signInAsAdmin } from '../helpers/admin';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
 import { applyFixtureTheme, FIXTURE_THEME, resetTheme, withBranding } from '../helpers/theme';
 import { seedManageToken } from '../helpers/db';
+import { newStorageKey } from '../../src/lib/server/storage/local';
+import { storage } from '../helpers/theme';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -137,6 +139,69 @@ test.describe('default theme', () => {
 		await expect(page).toHaveURL(/\/de\/updates$/);
 		await expect(drawer).toBeHidden();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Neuigkeiten');
+		// Closed before the router moved focus, so focus is not handed back to
+		// the menu button on the new page.
+		await expect(menu).not.toBeFocused();
+
+		// The language switch in the drawer closes it the same way.
+		await menu.click();
+		await drawer.getByRole('link', { name: 'English' }).click();
+		await expect(page).toHaveURL(/\/en\/updates$/);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Updates');
+		await expect(drawer).toBeHidden();
+		await expect(menu).not.toBeFocused();
+	});
+
+	test('the page behind the open drawer does not scroll', async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto('/en');
+		const root = page.locator('html');
+		await page.getByTestId('portal-menu').click();
+		await expect(page.getByTestId('portal-drawer')).toBeVisible();
+		await expect(root).toHaveCSS('overflow', 'hidden');
+		await page.keyboard.press('Escape');
+		await expect(page.getByTestId('portal-drawer')).toBeHidden();
+		await expect(root).toHaveCSS('overflow', 'visible');
+	});
+
+	test('a menu fragment left from before hydration is cleared, folding the links', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto('/en#portal-menu');
+		await expect(page).toHaveURL(/\/en$/);
+		await expect(page.getByTestId('nav-faq')).toBeHidden();
+	});
+
+	test('a wide logo leaves the action and the menu on the 390px row', async ({ page }) => {
+		const store = storage();
+		const key = newStorageKey();
+		await store.put(
+			key,
+			new TextEncoder().encode(
+				'<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="40" viewBox="0 0 1200 40"><rect width="1200" height="40" fill="#123"/></svg>'
+			)
+		);
+		try {
+			await withBranding(
+				db,
+				{ logoStorageKey: key, logoContentType: 'image/svg+xml' },
+				async () => {
+					await page.setViewportSize({ width: 390, height: 844 });
+					await page.goto('/en');
+					await expect(page.getByTestId('header-logo')).toBeVisible();
+					await expect(page.getByTestId('portal-menu')).toBeInViewport({ ratio: 1 });
+					await expect(page.getByTestId('header-request-access')).toBeInViewport({ ratio: 1 });
+					expect(
+						await page.evaluate(
+							() => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+						)
+					).toBe(true);
+				}
+			);
+		} finally {
+			await store.delete(key);
+		}
 	});
 
 	test('at 1280px there is no menu button and the drawer never opens', async ({ page }) => {
@@ -309,6 +374,18 @@ test.describe('without script, at 390px', () => {
 	});
 });
 
+test.describe('without script, at 1280px', () => {
+	test.use({ viewport: { width: 1280, height: 800 }, javaScriptEnabled: false });
+
+	test('the menu fragment does not unfold the wide header', async ({ page }) => {
+		await page.goto('/en#portal-menu');
+		await expect(page.getByTestId('nav-faq')).toBeVisible();
+		expect(await page.locator('#portal-menu').evaluate((el) => getComputedStyle(el).display)).toBe(
+			'contents'
+		);
+	});
+});
+
 test.describe('portal polish', () => {
 	test('the staff bar is one slim line at 390px', async ({ page }) => {
 		await signInAsAdmin(page);
@@ -370,6 +447,20 @@ test.describe('portal polish', () => {
 		expect(await row.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
 			'rgba(0, 0, 0, 0)'
 		);
+	});
+
+	test('a register that scrolls stays a tab stop after hydration', async ({ page }) => {
+		// The German group names and status words are wider than a 320px column.
+		await page.setViewportSize({ width: 320, height: 800 });
+		await page.goto('/de/controls');
+		// Hydrated: the menu link has become the drawer's button, so the
+		// registers have been measured.
+		await expect(page.getByTestId('portal-menu')).toHaveJSProperty('tagName', 'BUTTON');
+		const region = page
+			.getByTestId(`control-group-${seed!.controlGroups[0]!.slug}`)
+			.getByRole('region');
+		expect(await region.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+		await expect(region).toHaveAttribute('tabindex', '0');
 	});
 
 	test('a home control group leads to its table on the controls page', async ({ page }) => {

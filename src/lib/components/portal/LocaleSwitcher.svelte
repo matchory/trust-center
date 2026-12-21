@@ -7,12 +7,19 @@
 	let {
 		locales,
 		current,
-		testids = true
+		testids = true,
+		onnavigate
 	}: {
 		locales: readonly string[];
 		current: string;
 		/** False for the drawer's copy, so a test id names one element while it is open. */
 		testids?: boolean;
+		/**
+		 * Called on a language link's click, before the navigation: the drawer
+		 * closes then, so focus is not handed back to its menu button after the
+		 * router has moved it to the new page.
+		 */
+		onnavigate?: () => void;
 	} = $props();
 
 	// The locale-free path, so switching language keeps the visitor on the page
@@ -52,6 +59,7 @@
 			<a
 				data-testid={testids ? `locale-switch-${locale}` : undefined}
 				href={href(locale)}
+				onclick={onnavigate}
 				hreflang={locale}
 				lang={locale}
 				class="py-1 text-ink-muted hover:text-ink hover:underline hover:underline-offset-4"

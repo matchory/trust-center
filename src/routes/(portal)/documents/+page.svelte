@@ -21,6 +21,7 @@
 	// The lead explains only what the page holds: how gated documents are
 	// reached when there are any, and the agreement step when one needs it.
 	let hasGated = $derived(data.tiers.some((item) => item.tier !== 'public'));
+	let hasPublic = $derived(data.tiers.some((item) => item.tier === 'public'));
 	let hasNda = $derived(data.tiers.some((item) => item.tier === 'nda'));
 
 	/** A tier link toggles that tier; the order stays the canonical one, so the URL is stable. */
@@ -68,7 +69,12 @@
 	<h1 class="p-title">{m.nav_documents()}</h1>
 	{#if hasGated}
 		<p class={PAGE_LEAD} data-testid="documents-lead">
-			{m.portal_documents_lead()}
+			{#if hasPublic}
+				{m.portal_documents_lead_public()}
+				{m.portal_documents_lead_others()}
+			{:else}
+				{m.portal_documents_lead_gated()}
+			{/if}
 			{#if hasNda}{m.portal_documents_lead_nda()}{/if}
 		</p>
 	{/if}

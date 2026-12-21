@@ -85,7 +85,7 @@
 		</div>
 		<!-- Icon only on a narrow screen, where the field needs the width; the name
 		     stays for assistive technology and for the text layout above 480px. -->
-		<Button type="submit" variant="secondary" class="shrink-0 px-4" data-testid="search-submit">
+		<Button type="submit" variant="secondary" class="shrink-0" data-testid="search-submit">
 			<Search size={18} aria-hidden="true" class="min-[480px]:hidden" />
 			<span class="max-[479px]:sr-only">{m.portal_search_button()}</span>
 		</Button>
