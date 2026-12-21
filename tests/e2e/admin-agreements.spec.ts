@@ -269,6 +269,10 @@ test('an invalid body in one locale does not persist a valid body written to ano
 test('imports a docx into a draft body without saving it, and previews it', async ({ page }) => {
 	await gotoAdmin(page, await draftVersion(page));
 
+	// Choosing the file imports it: the button is the way without JavaScript.
+	const imported = page.waitForResponse(
+		(response) => response.request().method() === 'POST' && response.url().includes('?/import')
+	);
 	await page.getByTestId('import-file-de').setInputFiles({
 		name: 'nda.docx',
 		mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -280,7 +284,7 @@ test('imports a docx into a draft body without saving it, and previews it', asyn
 		)
 	});
 
-	await submitAndWait(page, 'import-submit-de', '?/import');
+	await imported;
 
 	await expect(page.getByTestId('body-de')).toHaveValue(/Vertraulichkeitsvereinbarung/);
 	await expect(page.getByTestId('preview-de')).toContainText('Vertraulichkeitsvereinbarung');
@@ -371,9 +375,66 @@ test('a published version can be retired from its page, once confirmed', async (
 	// Positive, and from a fresh load: the badge reads the stored column.
 	await gotoAdmin(page, url);
 	await expect(page.getByTestId('version-status')).toHaveText('Außer Kraft');
+	await expect(page.getByTestId('editor-state')).toHaveText('Außer Kraft');
 	await expect(page.getByTestId('version-retire')).toHaveCount(0);
 
 	// The agreement was published once and has nothing in force now.
 	await gotoAdmin(page, url.replace(/\/versions\/[0-9a-f-]{36}$/, ''));
-	await expect(page.getByTestId('editor-state')).toHaveText('Veröffentlicht, nicht gezeigt');
+	await expect(page.getByTestId('editor-state')).toHaveText('Keine Fassung in Kraft');
+});
+
+test('a new version starts from the text in force, or from the version it is made from', async ({
+	page
+}) => {
+	const first = await draftVersion(page);
+	const agreement = first.replace(/\/versions\/[0-9a-f-]{36}$/, '');
+	await fillBody(page, 'de', '# Vertrag\n\nErste Fassung.');
+	await fillBody(page, 'en', '# Agreement\n\nFirst version.');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await publishVersion(page);
+
+	// From the agreement: the text in force, said in the confirmation.
+	await gotoAdmin(page, agreement);
+	let question = '';
+	page.once('dialog', (dialog) => {
+		question = dialog.message();
+		void dialog.accept();
+	});
+	await submitAndWait(page, 'agreement-new-version', '?/createVersion');
+	expect(question).toContain('mit dem Text von Fassung 1');
+	await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
+	await awaitHydration(page);
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('Fassung 2');
+	await expect(page.getByTestId('preview-de')).toContainText('Erste Fassung.');
+	await expect(page.getByTestId('body-en')).toHaveValue(/First version\./);
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
+
+	// From a version's own page: that version's text.
+	await gotoAdmin(page, first);
+	page.once('dialog', (dialog) => dialog.accept());
+	await submitAndWait(page, 'version-copy', '?/createVersion');
+	await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('Fassung 3');
+	await expect(page.getByTestId('preview-de')).toContainText('Erste Fassung.');
+});
+
+test('opening a saved text in every style leaves the page with nothing to save', async ({
+	page
+}) => {
+	// Milkdown re-serialises what it loads; a text it writes back differently
+	// must not read as an edit nobody made.
+	const url = await draftVersion(page);
+	await fillBody(
+		page,
+		'de',
+		'# Titel\n\n## Abschnitt\n\n* eins\n* zwei\n\n- drei\n\n1. erstens\n2. zweitens\n\n_kursiv_, *auch kursiv*, __fett__ und **auch fett**\n\n---\n\nZeile  \numbrochen'
+	);
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
+
+	await gotoAdmin(page, url);
+	await expect(page.getByTestId('body-de-editor')).toContainText('auch fett');
+	// Give the editor's debounced listener a chance to fire, then look.
+	await page.waitForTimeout(500);
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
 });

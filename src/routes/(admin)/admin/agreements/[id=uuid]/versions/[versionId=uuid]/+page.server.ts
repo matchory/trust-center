@@ -106,13 +106,19 @@ export const actions: Actions = {
 	// with its own confirmation. The operation still takes one until somebody
 	// accepts it, as it does from an agent whose person confirms.
 	save: formAction(setAgreementBody, {
-		read: (form, event) => ({
-			versionId: event.params.versionId,
-			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			bodies: Object.fromEntries(
-				getConfig().locales.map((locale) => [locale, String(form.get(`body.${locale}`) ?? '')])
-			)
-		}),
+		read: (form, event) => {
+			// The editor posts a field per language; a submission with none is not
+			// this page's form (a published version's page has no save at all).
+			const { locales } = getConfig();
+			if (!locales.some((locale) => form.has(`body.${locale}`))) error(400, 'No text submitted');
+			return {
+				versionId: event.params.versionId,
+				expectedUpdatedAt: form.get('expectedUpdatedAt'),
+				bodies: Object.fromEntries(
+					locales.map((locale) => [locale, String(form.get(`body.${locale}`) ?? '')])
+				)
+			};
+		},
 		onFailure: asTheVersionPageReadsIt,
 		fallbackField: 'body'
 	}),

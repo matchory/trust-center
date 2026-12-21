@@ -30,9 +30,16 @@
 	// Only a draft's text is written here (spec "What the save bar does not
 	// cover"): a published one is what requesters are, or were, asked to sign.
 	const editable = $derived(standing === 'draft');
+	// The header chip says the version's own standing, in its own words.
 	const shellState = $derived(
-		standing === 'draft' ? 'draft' : standing === 'in-force' ? 'published' : 'hidden'
+		standing === 'in-force' ? 'published' : standing === 'superseded' ? 'hidden' : 'draft'
 	);
+	const STANDING_LABEL = {
+		draft: () => m.admin_agreement_draft(),
+		'in-force': () => m.admin_agreement_in_force(),
+		superseded: () => m.admin_agreement_not_in_force(),
+		retired: () => m.admin_agreement_retired()
+	};
 
 	// What is in each editor now, for the live preview and the tab's state.
 	// Seeded from the saved text; the editor reports every change after that.
@@ -87,9 +94,10 @@
 		);
 
 	const effective = $derived(data.template.effectiveVersionNumber);
-	// Versions are numbered upwards and the highest complete one is in force,
-	// so a draft numbered below the version in force would not replace it.
-	const replacesEffective = $derived(effective === null || version.version > effective);
+	// Versions are numbered after the highest so far (`createVersion`).
+	const nextVersion = $derived(
+		Math.max(0, ...data.template.versions.map((entry) => entry.version)) + 1
+	);
 
 	const sentence = $derived.by(() => {
 		switch (standing) {
@@ -100,18 +108,25 @@
 					? m.admin_agreement_version_in_force_accepted()
 					: m.admin_agreement_version_in_force_sentence();
 			case 'superseded':
-				return m.admin_agreement_version_superseded_sentence();
+				// Published and unretired but not in force: either a newer complete
+				// version is, or none is and this one lacks a language (a complete
+				// one would then be in force itself).
+				return effective !== null
+					? m.admin_agreement_version_superseded_sentence({ current: effective })
+					: m.admin_agreement_version_incomplete_sentence({
+							languages: languages(data.locales.filter((locale) => !data.bodies[locale]?.trim()))
+						});
 			case 'retired':
 				return m.admin_agreement_version_retired_sentence();
 		}
 	});
 
+	// The newest publication of a complete version is the one in force
+	// (`versionInForce`), so publishing always puts this one in force.
 	const publishSentence = $derived(
-		replacesEffective
-			? effective === null
-				? m.admin_agreement_publish_sentence_first()
-				: m.admin_agreement_publish_sentence_replaces({ current: effective })
-			: m.admin_agreement_publish_sentence_older({ current: effective ?? 0 })
+		effective === null
+			? m.admin_agreement_publish_sentence_first()
+			: m.admin_agreement_publish_sentence_replaces({ current: effective })
 	);
 
 	const publishBlocked = $derived(
@@ -145,8 +160,6 @@
 		switch (form.message) {
 			case 'immutable':
 				return m.admin_agreement_version_immutable();
-			case 'published':
-				return m.admin_agreement_version_published_fixed();
 			case 'too-long':
 				return m.admin_agreement_body_too_long({ language });
 			default: {
@@ -166,6 +179,8 @@
 <EditorShell
 	title={m.admin_agreement_version_heading({ version: version.version })}
 	state={shellState}
+	stateLabel={STANDING_LABEL[standing]()}
+	saving={editable}
 	meta={nameOf(data.template.names, data.locale, data.defaultLocale) ?? data.template.slug}
 	portalHref={null}
 	{formId}
@@ -201,6 +216,13 @@
 									name="file"
 									accept=".pdf,.docx"
 									class="text-sm"
+									onchange={(event) => {
+										// With JavaScript a chosen or dropped file imports at once; the
+										// button below is the way without it.
+										if (event.currentTarget.files?.length) {
+											event.currentTarget.form?.requestSubmit();
+										}
+									}}
 								/>
 							</FileDropzone>
 							<Button
@@ -332,6 +354,32 @@
 						</Button>
 					</form>
 				{/if}
+
+				<!-- A new draft starting from this version's text, posted to the
+				     agreement's own action; not while this text has unsaved edits,
+				     which the new draft would not carry. -->
+				<form
+					method="POST"
+					action={`${localizePath(`/admin/agreements/${data.template.id}`, data.locale)}?/createVersion`}
+					use:enhance={guardSubmit}
+					class="grid gap-2"
+				>
+					<input type="hidden" name="copyFrom" value={version.id} />
+					<Button
+						data-testid="version-copy"
+						class="justify-self-start"
+						disabled={dirty}
+						onclick={(event) => {
+							const question = m.admin_agreement_new_version_copy_confirm({
+								version: nextVersion,
+								from: version.version
+							});
+							if (!confirm(question)) event.preventDefault();
+						}}
+					>
+						{m.admin_agreement_new_version_from_this()}
+					</Button>
+				</form>
 
 				{#if form?.field === 'retire' && form.message === 'not-published'}
 					<p data-testid="version-retire-not-published" class="text-danger">

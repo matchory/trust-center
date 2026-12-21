@@ -82,9 +82,14 @@ export const actions: Actions = {
 	}),
 
 	// A new draft opens where its text is written. Its own action in the rail,
-	// never part of the save (spec "Agreement versions").
+	// never part of the save (spec "Agreement versions"). It starts from the
+	// text of the version the form names (the one in force, or the version
+	// page's own), or empty when it names none.
 	createVersion: formAction(createAgreementVersion, {
-		read: (_form, event) => ({ templateId: event.params.id }),
+		read: (form, event) => ({
+			templateId: event.params.id,
+			copyFrom: String(form.get('copyFrom') ?? '') || undefined
+		}),
 		onSuccess: (result, event) =>
 			redirect(
 				303,

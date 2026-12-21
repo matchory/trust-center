@@ -28,6 +28,11 @@
 	const template = $derived(data.template);
 	const everPublished = $derived(template.versions.some((version) => version.effectiveFrom));
 	const contentState = $derived(agreementState(template.effectiveVersionNumber, everPublished));
+	// A new version starts from the text in force, which is what an author
+	// changes; with none in force it starts empty.
+	const inForce = $derived(
+		template.versions.find((version) => version.version === template.effectiveVersionNumber) ?? null
+	);
 	// Versions are numbered after the highest so far (`createVersion`).
 	const nextVersion = $derived(
 		Math.max(0, ...template.versions.map((version) => version.version)) + 1
@@ -74,6 +79,7 @@
 <EditorShell
 	title={nameOf(template.names, data.locale, data.defaultLocale) ?? template.slug}
 	state={contentState}
+	stateLabel={contentState === 'hidden' ? m.admin_agreement_state_not_in_force() : null}
 	meta={null}
 	portalHref={null}
 	{formId}
@@ -161,6 +167,9 @@
 				{/if}
 
 				<form method="POST" action="?/createVersion" use:enhance={guardSubmit} class="grid gap-2">
+					{#if inForce}
+						<input type="hidden" name="copyFrom" value={inForce.id} />
+					{/if}
 					<!-- Not while the names are unsaved: the new draft opens on its own
 					     page, and the redirect would leave the edits behind. -->
 					<Button
@@ -169,7 +178,13 @@
 						disabled={dirty}
 						aria-describedby={dirty ? hintId : undefined}
 						onclick={(event) => {
-							if (!confirm(m.admin_agreement_new_version_confirm({ version: nextVersion }))) {
+							const question = inForce
+								? m.admin_agreement_new_version_copy_confirm({
+										version: nextVersion,
+										from: inForce.version
+									})
+								: m.admin_agreement_new_version_confirm({ version: nextVersion });
+							if (!confirm(question)) {
 								event.preventDefault();
 							}
 						}}

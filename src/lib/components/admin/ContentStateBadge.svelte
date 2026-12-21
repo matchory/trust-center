@@ -31,8 +31,18 @@
 	let {
 		state,
 		date = '',
+		label = null,
 		...rest
-	}: { state: ContentState; date?: string } & HTMLAttributes<HTMLSpanElement> = $props();
+	}: {
+		state: ContentState;
+		date?: string;
+		/**
+		 * The words where the type has its own for the state: an agreement is
+		 * not "published, not shown" but has no version in force. The state still
+		 * picks the tone and the glyph, so the chip reads like its siblings.
+		 */
+		label?: string | null;
+	} & HTMLAttributes<HTMLSpanElement> = $props();
 
 	const LABEL: Record<ContentState, () => string> = {
 		draft: () => m.admin_content_state_draft(),
@@ -65,4 +75,4 @@
 	};
 </script>
 
-<Badge tone={TONE[state]} icon={GLYPH[state]} {...rest}>{LABEL[state]()}</Badge>
+<Badge tone={TONE[state]} icon={GLYPH[state]} {...rest}>{label ?? LABEL[state]()}</Badge>

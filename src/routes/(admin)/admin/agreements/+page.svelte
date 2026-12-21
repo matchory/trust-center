@@ -107,7 +107,11 @@
 				<span class="text-ink-muted">{m.admin_agreement_list_none()}</span>
 			{/if}
 		{:else if key === 'status'}
-			<ContentStateBadge state={agreementState(row.effectiveVersionNumber, row.everPublished)} />
+			{@const state = agreementState(row.effectiveVersionNumber, row.everPublished)}
+			<ContentStateBadge
+				{state}
+				label={state === 'hidden' ? m.admin_agreement_state_not_in_force() : null}
+			/>
 		{/if}
 	{/snippet}
 </DataTable>
