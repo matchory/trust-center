@@ -20,7 +20,8 @@
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 
-	type Section = { id: string; title: string; rows: readonly Row[] };
+	/** `name` is what a move announcement calls the section, where the title carries more (a count). */
+	type Section = { id: string; title: string; name?: string; rows: readonly Row[] };
 
 	let {
 		sections,
@@ -33,7 +34,8 @@
 		empty,
 		refused = false,
 		filterActive = false,
-		query = ''
+		query = '',
+		linked = null
 	}: {
 		sections: readonly Section[];
 		columns: readonly AdminColumn<NoInfer<Row>>[];
@@ -64,6 +66,27 @@
 		filterActive?: boolean;
 		/** The search the caller filtered by, named when it hides every row. */
 		query?: string;
+		/**
+		 * Sections that are one list split in parts, where moving a row from one
+		 * to another is the point (spec "Sectioned lists for what the home page
+		 * shows"): one form posts every section, each under its own input, so a
+		 * move between two is one call. A row may then be dragged into another
+		 * section, moved across the boundary with ⌥↑ / ⌥↓, or sent there from
+		 * its menu; an empty section is still a place to drop one. A section
+		 * with a capacity refuses a row past it and says why.
+		 */
+		linked?: {
+			/** The input each section's ids are posted under. */
+			fields: Record<string, string>;
+			/** The most rows a section holds. */
+			capacity?: Record<string, number>;
+			/** Said when a move would put a row past a section's capacity. */
+			full: (sectionId: string) => string;
+			/** The row menu's move into another section, by that section. */
+			moveInto: Record<string, () => string>;
+			/** Said inside a section with no rows, which is still a drop target. */
+			emptySection: Record<string, () => string>;
+		} | null;
 	} = $props();
 
 	// Moves need JavaScript, so their controls render only once it runs: without
@@ -79,14 +102,16 @@
 	// which is what must show.
 	let pending = $state<Record<string, string[]>>({});
 
-	let ordered = $derived(
-		sections.map((section) => {
+	// Looked up across every section: in linked ones a row moves between them,
+	// and its new section's own rows do not hold it yet.
+	let ordered = $derived.by(() => {
+		const byId = new Map(sections.flatMap((section) => section.rows).map((row) => [row.id, row]));
+		return sections.map((section) => {
 			const order = pending[section.id];
 			if (!order) return section;
-			const byId = new Map(section.rows.map((row) => [row.id, row]));
 			return { ...section, rows: order.flatMap((id) => byId.get(id) ?? []) };
-		})
-	);
+		});
+	});
 
 	let canMove = $derived(interactive && !filterActive && !submitGuard.busy);
 
@@ -118,7 +143,11 @@
 	let columnSpan = $derived(columns.length + 2);
 
 	let announcement = $state('');
-	let over = $state<{ id: string; edge: 'top' | 'bottom' } | null>(null);
+	let over = $state<{ id: string; edge: 'top' | 'bottom'; refused?: boolean } | null>(null);
+
+	// A move a full section refused: said where everyone sees it, since a drop
+	// that does nothing would otherwise look like one the page missed.
+	let fullNotice = $state('');
 
 	// Registries, not state: nothing renders from them, they are only looked up
 	// after a move.
@@ -140,7 +169,10 @@
 	// every step. A drag leaves focus where the pointer put it.
 	let refocus: string | null = null;
 
-	function submitFor(sectionId: string) {
+	// Linked sections share one form, registered under this key.
+	const ALL = '*';
+
+	function submitFor(formKey: string) {
 		return guarded(() => async ({ result, update }) => {
 			// The announcement said where the row landed; a refused or failed
 			// save means it did not, and the refusal notice says so instead.
@@ -148,7 +180,8 @@
 			try {
 				await update();
 			} finally {
-				delete pending[sectionId];
+				if (formKey === ALL) pending = {};
+				else delete pending[formKey];
 				await tick();
 				if (refocus) handles[refocus]?.focus();
 				refocus = null;
@@ -156,33 +189,117 @@
 		});
 	}
 
-	async function apply(sectionId: string, id: string, next: string[], keepFocus: boolean) {
-		const section = ordered.find((candidate) => candidate.id === sectionId);
-		const row = section?.rows.find((candidate) => candidate.id === id);
-		if (!section || !row || !canMove) return;
-		if (next.every((other, index) => other === section.rows[index]?.id)) return;
+	/** The section holding `id` in an order, and its place there. */
+	function placeIn(order: Record<string, string[]>, id: string) {
+		for (const [sectionId, ids] of Object.entries(order)) {
+			const index = ids.indexOf(id);
+			if (index !== -1) return { sectionId, index, count: ids.length };
+		}
+		return null;
+	}
 
-		pending[sectionId] = next;
+	/**
+	 * Puts `next` on screen and submits it: one section's new order, or, for
+	 * linked sections, every section's. A move that would put a row past a
+	 * section's capacity is refused here and said, before anything is posted;
+	 * the operation counts again, and its refusal is the one that holds.
+	 */
+	async function apply(next: Record<string, string[]>, id: string, keepFocus: boolean) {
+		const row = ordered.flatMap((section) => section.rows).find((candidate) => candidate.id === id);
+		if (!row || !canMove) return;
+		const unchanged = Object.entries(next).every(([sectionId, ids]) => {
+			const now = idsOf(sectionId);
+			return ids.length === now.length && ids.every((other, index) => other === now[index]);
+		});
+		if (unchanged) return;
+
+		const overfull = Object.entries(next).find(
+			([sectionId, ids]) => ids.length > (linked?.capacity?.[sectionId] ?? Infinity)
+		);
+		if (overfull && linked) {
+			fullNotice = linked.full(overfull[0]);
+			announcement = fullNotice;
+			return;
+		}
+		fullNotice = '';
+
+		for (const [sectionId, ids] of Object.entries(next)) pending[sectionId] = ids;
 		refocus = keepFocus ? id : null;
+		const place = placeIn(next, id)!;
 		announcement = m.admin_reorder_moved({
 			name: name(row),
-			position: next.indexOf(id) + 1,
-			count: next.length
+			position: place.index + 1,
+			count: place.count
 		});
+		const section = ordered.find((candidate) => candidate.id === place.sectionId);
+		if (linked && section?.title && !idsOf(place.sectionId).includes(id)) {
+			announcement = m.admin_reorder_moved_into({
+				name: name(row),
+				section: section.name ?? section.title,
+				position: place.index + 1,
+				count: place.count
+			});
+		}
 
 		// The hidden inputs are rendered from the new order, so the submit waits
 		// for them. The handle is focused again afterwards: a keyed move takes the
 		// row out of the document and puts it back, which drops focus.
 		await tick();
 		if (keepFocus) handles[id]?.focus();
-		forms[sectionId]?.requestSubmit();
+		forms[linked ? ALL : place.sectionId]?.requestSubmit();
 	}
+
+	/** Every section's order as it stands, to change one or two of. */
+	const orderNow = () =>
+		Object.fromEntries(ordered.map((section) => [section.id, section.rows.map((row) => row.id)]));
 
 	const idsOf = (sectionId: string) =>
 		ordered.find((section) => section.id === sectionId)?.rows.map((row) => row.id) ?? [];
 
+	/**
+	 * One step up or down. In linked sections the first row of a section moves
+	 * up into the end of the one above, and the last row down into the start
+	 * of the one below: the sections are one list, and the boundary is a step.
+	 */
 	function step(sectionId: string, id: string, delta: -1 | 1) {
-		return apply(sectionId, id, moveBy(idsOf(sectionId), id, delta), true);
+		const ids = idsOf(sectionId);
+		const index = ids.indexOf(id);
+		const neighbour = ordered[ordered.findIndex((section) => section.id === sectionId) + delta];
+		const crosses = linked && neighbour && (index + delta < 0 || index + delta >= ids.length);
+		if (!crosses) {
+			return apply({ [sectionId]: moveBy(ids, id, delta) }, id, true);
+		}
+		const there = idsOf(neighbour.id);
+		return apply(
+			{
+				...orderNow(),
+				[sectionId]: ids.filter((other) => other !== id),
+				[neighbour.id]: delta < 0 ? [...there, id] : [id, ...there]
+			},
+			id,
+			true
+		);
+	}
+
+	/** From the row menu: to the end of another linked section. */
+	function moveInto(event: MouseEvent, sectionId: string, id: string, targetId: string) {
+		(event.currentTarget as HTMLElement).closest<HTMLElement>('[popover]')?.hidePopover();
+		return apply(
+			{
+				...orderNow(),
+				[sectionId]: idsOf(sectionId).filter((other) => other !== id),
+				[targetId]: [...idsOf(targetId), id]
+			},
+			id,
+			true
+		);
+	}
+
+	/** Whether a step from this row goes anywhere: within its section, or across in linked ones. */
+	function canStep(sectionIndex: number, index: number, delta: -1 | 1) {
+		const rows = ordered[sectionIndex]?.rows ?? [];
+		if (rows[index + delta]) return true;
+		return !!linked && !!ordered[sectionIndex + delta];
 	}
 
 	function onHandleKey(event: KeyboardEvent, sectionId: string, id: string) {
@@ -198,50 +315,91 @@
 
 	// A drop puts the dragged row where the target row was: below it when the
 	// drag came from above, above it when it came from below. Which edge the
-	// indicator draws on follows from the same comparison.
-	function edgeFor(sectionId: string, sourceId: string, targetId: string): 'top' | 'bottom' {
+	// indicator draws on follows from the same comparison. From another linked
+	// section there is no "from above", so the pointer's half of the row decides.
+	function edgeFor(
+		sectionId: string,
+		sourceId: string,
+		targetId: string,
+		pointer: { y: number; row: HTMLElement } | null
+	): 'top' | 'bottom' {
 		const ids = idsOf(sectionId);
+		if (!ids.includes(sourceId) && pointer) {
+			const box = pointer.row.getBoundingClientRect();
+			return pointer.y > box.top + box.height / 2 ? 'bottom' : 'top';
+		}
 		return ids.indexOf(sourceId) < ids.indexOf(targetId) ? 'bottom' : 'top';
 	}
 
-	function dropped(sectionId: string, sourceId: string, targetId: string) {
+	function dropped(sectionId: string, sourceId: string, targetId: string, edge: 'top' | 'bottom') {
+		const from = placeIn(orderNow(), sourceId);
+		if (!from) return;
 		const ids = idsOf(sectionId);
-		const beforeId =
-			edgeFor(sectionId, sourceId, targetId) === 'bottom'
-				? (ids[ids.indexOf(targetId) + 1] ?? null)
-				: targetId;
-		return apply(sectionId, sourceId, moveBefore(ids, sourceId, beforeId), false);
+		const beforeId = edge === 'bottom' ? (ids[ids.indexOf(targetId) + 1] ?? null) : targetId;
+		if (from.sectionId === sectionId) {
+			return apply({ [sectionId]: moveBefore(ids, sourceId, beforeId) }, sourceId, false);
+		}
+		const into = [...ids];
+		into.splice(beforeId === null ? into.length : into.indexOf(beforeId), 0, sourceId);
+		return apply(
+			{
+				...orderNow(),
+				[from.sectionId]: idsOf(from.sectionId).filter((other) => other !== sourceId),
+				[sectionId]: into
+			},
+			sourceId,
+			false
+		);
 	}
+
+	/** A move from elsewhere into a section that has no room: drawn as refused, said on drop. */
+	const wouldOverfill = (sectionId: string, sourceId: string) =>
+		!idsOf(sectionId).includes(sourceId) &&
+		idsOf(sectionId).length >= (linked?.capacity?.[sectionId] ?? Infinity);
 
 	// One attachment per handle: the row is what moves and what is dropped on,
 	// the handle is the only place a drag starts. A drop is accepted only from
 	// a row of the same section, because the parent is changed in the editor,
-	// not by dragging (spec, "Order is scoped to the parent").
+	// not by dragging (spec, "Order is scoped to the parent"); linked sections
+	// accept a row from each other, as one list.
 	const dnd = (sectionId: string, id: string) => (handle: HTMLButtonElement) => {
 		const row = handle.closest('tr')!;
 		handles[id] = handle;
-		const sameSection = (data: Record<string, unknown>) =>
-			data.section === sectionId && data.id !== id;
+		const accepts = (data: Record<string, unknown>) =>
+			data.table === hintId && data.id !== id && (!!linked || data.section === sectionId);
+		const mark = (source: string, y: number) => {
+			over = {
+				id,
+				edge: edgeFor(sectionId, source, id, { y, row }),
+				refused: wouldOverfill(sectionId, source)
+			};
+		};
 
 		const cleanup = combine(
 			draggable({
 				element: row,
 				dragHandle: handle,
 				canDrag: () => canMove,
-				getInitialData: () => ({ section: sectionId, id })
+				getInitialData: () => ({ table: hintId, section: sectionId, id })
 			}),
 			dropTargetForElements({
 				element: row,
-				canDrop: ({ source }) => sameSection(source.data),
-				onDragEnter: ({ source }) => {
-					over = { id, edge: edgeFor(sectionId, String(source.data.id), id) };
-				},
+				canDrop: ({ source }) => accepts(source.data),
+				onDragEnter: ({ source, location }) =>
+					mark(String(source.data.id), location.current.input.clientY),
+				onDrag: ({ source, location }) =>
+					mark(String(source.data.id), location.current.input.clientY),
 				onDragLeave: () => {
 					if (over?.id === id) over = null;
 				},
-				onDrop: ({ source }) => {
+				onDrop: ({ source, location }) => {
+					const sourceId = String(source.data.id);
+					const edge = edgeFor(sectionId, sourceId, id, {
+						y: location.current.input.clientY,
+						row
+					});
 					over = null;
-					dropped(sectionId, String(source.data.id), id);
+					dropped(sectionId, sourceId, id, edge);
 				}
 			})
 		);
@@ -252,12 +410,49 @@
 		};
 	};
 
+	// An empty linked section: one row that takes a drop, appended.
+	const emptyTarget = (sectionId: string) => (cell: HTMLTableRowElement) =>
+		dropTargetForElements({
+			element: cell,
+			canDrop: ({ source }) => source.data.table === hintId,
+			onDragEnter: ({ source }) => {
+				over = {
+					id: `empty-${sectionId}`,
+					edge: 'top',
+					refused: wouldOverfill(sectionId, String(source.data.id))
+				};
+			},
+			onDragLeave: () => {
+				if (over?.id === `empty-${sectionId}`) over = null;
+			},
+			onDrop: ({ source }) => {
+				over = null;
+				const sourceId = String(source.data.id);
+				const from = placeIn(orderNow(), sourceId);
+				if (!from || from.sectionId === sectionId) return;
+				apply(
+					{
+						...orderNow(),
+						[from.sectionId]: idsOf(from.sectionId).filter((other) => other !== sourceId),
+						[sectionId]: [sourceId]
+					},
+					sourceId,
+					false
+				);
+			}
+		});
+
 	// Where a drop would land, drawn on the cells: a border on a `<tr>` does not
 	// render in a collapsed table. Static strings, because Tailwind cannot see a
 	// class assembled at runtime.
 	const EDGE = {
 		top: '[&>td]:border-t-2 [&>td]:border-t-accent',
 		bottom: '[&>td]:border-b-2 [&>td]:border-b-accent'
+	};
+	// A drop the section has no room for: the same line, in the danger colour.
+	const REFUSED_EDGE = {
+		top: '[&>td]:border-t-2 [&>td]:border-t-danger',
+		bottom: '[&>td]:border-b-2 [&>td]:border-b-danger'
 	};
 
 	// The menu's two moves. Labels are functions so they resolve in the locale
@@ -284,6 +479,15 @@
 			class="mb-3 rounded-lg border border-line bg-panel-muted px-3 py-2 text-sm text-ink"
 		>
 			{m.admin_reorder_refused()}
+		</p>
+	{/if}
+	{#if fullNotice}
+		<p
+			role="alert"
+			data-testid="{testIdPrefix}-full"
+			class="mb-3 rounded-lg border border-line bg-panel-muted px-3 py-2 text-sm text-ink"
+		>
+			{fullNotice}
 		</p>
 	{/if}
 
@@ -324,11 +528,25 @@
 							</th>
 						</tr>
 					{/if}
+					<!-- Not while a filter is on: an empty section then says nothing
+					     about the list, only about the filter. -->
+					{#if linked && rows.length === 0 && !filterActive}
+						<tr
+							data-testid="{testIdPrefix}-section-{section.id}-empty"
+							class="border-t border-line
+								{over?.id === `empty-${section.id}` ? (over.refused ? REFUSED_EDGE.top : EDGE.top) : ''}"
+							{@attach interactive ? emptyTarget(section.id) : undefined}
+						>
+							<td colspan={columnSpan} class="px-4 py-4 text-sm text-ink-muted">
+								{linked.emptySection[section.id]?.() ?? ''}
+							</td>
+						</tr>
+					{/if}
 					{#each rows as row, index (row.id)}
 						<tr
 							data-testid="{testIdPrefix}-{row.id}"
 							class="border-t border-line hover:bg-panel-muted/60
-								{over?.id === row.id ? EDGE[over.edge] : ''}"
+								{over?.id === row.id ? (over.refused ? REFUSED_EDGE : EDGE)[over.edge] : ''}"
 						>
 							<td class="px-2 py-3 align-middle">
 								{#if interactive}
@@ -364,7 +582,7 @@
 											<button
 												type="button"
 												data-testid={item.testId}
-												disabled={filterActive || !rows[index + item.delta]}
+												disabled={filterActive || !canStep(sectionIndex, index, item.delta)}
 												onclick={(event) => fromMenu(event, section.id, row.id, item.delta)}
 												class="flex w-full cursor-pointer items-center justify-between gap-4
 													disabled:cursor-not-allowed disabled:opacity-40"
@@ -373,6 +591,22 @@
 												<kbd aria-hidden="true" class="text-xs text-ink-muted">{item.keys}</kbd>
 											</button>
 										{/each}
+										{#if linked}
+											{#each ordered as target (target.id)}
+												{#if target.id !== section.id}
+													<button
+														type="button"
+														data-testid="move-into-{target.id}"
+														disabled={filterActive}
+														onclick={(event) => moveInto(event, section.id, row.id, target.id)}
+														class="flex w-full cursor-pointer items-center gap-4
+															disabled:cursor-not-allowed disabled:opacity-40"
+													>
+														{linked.moveInto[target.id]?.() ?? target.title}
+													</button>
+												{/if}
+											{/each}
+										{/if}
 									</RowMenu>
 								{/if}
 							</td>
@@ -391,12 +625,29 @@
 	     parent and every id under it, never a single move. Native POSTs, enhanced
 	     like every console form so the page's data reloads after; submitted by a
 	     move, never by a button. -->
-	{#each ordered as section (section.id)}
-		<form method="POST" {action} use:enhance={submitFor(section.id)} {@attach register(section.id)}>
-			{#if sectionField}<input type="hidden" name={sectionField} value={section.id} />{/if}
-			{#each section.rows as row (row.id)}
-				<input type="hidden" name="id" value={row.id} />
+	{#if linked}
+		<!-- Linked sections: one form, every section under its own input, so a
+		     move between two is one call and one order. -->
+		<form method="POST" {action} use:enhance={submitFor(ALL)} {@attach register(ALL)}>
+			{#each ordered as section (section.id)}
+				{#each section.rows as row (row.id)}
+					<input type="hidden" name={linked.fields[section.id]} value={row.id} />
+				{/each}
 			{/each}
 		</form>
-	{/each}
+	{:else}
+		{#each ordered as section (section.id)}
+			<form
+				method="POST"
+				{action}
+				use:enhance={submitFor(section.id)}
+				{@attach register(section.id)}
+			>
+				{#if sectionField}<input type="hidden" name={sectionField} value={section.id} />{/if}
+				{#each section.rows as row (row.id)}
+					<input type="hidden" name="id" value={row.id} />
+				{/each}
+			</form>
+		{/each}
+	{/if}
 {/if}

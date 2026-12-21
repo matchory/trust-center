@@ -919,6 +919,7 @@
 	"admin_purge_confirm": "Erase now? This cannot be undone.",
 	"admin_purge_intro": "Removes this person's name, company and email address. Their requests, grants and audit-log entries stay, without IP address, browser or any link to them. That they accepted an agreement stays on record under their name, as proof. If an audit-log archive is set up, copies already in it are not changed.",
 	"admin_question": "Question",
+	"admin_reorder_moved_into": "{name} is now in “{section}” at position {position} of {count}.",
 	"admin_request_arrival_no_rule": "no access rule matched",
 	"admin_request_arrival_rule": "access rule {pattern} applied",
 	"admin_request_arrival_rule_deleted": "a since-deleted access rule applied",
