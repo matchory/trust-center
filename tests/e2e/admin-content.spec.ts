@@ -96,7 +96,7 @@ test('an admin can publish a control and see it on the portal', async ({ page })
 	await gotoAdmin(page, '/de/admin/controls/new');
 	await page.getByTestId('control-title').fill(`ctl-${suffix}`);
 	await page.getByTestId('control-group').selectOption({ label: `Zugriffskontrolle ${suffix}` });
-	await page.getByTestId('control-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/controls\/[0-9a-f-]{36}$/);
 	// The title given on create is the German translation, and a rename later
 	// leaves the address where it was.
@@ -188,7 +188,7 @@ test('a control group that no longer exists is refused beside its field', async 
 		select.append(option);
 		(select as HTMLSelectElement).value = option.value;
 	});
-	await page.getByTestId('control-create').click();
+	await page.getByTestId('save-bar-save').click();
 
 	await expect(
 		page
@@ -400,7 +400,7 @@ test('an address another control already uses is refused beside the field, sayin
 		await gotoAdmin(page, '/de/admin/controls/new');
 		await page.getByTestId('control-title').fill(`taken-${which}-${suffix}`);
 		await page.getByTestId('control-group').selectOption({ label: `Adressen ${suffix}` });
-		await page.getByTestId('control-create').click();
+		await page.getByTestId('save-bar-save').click();
 		await expect(page).toHaveURL(/\/admin\/controls\/[0-9a-f-]{36}$/);
 	}
 

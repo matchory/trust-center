@@ -588,6 +588,7 @@
 	"admin_nav_group_work": "Work",
 	"admin_never_saved": "Not saved yet",
 	"admin_new": "Create",
+	"admin_create": "Create",
 	"admin_no_entries": "No entries yet.",
 	"admin_no_matches": "Nothing matches {query}",
 	"admin_not_translated": "Not translated",

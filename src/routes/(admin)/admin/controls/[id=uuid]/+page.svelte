@@ -2,7 +2,6 @@
 	import { enhance } from '$app/forms';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
-	import { controlStatusLabel } from '#lib/admin/words.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import AddressPanel from '#lib/components/admin/editor/AddressPanel.svelte';
@@ -11,11 +10,12 @@
 	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
 	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
+	import StatusSegmented from '#lib/components/admin/editor/StatusSegmented.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
-	import { CONTROL_STATUSES, SHOWN_CONTROL_STATUSES } from '#lib/content-types.ts';
+	import { SHOWN_CONTROL_STATUSES } from '#lib/content-types.ts';
 	import { endonym, localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { PORTAL_CACHE_SECONDS } from '#lib/portal/cache.ts';
@@ -192,33 +192,11 @@
 					</Select>
 				</Field>
 
-				<!-- Four values: a segmented control (spec "The editor"), radios under
-				     their labels so it works without JavaScript. Headed as the list's
-				     column is, so the two name it alike. -->
-				<fieldset class="grid gap-1.5">
-					<legend class="mb-1.5 text-sm font-medium text-ink">
-						{m.admin_controls_column_state()}
-					</legend>
-					<div class="flex flex-wrap gap-1 rounded-lg border border-line-strong p-1">
-						{#each CONTROL_STATUSES as status (status)}
-							<label
-								data-testid="control-status-{status}"
-								class="cursor-pointer rounded-md px-2.5 py-1 text-sm text-ink-muted hover:bg-panel-muted has-checked:bg-accent has-checked:text-accent-ink has-focus-visible:ring-2 has-focus-visible:ring-accent"
-							>
-								<input
-									type="radio"
-									name="status"
-									value={status}
-									form={formId}
-									checked={status === data.control.status}
-									class="sr-only"
-									onchange={() => (pickedStatus = status)}
-								/>
-								{controlStatusLabel(status)}
-							</label>
-						{/each}
-					</div>
-				</fieldset>
+				<StatusSegmented
+					value={data.control.status}
+					{formId}
+					onpick={(status) => (pickedStatus = status)}
+				/>
 			</div>
 		</Panel>
 

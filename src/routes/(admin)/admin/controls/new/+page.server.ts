@@ -15,7 +15,11 @@ export const actions: Actions = {
 	// make a control. The new control starts unpublished.
 	default: formAction(createControlOp, {
 		read: (form) => ({
-			translations: translationsFromForm(form, [getConfig().defaultLocale], ['title']),
+			translations: translationsFromForm(
+				form,
+				[getConfig().defaultLocale],
+				['title', 'description']
+			),
 			groupId: form.get('groupId'),
 			status: form.get('status') ?? undefined
 		}),

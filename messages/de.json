@@ -588,6 +588,7 @@
 	"admin_nav_group_work": "Vorgänge",
 	"admin_never_saved": "Noch nicht gespeichert",
 	"admin_new": "Neu anlegen",
+	"admin_create": "Anlegen",
 	"admin_no_entries": "Noch keine Einträge.",
 	"admin_no_matches": "Keine Treffer für {query}",
 	"admin_not_translated": "Nicht übersetzt",

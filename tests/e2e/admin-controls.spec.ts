@@ -404,9 +404,12 @@ test.describe('controls editor', () => {
 
 			await add.click();
 			await page.getByTestId(`evidence-option-${first}`).click();
-			// Nothing left to link says so, rather than showing an empty list.
+			// Nothing left to link says so, rather than showing an empty list. Narrowed
+			// to this test's own documents: the picker lists every document in the
+			// shared database, so "none at all left" holds only on an empty one.
 			await add.click();
-			await expect(page.getByTestId('evidence-none-left')).toHaveText('Keine weiteren Dokumente.');
+			await page.getByRole('searchbox').fill(suffix);
+			await expect(page.getByTestId('evidence-none-left')).toBeVisible();
 			await page.keyboard.press('Escape');
 
 			await submitAndWait(page, 'save-bar-save', '?/save');
@@ -484,6 +487,38 @@ test.describe('controls editor', () => {
 			await expect(
 				page.getByText('Wenn Sie sie ändern, funktionieren Links mit der alten Adresse nicht mehr.')
 			).toBeVisible();
+		} finally {
+			await fx.close();
+		}
+	});
+});
+
+test.describe('controls create', () => {
+	test('a control is created from the editor and lands in it', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { groupId, groupName, suffix } = await seedGroup(fx);
+			await signInAsAdmin(page);
+			await gotoAdmin(page, '/de/admin/controls/new');
+
+			// The title has focus on arrival and the bar waits for a change.
+			await expect(page.getByTestId('control-title')).toBeFocused();
+			await expect(page.getByTestId('save-bar')).toBeHidden();
+			await page.keyboard.type(`Anlegen ${suffix}`);
+			await expect(page.getByTestId('save-bar-save')).toHaveText('Anlegen');
+			await page.getByTestId('control-group').selectOption({ label: groupName });
+			await page.getByTestId('control-status-in_progress').click();
+			await page.getByTestId('control-description').fill(`Beschreibung ${suffix}`);
+			await page.getByTestId('save-bar-save').click();
+
+			await expect(page).toHaveURL(/\/admin\/controls\/[0-9a-f-]{36}$/);
+			await expect(page.getByTestId('translation-title-de')).toHaveValue(`Anlegen ${suffix}`);
+			await expect(page.getByTestId('translation-description-de')).toHaveValue(
+				`Beschreibung ${suffix}`
+			);
+			await expect(page.locator('input[name="slug"]')).toHaveValue(`anlegen-${suffix}`);
+			await expect(page.locator('select[name="groupId"]')).toHaveValue(groupId);
+			await expect(page.getByTestId('control-status-in_progress').locator('input')).toBeChecked();
 		} finally {
 			await fx.close();
 		}
