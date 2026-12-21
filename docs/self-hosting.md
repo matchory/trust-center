@@ -1221,6 +1221,19 @@ are reading when you set them.
 | `EVENT_SIGNING_KEY` | — | Root key, at least 32 characters. Required before a `generic` endpoint can be saved; `teams` endpoints do not need one. |
 | `EVENT_EGRESS_ALLOW` | — | Comma-separated `host:port` entries permitting delivery to private address ranges. Only needed for a receiver inside your own network. |
 
+**Which addresses are refused whatever you list.** Loopback, link-local
+(including the cloud metadata endpoint at `169.254.169.254`), unspecified,
+multicast, broadcast, the reserved, documentation and benchmarking blocks
+(`198.18.0.0/15` among them, so a DNS proxy that answers with fake addresses
+from that range cannot be used), and the IPv6 prefixes that carry an IPv4
+address inside (IPv4-compatible, SIIT's `::ffff:0:0:0/96`, the local-use NAT64
+prefix `64:ff9b:1::/48`, 6to4 and Teredo). An IPv4-mapped address and one on
+the well-known NAT64 prefix `64:ff9b::/96` are judged as the IPv4 address they
+carry, so a host with IPv6 only behind DNS64 reaches IPv4 receivers, and a
+private one among them is admitted exactly as its IPv4 address would be. The
+same list guards the fetch of an agent's client
+metadata document.
+
 Generate a key with `openssl rand -hex 32`. It is never stored: each endpoint's
 secret is derived from it, so a stolen database backup yields every endpoint
 row and still no ability to forge a signature. The flip side is that changing

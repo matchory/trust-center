@@ -1,6 +1,6 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP, isIPv4 } from 'node:net';
-import { classifyAddress, mappedIPv4 } from '../http/addresses';
+import { classifyAddress, embeddedIPv4 } from '../http/addresses';
 
 export type AllowEntry =
 	{ kind: 'host'; host: string; port: number | undefined } | { kind: 'cidr'; cidr: string };
@@ -246,7 +246,7 @@ function inCidr(address: string, cidr: string): boolean {
 	const [base, bitsRaw] = cidr.split('/');
 	if (!base || !bitsRaw || !/^\d+$/.test(bitsRaw)) return false;
 
-	const normalised = mappedIPv4(address) ?? address;
+	const normalised = embeddedIPv4(address) ?? address;
 	const bits = Number(bitsRaw);
 
 	// Defence in depth for a caller that builds an `AllowEntry` directly

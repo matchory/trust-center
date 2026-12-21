@@ -37,6 +37,29 @@ export function mappedIPv4(address: string): string | null {
 	return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 }
 
+/**
+ * The IPv4 address an address on the well-known NAT64 prefix carries
+ * (`64:ff9b::/96`, RFC 6052: the last 32 bits), or null for any other address.
+ * An IPv6-only host behind DNS64 reaches every IPv4-only destination through
+ * it, so it is classified as that destination rather than refused outright.
+ * The local-use prefix `64:ff9b:1::/48` is not unwrapped: where its IPv4
+ * address sits depends on the length each network chose (RFC 6052 §2.2), so it
+ * cannot be read from the address alone, and it stays denied.
+ */
+export function nat64IPv4(address: string): string | null {
+	if (!isIPv6(address.split('%')[0]!)) return null;
+	const groups = ipv6Groups(address);
+	const prefix = [0x64, 0xff9b, 0, 0, 0, 0];
+	if (!prefix.every((group, at) => groups[at] === group)) return null;
+	const [high, low] = [groups[6]!, groups[7]!];
+	return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+}
+
+/** The IPv4 address an IPv6 address stands for, mapped or translated, or null. */
+export function embeddedIPv4(address: string): string | null {
+	return mappedIPv4(address) ?? nat64IPv4(address);
+}
+
 function blockList(v4: [string, number][], v6: [string, number][]): BlockList {
 	const list = new BlockList();
 	for (const [network, prefix] of v4) list.addSubnet(network, prefix, 'ipv4');
@@ -49,10 +72,12 @@ function blockList(v4: [string, number][], v6: [string, number][]): BlockList {
  * link-local (the cloud metadata service is 169.254.169.254), unspecified,
  * multicast, broadcast and the reserved, benchmarking and documentation
  * blocks. The IPv6 tunnelling and translation prefixes (IPv4-compatible,
- * IPv4-translated for SIIT, NAT64, 6to4, Teredo) each carry an IPv4 address
- * inside, which may be a private one, and nothing that needs them is a
- * destination this server has any business with; `100::/64` is the discard prefix and `fec0::/10` the
- * deprecated site-local space.
+ * IPv4-translated for SIIT, local-use NAT64, 6to4, Teredo) each carry an IPv4
+ * address inside, which may be a private one, and nothing that needs them is a
+ * destination this server has any business with; well-known NAT64 is unwrapped
+ * instead (`nat64IPv4`). `100::/64` is the discard prefix and `fec0::/10` the
+ * deprecated site-local space. `198.18.0.0/15` is for benchmarking, and a DNS
+ * proxy that answers with fake addresses from it is not a supported setup.
  */
 const DENIED = blockList(
 	[
@@ -71,7 +96,6 @@ const DENIED = blockList(
 	[
 		['::', 96],
 		['::ffff:0:0:0', 96],
-		['64:ff9b::', 96],
 		['64:ff9b:1::', 48],
 		['100::', 64],
 		['2001::', 32],
@@ -104,12 +128,14 @@ const PRIVATE = blockList(
  * caller adds its own allowance (egress's allowlist); `public` is the rest.
  * Anything that is not an IP address is `denied`.
  *
- * An IPv4-mapped address is classified as the IPv4 address it carries, in
- * whichever spelling it arrives: `::ffff:a9fe:a9fe` is the metadata endpoint.
+ * An IPv4-mapped address, and one on the well-known NAT64 prefix, is
+ * classified as the IPv4 address it carries, in whichever spelling it
+ * arrives: `::ffff:a9fe:a9fe` and `64:ff9b::a9fe:a9fe` are the metadata
+ * endpoint.
  */
 export function classifyAddress(address: string): 'denied' | 'private' | 'public' {
 	const bare = address.split('%')[0]!;
-	const v4 = mappedIPv4(bare) ?? bare;
+	const v4 = embeddedIPv4(bare) ?? bare;
 	const family = isIP(v4);
 	if (family === 0) return 'denied';
 	const type = family === 4 ? 'ipv4' : 'ipv6';

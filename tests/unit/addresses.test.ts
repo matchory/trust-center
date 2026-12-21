@@ -8,7 +8,8 @@ import { resolveDestination } from '../../src/lib/server/egress/destination';
  * two had a copy each, and egress's lacked the ranges below.
  */
 const DENIED: [string, string][] = [
-	['well-known NAT64, 64:ff9b::/96', '64:ff9b::a9fe:a9fe'],
+	['the metadata endpoint through well-known NAT64', '64:ff9b::a9fe:a9fe'],
+	['loopback through well-known NAT64', '64:ff9b::127.0.0.1'],
 	['local-use NAT64, 64:ff9b:1::/48', '64:ff9b:1::a00:1'],
 	['6to4, 2002::/16', '2002:a00:1::1'],
 	['Teredo, 2001::/32', '2001:0:4136:e378:8000:63bf:3fff:fdd2'],
@@ -41,7 +42,8 @@ describe('classifyAddress', () => {
 		['RFC 1918', '10.0.0.1'],
 		['CGNAT', '100.100.100.200'],
 		['ULA', 'fd00::1'],
-		['hex-form IPv4-mapped RFC 1918', '::ffff:a00:1']
+		['hex-form IPv4-mapped RFC 1918', '::ffff:a00:1'],
+		['RFC 1918 through well-known NAT64', '64:ff9b::a00:1']
 	])('calls %s private', (_name, address) => {
 		expect(classifyAddress(address)).toBe('private');
 	});
@@ -55,7 +57,10 @@ describe('classifyAddress', () => {
 			'2001:4860:4860::8888',
 			'2003::1',
 			'64:ff9c::1',
-			'::ffff:93.184.216.34'
+			'::ffff:93.184.216.34',
+			// What an IPv6-only host behind DNS64 resolves an IPv4-only name to.
+			'64:ff9b::5db8:d822',
+			'64:ff9b::8.8.8.8'
 		]) {
 			expect(classifyAddress(address), address).toBe('public');
 		}
@@ -86,4 +91,27 @@ describe('egress', () => {
 			});
 		}
 	);
+});
+
+// An IPv6-only host behind DNS64 reaches every IPv4-only webhook through the
+// well-known prefix: it is the IPv4 address that is judged, and allowlisted.
+describe('egress through well-known NAT64', () => {
+	const url = new URL('https://hooks.example.test/');
+	const lookup = (address: string) => async () => [{ address, family: 6 }];
+
+	it('reaches a public IPv4-only destination', async () => {
+		await expect(resolveDestination(url, [], lookup('64:ff9b::5db8:d822'))).resolves.toMatchObject({
+			address: '64:ff9b::5db8:d822',
+			family: 6
+		});
+	});
+
+	it('reaches a private one only where the allowlist names its IPv4 network', async () => {
+		await expect(resolveDestination(url, [], lookup('64:ff9b::a00:5'))).rejects.toMatchObject({
+			reason: 'destination_denied'
+		});
+		await expect(
+			resolveDestination(url, [{ kind: 'cidr', cidr: '10.0.0.0/8' }], lookup('64:ff9b::a00:5'))
+		).resolves.toMatchObject({ address: '64:ff9b::a00:5' });
+	});
 });
