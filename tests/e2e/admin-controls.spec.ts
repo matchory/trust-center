@@ -136,10 +136,8 @@ test.describe('controls list', () => {
 		const fx = openDb();
 		// The list is the first console page that drags: a library that wrote a
 		// style attribute or injected a stylesheet would be refused by
-		// `style-src 'self'`, and the drag would still appear to work. Only what
-		// the drag adds is asserted: every console page already reports two on
-		// load (`app.html`'s `style="display: contents"` wrapper, and one from
-		// hydration), which are not this list's.
+		// `style-src 'self'`, and the drag would still appear to work. No page
+		// reports a violation on load, so none at all is the bar.
 		await page.addInitScript(() => {
 			const seen: string[] = [];
 			(window as unknown as { cspViolations: string[] }).cspViolations = seen;
@@ -153,12 +151,12 @@ test.describe('controls list', () => {
 			const { groupId, ids } = await seedGroup(fx);
 			await signInAsAdmin(page);
 			await gotoAdmin(page, '/de/admin/controls');
-			const before = await violations();
+			expect(await violations()).toEqual([]);
 
 			await moved(page, () =>
 				page.getByTestId(`control-handle-${ids[0]}`).dragTo(page.getByTestId(`control-${ids[1]}`))
 			);
-			expect(await violations()).toEqual(before);
+			expect(await violations()).toEqual([]);
 
 			await gotoAdmin(page, '/de/admin/controls');
 			expect(await orderIn(page, groupId)).toEqual([ids[1], ids[0], ids[2]]);

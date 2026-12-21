@@ -248,6 +248,21 @@
 		color: var(--ui-ink);
 	}
 
+	/* SvelteKit's route announcer, visually hidden. The framework ships these
+	   as a style attribute, which the CSP refuses; vite.config.ts strips the
+	   attribute and this is what it carried. */
+	#svelte-announcer {
+		position: absolute;
+		left: 0;
+		top: 0;
+		clip: rect(0 0 0 0);
+		clip-path: inset(50%);
+		overflow: hidden;
+		white-space: nowrap;
+		width: 1px;
+		height: 1px;
+	}
+
 	/* There was no focus indicator anywhere in the admin area, which makes
 	   keyboard operation of a console that grants document access invisible.
 	   One rule here rather than a class every call site must remember.

@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
-import { signInAsAdmin } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { awaitHydration } from '../helpers/hydration';
 import { and, eq, gte } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -576,5 +577,41 @@ test("every answer on the agent surface is no-store, the framework's and the pre
 		expect
 			.soft(response.headers()['cache-control'] ?? '', `${name} cache-control`)
 			.toContain('no-store');
+	}
+});
+
+test('no page reports a CSP violation, in the portal or the console', async ({ page }) => {
+	// The CSP is `style-src 'self'`, so a `style=""` attribute — in the shell
+	// template, in a component, or one a hydration step writes — is refused and
+	// reported. A refused declaration is also a silent layout bug. The listener
+	// is installed before navigation because the shell's own attribute is
+	// reported while the document is still parsing.
+	await page.addInitScript(() => {
+		const seen: string[] = [];
+		(window as unknown as { cspViolations: string[] }).cspViolations = seen;
+		window.document.addEventListener('securitypolicyviolation', (event) =>
+			seen.push(
+				`${event.violatedDirective} ${event.sourceFile}:${event.lineNumber} ${event.sample}`
+			)
+		);
+	});
+	const violations = () =>
+		page.evaluate(() => [...(window as unknown as { cspViolations: string[] }).cspViolations]);
+
+	for (const path of ['/de', '/de/documents', '/de/faq', '/de/access']) {
+		await page.goto(path);
+		await awaitHydration(page);
+		expect(await violations(), `${path} must report no CSP violation`).toEqual([]);
+	}
+
+	await signInAsAdmin(page);
+	for (const path of [
+		'/de/admin',
+		'/de/admin/controls',
+		'/de/admin/documents',
+		'/de/admin/settings/branding'
+	]) {
+		await gotoAdmin(page, path);
+		expect(await violations(), `${path} must report no CSP violation`).toEqual([]);
 	}
 });

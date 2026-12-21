@@ -3,7 +3,31 @@ import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+// SvelteKit's route announcer (`runtime/components/root.svelte`) carries its visually-hidden
+// rules as a `style=""` attribute, which `style-src 'self'` refuses on every page load and
+// which the framework gives no option to move. The rules live in `app.css` under
+// `#svelte-announcer` instead; this strips the attribute at compile time. It throws when the
+// attribute is not found, so a SvelteKit upgrade that changes the file fails the build
+// loudly rather than quietly bringing the violation back (security.spec.ts is the net under it).
+const ANNOUNCER_STYLE = /\n\t\tstyle="position: absolute;[^"]*"/;
+function announcerWithoutInlineStyle(): Plugin {
+	return {
+		name: 'announcer-without-inline-style',
+		enforce: 'pre',
+		transform(code, id) {
+			if (!id.includes('@sveltejs/kit/src/runtime/components/root.svelte')) return null;
+			if (!ANNOUNCER_STYLE.test(code)) {
+				throw new Error(
+					"SvelteKit's route announcer no longer has the inline style this plugin strips; " +
+						'check root.svelte and drop or update announcerWithoutInlineStyle.'
+				);
+			}
+			return code.replace(ANNOUNCER_STYLE, '');
+		}
+	};
+}
 
 export default defineConfig({
 	// @lucide/svelte ships its icons as raw `.svelte` source behind the package's `svelte`
@@ -25,6 +49,7 @@ export default defineConfig({
 		noExternal: ['@lucide/svelte', '@atlaskit/pragmatic-drag-and-drop']
 	},
 	plugins: [
+		announcerWithoutInlineStyle(),
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide'
