@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 import { CLIENT_ADDRESS_HEADER } from './tests/e2e/fixtures';
 import { provisionE2eDatabase } from './tests/setup/e2e-db';
@@ -116,9 +117,15 @@ export default defineConfig({
 			// half a megabyte on purpose, and must reach the route's own refusal
 			// rather than the adapter's.
 			env: {
-				// No test reaches Google: the picker's paths are covered with the fetch
-				// mocked (tests/integration/branding-google-fonts.test.ts).
-				GOOGLE_FONTS_ENABLED: 'false',
+				// The picker on, with Google's list read from a file: the combobox is
+				// driven in a browser and no test reaches the network. No spec saves a
+				// Google family, which would download; that path is covered with the
+				// fetch mocked (tests/integration/branding-google-fonts.test.ts). The
+				// other servers run with the picker off.
+				GOOGLE_FONTS_ENABLED: 'true',
+				GOOGLE_FONTS_LIST_FIXTURE: fileURLToPath(
+					new URL('./tests/fixtures/google-fonts/list.json', import.meta.url)
+				),
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: PREVIEW,
 				PORT: '4173',

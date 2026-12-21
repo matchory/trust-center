@@ -1,6 +1,13 @@
 import { error, fail, type ActionFailure } from '@sveltejs/kit';
 import { LOGO_CONTENT_TYPES } from '../../content-types';
-import { coversRegular, fontFaceKey, MAX_FONT_FACES, overlaps } from '../../font-faces';
+import {
+	coversRegular,
+	fontFaceKey,
+	MAX_FONT_BYTES,
+	MAX_FONT_FACES,
+	MAX_FONT_SOURCE_BYTES,
+	overlaps
+} from '../../font-faces';
 import type { AdminActionFailure } from '../admin/actions';
 import { getConfig } from '../config';
 import { STORED_BYTES_CSP } from '../http/stored-bytes';
@@ -10,9 +17,10 @@ import { logoVersion, type Branding, type FontFace } from './branding';
 import { readFontMetadata, type FontMetadata } from './font-metadata';
 import { downloadGoogleFamily } from './google-fonts';
 import { sniffFontType, sniffLogoType } from './theme';
+import { toWoff2 } from './woff2';
 
-/** Per font file, uploaded or downloaded: what a visitor's browser fetches for one face. */
-export const MAX_FONT_BYTES = 1_048_576;
+// Where the limits live now, shared with the page; importers keep this path.
+export { MAX_FONT_BYTES } from '../../font-faces';
 
 const hasFile = (value: FormDataEntryValue | null): value is File =>
 	value instanceof File && value.size > 0;
@@ -46,6 +54,7 @@ export type FontRefusal = {
 	message:
 		| 'font-both'
 		| 'font-not-font'
+		| 'font-file-too-large'
 		| 'font-unreadable'
 		| 'font-duplicate'
 		| 'font-too-many'
@@ -187,7 +196,7 @@ async function applyTypeface(form: FormData, current: Branding): Promise<Typefac
 	if (family && files.length > 0) return refusal('googleFamily', 'font-both');
 
 	if (family && family !== current.googleFont?.family) {
-		const download = await downloadGoogleFamily(family, MAX_FONT_BYTES);
+		const download = await downloadGoogleFamily(family);
 		if (!download.ok) return refusal('googleFamily', `font-${download.reason}`, { file: family });
 		const faces = download.faces.map((face) => ({ ...face, fileName: null }));
 		return store(faces, current.fontFaces, {
@@ -211,15 +220,24 @@ async function applyTypeface(form: FormData, current: Branding): Promise<Typefac
 	for (const upload of files) {
 		const file = upload.name.slice(0, 255);
 		// Size first: it is checked before any byte is read into memory.
-		const bytes = upload.size <= MAX_FONT_BYTES ? new Uint8Array(await upload.arrayBuffer()) : null;
-		if (!bytes || !sniffFontType(bytes)) return refusal('fontFiles', 'font-not-font', { file });
+		if (upload.size > MAX_FONT_SOURCE_BYTES) {
+			return refusal('fontFiles', 'font-file-too-large', { file });
+		}
+		const bytes = new Uint8Array(await upload.arrayBuffer());
+		if (!sniffFontType(bytes)) return refusal('fontFiles', 'font-not-font', { file });
 		const metadata = readFontMetadata(bytes);
 		if (!metadata) return refusal('fontFiles', 'font-unreadable', { file });
+		// Served as WOFF2 whatever it arrived as, and held to the limit as served.
+		const woff2 = await toWoff2(bytes);
+		if (!woff2) return refusal('fontFiles', 'font-unreadable', { file });
+		if (woff2.length > MAX_FONT_BYTES) {
+			return refusal('fontFiles', 'font-file-too-large', { file });
+		}
 		const clash = [...kept, ...added].find((face) => overlaps(face, metadata));
 		if (clash) {
 			return refusal('fontFiles', 'font-duplicate', { file, other: clash.fileName ?? undefined });
 		}
-		added.push({ ...metadata, bytes, fileName: file });
+		added.push({ ...metadata, contentType: 'font/woff2', bytes: woff2, fileName: file });
 	}
 
 	if (kept.length + added.length > MAX_FONT_FACES) return refusal('fontFiles', 'font-too-many');

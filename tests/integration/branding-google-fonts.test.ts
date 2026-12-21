@@ -48,6 +48,7 @@ const fixture = async (name: string) =>
 const SERIF_400_TTF = await fixture('fixture-serif-400.ttf');
 const SERIF_700_WOFF = await fixture('fixture-serif-700.woff');
 const SERIF_400 = await fixture('fixture-serif-400.woff2');
+const SANS_ITALIC = await fixture('fixture-sans-variable-italic.woff2');
 
 let previous: unknown;
 let hadRow = false;
@@ -114,7 +115,20 @@ const LIST = {
 			fonts: { '400': {} },
 			popularity: 2,
 			isOpenSource: false
-		}
+		},
+		// Left out as no web font can carry it: a CJK family, and one past the limit.
+		{
+			family: 'Noto Sans JP',
+			category: 'Sans Serif',
+			fonts: { '400': {} },
+			popularity: 3,
+			primaryScript: 'Jpan'
+		},
+		{ family: 'Huge', category: 'Serif', fonts: { '400': {} }, popularity: 5, size: 9_000_000 },
+		// An entry of a shape the list does not have is skipped, not fatal; an
+		// overlong category is dropped rather than shown.
+		{ family: 42, fonts: { '400': {} } },
+		{ family: 'Long Category', category: 'x'.repeat(200), fonts: { '400': {} }, popularity: 20 }
 	]
 };
 
@@ -130,16 +144,17 @@ const CSS = `
 `;
 
 /** Google as it answers today: the list, Inter's metadata, its CSS and its files. */
-function reachableGoogle(files: Record<string, Uint8Array | Error> = {}) {
+function reachableGoogle(files: Record<string, Uint8Array | Error> = {}, css = CSS) {
 	return async (url: URL): Promise<PinnedResponse> => {
 		if (url.href === 'https://fonts.google.com/metadata/fonts') return text(JSON.stringify(LIST));
 		if (url.href === 'https://fonts.google.com/metadata/fonts/Inter') {
 			return text(`)]}'\n${JSON.stringify({ family: 'Inter', license: 'ofl' })}`);
 		}
-		if (url.hostname === 'fonts.googleapis.com') return text(CSS);
+		if (url.hostname === 'fonts.googleapis.com') return text(css);
 		const file = {
 			'/s/inter/v1/regular.ttf': SERIF_400_TTF,
 			'/s/inter/v1/bold.ttf': SERIF_700_WOFF,
+			'/s/inter/v1/italic.ttf': SANS_ITALIC,
 			...files
 		}[url.pathname];
 		if (file instanceof Error) throw file;
@@ -198,8 +213,9 @@ describe('the Google Fonts family list', () => {
 			enabled: true,
 			live: true,
 			families: [
-				{ family: 'Inter', category: 'Sans Serif', weights: [300, 400, 700] },
-				{ family: 'Lato', category: 'Sans Serif', weights: [400, 700] }
+				{ family: 'Inter', category: 'Sans Serif', weights: [300, 400, 700], italics: [400] },
+				{ family: 'Lato', category: 'Sans Serif', weights: [400, 700], italics: [] },
+				{ family: 'Long Category', category: '', weights: [400], italics: [] }
 			]
 		});
 	});
@@ -246,14 +262,15 @@ describe('the Google Fonts family list', () => {
 			live: true,
 			families: [
 				{ family: 'Inter', category: 'Sans Serif' },
-				{ family: 'Lato', category: 'Sans Serif' }
+				{ family: 'Lato', category: 'Sans Serif' },
+				{ family: 'Long Category', category: '' }
 			]
 		});
 	});
 });
 
 describe('saving with a Google Fonts family chosen', () => {
-	it('downloads its upright faces from Google’s file host only, stores them and records the licence', async () => {
+	it('downloads its faces from Google’s file host only, stores them as WOFF2 and records the licence', async () => {
 		google.answer = reachableGoogle();
 
 		expect(await submit({ googleFamily: 'Inter' })).toEqual({ saved: true });
@@ -268,17 +285,31 @@ describe('saving with a Google Fonts family chosen', () => {
 				fileName
 			}))
 		).toEqual([
-			{ weight: { min: 400, max: 400 }, style: 'normal', contentType: 'font/ttf', fileName: null },
-			{ weight: { min: 700, max: 700 }, style: 'normal', contentType: 'font/woff', fileName: null }
+			{
+				weight: { min: 400, max: 400 },
+				style: 'normal',
+				contentType: 'font/woff2',
+				fileName: null
+			},
+			{
+				weight: { min: 700, max: 700 },
+				style: 'normal',
+				contentType: 'font/woff2',
+				fileName: null
+			},
+			// The italic file the fixture stands in with is a variable one.
+			{ weight: { min: 200, max: 800 }, style: 'italic', contentType: 'font/woff2', fileName: null }
 		]);
 		for (const face of saved.fontFaces) expect(await storedExists(face.storageKey)).toBe(true);
 
-		// The weights the portal uses that the family has, upright, and nothing
-		// from a host the CSS named that is not Google's file host.
+		// The weights the portal uses that the family has, upright and italic,
+		// sorted as the CSS API wants them, and nothing from a host the CSS named
+		// that is not Google's file host.
 		const css = google.asked.find((href) => href.startsWith('https://fonts.googleapis.com/'));
-		expect(new URL(css!).searchParams.get('family')).toBe('Inter:wght@300;400;700');
+		expect(new URL(css!).searchParams.get('family')).toBe(
+			'Inter:ital,wght@0,300;0,400;0,700;1,400'
+		);
 		expect(google.asked.some((href) => href.includes('elsewhere.example'))).toBe(false);
-		expect(google.asked.some((href) => href.includes('italic'))).toBe(false);
 	});
 
 	it('replaces uploaded faces, and deletes their files after the save', async () => {
@@ -288,7 +319,7 @@ describe('saving with a Google Fonts family chosen', () => {
 
 		await submit({ googleFamily: 'Inter' });
 
-		expect((await stored()).fontFaces).toHaveLength(2);
+		expect((await stored()).fontFaces).toHaveLength(3);
 		expect(await storedExists(uploaded.storageKey)).toBe(false);
 	});
 
@@ -364,5 +395,19 @@ describe('saving with a Google Fonts family chosen', () => {
 		expect(await submit({ googleFamily: 'Inter' })).toMatchObject({
 			data: { message: 'font-unreadable' }
 		});
+	});
+
+	it('refuses faces that do not make a typeface, as uploads are', async () => {
+		// No upright 400 in what the CSS answers.
+		google.answer = reachableGoogle({}, CSS.replace(/@font-face \{[^}]*regular\.ttf[^}]*\}/, ''));
+		expect(await submit({ googleFamily: 'Inter' })).toMatchObject({
+			data: { field: 'googleFamily', message: 'font-unavailable' }
+		});
+		// Two files for one weight and style.
+		google.answer = reachableGoogle({ '/s/inter/v1/bold.ttf': SERIF_400_TTF });
+		expect(await submit({ googleFamily: 'Inter' })).toMatchObject({
+			data: { message: 'font-unavailable' }
+		});
+		expect((await stored()).fontFaces).toEqual([]);
 	});
 });

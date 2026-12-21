@@ -381,7 +381,7 @@ describe('branding action: fonts and dark logo', () => {
 		return (await branding.getBranding(db)).fontFaces.map(fontFaceKey);
 	};
 
-	it('stores an upload by its magic bytes, not by the name or declared type it arrived with', async () => {
+	it('reads an upload by its bytes, not its name or declared type, and stores it as WOFF2', async () => {
 		await setBrandingTo({});
 		const result = await submit({
 			fontFiles: file(SERIF_400_TTF, 'lying.woff2', 'font/woff2')
@@ -391,13 +391,16 @@ describe('branding action: fonts and dark logo', () => {
 
 		expect(result).toEqual({ saved: true });
 		expect(face).toMatchObject({
-			contentType: 'font/ttf',
+			contentType: 'font/woff2',
 			weight: { min: 400, max: 400 },
 			style: 'normal',
 			fileName: 'lying.woff2'
 		});
 		expect(face!.sha256).toMatch(/^[0-9a-f]{64}$/);
-		expect(await storedExists(face!.storageKey)).toBe(true);
+		const { getStorage } = await modules();
+		const stored = await new Response(await getStorage().stream(face!.storageKey)).arrayBuffer();
+		expect(new TextDecoder().decode(new Uint8Array(stored).subarray(0, 4))).toBe('wOF2');
+		expect(stored.byteLength).toBeLessThan(SERIF_400_TTF.length);
 	});
 
 	it('maps every file of one upload by the weight and style it reads from it', async () => {
@@ -448,7 +451,7 @@ describe('branding action: fonts and dark logo', () => {
 		expect(saved.darkLogoStorageKey).toBe('aa/bb/aabbccdd-0000-0000-0000-000000000000');
 	});
 
-	it('refuses a file that is not a font, a font over 1 MB, and one whose weight cannot be read, naming the file', async () => {
+	it('refuses a file that is not a font, one too large as uploaded or as served, and one whose weight cannot be read, naming the file', async () => {
 		await setBrandingTo({});
 
 		expect(await submit({ fontFiles: file(PNG, 'logo.woff2') })).toMatchObject({
@@ -456,11 +459,19 @@ describe('branding action: fonts and dark logo', () => {
 			data: { field: 'fontFiles', message: 'font-not-font', file: 'logo.woff2' }
 		});
 
+		// Past the limit as served: a WOFF2 is served as it is.
 		const big = new Uint8Array(1_048_577);
 		big.set(SERIF_400);
 		expect(await submit({ fontFiles: file(big, 'big.woff2') })).toMatchObject({
 			status: 400,
-			data: { field: 'fontFiles', message: 'font-not-font', file: 'big.woff2' }
+			data: { field: 'fontFiles', message: 'font-file-too-large', file: 'big.woff2' }
+		});
+		// Past the limit as uploaded, before a byte of it is read.
+		const huge = new Uint8Array(4 * 1_048_576 + 1);
+		huge.set(SERIF_400_TTF);
+		expect(await submit({ fontFiles: file(huge, 'huge.ttf') })).toMatchObject({
+			status: 400,
+			data: { field: 'fontFiles', message: 'font-file-too-large', file: 'huge.ttf' }
 		});
 
 		expect(await submit({ fontFiles: file(NO_TABLES, 'empty.ttf') })).toMatchObject({

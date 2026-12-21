@@ -495,6 +495,7 @@
 				googleFontsEnabled={data.googleFontsEnabled}
 				googleFonts={data.googleFonts}
 				maxFontBytes={data.maxFontBytes}
+				maxFontSourceBytes={data.maxFontSourceBytes}
 				locale={data.locale}
 				refusal={fontRefusal}
 				removeForm={REMOVE_FONT_FORM}

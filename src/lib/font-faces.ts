@@ -17,6 +17,17 @@ export const FONT_FILE_ACCEPT = ['.woff2', '.woff', '.ttf', '.otf', ...FONT_CONT
 	','
 );
 
+/**
+ * A face as stored and served, which is always WOFF2: what a visitor's
+ * browser fetches for one face.
+ */
+export const MAX_FONT_BYTES = 1_048_576;
+/**
+ * A font file as uploaded or downloaded, before it is re-wrapped: a TrueType
+ * file is about three times its WOFF2, so this lets in what will fit.
+ */
+export const MAX_FONT_SOURCE_BYTES = 4 * MAX_FONT_BYTES;
+
 /** Uploaded and downloaded alike; a face's weight is drawn from the nearest one there is. */
 export const MAX_FONT_FACES = 12;
 

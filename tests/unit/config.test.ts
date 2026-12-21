@@ -507,3 +507,21 @@ describe('settings read from files', () => {
 		expect(() => parseConfig({ ...valid, SSL_CERT_FILE: '/nope' }, COMPILED, read)).not.toThrow();
 	});
 });
+
+describe('GOOGLE_FONTS_ENABLED', () => {
+	it('is on unless set, unlike the switches that serve paths', () => {
+		expect(parseConfig(valid, COMPILED).googleFonts.enabled).toBe(true);
+		expect(parseConfig({ ...valid, GOOGLE_FONTS_ENABLED: '' }, COMPILED).googleFonts.enabled).toBe(
+			true
+		);
+	});
+
+	it('turns the picker off with false and refuses anything but true or false', () => {
+		expect(
+			parseConfig({ ...valid, GOOGLE_FONTS_ENABLED: 'false' }, COMPILED).googleFonts.enabled
+		).toBe(false);
+		expect(() => parseConfig({ ...valid, GOOGLE_FONTS_ENABLED: 'no' }, COMPILED)).toThrow(
+			/GOOGLE_FONTS_ENABLED/
+		);
+	});
+});

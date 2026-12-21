@@ -41,6 +41,7 @@
 		googleFontsEnabled,
 		googleFonts,
 		maxFontBytes,
+		maxFontSourceBytes,
 		locale,
 		refusal,
 		removeForm,
@@ -52,6 +53,7 @@
 		googleFontsEnabled: boolean;
 		googleFonts: Promise<{ live: boolean; families: Family[] }>;
 		maxFontBytes: number;
+		maxFontSourceBytes: number;
 		locale: string;
 		/** The save's or a removal's refusal, when it was about the typeface. */
 		refusal: {
@@ -81,6 +83,10 @@
 	onMount(() => (enhanced = true));
 
 	let limit = $derived(formatBytes(maxFontBytes, locale));
+	let source = $derived(formatBytes(maxFontSourceBytes, locale));
+	// A refusal of the Google choice is said beside the picker and names it;
+	// any other beside the upload.
+	let pickerRefused = $derived(refusal?.field === 'googleFamily');
 
 	// Whether the list came from Google; until it arrives, assumed so.
 	let live = $state(true);
@@ -231,7 +237,9 @@
 			case 'font-both':
 				return m.admin_branding_font_refused_both();
 			case 'font-not-font':
-				return m.admin_branding_font_refused_not_font({ file, limit });
+				return m.admin_branding_font_refused_not_font({ file });
+			case 'font-file-too-large':
+				return m.admin_branding_font_refused_file_too_large({ file, source, limit });
 			case 'font-unreadable':
 				return m.admin_branding_font_refused_unreadable({ file });
 			case 'font-duplicate':
@@ -255,6 +263,14 @@
 		}
 	});
 </script>
+
+{#snippet refused()}
+	{#if refusalText}
+		<p id={ERROR_ID} role="alert" data-testid="branding-font-error" class="text-sm text-danger">
+			{refusalText}
+		</p>
+	{/if}
+{/snippet}
 
 <div class="grid gap-5">
 	<!-- What the portal uses now. -->
@@ -355,28 +371,36 @@
 				<div class="relative">
 					<!-- An ARIA combobox once hydrated; before that a plain field that
 				     posts the name typed, which the server checks against the list. -->
-					<Input
-						id="{uid}-google"
-						name={enhanced ? undefined : 'googleFamily'}
-						data-testid="branding-font-google"
-						role={enhanced ? 'combobox' : undefined}
-						aria-expanded={enhanced ? open && results.length > 0 : undefined}
-						aria-controls={enhanced ? listId : undefined}
-						aria-autocomplete={enhanced ? 'list' : undefined}
-						aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
-						autocomplete="off"
-						placeholder={m.admin_branding_font_google_placeholder()}
-						class="w-full"
-						bind:value={query}
-						oninput={() => {
-							open = true;
-							active = -1;
-							if (chosen !== null && query !== chosen) chosen = null;
-						}}
-						onfocus={() => (open = true)}
-						onblur={() => (open = false)}
-						onkeydown={(event) => keydown(event, results)}
-					/>
+					<FieldControl>
+						{#snippet children(describedBy)}
+							<Input
+								id="{uid}-google"
+								invalid={pickerRefused}
+								aria-describedby={[describedBy, pickerRefused && ERROR_ID]
+									.filter(Boolean)
+									.join(' ') || undefined}
+								name={enhanced ? undefined : 'googleFamily'}
+								data-testid="branding-font-google"
+								role={enhanced ? 'combobox' : undefined}
+								aria-expanded={enhanced ? open && results.length > 0 : undefined}
+								aria-controls={enhanced ? listId : undefined}
+								aria-autocomplete={enhanced ? 'list' : undefined}
+								aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
+								autocomplete="off"
+								placeholder={m.admin_branding_font_google_placeholder()}
+								class="w-full"
+								bind:value={query}
+								oninput={() => {
+									open = true;
+									active = -1;
+									if (chosen !== null && query !== chosen) chosen = null;
+								}}
+								onfocus={() => (open = true)}
+								onblur={() => (open = false)}
+								onkeydown={(event) => keydown(event, results)}
+							/>
+						{/snippet}
+					</FieldControl>
 					{#if enhanced}
 						<ul
 							id={listId}
@@ -429,6 +453,7 @@
 					{m.admin_branding_font_google_unreachable()}
 				</p>
 			{/if}
+			{#if pickerRefused}{@render refused()}{/if}
 		{/await}
 	{/if}
 
@@ -458,7 +483,7 @@
 			<Field
 				label={m.admin_branding_font_upload()}
 				for="{uid}-files"
-				hint={m.admin_branding_font_upload_hint({ limit })}
+				hint={m.admin_branding_font_upload_hint({ source, limit })}
 			>
 				<FileDropzone>
 					<span>{m.admin_branding_font_upload_drop()}</span>
@@ -501,11 +526,7 @@
 		</div>
 	</div>
 
-	{#if refusalText}
-		<p id={ERROR_ID} role="alert" data-testid="branding-font-error" class="text-sm text-danger">
-			{refusalText}
-		</p>
-	{/if}
+	{#if !pickerRefused}{@render refused()}{/if}
 
 	<p class="text-sm text-ink-muted" data-testid="branding-font-licence">
 		<!-- The permission is said only of a licence known to give it; any other

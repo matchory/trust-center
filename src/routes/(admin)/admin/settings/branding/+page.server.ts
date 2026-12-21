@@ -14,6 +14,7 @@ import {
 import { getConfig } from '#lib/server/config/index.ts';
 import { securityTxtExpiry } from '#lib/server/content/security-txt.ts';
 import { themeIssues, type ThemeIssue } from '#lib/server/content/theme.ts';
+import { MAX_FONT_SOURCE_BYTES } from '#lib/font-faces.ts';
 import { googleFontList } from '#lib/server/content/google-fonts.ts';
 import {
 	applyThemeAssets,
@@ -60,6 +61,7 @@ export const load: PageServerLoad = async () => {
 		// before it is sent rather than after.
 		maxUploadBytes: getConfig().maxUploadBytes,
 		maxFontBytes: MAX_FONT_BYTES,
+		maxFontSourceBytes: MAX_FONT_SOURCE_BYTES,
 		// Not awaited: the page renders at once and the picker fills in when the
 		// list arrives. A cold list is a fetch of about 3 MB from Google, and a
 		// deployment that cannot reach Google waits for the timeout.
@@ -315,7 +317,7 @@ export const actions: Actions = {
 			subjectType: 'setting',
 			subjectId: 'branding',
 			ip: clientIp(event) ?? undefined,
-			meta: { changed: changedFields(branding, current), logoReplaced: false }
+			meta: { changed: changedFields(branding, current) }
 		});
 
 		return { removedFace: key, updatedAt };

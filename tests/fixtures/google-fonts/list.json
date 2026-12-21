@@ -1,0 +1,45 @@
+{
+	"familyMetadataList": [
+		{
+			"family": "Inter",
+			"category": "Sans Serif",
+			"fonts": {
+				"300": {},
+				"400": {},
+				"400i": {},
+				"700": {}
+			},
+			"popularity": 4,
+			"isOpenSource": true
+		},
+		{
+			"family": "Inter Tight",
+			"category": "Sans Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 30,
+			"isOpenSource": true
+		},
+		{
+			"family": "Lora",
+			"category": "Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 20,
+			"isOpenSource": true
+		},
+		{
+			"family": "Roboto Mono",
+			"category": "Monospace",
+			"fonts": {
+				"400": {}
+			},
+			"popularity": 16,
+			"isOpenSource": true
+		}
+	]
+}

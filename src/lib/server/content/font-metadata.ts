@@ -102,15 +102,35 @@ function wghtAxis(fvar: Uint8Array | undefined): { min: number; max: number } | 
 
 const WANTED = new Set(['OS/2', 'fvar']);
 
+/**
+ * Every table of a TrueType, CFF or WOFF 1.0 font, in directory order, with
+ * the sfnt version (`0x00010000` or `OTTO`): what `toWoff2` re-wraps. Null
+ * for anything else, or a file that does not parse.
+ */
+export function sfntParts(bytes: Uint8Array): { flavor: number; tables: Tables } | null {
+	const type = sniffFontType(bytes);
+	try {
+		if (type === 'font/ttf' || type === 'font/otf') {
+			return { flavor: view(bytes).getUint32(0), tables: sfntTables(bytes, null) };
+		}
+		if (type === 'font/woff') {
+			return { flavor: view(bytes).getUint32(4), tables: woffTables(bytes, null) };
+		}
+	} catch {
+		// A read past the end, or zlib's refusal of a stream.
+	}
+	return null;
+}
+
 /** TrueType and CFF alike: a table directory of tag, checksum, offset, length. */
-function sfntTables(bytes: Uint8Array): Tables {
+function sfntTables(bytes: Uint8Array, wanted: Set<string> | null = WANTED): Tables {
 	const data = view(bytes);
 	const count = data.getUint16(4);
 	const tables: Tables = new Map();
 	for (let index = 0; index < count; index++) {
 		const record = 12 + 16 * index;
 		const tag = tagAt(data, record);
-		if (!WANTED.has(tag)) continue;
+		if (wanted && !wanted.has(tag)) continue;
 		tables.set(tag, slice(bytes, data.getUint32(record + 8), data.getUint32(record + 12)));
 	}
 	return tables;
@@ -123,17 +143,19 @@ function slice(bytes: Uint8Array, offset: number, length: number): Uint8Array {
 }
 
 /** WOFF 1.0: the sfnt's tables, each zlib-compressed unless that would not have saved anything. */
-function woffTables(bytes: Uint8Array): Tables {
+function woffTables(bytes: Uint8Array, wanted: Set<string> | null = WANTED): Tables {
 	const data = view(bytes);
 	const count = data.getUint16(12);
 	const tables: Tables = new Map();
+	let total = 0;
 	for (let index = 0; index < count; index++) {
 		const record = 44 + 20 * index;
 		const tag = tagAt(data, record);
-		if (!WANTED.has(tag)) continue;
+		if (wanted && !wanted.has(tag)) continue;
 		const stored = slice(bytes, data.getUint32(record + 4), data.getUint32(record + 8));
 		const length = data.getUint32(record + 12);
-		if (length > MAX_TABLES_BYTES) throw new RangeError('table too large');
+		total += length;
+		if (total > MAX_TABLES_BYTES) throw new RangeError('tables too large');
 		tables.set(
 			tag,
 			stored.length < length
@@ -145,7 +167,7 @@ function woffTables(bytes: Uint8Array): Tables {
 }
 
 /* WOFF2's known-table tags, by the index its directory uses for them (W3C WOFF2 §5.1). */
-const KNOWN_TAGS = [
+export const KNOWN_TAGS = [
 	'cmap',
 	'head',
 	'hhea',
@@ -217,7 +239,7 @@ const KNOWN_TAGS = [
  * transformed, so they are read as they are; only `glyf`, `loca` and `hmtx`
  * can be, and their transformed lengths are what place the tables after them.
  */
-function woff2Tables(bytes: Uint8Array): Tables | null {
+export function woff2Tables(bytes: Uint8Array, wanted: Set<string> | null = WANTED): Tables | null {
 	const data = view(bytes);
 	// A collection holds several fonts, and so several weights: not one face.
 	if (tagAt(data, 4) === 'ttcf') return null;
@@ -263,7 +285,9 @@ function woff2Tables(bytes: Uint8Array): Tables | null {
 	const tables: Tables = new Map();
 	let offset = 0;
 	for (const entry of entries) {
-		if (WANTED.has(entry.tag)) tables.set(entry.tag, slice(stream, offset, entry.length));
+		if (!wanted || wanted.has(entry.tag)) {
+			tables.set(entry.tag, slice(stream, offset, entry.length));
+		}
 		offset += entry.length;
 	}
 	return tables;

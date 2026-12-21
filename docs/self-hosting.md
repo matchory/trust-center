@@ -884,12 +884,15 @@ on its own.
 Choose a family from **Google Fonts**, or upload the font files yourself.
 
 **Google Fonts.** The picker lists Google's open-source families. When you
-save a choice, this server downloads the family's upright faces in the weights
-the portal uses (300 to 700, as far as the family has them) and stores them like
-uploaded files; the settings page then shows a sample from those copies. The
+save a choice, this server downloads the family's faces in the weights the
+portal uses (300 to 700 upright, 400 and 700 italic, as far as the family has
+them), checks them as it checks uploads, and stores them like uploaded files; the settings page then shows a sample from those copies. The
 family list is fetched once a day. If this server cannot reach Google, the
 picker offers the fifty most used families from a list bundled with the
-release, and a download that fails says so; upload the files instead. The
+release, and a download that fails says so; upload the files instead. Families
+no web font can carry (Chinese, Japanese and Korean faces, and any whose file
+is several megabytes) are not offered: upload a subset with the scripts you
+need. Every face, downloaded or uploaded, is stored and served as WOFF2. The
 server's requests go to `fonts.google.com`, `fonts.googleapis.com` and
 `fonts.gstatic.com`, and only to addresses it has checked are public. The
 console and the portal themselves never contact Google. Set
@@ -897,7 +900,8 @@ console and the portal themselves never contact Google. Set
 picker then disappears and upload is the only way.
 
 **Upload.** Drop any number of `woff2`, `woff`, `ttf` or `otf` files at once,
-each at most 1 MB, up to twelve per typeface. Each file's weight and style are
+each at most 4 MB as uploaded and 1 MB once re-wrapped as WOFF2 (a TrueType
+file shrinks to about a third), up to twelve per typeface. Each file's weight and style are
 read from the file itself (`OS/2` and, for a variable font, its `wght` axis),
 so a variable font covers its whole weight range and an italic is used for
 italic text. A file whose weight cannot be read, or that covers a weight and
@@ -1092,6 +1096,16 @@ Postgres is down would restart every replica at once, which cures nothing.
   progress also holds a few short-lived cookies. A visitor who never signs in
   is never given one.
 
+- **Google Fonts, from the server, unless you turn it off.** When someone opens
+  the branding settings page, this server fetches Google's list of font
+  families from `fonts.google.com/metadata/fonts`, about 3 MB of JSON, at most
+  once a day; while Google cannot be reached it asks again at most every ten
+  minutes, and only when that page is opened. Nothing else in the product asks
+  for it. Saving a family from the picker downloads that family's files from
+  `fonts.googleapis.com` and `fonts.gstatic.com` once. The requests carry
+  nothing about your deployment, your staff or your visitors beyond the server's
+  own address and the family's name. `GOOGLE_FONTS_ENABLED=false` stops all of
+  it: the picker disappears and typefaces are uploaded only.
 - **No outbound events unless you configure them.** `EVENT_EGRESS_ENABLED` is
   unset by default, and with it unset nothing is delivered to anywhere, no
   matter what endpoints exist in the database. If you turn it on and add an

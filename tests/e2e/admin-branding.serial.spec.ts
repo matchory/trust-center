@@ -319,6 +319,46 @@ test('the remove button removes the logo after a confirmation, keeping unsaved e
 	await expect(page.getByTestId('admin-org').locator('img')).toHaveCount(0);
 });
 
+test('the Google Fonts picker is a combobox driven from the keyboard', async ({ page }) => {
+	// The e2e server reads Google's list from tests/fixtures/google-fonts/list.json.
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+
+	const picker = page.getByTestId('branding-font-google');
+	await expect(picker).toHaveAttribute('role', 'combobox');
+	const options = page.getByTestId('branding-font-google-option');
+
+	await picker.fill('int');
+	await expect(picker).toHaveAttribute('aria-expanded', 'true');
+	// Most used first, with each family's category.
+	await expect(options).toHaveText([/^Inter\s*Serifenlos$/, /^Inter Tight\s*Serifenlos$/]);
+
+	await picker.press('ArrowDown');
+	await picker.press('ArrowDown');
+	await expect(picker).toHaveAttribute('aria-activedescendant', /-1$/);
+	await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+	await picker.press('ArrowUp');
+	await expect(options.nth(0)).toHaveAttribute('aria-selected', 'true');
+
+	// Enter picks rather than submitting the branding form.
+	const saves: string[] = [];
+	page.on('request', (request) => {
+		if (request.method() === 'POST') saves.push(request.url());
+	});
+	await picker.press('Enter');
+	await expect(picker).toHaveValue('Inter');
+	await expect(page.getByTestId('branding-font-google-chosen')).toContainText('Inter wird beim');
+	await expect(page.locator('input[type=hidden][name=googleFamily]')).toHaveValue('Inter');
+	expect(saves).toEqual([]);
+
+	// Escape closes the list; typing on drops the choice.
+	await picker.fill('Lo');
+	await expect(options).toHaveText([/^Lora/]);
+	await picker.press('Escape');
+	await expect(page.getByTestId('branding-font-google-list')).toBeHidden();
+	await expect(page.locator('input[type=hidden][name=googleFamily]')).toHaveCount(0);
+});
+
 /** Starts a test from no typeface, whatever an earlier one stored. */
 async function clearTypeface() {
 	const [row] = await db.select().from(setting).where(eq(setting.key, 'branding'));
@@ -348,14 +388,15 @@ test('two font files dropped at once are mapped by their own weights, and one is
 		'Das Portal verwendet die Schrift des Produkts.'
 	);
 
-	// Open from the start: the e2e servers run with the Google Fonts picker off
-	// (GOOGLE_FONTS_ENABLED=false), where the upload is the way.
-	await expect(page.getByTestId('branding-font-google')).toHaveCount(0);
-	await expect(page.getByTestId('branding-font-upload-toggle')).toHaveCount(0);
+	// Behind a button, after the picker; the drop target takes focus as it appears.
+	await page.getByTestId('branding-font-upload-toggle').click();
 	const files = page.getByTestId('branding-font-files');
-	await files.setInputFiles([font('fixture-serif-400.woff2'), font('fixture-serif-700.woff2')]);
+	await expect(files).toBeFocused();
+	// A TrueType and a WOFF 1.0 file: both are stored re-wrapped as WOFF2,
+	// which the browser below has to be able to load.
+	await files.setInputFiles([font('fixture-serif-400.ttf'), font('fixture-serif-700.woff')]);
 	await expect(page.getByTestId('branding-font-files-chosen')).toContainText(
-		'fixture-serif-700.woff2'
+		'fixture-serif-700.woff'
 	);
 
 	await submitAndWait(page, 'branding-save', '?/save');
@@ -364,18 +405,20 @@ test('two font files dropped at once are mapped by their own weights, and one is
 	// No weight was named anywhere: both were read from the files.
 	await expect(page.getByTestId('branding-font-face-400')).toContainText('Normal 400');
 	await expect(page.getByTestId('branding-font-face-700')).toContainText('Fett 700');
-	await expect(page.getByTestId('branding-font-face-700')).toContainText('fixture-serif-700.woff2');
+	await expect(page.getByTestId('branding-font-face-700')).toContainText('fixture-serif-700.woff');
 	// The sample is drawn in this Trust Center's own copy of the faces.
 	const sample = page.getByTestId('branding-font-sample');
 	await expect(sample).toBeVisible();
 	await expect
 		.poll(() => sample.evaluate((el) => getComputedStyle(el).fontFamily))
 		.toMatch(/^"?TypefaceSample/);
-	await expect
-		.poll(() =>
-			page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').length)
-		)
-		.toBeGreaterThanOrEqual(2);
+	const sampleFaces = () =>
+		page.evaluate(() =>
+			[...document.fonts]
+				.filter((face) => face.family.includes('TypefaceSample'))
+				.map((face) => face.status)
+		);
+	await expect.poll(sampleFaces).toEqual(['loaded', 'loaded']);
 
 	const css = await (await request.get('/branding.css')).text();
 	expect(css).toMatch(/font-weight: 700;[^}]*url\(\/api\/branding\/font\/700\?v=[0-9a-f]{12}\)/s);
@@ -394,10 +437,12 @@ test('a font file that repeats a stored weight is refused in a sentence naming b
 	await clearTypeface();
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/settings/branding');
+	await page.getByTestId('branding-font-upload-toggle').click();
 	await page.getByTestId('branding-font-files').setInputFiles([font('fixture-serif-400.woff2')]);
 	await submitAndWait(page, 'branding-save', '?/save');
 	await expect(page.getByTestId('branding-font-face-400')).toBeVisible();
 
+	// Still open from the first upload.
 	await page
 		.getByTestId('branding-font-files')
 		.setInputFiles([font('fixture-sans-variable-normal.woff2')]);
