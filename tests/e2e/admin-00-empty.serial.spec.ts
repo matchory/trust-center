@@ -1,0 +1,119 @@
+import { eq } from 'drizzle-orm';
+import { expect, test } from './fixtures';
+import {
+	createControl,
+	createControlGroup,
+	setControlTranslation
+} from '../../src/lib/server/content/controls';
+import { createDb } from '../../src/lib/server/db';
+import { control, controlGroup } from '../../src/lib/server/db/schema';
+import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+
+// Serial and named to sort first: an empty list exists only on the freshly
+// provisioned database, before any other file has seeded what it lists.
+
+test('an empty controls list offers to create the first control', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/controls');
+
+	await expect(page.getByTestId('controls-empty')).toBeVisible();
+	await page.getByTestId('controls-empty-create').click();
+	await expect(page).toHaveURL(/\/de\/admin\/controls\/new$/);
+});
+
+// Every list the console has, on the database before anything was made: each
+// says what its items are for in an empty state of its own, and draws no
+// table — a header row over nothing reads as a broken list, not a new one.
+// The audit log is never empty once somebody has signed in, so its case is a
+// filter that matches nothing, which must not claim the log is new.
+const EMPTY_LISTS = [
+	{ path: '/de/admin/requests', testId: 'requests-empty', title: 'Noch keine Anfragen' },
+	{ path: '/de/admin/grants', testId: 'grants-empty', title: 'Noch keine Freigaben' },
+	{ path: '/de/admin/rules', testId: 'rules-empty', title: 'Noch keine Zugangsregeln' },
+	{ path: '/de/admin/groups', testId: 'groups-empty', title: 'Noch keine Dokumentgruppen' },
+	{ path: '/de/admin/agreements', testId: 'agreements-empty', title: 'Noch keine Vereinbarungen' },
+	{ path: '/de/admin/requesters', testId: 'requesters-empty', title: 'Noch keine Anfragenden' },
+	{ path: '/de/admin/documents', testId: 'documents-empty', title: 'Noch keine Dokumente' },
+	{
+		path: '/de/admin/documents/categories',
+		testId: 'categories-empty',
+		title: 'Noch keine Kategorien'
+	},
+	{
+		path: '/de/admin/certifications',
+		testId: 'certifications-empty',
+		title: 'Noch keine Zertifizierungen'
+	},
+	{
+		path: '/de/admin/controls/groups',
+		testId: 'control-groups-empty',
+		title: 'Noch keine Maßnahmengruppen'
+	},
+	{ path: '/de/admin/posture', testId: 'posture-empty', title: 'Noch keine Aussagen' },
+	{
+		path: '/de/admin/subprocessors',
+		testId: 'subprocessors-empty',
+		title: 'Noch keine Unterauftragsverarbeiter'
+	},
+	{ path: '/de/admin/faq', testId: 'faq-empty', title: 'Noch keine Antworten' },
+	{
+		path: '/de/admin/faq/categories',
+		testId: 'faq-categories-empty',
+		title: 'Noch keine Kategorien'
+	},
+	{ path: '/de/admin/updates', testId: 'updates-empty', title: 'Noch keine Beiträge' },
+	{ path: '/de/admin/labels', testId: 'labels-empty', title: 'Noch keine Merkmale' },
+	{ path: '/de/admin/facts', testId: 'facts-empty', title: 'Noch keine Angaben' },
+	{ path: '/de/admin/api-clients', testId: 'api-clients-empty', title: 'Noch keine API-Clients' },
+	{ path: '/de/admin/agents', testId: 'agents-empty', title: 'Noch keine Agenten verbunden' },
+	{ path: '/de/admin/agents', testId: 'agents-pending-empty', title: 'Nichts zu bestätigen' },
+	{
+		path: '/de/admin/settings/integrations',
+		testId: 'integrations-empty',
+		title: 'Noch keine Endpunkte'
+	},
+	{
+		path: '/de/admin/audit?action=nothing.matches.this',
+		testId: 'audit-no-matches',
+		title: 'Keine passenden Ereignisse'
+	}
+];
+
+test('every empty list says what it is for, with no table', async ({ page }) => {
+	await signInAsAdmin(page);
+
+	for (const list of EMPTY_LISTS) {
+		await gotoAdmin(page, list.path);
+		// The state arriving first, so the absence below is read from the
+		// rendered page rather than from one still loading.
+		await expect(page.getByTestId(list.testId), list.path).toContainText(list.title);
+		await expect(page.locator('table'), list.path).toHaveCount(0);
+	}
+});
+
+// "No more documents" with an empty search is only reachable when every
+// document is linked, and in a shared database that is only certain while
+// there are none at all — which is here, before any other file has seeded one.
+// The control it needs is this test's own, and goes in its `finally`.
+test('the evidence picker says when there is nothing left to link', async ({ page }) => {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const { db, close } = createDb(databaseUrl);
+	let groupId: string | null = null;
+	try {
+		groupId = await createControlGroup(db, { slug: 'empty-picker' });
+		const id = await createControl(db, { slug: 'empty-picker', groupId });
+		await setControlTranslation(db, id, 'de', { title: 'Leerer Picker', description: null });
+
+		await signInAsAdmin(page);
+		await gotoAdmin(page, `/de/admin/controls/${id}`);
+		await page.getByTestId('evidence-add').click();
+		await expect(page.getByTestId('evidence-none-left')).toHaveText('Keine weiteren Dokumente.');
+	} finally {
+		if (groupId) {
+			await db.delete(control).where(eq(control.groupId, groupId));
+			await db.delete(controlGroup).where(eq(controlGroup.id, groupId));
+		}
+		await close();
+	}
+});

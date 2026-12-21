@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -43,5 +44,12 @@
 				{row.purgedAt ? m.admin_requester_purged() : m.admin_requester_active()}
 			</Badge>
 		{/if}
+	{/snippet}
+	{#snippet empty()}
+		<EmptyState
+			data-testid="requesters-empty"
+			title={m.admin_requesters_empty_title()}
+			message={m.admin_requesters_empty_message()}
+		/>
 	{/snippet}
 </DataTable>

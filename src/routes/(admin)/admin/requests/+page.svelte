@@ -1,5 +1,6 @@
 <script lang="ts">
 	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import IdentityCell from '#lib/components/admin/IdentityCell.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -108,9 +109,21 @@
 	{/snippet}
 </PageHeader>
 
+<!-- Only while no request exists at all: an empty segment of a list with
+     requests elsewhere keeps its pills (DataTable's `empty`). Requests come from
+     the portal, so there is no first action to offer here. -->
+{#snippet emptyState()}
+	<EmptyState
+		data-testid="requests-empty"
+		title={m.admin_requests_empty_title()}
+		message={m.admin_requests_empty_message()}
+	/>
+{/snippet}
+
 <DataTable
 	{rows}
 	testIdPrefix="request"
+	empty={data.counts.all === 0 ? emptyState : null}
 	searchText={(row) => [row.email, row.name, row.company, row.status].join(' ')}
 	segments={REQUEST_SEGMENTS.map((value) => ({
 		value,

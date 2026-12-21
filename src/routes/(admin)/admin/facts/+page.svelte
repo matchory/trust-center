@@ -7,6 +7,7 @@
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import { formatDay } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -39,9 +40,21 @@
 <PageHeader title={m.nav_facts()} description={m.admin_facts_intro()} />
 
 {#if data.facts.length === 0}
-	<div data-testid="facts-empty" class="rounded-md border border-line bg-panel">
-		<EmptyState message={m.admin_facts_empty()} />
-	</div>
+	<!-- Facts are only ever reported by an API client, so the first action is
+	     making one. Filled: nothing else on this screen is (A10). -->
+	<EmptyState
+		data-testid="facts-empty"
+		title={m.admin_facts_empty_title()}
+		message={m.admin_facts_empty_message()}
+	>
+		<Button
+			variant="primary"
+			href={localizePath('/admin/api-clients/new', data.locale)}
+			data-testid="facts-empty-create"
+		>
+			{m.admin_facts_empty_action()}
+		</Button>
+	</EmptyState>
 {:else}
 	<DataTable
 		{rows}

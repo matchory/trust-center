@@ -31,7 +31,8 @@
 		aside = null,
 		rowClass = () => '',
 		density = 'default',
-		actions = null
+		actions = null,
+		empty = null
 	}: {
 		rows: readonly Row[];
 		columns: readonly AdminColumn<NoInfer<Row>>[];
@@ -127,6 +128,19 @@
 		 * with none shows nothing. Absent, the table has no such column.
 		 */
 		actions?: ((row: Row) => readonly RowAction[]) | null;
+		/**
+		 * The list's empty state — a title, what the item is for, and the first
+		 * action where the person may take it — rendered **instead of** the bar
+		 * and the table when there are no rows: a header row over nothing, and a
+		 * search box over nothing to search, said the list was broken rather
+		 * than new.
+		 *
+		 * A list whose rows are one segment's passes it only while the whole
+		 * list is empty, since its counts say so and this component cannot. An
+		 * empty segment of a list that has rows elsewhere keeps its bar, so the
+		 * other segments stay one click away, and says so in a line of its own.
+		 */
+		empty?: import('svelte').Snippet | null;
 	} = $props();
 
 	let query = $state('');
@@ -313,183 +327,192 @@
 	</div>
 {/snippet}
 
-{#if !aside && hasBar}
-	{@render bar()}
-{/if}
-
-<!-- The radius lives on this wrapper, not on the table: `rounded` on a <table>
-     does not clip its children, which is why every list view had square corners
-     and a header background overrunning the curve. `overflow-x-auto` rather than
-     `-hidden`: both clip to the curve, but `auto` is the safety net when a
-     table outgrows its card — the audit log did at A9 width in German, because
-     its subject column is sized in `ch` and grew with the type scale; `hidden`
-     sliced it with no way to reach the rest. -->
-<div class="overflow-x-auto rounded-xl border border-line bg-panel">
-	<!-- A1 draws the segments, the count and the way out on one line *inside* the
-	     card, above the column heads. Same markup either way — only where it is
-	     rendered changes, so the pills keep their test ids and their component. -->
-	{#if aside && hasBar}
+{#if rows.length === 0 && empty}
+	{@render empty()}
+{:else}
+	{#if !aside && hasBar}
 		{@render bar()}
 	{/if}
-	<table class="w-full text-left text-sm">
-		<thead class="bg-panel-muted">
-			<tr>
-				{#if expand}
-					<!-- A5 gives the disclosure column no header: the chevron says what it
-					     does, and a label over a 24px column would be the widest thing in
-					     it. -->
-					<th class="w-8 {CELL_X[density]} py-2.5">
-						<span class="sr-only">{m.admin_row_details()}</span>
-					</th>
-				{/if}
-				<!-- The caller's columns, exactly as the body row below iterates them.
-				     TanStack owns the sort *state*, which is what `getColumn` fetches;
-				     going through `getHeaderGroups()` instead meant mapping each header
-				     id back to the column it came from, and two iteration sources for
-				     one table whose only possible difference is a blank header. -->
-				{#each columns as column (column.key)}
-					{@const sortable = column.sortValue ? table.getColumn(column.key) : undefined}
-					{@const sorted = sortable?.getIsSorted() ?? false}
-					<th
-						aria-sort={sorted ? ARIA_SORT[sorted] : sortable ? 'none' : undefined}
-						class="{CELL_X[density]} py-2.5 text-sm font-medium text-ink-muted
-							{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
-					>
-						{#if sortable}
-							{@const Glyph = sorted ? SORT_GLYPH[sorted] : ArrowUpDown}
-							<!-- The accessible name is the header text; the glyph is decoration,
-							     and `aria-sort` on the cell above is what reports the state. -->
-							<button
-								type="button"
-								data-testid="{testIdPrefix}-sort-{column.key}"
-								onclick={sortable.getToggleSortingHandler()}
-								class="inline-flex items-center gap-1"
-							>
-								{column.header}
-								<Glyph size={12} aria-hidden="true" />
-							</button>
-						{:else}
-							{column.header}
+
+	<!-- The radius lives on this wrapper, not on the table: `rounded` on a <table>
+	     does not clip its children, which is why every list view had square corners
+	     and a header background overrunning the curve. `overflow-x-auto` rather than
+	     `-hidden`: both clip to the curve, but `auto` is the safety net when a
+	     table outgrows its card — the audit log did at A9 width in German, because
+	     its subject column is sized in `ch` and grew with the type scale; `hidden`
+	     sliced it with no way to reach the rest. -->
+	<div class="overflow-x-auto rounded-xl border border-line bg-panel">
+		<!-- A1 draws the segments, the count and the way out on one line *inside* the
+		     card, above the column heads. Same markup either way — only where it is
+		     rendered changes, so the pills keep their test ids and their component. -->
+		{#if aside && hasBar}
+			{@render bar()}
+		{/if}
+		{#if rows.length === 0}
+			<!-- An empty segment, or a list that passed no empty state of its own:
+			     no header row over nothing. -->
+			<EmptyState data-testid="{testIdPrefix}-none" message={m.admin_view_empty()} />
+		{:else}
+			<table class="w-full text-left text-sm">
+				<thead class="bg-panel-muted">
+					<tr>
+						{#if expand}
+							<!-- A5 gives the disclosure column no header: the chevron says what it
+							     does, and a label over a 24px column would be the widest thing in
+							     it. -->
+							<th class="w-8 {CELL_X[density]} py-2.5">
+								<span class="sr-only">{m.admin_row_details()}</span>
+							</th>
 						{/if}
-					</th>
-				{/each}
-				{#if actions}
-					<!-- A1, A2 and A4 draw no heading over the action column; a table
-					     still needs one for a screen reader to say what the cells are. -->
-					<th class="{CELL_X[density]} py-2.5">
-						<span class="sr-only">{m.admin_row_actions_header()}</span>
-					</th>
-				{/if}
-			</tr>
-		</thead>
-		<tbody>
-			{#each visible as row (row.id)}
-				<tr
-					data-testid="{testIdPrefix}-{row.id}"
-					class="border-t border-line hover:bg-panel-muted/60 {revealClass} {rowClass(
-						row.original
-					)}"
-				>
-					{#if expand}
-						<td class={CELL_PADDING[density]}>
-							<details data-testid="{testIdPrefix}-details-{row.id}">
-								<summary
-									class="cursor-pointer list-none text-ink-muted
-										[&::-webkit-details-marker]:hidden"
-								>
-									<ChevronRight
-										size={14}
-										aria-hidden="true"
-										class="inline shrink-0 transition-transform [[open]_&]:rotate-90"
-									/>
-									<span class="sr-only">{m.admin_row_details()}</span>
-								</summary>
-							</details>
-						</td>
-					{/if}
-					{#each columns as column (column.key)}
-						<td
-							class="{CELL_PADDING[density]} align-middle text-ink
-								{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
+						<!-- The caller's columns, exactly as the body row below iterates them.
+						     TanStack owns the sort *state*, which is what `getColumn` fetches;
+						     going through `getHeaderGroups()` instead meant mapping each header
+						     id back to the column it came from, and two iteration sources for
+						     one table whose only possible difference is a blank header. -->
+						{#each columns as column (column.key)}
+							{@const sortable = column.sortValue ? table.getColumn(column.key) : undefined}
+							{@const sorted = sortable?.getIsSorted() ?? false}
+							<th
+								aria-sort={sorted ? ARIA_SORT[sorted] : sortable ? 'none' : undefined}
+								class="{CELL_X[density]} py-2.5 text-sm font-medium text-ink-muted
+									{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
+							>
+								{#if sortable}
+									{@const Glyph = sorted ? SORT_GLYPH[sorted] : ArrowUpDown}
+									<!-- The accessible name is the header text; the glyph is decoration,
+									     and `aria-sort` on the cell above is what reports the state. -->
+									<button
+										type="button"
+										data-testid="{testIdPrefix}-sort-{column.key}"
+										onclick={sortable.getToggleSortingHandler()}
+										class="inline-flex items-center gap-1"
+									>
+										{column.header}
+										<Glyph size={12} aria-hidden="true" />
+									</button>
+								{:else}
+									{column.header}
+								{/if}
+							</th>
+						{/each}
+						{#if actions}
+							<!-- A1, A2 and A4 draw no heading over the action column; a table
+							     still needs one for a screen reader to say what the cells are. -->
+							<th class="{CELL_X[density]} py-2.5">
+								<span class="sr-only">{m.admin_row_actions_header()}</span>
+							</th>
+						{/if}
+					</tr>
+				</thead>
+				<tbody>
+					{#each visible as row (row.id)}
+						<tr
+							data-testid="{testIdPrefix}-{row.id}"
+							class="border-t border-line hover:bg-panel-muted/60 {revealClass} {rowClass(
+								row.original
+							)}"
 						>
-							{#if column.cell}{@render column.cell(row.original)}
-							{:else if cell}{@render cell(row.original, column.key)}{/if}
-						</td>
-					{/each}
-					{#if actions}
-						{@const list = actions(row.original)}
-						<td class="{CELL_PADDING[density]} text-right align-middle whitespace-nowrap">
-							{#if list.length === 1}
-								{@render lone(list[0]!)}
-							{:else if list.length > 1}
-								<RowMenu testId="{testIdPrefix}-actions-{row.id}">
-									{#each list as item (item.testId)}{@render menuItem(item)}{/each}
-								</RowMenu>
+							{#if expand}
+								<td class={CELL_PADDING[density]}>
+									<details data-testid="{testIdPrefix}-details-{row.id}">
+										<summary
+											class="cursor-pointer list-none text-ink-muted
+												[&::-webkit-details-marker]:hidden"
+										>
+											<ChevronRight
+												size={14}
+												aria-hidden="true"
+												class="inline shrink-0 transition-transform [[open]_&]:rotate-90"
+											/>
+											<span class="sr-only">{m.admin_row_details()}</span>
+										</summary>
+									</details>
+								</td>
 							{/if}
-						</td>
-					{/if}
-				</tr>
-				{#if expand}
-					<!-- Hidden until the row above is open. `display: none` rather than
-					     `hidden`, so the rule that reveals it can set `table-row` — a
-					     `<tr>` given `display: block` by a utility stops participating in
-					     the table's column widths. -->
-					<tr data-testid="{testIdPrefix}-{row.id}-expanded" class="hidden border-t border-line">
-						<td colspan={columnSpan} class="bg-panel-muted/40 px-3 py-2.5">
-							{@render expand(row.original)}
-						</td>
-					</tr>
-				{/if}
-				{#if problem && hasProblem(row.original)}
-					<!-- `-problem`, not the row's own id: `DataTable` composes row ids as
-					     `{testIdPrefix}-{row.id}` with no `-row-` segment, so reusing it
-					     would make every existing row assertion a strict-mode violation
-					     across four spec files. -->
-					<tr data-testid="{testIdPrefix}-{row.id}-problem" class="border-t border-line">
-						<!-- `columns.length` counts hidden (`hideBelow`) columns too, so at a
-						     narrow viewport this colspan can exceed the columns the row above
-						     actually renders. Measured in Chromium (this repo's only e2e
-						     target — no `devices`/`browserName` override in
-						     playwright.config.ts): a `display:none` cell generates no
-						     table-cell box, so it does not enter the table's column count,
-						     and a colspan requesting more columns than the table has is
-						     clamped to the table's real column count — no phantom column, and
-						     this cell's rendered width matched the data row's exactly at both
-						     3-of-5 and 5-of-5 visible columns. `columns.length` is already the
-						     correct static upper bound; nothing to clamp by hand. -->
-						<td colspan={columnSpan} class="px-3 py-2.5">{@render problem(row.original)}</td>
-					</tr>
-				{/if}
-			{:else}
-				<tr class="border-t border-line">
-					<!-- Same over-large-colspan question as the problem row above, and the
-					     same measured answer: the browser clamps it to the table's real
-					     (rendered) column count, so `columns.length` needs no adjustment
-					     for `hideBelow`. -->
-					<td colspan={columnSpan}>
-						{#if rows.length > 0}
-							<!-- Filtered-empty. The header above stays, which is A10's
-							     point: it says the columns still exist and the list is not
-							     broken. -->
-							<p
-								data-testid="{testIdPrefix}-no-matches"
-								class="px-4 py-6 text-center text-base text-ink-muted"
-							>
-								{m.admin_no_matches({ query })}
-								<button
-									type="button"
-									class="text-accent underline underline-offset-4"
-									onclick={() => (query = '')}
+							{#each columns as column (column.key)}
+								<td
+									class="{CELL_PADDING[density]} align-middle text-ink
+										{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
 								>
-									{m.admin_clear_search()}
-								</button>
-							</p>
-						{:else}
-							<EmptyState message={m.admin_no_entries()} />
+									{#if column.cell}{@render column.cell(row.original)}
+									{:else if cell}{@render cell(row.original, column.key)}{/if}
+								</td>
+							{/each}
+							{#if actions}
+								{@const list = actions(row.original)}
+								<td class="{CELL_PADDING[density]} text-right align-middle whitespace-nowrap">
+									{#if list.length === 1}
+										{@render lone(list[0]!)}
+									{:else if list.length > 1}
+										<RowMenu testId="{testIdPrefix}-actions-{row.id}">
+											{#each list as item (item.testId)}{@render menuItem(item)}{/each}
+										</RowMenu>
+									{/if}
+								</td>
+							{/if}
+						</tr>
+						{#if expand}
+							<!-- Hidden until the row above is open. `display: none` rather than
+							     `hidden`, so the rule that reveals it can set `table-row` — a
+							     `<tr>` given `display: block` by a utility stops participating in
+							     the table's column widths. -->
+							<tr
+								data-testid="{testIdPrefix}-{row.id}-expanded"
+								class="hidden border-t border-line"
+							>
+								<td colspan={columnSpan} class="bg-panel-muted/40 px-3 py-2.5">
+									{@render expand(row.original)}
+								</td>
+							</tr>
 						{/if}
-					</td>
-				</tr>
-			{/each}
-		</tbody>
-	</table>
-</div>
+						{#if problem && hasProblem(row.original)}
+							<!-- `-problem`, not the row's own id: `DataTable` composes row ids as
+							     `{testIdPrefix}-{row.id}` with no `-row-` segment, so reusing it
+							     would make every existing row assertion a strict-mode violation
+							     across four spec files. -->
+							<tr data-testid="{testIdPrefix}-{row.id}-problem" class="border-t border-line">
+								<!-- `columns.length` counts hidden (`hideBelow`) columns too, so at a
+								     narrow viewport this colspan can exceed the columns the row above
+								     actually renders. Measured in Chromium (this repo's only e2e
+								     target — no `devices`/`browserName` override in
+								     playwright.config.ts): a `display:none` cell generates no
+								     table-cell box, so it does not enter the table's column count,
+								     and a colspan requesting more columns than the table has is
+								     clamped to the table's real column count — no phantom column, and
+								     this cell's rendered width matched the data row's exactly at both
+								     3-of-5 and 5-of-5 visible columns. `columns.length` is already the
+								     correct static upper bound; nothing to clamp by hand. -->
+								<td colspan={columnSpan} class="px-3 py-2.5">{@render problem(row.original)}</td>
+							</tr>
+						{/if}
+					{:else}
+						<tr class="border-t border-line">
+							<!-- Same over-large-colspan question as the problem row above, and the
+							     same measured answer: the browser clamps it to the table's real
+							     (rendered) column count, so `columns.length` needs no adjustment
+							     for `hideBelow`. -->
+							<td colspan={columnSpan}>
+								<!-- Filtered-empty: there are rows and the search hid them all. The
+								     header above stays, which is A10's point: it says the columns
+								     still exist and the list is not broken. -->
+								<p
+									data-testid="{testIdPrefix}-no-matches"
+									class="px-4 py-6 text-center text-base text-ink-muted"
+								>
+									{m.admin_no_matches({ query })}
+									<button
+										type="button"
+										class="text-accent underline underline-offset-4"
+										onclick={() => (query = '')}
+									>
+										{m.admin_clear_search()}
+									</button>
+								</p>
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	</div>
+{/if}

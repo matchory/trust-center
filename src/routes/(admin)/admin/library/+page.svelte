@@ -42,7 +42,8 @@
 	{#if data.answers.length === 0}
 		<EmptyState
 			data-testid="library-empty"
-			message={data.searched ? m.admin_library_no_match() : m.admin_library_empty()}
+			title={data.searched ? null : m.admin_library_empty_title()}
+			message={data.searched ? m.admin_library_no_match() : m.admin_library_empty_message()}
 		/>
 	{:else}
 		<ul class="grid gap-3">

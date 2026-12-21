@@ -2,6 +2,7 @@
 	import { nameOf } from '#lib/admin/names.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -48,5 +49,21 @@
 		{:else if key === 'publishedAt'}
 			{post.publishedAt ? formatDate(post.publishedAt, data.locale) : '—'}
 		{/if}
+	{/snippet}
+	{#snippet empty()}
+		<EmptyState
+			data-testid="updates-empty"
+			title={m.admin_updates_empty_title()}
+			message={m.admin_updates_empty_message()}
+		>
+			<!-- Secondary: the header's "New" is the screen's one filled button (A10). -->
+			<Button
+				variant="secondary"
+				href={localizePath('/admin/updates/new', data.locale)}
+				data-testid="updates-empty-create"
+			>
+				{m.admin_updates_empty_action()}
+			</Button>
+		</EmptyState>
 	{/snippet}
 </DataTable>

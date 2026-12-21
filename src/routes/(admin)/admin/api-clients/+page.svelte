@@ -71,9 +71,20 @@
 {/snippet}
 
 {#if data.principals.length === 0}
-	<div data-testid="api-clients-empty" class="rounded-md border border-line bg-panel">
-		<EmptyState message={m.admin_api_clients_empty()} />
-	</div>
+	<EmptyState
+		data-testid="api-clients-empty"
+		title={m.admin_api_clients_empty_title()}
+		message={m.admin_api_clients_empty_message()}
+	>
+		<!-- Secondary: the header's "New" is the screen's one filled button (A10). -->
+		<Button
+			variant="secondary"
+			href={localizePath('/admin/api-clients/new', data.locale)}
+			data-testid="api-clients-empty-create"
+		>
+			{m.admin_api_clients_empty_action()}
+		</Button>
+	</EmptyState>
 {:else}
 	<DataTable
 		rows={data.principals}

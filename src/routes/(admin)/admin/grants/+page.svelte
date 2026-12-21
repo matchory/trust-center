@@ -2,6 +2,7 @@
 	import { nameOf } from '#lib/admin/names.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import IdentityCell from '#lib/components/admin/IdentityCell.svelte';
 	import GrantStateBadge from '#lib/components/admin/GrantStateBadge.svelte';
 	import Notice from '#lib/components/ui/Notice.svelte';
@@ -97,9 +98,29 @@
 	{/snippet}
 </PageHeader>
 
+<!-- Only while no grant exists at all: an empty segment of a list with grants
+     elsewhere keeps its pills (DataTable's `empty`). -->
+{#snippet emptyState()}
+	<EmptyState
+		data-testid="grants-empty"
+		title={m.admin_grants_empty_title()}
+		message={m.admin_grants_empty_message()}
+	>
+		<!-- Secondary: the header's "Invite" is the screen's one filled button (A10). -->
+		<Button
+			variant="secondary"
+			href={localizePath('/admin/grants/new', data.locale)}
+			data-testid="grants-empty-create"
+		>
+			{m.admin_grants_empty_action()}
+		</Button>
+	</EmptyState>
+{/snippet}
+
 <DataTable
 	rows={data.grants}
 	testIdPrefix="grant"
+	empty={data.counts.all === 0 ? emptyState : null}
 	searchText={(row) => [row.email, row.name, row.company, row.displayState].join(' ')}
 	segments={GRANT_SEGMENTS.map((value) => ({
 		value,

@@ -9,6 +9,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -88,6 +89,13 @@
 			{/if}
 		</li>
 	{:else}
-		<li class="p-4 text-ink-muted">{m.admin_no_entries()}</li>
+		<!-- The form above is the first action, so the state has none of its own. -->
+		<li>
+			<EmptyState
+				data-testid="faq-categories-empty"
+				title={m.admin_faq_categories_empty_title()}
+				message={m.admin_faq_categories_empty_message()}
+			/>
+		</li>
 	{/each}
 </ul>

@@ -6,6 +6,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
 	import { auditSubjectSentence } from '#lib/admin/audit-subject.ts';
 	import { formatDateTime } from '#lib/format.ts';
@@ -203,9 +204,28 @@
      and keyset-paginated, so a client-side box narrows the hundred rows in the
      payload while looking like it searches 1,204 events. The filter above is the
      search, and it is in the URL. -->
+<!-- A filter, or a cursor past either end, that leaves nothing says so rather
+     than claiming the log is new. -->
+{#snippet emptyState()}
+	{#if Object.values(data.filter).some(Boolean) || page.url.searchParams.has('before') || page.url.searchParams.has('after')}
+		<EmptyState
+			data-testid="audit-no-matches"
+			title={m.admin_audit_no_matches_title()}
+			message={m.admin_audit_no_matches_message()}
+		/>
+	{:else}
+		<EmptyState
+			data-testid="audit-empty"
+			title={m.admin_audit_empty_title()}
+			message={m.admin_audit_empty_message()}
+		/>
+	{/if}
+{/snippet}
+
 <DataTable
 	rows={data.events}
 	testIdPrefix="audit"
+	empty={emptyState}
 	density="dense"
 	expand={expanded}
 	columns={[

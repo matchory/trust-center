@@ -2,6 +2,7 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import Notice from '#lib/components/ui/Notice.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -71,5 +72,21 @@
 		{:else if key === 'link'}{postureLinkSummary(item, data.documentTitles, data.locale)}
 		{:else if key === 'published'}{item.published ? '✓' : '—'}
 		{:else if key === 'position'}{item.position}{/if}
+	{/snippet}
+	{#snippet empty()}
+		<EmptyState
+			data-testid="posture-empty"
+			title={m.admin_posture_empty_title()}
+			message={m.admin_posture_empty_message()}
+		>
+			<!-- Secondary: the header's "New" is the screen's one filled button (A10). -->
+			<Button
+				variant="secondary"
+				href={localizePath('/admin/posture/new', data.locale)}
+				data-testid="posture-empty-create"
+			>
+				{m.admin_posture_empty_action()}
+			</Button>
+		</EmptyState>
 	{/snippet}
 </DataTable>

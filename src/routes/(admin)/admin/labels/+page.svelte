@@ -72,9 +72,12 @@
 {/if}
 
 {#if data.labels.length === 0}
-	<div data-testid="labels-empty" class="rounded-md border border-line bg-panel">
-		<EmptyState message={m.admin_labels_empty()} />
-	</div>
+	<!-- No action of its own: the form above is where the first label is made. -->
+	<EmptyState
+		data-testid="labels-empty"
+		title={m.admin_labels_empty_title()}
+		message={m.admin_labels_empty_message()}
+	/>
 {:else}
 	<DataTable
 		{rows}

@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import { staffRoleLabel } from '#lib/admin/words.ts';
@@ -45,7 +46,13 @@
 			</p>
 		{/if}
 		{#if data.pending.length === 0}
-			<p class="text-sm text-ink-muted">{m.admin_agents_pending_none()}</p>
+			<!-- The sentence only for the roles it is true of: a contributor's
+			     agent has no tool that waits, as the intro above says. -->
+			<EmptyState
+				data-testid="agents-pending-empty"
+				title={m.admin_agents_pending_none()}
+				message={data.staff.role === 'contributor' ? null : m.admin_agents_pending_empty_message()}
+			/>
 		{:else}
 			<ul class="divide-y text-sm">
 				{#each data.pending as action (action.id)}
@@ -104,7 +111,13 @@
 <section>
 	<Panel title={m.admin_agents_connected()}>
 		{#if data.grants.length === 0}
-			<p class="text-sm text-ink-muted">{m.admin_agents_none()}</p>
+			<!-- No action: an agent is connected from the agent, which then asks
+			     the person here for access. -->
+			<EmptyState
+				data-testid="agents-empty"
+				title={m.admin_agents_empty_title()}
+				message={m.admin_agents_empty_message()}
+			/>
 		{:else}
 			<ul class="divide-y text-sm">
 				{#each data.grants as grant (grant.id)}

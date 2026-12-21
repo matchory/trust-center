@@ -8,6 +8,7 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -38,20 +39,27 @@
 	</Panel>
 </form>
 
-<ul class="divide-y rounded border border-line bg-panel">
-	{#each data.groups as group (group.id)}
-		<li class="flex flex-wrap items-center gap-3 p-4" data-testid="group-row-{group.slug}">
-			<a
-				href={localizePath(`/admin/groups/${group.id}`, data.locale)}
-				class="font-medium underline"
-			>
-				{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
-			</a>
-			<span data-testid="group-member-count" class="text-sm text-ink-muted">
-				{m.admin_group_members_count({ count: group.documentCount })}
-			</span>
-		</li>
-	{:else}
-		<li class="p-4 text-ink-muted">{m.admin_no_entries()}</li>
-	{/each}
-</ul>
+{#if data.groups.length === 0}
+	<!-- No action of its own: the form above is where the first group is made. -->
+	<EmptyState
+		data-testid="groups-empty"
+		title={m.admin_groups_empty_title()}
+		message={m.admin_groups_empty_message()}
+	/>
+{:else}
+	<ul class="divide-y rounded border border-line bg-panel">
+		{#each data.groups as group (group.id)}
+			<li class="flex flex-wrap items-center gap-3 p-4" data-testid="group-row-{group.slug}">
+				<a
+					href={localizePath(`/admin/groups/${group.id}`, data.locale)}
+					class="font-medium underline"
+				>
+					{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
+				</a>
+				<span data-testid="group-member-count" class="text-sm text-ink-muted">
+					{m.admin_group_members_count({ count: group.documentCount })}
+				</span>
+			</li>
+		{/each}
+	</ul>
+{/if}

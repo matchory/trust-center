@@ -38,10 +38,12 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 		expect(text.trim()).toBe('staff.login.succeeded');
 	}
 
-	// A filter matching nothing empties the table rather than erroring.
+	// A filter matching nothing says so, rather than claiming the log is new,
+	// and draws no table over nothing.
 	await gotoAdmin(page, '/de/admin/audit?action=nothing.matches.this');
+	await expect(page.getByTestId('audit-no-matches')).toContainText('Keine passenden Ereignisse');
 	await expect(page.getByTestId(/^audit-action-/)).toHaveCount(0);
-	await expect(page.getByText('Noch keine Einträge.')).toBeVisible();
+	await expect(page.locator('table')).toHaveCount(0);
 });
 
 test('the log pages forward again, and the newest page offers no Newer', async ({ page }) => {
