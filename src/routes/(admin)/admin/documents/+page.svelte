@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { tick } from 'svelte';
 	import { documentShownIn, documentState } from '#lib/admin/documents.ts';
 	import { DOCUMENT_SEGMENTS } from '#lib/admin-types.ts';
@@ -146,6 +147,12 @@
 		(form?.field === 'pinned' && form?.message === 'precondition') ||
 			form?.field === 'expectedOrder'
 	);
+	// A refused action reloads nothing by itself, and the pins on screen are
+	// the stale ones that were refused: read them again, so the page shows the
+	// pins as they stand while the refusal says why.
+	$effect(() => {
+		if (refusedPins) void invalidateAll();
+	});
 	// What the page loaded, posted with every pin list so a stale tab is refused.
 	let expectedPins = $derived(data.pinned.map((row) => ({ name: 'expectedOrder', value: row.id })));
 	// A list sent past five: the page refuses that before posting it, so this
