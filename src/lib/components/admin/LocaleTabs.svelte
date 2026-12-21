@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { CircleCheck } from '@lucide/svelte';
+	import { CircleAlert, CircleCheck } from '@lucide/svelte';
+	import Badge from '#lib/components/ui/Badge.svelte';
 	import { endonym } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -51,14 +52,18 @@
 	     show it: "de" is a code an operator has to decode. `lang` so a screen
 	     reader says "Deutsch" as German (WCAG 3.1.2). -->
 	<span lang={locale}>{endonym(locale)}</span>
+	<!-- A state in words is a badge, as every other state in the console is: a
+	     bare "empty" beside the language read as a stray word. Complete is the
+	     glyph alone, the state an operator works towards and needs no reading. -->
 	{#if state.missing === 0}
-		<CircleCheck size={12} class="shrink-0 text-ok" aria-hidden="true" />
+		<CircleCheck size={14} class="shrink-0 text-ok" aria-hidden="true" />
+		<span class="sr-only">{m.admin_locale_complete()}</span>
 	{:else if state.missing === state.total}
-		<span class="text-xs text-ink-muted">{m.admin_locale_empty()}</span>
+		<Badge>{m.admin_locale_empty()}</Badge>
 	{:else}
-		<span class="text-xs text-warn">
+		<Badge tone="warn" icon={CircleAlert}>
 			{m.admin_locale_fields_missing({ count: state.missing })}
-		</span>
+		</Badge>
 	{/if}
 {/snippet}
 
@@ -74,7 +79,7 @@
 			<a
 				href="#locale-pane-{locale}"
 				data-testid="locale-tab-{locale}"
-				class="inline-flex shrink-0 items-center gap-1 border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-ink-muted"
+				class="inline-flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-ink-muted"
 			>
 				{@render chip(locale, state)}
 			</a>
@@ -83,7 +88,7 @@
 				type="button"
 				data-testid="locale-tab-{locale}"
 				onclick={() => (active = locale)}
-				class="inline-flex shrink-0 items-center gap-1 border-b-2 px-3 py-2 text-sm whitespace-nowrap {active ===
+				class="inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm whitespace-nowrap {active ===
 				locale
 					? 'border-ink font-medium'
 					: 'border-transparent text-ink-muted'}"
@@ -118,7 +123,8 @@
 	>
 		{#if layout === 'stacked'}
 			<p class="mb-2 text-xs {state.missing > 0 ? 'text-warn' : 'text-ink-muted'}">
-				<span lang={locale}>{endonym(locale)}</span> · {state.missing === 0
+				<!-- A colon, not a middle dot: the console uses none in a label. -->
+				<span lang={locale}>{endonym(locale)}</span>: {state.missing === 0
 					? m.admin_locale_complete()
 					: m.admin_locale_fields_missing({ count: state.missing })}
 			</p>
