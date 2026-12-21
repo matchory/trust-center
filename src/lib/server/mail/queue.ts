@@ -4,7 +4,7 @@ import { outboundEmail } from '../db/schema';
 import { mailErrorReason } from './errors';
 import { renderTemplate } from './templates';
 import { withSpan } from '../telemetry';
-import type { MailPayload, MailTemplate } from './templates';
+import type { MailContext, MailPayload, MailTemplate } from './templates';
 import type { MailAdapter, MailAttachment, OutgoingMail } from './index';
 import type { StorageAdapter } from '../storage';
 import type { Db } from '../db';
@@ -62,7 +62,13 @@ interface ClaimedRow {
  */
 export async function drainOutbox(
 	db: Db,
-	options: { limit: number; mailer: MailAdapter; from: string; storage: StorageAdapter }
+	options: {
+		limit: number;
+		mailer: MailAdapter;
+		from: string;
+		storage: StorageAdapter;
+		context: MailContext;
+	}
 ): Promise<{ sent: number; failed: number }> {
 	const claimed = await db.transaction(async (tx) => {
 		const rows = (await tx.execute(sql`
@@ -91,13 +97,13 @@ export async function drainOutbox(
 
 	if (claimed.length === 0) return { sent: 0, failed: 0 };
 
-	const { mailer, from, storage } = options;
+	const { mailer, from, storage, context } = options;
 	let sent = 0;
 	let failed = 0;
 
 	for (const row of claimed) {
 		try {
-			const rendered = renderTemplate(row.template, row.locale, row.payload);
+			const rendered = renderTemplate(row.template, row.locale, row.payload, context);
 			// Read before the send, so a missing object fails the row through the
 			// same retry path as an SMTP error. A mail that went out with the
 			// attachment silently dropped would be worse than one that did not go.

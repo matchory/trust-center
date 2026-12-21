@@ -28,6 +28,7 @@ import { seedAgreement, seedRule } from '../setup/fixtures';
 import { refusingSmtpServer } from '../helpers/smtp-refusal';
 import type { Db } from '../../src/lib/server/db';
 import type { StorageAdapter } from '../../src/lib/server/storage';
+import { MAIL_CONTEXT } from '../helpers/mail-context';
 
 const LOCALES = ['de', 'en'];
 
@@ -267,7 +268,8 @@ describe('purgeRequester', () => {
 				limit: 50,
 				mailer: createSmtpMailer(smtp.url),
 				from: 'trust@test.invalid',
-				storage: noStorage
+				storage: noStorage,
+				context: MAIL_CONTEXT
 			});
 
 			const [failed] = await db

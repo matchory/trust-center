@@ -1,5 +1,6 @@
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { getConfig } from '../config';
+import { getBranding } from '../content/branding';
 import { getDb } from '../db/instance';
 import {
 	closeUnacceptedGrants,
@@ -101,14 +102,19 @@ export async function sweepUnverifiedRequests(db: Db, linkTtlMinutes: number): P
 
 /** Drains the outbound queue, resolving the mailer and from-address here. */
 export async function drainMailQueue(db: Db): Promise<void> {
-	const { mail } = getConfig();
+	const { mail, baseUrl, magicLinkTtlMinutes } = getConfig();
 
 	try {
 		await drainOutbox(db, {
 			limit: 25,
 			mailer: getMailer(),
 			from: mail.from,
-			storage: getStorage()
+			storage: getStorage(),
+			context: {
+				organization: (await getBranding(db)).organizationName,
+				baseUrl,
+				linkTtlMinutes: magicLinkTtlMinutes
+			}
 		});
 	} catch (cause) {
 		// A deployment with no SMTP_URL is a valid configuration — `pnpm build`

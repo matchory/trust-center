@@ -31,6 +31,12 @@ vi.mock('../../src/lib/server/storage', () => ({
 	getStorage: () => ({}) as StorageAdapter
 }));
 
+// The drain reads the organisation name to sign each mail; with no database
+// behind the mock, the branding read is the collaborator that answers it.
+vi.mock('../../src/lib/server/content/branding', () => ({
+	getBranding: async () => ({ organizationName: 'Trust Center' })
+}));
+
 const drainOutbox = vi.fn(async () => ({ sent: 0, failed: 0 }));
 
 vi.mock('../../src/lib/server/mail/queue', () => ({

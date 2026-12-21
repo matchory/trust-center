@@ -16,6 +16,10 @@ import {
 	outboundEmail,
 	requester
 } from '../../src/lib/server/db/schema';
+import { drainOutbox } from '../../src/lib/server/mail/queue';
+import type { OutgoingMail } from '../../src/lib/server/mail';
+import type { StorageAdapter } from '../../src/lib/server/storage';
+import { MAIL_CONTEXT } from '../helpers/mail-context';
 
 const LOCALES = ['de', 'en'];
 
@@ -213,6 +217,38 @@ describe('the acceptance nudge and the closing sweep', () => {
 		// Correctness never depended on the sweep — the activation predicate already
 		// excluded this grant. The row is what Phase 5 will count.
 		expect(grantState(row!, new Date())).toBe('unaccepted');
+	});
+});
+
+describe('the reminders as sent', () => {
+	// Both used to send the reader to "our Trust Center" with no link, and the
+	// acceptance nudge is the one mail that rescues a grant before it lapses.
+	it('carry a link to where the reader acts, and name who sent them', async () => {
+		const expiring = await seed({ expiresAt: days(3), locale: 'en' });
+		const unsigned = await seed({ expiresAt: null, acceptanceDueAt: days(2), locale: 'de' });
+		await sendExpiryReminders(db, { reminderDays: REMINDER_DAYS, locales: LOCALES });
+		await sendAcceptanceReminders(db, { reminderDays: 3 });
+
+		const sent: OutgoingMail[] = [];
+		await drainOutbox(db, {
+			limit: 50,
+			from: 'trust-center@test.invalid',
+			storage: {} as StorageAdapter,
+			context: MAIL_CONTEXT,
+			mailer: {
+				async send(mail) {
+					sent.push(mail);
+					return { providerId: 'x' };
+				}
+			}
+		});
+
+		const grantMail = sent.find((mail) => mail.to === expiring.email);
+		const acceptanceMail = sent.find((mail) => mail.to === unsigned.email);
+		expect(grantMail?.text).toContain('https://trust.example/en/request\n');
+		expect(grantMail?.subject).toContain('Acme Test');
+		expect(acceptanceMail?.text).toContain('https://trust.example/de/request?resume=1');
+		expect(acceptanceMail?.subject).toContain('Acme Test');
 	});
 });
 

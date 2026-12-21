@@ -1594,19 +1594,20 @@
 	"documents_valid_until": "Valid until {date}",
 	"documents_version": "Version {version}",
 	"download_confidentiality_notice": "Confidential. Provided under an access grant to the named recipient; do not redistribute.",
-	"mail_acceptance_expiring_body": "You have been given access to documents, but an agreement still needs your consent. Until you agree, the documents stay closed.\n\nThis access lapses on {dueAt}. To read the agreement, request a sign-in link on our Trust Center with this email address.\n\nIf you no longer need the documents, ignore this message and the access lapses on its own.",
+	"mail_acceptance_expiring_body": "You have been given access to documents, but an agreement still needs your consent. Until you agree, the documents stay closed.\n\nThis access lapses on {dueAt}. To read the agreement, request a sign-in link with this email address here:\n{url}\n\nIf you no longer need the documents, ignore this message and the access lapses on its own.",
 	"mail_acceptance_expiring_subject": "One step left before your documents open",
 	"mail_grant_expiring_body": [
 		{
 			"declarations": [
 				"input documentCount",
 				"input expiresAt",
+				"input url",
 				"local documentCountPlural = documentCount: plural"
 			],
 			"selectors": ["documentCountPlural"],
 			"match": {
-				"documentCountPlural=one": "Your access to one document ends on {expiresAt}.\n\nIf you still need it, you can ask for access again on our Trust Center.",
-				"documentCountPlural=other": "Your access to {documentCount} documents ends on {expiresAt}.\n\nIf you still need it, you can ask for access again on our Trust Center."
+				"documentCountPlural=one": "Your access to one document ends on {expiresAt}.\n\nIf you still need it, you can ask for access again on our Trust Center:\n{url}",
+				"documentCountPlural=other": "Your access to {documentCount} documents ends on {expiresAt}.\n\nIf you still need it, you can ask for access again on our Trust Center:\n{url}"
 			}
 		}
 	],
@@ -1635,12 +1636,13 @@
 			"declarations": [
 				"input agreementCount",
 				"input url",
+				"input linkTtlMinutes",
 				"local agreementCountPlural = agreementCount: plural"
 			],
 			"selectors": ["agreementCountPlural"],
 			"match": {
-				"agreementCountPlural=one": "Your request has been approved. Before you can open the documents, please read and accept one agreement.\n\nContinue here:\n{url}\n\nThis link works once and expires shortly.",
-				"agreementCountPlural=other": "Your request has been approved. Before you can open the documents, please read and accept {agreementCount} agreements.\n\nContinue here:\n{url}\n\nThis link works once and expires shortly."
+				"agreementCountPlural=one": "Your request has been approved. Before you can open the documents, please read and accept one agreement.\n\nContinue here:\n{url}\n\nThis link works once and is valid for {linkTtlMinutes} minutes.",
+				"agreementCountPlural=other": "Your request has been approved. Before you can open the documents, please read and accept {agreementCount} agreements.\n\nContinue here:\n{url}\n\nThis link works once and is valid for {linkTtlMinutes} minutes."
 			}
 		}
 	],
@@ -1651,34 +1653,36 @@
 				"input documentCount",
 				"input url",
 				"input expiresAt",
+				"input linkTtlMinutes",
 				"local documentCountPlural = documentCount: plural"
 			],
 			"selectors": ["documentCountPlural"],
 			"match": {
-				"documentCountPlural=one": "Your request has been approved. You have access to one document until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and expires shortly.",
-				"documentCountPlural=other": "Your request has been approved. You have access to {documentCount} documents until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and expires shortly."
+				"documentCountPlural=one": "Your request has been approved. You have access to one document until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and is valid for {linkTtlMinutes} minutes.",
+				"documentCountPlural=other": "Your request has been approved. You have access to {documentCount} documents until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and is valid for {linkTtlMinutes} minutes."
 			}
 		}
 	],
 	"mail_request_approved_subject": "Your documents are ready",
 	"mail_request_denied_body": "We cannot approve your request.\n\n{reason}",
+	"mail_request_denied_body_no_reason": "We cannot approve your request.",
 	"mail_request_denied_subject": "About your document request",
 	"mail_request_question_body": "We have a question about your document request before we can decide on it:\n\n{question}\n\nPlease reply to this email with your answer. Your request stays open in the meantime.",
 	"mail_request_question_body_no_reply": "We have a question about your document request before we can decide on it:\n\n{question}\n\nYour request stays open in the meantime.",
 	"mail_request_question_subject": "A question about your document request",
-	"mail_sign_in_body": "Use this link to open your access page:\n{url}\n\nIt works once and expires shortly.",
+	"mail_sign_in_body": "Use this link to open your access page:\n{url}\n\nIt works once and is valid for {linkTtlMinutes} minutes.",
 	"mail_sign_in_subject": "Your sign-in link",
 	"mail_staff_new_request_body": "A new access request is waiting for your review:\n{url}",
 	"mail_staff_new_request_subject": "New access request",
 	"mail_subscription_already_body": "This address is already subscribed to updates. We changed nothing.\n\nChange topics or unsubscribe:\n{url}",
 	"mail_subscription_already_subject": "You are already subscribed",
-	"mail_subscription_confirm_body": "Please confirm that you would like updates from our Trust Center by email:\n{url}\n\nThe link can be used once and expires after a while. If this was not you, ignore this email — nothing will be sent.",
+	"mail_subscription_confirm_body": "Please confirm that you would like updates from our Trust Center by email:\n{url}\n\nThe link can be used once and is valid for {linkTtlMinutes} minutes. If this was not you, ignore this email — nothing will be sent.",
 	"mail_subscription_confirm_subject": "Confirm your subscription to updates",
 	"mail_subscription_notice_body": "New in our Trust Center ({count}):\n\n{items}\n\nChange topics or unsubscribe:\n{url}",
 	"mail_subscription_notice_fallback": "in another language",
 	"mail_subscription_notice_fallback_named": "only available in {language}",
 	"mail_subscription_notice_subject": "New in our Trust Center",
-	"mail_verify_request_body": "You asked for access to documents on our Trust Center.\n\nConfirm your email address to continue:\n{url}\n\nThis link works once and expires shortly. If you did not make this request, ignore this message — nothing happens until the link is used.",
+	"mail_verify_request_body": "You asked for access to documents on our Trust Center.\n\nConfirm your email address to continue:\n{url}\n\nThis link works once and is valid for {linkTtlMinutes} minutes. If you did not make this request, ignore this message — nothing happens until the link is used.",
 	"mail_verify_request_subject": "Confirm your document request",
 	"manage_gone_body": "This address will no longer receive update emails.",
 	"manage_gone_title": "Unsubscribed",

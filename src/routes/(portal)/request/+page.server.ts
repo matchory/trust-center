@@ -224,7 +224,8 @@ export const actions: Actions = {
 				to: parsed.data.email,
 				template: 'verify_request',
 				locale: event.locals.locale,
-				payload: { url }
+				// The lifetime the link was just issued with, so the mail states it.
+				payload: { url, linkTtlMinutes: config.magicLinkTtlMinutes }
 			});
 
 			await recordEvent(db, {
@@ -317,7 +318,7 @@ export const actions: Actions = {
 				// language they last identified themselves in, and it is what the
 				// approval and expiry mails already use.
 				locale: issued.locale,
-				payload: { url }
+				payload: { url, linkTtlMinutes: config.magicLinkTtlMinutes }
 			});
 		}
 
