@@ -78,7 +78,16 @@
 		return () => wide.removeEventListener('change', close);
 	});
 
-	afterNavigate(() => drawer?.close());
+	// Closed on the link's own click, before the router moves focus to the new
+	// page: closing after it would hand focus back to the menu button, so the
+	// next page would start at the menu rather than at its top as any other
+	// navigation does. `afterNavigate` is the fallback for a navigation that
+	// did not come from the drawer's links (back, a redirect).
+	function closeDrawer() {
+		drawer?.close();
+	}
+
+	afterNavigate(closeDrawer);
 </script>
 
 {#snippet navGroups(inDrawer: boolean)}
@@ -106,6 +115,7 @@
 							href={localizePath(section.path, data.locale)}
 							data-testid={inDrawer ? undefined : `admin-nav-${section.path.split('/').pop()}`}
 							aria-current={active ? 'page' : undefined}
+							onclick={inDrawer ? closeDrawer : undefined}
 							class="flex items-center gap-2.5 rounded-lg px-2.5 py-1 text-base whitespace-nowrap
 								{active ? 'bg-accent-surface font-medium text-accent' : 'text-ink hover:bg-panel-muted'}"
 						>
@@ -260,7 +270,7 @@
 <dialog
 	bind:this={drawer}
 	data-testid="admin-drawer"
-	aria-label={m.nav_admin()}
+	aria-label={m.admin_menu()}
 	onclose={() => (drawerOpen = false)}
 	onclick={(event) => event.target === drawer && drawer.close()}
 	class="admin-shell m-0 h-dvh max-h-none w-72 max-w-[85vw] bg-panel text-ink backdrop:bg-canvas/70 backdrop:backdrop-blur-sm"

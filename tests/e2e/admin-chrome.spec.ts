@@ -111,6 +111,9 @@ test.describe('on a small screen', () => {
 		await drawer.getByRole('link', { name: 'Maßnahmen', exact: true }).click();
 		await expect(page).toHaveURL(/\/de\/admin\/controls$/);
 		await expect(drawer).toBeHidden();
+		// The new page starts at its top, as after any navigation, rather than
+		// back at the menu the drawer was opened from.
+		await expect(menu).not.toBeFocused();
 
 		await menu.click();
 		await expect(drawer).toBeVisible();
@@ -144,9 +147,9 @@ test('a published control the portal does not show says so, in its editor and th
 	await withControl({ published: true, status: 'not_applicable' }, async ({ id }) => {
 		await signInAsAdmin(page);
 		await gotoAdmin(page, `/de/admin/controls/${id}`);
-		await expect(page.getByTestId('editor-state')).toHaveText('Veröffentlicht · nicht gezeigt');
+		await expect(page.getByTestId('editor-state')).toHaveText('Veröffentlicht, nicht gezeigt');
 
 		await gotoAdmin(page, '/de/admin/controls');
-		await expect(page.getByTestId(`control-${id}`)).toContainText('Veröffentlicht · nicht gezeigt');
+		await expect(page.getByTestId(`control-${id}`)).toContainText('Veröffentlicht, nicht gezeigt');
 	});
 });
