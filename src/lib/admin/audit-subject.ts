@@ -144,6 +144,9 @@ export const AUDIT_VERB_SENTENCE = {
 	references_set: m.audit_sentence_references_set,
 	framework_refs_set: m.audit_sentence_framework_refs_set,
 	logo_set: m.audit_sentence_logo_set,
+	pinned: m.audit_sentence_pinned,
+	unpinned: m.audit_sentence_unpinned,
+	pins_reordered: m.audit_sentence_pins_reordered,
 	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
 	sign_in_requested: m.audit_sentence_sign_in_requested,
@@ -646,6 +649,11 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document.downloaded': { kind: 'document_file', name: lookup, detail: 'version' },
 	'document_file.uploaded': { kind: 'document_file', name: lookup, detail: 'filename' },
 	'document_file.deleted': { kind: 'document_file', name: lookup },
+	'document.reordered': { kind: 'document_category', name: nameOnly },
+	'document.pinned': { kind: 'document', name: named },
+	'document.unpinned': { kind: 'document', name: named },
+	// About the home page's list, not one document.
+	'document.pins_reordered': { kind: 'document', name: none },
 	// The storage sweep: no row named the objects, so there is nothing to name.
 	'stored_object.deleted': { kind: 'stored_object', name: none, detail: 'objectCount' },
 	'document_category.created': { kind: 'document_category', name: named },
@@ -830,7 +838,9 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	// The same for the list of subprocessors.
 	'subprocessor.reordered': m.audit_sentence_action_subprocessor_reordered,
 	// About the home page's list: what it shows and in which order.
-	'posture.reordered': m.audit_sentence_action_posture_reordered
+	'posture.reordered': m.audit_sentence_action_posture_reordered,
+	// The subject is the category, but what moved is its documents.
+	'document.reordered': m.audit_sentence_action_document_reordered
 };
 
 /**

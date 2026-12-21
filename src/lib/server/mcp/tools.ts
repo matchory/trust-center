@@ -30,6 +30,8 @@ export const MCP_TOOLS: Readonly<Record<string, string>> = {
 	'documents.get': 'documents_get',
 	'documents.create': 'documents_create',
 	'documents.update': 'documents_update',
+	'documents.reorder': 'documents_reorder',
+	'documents.pin': 'documents_pin',
 	'documents.set_translations': 'documents_set_translations',
 	'documents.set_status': 'documents_set_status',
 	'documents.delete': 'documents_delete',

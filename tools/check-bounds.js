@@ -354,6 +354,11 @@ export const NOT_STORED = [
 	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] },
 	// The same for a category's FAQ answers.
 	{ fields: ['answers.reorder:ids', 'answers.reorder:expectedOrder'] },
+	// And for a category's documents.
+	{ fields: ['documents.reorder:ids', 'documents.reorder:expectedOrder'] },
+	// The home page's pinned documents: each becomes a pin position, and the
+	// list last read is compared.
+	{ fields: ['documents.pin:pinned', 'documents.pin:expectedOrder'] },
 	// The same for the whole list of certifications, which has no parent.
 	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] },
 	// And of the subprocessors, which have no parent either.

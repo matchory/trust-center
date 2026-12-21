@@ -237,7 +237,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'categoryId',
 		'tier',
-		'position',
 		'groupIds',
 		'confirmedVia',
 		'confirmedBy',
@@ -269,6 +268,12 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `confirmedVia` when a person confirmed an agent's deletion from a published
 	// document (operations spec §Agent modes).
 	'document_file.deleted': ['documentId', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	// `documents.pin`: one event per document pinned or unpinned, and the
+	// resulting list as a whole (operations spec §Agent modes for the keys).
+	'document.pinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.unpinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.pins_reordered': ['pinned', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	// The storage sweep's run: how many objects no row named, never which.
 	'stored_object.deleted': ['objectCount'],
 	'document_category.created': ['name', 'slug'],

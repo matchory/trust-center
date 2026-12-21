@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, notInArray, sql, type SQL } from 'drizzle-orm';
 import type { DocumentStatus, DocumentTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
@@ -257,6 +257,32 @@ export function listPortalDocuments(
 	return listDocumentsByTier(db, portalDocument(), opts);
 }
 
+/** The home page's places: how many documents may be pinned (spec "Documents: an explicit pin"). */
+export const HOME_DOCUMENTS = 5;
+
+/**
+ * The documents the home page shows: the pinned ones the documents page lists,
+ * in pin order. Taken from that page's own list rather than queried apart, so
+ * the home page can never show a document the documents page would not (a
+ * draft, an unlisted tier, one with no title in the reader's language or the
+ * default one). A pinned document that is not on that list takes no place:
+ * the home page then shows fewer than five.
+ */
+export async function homeDocuments(
+	db: Db,
+	categories: readonly PublicDocumentCategory[]
+): Promise<PublicDocument[]> {
+	const pinned = await db
+		.select({ id: document.id })
+		.from(document)
+		.where(isNotNull(document.pinPosition))
+		.orderBy(asc(document.pinPosition));
+	const listed = new Map(
+		categories.flatMap((category) => category.documents).map((doc) => [doc.id, doc])
+	);
+	return pinned.flatMap((row) => listed.get(row.id) ?? []).slice(0, HOME_DOCUMENTS);
+}
+
 /** One published, public-tier document by slug, or null. */
 export async function getPublicDocument(
 	db: Db,
@@ -276,6 +302,8 @@ export interface AdminDocumentRow {
 	tier: DocumentTier;
 	status: DocumentStatus;
 	position: number;
+	/** The place on the home page, or null when the document is not pinned. */
+	pinPosition: number | null;
 	titles: Record<string, string>;
 	updatedAt: Date;
 }
@@ -323,6 +351,7 @@ export async function listDocumentsForAdmin(db: Db): Promise<AdminDocumentRow[]>
 		tier: row.tier as DocumentTier,
 		status: row.status as DocumentStatus,
 		position: row.position,
+		pinPosition: row.pinPosition,
 		updatedAt: row.updatedAt,
 		titles: Object.fromEntries(
 			(byDocument.get(row.id) ?? []).map((translation) => [translation.locale, translation.title])
@@ -363,6 +392,7 @@ export async function getDocumentForAdmin(db: Db, id: string): Promise<AdminDocu
 		tier: row.tier as DocumentTier,
 		status: row.status as DocumentStatus,
 		position: row.position,
+		pinPosition: row.pinPosition,
 		updatedAt: row.updatedAt,
 		titles: Object.fromEntries(translations.map((t) => [t.locale, t.title])),
 		translations: translations.map((t) => ({
@@ -374,6 +404,14 @@ export async function getDocumentForAdmin(db: Db, id: string): Promise<AdminDocu
 	};
 }
 
+/**
+ * The position after every document of the category: a new document, or one
+ * moved into the category, goes last rather than at 0, where it would sort
+ * among the first by slug, a place nobody chose.
+ */
+const lastIn = (categoryId: string) =>
+	sql<number>`(SELECT coalesce(max(${document.position}) + 1, 0) FROM ${document} WHERE ${document.categoryId} = ${categoryId})`;
+
 export async function createDocument(
 	db: Db,
 	input: { slug: string; categoryId: string; tier?: DocumentTier; position?: number }
@@ -384,7 +422,7 @@ export async function createDocument(
 			slug: input.slug,
 			categoryId: input.categoryId,
 			tier: input.tier ?? 'public',
-			position: input.position ?? 0
+			position: input.position ?? lastIn(input.categoryId)
 		})
 		.returning({ id: document.id });
 
@@ -405,10 +443,58 @@ export async function updateDocument(
 ): Promise<boolean> {
 	const changed = await db
 		.update(document)
-		.set({ ...input, updatedAt: new Date() })
+		.set({
+			...input,
+			updatedAt: new Date(),
+			// Moved into another category, it goes last there; its old place
+			// would sort it among that category's documents by a number from
+			// another list.
+			...(input.categoryId !== undefined &&
+				input.position === undefined && {
+					position: sql`CASE WHEN ${document.categoryId} IS DISTINCT FROM ${sql.param(input.categoryId, document.categoryId)} THEN ${lastIn(input.categoryId)} ELSE ${document.position} END`
+				})
+		})
 		.where(eq(document.id, id))
 		.returning({ id: document.id });
 	return changed.length > 0;
+}
+
+/**
+ * Writes `position = index` for each id, within the category. It does not
+ * touch `updatedAt`: order is the list's, not part of a document's editable
+ * version, so reordering never turns an open editor's save into a stale
+ * conflict.
+ */
+export async function reorderDocuments(
+	db: Db,
+	categoryId: string,
+	ids: readonly string[]
+): Promise<void> {
+	for (const [position, id] of ids.entries()) {
+		await db
+			.update(document)
+			.set({ position })
+			.where(and(eq(document.id, id), eq(document.categoryId, categoryId)));
+	}
+}
+
+/**
+ * Makes `ids` the pinned documents, in that order, and unpins every other.
+ * Like an order, a pin is the list's and not part of a document's version, so
+ * `updatedAt` stays and no open editor goes stale.
+ */
+export async function setDocumentPins(db: Db, ids: readonly string[]): Promise<void> {
+	await db
+		.update(document)
+		.set({ pinPosition: null })
+		.where(
+			ids.length === 0
+				? isNotNull(document.pinPosition)
+				: and(isNotNull(document.pinPosition), notInArray(document.id, [...ids]))
+		);
+	for (const [pinPosition, id] of ids.entries()) {
+		await db.update(document).set({ pinPosition }).where(eq(document.id, id));
+	}
 }
 
 /**

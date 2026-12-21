@@ -2,7 +2,7 @@ import { DEFAULT_ORGANIZATION_NAME } from '#lib/content-types.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listPublicCertifications } from '#lib/server/content/certifications.ts';
 import { listPublicControlGroups } from '#lib/server/content/controls.ts';
-import { listPortalDocuments } from '#lib/server/content/documents.ts';
+import { homeDocuments, listPortalDocuments } from '#lib/server/content/documents.ts';
 import { portalLastUpdated } from '#lib/server/content/last-updated.ts';
 import { listPublicPostureStatements } from '#lib/server/content/posture.ts';
 import { listPublicUpdates } from '#lib/server/content/updates.ts';
@@ -12,8 +12,6 @@ import { firstSentence } from '#lib/markdown/plain.ts';
 import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
 import type { PageServerLoad } from './$types';
 
-/** The register shows the start of the list; the documents page has the rest (spec §6.2). */
-const HOME_DOCUMENTS = 5;
 const HOME_UPDATES = 3;
 
 export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) => {
@@ -41,6 +39,9 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 	]);
 
 	const documents = categories.flatMap((category) => category.documents);
+	// The pinned ones, in pin order; the documents page has every one (spec
+	// "Documents: an explicit pin").
+	const home = await homeDocuments(db, categories);
 	const packFiles = publicPackFiles(categories);
 	const packBytes = packFiles.reduce((sum, file) => sum + file.sizeBytes, 0);
 
@@ -64,7 +65,7 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 				? { ...item, link: null }
 				: item
 		),
-		documents: documents.slice(0, HOME_DOCUMENTS),
+		documents: home,
 		documentCount: documents.length,
 		// The public pack, offered from one file: as on `/access`, the stored
 		// sizes stand in for the archive's, and past the ceiling the route would

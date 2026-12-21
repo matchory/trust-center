@@ -522,6 +522,28 @@ invalid. `updates.get`, `updates.list` and every other `updates.*` answer
 return `subprocessors` in the same shape. The audit events keep
 `subprocessorIds` (every subprocessor named) and add `removedSubprocessorIds`.
 
+**Upgrading to the version where the home page shows pinned documents**
+(migration `0060`): until now the home page showed the first five documents of
+the documents page, and from this version it shows the pinned documents that
+are published, in pin order, five at most. The migration pins the first five
+documents that are published in a listed tier, taken in the documents page's
+order (category order, then the order within the category), counting a
+document only if it has a title in some language and its category a name in
+some language. In every language where each of those five has a title, in that
+language or the default one, and its category a name, the home page does not
+change. In a language where one of them has none, the portal skipped it and a
+document after the fifth filled its place there; that document is no longer on
+the home page, and is still on the documents page. Pin documents and order them
+under **Documents**, in the "On the home page" section. Every pin takes one of
+the five places, whatever the document's status, and only a published one is
+shown. `documents.update` no longer takes `position`: the order within a
+category is `documents.reorder`
+(`PUT /api/v2/document-categories/{categoryId}/documents/order`, MCP tool
+`documents_reorder`), and the home page's documents are `documents.pin`
+(`PUT /api/v2/documents/pins`, MCP tool `documents_pin`). A document moved to
+another category goes last there. The migration writes no audit events: what
+it records is what the home page already showed.
+
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 
@@ -2607,6 +2629,10 @@ library and report gaps, and no other tool is offered to it.
   - changing which posture statements the home page shows, or their order
     there (`posture.reorder`): published means shown, the home page has six
     places, and publishing a seventh is refused rather than queued;
+  - pinning or unpinning a document on the home page, or changing the order of
+    the pinned ones (`documents.pin`): the home page has five places, every pin
+    takes one whatever the document's status, and a sixth is refused rather
+    than queued;
   - setting, moving or clearing an update's publication date, including a
     future one, and changing the kind of an update that has a date, because
     subscribers to that kind may be emailed;
