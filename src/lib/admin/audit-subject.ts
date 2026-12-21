@@ -32,7 +32,9 @@
  * And a fourth non-source: **nothing**. A `label.deleted` declares no keys and
  * its row is gone, so `k.ito deleted a label` is the whole honest sentence.
  */
+import { languageName } from '#lib/i18n/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 import { endpointDisabledReason, scopeTierLabel, staffRoleLabel } from './words';
 import type { AuditVerb } from './audit-tone';
 
@@ -308,7 +310,15 @@ export const DETAIL = {
 	locales: {
 		metaKey: 'locales',
 		render: (value: unknown, options?: MessageLocale) =>
-			m.audit_detail_locales({ locales: listOf(value) }, options)
+			// Language names in the reader's language, never the stored codes.
+			m.audit_detail_locales(
+				{
+					locales: (Array.isArray(value) ? value : [value])
+						.map((locale) => languageName(String(locale), options?.locale ?? getLocale()))
+						.join(', ')
+				},
+				options
+			)
 	},
 	objectCount: {
 		metaKey: 'objectCount',

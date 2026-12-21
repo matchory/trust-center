@@ -46,12 +46,16 @@ test('an operator purges a requester and the record shows it', async ({ page }) 
 	await expect(page.getByTestId(`requester-state-${person.id}`)).toHaveText('Aktiv');
 
 	await gotoAdmin(page, `/de/admin/requesters/${person.id}`);
-	// The confirm() the button is guarded by; Playwright dismisses dialogs by
-	// default, which would cancel the purge.
-	page.on('dialog', (dialog) => dialog.accept());
+	// The first press only opens the confirmation, which says what is lost.
 	await page.getByTestId('requester-purge').click();
+	await expect(
+		page.getByText('Jetzt löschen? Das lässt sich nicht rückgängig machen.')
+	).toBeVisible();
+	await page.getByTestId('requester-purge-confirm').click();
 
 	await expect(page.getByTestId('requester-detail-state')).toHaveText('Gelöscht');
+	// The record's pieces sit side by side, never joined by a middle dot.
+	await expect(page.locator('main')).not.toContainText('·');
 	// The action is gone with it: a purge is irreversible and not repeatable.
 	await expect(page.getByTestId('requester-purge')).toHaveCount(0);
 

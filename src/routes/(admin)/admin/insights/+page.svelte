@@ -104,7 +104,7 @@
 							{row.domain}
 						</a>
 						<span class="text-ink-muted tabular">
-							{m.admin_dashboard_companies_requests()}: {row.requests} · {m.admin_dashboard_downloads()}:
+							{m.admin_dashboard_companies_requests()}: {row.requests}, {m.admin_dashboard_downloads()}:
 							{row.downloads}
 						</span>
 					</li>

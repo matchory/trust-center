@@ -73,6 +73,11 @@ describe('the audit sentence vocabulary', () => {
 		);
 	});
 
+	it('names the languages a change touched, never their codes', () => {
+		expect(DETAIL.locales.render(['de', 'en'], DE)).toBe('Deutsch, Englisch');
+		expect(DETAIL.locales.render(['de', 'en'], { locale: 'en' })).toBe('German, English');
+	});
+
 	it('names the meta key every detail clause reads', () => {
 		// The clause and the key are declared together so the action map's test
 		// below can check the key against `META_KEYS[action]`. A clause with no key
@@ -548,7 +553,7 @@ describe('the audit sentence', () => {
 		// holds rows written by every version that ever ran — including one whose
 		// action name a later release stopped declaring.
 		expect(auditSubjectSentence(row({ action: 'something.invented' }), STAFF, EN)).toBe(
-			'l.reiter · something.invented'
+			'l.reiter: something.invented'
 		);
 	});
 
