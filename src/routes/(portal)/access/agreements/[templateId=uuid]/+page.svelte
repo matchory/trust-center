@@ -1,11 +1,13 @@
 <script lang="ts">
 	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
+	import { ArrowLeft } from '@lucide/svelte';
 	import AgreementBody from '#lib/components/AgreementBody.svelte';
 	import PortalField from '#lib/components/portal/PortalField.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import { PAGE_HEADER, PORTAL_INPUT_CLASS } from '#lib/components/portal/styles.ts';
 	import Button from '#lib/components/ui/Button.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -27,6 +29,15 @@
 />
 
 <header class={PAGE_HEADER}>
+	<!-- The way back to the documents this agreement opens; nothing in the
+	     navigation is current inside /access. -->
+	<a
+		href={localizePath('/access', data.locale)}
+		data-testid="agreement-back"
+		class="mb-3 inline-flex items-center gap-1 p-small p-link"
+	>
+		<ArrowLeft size={16} aria-hidden="true" />{m.portal_access_title()}
+	</a>
 	<h1 class="p-title {MEASURE}">{data.name}</h1>
 </header>
 
@@ -74,6 +85,7 @@
 						{id}
 						name="typedName"
 						required
+						value={data.requester?.name ?? ''}
 						autocomplete="name"
 						aria-describedby={describedBy}
 						aria-invalid={invalid ? 'true' : undefined}

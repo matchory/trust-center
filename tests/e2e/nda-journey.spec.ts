@@ -98,12 +98,14 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	await awaitHydration(page);
 	await expect(page.getByTestId('grant-pending-acceptance')).toBeVisible();
 	await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
-		'Für 1 Dokument ist eine NDA erforderlich'
+		'Für 1 Dokument ist Ihre Zustimmung zu einer Vereinbarung nötig'
 	);
 	// An inert grant confers nothing, so the document is not offered for
 	// download — but it stays listed as waiting, so the requester can see what
 	// the agreement opens (spec §6.9).
-	await expect(page.getByTestId(`access-waiting-${documentSlug}`)).toContainText('NDA ausstehend');
+	await expect(page.getByTestId(`access-waiting-${documentSlug}`)).toContainText(
+		'Vereinbarung ausstehend'
+	);
 	await expect(page.getByTestId(`access-document-${documentSlug}`)).toHaveCount(0);
 	await expect(page.getByTestId('access-download-all')).toHaveCount(0);
 
@@ -124,6 +126,12 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 
 	await expect(page.getByTestId('agreement-body')).toBeVisible();
 	await expect(page.getByTestId('agreement-accept')).toHaveText('Verbindlich zustimmen');
+	// The agreement's name, a way back, and the name given on the request
+	// already in the signature field, still the signatory's to change.
+	const agreementName = `Vereinbarung ${agreementSlug.slice('vereinbarung-'.length)}`;
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(agreementName);
+	await expect(page.getByTestId('agreement-back')).toHaveAttribute('href', '/de/access');
+	await expect(page.getByTestId('agreement-typed-name')).toHaveValue('E2E Person');
 	await page.getByTestId('agreement-typed-name').fill('Šimon Čech');
 	await submitAndWait(page, 'agreement-accept', `/access/agreements/`);
 	// Where accepting the last agreement lands, with the way back to the documents.
@@ -147,7 +155,7 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	expect(
 		(recordMail[0]!.payload as { attachments?: { filename: string; storageKey: string }[] })
 			.attachments?.[0]
-	).toMatchObject({ filename: 'acceptance.pdf' });
+	).toMatchObject({ filename: `${agreementName} v1 (Zustimmungsnachweis).pdf` });
 
 	// 10. Activation started the clock — now, not at approval, so a week spent
 	//     reading the agreement is not a week of access lost.
@@ -181,6 +189,9 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	const record = await page.request.get(recordHref);
 	expect(record.status()).toBe(200);
 	expect(record.headers()['content-type']).toContain('application/pdf');
+	expect(record.headers()['content-disposition']).toBe(
+		`attachment; filename*=UTF-8''${encodeURIComponent(`${agreementName} v1 (Zustimmungsnachweis).pdf`)}`
+	);
 	expect(await drawnText(await record.body())).toContain('Šimon Čech');
 });
 

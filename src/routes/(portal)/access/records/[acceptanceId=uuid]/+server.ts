@@ -4,6 +4,7 @@ import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { headRefused, refuseForeignNavigation } from '#lib/server/delivery/serve.ts';
 import { ndaAcceptance, ndaTemplate, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
+import { agreementTitles, recordFilename } from '#lib/server/nda/names.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { STORED_BYTES_CSP } from '#lib/server/http/stored-bytes.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
@@ -44,6 +45,7 @@ export const GET: RequestHandler = async (event) => {
 		.select({
 			id: ndaAcceptance.id,
 			storageKey: ndaAcceptance.recordPdfKey,
+			templateId: ndaTemplate.id,
 			slug: ndaTemplate.slug,
 			version: ndaTemplateVersion.version
 		})
@@ -88,7 +90,10 @@ export const GET: RequestHandler = async (event) => {
 		meta: { slug: row.slug, version: row.version }
 	});
 
-	const filename = `${row.slug}-v${row.version}-acceptance.pdf`;
+	// The agreement's title and a word in the reader's language, as the page
+	// lists it: the slug is the operator's internal name.
+	const title = (await agreementTitles(db, [row.templateId], locals.locale)).get(row.templateId)!;
+	const filename = recordFilename(title, row.version, locals.locale);
 
 	return new Response(body, {
 		headers: {

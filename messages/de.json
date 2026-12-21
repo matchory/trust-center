@@ -1729,7 +1729,7 @@
 	"portal_access_shared_with": "Freigegeben für {name} bei {company}.",
 	"portal_access_signed_in_as": "Angemeldet als",
 	"portal_access_status_ready": "Verfügbar",
-	"portal_access_status_waiting": "NDA ausstehend",
+	"portal_access_status_waiting": "Vereinbarung ausstehend",
 	"portal_access_title": "Ihre Dokumente",
 	"portal_access_todo_body": [
 		{
@@ -1746,8 +1746,8 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "Für 1 Dokument ist eine NDA erforderlich",
-				"countPlural=other": "Für {count} Dokumente ist eine NDA erforderlich"
+				"countPlural=one": "Für 1 Dokument ist Ihre Zustimmung zu einer Vereinbarung nötig",
+				"countPlural=other": "Für {count} Dokumente ist Ihre Zustimmung zu einer Vereinbarung nötig"
 			}
 		}
 	],
@@ -1758,6 +1758,8 @@
 	"portal_agreement_back": "Zu Ihren Dokumenten",
 	"portal_agreement_list_title": "Offene Vereinbarungen",
 	"portal_agreement_none": "Keine offenen Vereinbarungen.",
+	"portal_agreement_record_file": "Zustimmungsnachweis",
+	"portal_agreement_untitled": "Vereinbarung",
 	"portal_controls_col_control": "Maßnahme",
 	"portal_controls_col_evidence": "Nachweis",
 	"portal_controls_col_status": "Status",

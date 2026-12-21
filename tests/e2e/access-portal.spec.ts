@@ -21,6 +21,7 @@ import {
 	documentCategory,
 	document,
 	ndaAcceptance,
+	ndaTemplateTranslation,
 	outboundEmail,
 	requester
 } from '../../src/lib/server/db/schema';
@@ -314,6 +315,28 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId('access-lead')).toHaveCount(0);
 	});
 
+	test('an agreement with no name in any language reads as "Agreement", never its slug', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 0, waiting: 1 });
+		seeds.push(seed);
+		await db
+			.delete(ndaTemplateTranslation)
+			.where(eq(ndaTemplateTranslation.templateId, seed.templateId!));
+		await signInAs(db, context, seed.requesterId, 'en');
+
+		await page.goto('/en/access/agreements');
+		const card = page.getByTestId(`agreement-${seed.agreementSlug}`);
+		await expect(card.getByRole('heading', { level: 2 })).toHaveText('Agreement');
+		await expect(page.getByTestId('agreement-back')).toHaveAttribute('href', '/en/access');
+
+		await page.getByTestId(`agreement-open-${seed.agreementSlug}`).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agreement');
+		await expect(page).toHaveTitle(/^Agreement/);
+		await expect(page.getByTestId('agreement-typed-name')).toHaveValue('Julie Moreau');
+	});
+
 	test('nobody accepts an agreement that none of their grants asks for', async ({
 		page,
 		context
@@ -380,7 +403,7 @@ test.describe('your documents (P4)', () => {
 		);
 
 		await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
-			'1 document requires an NDA'
+			'1 document needs your acceptance of an agreement'
 		);
 		await expect(page.getByTestId('access-open-agreements')).toHaveText('Read and accept');
 
@@ -388,7 +411,9 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId(`access-download-${first!.slug}`)).toHaveAccessibleName(
 			`Download PDF, ${first!.title}`
 		);
-		await expect(page.getByTestId(`access-waiting-${waiting!.slug}`)).toContainText('NDA pending');
+		await expect(page.getByTestId(`access-waiting-${waiting!.slug}`)).toContainText(
+			'Agreement pending'
+		);
 		await expect(page.getByTestId(`access-waiting-sign-${waiting!.slug}`)).toHaveAttribute(
 			'href',
 			'/en/access/agreements'

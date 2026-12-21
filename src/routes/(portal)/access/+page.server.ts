@@ -5,14 +5,10 @@ import { grantedDocumentList, waitingDocumentList } from '#lib/server/access/you
 import { BUNDLE_MAX_BYTES } from '#lib/server/delivery/bundle.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { outstandingAgreements } from '#lib/server/nda/acceptance.ts';
+import { agreementTitles } from '#lib/server/nda/names.ts';
 import { acceptanceScope } from '#lib/server/nda/settings.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import {
-	ndaAcceptance,
-	ndaTemplate,
-	ndaTemplateTranslation,
-	ndaTemplateVersion
-} from '#lib/server/db/schema/index.ts';
+import { ndaAcceptance, ndaTemplate, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -43,24 +39,26 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		.select({
 			acceptanceId: ndaAcceptance.id,
 			acceptedAt: ndaAcceptance.acceptedAt,
+			templateId: ndaTemplate.id,
 			slug: ndaTemplate.slug,
-			version: ndaTemplateVersion.version,
-			name: ndaTemplateTranslation.name
+			version: ndaTemplateVersion.version
 		})
 		.from(ndaAcceptance)
 		.innerJoin(ndaTemplateVersion, eq(ndaTemplateVersion.id, ndaAcceptance.versionId))
 		.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
-		.leftJoin(
-			ndaTemplateTranslation,
-			and(
-				eq(ndaTemplateTranslation.templateId, ndaTemplate.id),
-				eq(ndaTemplateTranslation.locale, locals.locale)
-			)
-		)
 		.where(and(eq(ndaAcceptance.requesterId, requester.id), isNotNull(ndaAcceptance.recordPdfKey)))
 		.orderBy(desc(ndaAcceptance.acceptedAt));
 
-	const acceptanceRecords = records.map((row) => ({ ...row, name: row.name ?? row.slug }));
+	// Named as the agreement page names them; the slug only keys the test ids.
+	const titles = await agreementTitles(
+		db,
+		[...new Set(records.map((row) => row.templateId))],
+		locals.locale
+	);
+	const acceptanceRecords = records.map((row) => ({
+		...row,
+		name: titles.get(row.templateId)!
+	}));
 
 	// Listed only while something is left to sign: these rows link to the
 	// agreements page, and with nothing outstanding that page has nothing on it.
