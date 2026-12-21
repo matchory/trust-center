@@ -18,12 +18,15 @@
 	 * it is listed already, and whether it was announced is the announcement
 	 * badge's to say, so the two must never contradict each other.
 	 *
+	 * `scheduled` is an update whose date is still ahead: it appears by itself
+	 * on that day, which `date` names, already formatted.
+	 *
 	 * `restricted` is an FAQ answer published on a gated tier: the portal's FAQ
 	 * page lists public answers only, so it is on no public page, by design
 	 * rather than by a fault, and is not worded or coloured as one.
 	 */
 	type ContentState =
-		'draft' | 'published' | 'hidden' | 'untranslated' | 'announced' | 'restricted';
+		'draft' | 'published' | 'hidden' | 'untranslated' | 'announced' | 'scheduled' | 'restricted';
 
 	let {
 		state,
@@ -35,6 +38,7 @@
 		draft: () => m.admin_content_state_draft(),
 		published: () => m.admin_content_state_published(),
 		announced: () => m.admin_content_state_announced({ date }),
+		scheduled: () => m.admin_content_state_scheduled({ date }),
 		hidden: () => m.admin_content_state_hidden(),
 		restricted: () => m.admin_content_state_restricted(),
 		untranslated: () => m.admin_content_state_untranslated()
@@ -44,6 +48,7 @@
 		draft: 'neutral',
 		published: 'ok',
 		announced: 'info',
+		scheduled: 'info',
 		hidden: 'warn',
 		restricted: 'info',
 		untranslated: 'warn'
@@ -53,6 +58,7 @@
 		draft: null,
 		published: CircleCheck,
 		announced: CalendarClock,
+		scheduled: CalendarClock,
 		hidden: EyeOff,
 		restricted: Lock,
 		untranslated: Globe

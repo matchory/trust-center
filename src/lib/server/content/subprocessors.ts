@@ -1,4 +1,5 @@
 import { and, asc, eq, exists, inArray, sql } from 'drizzle-orm';
+import type { AnnouncedChange } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { livePost } from './updates';
 import type { Db } from '../db';
@@ -178,53 +179,35 @@ export interface AdminSubprocessor extends Omit<NewSubprocessor, 'position'> {
 export type NoticeCoverage = 'addition-unannounced' | 'removal-unannounced' | null;
 
 /**
- * Whether a subprocessor change has an announcement behind it (spec §7).
- * Computed from `published`, `started_at`, `ended_at` and the live covering
- * posts — no new state and no new timestamps.
+ * Whether a subprocessor change has an announcement behind it (spec §7):
+ * whether some live update names it as an addition, and, once it has an end,
+ * whether some live update names it as a removal (owner decision 2026-12-21,
+ * "record what each post announces"). No date windows: an announcement made
+ * weeks ahead of a start is exactly the notice a processing agreement asks
+ * for, and only the post says which of the two changes it is about.
  *
  * Deliberately not driven by `updated_at`: that column bumps on any edit, so a
  * typo fix in a hosting provider's name would raise a notice warning, and a
  * warning that fires on noise is one nobody reads (P4.10).
  *
- * `coveringPublishedAt` must already be filtered to LIVE posts — published_at
- * not null and not in the future. A draft or scheduled post is not coverage:
- * nobody has been told yet, and a warning that cleared the moment an
- * announcement was *written* would clear before the obligation is discharged.
- *
- * Both conditions are anchored to a window, not just a lower bound (P4.22).
- * The addition needs a covering post on/after `startedAt` AND — when there is
- * an `endedAt` — strictly before it. A post published on or after the removal
- * is evidence the removal was announced, not the addition: without that upper
- * bound, a subprocessor added silently and removed later *with* an
- * announcement would have its addition warning cleared retroactively by a
- * post announcing the opposite fact — the one case this exists for. (An
- * earlier version anchored only the lower bound and missed this; a lower
- * bound alone cannot reject a post that comes after the removal.)
+ * `announced` must already be filtered to LIVE posts — published_at not null
+ * and not in the future. A draft or scheduled post is not coverage: nobody has
+ * been told yet, and a warning that cleared the moment an announcement was
+ * *written* would clear before the obligation is discharged.
  */
 export function noticeCoverage(input: {
 	published: boolean;
-	startedAt: Date | null;
 	endedAt: Date | null;
-	coveringPublishedAt: readonly Date[];
+	announced: readonly AnnouncedChange[];
 }): NoticeCoverage {
 	// An unpublished subprocessor was never disclosed, so nothing about it needs
 	// announcing — including its removal. The operator sees `published: false`
 	// in the same row and needs no second signal.
 	if (!input.published) return null;
 
-	// A covering post counts for a given event only if its publish date falls
-	// in that event's window: on/after the event itself, and — for the
-	// addition only — strictly before a later removal.
-	const covers = (lower: Date | null, upper: Date | null): boolean =>
-		input.coveringPublishedAt.some(
-			(at) =>
-				(lower === null || at.getTime() >= lower.getTime()) &&
-				(upper === null || at.getTime() < upper.getTime())
-		);
-
 	// The removal first: it is the live obligation, and only one badge is shown.
-	if (input.endedAt && !covers(input.endedAt, null)) return 'removal-unannounced';
-	if (!covers(input.startedAt, input.endedAt)) return 'addition-unannounced';
+	if (input.endedAt && !input.announced.includes('removed')) return 'removal-unannounced';
+	if (!input.announced.includes('added')) return 'addition-unannounced';
 	return null;
 }
 
@@ -250,7 +233,7 @@ export async function listSubprocessorsForAdmin(db: Db): Promise<AdminSubprocess
 	const covering = await db
 		.select({
 			subprocessorId: updatePostSubprocessor.subprocessorId,
-			publishedAt: updatePost.publishedAt
+			direction: updatePostSubprocessor.direction
 		})
 		.from(updatePostSubprocessor)
 		.innerJoin(updatePost, eq(updatePost.id, updatePostSubprocessor.postId))
@@ -281,12 +264,10 @@ export async function listSubprocessorsForAdmin(db: Db): Promise<AdminSubprocess
 			})),
 		coverage: noticeCoverage({
 			published: row.published,
-			startedAt: row.startedAt,
 			endedAt: row.endedAt,
-			coveringPublishedAt: covering
+			announced: covering
 				.filter((item) => item.subprocessorId === row.id)
-				.map((item) => item.publishedAt)
-				.filter((publishedAt): publishedAt is Date => publishedAt !== null)
+				.map((item) => item.direction as AnnouncedChange)
 		})
 	}));
 }
@@ -299,9 +280,16 @@ export async function listSubprocessorsForAdmin(db: Db): Promise<AdminSubprocess
  */
 export async function listSubprocessorOptions(
 	db: Db
-): Promise<{ id: string; slug: string; name: string }[]> {
+): Promise<{ id: string; slug: string; name: string; endedAt: Date | null }[]> {
+	// The end, so a subprocessor added to an update after it ended is offered
+	// as a removal first: that is what a post naming it then most likely says.
 	return db
-		.select({ id: subprocessor.id, slug: subprocessor.slug, name: subprocessor.name })
+		.select({
+			id: subprocessor.id,
+			slug: subprocessor.slug,
+			name: subprocessor.name,
+			endedAt: subprocessor.endedAt
+		})
 		.from(subprocessor)
 		.orderBy(asc(subprocessor.position), asc(subprocessor.name));
 }

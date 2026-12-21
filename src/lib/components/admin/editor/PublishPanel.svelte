@@ -16,7 +16,8 @@
 		publishing,
 		disabled = false,
 		blocked = null,
-		expectedUpdatedAt = null
+		expectedUpdatedAt = null,
+		label = null
 	}: {
 		sentence: string;
 		action?: string;
@@ -35,6 +36,12 @@
 		blocked?: string | null;
 		/** The version the page loaded, refused as stale if it has moved since. */
 		expectedUpdatedAt?: string | null;
+		/**
+		 * The button's words where "Publish" or "Withdraw" would not say what it
+		 * does: an update's publish puts it out now, and taking back a scheduled
+		 * one cancels a date rather than withdrawing anything shown.
+		 */
+		label?: string | null;
 	} = $props();
 
 	const hintId = $props.id();
@@ -58,7 +65,7 @@
 				data-testid="publish-toggle"
 				class="justify-self-start"
 			>
-				{publishing ? m.admin_publish() : m.admin_withdraw()}
+				{label ?? (publishing ? m.admin_publish() : m.admin_withdraw())}
 			</Button>
 			{#if blocked}
 				<p id={hintId} data-testid="publish-blocked" class="text-ink-muted">{blocked}</p>

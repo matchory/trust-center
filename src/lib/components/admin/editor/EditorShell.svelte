@@ -32,8 +32,8 @@
 		rail
 	}: {
 		title: string;
-		state: 'published' | 'hidden' | 'draft' | 'announced' | 'restricted';
-		/** The day an `announced` item starts, already formatted. */
+		state: 'published' | 'hidden' | 'draft' | 'announced' | 'scheduled' | 'restricted';
+		/** The day an `announced` item starts, or a `scheduled` one appears, already formatted. */
 		stateDate?: string;
 		meta: string | null;
 		/** The item on the portal; null while it is unpublished, as there is no preview. */

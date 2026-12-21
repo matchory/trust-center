@@ -83,6 +83,24 @@ export function formatDateTime(date: Date, locale: string): string {
 }
 
 /**
+ * An update's publication date, to the minute and always saying UTC: the
+ * editor's date field takes UTC, and a date read beside it in another zone
+ * would disagree with what the field shows.
+ */
+export function formatMinute(date: Date, locale: string): string {
+	return new Intl.DateTimeFormat(locale, {
+		year: 'numeric',
+		month: 'short',
+		day: 'numeric',
+		hour: '2-digit',
+		minute: '2-digit',
+		hourCycle: 'h23',
+		timeZone: 'UTC',
+		timeZoneName: 'short'
+	}).format(date);
+}
+
+/**
  * How long something has been waiting, split the way A1 and A3 both draw it —
  * `2 d 4 h`. The caller picks the sentence, because the Overview says "Oldest
  * has waited …" and the request header says "waiting …"; what is shared is the

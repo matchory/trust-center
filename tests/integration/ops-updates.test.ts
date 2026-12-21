@@ -130,7 +130,7 @@ type AdminUpdate = {
 	slug: string;
 	kind: string;
 	publishedAt: string | null;
-	subprocessorIds: string[];
+	subprocessors: { id: string; direction: 'added' | 'removed' }[];
 	updatedAt: string;
 };
 
@@ -176,19 +176,22 @@ function updateInput(current: AdminUpdate, overrides: Record<string, unknown> = 
 		slug: current.slug,
 		kind: current.kind,
 		publishedAt: current.publishedAt,
-		subprocessorIds: current.subprocessorIds,
+		subprocessors: current.subprocessors,
 		...overrides
 	};
 }
 
 const PAST = '2026-12-01T09:30:00.000Z';
 
+/** A link announcing the subprocessor's addition. */
+const added = (id: string) => ({ id, direction: 'added' as const });
+
 describe('update operations', () => {
 	it('create writes update.created with the console meta', async () => {
 		const id = await person();
 		const created = await newUpdate(inConsole(id));
 
-		expect(created).toMatchObject({ kind: 'advisory', publishedAt: null, subprocessorIds: [] });
+		expect(created).toMatchObject({ kind: 'advisory', publishedAt: null, subprocessors: [] });
 		expect(created.updatedAt).toEqual(expect.any(String));
 		const [event] = await events('update.created', created.id);
 		expect(event).toMatchObject({
@@ -206,9 +209,9 @@ describe('update operations', () => {
 		const updated = (await run(
 			'updates.update',
 			inConsole(id),
-			updateInput(created, { kind: 'subprocessor', subprocessorIds: [linked] })
+			updateInput(created, { kind: 'subprocessor', subprocessors: [added(linked)] })
 		)) as AdminUpdate;
-		expect(updated).toMatchObject({ kind: 'subprocessor', subprocessorIds: [linked] });
+		expect(updated).toMatchObject({ kind: 'subprocessor', subprocessors: [added(linked)] });
 		const [draft] = await events('update.updated', created.id);
 		expect(draft).toMatchObject({
 			actorId: id,
@@ -217,7 +220,8 @@ describe('update operations', () => {
 				slug: created.slug,
 				kind: 'subprocessor',
 				publishedAt: null,
-				subprocessorIds: [linked]
+				subprocessorIds: [linked],
+				removedSubprocessorIds: []
 			}
 		});
 
@@ -257,11 +261,86 @@ describe('update operations', () => {
 				'updates.update',
 				agent,
 				updateInput(live, {
-					subprocessorIds: [linked],
+					subprocessors: [added(linked)],
 					publishedAt: '2026-12-01T10:30:00+01:00'
 				})
 			)
-		).toMatchObject({ subprocessorIds: [linked], publishedAt: PAST });
+		).toMatchObject({ subprocessors: [added(linked)], publishedAt: PAST });
+	});
+
+	// What a post announces is no visitor's to see (the portal prints no link,
+	// the notice mail names none): an agent records it on a live post at once.
+	it('an agent records what a live post announces without asking; the meta names the removals', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(inConsole(id));
+		const live = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(created, { publishedAt: PAST })
+		)) as AdminUpdate;
+		const gone = await newSubprocessor(inConsole(id));
+		const joined = await newSubprocessor(inConsole(id));
+
+		const linked = (await run(
+			'updates.update',
+			agent,
+			updateInput(live, {
+				subprocessors: [
+					{ id: gone, direction: 'removed' },
+					{ id: joined, direction: 'added' }
+				]
+			})
+		)) as AdminUpdate;
+		expect(linked.subprocessors).toEqual(
+			expect.arrayContaining([
+				{ id: gone, direction: 'removed' },
+				{ id: joined, direction: 'added' }
+			])
+		);
+		const [event] = (await events('update.published', created.id)).filter(
+			(row) => (row.meta as { subprocessorIds?: string[] }).subprocessorIds?.length === 2
+		);
+		expect(event!.meta).toMatchObject({
+			subprocessorIds: [gone, joined],
+			removedSubprocessorIds: [gone]
+		});
+
+		// A direction turned round is a change of its own: with a new kind it is
+		// one change too many for the kind's confirmation.
+		expect(
+			await caught(
+				run(
+					'updates.update',
+					agent,
+					updateInput(linked, {
+						kind: 'document',
+						subprocessors: [
+							{ id: gone, direction: 'added' },
+							{ id: joined, direction: 'added' }
+						]
+					})
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'kind' });
+	});
+
+	it('a subprocessor named twice is invalid on subprocessors', async () => {
+		const id = await person();
+		const created = await newUpdate(inConsole(id));
+		const linked = await newSubprocessor(inConsole(id));
+
+		expect(
+			await caught(
+				run(
+					'updates.update',
+					inConsole(id),
+					updateInput(created, {
+						subprocessors: [added(linked), { id: linked, direction: 'removed' }]
+					})
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'subprocessors' });
 	});
 
 	it('changing the kind of a dated post through an agent needs confirmation; with another change it is invalid on kind', async () => {
@@ -288,7 +367,7 @@ describe('update operations', () => {
 
 		for (const other of [
 			{ slug: `ops-upd-${randomUUID().slice(0, 8)}` },
-			{ subprocessorIds: [await newSubprocessor(inConsole(id))] }
+			{ subprocessors: [added(await newSubprocessor(inConsole(id)))] }
 		]) {
 			expect(
 				await caught(
@@ -342,7 +421,7 @@ describe('update operations', () => {
 		for (const other of [
 			{ kind: 'document' },
 			{ slug: `ops-upd-${randomUUID().slice(0, 8)}` },
-			{ subprocessorIds: [await newSubprocessor(inConsole(id))] }
+			{ subprocessors: [added(await newSubprocessor(inConsole(id)))] }
 		]) {
 			expect(
 				await caught(
@@ -486,7 +565,7 @@ describe('update operations', () => {
 		).toMatchObject({ code: 'conflict', field: 'slug' });
 	});
 
-	it('a subprocessor that does not exist is invalid on subprocessorIds', async () => {
+	it('a subprocessor that does not exist is invalid on subprocessors', async () => {
 		const id = await person();
 		const created = await newUpdate(inConsole(id));
 
@@ -495,10 +574,10 @@ describe('update operations', () => {
 				run(
 					'updates.update',
 					inConsole(id),
-					updateInput(created, { subprocessorIds: [randomUUID()] })
+					updateInput(created, { subprocessors: [added(randomUUID())] })
 				)
 			)
-		).toMatchObject({ code: 'invalid', field: 'subprocessorIds' });
+		).toMatchObject({ code: 'invalid', field: 'subprocessors' });
 	});
 
 	it('set_translations refuses a half-filled locale', async () => {

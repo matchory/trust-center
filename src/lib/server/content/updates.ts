@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, lte } from 'drizzle-orm';
-import type { UpdateKind } from '../../content-types';
+import type { AnnouncedChange, UpdateKind } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import { updatePost, updatePostSubprocessor, updatePostTranslation } from '../db/schema';
@@ -109,8 +109,14 @@ export interface AdminUpdate {
 	publishedAt: Date | null;
 	translations: { locale: string; title: string; body: string }[];
 	titles: Record<string, string>;
-	subprocessorIds: string[];
+	/** The subprocessors the post names, each with what it announces about them. */
+	subprocessors: AnnouncedSubprocessor[];
 	updatedAt: Date;
+}
+
+export interface AnnouncedSubprocessor {
+	id: string;
+	direction: AnnouncedChange;
 }
 
 export async function listUpdatesForAdmin(db: Db): Promise<AdminUpdate[]> {
@@ -153,9 +159,12 @@ export async function listUpdatesForAdmin(db: Db): Promise<AdminUpdate[]> {
 				body: item.body
 			})),
 			titles: Object.fromEntries(mine.map((item) => [item.locale, item.title])),
-			subprocessorIds: links
+			subprocessors: links
 				.filter((item) => item.postId === row.id)
-				.map((item) => item.subprocessorId),
+				.map((item) => ({
+					id: item.subprocessorId,
+					direction: item.direction as AnnouncedChange
+				})),
 			updatedAt: row.updatedAt
 		};
 	});
@@ -219,18 +228,24 @@ export async function setUpdateTranslation(
 export async function setUpdateSubprocessors(
 	db: Db,
 	postId: string,
-	subprocessorIds: readonly string[]
+	subprocessors: readonly AnnouncedSubprocessor[]
 ): Promise<void> {
 	// Deduped here rather than in the editor's form schema, for the same reason
 	// `replaceTopics` dedupes: the join table has a composite primary key, so a
-	// repeated id raises a violation the caller cannot see coming.
-	const unique = [...new Set(subprocessorIds)];
+	// repeated id raises a violation the caller cannot see coming. A post says
+	// one thing about a subprocessor, so the operation refuses one named twice
+	// with two directions before it gets here.
+	const unique = [...new Map(subprocessors.map((item) => [item.id, item])).values()];
 	await db.transaction(async (tx) => {
 		await tx.delete(updatePostSubprocessor).where(eq(updatePostSubprocessor.postId, postId));
 		if (unique.length > 0) {
-			await tx
-				.insert(updatePostSubprocessor)
-				.values(unique.map((subprocessorId) => ({ postId, subprocessorId })));
+			await tx.insert(updatePostSubprocessor).values(
+				unique.map((item) => ({
+					postId,
+					subprocessorId: item.id,
+					direction: item.direction
+				}))
+			);
 		}
 	});
 }

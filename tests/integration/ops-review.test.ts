@@ -490,7 +490,7 @@ const CASES: Case[] = [
 			track('updatePost', row.id);
 			if (!publish) return row;
 			return run('updates.update', inConsole(), {
-				...pick(row, ['id', 'slug', 'kind', 'subprocessorIds']),
+				...pick(row, ['id', 'slug', 'kind', 'subprocessors']),
 				expectedUpdatedAt: row.updatedAt,
 				publishedAt: new Date(Date.now() - 60_000).toISOString()
 			});

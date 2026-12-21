@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { UPDATE_KINDS } from '../../../content-types';
+import { ANNOUNCED_CHANGES, UPDATE_KINDS } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
@@ -24,7 +24,7 @@ import {
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
-	idListField,
+	ID_LIST_MAX,
 	lockCurrent,
 	named,
 	namesFromInput,
@@ -52,9 +52,25 @@ const updateAdmin = z.object({
 	publishedAt: z.string().nullable(),
 	translations: z.array(z.object({ locale: z.string(), title: z.string(), body: z.string() })),
 	titles: z.record(z.string(), z.string()),
-	subprocessorIds: z.array(z.string()),
+	subprocessors: z.array(z.object({ id: z.string(), direction: z.enum(ANNOUNCED_CHANGES) })),
 	updatedAt: z.string()
 });
+
+/**
+ * The subprocessors a post names and what it says about each: taken on
+ * (`added`) or let go (`removed`). Notice coverage reads exactly this, so a
+ * post counts for the change it says it announces and for no other.
+ */
+const announcedField = z
+	.array(z.object({ id: z.string().uuid(), direction: z.enum(ANNOUNCED_CHANGES) }))
+	.max(ID_LIST_MAX)
+	.refine((items) => new Set(items.map((item) => item.id)).size === items.length, {
+		message: 'a subprocessor is named once, with one direction'
+	});
+
+/** A link as one comparable value, so a changed direction counts as a change. */
+const announcedKeys = (items: readonly { id: string; direction: string }[]) =>
+	items.map((item) => `${item.id}:${item.direction}`);
 
 const byId = z.object({ id: z.string().uuid() });
 
@@ -76,7 +92,7 @@ const titlesOf = (db: Db, id: string) =>
 const TRANSLATED = { required: ['title', 'body'] } as const;
 
 /** What `updates.update` names when it waits under review; date and kind have their own rule. */
-const REVIEWED = { slug: 'web address', subprocessorIds: 'announced subprocessors' } as const;
+const REVIEWED = { slug: 'web address', subprocessors: 'announced subprocessors' } as const;
 
 async function writeTranslations(
 	db: Db,
@@ -99,6 +115,14 @@ const audited = (ctx: OpContext, id: string) => ({
 	subjectId: id,
 	ip: ctx.ip,
 	ua: ctx.ua
+});
+
+/** The input with its links as `announcedKeys`, to compare with `current`. */
+const comparable = <I extends { subprocessors: { id: string; direction: string }[] }>(
+	input: I
+) => ({
+	...input,
+	subprocessors: announcedKeys(input.subprocessors)
 });
 
 /** Two publication dates are the same when both are none or both name the same millisecond. */
@@ -174,13 +198,13 @@ export const updateUpdateOp = defineOperation({
 	name: 'updates.update',
 	title: 'Edit update',
 	summary:
-		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors (the complete set of ids). Setting, moving or clearing the publication date, and changing the kind of a dated update, each wait for your person and must be the only change. When an admin has put updates under review, any change to a dated one waits.",
+		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors: the complete set, each with the change the update announces (added or removed), which is what the subprocessor list's notice warnings read. Setting, moving or clearing the publication date, and changing the kind of a dated update, each wait for your person and must be the only change. When an admin has put updates under review, any change to a dated one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: {
-		update_post_subprocessor_subprocessor_id_subprocessor_id_fk: 'subprocessorIds'
+		update_post_subprocessor_subprocessor_id_subprocessor_id_fk: 'subprocessors'
 	},
 	input: z.object({
 		id: z.string().uuid(),
@@ -188,7 +212,7 @@ export const updateUpdateOp = defineOperation({
 		slug: slugField,
 		kind: z.enum(UPDATE_KINDS),
 		publishedAt: z.iso.datetime({ offset: true }).nullable(),
-		subprocessorIds: idListField
+		subprocessors: announcedField
 	}),
 	output: updateAdmin,
 	current: async (ctx, input) => {
@@ -206,13 +230,18 @@ export const updateUpdateOp = defineOperation({
 			.for('update');
 		if (!row) return null;
 		const links = await ctx.db
-			.select({ subprocessorId: updatePostSubprocessor.subprocessorId })
+			.select({
+				id: updatePostSubprocessor.subprocessorId,
+				direction: updatePostSubprocessor.direction
+			})
 			.from(updatePostSubprocessor)
 			.where(eq(updatePostSubprocessor.postId, input.id));
 		return {
 			...row,
 			publishedAt: row.publishedAt?.toISOString() ?? null,
-			subprocessorIds: links.map((link) => link.subprocessorId),
+			// As comparable keys: what the rules below compare is the set of links
+			// with their directions.
+			subprocessors: announcedKeys(links),
 			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug)
 		};
 	},
@@ -232,7 +261,7 @@ export const updateUpdateOp = defineOperation({
 		const nothingElse =
 			input.slug === current.slug &&
 			(!dating || input.kind === current.kind) &&
-			sameSet(input.subprocessorIds, current.subprocessorIds);
+			sameSet(announcedKeys(input.subprocessors), current.subprocessors);
 		if (!nothingElse) {
 			throw new OpError('invalid', {
 				field: dating ? 'publishedAt' : 'kind',
@@ -246,10 +275,15 @@ export const updateUpdateOp = defineOperation({
 	// `notifySubscribers` mails only subscribers to the post's kind who have not
 	// yet been told of it, once it is live: "may be emailed" is what holds on
 	// every deployment, with or without a mail server.
+	//
+	// The announced subprocessors are no visitor's to see: the portal prints no
+	// link and the notice mail names none. They feed the console's notice
+	// warnings only, so they are the agent's to set, like the slug, and wait
+	// only under review.
 	review: {
 		type: 'updates',
 		when: (input, current) =>
-			current?.publishedAt != null && changesOf(input, current, REVIEWED).length > 0
+			current?.publishedAt != null && changesOf(comparable(input), current, REVIEWED).length > 0
 	},
 	describe: (input, current) => {
 		const label = current?.label ?? input.slug;
@@ -257,7 +291,7 @@ export const updateUpdateOp = defineOperation({
 			if (input.kind === current.kind) {
 				return reviewedChange(
 					`dated update ${label}`,
-					changesOf(input, current, REVIEWED, ['subprocessorIds'])
+					changesOf(comparable(input), current, REVIEWED, ['subprocessors'])
 				);
 			}
 			return `Move the update ${label} from ${current.kind} to ${input.kind} updates; subscribers to ${input.kind} updates may be emailed about it`;
@@ -276,15 +310,20 @@ export const updateUpdateOp = defineOperation({
 		const publishedAt = input.publishedAt === null ? null : new Date(input.publishedAt);
 		await updateUpdate(ctx.db, input.id, { slug: input.slug, kind: input.kind, publishedAt });
 		// The complete set every time, as the console submits it.
-		await setUpdateSubprocessors(ctx.db, input.id, input.subprocessorIds);
+		await setUpdateSubprocessors(ctx.db, input.id, input.subprocessors);
 		// The id list, not a count (backlog META-ID-LISTS): which subprocessors a
-		// post named is what a customer asking about their own data wants. The
-		// date is an ISO string, as the console has always written it.
+		// post named is what a customer asking about their own data wants.
+		// `subprocessorIds` keeps its meaning from before directions (every one
+		// named), and the removals are said beside it. The date is an ISO string,
+		// as the console has always written it.
 		const meta = {
 			slug: input.slug,
 			kind: input.kind,
 			publishedAt: publishedAt?.toISOString() ?? null,
-			subprocessorIds: input.subprocessorIds
+			subprocessorIds: input.subprocessors.map((item) => item.id),
+			removedSubprocessorIds: input.subprocessors
+				.filter((item) => item.direction === 'removed')
+				.map((item) => item.id)
 		};
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {

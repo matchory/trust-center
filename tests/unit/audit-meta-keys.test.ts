@@ -266,8 +266,8 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	{
 		file: 'src/lib/server/ops/content/updates.ts',
 		expr: 'meta',
-		keys: ['slug', 'kind', 'publishedAt', 'subprocessorIds'],
-		note: 'updates.update spells its meta out from its parsed input, the date as an ISO string.'
+		keys: ['slug', 'kind', 'publishedAt', 'subprocessorIds', 'removedSubprocessorIds'],
+		note: 'updates.update spells its meta out from its parsed input, the date as an ISO string; every subprocessor named, and those named as removals.'
 	},
 	{
 		file: 'src/lib/server/ops/content/updates.ts',

@@ -274,19 +274,20 @@ test('an update reaches the feed only once it carries a publication date', async
 	await page.getByTestId('update-title').fill(`upd-${suffix}`);
 	await page.getByTestId('update-body').fill('Wir haben Hetzner aufgenommen.');
 	await page.getByTestId('update-kind').selectOption('advisory');
-	await page.getByTestId('update-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/updates\/[0-9a-f-]{36}$/);
+	const editor = new URL(page.url()).pathname;
 
 	await page.getByTestId('translation-title-de').fill('Neuer Unterauftragsverarbeiter');
-	await submitAndWait(page, 'translation-save', '?/saveTranslations');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 
 	// A translated post with no date is still a draft.
 	await page.goto('/de/updates');
 	await expect(page.getByTestId(`update-upd-${suffix}`)).toHaveCount(0);
 
-	await page.goBack();
+	await gotoAdmin(page, editor);
 	await page.getByTestId('update-published-at').fill('2026-06-01T09:00');
-	await submitAndWait(page, 'update-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 
 	await page.goto('/de/updates');
 	await expect(page.getByTestId(`update-upd-${suffix}`)).toContainText(
@@ -294,10 +295,10 @@ test('an update reaches the feed only once it carries a publication date', async
 	);
 });
 
-// The console set no bound on an update's text before the operation did; a
-// refusal the page showed nowhere left the operator with nothing saved and
-// nothing said.
-test('an update text past the bound is refused with a message naming its locale', async ({
+// The field's own bound stops a person typing past it; a text already longer
+// (stored before the operation set one, or sent from a page without the
+// bound) is refused by the operation, said under the field in its own tab.
+test('an update text past the bound is refused with a message in its language tab', async ({
 	page
 }) => {
 	await signInAsAdmin(page);
@@ -306,15 +307,17 @@ test('an update text past the bound is refused with a message naming its locale'
 	await page.getByTestId('update-title').fill(`upd-long-${suffix}`);
 	await page.getByTestId('update-body').fill('Kurz genug.');
 	await page.getByTestId('update-kind').selectOption('advisory');
-	await page.getByTestId('update-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/updates\/[0-9a-f-]{36}$/);
 
-	await page.getByTestId('translation-title-de').fill('Zu lang');
-	await page.getByTestId('translation-body-de').fill('x'.repeat(20_001));
-	await submitAndWait(page, 'translation-save', '?/saveTranslations');
+	const body = page.getByTestId('translation-body-de');
+	await body.evaluate((element) => element.removeAttribute('maxlength'));
+	await body.fill('x'.repeat(20_001));
+	await submitAndWait(page, 'save-bar-save', '?/save');
 
-	await expect(page.getByTestId('translation-too-long')).toBeVisible();
-	await expect(page.getByTestId('translation-too-long')).toContainText('de');
+	await expect(page.getByTestId('translation-error-body-de')).toHaveText(
+		'Höchstens 20.000 Zeichen.'
+	);
 });
 
 test('an admin writes a posture statement and the audit log names it in words', async ({

@@ -100,7 +100,7 @@ export const subscriptionTopic = pgTable(
 );
 
 /**
- * Which post announces which subprocessor change (spec §7). It couples nothing:
+ * Which post announces which subprocessor change (spec §7), and which change. It couples nothing:
  * the announcement is still a human-written post, and this only records the
  * link so that its *absence* is visible. Cascading from `subprocessor` is safe
  * and unlike the NDA template FKs of P3.16 unlocks nothing — no access is gated
@@ -114,7 +114,18 @@ export const updatePostSubprocessor = pgTable(
 			.references(() => updatePost.id, { onDelete: 'cascade' }),
 		subprocessorId: uuid('subprocessor_id')
 			.notNull()
-			.references(() => subprocessor.id, { onDelete: 'cascade' })
+			.references(() => subprocessor.id, { onDelete: 'cascade' }),
+		// What the post announces about it (owner decision 2026-12-21, "record
+		// what each post announces"): notice coverage reads this rather than
+		// guessing from where the post's date falls between the start and the
+		// end, which could not credit an announcement made ahead of a start.
+		direction: text('direction').notNull()
 	},
-	(table) => [primaryKey({ columns: [table.postId, table.subprocessorId] })]
+	(table) => [
+		primaryKey({ columns: [table.postId, table.subprocessorId] }),
+		check(
+			'update_post_subprocessor_direction_check',
+			sql`${table.direction} IN ('added', 'removed')`
+		)
+	]
 );
