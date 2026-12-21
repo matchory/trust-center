@@ -77,6 +77,7 @@ describe('the visibility watermark', () => {
 		const gate = new Promise<void>((resolve) => (release = resolve));
 
 		// A transaction that takes a LOW seq and stays open.
+		const written = Promise.withResolvers<void>();
 		const held = slow.db.transaction(async (tx) => {
 			await recordEvent(tx, {
 				action: 'access_request.approved',
@@ -84,12 +85,13 @@ describe('the visibility watermark', () => {
 				subjectType: 'access_request',
 				subjectId: slowSubject
 			});
+			written.resolve();
 			await gate;
 		});
 
-		// Give the held transaction time to reach the gate, then take a HIGHER
-		// seq and commit first.
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		// Once the held transaction has written, take a HIGHER seq and commit
+		// first. Raced with the transaction so a failure inside it fails here.
+		await Promise.race([written.promise, held]);
 		await recordEvent(db, {
 			action: 'access_request.pending',
 			actor: { type: 'system', id: null },
@@ -148,10 +150,12 @@ describe('the visibility watermark', () => {
 		let releaseSlow: () => void = () => {};
 		const slowGate = new Promise<void>((resolve) => (releaseSlow = resolve));
 
+		const earlyHasXid = Promise.withResolvers<void>();
 		const heldEarly = early.db.transaction(async (tx) => {
 			// Forces xid assignment without writing an audit row, so this
 			// transaction's xid is low while its seq will be high.
 			await tx.execute(sql`SELECT txid_current()`);
+			earlyHasXid.resolve();
 			await earlyGate;
 			await recordEvent(tx, {
 				action: 'access_request.approved',
@@ -161,14 +165,16 @@ describe('the visibility watermark', () => {
 			});
 		});
 
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await Promise.race([earlyHasXid.promise, heldEarly]);
 
+		const slowHasXid = Promise.withResolvers<void>();
 		const heldSlow = slow.db.transaction(async (tx) => {
 			await tx.execute(sql`SELECT txid_current()`);
+			slowHasXid.resolve();
 			await slowGate;
 		});
 
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await Promise.race([slowHasXid.promise, heldSlow]);
 
 		// T_fast: a later xid, a LOWER seq than T_early's will be, commits now.
 		await recordEvent(db, {
