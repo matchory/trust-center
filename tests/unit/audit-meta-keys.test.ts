@@ -221,7 +221,6 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 			'slug',
 			'framework',
 			'issuer',
-			'position',
 			'published',
 			'certificateDocumentId',
 			'validFrom',

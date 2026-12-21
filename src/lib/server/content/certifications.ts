@@ -172,7 +172,6 @@ export async function updateCertification(
 		validUntil: Date | null;
 		certificateDocumentId: string | null;
 		published: boolean;
-		position: number;
 	}>
 ): Promise<boolean> {
 	const changed = await db
@@ -181,6 +180,17 @@ export async function updateCertification(
 		.where(eq(certification.id, id))
 		.returning({ id: certification.id });
 	return changed.length > 0;
+}
+
+/**
+ * Writes `position = index` for each id. It does not touch `updatedAt`: the
+ * order is the list's, not a change to any one certification, so an editor
+ * open on one of them is not made stale by somebody dragging the list.
+ */
+export async function reorderCertifications(db: Db, ids: readonly string[]): Promise<void> {
+	for (const [position, id] of ids.entries()) {
+		await db.update(certification).set({ position }).where(eq(certification.id, id));
+	}
 }
 
 export async function deleteCertification(db: Db, id: string): Promise<boolean> {

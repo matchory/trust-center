@@ -57,6 +57,7 @@ export const MCP_TOOLS: Readonly<Record<string, string>> = {
 	'certifications.get': 'certifications_get',
 	'certifications.create': 'certifications_create',
 	'certifications.update': 'certifications_update',
+	'certifications.reorder': 'certifications_reorder',
 	'certifications.set_translations': 'certifications_set_translations',
 	'certifications.delete': 'certifications_delete',
 	'subprocessors.list': 'subprocessors_list',

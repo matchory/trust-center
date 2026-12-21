@@ -90,10 +90,6 @@
 				{m.admin_published()}
 			</label>
 
-			<Field label={m.admin_position()}>
-				<Input name="position" type="number" value={data.certification.position} />
-			</Field>
-
 			<Button variant="primary" data-testid="certification-save-meta" class="justify-self-start">
 				{m.admin_save()}
 			</Button>

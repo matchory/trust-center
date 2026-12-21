@@ -335,7 +335,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'framework',
 		'issuer',
-		'position',
 		'published',
 		'certificateDocumentId',
 		'validFrom',
@@ -349,7 +348,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'framework',
 		'issuer',
-		'position',
 		'published',
 		'certificateDocumentId',
 		'validFrom',
@@ -360,6 +358,10 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'certification.translation.updated': ['name', 'locales'],
 	'certification.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	// About the whole list, so no subject id and no name; `ids` is every
+	// certification in the order written, and `confirmedVia` is set when a
+	// person confirmed an agent's order under review.
+	'certification.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- Posture statements --------------------------------------------------
 	'posture.created': ['name', 'slug'],

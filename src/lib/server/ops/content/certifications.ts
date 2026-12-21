@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
@@ -7,6 +7,7 @@ import {
 	deleteCertification,
 	getCertificationForAdmin,
 	listCertificationsForAdmin,
+	reorderCertifications,
 	setCertificationTranslation,
 	updateCertification
 } from '../../content/certifications';
@@ -20,16 +21,17 @@ import {
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
+	idListField,
 	lockCurrent,
 	optionalDate,
 	optionalText,
 	pinUpdatedAt,
-	positionField,
 	publishOnly,
 	quoted,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
+	sameSet,
 	SHORT_TEXT_MAX,
 	textField,
 	translationsInput,
@@ -88,7 +90,6 @@ const REVIEWED = {
 	slug: 'web address',
 	framework: 'framework',
 	issuer: 'issuer',
-	position: 'position',
 	certificateDocumentId: 'certificate document',
 	validFrom: 'valid from',
 	validUntil: 'valid until'
@@ -189,7 +190,7 @@ export const updateCertificationOp = defineOperation({
 	name: 'certifications.update',
 	title: 'Update certification',
 	summary:
-		"Change a certification's slug, framework, issuer (null for none), position, published flag, certificate document and validity dates (YYYY-MM-DD, null for none). When an admin has put certifications under review, any change to a published one waits for your person.",
+		"Change a certification's slug, framework, issuer (null for none), published flag, certificate document and validity dates (YYYY-MM-DD, null for none). The order is certifications.reorder's. When an admin has put certifications under review, any change to a published one waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -203,7 +204,6 @@ export const updateCertificationOp = defineOperation({
 		slug: slugField,
 		framework: textField(SHORT_TEXT_MAX).trim().min(1),
 		issuer: optionalText(SHORT_TEXT_MAX),
-		position: positionField,
 		published: z.boolean(),
 		certificateDocumentId: z.string().uuid().nullable(),
 		validFrom: optionalDate,
@@ -216,7 +216,6 @@ export const updateCertificationOp = defineOperation({
 				slug: certification.slug,
 				framework: certification.framework,
 				issuer: certification.issuer,
-				position: certification.position,
 				published: certification.published,
 				certificateDocumentId: certification.certificateDocumentId,
 				validFrom: certification.validFrom,
@@ -237,15 +236,7 @@ export const updateCertificationOp = defineOperation({
 	agent: (input, current) =>
 		publishOnly(input, current, {
 			published: (row) => row.published,
-			compare: [
-				'slug',
-				'framework',
-				'issuer',
-				'position',
-				'certificateDocumentId',
-				'validFrom',
-				'validUntil'
-			],
+			compare: ['slug', 'framework', 'issuer', 'certificateDocumentId', 'validFrom', 'validUntil'],
 			field: 'published'
 		}),
 	review: {
@@ -268,7 +259,6 @@ export const updateCertificationOp = defineOperation({
 			slug: input.slug,
 			framework: input.framework,
 			issuer: input.issuer,
-			position: input.position,
 			published: input.published,
 			certificateDocumentId: input.certificateDocumentId,
 			validFrom: toDate(input.validFrom),
@@ -380,11 +370,132 @@ export const deleteCertificationOp = defineOperation({
 	}
 });
 
+/** Every certification, each once: what a reorder must name. */
+const sameMembers = (ids: readonly string[], order: readonly string[]) =>
+	ids.length === order.length && sameSet(ids, order);
+
+const sameOrder = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && a.every((id, index) => b[index] === id);
+
+/**
+ * Every certification, locked, in the order the console and the portal show
+ * (position, then slug).
+ *
+ * Certifications have no parent row whose lock could stand for the list, as a
+ * control group's does for its controls, so the reorder locks every row. It
+ * takes them in id order, which no write changes: two reorders then queue on
+ * the same first row rather than each holding a row the other waits for, and
+ * every other write to a certification holds one row at most, so nothing can
+ * close a cycle with it. Sorting the locking query by position instead would
+ * take the locks in an order a concurrent reorder is about to rewrite.
+ *
+ * What row locks cannot hold back is a certification created meanwhile: it is
+ * not named, and the console's next reorder is refused as a precondition until
+ * the list is read again.
+ */
+async function lockedOrder(db: Db) {
+	await db
+		.select({ id: certification.id })
+		.from(certification)
+		.orderBy(asc(certification.id))
+		.for('update');
+	return db
+		.select({
+			id: certification.id,
+			slug: certification.slug,
+			framework: certification.framework,
+			published: certification.published
+		})
+		.from(certification)
+		.orderBy(asc(certification.position), asc(certification.slug));
+}
+
+export const reorderCertificationsOp = defineOperation({
+	name: 'certifications.reorder',
+	title: 'Reorder certifications',
+	summary:
+		'Set the order of the certifications: ids is every certification, each once, in the new order. expectedOrder, if sent, is the order you last read, and a call made after the order changed is a conflict. When an admin has put certifications under review, an order that moves a published certification waits for your person.',
+	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
+	// Order changes no certification's text or visibility, so it is the agent's
+	// to set; only under review does moving a published one wait.
+	agent: 'allowed',
+	input: z.object({
+		ids: idListField,
+		// The order the caller last read, as `expectedUpdatedAt` is a row's
+		// version. Optional for the console, whose list posts the order it
+		// shows; a pending reorder always carries the one it was described from.
+		expectedOrder: idListField.optional()
+	}),
+	output: z.array(certificationAdmin),
+	// The mode is decided from what this reads, so it reads under the locks
+	// `run` then holds in the same transaction.
+	current: async (ctx) => {
+		const rows = await lockedOrder(ctx.db);
+		return {
+			order: rows.map((row) => row.id),
+			published: new Set(rows.filter((row) => row.published).map((row) => row.id)),
+			labels: new Map(rows.map((row) => [row.id, quoted(row.framework, row.slug)]))
+		};
+	},
+	// A list that does not name every certification is refused by `run`, not
+	// queued for a person to confirm something that cannot apply.
+	review: {
+		type: 'certifications',
+		when: (input, current) =>
+			!!current &&
+			sameMembers(input.ids, current.order) &&
+			input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id)
+	},
+	describe: (input, current) =>
+		`Reorder the certifications: ${input.ids.map((id) => current?.labels.get(id) ?? id).join(', ')}`,
+	// A waiting reorder is pinned to the order it was described from, so
+	// confirming it after somebody reordered the list fails rather than undoing
+	// their order. An order the agent sent must be that one: a stale one is a
+	// conflict at once, not a request that fails later (as `pinUpdatedAt`).
+	pin: (input, current) => {
+		if (!current) return input;
+		if (input.expectedOrder && !sameOrder(input.expectedOrder, current.order)) {
+			throw new OpError('conflict', { field: 'expectedOrder' });
+		}
+		return { ...input, expectedOrder: current.order };
+	},
+	run: async (ctx, input) => {
+		const order = (await lockedOrder(ctx.db)).map((row) => row.id);
+		if (input.expectedOrder && !sameOrder(input.expectedOrder, order)) {
+			throw new OpError('conflict', { field: 'expectedOrder' });
+		}
+		if (!sameMembers(input.ids, order)) {
+			throw new OpError('precondition', {
+				field: 'ids',
+				detail: 'ids must name every certification, each once'
+			});
+		}
+		await reorderCertifications(ctx.db, input.ids);
+		// About the list, not one certification: no subject id, and no name.
+		await recordEvent(ctx.db, {
+			action: 'certification.reordered',
+			actor: actorToAudit(ctx.actor),
+			subjectType: 'certification',
+			ip: ctx.ip,
+			ua: ctx.ua,
+			meta: { ids: input.ids, ...ctx.confirmation }
+		});
+		return (await listCertificationsForAdmin(ctx.db)).map((row) => ({
+			...withIsoUpdatedAt(row),
+			validFrom: day(row.validFrom),
+			validUntil: day(row.validUntil)
+		}));
+	}
+});
+
 export const CERTIFICATION_OPERATIONS = [
 	listCertifications,
 	getCertification,
 	createCertificationOp,
 	updateCertificationOp,
+	reorderCertificationsOp,
 	setCertificationTranslations,
 	deleteCertificationOp
 ];

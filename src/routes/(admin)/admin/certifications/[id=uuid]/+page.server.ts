@@ -37,7 +37,6 @@ export const actions: Actions = {
 			slug: form.get('slug'),
 			framework: form.get('framework'),
 			issuer: orNull(form.get('issuer')),
-			position: Number(form.get('position') ?? 0),
 			published: form.get('published') === 'on',
 			certificateDocumentId: orNull(form.get('certificateDocumentId')),
 			validFrom: orNull(form.get('validFrom')),

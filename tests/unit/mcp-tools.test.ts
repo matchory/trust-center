@@ -40,6 +40,7 @@ describe('MCP_TOOLS', () => {
 			'certifications_delete',
 			'certifications_get',
 			'certifications_list',
+			'certifications_reorder',
 			'certifications_set_translations',
 			'certifications_update',
 			'control_groups_create',

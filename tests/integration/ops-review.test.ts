@@ -347,7 +347,6 @@ const CASES: Case[] = [
 					'slug',
 					'framework',
 					'issuer',
-					'position',
 					'certificateDocumentId',
 					'validFrom',
 					'validUntil'
@@ -364,7 +363,6 @@ const CASES: Case[] = [
 					'slug',
 					'framework',
 					'issuer',
-					'position',
 					'published',
 					'certificateDocumentId',
 					'validFrom'
