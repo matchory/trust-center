@@ -50,6 +50,16 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
+**`DEV-JOB-TIMERS` — the dev server starts the job runner again on every server reload.** Editing a
+server module makes Vite reload the SSR graph and run `hooks.server.ts`'s `init` again, and
+`startJobRunner`'s guard (`timers.length > 0`) lives in a module variable that the reload resets, so
+each reload adds a full set of interval timers while the old set keeps running the old code. The
+advisory lock keeps them from overlapping, and since the database pool moved to `globalThis`
+(`db/instance.ts`, found 2026-12-21 when the leaked pools exhausted `max_connections` and took the
+dev server down) they no longer hold connections of their own; but a job edited in dev runs its old
+and new version side by side until a restart. The fix is the pool's: hold the timers on `globalThis`
+and have a later start stop the earlier set first. Dev only; production evaluates the module once.
+
 ---
 
 ## Deferred by design
