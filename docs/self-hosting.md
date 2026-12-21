@@ -59,6 +59,7 @@ refusal is recorded in the audit log.
 | Variable | Required | Default | What it does |
 | --- | --- | --- | --- |
 | `DATABASE_URL` | yes | — | Postgres connection string. At start the app waits up to a minute for it to become reachable, logging `database not reachable yet (…)` meanwhile, so a network or a Postgres that comes up second does not fail the boot. A wrong password or database name fails at once. |
+| `DATABASE_POOL_MAX` | no | `10` | Connections each instance opens for requests and background jobs. The job runner holds one more of its own for its locks (§7a), so an instance uses up to this plus one. Keep the sum over all instances below Postgres's `max_connections`. |
 | `BASE_URL` | yes | — | The public origin this deployment is reached at. Used for the OIDC redirect URI, canonical URLs, and the sitemap. Must match what visitors type, including the scheme. A trailing slash is ignored. |
 | `LOCALES` | no | `de,en` | Locales this deployment serves. Must be a subset of the locales compiled into the image — the app refuses to start otherwise. See §5. |
 | `DEFAULT_LOCALE` | no | `de` | The locale an unprefixed request negotiates to, and the fallback shown when content is untranslated. Must be one of `LOCALES`. |
@@ -536,7 +537,11 @@ after its interval if that is shorter, and then on its interval.
 
 Every tick takes a Postgres advisory lock named for its job, so running more
 than one replica is safe: a second instance whose tick overlaps skips that round
-rather than doing the work twice. Set `RUN_JOBS=false` if you would rather run a
+rather than doing the work twice. The locks are held on one connection of their
+own for as long as the job runs, so `DATABASE_URL` must reach Postgres directly
+or through a pooler in session mode: a pooler in transaction mode hands the
+lock and its release to different server connections. Each job starts at a
+random point in the first minute after start, then runs on its interval. Set `RUN_JOBS=false` if you would rather run a
 dedicated worker instance.
 
 **Mail is queued, never sent inline.** A request or a staff decision is never

@@ -9,5 +9,9 @@ let cached: Db | undefined;
  * `vite build` must not need runtime secrets or a reachable database.
  */
 export function getDb(): Db {
-	return (cached ??= createDb(getConfig().databaseUrl).db);
+	if (!cached) {
+		const { databaseUrl, databasePoolMax } = getConfig();
+		cached = createDb(databaseUrl, { max: databasePoolMax }).db;
+	}
+	return cached;
 }

@@ -1,16 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../../src/lib/server/db';
-import type { JobResult } from '../../src/lib/server/jobs/runner';
+import type { JobLocks, JobResult } from '../../src/lib/server/jobs/runner';
 
 /**
  * `runJob` and the pool are mocked so `startJobRunner`'s wiring can be
  * exercised with no database: the property under test is which phase runs when,
  * not what either phase does.
  */
-const runJob = vi.fn<(db: Db, name: string, fn: () => Promise<void>) => Promise<JobResult>>();
+const runJob =
+	vi.fn<(locks: JobLocks, name: string, fn: () => Promise<void>) => Promise<JobResult>>();
 
 vi.mock('../../src/lib/server/jobs/runner', () => ({
-	runJob: (db: Db, name: string, fn: () => Promise<void>) => runJob(db, name, fn)
+	getJobLocks: () => ({}) as JobLocks,
+	runJob: (locks: JobLocks, name: string, fn: () => Promise<void>) => runJob(locks, name, fn)
 }));
 
 vi.mock('../../src/lib/server/db/instance', () => ({
@@ -44,7 +46,7 @@ function onlyEgress(ran: boolean) {
 		if (!ran) return { ran: false };
 		await fn();
 		// Read at the moment `runJob`'s body finishes — that is, while the real
-		// `runJob` would still be inside `db.transaction` holding the lock.
+		// `runJob` would still hold the lock.
 		deliveriesBeforeLockReleased = runEgressDeliveries.mock.calls.length;
 		return { ran: true };
 	});
@@ -53,6 +55,7 @@ function onlyEgress(ran: boolean) {
 afterEach(() => {
 	stopJobRunner();
 	vi.useRealTimers();
+	vi.restoreAllMocks();
 	vi.clearAllMocks();
 });
 
@@ -94,8 +97,8 @@ describe('startJobRunner', () => {
 		expect(runEgressDeliveries).toHaveBeenCalledTimes(1);
 		// The whole point of the two-phase shape, and the only assertion here
 		// that pins it: nothing had been delivered by the time `runJob`'s body
-		// returned, so the network phase runs after the transaction holding the
-		// advisory lock commits (spec §5.1). Asserting merely that claim ran
+		// returned, so the network phase runs after the advisory lock is
+		// released (spec §5.1). Asserting merely that claim ran
 		// before deliveries would pass just as well for a single-phase job that
 		// awaited both inside `run` — which is the shape this exists to forbid.
 		expect(deliveriesBeforeLockReleased).toBe(0);
@@ -133,13 +136,14 @@ describe('startJobRunner', () => {
 });
 
 describe('the first tick', () => {
-	it('comes a minute after start for a job whose interval is longer, then on its interval', async () => {
+	it('comes within a minute of start for a job whose interval is longer, then on its interval', async () => {
 		vi.useFakeTimers();
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 		runJob.mockResolvedValue({ ran: false });
 		const sweeps = () => runJob.mock.calls.filter(([, name]) => name === 'storage:sweep').length;
 
 		startJobRunner();
-		await vi.advanceTimersByTimeAsync(59_000);
+		await vi.advanceTimersByTimeAsync(29_000);
 		expect(sweeps()).toBe(0);
 
 		// A deployment restarted more often than daily would otherwise never sweep.

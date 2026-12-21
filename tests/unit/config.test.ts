@@ -82,6 +82,14 @@ describe('parseConfig', () => {
 		expect(config.maxUploadBytes).toBe(25 * 1024 * 1024);
 	});
 
+	it('defaults the pool to ten connections, reads DATABASE_POOL_MAX and refuses zero', () => {
+		expect(parseConfig(valid, COMPILED).databasePoolMax).toBe(10);
+		expect(parseConfig({ ...valid, DATABASE_POOL_MAX: '25' }, COMPILED).databasePoolMax).toBe(25);
+		expect(() => parseConfig({ ...valid, DATABASE_POOL_MAX: '0' }, COMPILED)).toThrow(
+			/DATABASE_POOL_MAX/
+		);
+	});
+
 	it('converts MAX_UPLOAD_MB to bytes', () => {
 		expect(parseConfig({ ...valid, MAX_UPLOAD_MB: '4' }, COMPILED).maxUploadBytes).toBe(4194304);
 	});

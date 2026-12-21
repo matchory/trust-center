@@ -27,7 +27,7 @@ import { getStorage } from '../storage';
 import { sweepStorage } from '../storage/sweep';
 import { sweepUnconfirmedSubscriptions } from '../subscriptions';
 import { notifySubscribers } from '../subscriptions/notify';
-import { runJob } from './runner';
+import { getJobLocks, runJob } from './runner';
 import type { Db } from '../db';
 import { expirePendingActions } from '../ops/pending';
 import { sweepOAuthTokens } from '../oauth/tokens';
@@ -125,19 +125,15 @@ interface Job {
 	/** Runs under the advisory lock. */
 	run: (db: Db) => Promise<void>;
 	/**
-	 * Runs after the lock's transaction has committed, on a pooled connection.
-	 * For work that talks to the network.
+	 * Runs after the lock is released, on a pooled connection. For work that
+	 * talks to the network.
 	 *
-	 * `runJob` wraps `run` in `db.transaction`, so without this phase the lock
-	 * connection sits `idle in transaction` for the whole tick — up to 250
-	 * seconds for a 25-row egress batch on a 10 s timeout. That pins the xmin
-	 * horizon so autovacuum reclaims nothing on `ratelimit` and
-	 * `outbound_email`, is killed outright by
-	 * `idle_in_transaction_session_timeout`, and holds two of the pool's ten
-	 * connections behind which request-path queries queue. `mail:drain` gets
-	 * away with the single-phase shape because it talks to one configured relay
-	 * on a short timeout; egress talks to arbitrary operator-supplied hosts
-	 * (spec §5.1).
+	 * Out from under the lock so a slow host holds up nothing but itself: an
+	 * egress batch of 25 on a 10 s timeout can take 250 seconds, and egress talks
+	 * to arbitrary operator-supplied hosts (spec §5.1). The claim in `run` is
+	 * what keeps two replicas off the same rows, so this phase needs no lock.
+	 * `mail:drain` gets away with one phase because it talks to one configured
+	 * relay on a short timeout.
 	 *
 	 * Only runs when `run` actually held the lock: if another replica had it,
 	 * this replica claimed nothing and has nothing to deliver.
@@ -272,6 +268,26 @@ export const JOBS: readonly Job[] = [
 const timers: NodeJS.Timeout[] = [];
 
 /**
+ * One tick of one job: its locked phase, then its network phase when the lock
+ * was held here. Never rejects; a failure is logged and the next tick tries
+ * again.
+ */
+export async function tickJob(job: Job): Promise<void> {
+	try {
+		const result = await runJob(getJobLocks(), job.name, () => job.run(getDb()));
+		if (result.ran && job.afterLock) await job.afterLock(getDb());
+	} catch (cause) {
+		console.error(
+			JSON.stringify({
+				level: 'error',
+				job: job.name,
+				message: cause instanceof Error ? cause.message : String(cause)
+			})
+		);
+	}
+}
+
+/**
  * The longest a job waits for its first tick. Without it a job's first run is
  * one whole interval after start, so a deployment restarted more often than
  * daily would never run `storage:sweep`. Every job is safe to run early and
@@ -281,28 +297,17 @@ const FIRST_TICK_MAX_MS = 60_000;
 
 /**
  * One timer per job, each tick guarded by the advisory lock so more than one
- * replica is safe. The first tick comes after the job's interval or a minute,
- * whichever is shorter, and the interval starts from it, so a short job keeps
- * its schedule. `unref()` keeps these timers from holding the process open,
+ * replica is safe. The first tick comes at a random point within the job's
+ * interval or a minute, whichever is shorter, and the interval starts from it,
+ * so a short job keeps its schedule. Random so the jobs do not all start their
+ * work in the same instant and contend for the pool with the first requests. `unref()` keeps these timers from holding the process open,
  * which otherwise makes a container refuse to stop.
  */
 export function startJobRunner(): void {
 	if (timers.length > 0) return;
 
 	for (const job of JOBS) {
-		const tick = () => {
-			void runJob(getDb(), job.name, () => job.run(getDb()))
-				.then((result) => (result.ran && job.afterLock ? job.afterLock(getDb()) : undefined))
-				.catch((cause) => {
-					console.error(
-						JSON.stringify({
-							level: 'error',
-							job: job.name,
-							message: cause instanceof Error ? cause.message : String(cause)
-						})
-					);
-				});
-		};
+		const tick = () => void tickJob(job);
 
 		const first = setTimeout(
 			() => {
@@ -311,7 +316,7 @@ export function startJobRunner(): void {
 				timer.unref();
 				timers.push(timer);
 			},
-			Math.min(job.everyMs, FIRST_TICK_MAX_MS)
+			Math.random() * Math.min(job.everyMs, FIRST_TICK_MAX_MS)
 		);
 
 		first.unref();

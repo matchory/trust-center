@@ -154,6 +154,8 @@ export interface S3StorageConfig {
 
 export interface AppConfig {
 	databaseUrl: string;
+	/** Connections in the request and job pool; the job locks hold one more of their own. */
+	databasePoolMax: number;
 	baseUrl: string;
 	/** The locales this deployment serves. Always a subset of the compiled catalogs. */
 	locales: readonly string[];
@@ -274,6 +276,7 @@ function buildSchema(compiledLocales: readonly string[]) {
 	return z
 		.object({
 			DATABASE_URL: z.string().min(1),
+			DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
 			BASE_URL: z.string().url(),
 			LOCALES: localeList,
 			DEFAULT_LOCALE: z.string().min(1),
@@ -686,6 +689,7 @@ export function parseConfig(
 
 	return {
 		databaseUrl: parsed.DATABASE_URL,
+		databasePoolMax: parsed.DATABASE_POOL_MAX,
 		baseUrl,
 		locales: parsed.LOCALES,
 		defaultLocale: parsed.DEFAULT_LOCALE,

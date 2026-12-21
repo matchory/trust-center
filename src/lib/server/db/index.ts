@@ -21,8 +21,11 @@ export function logNotice(notice: postgres.Notice): void {
 	);
 }
 
-export function createDb(url: string): { db: Db; close: () => Promise<void> } {
-	const sql = postgres(url, { max: 10, onnotice: logNotice });
+export function createDb(
+	url: string,
+	{ max = 10 }: { max?: number } = {}
+): { db: Db; close: () => Promise<void> } {
+	const sql = postgres(url, { max, onnotice: logNotice });
 	return { db: drizzle(sql, { schema }), close: () => sql.end() };
 }
 
