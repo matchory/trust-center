@@ -114,6 +114,13 @@ export async function currentHorizon(db: Db): Promise<bigint> {
 }
 
 /**
+ * The most of a user agent a row keeps. The header is the caller's to write,
+ * at any length the server accepts, and a row is never deleted; a browser's
+ * runs to a few hundred characters.
+ */
+export const MAX_UA_LENGTH = 512;
+
+/**
  * Appends an event to the audit log. There is deliberately no update or
  * delete counterpart: the log is append-only.
  *
@@ -143,7 +150,7 @@ export async function recordEvents(db: Db, inputs: AuditEventInput[]): Promise<v
 			subjectType: input.subjectType ?? null,
 			subjectId: input.subjectId ?? null,
 			ip: input.ip ?? null,
-			ua: input.ua ?? null,
+			ua: input.ua?.slice(0, MAX_UA_LENGTH) ?? null,
 			// The correlation column has existed since Phase 0 with no writer. The
 			// trace id gives it one, so "who downloaded this" and "why was that
 			// request slow" become the same query. An explicit value still wins, and

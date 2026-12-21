@@ -21,13 +21,24 @@ import { getConfig } from '#lib/server/config/index.ts';
 import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffUser } from '#lib/server/db/schema/index.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { revokeStaffGrants } from '#lib/server/oauth/grants.ts';
+import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { reconcileLogin } from '#lib/server/scim/users.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import type { RequestHandler } from './$types';
 import { safeReturnPath } from '#lib/server/auth/return-to.ts';
 import { type SignInFailure, signInFailedPath } from '#lib/server/auth/sign-in-failure.ts';
+
+/**
+ * Failures recorded per client address an hour; see `recordFailure`. A person
+ * whose sign-in fails retries a few times; an address past this is not one
+ * person signing in.
+ */
+const FAILURES_RECORDED_PER_HOUR = 10;
+/** An OAuth error code is a short token (RFC 6749 §4.1.2.1). */
+const MAX_IDP_ERROR_LENGTH = 64;
+const MAX_IDP_ERROR_DESCRIPTION_LENGTH = 256;
 
 export const GET: RequestHandler = async (event) => {
 	const { url, cookies, locals, request } = event;
@@ -47,8 +58,19 @@ export const GET: RequestHandler = async (event) => {
 	 * `meta` never carries the authorization code, the client secret, or a raw
 	 * error `cause` — `openid-client` attaches the whole callback request to its
 	 * errors, which is the exact mistake `handleError` exists to prevent.
+	 *
+	 * Anyone can call this URL with no session at all, and the log is never
+	 * pruned and is copied to the audit sink, so a few failures per address an
+	 * hour are recorded and the rest are only answered: one address must not
+	 * be able to write to the log without end.
 	 */
 	async function recordFailure(reason: string, extra: Record<string, unknown> = {}) {
+		const budget = await consumeRateLimit(db, {
+			key: rateLimitKey('sso-failure', limiterAddress(ip ?? null)),
+			limit: FAILURES_RECORDED_PER_HOUR,
+			windowSeconds: 3600
+		});
+		if (!budget.allowed) return;
 		await recordEvent(db, {
 			action: 'staff.login_failed',
 			actor: { type: 'staff-unresolved', id: null },
@@ -89,18 +111,22 @@ export const GET: RequestHandler = async (event) => {
 	// would otherwise fail with a far less specific error.
 	const idpError = url.searchParams.get('error');
 	if (idpError) {
+		// Both are whatever the URL says, and the URL is anyone's to write.
 		await recordFailure('idp_error', {
-			error: idpError,
-			errorDescription: url.searchParams.get('error_description')
+			error: idpError.slice(0, MAX_IDP_ERROR_LENGTH),
+			errorDescription:
+				url.searchParams.get('error_description')?.slice(0, MAX_IDP_ERROR_DESCRIPTION_LENGTH) ??
+				null
 		});
 		fail('idp');
 	}
 
 	const state = cookies.get(OIDC_STATE_COOKIE);
 	const codeVerifier = cookies.get(OIDC_VERIFIER_COOKIE);
+	const returnCookie = cookies.get(OIDC_RETURN_COOKIE);
 	// Checked again here, not trusted from the login's check: the cookie is the
 	// browser's to send, and only a console path may come back out of it.
-	const returnTo = safeReturnPath(cookies.get(OIDC_RETURN_COOKIE) ?? null);
+	const returnTo = safeReturnPath(returnCookie ?? null);
 
 	cookies.delete(OIDC_STATE_COOKIE, OIDC_FLOW_COOKIE_OPTIONS);
 	cookies.delete(OIDC_VERIFIER_COOKIE, OIDC_FLOW_COOKIE_OPTIONS);
@@ -111,8 +137,14 @@ export const GET: RequestHandler = async (event) => {
 	// token. A second sign-in started before the first came back (a double
 	// click, another tab) overwrites the cookie, and the first tab's callback
 	// then lands here: an expired attempt, not a fault.
+	//
+	// A callback with no flow cookie at all belongs to no sign-in this browser
+	// started here: a link followed or a request made by hand. It is answered
+	// and not recorded, as there is no attempt to record.
 	if (!state || !codeVerifier || url.searchParams.get('state') !== state) {
-		await recordFailure('state_mismatch');
+		if (state !== undefined || codeVerifier !== undefined || returnCookie !== undefined) {
+			await recordFailure('state_mismatch');
+		}
 		fail('expired');
 	}
 

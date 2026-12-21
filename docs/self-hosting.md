@@ -2119,6 +2119,12 @@ them" is exactly the question an access review asks long after there is any
 `staff_user` row to join to. `staff.login_failed` likewise records the IdP's own
 error description, which some directories fill with the account that was
 attempted.
+The callback is a URL anyone can call, so `staff.login_failed` is recorded at
+most ten times an hour per client address (an IPv6 address counts by its `/64`),
+the IdP's error and description are cut to 64 and 256 characters, and a callback
+that carries none of the sign-in's cookies, which no sign-in started here, is
+answered and not recorded. Every event keeps at most 512 characters of the user
+agent.
 
 Those belong in your record and not in a third party's automation, so the audit
 row keeps them and the API projection drops them. **An `activity:read` client

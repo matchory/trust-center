@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { and, eq, gte } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { auditEvent, staffUser } from '../../src/lib/server/db/schema';
 import { signInAs } from '../helpers/admin';
@@ -78,11 +78,13 @@ test('signing in again revokes the session held elsewhere', async ({ browser }) 
 	}
 });
 
-test('a callback with no state cookie is refused and recorded', async ({ page }) => {
-	const from = new Date(Date.now() - 5_000);
+// Straight to the callback, so no flow cookie was ever set — the shape a
+// replayed or forged callback link arrives in. It belongs to no sign-in started
+// here, so there is no attempt to record, and anyone could send it without end.
+test('a callback with no flow cookie is refused and not recorded', async ({ page }) => {
+	const ua = `no-flow-${crypto.randomUUID()}`;
+	await page.setExtraHTTPHeaders({ 'user-agent': ua });
 
-	// Straight to the callback, so neither `__Host-tc_oidc_state` nor `__Host-tc_oidc_verifier`
-	// was ever set — the shape a replayed or forged callback link arrives in.
 	const response = await page.goto('/auth/sso/callback?code=forged&state=forged');
 	// Followed to the sign-in failure page, which answers with the refusal's
 	// status inside the portal's chrome rather than the bare static page.
@@ -90,14 +92,37 @@ test('a callback with no state cookie is refused and recorded', async ({ page })
 	await expect(page).toHaveURL(/\/auth\/sso\/failed\?reason=expired$/);
 	await expect(page.getByTestId('root-error-sign-in')).toBeVisible();
 
+	// Read after the refusal has arrived, so the absence is the server's answer.
 	const failures = await db
 		.select({ meta: auditEvent.meta })
 		.from(auditEvent)
-		.where(and(gte(auditEvent.at, from), eq(auditEvent.action, 'staff.login_failed')));
+		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
+	expect(failures).toEqual([]);
+});
 
-	expect(failures.map((row) => (row.meta as { reason?: string } | null)?.reason)).toContain(
-		'state_mismatch'
-	);
+// An address gets a few recorded failures an hour; past them the callback still
+// answers every request, and writes nothing more to a log that is never pruned.
+test('a flood of IdP errors from one address is answered, and recorded only so often', async ({
+	request
+}) => {
+	const ua = `idp-flood-${crypto.randomUUID()}`;
+	for (let i = 0; i < 12; i++) {
+		const response = await request.get(
+			`/auth/sso/callback?error=access_denied&error_description=${'x'.repeat(2000)}`,
+			{ headers: { 'user-agent': ua }, maxRedirects: 0 }
+		);
+		expect(response.status()).toBe(303);
+		expect(response.headers()['location']).toMatch(/\/auth\/sso\/failed\?reason=idp$/);
+	}
+
+	const failures = await db
+		.select({ meta: auditEvent.meta })
+		.from(auditEvent)
+		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
+	expect(failures).toHaveLength(10);
+	for (const { meta } of failures) {
+		expect((meta as { errorDescription: string }).errorDescription).toHaveLength(256);
+	}
 });
 
 // A second sign-in started before the first came back — a double click, another
@@ -182,9 +207,10 @@ test('a callback carrying only flow cookies another host could plant is refused 
 		.select({ meta: auditEvent.meta })
 		.from(auditEvent)
 		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
-	const reasons = failures.map((row) => (row.meta as { reason?: string } | null)?.reason);
-	expect(reasons).toEqual(['state_mismatch']);
+	// The server reads only its `__Host-` names, so this is no sign-in started
+	// here, and records nothing.
 	await expect(page).toHaveURL(/\/auth\/sso\/failed\?reason=expired$/);
+	expect(failures).toEqual([]);
 	expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain(
 		'__Host-tc_staff_session'
 	);
