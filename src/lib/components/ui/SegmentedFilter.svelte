@@ -37,10 +37,12 @@
 </script>
 
 <!-- `h-9`, the height of the search field and the buttons it sits in a row
-     with (DataTable's bar); the pills fill it rather than setting their own. -->
+     with (DataTable's bar); the pills fill it rather than setting their own.
+     `max-w-full` and its own scroll: on a phone a group wider than the page
+     scrolls inside its border instead of pushing the whole page sideways. -->
 <div
 	{...rest}
-	class="inline-flex h-9 items-stretch gap-1 rounded-full border border-line bg-panel p-0.5{className
+	class="inline-flex h-9 max-w-full items-stretch gap-1 overflow-x-auto rounded-full border border-line bg-panel p-0.5{className
 		? ` ${className}`
 		: ''}"
 >
