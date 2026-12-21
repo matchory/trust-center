@@ -32,8 +32,11 @@
 		{#each entries as entry (entry.id)}
 			<li class="grid gap-0.5">
 				<span>{entry.sentence}</span>
-				<span class="text-xs text-ink-muted">
-					{formatDateTime(entry.at, locale)} · <AuditActionName action={entry.action} />
+				<!-- Two pieces side by side, not joined by a middle dot (no dots in
+				     labels, the owner's ruling). -->
+				<span class="flex flex-wrap gap-x-3 text-xs text-ink-muted">
+					<span>{formatDateTime(entry.at, locale)}</span>
+					<AuditActionName action={entry.action} />
 				</span>
 			</li>
 		{:else}
