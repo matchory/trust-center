@@ -7,6 +7,7 @@
 		hint = null,
 		error = null,
 		errorTestId,
+		announce = false,
 		for: controlId = null,
 		children
 	}: {
@@ -21,6 +22,12 @@
 		hint?: string | null;
 		error?: string | null;
 		errorTestId?: string;
+		/**
+		 * Reads the error out as it appears, for one that arrives without a
+		 * submission (a file refused as it is picked), where nothing else moves
+		 * the reader's attention to it.
+		 */
+		announce?: boolean;
 		children: import('svelte').Snippet;
 	} = $props();
 
@@ -44,6 +51,7 @@
 	{#if error}
 		<span
 			id="{id}-error"
+			role={announce ? 'alert' : undefined}
 			data-testid={errorTestId}
 			class="flex items-center gap-1 text-sm text-danger"
 		>

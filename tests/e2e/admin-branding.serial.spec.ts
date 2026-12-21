@@ -282,23 +282,41 @@ test('the remove button removes the logo after a confirmation, keeping unsaved e
 	await submitAndWait(page, 'branding-save', '?/save');
 	await expect(page.getByTestId('branding-logo-remove')).toBeVisible();
 
+	// Declined: nothing is sent. Counted, because a removal still in flight
+	// would leave the database as it was for a moment too.
+	const removals: string[] = [];
+	page.on('request', (request) => {
+		if (request.method() === 'POST' && request.url().includes('?/removeLogo')) {
+			removals.push(request.url());
+		}
+	});
+	let asked = false;
+	page.once('dialog', (declined) => {
+		asked = true;
+		void declined.dismiss();
+	});
+	await page.getByTestId('branding-logo-remove').click();
+	expect(asked).toBe(true);
+	// Then a save, which is sent, so the count is read after a request that
+	// did go out rather than after nothing at all.
+	await submitAndWait(page, 'branding-save', '?/save');
+	expect(removals).toEqual([]);
+	expect((await currentBranding()).logoStorageKey).toBeTruthy();
+
 	// An edit the operator has not saved, which the removal must not lose.
 	const name = page.getByTestId('branding-organization-name');
 	await name.fill('Unsaved GmbH');
 
-	// Declined: nothing happens.
-	page.once('dialog', (dialog) => dialog.dismiss());
-	await page.getByTestId('branding-logo-remove').click();
-	await expect(page.getByTestId('branding-logo-remove')).toBeVisible();
-	expect((await currentBranding()).logoStorageKey).toBeTruthy();
-
-	page.once('dialog', (dialog) => dialog.accept());
+	page.once('dialog', (accepted) => accepted.accept());
 	await submitAndWait(page, 'branding-logo-remove', '?/removeLogo');
+	expect(removals).toHaveLength(1);
 
 	await expect(page.getByTestId('branding-logo-preview')).toContainText('Noch kein Logo');
 	await expect(page.getByTestId('branding-logo-remove')).toHaveCount(0);
 	await expect(name).toHaveValue('Unsaved GmbH');
 	expect((await currentBranding()).logoStorageKey ?? null).toBeNull();
+	// The sidebar draws it from the root layout's data, reloaded on its own.
+	await expect(page.getByTestId('admin-org').locator('img')).toHaveCount(0);
 });
 
 async function currentBranding() {

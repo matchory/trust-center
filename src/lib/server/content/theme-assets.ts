@@ -5,8 +5,8 @@ import { getConfig } from '../config';
 import { STORED_BYTES_CSP } from '../http/stored-bytes';
 import { getStorage, newStorageKey, StorageObjectNotFound } from '../storage';
 import { readUpload, UploadRejected } from '../upload';
-import type { Branding } from './branding';
-import { sniffFontType } from './theme';
+import { logoVersion, type Branding } from './branding';
+import { sniffFontType, sniffLogoType } from './theme';
 
 const MAX_FONT_BYTES = 1_048_576;
 
@@ -113,11 +113,15 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 				allowedTypes: LOGO_CONTENT_TYPES
 			});
 
+			// The stored type comes from the bytes, never the declared one: it is
+			// served verbatim under `nosniff`.
+			const contentType = sniffLogoType(upload.bytes);
+			if (!contentType) throw new UploadRejected('This file is not an SVG, PNG or WebP image.');
+
 			const key = newStorageKey();
 			await getStorage().put(key, upload.bytes);
 			written.push(key);
 
-			const contentType = upload.contentType as NonNullable<Branding['logoContentType']>;
 			if (slot === 'logoDark') {
 				if (darkLogoStorageKey) replaced.push(darkLogoStorageKey);
 				darkLogoStorageKey = key;
@@ -144,6 +148,19 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 		replaced,
 		logoReplaced
 	};
+}
+
+/**
+ * How long a logo response may be kept. A request at the current version
+ * (`?v=` from `pageBranding`) names one stored object, which never changes, so
+ * it is kept for good. Any other request, unversioned (the favicon's redirect)
+ * or at a version since replaced (a cached page's old address), is answered
+ * with the current logo, which may change at any time, so briefly.
+ */
+export function logoCacheControl(url: URL, storageKey: string | null): string {
+	return storageKey !== null && url.searchParams.get('v') === logoVersion(storageKey)
+		? 'public, max-age=31536000, immutable'
+		: 'public, max-age=60';
 }
 
 /**

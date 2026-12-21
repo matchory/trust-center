@@ -146,6 +146,28 @@ describe('GET /api/branding/logo-dark', () => {
 		expect(response.headers.get('content-type')).toBe('image/png');
 	});
 
+	it('is kept for good at its current version and briefly at any other address', async () => {
+		const { getStorage, newStorageKey, branding } = await modules();
+		const key = newStorageKey();
+		await getStorage().put(key, PNG);
+		await setBrandingTo({ darkLogoStorageKey: key, darkLogoContentType: 'image/png' });
+		const { GET } = await import('../../src/routes/api/branding/logo-dark/+server');
+		const cacheAt = async (url: string) =>
+			((await GET(fakeRequestEvent({ params: {}, url }) as never)) as Response).headers.get(
+				'cache-control'
+			);
+
+		const current = `https://trust.example.com/api/branding/logo-dark?v=${branding.logoVersion(key)}`;
+		expect(await cacheAt(current)).toBe('public, max-age=31536000, immutable');
+		// A replaced version, or none: the current logo, which may change again.
+		expect(await cacheAt('https://trust.example.com/api/branding/logo-dark?v=000000000000')).toBe(
+			'public, max-age=60'
+		);
+		expect(await cacheAt('https://trust.example.com/api/branding/logo-dark')).toBe(
+			'public, max-age=60'
+		);
+	});
+
 	it('answers 404, not 500, when the stored object is gone', async () => {
 		const { getStorage, newStorageKey } = await modules();
 		const key = newStorageKey();
@@ -241,11 +263,12 @@ describe('branding action: fonts and dark logo', () => {
 		return (actions.save as (event: unknown) => Promise<unknown>)({ ...event, request });
 	}
 
-	async function removeLogo(variant: string) {
+	async function removeLogo(variant: string, version?: string) {
 		const { actions } =
 			await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
 		const form = new FormData();
 		form.set('variant', variant);
+		if (version !== undefined) form.set('version', version);
 		const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
 		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
 		return (actions.removeLogo as (event: unknown) => Promise<unknown>)({ ...event, request });
@@ -517,6 +540,62 @@ describe('branding action: fonts and dark logo', () => {
 		const meta = (await lastBrandingEvent())!.meta as { changed: string[]; logoReplaced: boolean };
 		expect([...meta.changed].sort()).toEqual(['logoContentType', 'logoStorageKey']);
 		expect(meta.logoReplaced).toBe(true);
+	});
+
+	it('does not renew security.txt: only a save of the page does', async () => {
+		await setBrandingTo({});
+		await submit({ logo: new File([PNG as BlobPart], 'logo.png', { type: 'image/png' }) });
+		const { db, branding } = await modules();
+		const savedAt = (await branding.getBranding(db)).savedAt;
+
+		await removeLogo('logo');
+
+		expect((await branding.getBranding(db)).savedAt).toBe(savedAt);
+	});
+
+	it('refuses a save or a removal from a page loaded before another write, changing nothing', async () => {
+		await setBrandingTo({});
+		await submit({ logo: new File([PNG as BlobPart], 'logo.png', { type: 'image/png' }) });
+		const { db, branding, schema } = await modules();
+		const [row] = await db
+			.select({ updatedAt: schema.setting.updatedAt })
+			.from(schema.setting)
+			.where(eq(schema.setting.key, 'branding'));
+		const loaded = row!.updatedAt.toISOString();
+		const logoKey = (await branding.getBranding(db)).logoStorageKey!;
+
+		// Another tab saves in between.
+		await submit({ contactEmail: 'other@acme.example' });
+
+		expect(await removeLogo('logo', loaded)).toMatchObject({
+			status: 409,
+			data: { message: 'stale' }
+		});
+		expect((await branding.getBranding(db)).logoStorageKey).toBe(logoKey);
+		expect(await storedExists(logoKey)).toBe(true);
+
+		expect(await submit({ contactEmail: 'stale@acme.example', version: loaded })).toMatchObject({
+			status: 409,
+			data: { message: 'stale' }
+		});
+		expect((await branding.getBranding(db)).contactEmail).toBe('other@acme.example');
+		// "No row yet" from a page loaded before the first save is stale too.
+		expect(await submit({ version: '' })).toMatchObject({ status: 409 });
+	});
+
+	it('accepts a save at the version it was loaded with, and the next one at the new version', async () => {
+		await setBrandingTo({});
+		const { db, schema } = await modules();
+		const version = async () =>
+			(
+				await db
+					.select({ updatedAt: schema.setting.updatedAt })
+					.from(schema.setting)
+					.where(eq(schema.setting.key, 'branding'))
+			)[0]!.updatedAt.toISOString();
+
+		expect(await submit({ version: await version() })).toEqual({ saved: true });
+		expect(await submit({ version: await version() })).toEqual({ saved: true });
 	});
 
 	it('records nothing when the logo is already gone', async () => {

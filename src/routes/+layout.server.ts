@@ -5,7 +5,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = async ({ locals, url }) => {
+export const load: LayoutServerLoad = async ({ depends, locals, url }) => {
 	// Every page lives at a locale-prefixed URL, so an unprefixed request is
 	// negotiated once and redirected. That keeps every content URL stable and
 	// cacheable, and makes canonical/hreflang answerable (Task 17).
@@ -18,6 +18,10 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 	// client-side navigation between /de and /en as not requiring this load
 	// to rerun, and `data.locale` would never update.
 	void url.pathname;
+
+	// The branding settings page invalidates this after removing a logo, so the
+	// console's sidebar stops drawing it without reloading that page's own data.
+	depends('app:branding');
 
 	const { baseUrl, locales, defaultLocale } = getConfig();
 	return {

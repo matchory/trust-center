@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	DEFAULT_ORGANIZATION_NAME,
@@ -64,23 +64,26 @@ const schema = z.object({
 	statusPageUrl: httpsUrl.nullable().default(null),
 	homeTitle: perLocale(HOME_TITLE_MAX),
 	homeLead: perLocale(HOME_LEAD_MAX),
-	// Stamped by setBranding on every save; the settings screen derives the
-	// security.txt expiry from it (a year on).
+	// Stamped by setBranding when a save of the settings page renews it; the
+	// settings screen derives the security.txt expiry from it (a year on).
 	savedAt: z.string().datetime().nullable().default(null)
 });
 
 export type Branding = z.infer<typeof schema>;
 
 /**
- * A logo's address, versioned by the stored object, or null when there is none.
- * The endpoints are cached for an hour, so an unversioned URL kept showing a
- * replaced logo, in the portal and on the settings page that had just saved the
- * new one. The version is a digest of the storage key, never the key itself:
- * page data must not carry a storage key.
+ * A logo's version: a digest of its storage key, never the key itself, since
+ * page data must not carry a storage key. A replaced logo is a new object and
+ * so a new version, which is what lets the logo endpoints cache a versioned
+ * request for good.
  */
+export function logoVersion(storageKey: string): string {
+	return createHash('sha256').update(storageKey).digest('hex').slice(0, 12);
+}
+
+/** A logo's versioned address, or null when there is none. */
 function logoUrl(path: string, storageKey: string | null): string | null {
-	if (storageKey === null) return null;
-	return `${path}?v=${createHash('sha256').update(storageKey).digest('hex').slice(0, 12)}`;
+	return storageKey === null ? null : `${path}?v=${logoVersion(storageKey)}`;
 }
 
 export function pageBranding(branding: Branding) {
@@ -125,17 +128,69 @@ export function brandingForStorage(branding: Branding): Partial<Branding> {
 	return stored;
 }
 
-/** Callers do not supply `savedAt`: a stamp the caller could set is a stamp that could lie. */
-export async function setBranding(db: Db, values: Branding): Promise<void> {
-	const value = brandingForStorage({ ...values, savedAt: new Date().toISOString() });
+export interface BrandingWrite {
+	/**
+	 * The row's `updated_at` as the writer read it, or null for "no row yet":
+	 * the write lands only if it is still that, and otherwise answers null, so
+	 * a second tab cannot overwrite a save it never saw (and point the portal
+	 * at an object the first one discarded). Left out, the write is
+	 * unconditional, which only fixtures do.
+	 */
+	expectedUpdatedAt?: Date | null;
+	/**
+	 * Whether this write renews security.txt, by stamping `savedAt`. Only a
+	 * save of the settings page does, which is what that page tells the
+	 * operator; removing a logo keeps the stamp the record already has.
+	 */
+	renew?: boolean;
+}
 
-	await db
-		.insert(setting)
-		.values({ key: BRANDING_SETTING_KEY, value })
-		.onConflictDoUpdate({
-			target: setting.key,
-			set: { value, updatedAt: new Date() }
-		});
+/**
+ * Writes the setting, and answers the row's new `updated_at`, or null when
+ * `expectedUpdatedAt` no longer matches. The caller never supplies a new
+ * `savedAt`: a renewing write stamps it here, and any other keeps the stored
+ * one, since a stamp a caller could set is a stamp that could lie.
+ */
+export async function setBranding(
+	db: Db,
+	values: Branding,
+	{ expectedUpdatedAt, renew = true }: BrandingWrite = {}
+): Promise<Date | null> {
+	const updatedAt = new Date();
+	const value = brandingForStorage(
+		renew ? { ...values, savedAt: updatedAt.toISOString() } : values
+	);
+
+	if (expectedUpdatedAt === undefined) {
+		await db
+			.insert(setting)
+			.values({ key: BRANDING_SETTING_KEY, value, updatedAt })
+			.onConflictDoUpdate({ target: setting.key, set: { value, updatedAt } });
+		return updatedAt;
+	}
+
+	if (expectedUpdatedAt === null) {
+		const inserted = await db
+			.insert(setting)
+			.values({ key: BRANDING_SETTING_KEY, value, updatedAt })
+			.onConflictDoNothing()
+			.returning({ key: setting.key });
+		return inserted.length > 0 ? updatedAt : null;
+	}
+
+	// To the millisecond: a JavaScript Date carries no more, and a row written
+	// by the column's own default carries microseconds.
+	const updated = await db
+		.update(setting)
+		.set({ value, updatedAt })
+		.where(
+			and(
+				eq(setting.key, BRANDING_SETTING_KEY),
+				sql`date_trunc('milliseconds', ${setting.updatedAt}) = ${expectedUpdatedAt.toISOString()}::timestamptz`
+			)
+		)
+		.returning({ key: setting.key });
+	return updated.length > 0 ? updatedAt : null;
 }
 
 /* ── The accent ramp ─────────────────────────────────────────────────────────

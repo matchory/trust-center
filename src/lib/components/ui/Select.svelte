@@ -10,6 +10,8 @@
 		...rest
 	}: HTMLSelectAttributes & { invalid?: boolean; children: import('svelte').Snippet } = $props();
 
+	const description = getFieldDescription();
+
 	/**
 	 * The native arrow is drawn differently by each engine, and padding moves it
 	 * differently too, so no one right padding gives it room in all three. The
@@ -18,8 +20,6 @@
 	 * no arrow and keeps its native look; it also keeps its own height, which
 	 * the fixed `h-9` of a dropdown cut to one row.
 	 */
-	const description = getFieldDescription();
-
 	let multiple = $derived(Boolean(rest.multiple));
 </script>
 

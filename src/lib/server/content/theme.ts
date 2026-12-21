@@ -249,3 +249,31 @@ export function sniffFontType(
 	}
 	return null;
 }
+
+/**
+ * The type of an uploaded logo, decided by its bytes as a typeface's is: the
+ * stored type is served verbatim under `nosniff`, so a browser-declared type
+ * would let a file be served as whatever its uploader claimed. PNG and WebP
+ * by their signatures; SVG by its text starting, after an optional byte-order
+ * mark, XML declaration, comments and doctype, with an `<svg` element. An SVG
+ * is stored as it came: it is only ever served with the stored-bytes CSP,
+ * whose sandbox keeps any script in it from running (`portal-logo` holds this).
+ */
+export function sniffLogoType(
+	bytes: Uint8Array
+): 'image/png' | 'image/webp' | 'image/svg+xml' | null {
+	const at = (offset: number, signature: number[]) =>
+		bytes.length >= offset + signature.length &&
+		signature.every((byte, index) => bytes[offset + index] === byte);
+
+	if (at(0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+	// "RIFF", four bytes of length, "WEBP".
+	if (at(0, [0x52, 0x49, 0x46, 0x46]) && at(8, [0x57, 0x45, 0x42, 0x50])) return 'image/webp';
+
+	const head = new TextDecoder('utf-8', { fatal: false })
+		.decode(bytes.subarray(0, 4096))
+		.replace(/^\ufeff/, '');
+	return SVG_START.test(head) ? 'image/svg+xml' : null;
+}
+
+const SVG_START = /^\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i;

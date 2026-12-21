@@ -5,6 +5,7 @@
 	import { LOGO_CONTENT_TYPES } from '#lib/content-types.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
+	import FieldControl from '#lib/components/ui/FieldControl.svelte';
 	import FileDropzone from '#lib/components/ui/FileDropzone.svelte';
 
 	/**
@@ -89,6 +90,7 @@
 	{hint}
 	error={problem === 'type' ? labels.typeRefused : problem === 'size' ? labels.sizeRefused : null}
 	errorTestId="{testId}-refused"
+	announce
 >
 	<div class="flex flex-wrap items-stretch gap-3">
 		<div class="grid w-40 shrink-0 gap-1">
@@ -116,15 +118,24 @@
 		     squeezing beside it until its button's label is cut off. -->
 		<FileDropzone class="min-w-48 flex-1">
 			<span>{labels.replace}</span>
-			<input
-				id={inputId}
-				type="file"
-				data-testid={testId}
-				{name}
-				accept={LOGO_CONTENT_TYPES.join(',')}
-				onchange={(event) => pick(event.currentTarget)}
-				class="w-full min-w-0"
-			/>
+			<!-- Described by the field's hint and by a refusal, which is announced
+			     as it appears: it arrives as the file is picked, with nothing
+			     submitted. -->
+			<FieldControl>
+				{#snippet children(describedBy)}
+					<input
+						id={inputId}
+						type="file"
+						data-testid={testId}
+						{name}
+						accept={LOGO_CONTENT_TYPES.join(',')}
+						aria-describedby={describedBy}
+						aria-invalid={problem ? 'true' : undefined}
+						onchange={(event) => pick(event.currentTarget)}
+						class="w-full min-w-0"
+					/>
+				{/snippet}
+			</FieldControl>
 		</FileDropzone>
 	</div>
 

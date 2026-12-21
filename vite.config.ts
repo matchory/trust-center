@@ -67,7 +67,9 @@ export default defineConfig({
 					'script-src': ['self'],
 					'style-src': ['self'],
 					// `blob:` for the branding page's logo preview, an object URL of the
-					// file just chosen: the page's own bytes, never a third party.
+					// file just chosen. A blob: URL is bound to the origin that made it and
+					// can be created only by script running in it, which `script-src` keeps
+					// to our own: it admits no third party.
 					'img-src': ['self', 'data:', 'blob:'],
 					'font-src': ['self'],
 					'connect-src': ['self'],

@@ -15,7 +15,6 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { securityTxtExpiry } from '#lib/server/content/security-txt.ts';
 import { themeIssues, type ThemeIssue } from '#lib/server/content/theme.ts';
 import { applyThemeAssets, discard } from '#lib/server/content/theme-assets.ts';
-import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { setting } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
@@ -27,30 +26,28 @@ const issueView = (issue: ThemeIssue) => ({
 	message: themeIssueMessage(issue.reason)
 });
 
-/**
- * A7's last-saved line and the security.txt expiry, which every write of the
- * setting moves. `updatedAt` is null before anything was ever saved, a real
- * state on a fresh deployment that reads as "never" rather than as an epoch.
- */
-async function savedStamps(db: Db, savedAt: string | null) {
-	const [row] = await db
-		.select({ updatedAt: setting.updatedAt })
-		.from(setting)
-		.where(eq(setting.key, BRANDING_SETTING_KEY))
-		.limit(1);
-	return { updatedAt: row?.updatedAt ?? null, securityExpires: securityTxtExpiry(savedAt) };
-}
-
 export const load: PageServerLoad = async () => {
 	const db = getDb();
-	const branding = await getBranding(db);
 
-	// Issues of the *stored* value: a theme saved before these rules existed
-	// keeps rendering, and the page warns until it is corrected.
+	const [branding, row] = await Promise.all([
+		getBranding(db),
+		db
+			.select({ updatedAt: setting.updatedAt })
+			.from(setting)
+			.where(eq(setting.key, BRANDING_SETTING_KEY))
+			.limit(1)
+	]);
+
+	// `updatedAt` is A7's last-saved line and the version both forms send back
+	// (see `expectedVersion`); null before anything was ever saved, a real
+	// state on a fresh deployment that reads as "never" rather than as an
+	// epoch. Issues of the *stored* value: a theme saved before these rules
+	// existed keeps rendering, and the page warns until it is corrected.
 	return {
 		branding: pageBranding(branding),
 		locales: getConfig().locales,
-		...(await savedStamps(db, branding.savedAt)),
+		updatedAt: row[0]?.updatedAt ?? null,
+		securityExpires: securityTxtExpiry(branding.savedAt),
 		issues: themeIssues(branding).map(issueView),
 		// The server's own limit, so the page can refuse a logo that is too large
 		// before it is sent rather than after.
@@ -91,6 +88,21 @@ const changedFields = (after: Branding, before: Branding) =>
 	(Object.keys(after) as (keyof Branding)[]).filter(
 		(key) => key !== 'savedAt' && JSON.stringify(after[key]) !== JSON.stringify(before[key])
 	);
+
+/**
+ * The version a form was loaded with: the row's `updated_at`, empty for "no
+ * row yet". A submission without the field (a script) writes unconditionally,
+ * as the setting did before versions existed.
+ */
+function expectedVersion(form: FormData): Date | null | undefined {
+	if (!form.has('version')) return undefined;
+	const value = String(form.get('version'));
+	if (value === '') return null;
+	const date = new Date(value);
+	return Number.isNaN(date.getTime()) ? new Date(0) : date;
+}
+
+const stale = () => fail<AdminActionFailure>(409, { field: 'version', message: 'stale' });
 
 const LOGO_SLOTS = {
 	logo: { key: 'logoStorageKey', type: 'logoContentType' },
@@ -166,11 +178,17 @@ export const actions: Actions = {
 			return fail<AdminActionFailure & { issues: typeof issues }>(400, { ...issues[0]!, issues });
 		}
 
+		let updatedAt: Date | null;
 		try {
-			await setBranding(db, branding);
+			updatedAt = await setBranding(db, branding, { expectedUpdatedAt: expectedVersion(form) });
 		} catch (cause) {
 			await discard(written);
 			throw cause;
+		}
+		// Another tab saved, or removed a logo, since this form was loaded.
+		if (updatedAt === null) {
+			await discard(written);
+			return stale();
 		}
 
 		// Only now that the setting points at the replacements.
@@ -210,7 +228,13 @@ export const actions: Actions = {
 		if (storageKey === null) return { removed: slot.data };
 
 		const branding: Branding = { ...current, [fields.key]: null, [fields.type]: null };
-		await setBranding(db, branding);
+		// Not a save of the page, so security.txt is not renewed (the page says a
+		// save renews it).
+		const updatedAt = await setBranding(db, branding, {
+			expectedUpdatedAt: expectedVersion(form),
+			renew: false
+		});
+		if (updatedAt === null) return stale();
 		// Only now that the setting no longer points at it.
 		await discard([storageKey]);
 
@@ -223,9 +247,9 @@ export const actions: Actions = {
 			meta: { changed: changedFields(branding, current), logoReplaced: slot.data === 'logo' }
 		});
 
-		// What the page needs to stay true without reloading its data, which
-		// would drop the unsaved edits in the rest of the form: the write moved
-		// both stamps.
-		return { removed: slot.data, ...(await savedStamps(db, (await getBranding(db)).savedAt)) };
+		// What the page needs to stay true without reloading its own data, which
+		// would drop the unsaved edits in the rest of the form: the new version,
+		// which is also its last-saved line.
+		return { removed: slot.data, updatedAt };
 	}
 };

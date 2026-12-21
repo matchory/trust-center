@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidate } from '$app/navigation';
 	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import LogoField from '#lib/components/admin/LogoField.svelte';
+	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import ColorInput from '#lib/components/ui/ColorInput.svelte';
@@ -31,6 +33,16 @@
 	let { data, form }: PageProps = $props();
 
 	/**
+	 * The page's own saved branding, read through one derived rather than as
+	 * `data.branding.x` at each field: `data` is a new object whenever any load
+	 * reruns (the root layout's, after a logo's removal), and a field fed
+	 * straight from it is re-rendered from what is saved, dropping the
+	 * operator's unsaved edit. This load did not rerun, so the object is the
+	 * same one and nothing downstream of it moves.
+	 */
+	let branding = $derived(data.branding);
+
+	/**
 	 * The colour fields' unsaved edits, over the saved values. Live state,
 	 * because the readout follows the operator's typing and picking before
 	 * anything is saved. Kept apart from `data` rather than seeded from it once
@@ -47,12 +59,12 @@
 		action?: string;
 		sameAsAccent?: boolean;
 	}>({});
-	let primary = $derived(edits.primary ?? data.branding.primaryColor);
-	let surface = $derived(edits.surface ?? data.branding.surfaceColor);
-	let ink = $derived(edits.ink ?? data.branding.inkColor);
-	let sameAsAccent = $derived(edits.sameAsAccent ?? data.branding.actionColor === null);
+	let primary = $derived(edits.primary ?? branding.primaryColor);
+	let surface = $derived(edits.surface ?? branding.surfaceColor);
+	let ink = $derived(edits.ink ?? branding.inkColor);
+	let sameAsAccent = $derived(edits.sameAsAccent ?? branding.actionColor === null);
 	// While "same as accent" is on, the field shows the accent it stands for.
-	let action = $derived(edits.action ?? data.branding.actionColor ?? data.branding.primaryColor);
+	let action = $derived(edits.action ?? branding.actionColor ?? branding.primaryColor);
 
 	// What the page warns about: a refused save names every fault in what was
 	// submitted; otherwise it is whatever the stored theme still gets wrong (a
@@ -85,7 +97,7 @@
 		if (result.type !== 'success') return;
 		edits = {};
 		removedLogos = {};
-		stamps = null;
+		removedAt = undefined;
 		for (const input of formElement.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
 			input.value = '';
 			// So a logo's preview of the file it was holding gives way to the
@@ -95,32 +107,33 @@
 	});
 
 	const REMOVE_LOGO_FORM = 'branding-remove-logo';
+	const FONT_ERROR_ID = 'branding-font-error';
 
 	/**
 	 * A logo's removal answers with what it changed rather than reloading the
-	 * page's data: a reload re-renders every field from what is saved, and would
-	 * drop the edits the operator has not saved yet in the rest of the form. Both
-	 * give way to the reloaded data after the next successful save.
+	 * page's own data: a reload re-renders every field from what is saved, and
+	 * would drop the edits the operator has not saved yet in the rest of the
+	 * form. Both give way to the reloaded data after the next successful save.
+	 * The removal does not renew security.txt, so its expiry stays as loaded.
 	 */
 	let removedLogos = $state<{ logo?: boolean; logoDark?: boolean }>({});
-	let stamps = $state<{ updatedAt: Date | null; securityExpires: Date | null } | null>(null);
-	let logoUrl = $derived(removedLogos.logo ? null : data.branding.logoUrl);
-	let darkLogoUrl = $derived(removedLogos.logoDark ? null : data.branding.darkLogoUrl);
-	let updatedAt = $derived(stamps ? stamps.updatedAt : data.updatedAt);
-	let securityExpires = $derived(stamps ? stamps.securityExpires : data.securityExpires);
+	let removedAt = $state<Date | undefined>(undefined);
+	let logoUrl = $derived(removedLogos.logo ? null : branding.logoUrl);
+	let darkLogoUrl = $derived(removedLogos.logoDark ? null : branding.darkLogoUrl);
+	// The last-saved line, and the version both forms send back: a write this
+	// page did not see makes the other form's next submission stale.
+	let updatedAt = $derived(removedAt ?? data.updatedAt);
+	let version = $derived(updatedAt?.toISOString() ?? '');
 
 	const removeLogo = guarded(() => async ({ result, update }) => {
-		if (result.type !== 'success' || !result.data) return update();
-		const answer = result.data as {
-			removed: 'logo' | 'logoDark';
-			updatedAt?: Date | null;
-			securityExpires?: Date | null;
-		};
+		if (result.type !== 'success' || !result.data) return update({ invalidateAll: false });
+		const answer = result.data as { removed: 'logo' | 'logoDark'; updatedAt?: Date };
 		removedLogos[answer.removed] = true;
-		if (answer.updatedAt !== undefined) {
-			stamps = { updatedAt: answer.updatedAt, securityExpires: answer.securityExpires ?? null };
-		}
+		if (answer.updatedAt) removedAt = answer.updatedAt;
 		await update({ invalidateAll: false });
+		// The console's sidebar draws the logo from the root layout's data, which
+		// this reloads without the page's own (that load does not depend on it).
+		await invalidate('app:branding');
 	});
 	let uploadLimit = $derived(formatBytes(data.maxUploadBytes, data.locale));
 	let logoHint = $derived(m.admin_branding_logo_hint({ limit: uploadLimit }));
@@ -138,8 +151,7 @@
 	// Both fields are optional, so "missing" here means "shows the product's
 	// own text", which is what the chip's count tells the operator.
 	const homeCompleteness = (locale: string) => ({
-		missing: [data.branding.homeTitle[locale], data.branding.homeLead[locale]].filter((v) => !v)
-			.length,
+		missing: [branding.homeTitle[locale], branding.homeLead[locale]].filter((v) => !v).length,
 		total: 2
 	});
 </script>
@@ -231,6 +243,8 @@
 		use:enhance={keepValues}
 		class="grid gap-4"
 	>
+		<input type="hidden" name="version" value={version} />
+		<StaleNotice {form} />
 		<!-- Two named panels, as A7 groups them. One unnamed panel made
 		     "organisation name" and "imprint URL" read as the same kind of
 		     setting; they are not, and only one of the two is a colour decision. -->
@@ -240,7 +254,7 @@
 					<Input
 						data-testid="branding-organization-name"
 						name="organizationName"
-						value={data.branding.organizationName}
+						value={branding.organizationName}
 						required
 					/>
 				</Field>
@@ -249,7 +263,7 @@
 					<Input
 						type="url"
 						name="imprintUrl"
-						value={data.branding.imprintUrl ?? ''}
+						value={branding.imprintUrl ?? ''}
 						placeholder={m.admin_placeholder_imprint_url()}
 					/>
 				</Field>
@@ -258,7 +272,7 @@
 					<Input
 						type="url"
 						name="privacyUrl"
-						value={data.branding.privacyUrl ?? ''}
+						value={branding.privacyUrl ?? ''}
 						placeholder={m.admin_placeholder_privacy_url()}
 					/>
 				</Field>
@@ -267,7 +281,7 @@
 					<Input
 						type="email"
 						name="contactEmail"
-						value={data.branding.contactEmail ?? ''}
+						value={branding.contactEmail ?? ''}
 						placeholder={m.admin_placeholder_contact_email()}
 					/>
 				</Field>
@@ -283,7 +297,7 @@
 								data-testid="branding-home-title-{locale}"
 								name="homeTitle.{locale}"
 								maxlength={HOME_TITLE_MAX}
-								value={data.branding.homeTitle[locale] ?? ''}
+								value={branding.homeTitle[locale] ?? ''}
 							/>
 						</Field>
 						<Field label={m.admin_branding_home_lead()} hint={m.admin_branding_home_lead_hint()}>
@@ -292,7 +306,7 @@
 								name="homeLead.{locale}"
 								rows={3}
 								maxlength={HOME_LEAD_MAX}
-								value={data.branding.homeLead[locale] ?? ''}
+								value={branding.homeLead[locale] ?? ''}
 							/>
 						</Field>
 					</div>
@@ -307,7 +321,7 @@
 						id="branding-primary"
 						name="primaryColor"
 						bind:value={() => primary, (value) => (edits.primary = value)}
-						saved={data.branding.primaryColor}
+						saved={branding.primaryColor}
 						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_color_primary() })}
 						testId="branding-primary-color"
 					/>
@@ -318,7 +332,7 @@
 						id="branding-surface"
 						name="surfaceColor"
 						bind:value={() => surface, (value) => (edits.surface = value)}
-						saved={data.branding.surfaceColor}
+						saved={branding.surfaceColor}
 						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_color_surface() })}
 						testId="branding-surface-color"
 					/>
@@ -368,7 +382,7 @@
 						id="branding-ink"
 						name="inkColor"
 						bind:value={() => ink, (value) => (edits.ink = value)}
-						saved={data.branding.inkColor}
+						saved={branding.inkColor}
 						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_color_ink() })}
 						testId="branding-ink-color"
 					/>
@@ -387,7 +401,7 @@
 						id="branding-action"
 						name="actionColor"
 						bind:value={() => action, (value) => (edits.action = value)}
-						saved={data.branding.actionColor ?? data.branding.primaryColor}
+						saved={branding.actionColor ?? branding.primaryColor}
 						disabled={sameAsAccent}
 						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_branding_action_color() })}
 						testId="branding-action-color"
@@ -417,7 +431,7 @@
 					name: 'cornerStyle',
 					legend: m.admin_branding_corner_style(),
 					hint: m.admin_branding_corner_style_hint(),
-					current: data.branding.cornerStyle,
+					current: branding.cornerStyle,
 					options: [
 						{ value: 'soft', label: m.admin_branding_corner_soft() },
 						{ value: 'crisp', label: m.admin_branding_corner_crisp() }
@@ -429,7 +443,7 @@
 					name: 'bodyWeight',
 					legend: m.admin_branding_body_weight(),
 					hint: m.admin_branding_body_weight_hint(),
-					current: data.branding.bodyWeight,
+					current: branding.bodyWeight,
 					options: [
 						{ value: 'regular', label: m.admin_branding_body_weight_regular() },
 						{ value: 'light', label: m.admin_branding_body_weight_light() }
@@ -442,7 +456,10 @@
 		<Panel title={m.admin_branding_typeface()} description={m.admin_branding_typeface_hint()}>
 			<div class="grid gap-3">
 				{#each FONT_WEIGHTS as weight (weight)}
-					{@const stored = data.branding.fontWeights.includes(weight)}
+					{@const stored = branding.fontWeights.includes(weight)}
+					<!-- The refusal below names no weight in its sentence, so the slot it
+					     is about is the one it describes. -->
+					{@const refused = form?.field === `font${weight}`}
 					<div class="grid items-center gap-2 sm:grid-cols-[6rem_minmax(0,1fr)_auto]">
 						<span class="text-sm font-medium text-ink">
 							{m.admin_branding_font_weight({ weight })}
@@ -453,11 +470,17 @@
 							name="font{weight}"
 							accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf"
 							aria-label={m.admin_branding_font_weight({ weight })}
+							aria-describedby={refused ? FONT_ERROR_ID : undefined}
+							aria-invalid={refused ? 'true' : undefined}
 							class="w-full min-w-0 text-sm"
 						/>
 						{#if stored}
 							<label class="flex items-center gap-2 text-sm text-ink-muted">
-								<input type="checkbox" name="removeFont{weight}" />
+								<input
+									type="checkbox"
+									name="removeFont{weight}"
+									aria-describedby={refused ? FONT_ERROR_ID : undefined}
+								/>
 								{m.admin_branding_font_remove({ weight })}
 							</label>
 						{:else}
@@ -467,7 +490,12 @@
 				{/each}
 
 				{#if form?.field && form.field.startsWith('font')}
-					<p data-testid="branding-font-error" class="text-sm text-danger">
+					<p
+						id={FONT_ERROR_ID}
+						role="alert"
+						data-testid="branding-font-error"
+						class="text-sm text-danger"
+					>
 						{m.admin_branding_font_error()}
 					</p>
 				{/if}
@@ -489,7 +517,7 @@
 					name="logo"
 					testId="branding-logo"
 					storedUrl={logoUrl}
-					alt={data.branding.organizationName}
+					alt={branding.organizationName}
 					maxBytes={data.maxUploadBytes}
 					labels={logoLabels}
 					remove={{
@@ -508,7 +536,7 @@
 					name="logoDark"
 					testId="branding-logo-dark"
 					storedUrl={darkLogoUrl}
-					alt={data.branding.organizationName}
+					alt={branding.organizationName}
 					dark
 					maxBytes={data.maxUploadBytes}
 					labels={logoLabels}
@@ -531,7 +559,7 @@
 						type="email"
 						data-testid="branding-security-contact"
 						name="securityContactEmail"
-						value={data.branding.securityContactEmail ?? ''}
+						value={branding.securityContactEmail ?? ''}
 						placeholder={m.admin_placeholder_security_email()}
 					/>
 				</Field>
@@ -544,7 +572,7 @@
 						type="url"
 						data-testid="branding-vulnerability-policy"
 						name="vulnerabilityPolicyUrl"
-						value={data.branding.vulnerabilityPolicyUrl ?? ''}
+						value={branding.vulnerabilityPolicyUrl ?? ''}
 						placeholder={m.admin_placeholder_vulnerability_policy_url()}
 					/>
 				</Field>
@@ -554,7 +582,7 @@
 						type="url"
 						data-testid="branding-status-page"
 						name="statusPageUrl"
-						value={data.branding.statusPageUrl ?? ''}
+						value={branding.statusPageUrl ?? ''}
 						placeholder={m.admin_placeholder_status_page_url()}
 					/>
 				</Field>
@@ -562,24 +590,24 @@
 				<p class="text-sm text-ink-muted" data-testid="branding-security-expires">
 					<!-- The three states `securityTxt()` publishes in: nothing without a
 					     contact, nothing once the expiry has passed. -->
-					{#if !data.branding.securityContactEmail}
+					{#if !branding.securityContactEmail}
 						{m.admin_branding_security_unpublished()}
-					{:else if !securityExpires}
+					{:else if !data.securityExpires}
 						{m.admin_branding_security_expires_never()}
-					{:else if securityExpires.getTime() <= Date.now()}
+					{:else if data.securityExpires.getTime() <= Date.now()}
 						{m.admin_branding_security_expired({
-							date: formatDay(securityExpires, data.locale)
+							date: formatDay(data.securityExpires, data.locale)
 						})}
 					{:else}
 						{m.admin_branding_security_expires({
-							date: formatDay(securityExpires, data.locale)
+							date: formatDay(data.securityExpires, data.locale)
 						})}
 					{/if}
 				</p>
 			</div>
 		</Panel>
 
-		{#if form?.field && !refusedIssues && (form.message || !form.field.startsWith('font'))}
+		{#if form?.field && !refusedIssues && form.message !== 'stale' && (form.message || !form.field.startsWith('font'))}
 			<!-- An upload's refusal arrives as its own sentence; anything else is a
 			     value the stored shape would not take. A typeface slot without a
 			     sentence is explained beside the slots, not here. -->
@@ -638,13 +666,9 @@
 
 	<!-- The logos' removal buttons submit this, by `form`, from inside the page
 	     form: forms cannot nest, and a removal must not save the rest. -->
-	<form
-		id={REMOVE_LOGO_FORM}
-		method="POST"
-		action="?/removeLogo"
-		use:enhance={removeLogo}
-		hidden
-	></form>
+	<form id={REMOVE_LOGO_FORM} method="POST" action="?/removeLogo" use:enhance={removeLogo} hidden>
+		<input type="hidden" name="version" value={version} />
+	</form>
 
 	<Notice tone="info" title={m.admin_branding_affects_title()} data-testid="branding-affects">
 		<!-- Static copy, and the last item is the load-bearing one: it is true
