@@ -20,6 +20,7 @@
 	"admin_access_response_time_one": "1 Werktag",
 	"admin_access_response_time_other": "{days} Werktage",
 	"admin_access_settings": "Zugang",
+	"admin_address_change": "Adresse ändern …",
 	"admin_agents_acts_as": "Rolle: {role}",
 	"admin_agents_blocked": "Agenten, die sich nicht wieder verbinden können",
 	"admin_agents_blocked_intro": "Diese Verbindungen wurden getrennt. Solange eine Verbindung nicht wieder erlaubt ist, kann sich ihr Agent für die betreffende Person überhaupt nicht verbinden, weder mit dem MCP-Server noch mit der JSON-API.",
@@ -890,6 +891,22 @@
 	"admin_sign_out": "Abmelden",
 	"admin_slug": "Webadresse",
 	"admin_create_locale_hint": "Auf {language}. Die anderen Sprachen ergänzen Sie nach dem Anlegen.",
+	"admin_history_all": "Alle Einträge im Audit-Log",
+	"admin_leave_unsaved": "Sie haben ungespeicherte Änderungen. Seite trotzdem verlassen?",
+	"admin_publish_save_first": "Speichern oder verwerfen Sie zuerst Ihre Änderungen.",
+	"admin_rail_address": "Adresse im Portal",
+	"admin_rail_publishing": "Veröffentlichung",
+	"admin_save_and_publish_live": "Speichern, sofort im Portal",
+	"admin_save_bar_changes": [
+		{
+			"declarations": ["input count", "input names", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} ungespeicherte Änderung: {names}",
+				"countPlural=other": "{count} ungespeicherte Änderungen: {names}"
+			}
+		}
+	],
 	"admin_slug_hint": "Wenn Sie sie ändern, funktionieren Links mit der alten Adresse nicht mehr.",
 	"admin_started_at": "Im Einsatz seit",
 	"admin_status": "Status",
@@ -914,6 +931,7 @@
 	"admin_upload": "Hochladen",
 	"admin_valid_from": "Gültig ab",
 	"admin_valid_until": "Gültig bis",
+	"admin_view_on_portal": "Im Portal ansehen",
 	"agreement_erasure_notice": "Wenn Sie zustimmen, speichern wir einen Nachweis: den eingegebenen Namen, Ihre E-Mail-Adresse und Ihr Unternehmen, den genauen Text, dem Sie zugestimmt haben, sowie Zeitpunkt, IP-Adresse und Browser Ihrer Zustimmung. Diesen Nachweis bewahren wir auf, solange wir die Vereinbarung gesetzlich nachweisen können müssen, auch wenn Sie die Löschung Ihrer übrigen Daten verlangen. Alle anderen Daten über Sie löschen wir auf Verlangen.",
 	"agreement_moved": "Diese Vereinbarung hat sich geändert, während Sie sie gelesen haben. Bitte lesen Sie die aktuelle Fassung und stimmen Sie erneut zu.",
 	"agreement_typed_name": "Vollständigen Namen eingeben",

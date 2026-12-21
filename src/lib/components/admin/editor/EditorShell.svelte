@@ -1,0 +1,69 @@
+<script lang="ts">
+	import { ExternalLink } from '@lucide/svelte';
+	import type { Snippet } from 'svelte';
+	import ContentStateBadge from '#lib/components/admin/ContentStateBadge.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import { m } from '#lib/paraglide/messages.js';
+	import SaveBar from './SaveBar.svelte';
+
+	/**
+	 * One content item's editor (spec "The editor"): the header, the writing
+	 * area beside the rail, and the one save bar. The page owns its `<form>` and
+	 * passes its id; inputs in the rail join it by their `form` attribute, since
+	 * the rail's own forms (publish, delete) cannot nest inside it.
+	 */
+	let {
+		title,
+		// Renamed here only: a local `state` would shadow the `$state` rune.
+		state: contentState,
+		meta,
+		portalHref,
+		formId,
+		fieldLabels,
+		saveLabel,
+		dirty = $bindable(false),
+		main,
+		rail
+	}: {
+		title: string;
+		state: 'published' | 'draft';
+		meta: string | null;
+		/** The item on the portal; null while it is unpublished, as there is no preview. */
+		portalHref: string | null;
+		formId: string;
+		fieldLabels: Record<string, string>;
+		saveLabel: string;
+		dirty?: boolean;
+		main: Snippet;
+		rail: Snippet;
+	} = $props();
+
+	// Discard remounts both columns, so every input is drawn again from the
+	// page's data — the one way back that holds after a save, too.
+	let generation = $state(0);
+</script>
+
+<header class="mb-8 grid gap-2">
+	<div class="flex flex-wrap items-start gap-3">
+		<h1 class="text-2xl text-ink">{title}</h1>
+		{#if portalHref}
+			<Button href={portalHref} target="_blank" rel="noreferrer" size="sm" class="ml-auto">
+				{m.admin_view_on_portal()}
+				<ExternalLink size={14} aria-hidden="true" />
+			</Button>
+		{/if}
+	</div>
+	<div class="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
+		<ContentStateBadge state={contentState} />
+		{#if meta}<span>{meta}</span>{/if}
+	</div>
+</header>
+
+{#key generation}
+	<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+		<div class="grid gap-6">{@render main()}</div>
+		<div class="grid gap-4">{@render rail()}</div>
+	</div>
+{/key}
+
+<SaveBar {formId} {fieldLabels} {saveLabel} bind:dirty ondiscard={() => generation++} />
