@@ -1794,7 +1794,7 @@
 	"admin_address_suggestions": "Bekannte Adressen",
 	"admin_address_too_many": "Höchstens {max} Adressen auf einmal.",
 	"admin_invite_details_title": "Name und Unternehmen für {address}",
-	"admin_invite_email_hint_chips": "Drücken Sie nach jeder Adresse die Eingabetaste oder fügen Sie mehrere ein, höchstens {max}. Jede Person erhält eine eigene Einladung; wählen Sie eine Adresse aus, um Name und Unternehmen anzugeben.",
+	"admin_invite_email_hint_chips": "Drücken Sie nach jeder Adresse die Eingabetaste oder fügen Sie mehrere ein, höchstens {max}. Jede Person erhält eine eigene Einladung; wählen Sie eine Adresse aus, um Name und Unternehmen anzugeben oder die gespeicherten zu sehen.",
 	"admin_invite_error_invitee": "Die Angaben zu den Eingeladenen ließen sich nicht lesen. Laden Sie die Seite neu und geben Sie sie erneut ein.",
 	"admin_invite_known": "Bereits bekannt; Name und Unternehmen bleiben wie gespeichert.",
 	"admin_placeholder_invite_email": "erika@acme.example",

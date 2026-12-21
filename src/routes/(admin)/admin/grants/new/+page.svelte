@@ -14,7 +14,7 @@
 		MAX_BULK_INVITES,
 		MAX_INVITES_PER_HOUR
 	} from '#lib/admin/invite-addresses.ts';
-	import { endonym } from '#lib/i18n/locale.ts';
+	import { endonym, localizePath } from '#lib/i18n/locale.ts';
 	import { scopeTierLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -37,23 +37,44 @@
 	 */
 	let invitees = $state<Record<string, { name: string; company: string; known: boolean }>>({});
 
-	const people = $derived(new Map(data.directory.people.map((person) => [person.email, person])));
-	const companies = $derived(
-		new Map(data.directory.companies.map((entry) => [entry.domain, entry.company]))
-	);
+	type Person = { email: string; name: string; company: string };
 
-	// The company comes from the address's domain when everybody known there
-	// gave the same one; it is the operator's to change.
-	function added(address: string) {
+	/** The invitation form's lookup endpoint; `null` when it answers nothing usable. */
+	async function ask<T>(question: { q: string } | { email: string }, signal?: AbortSignal) {
+		const response = await fetch(localizePath('/admin/grants/new/invitees', data.locale), {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(question),
+			signal
+		});
+		return response.ok ? ((await response.json()) as T) : null;
+	}
+
+	const search = async (q: string, signal: AbortSignal) =>
+		(await ask<{ people: Person[] }>({ q }, signal))?.people ?? [];
+
+	/**
+	 * A new chip's details: what a refused submit sent for it, then what the
+	 * server knows. A known person's stored details replace it, as they are what
+	 * the invitation keeps. Otherwise the company their domain belongs to, where
+	 * an access rule says it is one, fills an empty company field; never one the
+	 * operator has typed into meanwhile.
+	 */
+	async function added(address: string) {
 		if (invitees[address]) return;
-		const person = people.get(address);
-		invitees[address] = person
-			? { name: person.name, company: person.company, known: true }
-			: {
-					name: '',
-					company: companies.get(address.slice(address.lastIndexOf('@') + 1)) ?? '',
-					known: false
-				};
+		const echoed = form?.entered?.find((entry) => entry.email === address);
+		invitees[address] = { name: echoed?.name ?? '', company: echoed?.company ?? '', known: false };
+
+		const answer = await ask<{ known: Person | null; company: string | null }>({
+			email: address
+		}).catch(() => null);
+		const current = invitees[address];
+		if (!answer || !current) return;
+		if (answer.known) {
+			invitees[address] = { name: answer.known.name, company: answer.known.company, known: true };
+		} else if (answer.company && !current.company) {
+			current.company = answer.company;
+		}
 	}
 
 	// An entry with no `@` has no domain to show; it is refused on its own line
@@ -160,7 +181,8 @@
 				hint={m.admin_invite_email_hint_chips({ max: MAX_BULK_INVITES })}
 				plainHint={m.admin_invite_email_hint({ max: MAX_BULK_INVITES })}
 				placeholder={m.admin_placeholder_invite_email()}
-				suggestions={data.directory.people}
+				initial={form?.entered?.map((entry) => entry.email).join(', ') ?? ''}
+				{search}
 				bind:addresses
 				bind:selected
 				chipName={(address) => invitees[address]?.name ?? ''}

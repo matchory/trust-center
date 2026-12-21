@@ -305,55 +305,6 @@ export async function listRequestersForAdmin(db: Db): Promise<AdminRequesterRow[
 	return rows;
 }
 
-/**
- * The most people the invitation form suggests from. A suggestion saves typing
- * a known address; it is not the only way to reach one, so the most recent
- * thousand are enough, and the page stays a few dozen kilobytes however many
- * people have ever asked.
- */
-const INVITE_DIRECTORY_LIMIT = 1000;
-
-export interface InviteDirectory {
-	/** Known people, most recently seen first, for the address field's suggestions. */
-	people: { email: string; name: string; company: string }[];
-	/**
-	 * A company per domain, for the company field of an address nobody holds
-	 * yet. Only a domain whose people all gave the same company has one: on a
-	 * free-mail domain they disagree, and a guess there would name the wrong
-	 * company with the confidence of a prefilled field.
-	 */
-	companies: { domain: string; company: string }[];
-}
-
-/**
- * What the invitation form offers as the operator types. Purged people are left
- * out: their address is a pseudonym and their company is blank. Shown to an
- * approver as well as to an admin, which widens nothing: every requester came
- * from a request or an invitation, and the request queue and the grants list
- * already show an approver each one's address, name and company.
- */
-export async function inviteDirectory(db: Db): Promise<InviteDirectory> {
-	const [people, companies] = await Promise.all([
-		db
-			.select({ email: requester.email, name: requester.name, company: requester.company })
-			.from(requester)
-			.where(isNull(requester.purgedAt))
-			.orderBy(desc(requester.firstSeenAt))
-			.limit(INVITE_DIRECTORY_LIMIT),
-		db
-			.select({
-				domain: requester.companyDomain,
-				company: sql<string>`min(${requester.company})`
-			})
-			.from(requester)
-			.where(and(isNull(requester.purgedAt), sql`${requester.company} <> ''`))
-			.groupBy(requester.companyDomain)
-			.having(sql`count(distinct lower(${requester.company})) = 1`)
-	]);
-
-	return { people, companies };
-}
-
 export interface AdminRequesterDetail extends AdminRequesterRow {
 	locale: string;
 	notes: string | null;

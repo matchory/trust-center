@@ -10,6 +10,7 @@ import {
 	skippedInvitations
 } from '../../src/lib/server/access/requests';
 import { MAX_BULK_INVITES } from '../../src/lib/admin/invite-addresses';
+import { lookupInvitee, searchInvitees } from '../../src/lib/server/access/invite-lookup';
 import { createRule } from '../../src/lib/server/access/rules';
 import { grantState, mayDownload } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
@@ -34,7 +35,6 @@ import {
 import { consumeSignInLink } from '../../src/lib/server/access/verify';
 import {
 	createRequesterSession,
-	inviteDirectory,
 	validateRequesterSession
 } from '../../src/lib/server/identity/requester';
 import { activateGrants } from '../../src/lib/server/nda/activation';
@@ -952,42 +952,68 @@ describe('an address that already holds access or has asked for it', () => {
 	});
 });
 
-describe('inviteDirectory', () => {
-	it('names a company only for a domain whose people agree on it, and leaves the purged out', async () => {
-		const stamp = randomUUID().slice(0, 8);
-		const agreed = `agreed-${stamp}.example`;
-		const mixed = `mixed-${stamp}.example`;
-		const person = (local: string, domain: string, company: string, purged = false) => {
-			const email = `${local}@${domain}`;
-			emails.push(email);
-			return {
-				email,
-				name: local,
-				company,
-				companyDomain: domain,
-				locale: 'de',
-				...(purged ? { purgedAt: new Date() } : {})
-			};
+describe('the invitation form’s lookups', () => {
+	const person = (email: string, name: string, company: string, purged = false) => {
+		emails.push(email);
+		return {
+			email,
+			name,
+			company,
+			companyDomain: email.split('@')[1]!,
+			locale: 'de',
+			...(purged ? { purgedAt: new Date() } : {})
 		};
+	};
+
+	it('finds known people by address or name, but never a purged one', async () => {
+		const stamp = randomUUID().slice(0, 8);
+		await db
+			.insert(requesterTable)
+			.values([
+				person(`ada-${stamp}@search-${stamp}.example`, `Ada ${stamp} Lovelace`, 'Engines Ltd'),
+				person(`gone-${stamp}@search-${stamp}.example`, `Gone ${stamp}`, 'Gone KG', true)
+			]);
+
+		expect((await searchInvitees(db, `${stamp} lovelace`)).map((row) => row.email)).toEqual([
+			`ada-${stamp}@search-${stamp}.example`
+		]);
+		expect((await searchInvitees(db, `ada-${stamp}`)).map((row) => row.name)).toEqual([
+			`Ada ${stamp} Lovelace`
+		]);
+		expect(await searchInvitees(db, `gone-${stamp}`)).toEqual([]);
+		// A wildcard typed is a character, and one letter is no search at all.
+		expect(await searchInvitees(db, '%%')).toEqual([]);
+		expect(await searchInvitees(db, 'a')).toEqual([]);
+	});
+
+	it('names a known person, and a company only for a domain a rule says is one', async () => {
+		const stamp = randomUUID().slice(0, 8);
+		const ruled = `ruled-${stamp}.example`;
+		const unruled = `unruled-${stamp}.example`;
+		ruleIds.push(
+			await createRule(db, {
+				pattern: ruled,
+				action: 'auto_approve',
+				tiers: [],
+				priority: 10,
+				requiredLabelId: null,
+				note: null
+			})
+		);
 		await db.insert(requesterTable).values([
-			person('a', agreed, 'Agreed GmbH'),
-			// Case aside, the same company; an empty one says nothing either way.
-			person('b', agreed, 'agreed gmbh'),
-			person('c', agreed, ''),
-			// Like a free-mail domain: two people, two companies, no guess.
-			person('d', mixed, 'One AG'),
-			person('e', mixed, 'Other AG'),
-			person('gone', `purged-${stamp}.example`, 'Purged KG', true)
+			person(`a@${ruled}`, 'A', 'Ruled GmbH'),
+			person(`b@${ruled}`, 'B', 'Ruled GmbH'),
+			person(`c@${ruled}`, 'C', 'Other Name'),
+			// One person on a domain nobody ruled on, as on a free-mail domain.
+			person(`only@${unruled}`, 'Only', 'Only Person Ltd')
 		]);
 
-		const directory = await inviteDirectory(db);
-		const companies = new Map(directory.companies.map((entry) => [entry.domain, entry.company]));
-
-		expect(companies.get(agreed)?.toLowerCase()).toBe('agreed gmbh');
-		expect(companies.has(mixed)).toBe(false);
-		expect(companies.has(`purged-${stamp}.example`)).toBe(false);
-		const listed = directory.people.map((entry) => entry.email);
-		expect(listed).toContain(`a@${agreed}`);
-		expect(listed).not.toContain(`gone@purged-${stamp}.example`);
+		expect(await lookupInvitee(db, `A@${ruled}`)).toEqual({
+			known: { email: `a@${ruled}`, name: 'A', company: 'Ruled GmbH' },
+			company: 'Ruled GmbH'
+		});
+		// Most of the domain's people gave it.
+		expect(await lookupInvitee(db, `new@${ruled}`)).toEqual({ known: null, company: 'Ruled GmbH' });
+		expect(await lookupInvitee(db, `new@${unruled}`)).toEqual({ known: null, company: null });
 	});
 });

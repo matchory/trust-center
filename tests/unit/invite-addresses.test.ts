@@ -3,7 +3,8 @@ import { z } from 'zod';
 import {
 	domainCounts,
 	isInviteAddress,
-	parseInviteAddresses
+	parseInviteAddresses,
+	splitInviteEntries
 } from '../../src/lib/admin/invite-addresses';
 
 describe('parseInviteAddresses', () => {
@@ -66,5 +67,15 @@ describe('isInviteAddress', () => {
 		long.padStart(255, 'x')
 	])('agrees with zod about %s', (address) => {
 		expect(isInviteAddress(address)).toBe(schema.safeParse(address).success);
+	});
+});
+
+describe('splitInviteEntries', () => {
+	it('keeps each entry as it was written, repeats and capitals included', () => {
+		expect(splitInviteEntries('Not-An-Address, a@ACME.example, a@acme.example')).toEqual([
+			'Not-An-Address',
+			'a@ACME.example',
+			'a@acme.example'
+		]);
 	});
 });

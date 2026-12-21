@@ -2,13 +2,15 @@
 	import { X } from '@lucide/svelte';
 	import { onMount, tick, type Snippet } from 'svelte';
 	import Button from '#lib/components/ui/Button.svelte';
-	import { isInviteAddress, parseInviteAddresses } from '#lib/admin/invite-addresses.ts';
+	import { isInviteAddress, splitInviteEntries } from '#lib/admin/invite-addresses.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	/**
-	 * Email addresses as chips: each address typed (ended by Enter, Tab, a comma
-	 * or a space) or pasted becomes a chip once it is one, and the field offers
-	 * known addresses as it is typed in, as an ARIA combobox.
+	 * Email addresses as chips: each address typed (ended by Enter, Tab, or a
+	 * comma or space after something with an `@`) or pasted becomes a chip once
+	 * it is one, and the field offers known people as it is typed in, as an ARIA
+	 * combobox. A space after a word without an `@` is part of a name being
+	 * searched for, not the end of an address.
 	 *
 	 * Each chip posts its address as a hidden `name` input, plus whatever
 	 * `fields` renders beside it, so a caller's per-address fields stay in the
@@ -34,7 +36,8 @@
 		max,
 		placeholder,
 		testId,
-		suggestions = [],
+		initial = '',
+		search,
 		addresses = $bindable([]),
 		selected = $bindable(null),
 		chipName,
@@ -55,8 +58,18 @@
 		max: number;
 		placeholder?: string;
 		testId: string;
-		/** Known addresses to offer, with the name a person reads beside them. */
-		suggestions?: { email: string; name: string }[];
+		/**
+		 * The field's text as the server last saw it, for a page rendered after a
+		 * refused submit: the plain field shows it, and once hydrated it becomes
+		 * chips.
+		 */
+		initial?: string;
+		/**
+		 * Known people matching what was typed, with the name a person reads
+		 * beside each address. Asked after a pause in typing; `signal` aborts a
+		 * question the next keystroke has made stale.
+		 */
+		search?: (query: string, signal: AbortSignal) => Promise<{ email: string; name: string }[]>;
 		addresses?: string[];
 		/** The chip whose `details` are open. */
 		selected?: string | null;
@@ -72,7 +85,9 @@
 	const uid = $props.id();
 	let input = $state<HTMLInputElement>();
 	let root = $state<HTMLElement>();
-	let text = $state('');
+	// svelte-ignore state_referenced_locally
+	// Seeded once: the server's echo of a refused submit, never re-read.
+	let text = $state(initial);
 	let enhanced = $state(false);
 	let focused = $state(false);
 	let active = $state(-1);
@@ -85,19 +100,44 @@
 	let status = $state('');
 
 	// False on the server and before hydration, when the field is the plain one.
-	onMount(() => (enhanced = true));
-
-	const matches = $derived.by(() => {
-		const needle = text.trim().toLowerCase();
-		if (!needle) return [];
-		return suggestions
-			.filter(
-				(person) =>
-					!addresses.includes(person.email) &&
-					(person.email.includes(needle) || person.name.toLowerCase().includes(needle))
-			)
-			.slice(0, 8);
+	// What the plain field held (a refused submit's echo, or text typed before
+	// hydration) becomes chips now that it can.
+	onMount(() => {
+		enhanced = true;
+		if (text.trim()) commit(text);
 	});
+
+	/** The minimum the search answers to (`INVITEE_SEARCH_MIN`). */
+	const SEARCH_MIN = 2;
+	let found = $state<{ email: string; name: string }[]>([]);
+
+	// Asked after a pause rather than per keystroke, and only the latest
+	// question's answer is shown: an earlier, slower one must not replace it.
+	$effect(() => {
+		const query = text.trim();
+		if (!enhanced || !search || query.length < SEARCH_MIN) {
+			found = [];
+			return;
+		}
+		const controller = new AbortController();
+		const timer = setTimeout(() => {
+			search(query, controller.signal).then(
+				(people) => {
+					if (!controller.signal.aborted) found = people;
+				},
+				() => {
+					// A refused or aborted lookup offers nothing; typing still works.
+					if (!controller.signal.aborted) found = [];
+				}
+			);
+		}, 200);
+		return () => {
+			clearTimeout(timer);
+			controller.abort();
+		};
+	});
+
+	const matches = $derived(found.filter((person) => !addresses.includes(person.email)));
 	const open = $derived(enhanced && focused && !dismissed && matches.length > 0);
 
 	const message = $derived(
@@ -137,15 +177,17 @@
 		let next: typeof problem = null;
 		const added: string[] = [];
 
-		for (const address of parseInviteAddresses(raw)) {
+		// What stays in the field stays as it was typed; only a chip is lowercased.
+		for (const entry of splitInviteEntries(raw)) {
+			const address = entry.toLowerCase();
 			if (!isInviteAddress(address)) {
-				left.push(address);
-				next ??= { kind: 'invalid', address };
+				left.push(entry);
+				next ??= { kind: 'invalid', address: entry };
 			} else if (addresses.includes(address)) {
 				next ??= { kind: 'duplicate', address };
 			} else if (addresses.length >= max) {
-				left.push(address);
-				next ??= { kind: 'max', address };
+				left.push(entry);
+				next ??= { kind: 'max', address: entry };
 			} else {
 				addresses = [...addresses, address];
 				added.push(address);
@@ -231,9 +273,11 @@
 				else if (value) commit(value);
 				return;
 			case 'Tab':
-				// Moves on as usual, unless what was typed is not an address: then
-				// focus stays where the message about it is.
-				if (value && !commit(value)) event.preventDefault();
+				// Takes the highlighted suggestion or what was typed, and moves on as
+				// usual either way: an entry that is not an address keeps its message
+				// and holds the send back, so there is no need to hold focus too.
+				if (open && active >= 0) commit(matches[active]!.email);
+				else if (value) commit(value);
 				return;
 			case 'Backspace': {
 				if (text !== '' || addresses.length === 0) return;
@@ -264,6 +308,10 @@
 
 		const ended = /^(.*[,;\s])([^,;\s]*)$/s.exec(value);
 		if (!ended) return;
+		// Only an entry with an `@` is ended by it: "Ada Lovelace" is a search
+		// for a name, and its space is part of it.
+		const before = /([^,;\s]*)[,;\s]+$/.exec(ended[1]!)?.[1] ?? '';
+		if (!before.includes('@')) return;
 		const rest = ended[2]!;
 		commit(ended[1]!);
 		// What could not be a chip stays, still ended, so typing goes on after it.
@@ -330,7 +378,7 @@
 								? 'bg-accent-surface'
 								: ''}"
 							aria-expanded={selected === address}
-							aria-controls="{uid}-details"
+							aria-controls={selected === address ? `${uid}-details` : undefined}
 							onclick={() => toggle(address)}
 						>
 							{#if person}<span class="truncate font-medium text-ink">{person}</span>{/if}
@@ -367,7 +415,7 @@
 				placeholder={addresses.length === 0 ? placeholder : undefined}
 				data-testid={testId}
 				class="h-7 min-w-48 flex-1 bg-transparent px-1.5 text-base text-ink placeholder:text-ink-faint focus-visible:outline-none"
-				aria-invalid={problem?.kind === 'invalid' || undefined}
+				aria-invalid={problem?.kind === 'invalid' || problem?.kind === 'max' || undefined}
 				aria-describedby="{uid}-hint{message ? ` ${uid}-problem` : ''}"
 				role={enhanced ? 'combobox' : undefined}
 				aria-autocomplete={enhanced ? 'list' : undefined}

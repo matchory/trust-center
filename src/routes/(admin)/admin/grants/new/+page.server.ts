@@ -10,7 +10,6 @@ import {
 	MAX_INVITES_PER_HOUR,
 	parseInviteAddresses
 } from '#lib/admin/invite-addresses.ts';
-import { inviteDirectory } from '#lib/server/identity/requester.ts';
 import {
 	InviteDeniedByRule,
 	inviteRequester,
@@ -50,12 +49,11 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 	const db = getDb();
 	const config = getConfig();
 
-	const [documents, groups, defaultTermDays, defaultTemplate, directory] = await Promise.all([
+	const [documents, groups, defaultTermDays, defaultTemplate] = await Promise.all([
 		requestableDocuments(db, locals.locale),
 		listGroups(db),
 		defaultGrantDays(db, config.accessGrantDefaultDays),
-		defaultTemplateId(db),
-		inviteDirectory(db)
+		defaultTemplateId(db)
 	]);
 
 	return {
@@ -65,9 +63,6 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 		groups,
 		tiers: [...PHASE_TIERS],
 		defaultTermDays,
-		// The address field's suggestions and the company it fills in for a
-		// domain it knows.
-		directory,
 		// §4.4 fails closed, so an `nda`-tier scope with no default agreement
 		// cannot be invited at all. The page says so before the operator fills
 		// the form in, the same way the decision page does.
@@ -90,6 +85,14 @@ type InviteFailure = AdminActionFailure & {
 	token: string;
 	/** For `throttled`: how many addresses the hour still admits. */
 	remaining?: number;
+	/**
+	 * Who the refused form named, so the page can put them back. Enhanced, the
+	 * page keeps its own state and this goes unread; without JavaScript the page
+	 * is rendered anew, and a refusal that also emptied the field would make the
+	 * operator type every address again (and the `deny` confirmation would be a
+	 * resend of nobody).
+	 */
+	entered?: Invitee[];
 };
 
 const schema = z.object({
@@ -161,15 +164,27 @@ export const actions: Actions = {
 		const form = await event.request.formData();
 		const session = event.cookies.get(SESSION_COOKIE);
 
+		// One person or many (`INVITE-BULK`), each with their own name and
+		// company. Read first, so every refusal below can hand them back.
+		const people = invitees(form);
+		const entered =
+			people ??
+			parseInviteAddresses(String(form.get('addresses') ?? '')).map((email) => ({
+				email,
+				name: '',
+				company: ''
+			}));
+
 		// Every refusal carries a fresh token for the form's next submit: the
 		// one it sent may have been spent, and an enhanced form keeps the page,
 		// so the token the page loaded with would answer "already sent".
-		const refuse = (status: number, failure: Omit<InviteFailure, 'token'>) =>
-			fail<InviteFailure>(status, { ...failure, token: mintInviteToken(session ?? '', staff.id) });
+		const refuse = (status: number, failure: Omit<InviteFailure, 'token' | 'entered'>) =>
+			fail<InviteFailure>(status, {
+				...failure,
+				entered,
+				token: mintInviteToken(session ?? '', staff.id)
+			});
 
-		// One person or many (`INVITE-BULK`), each with their own name and
-		// company.
-		const people = invitees(form);
 		if (!people) return refuse(400, { field: 'invitee' });
 		const addresses = people.map((invitee) => invitee.email);
 

@@ -36,17 +36,24 @@ export const MAX_INVITES_PER_HOUR = 200;
  * shown are the ones the server invites.
  */
 export function parseInviteAddresses(text: string): string[] {
-	const addresses = text
+	return [...new Set(splitInviteEntries(text).map((entry) => entry.toLowerCase()))];
+}
+
+/**
+ * `parseInviteAddresses` before it lowercases and drops repeats: the entries as
+ * they were written. The address field keeps an entry that cannot become a
+ * chip in the field, and it stays as the person typed it.
+ */
+export function splitInviteEntries(text: string): string[] {
+	return text
 		.replace(/"[^"]*"/g, ' ')
 		.split(/[,;\n]+/)
 		.flatMap((entry) => {
 			const bracketed = [...entry.matchAll(/<([^<>]*)>/g)].map((match) => match[1]!);
 			return bracketed.length > 0 ? bracketed : entry.split(/\s+/);
 		})
-		.map((part) => part.trim().toLowerCase())
+		.map((part) => part.trim())
 		.filter(Boolean);
-
-	return [...new Set(addresses)];
 }
 
 /**

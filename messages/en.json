@@ -1794,7 +1794,7 @@
 	"admin_address_suggestions": "Known addresses",
 	"admin_address_too_many": "At most {max} addresses at a time.",
 	"admin_invite_details_title": "Name and company for {address}",
-	"admin_invite_email_hint_chips": "Press Enter after each address, or paste several, up to {max}. Each person gets their own invitation; select an address to add a name and company.",
+	"admin_invite_email_hint_chips": "Press Enter after each address, or paste several, up to {max}. Each person gets their own invitation; select an address to add a name and company, or to see the ones on record.",
 	"admin_invite_error_invitee": "The people to invite could not be read. Reload the page and enter them again.",
 	"admin_invite_known": "Already known, so the name and company on record are kept.",
 	"admin_placeholder_invite_email": "jane@acme.example",

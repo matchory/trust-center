@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { accessGrant, requester } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { accessGrant, accessRule, requester } from '../../src/lib/server/db/schema';
+import { gotoAdmin, signInAsAdmin, signInAsApprover, signInAsContributor } from '../helpers/admin';
+import { createRule } from '../../src/lib/server/access/rules';
 import type { Page } from '@playwright/test';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -209,55 +210,147 @@ test('more addresses than one form may send stay out of the list, and nothing is
 	).toHaveLength(0);
 });
 
-test('a known address is picked from the suggestions by keyboard, and its domain fills in the company', async ({
+test('a known person is found by name and picked by keyboard, and a ruled domain fills in the company', async ({
 	page
 }) => {
 	const stamp = randomUUID().slice(0, 8);
 	const domain = `known-${stamp}.example`;
 	const known = `kim-${stamp}@${domain}`;
 	const colleague = `lou-${stamp}@${domain}`;
-	await db.insert(requester).values({
-		email: known,
-		name: 'Kim Known',
-		company: `Known ${stamp} GmbH`,
-		companyDomain: domain,
-		locale: 'en'
+	const stranger = `sam-${stamp}@unruled-${stamp}.example`;
+	await db.insert(requester).values([
+		{
+			email: known,
+			name: `Kim ${stamp} Known`,
+			company: `Known ${stamp} GmbH`,
+			companyDomain: domain,
+			locale: 'en'
+		},
+		// Alone on a domain no rule names, as on a free-mail domain.
+		{
+			email: `solo-${stamp}@unruled-${stamp}.example`,
+			name: 'Solo',
+			company: 'Solo Ltd',
+			companyDomain: `unruled-${stamp}.example`,
+			locale: 'en'
+		}
+	]);
+	// The operator has said this domain is a company they deal with.
+	const ruleId = await createRule(db, {
+		pattern: domain,
+		action: 'auto_approve',
+		tiers: [],
+		priority: 10,
+		requiredLabelId: null,
+		note: null
 	});
 
-	await signInAsAdmin(page);
-	await gotoAdmin(page, '/en/admin/grants/new');
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/en/admin/grants/new');
 
-	const field = page.getByTestId('invite-email');
-	await field.pressSequentially(`kim-${stamp}`);
-	await expect(field).toHaveAttribute('aria-expanded', 'true');
-	const option = page.getByRole('option', { name: new RegExp(known) });
-	await expect(option).toBeVisible();
-	await field.press('ArrowDown');
-	await expect(option).toHaveAttribute('aria-selected', 'true');
-	await expect(field).toHaveAttribute('aria-activedescendant', (await option.getAttribute('id'))!);
-	await field.press('Enter');
+		// A name with a space is a search, not two refused addresses.
+		const field = page.getByTestId('invite-email');
+		await field.pressSequentially(`Kim ${stamp}`);
+		await expect(page.getByTestId('invite-email-problem')).toHaveCount(0);
+		await expect(field).toHaveValue(`Kim ${stamp}`);
+		await expect(field).toHaveAttribute('aria-expanded', 'true');
+		const option = page.getByRole('option', { name: new RegExp(known) });
+		await expect(option).toBeVisible();
+		await field.press('ArrowDown');
+		await expect(option).toHaveAttribute('aria-selected', 'true');
+		await expect(field).toHaveAttribute(
+			'aria-activedescendant',
+			(await option.getAttribute('id'))!
+		);
+		await field.press('Enter');
 
-	await expect(chip(page, known)).toContainText('Kim Known');
-	await expect(field).toHaveValue('');
-	await expect(field).toBeFocused();
+		await expect(chip(page, known)).toContainText(`Kim ${stamp} Known`);
+		await expect(field).toHaveValue('');
+		await expect(field).toBeFocused();
 
-	// A new address at the same domain: the company is the one known there.
-	await field.pressSequentially(colleague);
-	await field.press('Enter');
-	await page.locator(`[data-chip="${colleague}"]`).focus();
-	await page.keyboard.press('Enter');
-	await expect(page.getByTestId('invite-company')).toHaveValue(`Known ${stamp} GmbH`);
-	await expect(page.getByTestId('invite-name')).toBeFocused();
-	await page.keyboard.press('Escape');
-	await expect(page.locator(`[data-chip="${colleague}"]`)).toBeFocused();
+		// A new address at the ruled domain: the company is the one known there.
+		await field.pressSequentially(colleague);
+		await field.press('Enter');
+		await page.locator(`[data-chip="${colleague}"]`).focus();
+		await page.keyboard.press('Enter');
+		await expect(page.getByTestId('invite-company')).toHaveValue(`Known ${stamp} GmbH`);
+		await expect(page.getByTestId('invite-name')).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(page.locator(`[data-chip="${colleague}"]`)).toBeFocused();
 
-	// Backspace in the empty field marks the last chip, and a second removes it.
-	await field.focus();
-	await field.press('Backspace');
-	await expect(chip(page, colleague)).toBeVisible();
-	await field.press('Backspace');
-	await expect(chip(page, colleague)).toHaveCount(0);
-	await expect(chip(page, known)).toBeVisible();
+		// One on a domain no rule names gets no company, whoever is known there.
+		await field.pressSequentially(stranger);
+		await field.press('Enter');
+		await page.locator(`[data-chip="${stranger}"]`).click();
+		await expect(page.getByTestId('invite-company')).toHaveValue('');
+		await page.getByTestId('invite-email-details-done').click();
+
+		// Backspace in the empty field marks the last chip, and a second removes it.
+		await field.focus();
+		await field.press('Backspace');
+		await expect(chip(page, stranger)).toBeVisible();
+		await field.press('Backspace');
+		await expect(chip(page, stranger)).toHaveCount(0);
+		await expect(chip(page, colleague)).toBeVisible();
+
+		// Tab takes the highlighted suggestion and moves on.
+		await chip(page, known).locator('[data-remove]').click();
+		await field.pressSequentially(`kim-${stamp}`);
+		await expect(option).toBeVisible();
+		await field.press('ArrowDown');
+		await field.press('Tab');
+		await expect(chip(page, known)).toBeVisible();
+		await expect(field).not.toBeFocused();
+	} finally {
+		await db.delete(accessRule).where(eq(accessRule.id, ruleId));
+	}
+});
+
+test('the lookup behind the address field answers staff who may invite, and nobody else', async ({
+	page,
+	browser
+}) => {
+	const stamp = randomUUID().slice(0, 8);
+	const email = `lookup-${stamp}@lookup-${stamp}.example`;
+	await db.insert(requester).values({
+		email,
+		name: `Lookup ${stamp}`,
+		company: 'Lookup AG',
+		companyDomain: `lookup-${stamp}.example`,
+		locale: 'en'
+	});
+	const lookup = (question: object, from = page) =>
+		from.request.post('/en/admin/grants/new/invitees', {
+			data: question,
+			maxRedirects: 0
+		});
+
+	// Nobody signed in: refused before the endpoint runs.
+	await page.goto('/en');
+	expect((await lookup({ q: `lookup-${stamp}` })).ok()).toBe(false);
+
+	await signInAsApprover(page);
+	const found = await lookup({ q: `lookup-${stamp}` });
+	expect(found.status()).toBe(200);
+	expect(await found.json()).toEqual({
+		people: [{ email, name: `Lookup ${stamp}`, company: 'Lookup AG' }]
+	});
+	expect(await (await lookup({ email: email.toUpperCase() })).json()).toMatchObject({
+		known: { email }
+	});
+
+	// A contributor, in a session of their own: the dev IdP remembers who
+	// signed in last, so the same browser would come back as the approver.
+	const context = await browser.newContext();
+	const contributor = await context.newPage();
+	await signInAsContributor(contributor);
+	const refused = await lookup({ q: `lookup-${stamp}` }, contributor);
+	const refusedStatus = refused.status();
+	const refusedBody = await refused.text();
+	await context.close();
+	expect(refusedStatus).toBeGreaterThanOrEqual(300);
+	expect(refusedBody).not.toContain(email);
 });
 
 test('one address is still the single invitation, and lands on the grants list', async ({

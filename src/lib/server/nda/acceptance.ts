@@ -239,7 +239,7 @@ export async function validAcceptance(
  * written before D2, so the safety claim above stands — but the two functions
  * disagree in more configurations than a reader would guess.
  */
-async function domainIsRuleMatched(db: Db, domain: string): Promise<boolean> {
+export async function domainIsRuleMatched(db: Db, domain: string): Promise<boolean> {
 	const rules = await db
 		.select({
 			id: accessRule.id,
@@ -270,9 +270,11 @@ async function domainIsRuleMatched(db: Db, domain: string): Promise<boolean> {
 }
 
 /**
- * Exported for the §5.6 test and for nothing else. The predicate it wraps is
- * the reason spec §5.4 is true, and a property that load-bearing must be
+ * The name the §5.6 test asserts it under. The predicate it wraps is the
+ * reason spec §5.4 is true, and a property that load-bearing must be
  * assertable directly rather than inferred from a download that did not happen.
+ * The invitation form reads it as `domainIsRuleMatched`, for the same question:
+ * whether an operator has said this domain is a company.
  */
 export const domainScopeWidens = domainIsRuleMatched;
 

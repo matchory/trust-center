@@ -7,7 +7,10 @@
 
 	/**
 	 * Linked documents as chips, and a search to link one more (spec "The
-	 * editor": "Nachweise: [AVV · Auf Anfrage ✕] [+ Dokument verknüpfen]").
+	 * editor": a chip per document with its tier and a remove button, and a
+	 * "+ Dokument verknüpfen" button). The tier is a muted word beside the title,
+	 * set apart by the gap, never by a middle dot; the native option, which can
+	 * hold no second span, puts it in parentheses.
 	 *
 	 * The selection is submitted as one hidden input per id, in the order shown,
 	 * because the operation takes the complete set every time. The search input
@@ -107,7 +110,7 @@
 				>
 					<FileText size={14} class="shrink-0 text-ink-muted" aria-hidden="true" />
 					<span class="text-ink">{doc.title}</span>
-					<span class="text-ink-muted">· {doc.tier}</span>
+					<span class="text-ink-muted">{doc.tier}</span>
 					<button
 						type="button"
 						class="rounded-full p-1 text-ink-muted hover:bg-panel hover:text-ink"
@@ -137,7 +140,7 @@
 			<!-- The linked ones first, so a long list shows what is linked without scrolling. -->
 			{#each [...chosen, ...options.filter((option) => !ids.includes(option.id))] as option (option.id)}
 				<option value={option.id} selected={ids.includes(option.id)}>
-					{option.title} · {option.tier}
+					{option.title} ({option.tier})
 				</option>
 			{/each}
 		</select>
@@ -178,7 +181,7 @@
 							onclick={() => add(option.id)}
 						>
 							<span class="text-ink">{option.title}</span>
-							<span class="text-ink-muted">· {option.tier}</span>
+							<span class="text-ink-muted">{option.tier}</span>
 						</button>
 					</li>
 				{:else}
