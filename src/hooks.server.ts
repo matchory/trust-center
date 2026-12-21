@@ -405,6 +405,30 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		// browser client can read a 405 or a 413 as well as a route's answers.
 		if (corsMethods) applyAgentCors(response.headers);
 
+		// A rendered page (or its data) shown to a signed-in staff member carries
+		// their address in the root layout's data, for the error pages' way back
+		// to the console. Off the staff routes such a page would otherwise go out
+		// under the portal's shared-cache directive, and a shared cache would
+		// hand one person's address to every visitor after them.
+		const rendered =
+			event.isDataRequest ||
+			(response.headers.get('content-type')?.startsWith('text/html') ?? false);
+		if (rendered && event.locals.staff && !isStaffRoute(event.route.id)) {
+			response.headers.set('cache-control', 'private, no-store');
+		}
+
+		// An error page is never stored, whatever directive the page had set
+		// before its load failed: SvelteKit applies a load's `setHeaders` to the
+		// error response too, so a portal page that failed after setting its
+		// shared-cache directive would serve the failure for that long.
+		if (
+			rendered &&
+			response.status >= 400 &&
+			!response.headers.get('cache-control')?.includes('no-store')
+		) {
+			response.headers.set('cache-control', 'no-store');
+		}
+
 		// A 404 is never stored. Without a directive a shared cache may keep one
 		// by heuristic (RFC 9111 §4.2.2), so a section that answered 404 while
 		// empty could go on answering it after its first item is published. A

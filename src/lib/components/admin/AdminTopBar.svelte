@@ -96,8 +96,12 @@
 	);
 </script>
 
+<!-- An error page names itself (`(admin)/admin/+error.svelte`): the breadcrumb
+     of an address that failed would title the tab as the page it is not. -->
 <svelte:head>
-	<title>{title}</title>
+	{#if !page.error}
+		<title>{title}</title>
+	{/if}
 </svelte:head>
 
 <div

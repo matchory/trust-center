@@ -197,7 +197,8 @@ test('an approver is refused the audit log and is not offered it in the nav', as
 
 	const response = await gotoAdmin(page, '/de/admin/audit');
 	expect(response?.status()).toBe(403);
-	await expect(page.getByText(/restricted to administrators/i)).toBeVisible();
+	// Refused in `handle`, before anything renders: `src/error.html`.
+	await expect(page.getByTestId('static-error')).toContainText(/restricted to administrators/i);
 });
 
 test('the ledger tones an action by what happened, and copies a record', async ({ page }) => {

@@ -73,7 +73,8 @@ test('an approver is refused and never offered the link', async ({ page }) => {
 
 	const response = await gotoAdmin(page, '/de/admin/settings/integrations');
 	expect(response?.status()).toBe(403);
-	await expect(page.getByText(/restricted to administrators/i)).toBeVisible();
+	// Refused in `handle`, before anything renders: `src/error.html`.
+	await expect(page.getByTestId('static-error')).toContainText(/restricted to administrators/i);
 });
 
 test('the audit sink panel reports a deployment with no sink honestly', async ({ page }) => {
