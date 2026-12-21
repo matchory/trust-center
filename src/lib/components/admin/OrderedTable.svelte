@@ -35,7 +35,10 @@
 		refused = false,
 		filterActive = false,
 		query = '',
-		linked = null
+		linked = null,
+		menu = null,
+		dragGroup = null,
+		foreign = null
 	}: {
 		sections: readonly Section[];
 		columns: readonly AdminColumn<NoInfer<Row>>[];
@@ -86,6 +89,29 @@
 			moveInto: Record<string, () => string>;
 			/** Said inside a section with no rows, which is still a drop target. */
 			emptySection: Record<string, () => string>;
+		} | null;
+		/** More items for a row's menu, after the moves: actions the list owns, such as pinning. */
+		menu?: import('svelte').Snippet<[Row, string]> | null;
+		/**
+		 * A name shared with another table on the page, so a row can be dragged
+		 * from one to the other (the documents list's pinned section and its
+		 * categories). Rows carry it; only a table with `foreign` takes them.
+		 */
+		dragGroup?: string | null;
+		/**
+		 * What a row dragged in from the other table of `dragGroup` does here.
+		 * The table neither moves nor posts it: it asks `accepts` while the row
+		 * is over it (drawing a full target as refused), and hands the drop to
+		 * `drop`, with the row it would land before. With `empty`, every
+		 * section is drawn even with no rows, as a place to drop one.
+		 */
+		foreign?: {
+			accepts: (id: string) => 'yes' | 'full' | 'no';
+			/** Said when a drop is refused for lack of room. */
+			full: () => string;
+			drop: (id: string, sectionId: string, beforeId: string | null) => void;
+			/** Said inside a section with no rows. */
+			empty?: () => string;
 		} | null;
 	} = $props();
 
@@ -139,7 +165,9 @@
 		return ordered.map((section) => section.rows.flatMap((row) => all.get(row.id) ?? []));
 	});
 
-	let isEmpty = $derived(sections.every((section) => section.rows.length === 0));
+	// A section that takes rows from another table is a place even while
+	// empty, so it is drawn rather than replaced by the empty state.
+	let isEmpty = $derived(!foreign?.empty && sections.every((section) => section.rows.length === 0));
 	let columnSpan = $derived(columns.length + 2);
 
 	let announcement = $state('');
@@ -366,12 +394,15 @@
 		const row = handle.closest('tr')!;
 		handles[id] = handle;
 		const accepts = (data: Record<string, unknown>) =>
-			data.table === hintId && data.id !== id && (!!linked || data.section === sectionId);
-		const mark = (source: string, y: number) => {
+			(data.table === hintId && data.id !== id && (!!linked || data.section === sectionId)) ||
+			isForeign(data);
+		const mark = (source: string, y: number, data: Record<string, unknown>) => {
 			over = {
 				id,
 				edge: edgeFor(sectionId, source, id, { y, row }),
-				refused: wouldOverfill(sectionId, source)
+				refused: isForeign(data)
+					? foreign!.accepts(source) === 'full'
+					: wouldOverfill(sectionId, source)
 			};
 		};
 
@@ -380,15 +411,15 @@
 				element: row,
 				dragHandle: handle,
 				canDrag: () => canMove,
-				getInitialData: () => ({ table: hintId, section: sectionId, id })
+				getInitialData: () => ({ table: hintId, group: dragGroup, section: sectionId, id })
 			}),
 			dropTargetForElements({
 				element: row,
 				canDrop: ({ source }) => accepts(source.data),
 				onDragEnter: ({ source, location }) =>
-					mark(String(source.data.id), location.current.input.clientY),
+					mark(String(source.data.id), location.current.input.clientY, source.data),
 				onDrag: ({ source, location }) =>
-					mark(String(source.data.id), location.current.input.clientY),
+					mark(String(source.data.id), location.current.input.clientY, source.data),
 				onDragLeave: () => {
 					if (over?.id === id) over = null;
 				},
@@ -399,6 +430,11 @@
 						row
 					});
 					over = null;
+					if (isForeign(source.data)) {
+						const ids = idsOf(sectionId);
+						const beforeId = edge === 'bottom' ? (ids[ids.indexOf(id) + 1] ?? null) : id;
+						return foreignDrop(sourceId, sectionId, beforeId);
+					}
 					dropped(sectionId, sourceId, id, edge);
 				}
 			})
@@ -410,16 +446,41 @@
 		};
 	};
 
-	// An empty linked section: one row that takes a drop, appended.
+	/** A row from the other table of `dragGroup` that this one takes at all. */
+	function isForeign(data: Record<string, unknown>) {
+		return (
+			!!foreign &&
+			!!dragGroup &&
+			data.group === dragGroup &&
+			data.table !== hintId &&
+			foreign.accepts(String(data.id)) !== 'no'
+		);
+	}
+
+	/** A drop from the other table: refused here when full, handed to the page otherwise. */
+	function foreignDrop(id: string, sectionId: string, beforeId: string | null) {
+		if (foreign!.accepts(id) === 'full') {
+			fullNotice = foreign!.full();
+			announcement = fullNotice;
+			return;
+		}
+		fullNotice = '';
+		foreign!.drop(id, sectionId, beforeId);
+	}
+
+	// An empty linked section, or one taking rows from another table: one row
+	// that takes a drop, appended.
 	const emptyTarget = (sectionId: string) => (cell: HTMLTableRowElement) =>
 		dropTargetForElements({
 			element: cell,
-			canDrop: ({ source }) => source.data.table === hintId,
+			canDrop: ({ source }) => (!!linked && source.data.table === hintId) || isForeign(source.data),
 			onDragEnter: ({ source }) => {
 				over = {
 					id: `empty-${sectionId}`,
 					edge: 'top',
-					refused: wouldOverfill(sectionId, String(source.data.id))
+					refused: isForeign(source.data)
+						? foreign!.accepts(String(source.data.id)) === 'full'
+						: wouldOverfill(sectionId, String(source.data.id))
 				};
 			},
 			onDragLeave: () => {
@@ -428,6 +489,7 @@
 			onDrop: ({ source }) => {
 				over = null;
 				const sourceId = String(source.data.id);
+				if (isForeign(source.data)) return foreignDrop(sourceId, sectionId, null);
 				const from = placeIn(orderNow(), sourceId);
 				if (!from || from.sectionId === sectionId) return;
 				apply(
@@ -530,7 +592,7 @@
 					{/if}
 					<!-- Not while a filter is on: an empty section then says nothing
 					     about the list, only about the filter. -->
-					{#if linked && rows.length === 0 && !filterActive}
+					{#if (linked || foreign?.empty) && rows.length === 0 && !filterActive}
 						<tr
 							data-testid="{testIdPrefix}-section-{section.id}-empty"
 							class="border-t border-line
@@ -538,7 +600,7 @@
 							{@attach interactive ? emptyTarget(section.id) : undefined}
 						>
 							<td colspan={columnSpan} class="px-4 py-4 text-sm text-ink-muted">
-								{linked.emptySection[section.id]?.() ?? ''}
+								{linked?.emptySection[section.id]?.() ?? foreign?.empty?.() ?? ''}
 							</td>
 						</tr>
 					{/if}
@@ -623,6 +685,7 @@
 												{/if}
 											{/each}
 										{/if}
+										{#if menu}{@render menu(row.original, section.id)}{/if}
 									</RowMenu>
 								{/if}
 							</td>

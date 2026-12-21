@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CalendarClock, CircleCheck, EyeOff, Globe, Lock } from '@lucide/svelte';
+	import { Archive, CalendarClock, CircleCheck, EyeOff, Globe, Lock } from '@lucide/svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Component } from 'svelte';
@@ -24,9 +24,19 @@
 	 * `restricted` is an FAQ answer published on a gated tier: the portal's FAQ
 	 * page lists public answers only, so it is on no public page, by design
 	 * rather than by a fault, and is not worded or coloured as one.
+	 *
+	 * `archived` is a document taken down: off the portal, kept with its files,
+	 * and worded as the document editor's take-down button names it.
 	 */
 	type ContentState =
-		'draft' | 'published' | 'hidden' | 'untranslated' | 'announced' | 'scheduled' | 'restricted';
+		| 'draft'
+		| 'published'
+		| 'hidden'
+		| 'untranslated'
+		| 'announced'
+		| 'scheduled'
+		| 'restricted'
+		| 'archived';
 
 	let {
 		state,
@@ -41,7 +51,8 @@
 		scheduled: () => m.admin_content_state_scheduled({ date }),
 		hidden: () => m.admin_content_state_hidden(),
 		restricted: () => m.admin_content_state_restricted(),
-		untranslated: () => m.admin_content_state_untranslated()
+		untranslated: () => m.admin_content_state_untranslated(),
+		archived: () => m.admin_document_status_archived()
 	};
 
 	const TONE: Record<ContentState, 'neutral' | 'ok' | 'warn' | 'info'> = {
@@ -51,7 +62,8 @@
 		scheduled: 'info',
 		hidden: 'warn',
 		restricted: 'info',
-		untranslated: 'warn'
+		untranslated: 'warn',
+		archived: 'neutral'
 	};
 
 	const GLYPH: Record<ContentState, Component | null> = {
@@ -61,7 +73,8 @@
 		scheduled: CalendarClock,
 		hidden: EyeOff,
 		restricted: Lock,
-		untranslated: Globe
+		untranslated: Globe,
+		archived: Archive
 	};
 </script>
 

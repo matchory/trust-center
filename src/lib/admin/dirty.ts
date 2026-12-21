@@ -15,7 +15,10 @@ export type FormSnapshot = Map<string, string[]>;
 export function snapshotOf(form: FormData): FormSnapshot {
 	const snapshot: FormSnapshot = new Map();
 	for (const [name, value] of form) {
-		if (name.startsWith('_') || typeof value !== 'string') continue;
+		// The version the page loaded is no field a person edits: a rail action
+		// (a publish, a file upload) moves it, and the save bar would then list
+		// it as an unsaved change nobody made.
+		if (name.startsWith('_') || name === 'expectedUpdatedAt' || typeof value !== 'string') continue;
 		const values = snapshot.get(name);
 		if (values) values.push(value);
 		else snapshot.set(name, [value]);
