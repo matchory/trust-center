@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { parseAgreementBody } from '#lib/markdown/subset.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -7,14 +7,10 @@ import { agreementOwed } from '#lib/server/access/grants.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ndaTemplate, ndaTemplateTranslation } from '#lib/server/db/schema/index.ts';
 import { clientIp, limiterAddress, requestOrigin } from '#lib/server/http/client-ip.ts';
-import { enqueueEmail } from '#lib/server/mail/queue.ts';
-import { acceptAgreement } from '#lib/server/nda/accept.ts';
+import { acceptAgreement, VersionNotOfAgreement } from '#lib/server/nda/accept.ts';
 import { VersionMoved } from '#lib/server/nda/acceptance.ts';
-import { renderRecord, storeRecord } from '#lib/server/nda/record.ts';
 import { effectiveVersion } from '#lib/server/nda/templates.ts';
-import type { EffectiveVersion } from '#lib/server/nda/templates.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
-import { getStorage } from '#lib/server/storage/index.ts';
 import { singleLineText } from '#lib/server/text-input.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -75,7 +71,6 @@ export const actions: Actions = {
 		if (!requester) redirect(303, localizePath('/request', event.locals.locale));
 
 		const db = getDb();
-		const config = getConfig();
 		const ip = clientIp(event);
 
 		// A missing client address falls back to a shared bucket rather than
@@ -107,95 +102,26 @@ export const actions: Actions = {
 			return fail<AcceptFailure>(400, { failed: true, nameControl: true });
 		}
 
-		let acceptanceId: string;
-		let created: boolean;
-		let effective: EffectiveVersion;
 		try {
-			({ acceptanceId, created, effective } = await acceptAgreement(db, {
+			await acceptAgreement(db, {
 				requesterId: requester.id,
 				templateId: event.params.templateId,
 				versionId,
 				typedName,
 				sha256,
+				locale: event.locals.locale,
 				origin: requestOrigin(event)
-			}));
+			});
 		} catch (cause) {
 			// The version moved while they were reading. Re-rendering is the whole
 			// remedy: they read the current text and accept that instead.
 			if (cause instanceof VersionMoved) {
 				return fail<AcceptFailure>(409, { failed: true, moved: true });
 			}
+			// A version of an agreement other than the one they owe, which this
+			// page is about.
+			if (cause instanceof VersionNotOfAgreement) return fail<AcceptFailure>(403, { failed: true });
 			throw cause;
-		}
-
-		// Rendered inside this response rather than by a job (§12 deviation 12): a
-		// job would leave a window in which the acceptance exists as a row with no
-		// evidence behind it, while the requester has already been told otherwise.
-		// A re-submit is the same acceptance, so it renders nothing — a second
-		// render would orphan the first object and restamp the record's own date.
-		if (created) {
-			// The version `acceptAgreement` resolved inside its transaction, not a
-			// second lookup: it validated the submitted hash against exactly these
-			// bytes, and asking again out here invites a different answer.
-			const body = effective.bodies[event.locals.locale];
-
-			if (body) {
-				const [name] = await db
-					.select({ name: ndaTemplateTranslation.name })
-					.from(ndaTemplateTranslation)
-					.where(
-						and(
-							eq(ndaTemplateTranslation.templateId, event.params.templateId),
-							eq(ndaTemplateTranslation.locale, event.locals.locale)
-						)
-					)
-					.limit(1);
-
-				const agreement = name?.name ?? event.params.templateId;
-				const storageKey = await storeRecord(
-					db,
-					getStorage(),
-					acceptanceId,
-					await renderRecord({
-						fontDir: config.ndaFontDir,
-						title: agreement,
-						version: effective.version,
-						bodyMd: body.bodyMd,
-						typedName,
-						email: requester.email,
-						company: requester.company,
-						acceptedAt: new Date(),
-						ip,
-						sha256: body.sha256,
-						locale: event.locals.locale
-					})
-				);
-
-				const attachments = [
-					{ filename: 'acceptance.pdf', contentType: 'application/pdf', storageKey }
-				];
-
-				// §9.5: an unset STAFF_NOTIFICATION_EMAIL is a valid deployment. "Both
-				// parties get a copy" then degrades to one, and the operator's copy is
-				// the stored object and the admin view — the record never depends on
-				// mail having been configured. Each copy renders in its own reader's
-				// locale, which is why the operator's is not simply a second address.
-				const copies = [{ to: requester.email, locale: event.locals.locale }];
-				if (config.mail.staffNotificationEmail) {
-					copies.push({
-						to: config.mail.staffNotificationEmail,
-						locale: config.defaultLocale
-					});
-				}
-
-				for (const copy of copies) {
-					await enqueueEmail(db, {
-						...copy,
-						template: 'nda_record',
-						payload: { agreement, attachments }
-					});
-				}
-			}
 		}
 
 		redirect(303, localizePath('/access/agreements', event.locals.locale));
