@@ -349,16 +349,23 @@ describe('watermarked downloads at once', () => {
 		expect(await allFree()).toBe(true);
 	});
 
-	it('keeps its slot until the stamped copy has been read', async () => {
+	it('lets nobody hold a slot by not reading what was stamped', async () => {
+		// One requester asking for more than every slot and reading none of it
+		// must not turn another requester's download into a 503.
 		const { STAMP_CONCURRENCY } = await import('../../src/lib/server/delivery/serve');
-		const file = await holder();
+		const hoarder = await holder();
+		const other = await holder();
 
 		const unread = [];
-		for (let slot = 0; slot < STAMP_CONCURRENCY; slot++) unread.push(await get(file));
-		await expect(get(file)).rejects.toMatchObject({ status: 503 });
+		for (let slot = 0; slot <= STAMP_CONCURRENCY; slot++) unread.push(await get(hoarder));
+		expect(unread.map((response) => response.status)).toEqual(unread.map(() => 200));
 
-		for (const response of unread) await response.arrayBuffer();
+		const response = await get(other);
+		expect(response.status).toBe(200);
+		await response.arrayBuffer();
 		expect(await allFree()).toBe(true);
+
+		for (const held of unread) await held.body?.cancel();
 	});
 
 	it('frees its slot when the download is refused', async () => {

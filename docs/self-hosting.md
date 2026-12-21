@@ -934,10 +934,12 @@ cookie.
 ### Watermarked downloads
 
 A signed-in visitor's single download is read into memory and watermarked for
-them before it is sent. Each container watermarks and sends at most four at a
+them before it is sent. Each container reads and watermarks at most four at a
 time; a fifth request in that moment is answered `503 Service Unavailable` with
-`Retry-After: 10`. A download that is not read gives its place up after the time
-a 1 Mbit/s line needs for it plus half a minute, as an archive does below.
+`Retry-After: 10`. A place is freed as soon as the watermarked copy exists, so a
+download that is not read never keeps anyone else waiting. It is cut off after
+the time a 1 Mbit/s line needs for it plus half a minute, as an archive is
+below.
 
 ### "Download all"
 

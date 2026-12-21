@@ -38,6 +38,11 @@ export const GATED_TIERS = ['request', 'nda'] as const satisfies readonly Docume
  * asks for, not how many arrive together.
  * Per process for `BUNDLE_CONCURRENCY`'s reason: memory is per process. Past
  * it the answer is 503 with a short Retry-After, as stamping takes seconds.
+ *
+ * Held for the read and the stamp only, unlike a bundle's slot: the slots are
+ * shared by every requester, and one held until the body was read let a single
+ * person keep all four with downloads they never read. The send deadline of
+ * `heldBody` is what bounds a reader that stalls.
  */
 export const STAMP_CONCURRENCY = 4;
 const STAMP_RETRY_AFTER_SECONDS = 10;
@@ -101,41 +106,40 @@ export async function serveDocumentFile(
 		if (!requester) error(404, 'Not found');
 
 		// Claimed before the file is read: the read buffers the whole object and
-		// the stamp builds a second copy, which is what the slot bounds. Kept
-		// until the stamped copy has been read or given up, as a bundle's is.
+		// the stamp builds a second copy, which is the peak the slot bounds.
 		const release = claimStampSlot();
 		if (!release) {
 			event.setHeaders({ 'retry-after': String(STAMP_RETRY_AFTER_SECONDS) });
 			error(503, 'Busy');
 		}
 
-		let body: ReadableStream<Uint8Array> | undefined;
+		let file: DeliveredFile | null;
 		try {
-			const file = await deliverGatedFile(db, {
+			file = await deliverGatedFile(db, {
 				fileId: params.fileId,
 				requester,
 				locale: locals.locale,
 				tiers
 			});
-			if (!file) error(404, 'Not found');
-
-			await recordDownload(db, file, {
-				requesterId: requester.id,
-				ip,
-				ua: request.headers.get('user-agent'),
-				watermarked: true
-			});
-
-			body = heldBody(file.bytes, release);
-			return fileResponse(file, {
-				body,
-				// The *stamped* length. Sending the stored size would truncate
-				// every watermarked download at the byte the original ended.
-				contentLength: file.bytes.byteLength
-			});
 		} finally {
-			if (!body) release();
+			release();
 		}
+		if (!file) error(404, 'Not found');
+
+		await recordDownload(db, file, {
+			requesterId: requester.id,
+			ip,
+			ua: request.headers.get('user-agent'),
+			watermarked: true
+		});
+
+		return fileResponse(file, {
+			// Through `heldBody` for its send deadline, with no slot left to free.
+			body: heldBody(file.bytes, () => {}),
+			// The *stamped* length. Sending the stored size would truncate
+			// every watermarked download at the byte the original ended.
+			contentLength: file.bytes.byteLength
+		});
 	}
 
 	const row = await findFile(db, params.fileId, tiers);
