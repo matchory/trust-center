@@ -165,7 +165,12 @@
 					? m.admin_update_delete_confirm_live({ name })
 					: m.admin_update_delete_confirm({ name })
 		];
-		if (data.post.subprocessors.length > 0) parts.push(m.admin_update_delete_announces());
+		// Only a live post covers anything (`noticeCoverage` reads live posts, listed
+		// in a language or not), so only deleting one can bring a warning back.
+		const live = contentState === 'published' || contentState === 'hidden';
+		if (live && data.post.subprocessors.length > 0) {
+			parts.push(m.admin_update_delete_announces());
+		}
 		parts.push(m.admin_update_delete_final());
 		return parts.join(' ');
 	});

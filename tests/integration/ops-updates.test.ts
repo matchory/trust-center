@@ -143,10 +143,10 @@ async function newUpdate(actor: Actor): Promise<AdminUpdate> {
 	return created;
 }
 
-async function newSubprocessor(actor: Actor): Promise<string> {
+async function newSubprocessor(actor: Actor, name = 'Hetzner'): Promise<string> {
 	const created = (await run('subprocessors.create', actor, {
 		slug: `ops-upd-sub-${randomUUID().slice(0, 8)}`,
-		name: 'Hetzner',
+		name,
 		legalEntity: 'Hetzner Online GmbH',
 		country: 'DE',
 		region: 'Falkenstein'
@@ -323,6 +323,55 @@ describe('update operations', () => {
 				)
 			)
 		).toMatchObject({ code: 'invalid', field: 'kind' });
+	});
+
+	// Under review the person confirms which notices the post will count for:
+	// each changed link by name and with its change, never "changed".
+	it('under review, the waiting change names each link and what it announces', async () => {
+		const { db, schema } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(inConsole(id));
+		const kept = await newSubprocessor(inConsole(id), 'Kept');
+		const turned = await newSubprocessor(inConsole(id), 'Turned');
+		const dropped = await newSubprocessor(inConsole(id), 'Dropped');
+		const fresh = await newSubprocessor(inConsole(id), 'Fresh');
+		const live = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(created, {
+				publishedAt: PAST,
+				subprocessors: [added(kept), added(turned), { id: dropped, direction: 'removed' }]
+			})
+		)) as AdminUpdate;
+
+		await setReviewedTypes(db, ['updates']);
+		try {
+			const refusal = (await caught(
+				run(
+					'updates.update',
+					agent,
+					updateInput(live, {
+						subprocessors: [
+							added(kept),
+							{ id: turned, direction: 'removed' },
+							{ id: fresh, direction: 'removed' }
+						]
+					})
+				)
+			)) as { code: string; pendingActionId: string };
+			expect(refusal).toMatchObject({ code: 'confirmation_required' });
+			const [waiting] = await db
+				.select({ description: schema.pendingAction.description })
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+			expect(waiting!.description).toBe(
+				`Change the dated update ${created.slug}: announces the removal of \u201cTurned\u201d, no longer its addition; announces the removal of \u201cFresh\u201d; no longer announces the removal of \u201cDropped\u201d`
+			);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
 	});
 
 	it('a subprocessor named twice is invalid on subprocessors', async () => {

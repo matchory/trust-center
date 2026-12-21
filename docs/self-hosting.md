@@ -505,6 +505,23 @@ names each one the migration unpublished, by the system, with the reason
 and publishing or withdrawing several statements at once, is `posture.reorder`
 (`PUT /api/v2/posture/order`, MCP tool `posture_reorder`).
 
+**Upgrading to the version where an update records what it announces**
+(migration `0059`): each link between an update and a subprocessor now says
+whether the update announces the subprocessor's addition or its removal, and
+the subprocessor list's notice warnings read exactly that, with no date
+windows. The migration gives every existing link a direction from dates: a link
+whose post is dated on or after the subprocessor's end is the removal, every
+other link the addition; a post with no date is dated by when it was written.
+Check the links in each update's editor afterwards. Because a post dated before
+a subprocessor's start now counts as announcing its addition, an "addition not
+announced" warning that stood only because the announcement came ahead of the
+start clears when you deploy. `updates.update` takes `subprocessors`, a list of
+`{ id, direction }` with `direction` `added` or `removed`, in place of
+`subprocessorIds`; a call that sends `subprocessorIds` and no `subprocessors` is refused as
+invalid. `updates.get`, `updates.list` and every other `updates.*` answer
+return `subprocessors` in the same shape. The audit events keep
+`subprocessorIds` (every subprocessor named) and add `removedSubprocessorIds`.
+
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 

@@ -230,7 +230,7 @@ test.describe('update editor', () => {
 			await gotoAdmin(page, `/de/admin/updates/${id}`);
 			await expect(page.getByTestId('editor-state')).toHaveText('Veröffentlicht, nicht gezeigt');
 			await expect(page.getByTestId('publish-sentence')).toHaveText(
-				'Veröffentlicht, aber im Portal nicht gezeigt, weil Titel und Text fehlen. Mit beidem auf Deutsch erscheint er in jeder Sprache.'
+				'Veröffentlicht, aber im Portal nicht gezeigt: Titel und Text fehlen in jeder Sprache, die das Portal anbietet. Mit beidem auf Deutsch erscheint er in jeder Sprache.'
 			);
 		} finally {
 			await fx.close();

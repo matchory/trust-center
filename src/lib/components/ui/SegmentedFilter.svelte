@@ -39,7 +39,10 @@
 <!-- `h-9`, the height of the search field and the buttons it sits in a row
      with (DataTable's bar); the pills fill it rather than setting their own.
      `max-w-full` and its own scroll: on a phone a group wider than the page
-     scrolls inside its border instead of pushing the whole page sideways. -->
+     scrolls inside its border instead of pushing the whole page sideways. The
+     scroller clips what lies outside it, so a pill's focus ring is drawn
+     inside the pill rather than around it, in the selected pill's ink where
+     the accent ring would vanish into its accent ground. -->
 <div
 	{...rest}
 	class="inline-flex h-9 max-w-full items-stretch gap-1 overflow-x-auto rounded-full border border-line bg-panel p-0.5{className
@@ -52,8 +55,10 @@
 			href={segment.href}
 			data-testid="{testIdPrefix}-{segment.value}"
 			aria-current={selected ? 'true' : undefined}
-			class="flex items-center gap-1.5 rounded-full px-3.5 text-base font-medium whitespace-nowrap
-				{selected ? 'bg-accent text-accent-ink' : 'text-ink-muted hover:bg-panel-muted'}"
+			class="flex items-center gap-1.5 rounded-full px-3.5 text-base font-medium whitespace-nowrap focus-visible:outline-offset-[-4px]
+				{selected
+				? 'bg-accent text-accent-ink focus-visible:outline-accent-ink'
+				: 'text-ink-muted hover:bg-panel-muted'}"
 		>
 			{segment.label}
 			{#if segment.count !== null && segment.count !== undefined}

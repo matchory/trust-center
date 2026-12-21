@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { ANNOUNCED_CHANGES, UPDATE_KINDS } from '../../../content-types';
+import { ANNOUNCED_CHANGES, UPDATE_KINDS, type AnnouncedChange } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
@@ -14,7 +14,12 @@ import {
 	type AdminUpdate
 } from '../../content/updates';
 import type { Db } from '../../db';
-import { updatePost, updatePostSubprocessor, updatePostTranslation } from '../../db/schema';
+import {
+	subprocessor,
+	updatePost,
+	updatePostSubprocessor,
+	updatePostTranslation
+} from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
@@ -27,6 +32,7 @@ import {
 	ID_LIST_MAX,
 	lockCurrent,
 	named,
+	quoted,
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
@@ -124,6 +130,37 @@ const comparable = <I extends { subprocessors: { id: string; direction: string }
 	...input,
 	subprocessors: announcedKeys(input.subprocessors)
 });
+
+const CHANGE_WORD = { added: 'addition', removed: 'removal' } as const;
+
+/**
+ * What a call changes in the announced subprocessors, link by link, each
+ * subprocessor by name and each with the change it is about, so the person
+ * confirms exactly which notices the post will count for.
+ */
+function linkChanges(
+	next: readonly { id: string; direction: AnnouncedChange }[],
+	now: readonly { id: string; direction: string }[],
+	names: Record<string, string>
+): string[] {
+	const name = (id: string) => quoted(names[id] ?? null, id);
+	const before = new Map(now.map((link) => [link.id, link.direction as AnnouncedChange]));
+	const after = new Map(next.map((link) => [link.id, link.direction]));
+	const changes: string[] = [];
+	for (const [id, direction] of after) {
+		const was = before.get(id);
+		if (was === direction) continue;
+		changes.push(
+			was
+				? `announces the ${CHANGE_WORD[direction]} of ${name(id)}, no longer its ${CHANGE_WORD[was]}`
+				: `announces the ${CHANGE_WORD[direction]} of ${name(id)}`
+		);
+	}
+	for (const [id, was] of before) {
+		if (!after.has(id)) changes.push(`no longer announces the ${CHANGE_WORD[was]} of ${name(id)}`);
+	}
+	return changes;
+}
 
 /** Two publication dates are the same when both are none or both name the same millisecond. */
 const sameInstant = (a: string | null, b: string | null) =>
@@ -236,12 +273,26 @@ export const updateUpdateOp = defineOperation({
 			})
 			.from(updatePostSubprocessor)
 			.where(eq(updatePostSubprocessor.postId, input.id));
+		// The name of every subprocessor either side names, for the sentence a
+		// person confirms: an id means nothing to them.
+		const ids = [
+			...new Set([...links.map((link) => link.id), ...input.subprocessors.map((item) => item.id)])
+		];
+		const names =
+			ids.length === 0
+				? []
+				: await ctx.db
+						.select({ id: subprocessor.id, name: subprocessor.name })
+						.from(subprocessor)
+						.where(inArray(subprocessor.id, ids));
 		return {
 			...row,
 			publishedAt: row.publishedAt?.toISOString() ?? null,
 			// As comparable keys: what the rules below compare is the set of links
 			// with their directions.
 			subprocessors: announcedKeys(links),
+			links,
+			subprocessorNames: Object.fromEntries(names.map((item) => [item.id, item.name])),
 			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug)
 		};
 	},
@@ -289,10 +340,10 @@ export const updateUpdateOp = defineOperation({
 		const label = current?.label ?? input.slug;
 		if (current && sameInstant(input.publishedAt, current.publishedAt)) {
 			if (input.kind === current.kind) {
-				return reviewedChange(
-					`dated update ${label}`,
-					changesOf(comparable(input), current, REVIEWED, ['subprocessors'])
-				);
+				return reviewedChange(`dated update ${label}`, [
+					...changesOf(input, current, { slug: REVIEWED.slug }),
+					...linkChanges(input.subprocessors, current.links, current.subprocessorNames)
+				]);
 			}
 			return `Move the update ${label} from ${current.kind} to ${input.kind} updates; subscribers to ${input.kind} updates may be emailed about it`;
 		}

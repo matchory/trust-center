@@ -149,7 +149,11 @@ export default defineConfig({
 				// it is refused before any key is fetched. A trusted issuer needs a
 				// domain list to start: the fixtures' staff are all `@example.test`.
 				AGENT_TRUSTED_ISSUERS: 'https://identity.anthropic.com/issuers/e2e',
-				AGENT_EMAIL_DOMAINS: 'example.test'
+				AGENT_EMAIL_DOMAINS: 'example.test',
+				// A server zone that is not UTC, on purpose: the update editor once
+				// read its UTC date field back in the server's local time, which moved
+				// every saved date on such a host and passed on a UTC one.
+				TZ: 'America/Los_Angeles'
 			}
 		},
 		{
