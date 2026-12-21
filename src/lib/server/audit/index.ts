@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, gte, lt, lte, sql, type SQL } from 'drizzle-orm
 import { auditEvent } from '../db/schema';
 import type { Db } from '../db';
 import { activeTraceId } from '../telemetry';
+import { clipText } from '../text-input';
 import { applyMetaFreeze, reportUndeclaredMetaKeys } from './meta-keys';
 
 /**
@@ -150,7 +151,7 @@ export async function recordEvents(db: Db, inputs: AuditEventInput[]): Promise<v
 			subjectType: input.subjectType ?? null,
 			subjectId: input.subjectId ?? null,
 			ip: input.ip ?? null,
-			ua: input.ua?.slice(0, MAX_UA_LENGTH) ?? null,
+			ua: typeof input.ua === 'string' ? clipText(input.ua, MAX_UA_LENGTH) : null,
 			// The correlation column has existed since Phase 0 with no writer. The
 			// trace id gives it one, so "who downloaded this" and "why was that
 			// request slow" become the same query. An explicit value still wins, and

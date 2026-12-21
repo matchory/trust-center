@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 /**
  * The sign-in callback is a URL anyone can call with no session, and each
@@ -10,6 +10,29 @@ import { beforeAll, describe, expect, it } from 'vitest';
  * the headers carry.
  */
 const BASE = 'https://trust.example.com';
+
+// The identity provider refuses every code: what a replayed one meets.
+vi.mock('../../src/lib/server/auth/oidc', async (original) => ({
+	...(await original<typeof import('../../src/lib/server/auth/oidc')>()),
+	completeLogin: async () => {
+		throw new Error('invalid_grant');
+	}
+}));
+
+/** A sign-in this browser started: the flow cookies, and their state in the URL. */
+const FLOW = { '__Host-tc_oidc_state': 'started', '__Host-tc_oidc_verifier': 'verifier' };
+
+async function allOpenFailures() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const { rateLimit } = await import('../../src/lib/server/db/schema');
+	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+	return { db: getDb(), rateLimit, key: rateLimitKey('sso-failure:open-all', 'all') };
+}
+
+afterEach(async () => {
+	const { db, rateLimit, key } = await allOpenFailures();
+	await db.delete(rateLimit).where(eq(rateLimit.key, key));
+});
 
 beforeAll(() => {
 	Object.assign(process.env, {
@@ -79,6 +102,61 @@ describe('the sign-in callback’s failures', () => {
 		// Another address has an allowance of its own.
 		await callback('error=access_denied', { address: address(), ua });
 		expect(await failures(ua)).toHaveLength(11);
+	});
+
+	// Junk anyone can send with nothing must not use up the record of what
+	// fails past the state check: a replayed code is what a review looks for.
+	it('that anyone can send do not use up the record of a code that failed', async () => {
+		const ua = `replay-${randomUUID()}`;
+		const from = address();
+
+		for (let i = 0; i < 12; i++) await callback('error=access_denied', { address: from, ua });
+		expect(
+			await callback('code=stolen&state=started', { address: from, ua, cookies: FLOW })
+		).toMatchObject({ status: 303, location: '/de/auth/sso/failed?reason=exchange' });
+
+		const reasons = (await failures(ua)).map((row) => (row.meta as { reason: string }).reason);
+		expect(reasons.filter((reason) => reason === 'idp_error')).toHaveLength(10);
+		expect(reasons.filter((reason) => reason === 'code_exchange_failed')).toHaveLength(1);
+	});
+
+	// Every address has its own ten, so a routed /48 has 65,536 of them: those
+	// anyone can send share one allowance besides.
+	it('that anyone can send stop being recorded past the allowance of all addresses', async () => {
+		const ua = `swarm-${randomUUID()}`;
+		const { db, rateLimit, key } = await allOpenFailures();
+		await db.insert(rateLimit).values({ key, windowStart: new Date(), count: 1000 });
+
+		expect(await callback('error=access_denied', { address: address(), ua })).toMatchObject({
+			status: 303,
+			location: '/de/auth/sso/failed?reason=idp'
+		});
+		expect(await failures(ua)).toEqual([]);
+
+		// What fails past the state check is still recorded.
+		await callback('code=stolen&state=started', { address: address(), ua, cookies: FLOW });
+		expect(await failures(ua)).toHaveLength(1);
+	});
+
+	// Cut by UTF-16 unit, the emoji at the boundary leaves half a surrogate
+	// pair, and a NUL is no JSON text either: Postgres refuses the `jsonb`, and
+	// the refusal would be a 500 instead of the failure page.
+	it('keep whole characters and no NUL', async () => {
+		const ua = `emoji-${randomUUID()}`;
+		const query = new URLSearchParams({
+			error: `\u0000${'e'.repeat(63)}\u{1F600}`,
+			error_description: `${'d'.repeat(255)}\u{1F600}tail`
+		});
+
+		expect(await callback(query.toString(), { address: address(), ua })).toMatchObject({
+			status: 303,
+			location: '/de/auth/sso/failed?reason=idp'
+		});
+
+		const [row] = await failures(ua);
+		const meta = row!.meta as { error: string; errorDescription: string };
+		expect(meta.error).toBe(`${'e'.repeat(63)}\u{1F600}`);
+		expect(meta.errorDescription).toBe(`${'d'.repeat(255)}\u{1F600}`);
 	});
 
 	it('keep only so much of what the URL and the user agent say', async () => {

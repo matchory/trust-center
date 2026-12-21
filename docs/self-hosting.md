@@ -2119,12 +2119,17 @@ them" is exactly the question an access review asks long after there is any
 `staff_user` row to join to. `staff.login_failed` likewise records the IdP's own
 error description, which some directories fill with the account that was
 attempted.
-The callback is a URL anyone can call, so `staff.login_failed` is recorded at
-most ten times an hour per client address (an IPv6 address counts by its `/64`),
-the IdP's error and description are cut to 64 and 256 characters, and a callback
-that carries none of the sign-in's cookies, which no sign-in started here, is
-answered and not recorded. Every event keeps at most 512 characters of the user
-agent.
+The callback is a URL anyone can call, so `staff.login_failed` is recorded only
+so often. A failure anyone can cause with no sign-in at all (`idp_error`,
+`state_mismatch`) is recorded ten times an hour per client address (an IPv6
+address counts by its `/64`), and a thousand times an hour across all addresses
+together. A failure past the sign-in's own check (`code_exchange_failed`,
+`missing_claims`) has a separate allowance of thirty an hour per address and no
+shared one, so a flood of the first kind cannot hide a replayed code. Past an
+allowance the callback still answers, and records nothing. The IdP's error and
+description are cut to 64 and 256 characters, and a callback that carries none
+of the sign-in's cookies, which no sign-in started here, is answered and not
+recorded. Every event keeps at most 512 characters of the user agent.
 
 Those belong in your record and not in a third party's automation, so the audit
 row keeps them and the API projection drops them. **An `activity:read` client
@@ -2775,6 +2780,18 @@ longer in either group (§4), or because your identity provider's SCIM record
 says they are deactivated (§15), ends their connections too, and counts as
 their last sign-in being too old: Claude cannot connect them automatically
 until they sign in successfully again.
+
+That refusal finds the person by their identity provider's subject. If the
+provider has issued them a new one, no record has it, and the refusal instead
+closes the records an automatic connection would find for the address (see
+"Who it connects" below), on the same terms: only while an issuer is trusted,
+only for an address in `AGENT_EMAIL_DOMAINS` that is plain ASCII, and never when
+the provider marks the address as anything but verified (`email_verified`
+absent or `true`). Entra ID does not send `email_verified` by default, so there
+the address is taken as the provider gives it, as an automatic connection takes
+it; an identity provider that lets people edit their own address should send
+the claim, or a person with no role who sets a colleague's address can end that
+colleague's sessions and agents.
 
 **Disconnect** on the Agents page ends a connection at once, and rejects
 anything it was still waiting on. Each person sees and ends their own; an admin

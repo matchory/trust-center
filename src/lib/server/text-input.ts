@@ -22,3 +22,15 @@ export function refusedForControl(error: z.ZodError): boolean {
 	const issue = error.issues[0];
 	return issue?.code === 'custom' && issue.params?.reason === 'control';
 }
+
+/**
+ * At most `max` characters of text a caller wrote, for a column that keeps it
+ * for good. Counted by code point, so a cut never leaves half a surrogate
+ * pair, and without NUL: neither is valid JSON text, and Postgres refuses the
+ * `jsonb` that holds one, turning a refusal the caller should see into a 500.
+ */
+export function clipText(value: string, max: number): string {
+	return Array.from(value.replace(/\u0000/g, ''))
+		.slice(0, max)
+		.join('');
+}

@@ -110,10 +110,33 @@ const PLAIN_ADDRESS = /^[\x21-\x7e]+$/;
 const asciiLower = (value: string) => value.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 /**
- * The staff rows an assertion exchange finds for an address: compared by ASCII
- * rules, so no locale's case folding makes two addresses one. The sign-in
- * callback closes the same rows when it refuses an address it finds no
- * subject for, so the two cannot disagree about which person that is.
+ * The address an assertion exchange would look a person up by, or why it
+ * would not. ASCII only, and folded by ASCII rules on both sides: Unicode case
+ * folding maps some letters onto ASCII ones (U+212A, the Kelvin sign, lowers
+ * to `k`), so an address an IdP let somebody register could otherwise find a
+ * colleague's row, or pass the domain list in another spelling. Then the whole
+ * domain after the last `@`, exactly: a subdomain is another organisation as
+ * far as the list knows (spec §Configuration).
+ *
+ * The sign-in callback asks the same question before it closes a row by
+ * address, so it closes exactly what an exchange could have opened.
+ */
+export function exchangeAddress(
+	email: string,
+	emailDomains: readonly string[] = getConfig().mcp.emailDomains
+): { email: string } | { refused: 'email is not a plain address' | 'email domain is not allowed' } {
+	if (!PLAIN_ADDRESS.test(email)) return { refused: 'email is not a plain address' };
+	const folded = asciiLower(email);
+	const at = folded.lastIndexOf('@');
+	const domain = at > 0 ? folded.slice(at + 1) : '';
+	if (!emailDomains.includes(domain)) return { refused: 'email domain is not allowed' };
+	return { email: folded };
+}
+
+/**
+ * The staff rows an assertion exchange finds for an address `exchangeAddress`
+ * let through. Email is not unique on `staff_user` (rows are keyed on the IdP
+ * subject), so this may name more than one.
  */
 export function staffWithAddress(email: string): SQL {
 	return sql`lower(${staffUser.email} COLLATE "C") = ${asciiLower(email)}`;
@@ -150,24 +173,11 @@ async function exchange(
 		keys: input.keys
 	});
 
-	// ASCII only, and folded by ASCII rules on both sides. Unicode case folding
-	// maps some letters onto ASCII ones (U+212A, the Kelvin sign, lowers to
-	// `k`), so an address an IdP let somebody register could otherwise find a
-	// colleague's row, or pass the domain list in another spelling.
-	if (!PLAIN_ADDRESS.test(verified.email)) {
-		throw new OAuthError('access_denied', 'email is not a plain address');
-	}
-	const email = asciiLower(verified.email);
-
-	// The whole address after the last `@`, exactly: a subdomain is another
-	// organisation as far as this list knows (spec §Configuration). Always
-	// applied: config refuses a trusted issuer without a domain to go with it.
-	const emailDomains = input.emailDomains ?? mcp.emailDomains;
-	const at = email.lastIndexOf('@');
-	const domain = at > 0 ? email.slice(at + 1) : '';
-	if (!emailDomains.includes(domain)) {
-		throw new OAuthError('access_denied', 'email domain is not allowed');
-	}
+	// Always applied: config refuses a trusted issuer without a domain to go
+	// with it.
+	const address = exchangeAddress(verified.email, input.emailDomains ?? mcp.emailDomains);
+	if ('refused' in address) throw new OAuthError('access_denied', address.refused);
+	const { email } = address;
 
 	// The whole address, case-insensitively by ASCII rules (`lower()` under the
 	// C collation touches A-Z alone), dots and plus tags kept. Email is not

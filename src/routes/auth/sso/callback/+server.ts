@@ -22,24 +22,48 @@ import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffUser } from '#lib/server/db/schema/index.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
-import { staffWithAddress } from '#lib/server/oauth/enterprise.ts';
+import {
+	assertionGrantOffered,
+	exchangeAddress,
+	staffWithAddress
+} from '#lib/server/oauth/enterprise.ts';
 import { revokeStaffGrants } from '#lib/server/oauth/grants.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { reconcileLogin } from '#lib/server/scim/users.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
+import { clipText } from '#lib/server/text-input.ts';
 import type { RequestHandler } from './$types';
 import { safeReturnPath } from '#lib/server/auth/return-to.ts';
 import { type SignInFailure, signInFailedPath } from '#lib/server/auth/sign-in-failure.ts';
 
 /**
- * Failures recorded per client address an hour; see `recordFailure`. A person
- * whose sign-in fails retries a few times; an address past this is not one
- * person signing in.
+ * How many failures are recorded an hour; see `recordFailure`. Two kinds, each
+ * with an allowance per client address of its own, so that one kind cannot
+ * use up the record of the other:
+ *
+ * - `open`: an IdP error or a state that does not match. Anyone can send these
+ *   with nothing, so they also share one allowance across every address, or a
+ *   routed IPv6 /48 (65,536 /64s) writes hundreds of thousands of rows an hour.
+ * - `flow`: what fails past the state check, a code that does not exchange or
+ *   claims that are missing. Each costs the caller a fresh sign-in started at
+ *   `/auth/sso/login` and, for an exchange, a round trip to the IdP. There is
+ *   no shared allowance, so a flood elsewhere cannot hide a replayed code:
+ *   hiding one's own failure behind one's own junk means first writing the
+ *   junk, from the same address, into the record.
  */
-const FAILURES_RECORDED_PER_HOUR = 10;
+const RECORDED_PER_ADDRESS = { open: 10, flow: 30 } as const;
+const OPEN_RECORDED_IN_ALL = 1000;
 /** An OAuth error code is a short token (RFC 6749 §4.1.2.1). */
 const MAX_IDP_ERROR_LENGTH = 64;
 const MAX_IDP_ERROR_DESCRIPTION_LENGTH = 256;
+
+type FailureKind = keyof typeof RECORDED_PER_ADDRESS;
+const FAILURE_KIND = {
+	idp_error: 'open',
+	state_mismatch: 'open',
+	code_exchange_failed: 'flow',
+	missing_claims: 'flow'
+} as const satisfies Record<string, FailureKind>;
 
 export const GET: RequestHandler = async (event) => {
 	const { url, cookies, locals, request } = event;
@@ -61,17 +85,31 @@ export const GET: RequestHandler = async (event) => {
 	 * errors, which is the exact mistake `handleError` exists to prevent.
 	 *
 	 * Anyone can call this URL with no session at all, and the log is never
-	 * pruned and is copied to the audit sink, so a few failures per address an
-	 * hour are recorded and the rest are only answered: one address must not
-	 * be able to write to the log without end.
+	 * pruned and is copied to the audit sink, so only so many failures an hour
+	 * are recorded (`RECORDED_PER_ADDRESS`) and the rest are only answered:
+	 * nobody may write to the log without end.
 	 */
-	async function recordFailure(reason: string, extra: Record<string, unknown> = {}) {
-		const budget = await consumeRateLimit(db, {
-			key: rateLimitKey('sso-failure', limiterAddress(ip ?? null)),
-			limit: FAILURES_RECORDED_PER_HOUR,
+	async function recordFailure(
+		reason: keyof typeof FAILURE_KIND,
+		extra: Record<string, unknown> = {}
+	) {
+		const kind: FailureKind = FAILURE_KIND[reason];
+		const own = await consumeRateLimit(db, {
+			key: rateLimitKey(`sso-failure:${kind}`, limiterAddress(ip ?? null)),
+			limit: RECORDED_PER_ADDRESS[kind],
 			windowSeconds: 3600
 		});
-		if (!budget.allowed) return;
+		if (!own.allowed) return;
+		// Counted only for what an address was allowed, so one address over its
+		// own allowance does not spend everyone's.
+		if (kind === 'open') {
+			const all = await consumeRateLimit(db, {
+				key: rateLimitKey('sso-failure:open-all', 'all'),
+				limit: OPEN_RECORDED_IN_ALL,
+				windowSeconds: 3600
+			});
+			if (!all.allowed) return;
+		}
 		await recordEvent(db, {
 			action: 'staff.login_failed',
 			actor: { type: 'staff-unresolved', id: null },
@@ -113,11 +151,11 @@ export const GET: RequestHandler = async (event) => {
 	const idpError = url.searchParams.get('error');
 	if (idpError) {
 		// Both are whatever the URL says, and the URL is anyone's to write.
+		const description = url.searchParams.get('error_description');
 		await recordFailure('idp_error', {
-			error: idpError.slice(0, MAX_IDP_ERROR_LENGTH),
+			error: clipText(idpError, MAX_IDP_ERROR_LENGTH),
 			errorDescription:
-				url.searchParams.get('error_description')?.slice(0, MAX_IDP_ERROR_DESCRIPTION_LENGTH) ??
-				null
+				description === null ? null : clipText(description, MAX_IDP_ERROR_DESCRIPTION_LENGTH)
 		});
 		fail('idp');
 	}
@@ -230,18 +268,29 @@ export const GET: RequestHandler = async (event) => {
 		//
 		// When no row has the subject (the IdP issued a new one for the same
 		// person), the rows an assertion exchange would find for the address are
-		// closed instead. Only to end things: the address is never what lets
-		// anyone in, since the IdP may hand it to somebody else, and ending a
-		// stranger's sessions costs them a sign-in where leaving them open lets
-		// an agent outlive the person's access.
+		// closed instead, and only those: the address passes the exchange's own
+		// checks (`exchangeAddress`), with the exchange offered at all. An
+		// address the IdP marks as unverified closes nothing, and neither does
+		// one it says anything but "verified" about: on an IdP that lets a person
+		// edit their own address, one with no role could otherwise end an
+		// admin's sessions at will. One that says nothing (Entra by default) is
+		// taken as the exchange takes it. Only to end things: the address is
+		// never what lets anyone in.
 		const bySubject = await db
 			.select({ id: staffUser.id })
 			.from(staffUser)
 			.where(eq(staffUser.oidcSub, sub));
+		const address = assertionGrantOffered() ? exchangeAddress(email) : null;
+		const verified = claims.email_verified === undefined || claims.email_verified === true;
 		const known =
 			bySubject.length > 0
 				? bySubject
-				: await db.select({ id: staffUser.id }).from(staffUser).where(staffWithAddress(email));
+				: address && 'email' in address && verified
+					? await db
+							.select({ id: staffUser.id })
+							.from(staffUser)
+							.where(staffWithAddress(address.email))
+					: [];
 		for (const person of known) {
 			await revokeAllStaffSessions(db, person.id);
 			await refuseAgents(person.id, 'no_role');
