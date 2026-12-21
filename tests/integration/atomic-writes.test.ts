@@ -3,15 +3,19 @@ import { and, eq, inArray, like, or } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decideRequest } from '../../src/lib/server/access/decide';
 import { revokeGrant } from '../../src/lib/server/access/grants';
+import { createGroup, deleteGroup } from '../../src/lib/server/access/groups';
 import { inviteRequester } from '../../src/lib/server/access/invite';
 import { createLabel, deleteLabel } from '../../src/lib/server/access/labels';
 import { createRule, deleteRule } from '../../src/lib/server/access/rules';
 import { saveAccessSettings, getAccessSettings } from '../../src/lib/server/access/settings';
 import { submitRequest } from '../../src/lib/server/access/submit';
 import { verifyRequest } from '../../src/lib/server/access/verify';
+import { createRequesterSession, signOutRequester } from '../../src/lib/server/identity/requester';
+import { subscribe, unsubscribe } from '../../src/lib/server/subscriptions';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
+	accessGroup,
 	accessRequest,
 	accessRule,
 	auditEvent,
@@ -20,7 +24,8 @@ import {
 	magicLink,
 	outboundEmail,
 	requester,
-	staffUser
+	staffUser,
+	subscription
 } from '../../src/lib/server/db/schema';
 import { seedDocument, seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
 import { useTestConfig } from '../helpers/config';
@@ -79,6 +84,7 @@ afterAll(async () => {
 		await db.delete(magicLink).where(inArray(magicLink.requesterId, ids));
 		await db.delete(requester).where(inArray(requester.id, ids));
 	}
+	await db.delete(subscription).where(like(subscription.email, `%@${domain}`));
 	await db.delete(document).where(eq(document.id, docId));
 	await db.delete(staffUser).where(eq(staffUser.id, staffId));
 	await close();
@@ -282,5 +288,114 @@ describe('a console write whose event cannot be recorded', () => {
 			)
 		).rejects.toThrow();
 		expect(await getAccessSettings(db)).toEqual(before);
+	});
+});
+
+describe('two of the same write at once', () => {
+	const by = () => ({ staffId });
+
+	/**
+	 * Runs `writes` while another transaction holds `row` locked, then lets go:
+	 * both writes have read before either can write, which is the interleaving a
+	 * double submit only sometimes produces.
+	 */
+	async function racing<T>(lockRow: (tx: Db) => Promise<unknown>, writes: () => Promise<T>[]) {
+		let release!: () => void;
+		let locked!: () => void;
+		const held = new Promise<void>((resolve) => (locked = resolve));
+		const holder = db.transaction(async (tx) => {
+			await lockRow(tx);
+			locked();
+			await new Promise<void>((resolve) => (release = resolve));
+		});
+		await held;
+		const running = writes();
+		await new Promise((resolve) => setTimeout(resolve, 250));
+		release();
+		await holder;
+		return Promise.all(running);
+	}
+
+	it('records one deletion of a rule deleted twice', async () => {
+		const id = await createRule(
+			db,
+			{
+				pattern: `${randomUUID().slice(0, 8)}.${domain}`,
+				action: 'review',
+				tiers: [],
+				priority: 100,
+				requiredLabelId: null,
+				note: null
+			},
+			by()
+		);
+
+		const results = await racing(
+			(tx) => tx.select().from(accessRule).where(eq(accessRule.id, id)).for('update'),
+			() => [deleteRule(db, id, by()), deleteRule(db, id, by())]
+		);
+
+		expect(results.filter(Boolean)).toHaveLength(1);
+		expect(await events(id, 'access_rule.deleted')).toHaveLength(1);
+	});
+
+	it('records one deletion of a group deleted twice', async () => {
+		const id = await createGroup(
+			db,
+			{ slug: `atomic-${randomUUID().slice(0, 8)}`, position: 0 },
+			by()
+		);
+
+		const results = await racing(
+			(tx) => tx.select().from(accessGroup).where(eq(accessGroup.id, id)).for('update'),
+			() => [deleteGroup(db, id, by()), deleteGroup(db, id, by())]
+		);
+
+		expect(results.filter(Boolean)).toHaveLength(1);
+		expect(await events(id, 'access_group.deleted')).toHaveLength(1);
+	});
+
+	it('records one unsubscribe for two presses of the button', async () => {
+		const { subscriptionId } = await subscribe(db, {
+			email: address(),
+			locale: 'de',
+			topics: ['advisory'],
+			origin: {}
+		});
+
+		await Promise.all([unsubscribe(db, subscriptionId, {}), unsubscribe(db, subscriptionId, {})]);
+
+		expect(await events(subscriptionId, 'subscription.unsubscribed')).toHaveLength(1);
+	});
+
+	it('records one sign-out for two', async () => {
+		const requesterId = await seedRequester(db, { email: address() });
+		const { token } = await createRequesterSession(db, { requesterId, ttlHours: 1 });
+		const signOut = () => signOutRequester(db, { token, requesterId, origin: {} });
+
+		await Promise.all([signOut(), signOut()]);
+
+		expect(await events(requesterId, 'requester.signed_out')).toHaveLength(1);
+	});
+
+	it('records one change of a setting saved twice', async () => {
+		const before = await getAccessSettings(db);
+		const changed = { ...before, refusesPersonalEmail: !before.refusesPersonalEmail };
+		const count = async () =>
+			(
+				await db
+					.select({ id: auditEvent.id })
+					.from(auditEvent)
+					.where(eq(auditEvent.action, 'settings.access.personal_email_notice_set'))
+			).length;
+		const was = await count();
+
+		await Promise.all([
+			saveAccessSettings(db, changed, by()),
+			saveAccessSettings(db, changed, by())
+		]);
+
+		expect((await count()) - was).toBe(1);
+		await saveAccessSettings(db, before, by());
 	});
 });

@@ -466,7 +466,14 @@ export async function deleteRule(db: Db, id: string, by: StaffAct): Promise<bool
 		const rule = await getRule(tx, id);
 		if (!rule) return false;
 
-		await tx.delete(accessRule).where(eq(accessRule.id, id));
+		// Decided by the delete, not the read: of two concurrent deletes both
+		// read the rule, and only the one whose DELETE removed it records.
+		const deleted = await tx
+			.delete(accessRule)
+			.where(eq(accessRule.id, id))
+			.returning({ id: accessRule.id });
+		if (deleted.length === 0) return false;
+
 		await recordEvent(tx, {
 			action: 'access_rule.deleted',
 			actor: { type: 'staff', id: by.staffId },

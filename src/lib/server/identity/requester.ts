@@ -275,12 +275,20 @@ export async function signOutRequester(
 	input: { token: string; requesterId: string | null; origin: Origin }
 ): Promise<void> {
 	await db.transaction(async (tx) => {
-		await tx
+		// Only a live session is revoked, and only revoking one is a sign-out:
+		// a second press, or a cookie already revoked, records nothing.
+		const revoked = await tx
 			.update(requesterSession)
 			.set({ revokedAt: new Date() })
-			.where(eq(requesterSession.tokenHash, hashToken(input.token)));
+			.where(
+				and(
+					eq(requesterSession.tokenHash, hashToken(input.token)),
+					isNull(requesterSession.revokedAt)
+				)
+			)
+			.returning({ id: requesterSession.id });
 
-		if (!input.requesterId) return;
+		if (revoked.length === 0 || !input.requesterId) return;
 		await recordEvent(tx, {
 			action: 'requester.signed_out',
 			actor: { type: 'requester', id: input.requesterId },

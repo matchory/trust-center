@@ -349,10 +349,13 @@ export async function saveSubscription(
 	origin: Origin
 ): Promise<void> {
 	await db.transaction(async (tx) => {
-		await tx
+		// A subscription unsubscribed since the page loaded is saved by nobody.
+		const saved = await tx
 			.update(subscription)
 			.set({ locale: input.locale, lastNotifiedAt: new Date() })
-			.where(eq(subscription.id, id));
+			.where(eq(subscription.id, id))
+			.returning({ id: subscription.id });
+		if (saved.length === 0) return;
 		await replaceTopics(tx, id, input.topics);
 
 		await recordEvent(tx, {
@@ -379,7 +382,13 @@ export async function saveSubscription(
  */
 export async function unsubscribe(db: Db, id: string, origin: Origin): Promise<void> {
 	await db.transaction(async (tx) => {
-		await tx.delete(subscription).where(eq(subscription.id, id));
+		// Two presses of the button both found the subscription; only the one
+		// whose delete removed it records leaving.
+		const deleted = await tx
+			.delete(subscription)
+			.where(eq(subscription.id, id))
+			.returning({ id: subscription.id });
+		if (deleted.length === 0) return;
 		await recordEvent(tx, {
 			actor: { type: 'subscriber', id },
 			action: 'subscription.unsubscribed',

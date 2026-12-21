@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { recordEvent, type StaffAct } from '../audit';
 import {
 	acceptanceDueDaysSetting,
@@ -62,6 +63,9 @@ export async function saveAccessSettings(
 	by: StaffAct
 ): Promise<void> {
 	await db.transaction(async (tx) => {
+		// Whether a setting moved decides whether it is recorded, so two saves
+		// must not both read the old value: the second waits for the first.
+		await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('settings.access'))`);
 		const [previousResponseTime, previousPersonalEmail] = await readSettings(tx, [
 			responseTimeSetting,
 			refusesPersonalEmailSetting

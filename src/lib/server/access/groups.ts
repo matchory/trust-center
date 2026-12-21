@@ -185,7 +185,14 @@ export async function deleteGroup(db: Db, id: string, by: StaffAct): Promise<boo
 			const group = await getGroup(tx, id);
 			if (!group) return false;
 
-			await tx.delete(accessGroup).where(eq(accessGroup.id, id));
+			// Decided by the delete, not the read: of two concurrent deletes both
+			// read the group, and only the one whose DELETE removed it records.
+			const deleted = await tx
+				.delete(accessGroup)
+				.where(eq(accessGroup.id, id))
+				.returning({ id: accessGroup.id });
+			if (deleted.length === 0) return false;
+
 			await recordEvent(tx, {
 				action: 'access_group.deleted',
 				actor: { type: 'staff', id: by.staffId },
