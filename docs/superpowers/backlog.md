@@ -145,10 +145,6 @@ The specs they cite are not in the repository; the entry is the record.
     credentials this project does not have. Both premises hold against MinIO and are what the S3
     documentation specifies; the recipe is minutes once credentials exist (PUT, PUT the same key
     again and expect a second version, then a governance delete without and with the bypass right).
-  - **`NO-ROLE-NEW-SUBJECT` — a refused sign-in under a new IdP subject finds no row.** When the
-    IdP issues a new `sub` for the same address, the `no_role` refusal looks the row up by subject,
-    finds nothing, and leaves `last_login_at` set: Claude can auto-connect the old row until the
-    sign-in window lapses.
   - **`AGENT-DCR` — clients that need dynamic client registration.** Ruled out by the operations
     spec: only Client ID Metadata Documents identify a client. Revisit if a client the owner wants
     needs RFC 7591.
@@ -180,6 +176,13 @@ The specs they cite are not in the repository; the entry is the record.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-21
+
+**`NO-ROLE-NEW-SUBJECT` — a refusal under a new IdP subject closes the address's row.** When no row
+has the subject, the `no_role` refusal ends the sessions and agents of the rows an assertion
+exchange would find for the address (`staffWithAddress`), to revoke only. Test:
+`auth-callback-agents.test.ts` (under a new subject).
 
 ### Closed 2026-12-20
 

@@ -13,7 +13,7 @@ import { BEARER_SECRET_PREFIX, liveCredential } from './store';
  * A service principal's access token (S1b): `tct_…`, fifteen minutes, no
  * refresh token, as a client holding its credential can always ask again. Its
  * own table, so `oauth_token` and every query on it stay as they are, and its
- * own prefix, so `verifyAccessToken` knows which table to read without trying
+ * own prefix, so `verifyAgentToken` knows which table to read without trying
  * both.
  */
 export const PRINCIPAL_TOKEN_PREFIX = 'tct_';

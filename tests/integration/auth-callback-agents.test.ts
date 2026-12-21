@@ -347,11 +347,55 @@ describe('the sign-in callback and a person’s agents', () => {
 		const who = await person();
 
 		const answer = await signIn(
-			{ sub: `sub-${randomUUID()}`, username: 'nobody', email: who.email },
+			{
+				sub: `sub-${randomUUID()}`,
+				username: 'nobody',
+				email: `nobody-${randomUUID()}@fixture.example`
+			},
 			[]
 		);
 
 		expect(answer).toMatchObject(refused('no_role'));
 		expect((await after(who)).revokedAt).toBeNull();
+	});
+
+	// The IdP issued a new subject for the same person, so no row has it. The
+	// address finds the row an assertion exchange would find, and the refusal
+	// closes it as it would have closed the row the subject named (backlog
+	// `NO-ROLE-NEW-SUBJECT`).
+	it('a sign-in refused for want of a role under a new subject ends the address’s agents', async () => {
+		const { db, schema } = await modules();
+		const { createStaffSession } = await import('../../src/lib/server/auth/session');
+		const who = await person();
+		const other = await person();
+		await createStaffSession(db, { staffUserId: who.id, ttlHours: 8 });
+
+		const answer = await signIn(
+			{ sub: `sub-${randomUUID()}`, username: who.username, email: who.email.toUpperCase() },
+			[]
+		);
+
+		expect(answer).toMatchObject(refused('no_role'));
+		const state = await after(who);
+		expect(state.revokedAt).not.toBeNull();
+		expect(state.lastLoginAt).toBeNull();
+		const live = await db
+			.select()
+			.from(schema.staffSession)
+			.where(
+				and(eq(schema.staffSession.staffUserId, who.id), isNull(schema.staffSession.revokedAt))
+			);
+		expect(live).toHaveLength(0);
+		expect(await claudeExchange(who.email)).toMatchObject({
+			code: 'access_denied',
+			description: 'sign in to the trust center to connect agents'
+		});
+		// Nothing is written for the new subject, and nobody else is touched.
+		const [row] = await db
+			.select({ oidcSub: schema.staffUser.oidcSub })
+			.from(schema.staffUser)
+			.where(eq(schema.staffUser.id, who.id));
+		expect(row!.oidcSub).toBe(who.sub);
+		expect((await after(other)).revokedAt).toBeNull();
 	});
 });

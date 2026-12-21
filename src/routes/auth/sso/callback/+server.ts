@@ -22,6 +22,7 @@ import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffUser } from '#lib/server/db/schema/index.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
+import { staffWithAddress } from '#lib/server/oauth/enterprise.ts';
 import { revokeStaffGrants } from '#lib/server/oauth/grants.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { reconcileLogin } from '#lib/server/scim/users.ts';
@@ -220,20 +221,30 @@ export const GET: RequestHandler = async (event) => {
 			meta: { oidcSub: sub, email, groups }
 		});
 		// The row this sign-in would have updated, by the key `upsertStaffUser`
-		// writes it under: the IdP's verified subject, never the address, which
-		// the IdP may hand to somebody else. A person removed from every group
-		// has no role left to lend an agent, and `disabled_at`, the one thing a
-		// refresh and `/mcp` read, is not set by this refusal; nor would an
+		// writes it under: the IdP's verified subject. A person removed from every
+		// group has no role left to lend an agent, and `disabled_at`, the one thing
+		// a refresh and `/mcp` read, is not set by this refusal; nor would an
 		// assertion exchange be stopped while `last_login_at` stood. Their console
 		// sessions end too: one left open would consent a new agent with the role
 		// the row still holds.
-		const [known] = await db
+		//
+		// When no row has the subject (the IdP issued a new one for the same
+		// person), the rows an assertion exchange would find for the address are
+		// closed instead. Only to end things: the address is never what lets
+		// anyone in, since the IdP may hand it to somebody else, and ending a
+		// stranger's sessions costs them a sign-in where leaving them open lets
+		// an agent outlive the person's access.
+		const bySubject = await db
 			.select({ id: staffUser.id })
 			.from(staffUser)
 			.where(eq(staffUser.oidcSub, sub));
-		if (known) {
-			await revokeAllStaffSessions(db, known.id);
-			await refuseAgents(known.id, 'no_role');
+		const known =
+			bySubject.length > 0
+				? bySubject
+				: await db.select({ id: staffUser.id }).from(staffUser).where(staffWithAddress(email));
+		for (const person of known) {
+			await revokeAllStaffSessions(db, person.id);
+			await refuseAgents(person.id, 'no_role');
 		}
 		fail('no_role');
 	}

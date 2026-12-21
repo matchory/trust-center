@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { decodeJwt } from 'jose';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
@@ -109,6 +109,16 @@ const PLAIN_ADDRESS = /^[\x21-\x7e]+$/;
 /** Lowercases A-Z alone, as Postgres's `lower()` does under the C collation. */
 const asciiLower = (value: string) => value.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
+/**
+ * The staff rows an assertion exchange finds for an address: compared by ASCII
+ * rules, so no locale's case folding makes two addresses one. The sign-in
+ * callback closes the same rows when it refuses an address it finds no
+ * subject for, so the two cannot disagree about which person that is.
+ */
+export function staffWithAddress(email: string): SQL {
+	return sql`lower(${staffUser.email} COLLATE "C") = ${asciiLower(email)}`;
+}
+
 /** A sign-in refusal in this grant's own words. */
 function refuseSignIn(refusal: SignInRefusal): void {
 	if (refusal === 'disabled') throw new OAuthError('access_denied', 'person disabled');
@@ -170,7 +180,7 @@ async function exchange(
 			lastLoginAt: staffUser.lastLoginAt
 		})
 		.from(staffUser)
-		.where(sql`lower(${staffUser.email} COLLATE "C") = ${email}`)
+		.where(staffWithAddress(email))
 		.limit(2);
 	if (people.length !== 1) throw new OAuthError('access_denied', 'no single person has this email');
 	const person = people[0]!;
