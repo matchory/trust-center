@@ -57,6 +57,7 @@
 					type="url"
 					value={data.endpoint.url}
 					required
+					placeholder={m.admin_placeholder_endpoint_url()}
 				/>
 			</Field>
 

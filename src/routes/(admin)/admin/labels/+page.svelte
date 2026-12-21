@@ -46,6 +46,7 @@
 					data-testid="label-key"
 					name="key"
 					required
+					placeholder={m.admin_placeholder_label_key()}
 					class="font-mono"
 					invalid={form?.field === 'key'}
 				/>

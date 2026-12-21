@@ -32,7 +32,13 @@
 			</Field>
 
 			<Field label={m.admin_integrations_url()}>
-				<Input data-testid="endpoint-url" name="url" type="url" required />
+				<Input
+					data-testid="endpoint-url"
+					name="url"
+					type="url"
+					required
+					placeholder={m.admin_placeholder_endpoint_url()}
+				/>
 			</Field>
 
 			<Field label={m.admin_integrations_format()}>

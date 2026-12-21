@@ -35,6 +35,7 @@
 					data-testid="rule-pattern"
 					name="pattern"
 					value={data.rule.pattern}
+					placeholder={m.admin_placeholder_domain()}
 					class="font-mono"
 				/>
 				<span class="text-sm text-ink-muted">{m.admin_rule_pattern_hint()}</span>

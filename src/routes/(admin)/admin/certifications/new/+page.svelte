@@ -25,7 +25,12 @@
 			? m.admin_error_required()
 			: slugError(form, m.admin_error_slug_from_name())}
 	>
-		<Input data-testid="certification-framework" name="framework" required />
+		<Input
+			data-testid="certification-framework"
+			name="framework"
+			required
+			placeholder={m.admin_placeholder_framework()}
+		/>
 	</Field>
 
 	<Field label={m.admin_issuer()}>

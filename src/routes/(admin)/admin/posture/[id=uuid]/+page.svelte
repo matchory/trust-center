@@ -122,6 +122,7 @@
 						name="linkUrl"
 						data-testid="posture-link-url"
 						value={data.statement.linkUrl ?? ''}
+						placeholder={m.admin_placeholder_posture_url()}
 					/>
 				</Field>
 			{/if}

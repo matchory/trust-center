@@ -350,7 +350,7 @@
 							<Input
 								name="ref"
 								value={row.ref}
-								placeholder="EKM-01"
+								placeholder={m.admin_placeholder_framework_ref()}
 								data-testid="answer-framework-ref-{index}"
 							/>
 						</div>

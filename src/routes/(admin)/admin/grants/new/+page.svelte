@@ -149,7 +149,12 @@
 			</Field>
 
 			<Field label={m.admin_company()}>
-				<Input data-testid="invite-company" name="company" autocomplete="off" />
+				<Input
+					data-testid="invite-company"
+					name="company"
+					autocomplete="off"
+					placeholder={m.admin_placeholder_company()}
+				/>
 			</Field>
 
 			<Field label={m.admin_invite_locale()}>

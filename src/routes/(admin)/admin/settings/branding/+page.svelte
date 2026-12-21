@@ -100,15 +100,30 @@
 				</Field>
 
 				<Field label={m.portal_imprint()}>
-					<Input type="url" name="imprintUrl" value={data.branding.imprintUrl ?? ''} />
+					<Input
+						type="url"
+						name="imprintUrl"
+						value={data.branding.imprintUrl ?? ''}
+						placeholder={m.admin_placeholder_imprint_url()}
+					/>
 				</Field>
 
 				<Field label={m.portal_privacy()}>
-					<Input type="url" name="privacyUrl" value={data.branding.privacyUrl ?? ''} />
+					<Input
+						type="url"
+						name="privacyUrl"
+						value={data.branding.privacyUrl ?? ''}
+						placeholder={m.admin_placeholder_privacy_url()}
+					/>
 				</Field>
 
 				<Field label={m.admin_contact_email()}>
-					<Input type="email" name="contactEmail" value={data.branding.contactEmail ?? ''} />
+					<Input
+						type="email"
+						name="contactEmail"
+						value={data.branding.contactEmail ?? ''}
+						placeholder={m.admin_placeholder_contact_email()}
+					/>
 				</Field>
 			</div>
 		</Panel>
@@ -411,6 +426,7 @@
 						data-testid="branding-security-contact"
 						name="securityContactEmail"
 						value={data.branding.securityContactEmail ?? ''}
+						placeholder={m.admin_placeholder_security_email()}
 					/>
 				</Field>
 
@@ -423,6 +439,7 @@
 						data-testid="branding-vulnerability-policy"
 						name="vulnerabilityPolicyUrl"
 						value={data.branding.vulnerabilityPolicyUrl ?? ''}
+						placeholder={m.admin_placeholder_vulnerability_policy_url()}
 					/>
 				</Field>
 
@@ -432,6 +449,7 @@
 						data-testid="branding-status-page"
 						name="statusPageUrl"
 						value={data.branding.statusPageUrl ?? ''}
+						placeholder={m.admin_placeholder_status_page_url()}
 					/>
 				</Field>
 

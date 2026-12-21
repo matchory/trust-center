@@ -29,7 +29,12 @@
 	</Field>
 
 	<Field label={m.admin_legal_entity()}>
-		<Input data-testid="subprocessor-legal-entity" name="legalEntity" required />
+		<Input
+			data-testid="subprocessor-legal-entity"
+			name="legalEntity"
+			required
+			placeholder={m.admin_placeholder_legal_entity()}
+		/>
 	</Field>
 
 	<Field label={m.subprocessors_country()}>
@@ -38,12 +43,17 @@
 			name="country"
 			required
 			maxlength={2}
-			placeholder="DE"
+			placeholder={m.admin_placeholder_country()}
 		/>
 	</Field>
 
 	<Field label={m.subprocessors_region()}>
-		<Input data-testid="subprocessor-region" name="region" required placeholder="EU" />
+		<Input
+			data-testid="subprocessor-region"
+			name="region"
+			required
+			placeholder={m.admin_placeholder_region()}
+		/>
 	</Field>
 
 	<Button variant="primary" data-testid="subprocessor-create" class="justify-self-start">

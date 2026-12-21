@@ -47,7 +47,11 @@
 			</Field>
 
 			<Field label={m.admin_legal_entity()}>
-				<Input name="legalEntity" value={data.subprocessor.legalEntity} />
+				<Input
+					name="legalEntity"
+					value={data.subprocessor.legalEntity}
+					placeholder={m.admin_placeholder_legal_entity()}
+				/>
 			</Field>
 
 			<Field label={m.subprocessors_country()}>
@@ -71,6 +75,7 @@
 					type="url"
 					invalid={form?.field === 'dpaUrl'}
 					value={data.subprocessor.dpaUrl ?? ''}
+					placeholder={m.admin_placeholder_dpa_url()}
 				/>
 			</Field>
 
