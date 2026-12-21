@@ -30,7 +30,9 @@ export function parseDomain(value: string): string | null {
 /**
  * Whether `host` belongs to the site of `domain`: the domain itself or one of
  * its subdomains, with a leading `www.` of the domain set aside, so
- * `www.acme.example` reaches `acme.example` and `cdn.acme.example`.
+ * `www.acme.example` reaches `acme.example` and `cdn.acme.example`. The `www.`
+ * is set aside only when two labels remain: `www.example` would otherwise
+ * become the whole of `.example`.
  *
  * Narrower than "the same registrable domain", and on purpose: that needs the
  * public suffix list, which this server does not carry, and a guess at it
@@ -38,6 +40,7 @@ export function parseDomain(value: string): string | null {
  * `.co.uk` site. This never leaves the name the person typed.
  */
 export function sameSite(host: string, domain: string): boolean {
-	const base = domain.replace(/^www\./, '');
+	const rest = domain.replace(/^www\./, '');
+	const base = rest.split('.').length >= 2 ? rest : domain;
 	return host === base || host.endsWith(`.${base}`);
 }

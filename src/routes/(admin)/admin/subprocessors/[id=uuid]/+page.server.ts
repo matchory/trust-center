@@ -1,6 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
 import { subprocessorShownIn } from '#lib/admin/subprocessors.ts';
-import { countryOptions } from '#lib/countries.ts';
+import { countryOptionsWith } from '#lib/countries.ts';
 import { utcDay } from '#lib/format.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { queryEvents } from '#lib/server/audit/index.ts';
@@ -48,7 +48,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		breadcrumb: item.name,
 		// Named here, in the console's language, so the server's list and the
 		// hydrated one agree on every name.
-		countries: countryOptions(locals.locale),
+		countries: countryOptionsWith(item.country, locals.locale),
 		// Projected by `auditHistory`, so no `ip` or `ua` reaches the browser.
 		history: await auditHistory(db, events),
 		portalHref: item.published && shownIn.includes(locals.locale) ? portalPath : null,

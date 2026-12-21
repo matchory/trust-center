@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { initials } from '#lib/admin/initials.ts';
+	import { initials } from '#lib/initials.ts';
 
 	let {
 		name = null,

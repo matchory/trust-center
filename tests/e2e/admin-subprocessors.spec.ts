@@ -221,9 +221,9 @@ test.describe('subprocessor editor', () => {
 
 			await updateSubprocessor(fx.db, id, { startedAt: new Date('2099-03-01T00:00:00Z') });
 			await gotoAdmin(page, path);
-			await expect(chip).toHaveText('Angekündigt, ab 01.03.2099');
+			await expect(chip).toHaveText('Im Portal ab 01.03.2099');
 			await expect(sentence).toHaveText(
-				'Im Portal angekündigt: aufgeführt mit Beginn am 01.03.2099. Was Sie speichern, erscheint dort innerhalb von 60 Sekunden.'
+				'Im Portal aufgeführt, mit Beginn am 01.03.2099. Was Sie speichern, erscheint dort innerhalb von 60 Sekunden.'
 			);
 			// The portal says "from" a day that has not come, never "since".
 			await page.goto(`/de/subprocessors#subprocessor-${slug}`);
@@ -264,6 +264,28 @@ test.describe('subprocessor editor', () => {
 				.click();
 			await expect.poll(() => asked).toBe(1);
 			await expect(page).toHaveURL(new RegExp(`${path}$`));
+		} finally {
+			await fx.close();
+		}
+	});
+
+	// A code from before the picker that is not a country (EU here) stays
+	// chosen: saving another field must not swap it for the list's first entry.
+	test('a stored code the list does not hold is kept', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { id } = await seed(fx);
+			await fx.db.update(subprocessor).set({ country: 'EU' }).where(eq(subprocessor.id, id));
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/subprocessors/${id}`);
+
+			await expect(page.getByTestId('subprocessor-country')).toHaveValue('EU');
+			await expect(
+				page.getByTestId('subprocessor-country').locator('option:checked')
+			).toContainText('Europäische Union');
+			await page.getByTestId('subprocessor-region').fill('Nürnberg');
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			expect(await row(fx.db, id)).toMatchObject({ country: 'EU', region: 'Nürnberg' });
 		} finally {
 			await fx.close();
 		}
@@ -380,7 +402,7 @@ test.describe('subprocessor editor', () => {
 			await page
 				.getByTestId('subprocessor-logo-file')
 				.setInputFiles({ name: 'x.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') });
-			await expect(status).toHaveText('Nur PNG, SVG, WebP, ICO oder JPEG bis 512 KB.');
+			await expect(status).toHaveText('Nur PNG, WebP, ICO oder JPEG bis 512 KB.');
 		} finally {
 			await fx.close();
 		}

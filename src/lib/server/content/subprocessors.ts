@@ -1,4 +1,4 @@
-import { asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, sql } from 'drizzle-orm';
 import { pickTranslation } from '../../i18n/locale';
 import { livePost } from './updates';
 import type { Db } from '../db';
@@ -66,6 +66,21 @@ export function publishedSubprocessor() {
 	return eq(subprocessor.published, true);
 }
 
+/**
+ * Listed on the portal in some enabled language: published, with a
+ * translation in one of `locales`. The list itself skips a row per reader by
+ * `pickTranslation`, which can only find one where this holds, so a row this
+ * refuses is listed nowhere. What the logo route serves to anyone.
+ */
+export function shownSubprocessor(locales: readonly string[]) {
+	return and(
+		publishedSubprocessor(),
+		exists(
+			sql`(SELECT 1 FROM ${subprocessorTranslation} WHERE ${subprocessorTranslation.subprocessorId} = ${subprocessor.id} AND ${inArray(subprocessorTranslation.locale, [...locales])})`
+		)
+	);
+}
+
 /** Split rather than filtered: an ended entry stays visible under its own heading. */
 export async function listPublicSubprocessors(
 	db: Db,
@@ -74,7 +89,7 @@ export async function listPublicSubprocessors(
 	const rows = await db
 		.select()
 		.from(subprocessor)
-		.where(publishedSubprocessor())
+		.where(shownSubprocessor([opts.locale, opts.defaultLocale]))
 		.orderBy(asc(subprocessor.position), asc(subprocessor.name));
 
 	if (rows.length === 0) return { current: [], former: [] };
@@ -365,14 +380,18 @@ export async function setSubprocessorTranslation(
 		});
 }
 
-/** A stored logo as the serving route needs it: the object, its type, and who may see it. */
-export async function getSubprocessorLogo(db: Db, id: string) {
+/**
+ * A stored logo as the serving route needs it: the object, its type, and
+ * whether the portal lists its subprocessor in any of `locales`
+ * (`shownSubprocessor`), which decides who may see it.
+ */
+export async function getSubprocessorLogo(db: Db, id: string, locales: readonly string[]) {
 	const [row] = await db
 		.select({
 			storageKey: subprocessor.logoStorageKey,
 			contentType: subprocessor.logoContentType,
 			sha256: subprocessor.logoSha256,
-			published: subprocessor.published
+			shown: sql<boolean>`coalesce(${shownSubprocessor(locales)}, false)`
 		})
 		.from(subprocessor)
 		.where(eq(subprocessor.id, id));

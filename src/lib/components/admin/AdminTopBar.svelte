@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { initials } from '#lib/admin/initials.ts';
+	import { initials } from '#lib/initials.ts';
 	import { ADMIN_SECTIONS, isSectionActive } from '#lib/admin/sections.ts';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { m } from '#lib/paraglide/messages.js';

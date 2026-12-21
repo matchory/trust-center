@@ -199,7 +199,7 @@
 			return m.admin_subprocessor_logo_not_found({ domain: looked ?? '' });
 		if (lookup === 'domain') return m.admin_subprocessor_domain_invalid();
 		if (lookup === 'rate-limited') return m.admin_subprocessor_logo_rate_limited();
-		if (lookup === 'failed') return m.admin_subprocessor_logo_failed();
+		if (lookup === 'failed') return m.admin_subprocessor_logo_failed({ domain: looked ?? '' });
 		if (lookup === 'file-refused') return m.admin_subprocessor_logo_refused({ size: LOGO_SIZE });
 		if (staged?.kind === 'file') {
 			return staged.from

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ICO_1PX, PNG_1PX } from '../helpers/images';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
@@ -14,7 +15,9 @@ import { seedStaff } from '../setup/fixtures';
  * here it is stubbed, so nothing leaves the process.
  */
 const lookup = vi.hoisted(() => ({
-	answer: null as { bytes: Uint8Array; contentType: string } | null,
+	answer: { logo: null, reason: 'none' } as
+		| { logo: { bytes: Uint8Array; contentType: string } }
+		| { logo: null; reason: 'none' | 'failed' },
 	asked: [] as string[]
 }));
 
@@ -50,8 +53,8 @@ async function modules() {
 	return { db: getDb(), schema, getOperation, runOperation, getStorage };
 }
 
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
-const ICO = new Uint8Array([0, 0, 1, 0, 1, 0, 16, 16, 9]);
+const PNG = PNG_1PX;
+const ICO = ICO_1PX;
 const SVG = new TextEncoder().encode(
 	'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 );
@@ -292,7 +295,12 @@ describe('subprocessors.set_logo', () => {
 		expect(new Uint8Array(await forStaff.arrayBuffer())).toEqual(ICO);
 
 		// Published: public, kept for good at its current version only.
-		await run('subprocessors.update', inConsole(id), updateInput(updated, { published: true }));
+		const published = (await run(
+			'subprocessors.update',
+			inConsole(id),
+			updateInput(updated, { published: true })
+		)) as Row;
+		expect(published.published).toBe(true);
 		const version = updated.logo!.url.split('?')[1]!;
 		const current = await serve(created.id, { query: `?${version}` });
 		expect(current.headers.get('content-type')).toBe('image/x-icon');
@@ -304,19 +312,20 @@ describe('subprocessors.set_logo', () => {
 		).toBe('public, max-age=60');
 	});
 
-	// An SVG is kept as it came: it is served only as an image and under the
-	// stored-bytes sandbox, as a branding logo is.
-	it('keeps an SVG under the sandbox CSP', async () => {
+	// No SVG from strangers' sites: markup is not kept, only raster images.
+	it('refuses an SVG and stores nothing', async () => {
 		const id = await person();
 		const created = await newSubprocessor(inConsole(id));
-		await run('subprocessors.set_logo', inConsole(id), {
-			id: created.id,
-			expectedUpdatedAt: created.updatedAt,
-			logo: { contentBase64: base64(SVG) }
-		});
-		const response = await serve(created.id, { staff: true });
-		expect(response.headers.get('content-type')).toBe('image/svg+xml');
-		expect(response.headers.get('content-security-policy')).toMatch(/default-src 'none'.*sandbox/);
+		expect(
+			await caught(
+				run('subprocessors.set_logo', inConsole(id), {
+					id: created.id,
+					expectedUpdatedAt: created.updatedAt,
+					logo: { contentBase64: base64(SVG) }
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'logo' });
+		expect(await storedKey(created.id)).toBeNull();
 	});
 
 	it('refuses bytes that are no image, or too many, and stores nothing', async () => {
@@ -369,12 +378,13 @@ describe('subprocessors.set_logo', () => {
 		expect(await exists(secondKey)).toBe(false);
 		expect(await events('subprocessor.logo_removed', created.id)).toHaveLength(1);
 
-		// Removing nothing changes nothing and records nothing.
-		await run('subprocessors.set_logo', inConsole(id), {
+		// Removing nothing changes nothing: no event, and no new version.
+		const again = (await run('subprocessors.set_logo', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: removed.updatedAt,
 			logo: null
-		});
+		})) as Row;
+		expect(again.updatedAt).toBe(removed.updatedAt);
 		expect(await events('subprocessor.logo_removed', created.id)).toHaveLength(1);
 	});
 
@@ -473,7 +483,7 @@ describe('the console logo lookup', () => {
 
 	it('answers the image for preview, under the stored-bytes policy, and stores nothing', async () => {
 		const id = await person();
-		lookup.answer = { bytes: PNG, contentType: 'image/png' };
+		lookup.answer = { logo: { bytes: PNG, contentType: 'image/png' } };
 		const response = await post({ domain: 'Acme.Example' }, id);
 		expect(response.status).toBe(200);
 		expect(lookup.asked.at(-1)).toBe('acme.example');
@@ -482,17 +492,23 @@ describe('the console logo lookup', () => {
 		expect(response.headers.get('content-security-policy')).toContain('sandbox');
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG);
 
-		lookup.answer = null;
+		lookup.answer = { logo: null, reason: 'none' };
 		const none = await post({ domain: 'acme.example' }, id);
 		expect(none.status).toBe(404);
 		expect(await none.json()).toEqual({ reason: 'not-found' });
+
+		// A site that never answered is not said to have no logo.
+		lookup.answer = { logo: null, reason: 'failed' };
+		const failed = await post({ domain: 'acme.example' }, id);
+		expect(failed.status).toBe(502);
+		expect(await failed.json()).toEqual({ reason: 'failed' });
 	});
 
 	it('is limited per person', async () => {
 		const { LOGO_FETCH_LIMIT } = await import('../../src/lib/server/content/vendor-logo');
 		const id = await person();
 		const other = await person();
-		lookup.answer = null;
+		lookup.answer = { logo: null, reason: 'none' };
 		for (let call = 0; call < LOGO_FETCH_LIMIT; call += 1) {
 			expect((await post({ domain: 'acme.example' }, id)).status).toBe(404);
 		}
@@ -500,5 +516,30 @@ describe('the console logo lookup', () => {
 		expect(refused.status).toBe(429);
 		expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
 		expect((await post({ domain: 'acme.example' }, other)).status).toBe(404);
+	});
+});
+
+describe('the logo route follows the portal list', () => {
+	// Published but listed in no language (no translation): the portal names
+	// it nowhere, so neither does its logo's address.
+	it('a published subprocessor the portal does not list keeps its logo private', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const created = await newSubprocessor(inConsole(id));
+		await db
+			.delete(schema.subprocessorTranslation)
+			.where(eq(schema.subprocessorTranslation.subprocessorId, created.id));
+		const current = (await run('subprocessors.get', inConsole(id), { id: created.id })) as Row;
+		const set = (await run('subprocessors.set_logo', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: current.updatedAt,
+			logo: { contentBase64: base64(PNG) }
+		})) as Row;
+		await run('subprocessors.update', inConsole(id), updateInput(set, { published: true }));
+
+		await expect(serve(created.id)).rejects.toMatchObject({ status: 404 });
+		expect((await serve(created.id, { staff: true })).headers.get('cache-control')).toBe(
+			'private, no-cache'
+		);
 	});
 });

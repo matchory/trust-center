@@ -1,7 +1,9 @@
 import type { VendorLogoContentType } from '../../content-types';
 import { sameSite } from '../domain';
 import { guardedFetch, type GuardedFetchOptions, type PinnedResponse } from '../oauth/fetch-guard';
-import { sniffLogoType } from './theme';
+import { sniffVendorLogoType } from './vendor-logo-sniff';
+
+export { sniffVendorLogoType } from './vendor-logo-sniff';
 
 /*
  * A subprocessor's logo, looked for on the vendor's own website (spec
@@ -14,7 +16,8 @@ import { sniffLogoType } from './theme';
  *   it checked is public, and only over HTTPS on the default port;
  * - a redirect only to the same site (`sameSite`), a few hops at most, each
  *   hop checked again; an icon declared on another site is not asked for;
- * - an answer only of the five image types, under a small cap, with its type
+ * - an answer only of the four raster types (no SVG: markup from a stranger's
+ *   site is not kept), under a small cap, with its type and its dimensions
  *   read from the bytes; and the whole search under one short deadline.
  *
  * So the worst a person can make this server do is fetch a few small images
@@ -35,38 +38,12 @@ export const LOGO_FETCH_WINDOW_SECONDS = 10 * 60;
 
 const ACCEPTED: Record<string, VendorLogoContentType> = {
 	'image/png': 'image/png',
-	'image/svg+xml': 'image/svg+xml',
 	'image/webp': 'image/webp',
 	'image/jpeg': 'image/jpeg',
 	'image/x-icon': 'image/x-icon',
 	// The type IANA registered for .ico; servers send either.
 	'image/vnd.microsoft.icon': 'image/x-icon'
 };
-
-/**
- * The type of a vendor logo, by its bytes: what `sniffLogoType` reads for a
- * branding logo, plus an ICO file (a reserved zero, type 1, at least one
- * image) and a JPEG (its start-of-image marker). Served verbatim under
- * `nosniff`, so it must never be what the file claims about itself.
- */
-export function sniffVendorLogoType(bytes: Uint8Array): VendorLogoContentType | null {
-	const known = sniffLogoType(bytes);
-	if (known) return known;
-	if (
-		bytes.length >= 6 &&
-		bytes[0] === 0 &&
-		bytes[1] === 0 &&
-		bytes[2] === 1 &&
-		bytes[3] === 0 &&
-		(bytes[4]! > 0 || bytes[5]! > 0)
-	) {
-		return 'image/x-icon';
-	}
-	if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-		return 'image/jpeg';
-	}
-	return null;
-}
 
 export interface FetchedLogo {
 	bytes: Uint8Array;
@@ -81,7 +58,7 @@ export type LogoFetchOptions = Pick<GuardedFetchOptions, 'fetchDocument' | 'reso
 
 interface Icon {
 	url: URL;
-	/** The larger side it declares; an SVG or `any` counts as largest. */
+	/** The larger side it declares. */
 	size: number;
 }
 
@@ -128,15 +105,17 @@ export function declaredIcons(html: string, page: URL, domain: string): URL[] {
 		}
 		if (!allowed(url, domain)) continue;
 
+		// An SVG is refused whatever it says it is, so it is not asked for.
+		if (url.pathname.toLowerCase().endsWith('.svg')) continue;
+
 		const sizes = (attributes.get('sizes') ?? '').toLowerCase();
-		const svg = type === 'image/svg+xml' || url.pathname.toLowerCase().endsWith('.svg');
 		const declared = Math.max(
 			0,
 			...[...sizes.matchAll(/(\d+)x(\d+)/g)].map((size) => Math.max(+size[1]!, +size[2]!))
 		);
 		// An apple-touch-icon without sizes is 180 pixels by Apple's definition;
 		// a plain icon without them is usually the 16 or 32 pixel favicon.
-		const size = svg || sizes === 'any' ? Infinity : declared || (touch ? 180 : 32);
+		const size = declared || (touch ? 180 : 32);
 		icons.push({ url, size });
 	}
 	const seen = new Set<string>();
@@ -158,22 +137,28 @@ function allowed(url: URL, domain: string): boolean {
 }
 
 /**
- * The logo of the site at `domain` (already a hostname, `parseDomain`), or
- * null when none could be had: nothing declared or at `/favicon.ico`, an
- * answer of another type, too large, unreadable, or past the deadline. The
- * reason is not told apart: the console says "no logo found" either way, and
- * the person can upload one.
+ * What a lookup found: the logo, or why there is none. `none` is a site that
+ * answered and had no usable icon (nothing declared or at `/favicon.ico`, of
+ * another type, too large, unreadable); `failed` is a site that never
+ * answered at all (no public address, no connection, past the deadline), of
+ * which "it has no logo" would be untrue.
  */
+export type LogoLookup = { logo: FetchedLogo } | { logo: null; reason: 'none' | 'failed' };
+
+/** The logo of the site at `domain`, already a hostname (`parseDomain`). */
 export async function fetchVendorLogo(
 	domain: string,
 	opts: LogoFetchOptions = {}
-): Promise<FetchedLogo | null> {
+): Promise<LogoLookup> {
 	// Each request is bounded by the time left, but a host's lookup has a
 	// timeout of its own; the answer is never later than the deadline all the
 	// same, and a request still out then ends at its own bound.
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	const late = new Promise<null>((resolve) => {
-		timer = setTimeout(() => resolve(null), opts.deadlineMs ?? FETCH_DEADLINE_MS);
+	const late = new Promise<LogoLookup>((resolve) => {
+		timer = setTimeout(
+			() => resolve({ logo: null, reason: 'failed' }),
+			opts.deadlineMs ?? FETCH_DEADLINE_MS
+		);
 	});
 	try {
 		return await Promise.race([search(domain, opts), late]);
@@ -182,9 +167,12 @@ export async function fetchVendorLogo(
 	}
 }
 
-async function search(domain: string, opts: LogoFetchOptions): Promise<FetchedLogo | null> {
+async function search(domain: string, opts: LogoFetchOptions): Promise<LogoLookup> {
 	const now = opts.now ?? Date.now;
 	const deadline = now() + (opts.deadlineMs ?? FETCH_DEADLINE_MS);
+	// Whether the site answered anything at all, whatever the answer was.
+	let answered = false;
+	let late = false;
 
 	/** GETs `url`, following a redirect only to the same site; null on any failure. */
 	const follow = async (
@@ -194,7 +182,11 @@ async function search(domain: string, opts: LogoFetchOptions): Promise<FetchedLo
 		let url = start;
 		for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
 			const timeoutMs = deadline - now();
-			if (timeoutMs <= 0 || !allowed(url, domain)) return null;
+			if (timeoutMs <= 0) {
+				late = true;
+				return null;
+			}
+			if (!allowed(url, domain)) return null;
 			let response: PinnedResponse;
 			try {
 				response = await guardedFetch(url, {
@@ -205,6 +197,7 @@ async function search(domain: string, opts: LogoFetchOptions): Promise<FetchedLo
 			} catch {
 				return null;
 			}
+			answered = true;
 			if ([301, 302, 303, 307, 308].includes(response.status) && response.location) {
 				try {
 					url = new URL(response.location, url);
@@ -245,7 +238,7 @@ async function search(domain: string, opts: LogoFetchOptions): Promise<FetchedLo
 		const bytes = icon.response.bytes;
 		if (!bytes || bytes.length === 0) continue;
 		const contentType = sniffVendorLogoType(bytes);
-		if (contentType) return { bytes, contentType };
+		if (contentType) return { logo: { bytes, contentType } };
 	}
-	return null;
+	return { logo: null, reason: answered && !late ? 'none' : 'failed' };
 }

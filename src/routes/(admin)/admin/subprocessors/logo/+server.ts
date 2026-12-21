@@ -44,8 +44,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		);
 	}
 
-	const logo = await fetchVendorLogo(domain);
-	if (!logo) return json({ reason: 'not-found' }, { status: 404, headers: NO_STORE });
+	const { logo, ...missing } = await fetchVendorLogo(domain);
+	if (!logo) {
+		// "None found" only of a site that answered; one that never did gets a
+		// sentence that does not claim to know what it holds.
+		return 'reason' in missing && missing.reason === 'none'
+			? json({ reason: 'not-found' }, { status: 404, headers: NO_STORE })
+			: json({ reason: 'failed' }, { status: 502, headers: NO_STORE });
+	}
 
 	return new Response(new Uint8Array(logo.bytes), {
 		headers: {

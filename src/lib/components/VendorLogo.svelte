@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { initials } from '#lib/admin/initials.ts';
+	import { initials } from '#lib/initials.ts';
 
 	/**
 	 * A vendor's logo tile, the same in the console's list and the portal's

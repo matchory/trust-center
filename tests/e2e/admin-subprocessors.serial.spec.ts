@@ -198,7 +198,7 @@ test.describe('subprocessors list', () => {
 			);
 			await expect(page.getByTestId(`subprocessor-${own[1]}`)).toContainText('Entwurf');
 			await expect(page.getByTestId(`subprocessor-${own[2]}`)).toContainText(
-				'Angekündigt, ab 01.03.2099'
+				'Im Portal ab 01.03.2099'
 			);
 			await expect(page.getByTestId(`subprocessor-${own[2]}`)).toContainText('Rechenzentrum');
 

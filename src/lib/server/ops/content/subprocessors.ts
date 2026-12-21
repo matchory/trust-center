@@ -13,7 +13,7 @@ import {
 	setSubprocessorTranslation,
 	updateSubprocessor
 } from '../../content/subprocessors';
-import { sniffVendorLogoType } from '../../content/vendor-logo';
+import { sniffVendorLogoType } from '../../content/vendor-logo-sniff';
 import { DOMAIN_MAX, parseDomain } from '../../domain';
 import { getStorage, newStorageKey } from '../../storage';
 import type { Db } from '../../db';
@@ -421,7 +421,7 @@ const LOGO_BASE64_MAX = Math.ceil(VENDOR_LOGO_MAX_BYTES / 3) * 4;
 export const setSubprocessorLogoOp = defineOperation({
 	name: 'subprocessors.set_logo',
 	title: 'Set subprocessor logo',
-	summary: `Set a subprocessor's logo, or remove it with logo null. Send the image as base64 in logo.contentBase64: PNG, SVG, WebP, ICO or JPEG, at most ${VENDOR_LOGO_MAX_BYTES / 1024} KB; its type is read from the bytes. The portal and the console show it from this server. When an admin has put subprocessors under review, a change to a published one waits for your person.`,
+	summary: `Set a subprocessor's logo, or remove it with logo null. Send the image as base64 in logo.contentBase64: PNG, WebP, ICO or JPEG (no SVG), at most ${VENDOR_LOGO_MAX_BYTES / 1024} KB; its type is read from the bytes. The portal and the console show it from this server. When an admin has put subprocessors under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	// A logo is shown as the subprocessor's text is, so it follows the same
@@ -459,17 +459,21 @@ export const setSubprocessorLogoOp = defineOperation({
 	run: async (ctx, input) => {
 		if (!input.logo) {
 			await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
-			const changed = await setSubprocessorLogo(ctx.db, input.id, null);
-			if (!changed) throw new OpError('not_found');
-			// Removing a logo that is not there changes nothing, and says nothing.
-			if (changed.replaced) {
-				ctx.discard([changed.replaced]);
-				await recordEvent(ctx.db, {
-					action: 'subprocessor.logo_removed',
-					...audited(ctx, input.id),
-					meta: { name: await nameOf(ctx.db, input.id), ...ctx.confirmation }
-				});
-			}
+			const [row] = await ctx.db
+				.select({ key: subprocessor.logoStorageKey })
+				.from(subprocessor)
+				.where(eq(subprocessor.id, input.id));
+			if (!row) throw new OpError('not_found');
+			// Removing a logo that is not there changes nothing: no new version,
+			// and no event.
+			if (!row.key) return adminShape(ctx.db, input.id);
+			await setSubprocessorLogo(ctx.db, input.id, null);
+			ctx.discard([row.key]);
+			await recordEvent(ctx.db, {
+				action: 'subprocessor.logo_removed',
+				...audited(ctx, input.id),
+				meta: { name: await nameOf(ctx.db, input.id), ...ctx.confirmation }
+			});
 			return adminShape(ctx.db, input.id);
 		}
 
@@ -483,7 +487,7 @@ export const setSubprocessorLogoOp = defineOperation({
 				detail:
 					bytes.length > VENDOR_LOGO_MAX_BYTES
 						? `larger than ${VENDOR_LOGO_MAX_BYTES} bytes`
-						: 'not a PNG, SVG, WebP, ICO or JPEG image'
+						: 'not a PNG, WebP, ICO or JPEG image'
 			});
 		}
 		// Before anything is stored, and without a lock: a subprocessor that is

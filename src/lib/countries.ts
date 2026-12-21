@@ -42,3 +42,19 @@ export function countryOptions(locale: string): { code: string; name: string }[]
 		collator.compare(a.name, b.name)
 	);
 }
+
+/**
+ * The picker's options for a stored code: every country, and the stored code
+ * too when it is not one of them (a code from before the picker, such as
+ * `EU`, `UK` or `XK`), named as well as the platform can, so a save of
+ * another field never swaps it for the list's first country.
+ */
+export function countryOptionsWith(
+	stored: string,
+	locale: string
+): { code: string; name: string }[] {
+	const options = countryOptions(locale);
+	return COUNTRY_CODES.includes(stored)
+		? options
+		: [{ code: stored, name: countryName(stored, locale) }, ...options];
+}

@@ -53,11 +53,14 @@ export type PostureLinkKind = (typeof POSTURE_LINK_KINDS)[number];
 export const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
 export const LOGO_CONTENT_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
 /**
- * A subprocessor's logo: the branding logo's types plus the two a website's
- * own icon is often in. The type stored is always the one read from the bytes.
+ * A subprocessor's logo: raster images only, the types a website's own icon
+ * is in. No SVG, unlike a branding logo: these come from third parties' sites,
+ * and markup from a stranger is not worth keeping when nearly every icon is a
+ * PNG or an ICO anyway. The type stored is always the one read from the bytes.
  */
 export const VENDOR_LOGO_CONTENT_TYPES = [
-	...LOGO_CONTENT_TYPES,
+	'image/png',
+	'image/webp',
 	'image/x-icon',
 	'image/jpeg'
 ] as const;

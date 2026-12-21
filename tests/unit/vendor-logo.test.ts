@@ -7,6 +7,7 @@ import {
 	sniffVendorLogoType
 } from '../../src/lib/server/content/vendor-logo';
 import type { PinnedResponse } from '../../src/lib/server/oauth/fetch-guard';
+import { ICO_1PX, JPEG_HEADER, PNG_1PX, WEBP_LOSSLESS } from '../helpers/images';
 
 /*
  * The vendor logo lookup, with the network answered by the test at
@@ -14,9 +15,8 @@ import type { PinnedResponse } from '../../src/lib/server/oauth/fetch-guard';
  * request gets. Nothing here leaves the process.
  */
 
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
-const ICO = new Uint8Array([0, 0, 1, 0, 1, 0, 16, 16]);
-const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
+const PNG = PNG_1PX;
+const ICO = ICO_1PX;
 const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
 const HTML_PAGE = new TextEncoder().encode('<html><body>not an image</body></html>');
 
@@ -108,6 +108,9 @@ describe('sameSite', () => {
 		expect(sameSite('acme.example', 'acme.example')).toBe(true);
 		expect(sameSite('www.acme.example', 'acme.example')).toBe(true);
 		expect(sameSite('acme.example', 'www.acme.example')).toBe(true);
+		// Never set aside down to a single label: `www.example` is not all of `.example`.
+		expect(sameSite('www.example', 'www.example')).toBe(true);
+		expect(sameSite('other.example', 'www.example')).toBe(false);
 		expect(sameSite('cdn.acme.example', 'www.acme.example')).toBe(true);
 		expect(sameSite('notacme.example', 'acme.example')).toBe(false);
 		expect(sameSite('acme.example.evil.test', 'acme.example')).toBe(false);
@@ -117,13 +120,44 @@ describe('sameSite', () => {
 });
 
 describe('sniffVendorLogoType', () => {
-	it('reads the five types from their bytes and nothing else', () => {
+	it('reads the four raster types from their structure', () => {
 		expect(sniffVendorLogoType(PNG)).toBe('image/png');
 		expect(sniffVendorLogoType(ICO)).toBe('image/x-icon');
-		expect(sniffVendorLogoType(JPEG)).toBe('image/jpeg');
-		expect(sniffVendorLogoType(SVG)).toBe('image/svg+xml');
+		expect(sniffVendorLogoType(JPEG_HEADER)).toBe('image/jpeg');
+		expect(sniffVendorLogoType(WEBP_LOSSLESS)).toBe('image/webp');
+	});
+
+	// Third parties' markup is not kept, whatever it is served as.
+	it('refuses SVG and anything that is not an image', () => {
+		expect(sniffVendorLogoType(SVG)).toBeNull();
 		expect(sniffVendorLogoType(HTML_PAGE)).toBeNull();
+	});
+
+	it('refuses a signature with nothing valid behind it', () => {
+		const cut = (bytes: Uint8Array, length: number) => bytes.slice(0, length);
+		// PNG: the signature alone, and an IHDR of zero width.
+		expect(sniffVendorLogoType(cut(PNG, 8))).toBeNull();
+		const zeroWidth = PNG.slice();
+		zeroWidth.fill(0, 16, 20);
+		expect(sniffVendorLogoType(zeroWidth)).toBeNull();
+		// ICO: no images, an image past the file's end, an image that is no PNG or BMP.
+		expect(sniffVendorLogoType(new Uint8Array([0, 0, 1, 0, 0, 0]))).toBeNull();
+		expect(sniffVendorLogoType(cut(ICO, ICO.length - 1))).toBeNull();
+		const notImage = ICO.slice();
+		notImage.fill(0x41, 22);
+		expect(sniffVendorLogoType(notImage)).toBeNull();
 		expect(sniffVendorLogoType(new Uint8Array([0, 0, 2, 0, 1, 0]))).toBeNull();
+		// JPEG: SOI and a marker with no frame, a scan before any frame, a frame of zero height.
+		expect(sniffVendorLogoType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]))).toBeNull();
+		expect(
+			sniffVendorLogoType(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 0x08, 1, 1, 1, 1, 1, 1]))
+		).toBeNull();
+		const flat = JPEG_HEADER.slice();
+		flat[25] = 0;
+		flat[26] = 0;
+		expect(sniffVendorLogoType(flat)).toBeNull();
+		// WebP: the RIFF header with no image chunk.
+		expect(sniffVendorLogoType(cut(WEBP_LOSSLESS, 16))).toBeNull();
 	});
 });
 
@@ -136,13 +170,13 @@ describe('declaredIcons', () => {
 			<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 			<link rel="apple-touch-icon" href="/touch.png">
 			<link rel="icon" href="https://cdn.acme.example/logo.svg" type="image/svg+xml">
+			<link rel="icon" href="https://cdn.acme.example/mark.svg" sizes="any">
 			<link rel="icon" href="https://tracker.test/icon.png" sizes="512x512">
 			<link rel="icon" href="http://www.acme.example/plain.png" sizes="256x256">
 			<link rel="icon" href="/a.gif" type="image/gif">
 			<link rel="shortcut icon" href="/x.ico?a=1&amp;b=2">
 		</head><body><link rel="icon" href="/late.png" sizes="999x999"></body>`;
 		expect(declaredIcons(html, base, 'acme.example').map((url) => url.href)).toEqual([
-			'https://cdn.acme.example/logo.svg',
 			'https://www.acme.example/touch.png',
 			'https://www.acme.example/favicon-32.png',
 			'https://www.acme.example/x.ico?a=1&b=2'
@@ -159,8 +193,7 @@ describe('fetchVendorLogo', () => {
 			'https://acme.example/touch.png': image(PNG, 'image/png')
 		});
 		expect(await fetchVendorLogo('acme.example', opts)).toEqual({
-			bytes: PNG,
-			contentType: 'image/png'
+			logo: { bytes: PNG, contentType: 'image/png' }
 		});
 		expect(asked).toEqual(['https://acme.example/', 'https://acme.example/touch.png']);
 	});
@@ -172,8 +205,7 @@ describe('fetchVendorLogo', () => {
 			'https://www.acme.example/favicon.ico': image(ICO, 'image/vnd.microsoft.icon')
 		});
 		expect(await fetchVendorLogo('acme.example', opts)).toEqual({
-			bytes: ICO,
-			contentType: 'image/x-icon'
+			logo: { bytes: ICO, contentType: 'image/x-icon' }
 		});
 		expect(asked).toEqual([
 			'https://acme.example/',
@@ -193,7 +225,10 @@ describe('fetchVendorLogo', () => {
 				'https://acme.example/': { status: 302, location },
 				'https://acme.example/favicon.ico': { status: 302, location }
 			});
-			expect(await fetchVendorLogo('acme.example', opts), location).toBeNull();
+			expect(await fetchVendorLogo('acme.example', opts), location).toEqual({
+				logo: null,
+				reason: 'none'
+			});
 			expect(asked, location).toEqual([
 				'https://acme.example/',
 				'https://acme.example/favicon.ico'
@@ -208,7 +243,7 @@ describe('fetchVendorLogo', () => {
 			pages[from] = { status: 302, location: `https://acme.example/${hop + 1}` };
 		}
 		const { opts, asked } = web(pages);
-		expect(await fetchVendorLogo('acme.example', opts)).toBeNull();
+		expect((await fetchVendorLogo('acme.example', opts)).logo).toBeNull();
 		// Four requests for the page (the first and three hops), then the favicon.
 		expect(asked.filter((url) => url !== 'https://acme.example/favicon.ico')).toHaveLength(4);
 	});
@@ -220,9 +255,10 @@ describe('fetchVendorLogo', () => {
 			),
 			'https://acme.example/a.png': image(PNG, 'text/html'),
 			'https://acme.example/b.png': image(HTML_PAGE, 'image/png'),
-			'https://acme.example/favicon.ico': image(HTML_PAGE, 'image/x-icon')
+			'https://acme.example/favicon.ico': image(SVG, 'image/x-icon')
 		});
-		expect(await fetchVendorLogo('acme.example', opts)).toBeNull();
+		// The site answered and had nothing usable: "none", not "failed".
+		expect(await fetchVendorLogo('acme.example', opts)).toEqual({ logo: null, reason: 'none' });
 	});
 
 	it('never asks a host that resolves to a private address', async () => {
@@ -230,7 +266,8 @@ describe('fetchVendorLogo', () => {
 			{ 'https://acme.example/': page('') },
 			{ 'acme.example': ['10.0.0.5'] }
 		);
-		expect(await fetchVendorLogo('acme.example', opts)).toBeNull();
+		// It never answered, so nothing may be said of what it holds.
+		expect(await fetchVendorLogo('acme.example', opts)).toEqual({ logo: null, reason: 'failed' });
 		expect(asked).toEqual([]);
 	});
 
@@ -249,7 +286,7 @@ describe('fetchVendorLogo', () => {
 		};
 		expect(
 			await fetchVendorLogo('acme.example', { ...slow, now: () => clock, deadlineMs: 4000 })
-		).toBeNull();
+		).toEqual({ logo: null, reason: 'failed' });
 		expect(asked).toEqual(['https://acme.example/']);
 	});
 });
