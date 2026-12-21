@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { eq, inArray } from 'drizzle-orm';
-import { unzipSync } from 'fflate';
 import { expect, test } from './fixtures';
 import { UPDATE_KINDS } from '../../src/lib/content-types';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -22,6 +21,7 @@ import {
 } from '../helpers/portal';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 import { applyFixtureTheme, FIXTURE_THEME, resetTheme, withBranding } from '../helpers/theme';
+import { unzip } from '../helpers/zip';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -156,7 +156,7 @@ test.describe('default theme', () => {
 		await pack.click();
 		const download = await downloading;
 		expect(download.suggestedFilename()).toMatch(/-documents-\d{4}-\d{2}-\d{2}\.zip$/);
-		const names = Object.keys(unzipSync(new Uint8Array(await readFile(await download.path()))));
+		const names = Object.keys(await unzip(new Uint8Array(await readFile(await download.path()))));
 		expect(names).toContain('iso-27001-certificate.pdf');
 		expect(names).not.toContain('penetration-test-2026.pdf');
 		expect(names).not.toContain('business-continuity-plan.pdf');
@@ -515,9 +515,7 @@ test.describe('fixture theme', () => {
 
 // Not a test: a look at the home page, run on demand with SHOTS=1 and compared
 // by eye against docs/design/portal/P1-home.png. `screenshots/` is git-ignored.
-test.describe('screenshots', () => {
-	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
-
+test.describe('screenshots', { tag: '@shots' }, () => {
 	for (const theme of ['default', 'fixture'] as const) {
 		test(`the home page under the ${theme} theme`, async ({ page }) => {
 			const posture = await seedPostureStatements(db, seed!);

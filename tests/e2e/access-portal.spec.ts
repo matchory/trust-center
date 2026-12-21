@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
-import { unzipSync } from 'fflate';
 import { expect, test, type Page } from './fixtures';
 import { eq, inArray } from 'drizzle-orm';
 import { submitRequest } from '../../src/lib/server/access/requests';
@@ -27,6 +26,7 @@ import {
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
 import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
 import { blankPdf, drawnText } from '../helpers/pdf';
+import { unzip } from '../helpers/zip';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -401,7 +401,7 @@ test.describe('your documents (P4)', () => {
 		expect(response.headers()['cache-control']).toBe('no-store');
 		expect(response.headers()['content-disposition']).toMatch(/^attachment; filename\*=UTF-8''/);
 
-		const entries = unzipSync(new Uint8Array(await response.body()));
+		const entries = await unzip(new Uint8Array(await response.body()));
 		expect(Object.keys(entries).sort()).toEqual([`${first!.slug}.pdf`, `${second!.slug}.pdf`]);
 		for (const bytes of Object.values(entries)) {
 			expect(await drawnText(bytes)).toContain(seed.email);
@@ -553,9 +553,7 @@ test('a used link shows the one failure page, with the ways on', async ({ page }
 
 // Not a test: a look at the gated pages, run on demand with SHOTS=1 and
 // compared with P4 and the request page by eye; `screenshots/` is git-ignored.
-test.describe('screenshots', () => {
-	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
-
+test.describe('screenshots', { tag: '@shots' }, () => {
 	const WIDTHS = [
 		{ width: 1440, height: 900 },
 		{ width: 390, height: 844 }

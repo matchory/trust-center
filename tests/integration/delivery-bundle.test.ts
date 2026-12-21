@@ -3,7 +3,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
-import { unzipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { blankPdf, drawnText } from '../helpers/pdf';
@@ -12,6 +11,7 @@ import { fakeRequestEvent } from '../helpers/request-event';
 import { inDays, SeededRows, seedAgreement, seedInertGrant } from '../setup/fixtures';
 import type { Db } from '../../src/lib/server/db';
 import type { recordDownload as RecordDownload } from '../../src/lib/server/delivery/serve';
+import { unzip } from '../helpers/zip';
 
 /**
  * A way to make one event write fail without a hook in the production
@@ -248,7 +248,7 @@ describe('bundleReadyDocuments', () => {
 		const result = await bundle(holder, [first.fileId, second.fileId]);
 		expect(result).not.toBeNull();
 
-		const entries = unzipSync(result!.bytes);
+		const entries = await unzip(result!.bytes);
 		expect(Object.keys(entries).sort()).toEqual(['first.pdf', 'second.pdf']);
 		for (const bytes of Object.values(entries)) {
 			expect(Buffer.from(bytes.subarray(0, 5)).toString('latin1')).toBe('%PDF-');
@@ -401,7 +401,7 @@ describe('bundleReadyDocuments', () => {
 		await grant(holder, [first.documentId, second.documentId]);
 
 		const result = await bundle(holder, [first.fileId, second.fileId]);
-		expect(Object.keys(unzipSync(result!.bytes))).toEqual(['policy.pdf', 'Policy (2).pdf']);
+		expect(Object.keys(await unzip(result!.bytes))).toEqual(['policy.pdf', 'Policy (2).pdf']);
 	});
 
 	it('writes a hostile filename as a safe entry name', async () => {
@@ -430,7 +430,7 @@ describe('bundleReadyDocuments', () => {
 			holder,
 			files.map((file) => file.fileId)
 		);
-		expect(Object.keys(unzipSync(result!.bytes))).toEqual([
+		expect(Object.keys(await unzip(result!.bytes))).toEqual([
 			'passwd',
 			'reportfinal.pdf',
 			'invoicefdp.exe',
@@ -517,7 +517,7 @@ describe('bundleReadyDocuments', () => {
 		await grant(holder, [first.documentId, second.documentId]);
 		const at = new Date('2026-11-02T10:00:00.000Z');
 
-		const one = unzipSync((await bundle(holder, [first.fileId, second.fileId], at))!.bytes);
+		const one = await unzip((await bundle(holder, [first.fileId, second.fileId], at))!.bytes);
 		const events = await downloadEvents([first.fileId, second.fileId]);
 		const recorded = (fileId: string) =>
 			(events.find((event) => event.subjectId === fileId)!.meta as { deliveryId: string })
@@ -529,7 +529,7 @@ describe('bundleReadyDocuments', () => {
 		expect(trailerId(await PDFDocument.load(one['second.pdf']!))).toBe(recorded(second.fileId));
 		expect(firstId).not.toBe(recorded(second.fileId));
 
-		const two = unzipSync((await bundle(holder, [first.fileId], at))!.bytes);
+		const two = await unzip((await bundle(holder, [first.fileId], at))!.bytes);
 		expect(trailerId(await PDFDocument.load(two['first.pdf']!))).not.toBe(firstId);
 	});
 
@@ -748,7 +748,7 @@ describe('GET /access/documents/all', () => {
 		);
 		const body = new Uint8Array(await response.arrayBuffer());
 		expect(Number(response.headers.get('content-length'))).toBe(body.byteLength);
-		expect(Object.keys(unzipSync(body))).toHaveLength(2);
+		expect(Object.keys(await unzip(body))).toHaveLength(2);
 	});
 
 	it('answers 404 without a session', async () => {
@@ -916,7 +916,7 @@ describe('bundlePublicDocuments', () => {
 		const result = await pack([first.fileId, second.fileId]);
 		expect(result).not.toBeNull();
 
-		const entries = unzipSync(result!.bytes);
+		const entries = await unzip(result!.bytes);
 		expect(Object.keys(entries).sort()).toEqual(['first.pdf', 'second.pdf']);
 		const stored = new Uint8Array(
 			await new Response(await getStorage().stream(first.storageKey)).arrayBuffer()
@@ -1087,7 +1087,7 @@ describe('POST /documents/pack', () => {
 		const body = new Uint8Array(await response.arrayBuffer());
 		expect(Number(response.headers.get('content-length'))).toBe(body.byteLength);
 
-		const names = Object.keys(unzipSync(body));
+		const names = Object.keys(await unzip(body));
 		const { documentFile } = await import('../../src/lib/server/db/schema');
 		const files = await (
 			await db()
