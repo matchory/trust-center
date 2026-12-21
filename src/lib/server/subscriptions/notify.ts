@@ -78,7 +78,9 @@ export function planNotices(
 
 			items.push({
 				title: title.value,
-				url: `${options.baseUrl}${localizePath('/updates', locale)}#${post.slug}`,
+				// The article's own id on the updates page (`update-<slug>`), as search
+				// links it: a bare slug matched no element and left the reader at the top.
+				url: `${options.baseUrl}${localizePath('/updates', locale)}#update-${post.slug}`,
 				isFallback: title.isFallback,
 				fallbackLocale: title.isFallback ? title.locale : undefined
 			});
