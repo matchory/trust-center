@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 
 	let {
@@ -19,23 +19,47 @@
 		 * same class.
 		 */
 		columns: { key: string; label: string; hidden?: boolean; align?: 'end'; class?: string }[];
-		/** The `<tr>` rows. Cell rhythm and row hover are applied from here. */
+		/** The `<tr>` rows. Cell rhythm is applied from here. */
 		children: Snippet;
 	} & HTMLAttributes<HTMLDivElement> = $props();
+
+	// A tab stop only while the table is wider than its box: a register that
+	// fits has nothing to scroll, and three of them on one page were three
+	// empty stops. True until measured, so without script, where nothing can
+	// measure, a narrow screen's register stays reachable from the keyboard.
+	let region = $state<HTMLDivElement>();
+	let scrolls = $state(true);
+
+	onMount(() => {
+		const measure = () => {
+			if (region) scrolls = region.scrollWidth > region.clientWidth;
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		if (region) {
+			observer.observe(region);
+			// The table too: its width changes with its content and fonts, not
+			// only with the box around it.
+			if (region.firstElementChild) observer.observe(region.firstElementChild);
+		}
+		return () => observer.disconnect();
+	});
 </script>
 
 <!-- The wrapper scrolls instead of the page when a narrow screen cannot fit
      the table (WCAG 1.4.10). A scroll region must be reachable by keyboard to
-     be scrollable without a pointer, and a focusable region needs a name.
+     be scrollable without a pointer, and a focusable region needs a name. No
+     row hover: no row is a link, and a highlight would promise one.
      `relative` makes it the containing block of the hidden header's
      absolutely positioned text, which otherwise escapes the scroll clip and
      widens the whole page at 390px. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
 	{...rest}
+	bind:this={region}
 	role="region"
 	aria-label={caption}
-	tabindex="0"
+	tabindex={scrolls ? 0 : undefined}
 	class="p-card p-register relative overflow-x-auto bg-panel{className ? ` ${className}` : ''}"
 >
 	<table class="w-full border-collapse">
@@ -56,7 +80,7 @@
 			</tr>
 		</thead>
 		<tbody
-			class="[&_td]:border-b [&_td]:border-line [&_td]:px-5 [&_td]:py-4 [&_td]:align-middle [&_tr:hover]:bg-accent-surface [&_tr:last-child_td]:border-b-0"
+			class="[&_td]:border-b [&_td]:border-line [&_td]:px-5 [&_td]:py-4 [&_td]:align-middle [&_tr:last-child_td]:border-b-0"
 		>
 			{@render children()}
 		</tbody>

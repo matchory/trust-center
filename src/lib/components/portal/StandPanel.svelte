@@ -78,6 +78,13 @@
 			<div id="certification-{item.slug}" data-testid="certification-{item.slug}" class={ROW}>
 				<dt class="font-medium">{item.framework}</dt>
 				<dd class={SENTENCE}>
+					<!-- What the certificate covers: a certification of one product or site
+					     read as one of the whole company without it. -->
+					<span class="block" data-testid="certification-scope-{item.slug}">
+						{m.portal_home_stand_scope()}
+						<span lang={item.isScopeFallback ? item.scopeLocale : undefined}>{item.scope}</span>
+						{#if item.isScopeFallback}<FallbackNotice locale={item.scopeLocale} />{/if}
+					</span>
 					<!-- No issuer, no auditor to name: "Audited by ." would be false. -->
 					{#if item.issuer}
 						{m.portal_home_stand_audited({ issuer: item.issuer })}

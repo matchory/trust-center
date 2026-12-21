@@ -3,6 +3,7 @@ import { DOCUMENT_TIERS } from '#lib/content-types.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { BUNDLE_MAX_BYTES, publicPackFiles } from '#lib/server/delivery/bundle.ts';
 import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
 import type { PageServerLoad } from './$types';
 
@@ -46,9 +47,15 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 	// publishing a new AVV expects it visible in seconds.
 	setHeaders({ 'cache-control': PORTAL_CACHE_CONTROL });
 
+	// The public pack, on the terms the home page offers it: from the unfiltered
+	// list, and only under the size the route would accept.
+	const packFiles = publicPackFiles(all);
+	const packBytes = packFiles.reduce((sum, file) => sum + file.sizeBytes, 0);
+
 	return {
 		categories,
 		tiers,
-		active
+		active,
+		publicPack: packFiles.length > 0 && packBytes <= BUNDLE_MAX_BYTES
 	};
 };

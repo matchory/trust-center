@@ -8,13 +8,19 @@
 	let {
 		action,
 		value = '',
-		label = m.portal_search_label()
+		label = m.portal_search_label(),
+		hideLabel = false
 	}: {
 		/** The localized search path; the form is a plain GET to it. */
 		action: string;
 		/** The query as the server normalised it, so a results page echoes what it searched for. */
 		value?: string;
 		label?: string;
+		/**
+		 * Read by a screen reader but not drawn, where a heading right above the
+		 * field already says what it is (the search page's own title).
+		 */
+		hideLabel?: boolean;
 	} = $props();
 
 	const id = $props.id();
@@ -46,7 +52,7 @@
 <svelte:window onkeydown={focusOnSlash} />
 
 <form role="search" method="GET" {action} class="p-noprint grid gap-1.5">
-	<label for={id} class="p-body font-medium text-ink">{label}</label>
+	<label for={id} class={hideLabel ? 'sr-only' : 'p-body font-medium text-ink'}>{label}</label>
 	<div class="flex items-stretch gap-2">
 		<div class="relative min-w-0 flex-1">
 			<Search

@@ -309,6 +309,126 @@ test.describe('without script, at 390px', () => {
 	});
 });
 
+test.describe('portal polish', () => {
+	test('the staff bar is one slim line at 390px', async ({ page }) => {
+		await signInAsAdmin(page);
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto('/de');
+		const bar = page.getByTestId('staff-bar');
+		await expect(bar).toBeVisible();
+		await expect(page.getByTestId('staff-bar-console')).toBeInViewport({ ratio: 1 });
+		expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(34);
+	});
+
+	test('fields are 16px, and fields and buttons share one height', async ({ page }) => {
+		await page.goto('/en/request');
+		const email = page.getByTestId('request-email');
+		await expect(email).toBeVisible();
+		expect(await email.evaluate((el) => getComputedStyle(el).fontSize)).toBe('16px');
+		const heights = await Promise.all(
+			[email, page.getByTestId('request-submit')].map(
+				async (item) => (await item.boundingBox())!.height
+			)
+		);
+		expect(heights).toEqual([44, 44]);
+
+		await page.goto('/en/search');
+		const search = page.getByTestId('search-input');
+		expect(await search.evaluate((el) => getComputedStyle(el).fontSize)).toBe('16px');
+		expect((await search.boundingBox())!.height).toBe(44);
+		expect((await page.getByTestId('search-submit').boundingBox())!.height).toBe(44);
+		expect((await page.getByTestId('header-request-access').boundingBox())!.height).toBe(44);
+	});
+
+	test('the search page names its field once on screen, and in full to a screen reader', async ({
+		page
+	}) => {
+		await page.goto('/en/search');
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Search');
+		await expect(page.getByTestId('search-input')).toHaveAccessibleName('Search the Trust Center');
+		await expect(page.getByText('Search the Trust Center', { exact: true })).toHaveClass(/sr-only/);
+	});
+
+	test('registers align their status columns, offer no hover, and are tab stops only when they scroll', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 900 });
+		await page.goto('/en/controls');
+		const regions = page.getByRole('region');
+		await expect(regions).toHaveCount(seed!.controlGroups.length);
+		// Rendered focusable, then measured: none of these scrolls at 1280px.
+		for (const region of await regions.all()) {
+			await expect(region).not.toHaveAttribute('tabindex');
+		}
+		const xs = await page
+			.getByRole('columnheader', { name: 'Status' })
+			.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().left)));
+		expect(new Set(xs).size, `status columns at ${xs.join(', ')}`).toBe(1);
+
+		const row = page.getByTestId(`control-${seed!.controlGroups[0]!.controls[0]!.slug}`);
+		await row.hover();
+		expect(await row.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+			'rgba(0, 0, 0, 0)'
+		);
+	});
+
+	test('a home control group leads to its table on the controls page', async ({ page }) => {
+		const group = seed!.controlGroups[0]!;
+		await page.goto('/en');
+		await page.getByTestId(`home-control-group-${group.slug}`).click();
+		await expect(page).toHaveURL(new RegExp(`/en/controls#group-${group.slug}$`));
+		await expect(page.getByTestId(`control-group-${group.slug}`)).toBeInViewport();
+	});
+
+	test('the documents page explains gated documents and offers the public pack', async ({
+		page
+	}) => {
+		await page.goto('/en/documents');
+		await expect(page.getByTestId('documents-lead')).toHaveText(
+			'Public documents download straight away. The others are shared on request: you ask for access, and if it is granted, you find them under “Your documents”. Some also ask you to accept an agreement first.'
+		);
+		const pack = page.getByTestId('documents-public-pack');
+		const downloading = page.waitForEvent('download');
+		await pack.click();
+		expect((await downloading).suggestedFilename()).toMatch(/\.zip$/);
+	});
+
+	test('the stand panel prints what each certification covers', async ({ page }) => {
+		await page.goto('/en');
+		await expect(
+			page.getByTestId(`certification-scope-${seed!.certifications[0]!.slug}`)
+		).toHaveText(
+			'Scope: Information security management for the logistics platform and its operations.'
+		);
+	});
+
+	test('the subscription language is a drawn select sized to its content', async ({ page }) => {
+		const manageToken = `shell-select-${randomUUID()}`;
+		const [row] = await db
+			.insert(subscription)
+			.values({
+				email: `shell-${randomUUID()}@example.test`,
+				locale: 'en',
+				confirmedAt: new Date(),
+				lastNotifiedAt: new Date()
+			})
+			.returning({ id: subscription.id });
+		await db.insert(subscriptionTopic).values({ subscriptionId: row!.id, topic: 'document' });
+		await seedManageToken(db, row!.id, manageToken);
+		try {
+			await page.setViewportSize({ width: 1280, height: 900 });
+			await page.goto(`/en/subscribe/manage?token=${manageToken}`);
+			const select = page.getByTestId('manage-locale');
+			await expect(select).toBeVisible();
+			expect(await select.evaluate((el) => getComputedStyle(el).appearance)).toBe('none');
+			expect((await select.boundingBox())!.width).toBeLessThan(320);
+			expect((await select.boundingBox())!.height).toBe(44);
+		} finally {
+			await db.delete(subscription).where(eq(subscription.id, row!.id));
+		}
+	});
+});
+
 test.describe('fixture theme', () => {
 	test.beforeAll(async () => {
 		await applyFixtureTheme(db);
