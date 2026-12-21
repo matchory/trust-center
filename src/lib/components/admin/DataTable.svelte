@@ -340,8 +340,11 @@
 	     `-hidden`: both clip to the curve, but `auto` is the safety net when a
 	     table outgrows its card — the audit log did at A9 width in German, because
 	     its subject column is sized in `ch` and grew with the type scale; `hidden`
-	     sliced it with no way to reach the rest. -->
-	<div class="overflow-x-auto rounded-xl border border-line bg-panel">
+	     sliced it with no way to reach the rest. `relative`, so the headers'
+	     visually hidden labels (absolutely positioned) are placed and clipped in
+	     here: without it they hang off the page's right edge and the whole
+	     document scrolls sideways on a phone. -->
+	<div class="relative overflow-x-auto rounded-xl border border-line bg-panel">
 		<!-- A1 draws the segments, the count and the way out on one line *inside* the
 		     card, above the column heads. Same markup either way — only where it is
 		     rendered changes, so the pills keep their test ids and their component. -->

@@ -39,7 +39,11 @@
 		/** What the move announcement and the handle call a row. */
 		name: (row: Row) => string;
 		action: string;
-		sectionField: string;
+		/**
+		 * The input naming a section's parent, sent with its order. Absent for a
+		 * list with no parent (one section, untitled), whose order is the whole list.
+		 */
+		sectionField?: string;
 		testIdPrefix?: string;
 		/** Rendered in place of the table when every section is empty. */
 		empty: import('svelte').Snippet;
@@ -273,7 +277,10 @@
 		{filterActive ? m.admin_reorder_filtered() : m.admin_reorder_hint()}
 	</p>
 
-	<div class="overflow-x-auto rounded-xl border border-line bg-panel">
+	<!-- `relative`, so the visually hidden labels (absolutely positioned) are
+	     placed and clipped in the scroller rather than hanging off the page's
+	     right edge, which made the whole document scroll sideways on a phone. -->
+	<div class="relative overflow-x-auto rounded-xl border border-line bg-panel">
 		<table class="w-full text-left text-sm">
 			<thead class="bg-panel-muted">
 				<tr>
@@ -292,15 +299,17 @@
 			{#each ordered as section, sectionIndex (section.id)}
 				{@const rows = rowsOf[sectionIndex] ?? []}
 				<tbody data-testid="{testIdPrefix}-section-{section.id}">
-					<tr class="border-t border-line">
-						<th
-							colspan={columnSpan}
-							scope="colgroup"
-							class="bg-panel-muted/40 px-4 py-2 text-sm font-medium text-ink"
-						>
-							{section.title}
-						</th>
-					</tr>
+					{#if section.title}
+						<tr class="border-t border-line">
+							<th
+								colspan={columnSpan}
+								scope="colgroup"
+								class="bg-panel-muted/40 px-4 py-2 text-sm font-medium text-ink"
+							>
+								{section.title}
+							</th>
+						</tr>
+					{/if}
 					{#each rows as row, index (row.id)}
 						<tr
 							data-testid="{testIdPrefix}-{row.id}"
@@ -370,7 +379,7 @@
 	     move, never by a button. -->
 	{#each ordered as section (section.id)}
 		<form method="POST" {action} use:enhance={submitFor(section.id)} {@attach register(section.id)}>
-			<input type="hidden" name={sectionField} value={section.id} />
+			{#if sectionField}<input type="hidden" name={sectionField} value={section.id} />{/if}
 			{#each section.rows as row (row.id)}
 				<input type="hidden" name="id" value={row.id} />
 			{/each}
