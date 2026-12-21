@@ -690,7 +690,7 @@ describe('fetchPinned', () => {
 		const server = await serve((_request, response) => response.end('x'.repeat(17 * 1024)));
 		try {
 			await expect(fetchPinned(server.url, '127.0.0.1', { ca: tls.cert })).rejects.toThrow(
-				/16 KiB/
+				/larger than 16384 bytes/
 			);
 		} finally {
 			server.close();

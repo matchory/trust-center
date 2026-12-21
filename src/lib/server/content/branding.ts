@@ -8,6 +8,7 @@ import {
 	HOME_TITLE_MAX,
 	LOGO_CONTENT_TYPES
 } from '../../content-types';
+import { fontFaceKey, MAX_FONT_FACES } from '../../font-faces';
 import type { Db } from '../db';
 import { setting } from '../db/schema';
 
@@ -17,10 +18,32 @@ const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const httpsUrl = z.string().url().startsWith('https://');
 
 const logoContentType = z.enum(LOGO_CONTENT_TYPES);
-const fontFile = z.object({
+const cssWeight = z.number().int().min(1).max(1000);
+/**
+ * One stored font file, by what the file says it is: its weight (a range, for
+ * a variable font) and style are read from the file, never chosen by hand.
+ */
+const fontFace = z.object({
 	storageKey: z.string(),
 	contentType: z.string(),
-	sha256: z.string()
+	sha256: z.string(),
+	weight: z.object({ min: cssWeight, max: cssWeight }).refine((weight) => weight.min <= weight.max),
+	style: z.enum(['normal', 'italic']),
+	// The name it was uploaded under, shown beside the face; null for a face
+	// stored before names were kept, and for a downloaded one.
+	fileName: z.string().max(255).nullable().default(null)
+});
+export type FontFace = z.infer<typeof fontFace>;
+
+/**
+ * Where the typeface came from, when it is a Google Fonts family: its name
+ * and the licence Google publishes it under, which is what the settings page
+ * tells the operator. Null for files the operator uploaded, whose licence is
+ * theirs to hold.
+ */
+const googleFont = z.object({
+	family: z.string().min(1).max(100),
+	licence: z.string().min(1).max(40)
 });
 
 /* Keyed by locale. A locale with no entry shows the product's own string in
@@ -51,7 +74,8 @@ const schema = z.object({
 	actionColor: hexColor.nullable().default(null),
 	cornerStyle: z.enum(['crisp', 'soft']).default('soft'),
 	bodyWeight: z.enum(['light', 'regular']).default('regular'),
-	fonts: z.partialRecord(z.enum(FONT_WEIGHTS), fontFile).default({}),
+	fontFaces: z.array(fontFace).max(MAX_FONT_FACES).default([]),
+	googleFont: googleFont.nullable().default(null),
 	logoStorageKey: z.string().nullable().default(null),
 	logoContentType: logoContentType.nullable().default(null),
 	darkLogoStorageKey: z.string().nullable().default(null),
@@ -86,20 +110,54 @@ function logoUrl(path: string, storageKey: string | null): string | null {
 	return storageKey === null ? null : `${path}?v=${logoVersion(storageKey)}`;
 }
 
+/**
+ * A font face's versioned address: the first twelve characters of the file's
+ * hash, so a replaced file is a new address and the stylesheet that names it
+ * can be cached for good.
+ */
+export function fontFaceUrl(face: FontFace): string {
+	return `/api/branding/font/${fontFaceKey(face)}?v=${face.sha256.slice(0, 12)}`;
+}
+
 export function pageBranding(branding: Branding) {
-	const { logoStorageKey, darkLogoStorageKey, fonts, ...rest } = branding;
+	const { logoStorageKey, darkLogoStorageKey, fontFaces, ...rest } = branding;
 	return {
 		...rest,
 		logoUrl: logoUrl('/api/branding/logo', logoStorageKey),
 		darkLogoUrl: logoUrl('/api/branding/logo-dark', darkLogoStorageKey),
-		fontWeights: FONT_WEIGHTS.filter((weight) => fonts[weight] !== undefined)
+		fontFaces: fontFaces.map((face) => ({
+			key: fontFaceKey(face),
+			weight: face.weight,
+			style: face.style,
+			fileName: face.fileName,
+			url: fontFaceUrl(face)
+		}))
+	};
+}
+
+/**
+ * A record stored before faces were read from their files kept one file per
+ * weight, under `fonts`, every one of them upright. Read as faces so it keeps
+ * rendering, and written in the new shape at the next save.
+ */
+function fromWeightRecord(value: unknown): unknown {
+	if (typeof value !== 'object' || value === null || !('fonts' in value)) return value;
+	const { fonts, ...rest } = value as { fonts: unknown } & Record<string, unknown>;
+	if ('fontFaces' in rest || typeof fonts !== 'object' || fonts === null) return rest;
+	return {
+		...rest,
+		fontFaces: FONT_WEIGHTS.flatMap((weight) => {
+			const file = (fonts as Record<string, object | undefined>)[weight];
+			const at = Number(weight);
+			return file ? [{ ...file, weight: { min: at, max: at }, style: 'normal' }] : [];
+		})
 	};
 }
 
 /** Throws on invalid input rather than silently defaulting: a stored value
  * that fails validation is a configuration error an operator must see. */
 export function parseBranding(value: unknown): Branding {
-	return schema.parse(value ?? {});
+	return schema.parse(fromWeightRecord(value ?? {}));
 }
 
 export async function getBranding(db: Db): Promise<Branding> {
@@ -133,8 +191,9 @@ export interface BrandingWrite {
 	 * The row's `updated_at` as the writer read it, or null for "no row yet":
 	 * the write lands only if it is still that, and otherwise answers null, so
 	 * a second tab cannot overwrite a save it never saw (and point the portal
-	 * at an object the first one discarded). Left out, the write is
-	 * unconditional, which only fixtures do.
+	 * at an object the first one discarded). Left out (`undefined`), the write
+	 * is unconditional: fixtures and tests only, since every action of the
+	 * settings page sends a version and refuses a submission without one.
 	 */
 	expectedUpdatedAt?: Date | null;
 	/**

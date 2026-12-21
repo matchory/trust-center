@@ -1,3 +1,4 @@
+import { Resolver } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { request } from 'node:https';
 
@@ -61,10 +62,27 @@ export function isPublicAddress(address: string): boolean {
 export interface PinnedResponse {
 	status: number;
 	cacheControl: string | null;
+	/** The body as UTF-8 text. */
 	body: string;
+	/**
+	 * The same body as it came, for a caller that wants bytes (a font file).
+	 * `fetchPinned` always sets it; a test's stand-in for a JSON document need not.
+	 */
+	bytes?: Uint8Array;
+}
+
+export interface PinnedOptions {
+	ca?: string;
+	timeoutMs?: number;
+	maxBytes?: number;
+	/** The `accept` header; a JSON document unless the caller says otherwise. */
+	accept?: string;
 }
 
 export const DOCUMENT_MAX_BYTES = 16 * 1024;
+
+/** A body past the caller's limit: its own class, so a caller can say "too large" rather than "failed". */
+export class ResponseTooLarge extends Error {}
 export const DOCUMENT_TIMEOUT_MS = 3000;
 
 /**
@@ -80,7 +98,7 @@ export const DOCUMENT_TIMEOUT_MS = 3000;
 export function fetchPinned(
 	url: URL,
 	address: string,
-	opts: { ca?: string; timeoutMs?: number; maxBytes?: number } = {}
+	opts: PinnedOptions = {}
 ): Promise<PinnedResponse> {
 	const maxBytes = opts.maxBytes ?? DOCUMENT_MAX_BYTES;
 	const timeoutMs = opts.timeoutMs ?? DOCUMENT_TIMEOUT_MS;
@@ -108,7 +126,7 @@ export function fetchPinned(
 			url,
 			{
 				method: 'GET',
-				headers: { accept: 'application/json' },
+				headers: { accept: opts.accept ?? 'application/json' },
 				servername: url.hostname,
 				ca: opts.ca,
 				lookup: (_hostname, options, callback) => {
@@ -129,22 +147,110 @@ export function fetchPinned(
 				response.on('data', (chunk: Buffer) => {
 					size += chunk.length;
 					if (size > maxBytes) {
-						req.destroy(new Error('document is larger than 16 KiB'));
+						req.destroy(new ResponseTooLarge(`document is larger than ${maxBytes} bytes`));
 						return;
 					}
 					chunks.push(chunk);
 				});
-				response.on('end', () =>
+				response.on('end', () => {
+					const body = Buffer.concat(chunks);
 					resolve({
 						status: response.statusCode ?? 0,
 						cacheControl: response.headers['cache-control'] ?? null,
-						body: Buffer.concat(chunks).toString('utf8')
-					})
-				);
+						body: body.toString('utf8'),
+						bytes: new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+					});
+				});
 				response.on('error', reject);
 			}
 		);
 		req.on('error', reject);
 		req.end();
 	});
+}
+
+/**
+ * The two seams of `guardedGet`: the tests answer the lookup and the fetch
+ * themselves, so nothing in them touches the network.
+ */
+export interface GuardedFetchOptions {
+	fetchDocument?: (url: URL, address: string) => Promise<PinnedResponse>;
+	resolveHost?: (host: string) => Promise<string[]>;
+}
+
+/** A resolver that answers slowly is refused like a slow document. */
+const LOOKUP_TIMEOUT_MS = 3000;
+
+/**
+ * Every address of `host`, in both families. Asked of the nameservers directly
+ * rather than through `dns.lookup`: that call runs on libuv's four-thread pool
+ * and cannot be cancelled, so four slow lookups, which anyone can cause by
+ * naming a client_id on a slow nameserver, would hold up every file read and
+ * every other lookup in the process long after their own timeout. The price is
+ * that `/etc/hosts` is not read: a client's host must be in the DNS.
+ *
+ * `servers` exists for the tests, which run a nameserver of their own.
+ */
+export async function resolveAll(
+	host: string,
+	opts: { servers?: string[]; timeoutMs?: number } = {}
+): Promise<string[]> {
+	// A resolver looks an address up as if it were a name; `lookup` returned it.
+	if (isIP(host)) return [host];
+
+	const resolver = new Resolver({ timeout: 1000, tries: 2 });
+	if (opts.servers) resolver.setServers(opts.servers);
+	// One deadline for both questions and every retry: `cancel` rejects what is
+	// still outstanding.
+	const deadline = setTimeout(() => resolver.cancel(), opts.timeoutMs ?? LOOKUP_TIMEOUT_MS);
+	// A host with addresses in one family only is ordinary; any other failure
+	// of either question refuses the host, since the family that failed is the
+	// one whose addresses went unchecked.
+	const orNone = (cause: NodeJS.ErrnoException): string[] => {
+		if (cause.code === 'ENODATA') return [];
+		throw cause;
+	};
+	try {
+		const [v4, v6] = await Promise.all([
+			resolver.resolve4(host).catch(orNone),
+			resolver.resolve6(host).catch(orNone)
+		]);
+		return [...v4, ...v6];
+	} finally {
+		clearTimeout(deadline);
+		resolver.cancel();
+	}
+}
+
+/**
+ * GETs a document on a stranger's behalf: every address the host resolves to
+ * must be public before any connection is made, and the connection goes to
+ * the address that was checked. A non-200 answer is a throw too. The message
+ * is for the log only; callers answer with a refusal of their own.
+ */
+export async function guardedGet(
+	url: URL,
+	opts: GuardedFetchOptions & { limits?: Omit<PinnedOptions, 'ca'> } = {}
+): Promise<PinnedResponse> {
+	let addresses: string[];
+	try {
+		addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
+	} catch (cause) {
+		// A host that does not resolve is the client's problem, said as one, not a 500.
+		throw new Error(`host could not be resolved: ${(cause as Error).message}`);
+	}
+	if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
+		throw new Error(`host does not resolve to public addresses only: ${addresses.join(', ')}`);
+	}
+
+	let response: PinnedResponse;
+	try {
+		response = await (
+			opts.fetchDocument ?? ((target, address) => fetchPinned(target, address, opts.limits))
+		)(url, addresses[0]!);
+	} catch (cause) {
+		throw new Error(`document could not be fetched: ${(cause as Error).message}`, { cause });
+	}
+	if (response.status !== 200) throw new Error(`document answered ${response.status}`);
+	return response;
 }

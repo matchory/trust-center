@@ -4,6 +4,7 @@
 	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import LogoField from '#lib/components/admin/LogoField.svelte';
+	import TypefaceField from '#lib/components/admin/TypefaceField.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -17,7 +18,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import Ban from '@lucide/svelte/icons/ban';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
-	import { FONT_WEIGHTS, HOME_LEAD_MAX, HOME_TITLE_MAX } from '#lib/content-types.ts';
+	import { HOME_LEAD_MAX, HOME_TITLE_MAX } from '#lib/content-types.ts';
 	import {
 		contrastReadout,
 		isHexColour,
@@ -97,7 +98,9 @@
 		if (result.type !== 'success') return;
 		edits = {};
 		removedLogos = {};
+		removedFaces = [];
 		removedAt = undefined;
+		googleFamily = null;
 		for (const input of formElement.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
 			input.value = '';
 			// So a logo's preview of the file it was holding gives way to the
@@ -107,7 +110,10 @@
 	});
 
 	const REMOVE_LOGO_FORM = 'branding-remove-logo';
-	const FONT_ERROR_ID = 'branding-font-error';
+	const REMOVE_FONT_FORM = 'branding-remove-font';
+
+	/** The Google family chosen in the picker and not saved yet. */
+	let googleFamily = $state<string | null>(null);
 
 	/**
 	 * A logo's removal answers with what it changed rather than reloading the
@@ -118,6 +124,14 @@
 	 */
 	let removedLogos = $state<{ logo?: boolean; logoDark?: boolean }>({});
 	let removedAt = $state<Date | undefined>(undefined);
+	/** Faces removed since the page's data was loaded, by key; `all` for every one. */
+	let removedFaces = $state<string[]>([]);
+	let fontFaces = $derived(
+		removedFaces.includes('all')
+			? []
+			: branding.fontFaces.filter((face) => !removedFaces.includes(face.key))
+	);
+	let googleFont = $derived(fontFaces.length > 0 ? branding.googleFont : null);
 	let logoUrl = $derived(removedLogos.logo ? null : branding.logoUrl);
 	let darkLogoUrl = $derived(removedLogos.logoDark ? null : branding.darkLogoUrl);
 	// The last-saved line, and the version both forms send back: a write this
@@ -135,6 +149,21 @@
 		// this reloads without the page's own (that load does not depend on it).
 		await invalidate('app:branding');
 	});
+	const removeFont = guarded(() => async ({ result, update }) => {
+		if (result.type === 'success' && result.data) {
+			const answer = result.data as { removedFace: string; updatedAt?: Date };
+			removedFaces = [...removedFaces, answer.removedFace];
+			if (answer.updatedAt) removedAt = answer.updatedAt;
+		}
+		await update({ invalidateAll: false });
+	});
+
+	/** A refusal about the typeface, from the save or from a face's removal. */
+	let fontRefusal = $derived(
+		form?.message?.startsWith('font-')
+			? (form as { field: string; message: string; file?: string; other?: string })
+			: null
+	);
 	let uploadLimit = $derived(formatBytes(data.maxUploadBytes, data.locale));
 	let logoHint = $derived(m.admin_branding_logo_hint({ limit: uploadLimit }));
 	let logoLabels = $derived({
@@ -453,57 +482,24 @@
 			</div>
 		</Panel>
 
-		<Panel title={m.admin_branding_typeface()} description={m.admin_branding_typeface_hint()}>
-			<div class="grid gap-3">
-				{#each FONT_WEIGHTS as weight (weight)}
-					{@const stored = branding.fontWeights.includes(weight)}
-					<!-- The refusal below names no weight in its sentence, so the slot it
-					     is about is the one it describes. -->
-					{@const refused = form?.field === `font${weight}`}
-					<div class="grid items-center gap-2 sm:grid-cols-[6rem_minmax(0,1fr)_auto]">
-						<span class="text-sm font-medium text-ink">
-							{m.admin_branding_font_weight({ weight })}
-						</span>
-						<input
-							type="file"
-							data-testid="branding-font-{weight}"
-							name="font{weight}"
-							accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf"
-							aria-label={m.admin_branding_font_weight({ weight })}
-							aria-describedby={refused ? FONT_ERROR_ID : undefined}
-							aria-invalid={refused ? 'true' : undefined}
-							class="w-full min-w-0 text-sm"
-						/>
-						{#if stored}
-							<label class="flex items-center gap-2 text-sm text-ink-muted">
-								<input
-									type="checkbox"
-									name="removeFont{weight}"
-									aria-describedby={refused ? FONT_ERROR_ID : undefined}
-								/>
-								{m.admin_branding_font_remove({ weight })}
-							</label>
-						{:else}
-							<span class="text-sm text-ink-muted">{m.admin_branding_font_none()}</span>
-						{/if}
-					</div>
-				{/each}
-
-				{#if form?.field && form.field.startsWith('font')}
-					<p
-						id={FONT_ERROR_ID}
-						role="alert"
-						data-testid="branding-font-error"
-						class="text-sm text-danger"
-					>
-						{m.admin_branding_font_error()}
-					</p>
-				{/if}
-
-				<p class="text-sm text-ink-muted" data-testid="branding-font-licence">
-					{m.admin_branding_typeface_licence()}
-				</p>
-			</div>
+		<!-- Google is named only where the picker is offered. -->
+		<Panel
+			title={m.admin_branding_typeface()}
+			description={data.googleFontsEnabled
+				? m.admin_branding_typeface_hint()
+				: m.admin_branding_typeface_hint_upload()}
+		>
+			<TypefaceField
+				faces={fontFaces}
+				{googleFont}
+				googleFontsEnabled={data.googleFontsEnabled}
+				googleFonts={data.googleFonts}
+				maxFontBytes={data.maxFontBytes}
+				locale={data.locale}
+				refusal={fontRefusal}
+				removeForm={REMOVE_FONT_FORM}
+				bind:chosen={googleFamily}
+			/>
 		</Panel>
 
 		<Panel title={m.admin_branding_logos()}>
@@ -607,10 +603,10 @@
 			</div>
 		</Panel>
 
-		{#if form?.field && !refusedIssues && form.message !== 'stale' && (form.message || !form.field.startsWith('font'))}
+		{#if form?.field && !refusedIssues && form.message !== 'stale' && !fontRefusal}
 			<!-- An upload's refusal arrives as its own sentence; anything else is a
-			     value the stored shape would not take. A typeface slot without a
-			     sentence is explained beside the slots, not here. -->
+			     value the stored shape would not take. The typeface's refusals are
+			     said beside it, not here. -->
 			<p data-testid="branding-error" class="text-sm text-danger">
 				{form.message ?? m.admin_branding_error_invalid()}
 			</p>
@@ -667,6 +663,10 @@
 	<!-- The logos' removal buttons submit this, by `form`, from inside the page
 	     form: forms cannot nest, and a removal must not save the rest. -->
 	<form id={REMOVE_LOGO_FORM} method="POST" action="?/removeLogo" use:enhance={removeLogo} hidden>
+		<input type="hidden" name="version" value={version} />
+	</form>
+	<!-- The same for the typeface's faces: each button names its face. -->
+	<form id={REMOVE_FONT_FORM} method="POST" action="?/removeFont" use:enhance={removeFont} hidden>
 		<input type="hidden" name="version" value={version} />
 	</form>
 

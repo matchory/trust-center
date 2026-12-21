@@ -116,6 +116,9 @@ export default defineConfig({
 			// half a megabyte on purpose, and must reach the route's own refusal
 			// rather than the adapter's.
 			env: {
+				// No test reaches Google: the picker's paths are covered with the fetch
+				// mocked (tests/integration/branding-google-fonts.test.ts).
+				GOOGLE_FONTS_ENABLED: 'false',
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: PREVIEW,
 				PORT: '4173',
@@ -156,6 +159,7 @@ export default defineConfig({
 			// second job runner on the same database would drain mail and sweep
 			// rows under the other server's specs.
 			env: {
+				GOOGLE_FONTS_ENABLED: 'false',
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: ORIGIN_PREVIEW,
 				PORT: '4174',
@@ -175,6 +179,7 @@ export default defineConfig({
 			reuseExistingServer: !process.env.CI,
 			timeout: 60_000,
 			env: {
+				GOOGLE_FONTS_ENABLED: 'false',
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: API_ONLY,
 				PORT: '4175',
@@ -191,6 +196,7 @@ export default defineConfig({
 			reuseExistingServer: !process.env.CI,
 			timeout: 60_000,
 			env: {
+				GOOGLE_FONTS_ENABLED: 'false',
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: MCP_ONLY,
 				PORT: '4176',

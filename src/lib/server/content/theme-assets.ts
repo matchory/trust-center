@@ -1,14 +1,18 @@
 import { error, fail, type ActionFailure } from '@sveltejs/kit';
-import { FONT_WEIGHTS, LOGO_CONTENT_TYPES } from '../../content-types';
+import { LOGO_CONTENT_TYPES } from '../../content-types';
+import { coversRegular, fontFaceKey, MAX_FONT_FACES, overlaps } from '../../font-faces';
 import type { AdminActionFailure } from '../admin/actions';
 import { getConfig } from '../config';
 import { STORED_BYTES_CSP } from '../http/stored-bytes';
 import { getStorage, newStorageKey, StorageObjectNotFound } from '../storage';
 import { readUpload, UploadRejected } from '../upload';
-import { logoVersion, type Branding } from './branding';
+import { logoVersion, type Branding, type FontFace } from './branding';
+import { readFontMetadata, type FontMetadata } from './font-metadata';
+import { downloadGoogleFamily } from './google-fonts';
 import { sniffFontType, sniffLogoType } from './theme';
 
-const MAX_FONT_BYTES = 1_048_576;
+/** Per font file, uploaded or downloaded: what a visitor's browser fetches for one face. */
+export const MAX_FONT_BYTES = 1_048_576;
 
 const hasFile = (value: FormDataEntryValue | null): value is File =>
 	value instanceof File && value.size > 0;
@@ -25,8 +29,33 @@ export const discard = (keys: string[]) =>
 
 export type ThemeAssets = Pick<
 	Branding,
-	'fonts' | 'logoStorageKey' | 'logoContentType' | 'darkLogoStorageKey' | 'darkLogoContentType'
+	| 'fontFaces'
+	| 'googleFont'
+	| 'logoStorageKey'
+	| 'logoContentType'
+	| 'darkLogoStorageKey'
+	| 'darkLogoContentType'
 >;
+
+/**
+ * Why a typeface was refused, for the page to say in a sentence: `file` names
+ * the upload it is about, and `other` the face it collides with.
+ */
+export type FontRefusal = {
+	field: 'fontFiles' | 'googleFamily' | 'fontFaces';
+	message:
+		| 'font-both'
+		| 'font-not-font'
+		| 'font-unreadable'
+		| 'font-duplicate'
+		| 'font-too-many'
+		| 'font-regular'
+		| 'font-unknown'
+		| 'font-unavailable'
+		| 'font-too-large';
+	file?: string;
+	other?: string;
+};
 
 export type AssetOutcome =
 	| {
@@ -38,7 +67,7 @@ export type AssetOutcome =
 			replaced: string[];
 			logoReplaced: boolean;
 	  }
-	| { ok: false; failure: ActionFailure<AdminActionFailure> };
+	| { ok: false; failure: ActionFailure<AdminActionFailure | FontRefusal> };
 
 /**
  * Applies the file slots of the branding form to what is stored. A slot with no
@@ -50,57 +79,23 @@ export type AssetOutcome =
  * refusal this has already discarded `written`.
  */
 export async function applyThemeAssets(form: FormData, current: Branding): Promise<AssetOutcome> {
-	const fonts = { ...current.fonts };
 	let { logoStorageKey, logoContentType, darkLogoStorageKey, darkLogoContentType } = current;
 	const written: string[] = [];
 	const replaced: string[] = [];
 	let logoReplaced = false;
 
-	const refuse = async (failure: ActionFailure<AdminActionFailure>): Promise<AssetOutcome> => {
+	const refuse = async (
+		failure: ActionFailure<AdminActionFailure | FontRefusal>
+	): Promise<AssetOutcome> => {
 		await discard(written);
 		return { ok: false, failure };
 	};
 
-	for (const weight of FONT_WEIGHTS) {
-		const old = fonts[weight];
-
-		if (form.get(`removeFont${weight}`) && old) {
-			replaced.push(old.storageKey);
-			delete fonts[weight];
-		}
-
-		const file = form.get(`font${weight}`);
-		if (!hasFile(file)) continue;
-
-		// Size first: it is checked before any byte is read into memory.
-		const bytes = file.size <= MAX_FONT_BYTES ? new Uint8Array(await file.arrayBuffer()) : null;
-		const contentType = bytes && sniffFontType(bytes);
-		if (!bytes || !contentType) {
-			return refuse(fail<AdminActionFailure>(400, { field: `font${weight}` }));
-		}
-
-		// A storage failure here must not leave the weights stored earlier in this
-		// loop behind, exactly as the logo slots below discard on a throw.
-		const key = newStorageKey();
-		const stored = await getStorage()
-			.put(key, bytes)
-			.catch(async (cause: unknown) => {
-				await discard(written);
-				throw cause;
-			});
-		written.push(key);
-
-		const previous = fonts[weight];
-		if (previous) replaced.push(previous.storageKey);
-		fonts[weight] = { storageKey: key, contentType, sha256: stored.sha256 };
-	}
-
-	// A face for weight 400 is what every other weight hangs off (see
-	// fontFaceCss); without it none would be declared, so refuse rather than
-	// store files that can never render.
-	if (Object.keys(fonts).length > 0 && !fonts['400']) {
-		return refuse(fail<AdminActionFailure>(400, { field: 'font400' }));
-	}
+	const typeface = await applyTypeface(form, current);
+	if (!typeface.ok) return refuse(fail(400, typeface.refusal));
+	const { fontFaces, googleFont } = typeface;
+	written.push(...typeface.written);
+	replaced.push(...typeface.replaced);
 
 	// The file field is optional: an empty one means "keep the current logo",
 	// which is why readUpload's "no file" rejection is not an error here.
@@ -143,25 +138,166 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 
 	return {
 		ok: true,
-		assets: { fonts, logoStorageKey, logoContentType, darkLogoStorageKey, darkLogoContentType },
+		assets: {
+			fontFaces,
+			googleFont,
+			logoStorageKey,
+			logoContentType,
+			darkLogoStorageKey,
+			darkLogoContentType
+		},
 		written,
 		replaced,
 		logoReplaced
 	};
 }
 
+type TypefaceOutcome =
+	| {
+			ok: true;
+			fontFaces: FontFace[];
+			googleFont: Branding['googleFont'];
+			written: string[];
+			replaced: string[];
+	  }
+	| { ok: false; refusal: FontRefusal };
+
+const refusal = (
+	field: FontRefusal['field'],
+	message: FontRefusal['message'],
+	about: Pick<FontRefusal, 'file' | 'other'> = {}
+): TypefaceOutcome => ({ ok: false, refusal: { field, message, ...about } });
+
 /**
- * How long a logo response may be kept. A request at the current version
- * (`?v=` from `pageBranding`) names one stored object, which never changes, so
- * it is kept for good. Any other request, unversioned (the favicon's redirect)
- * or at a version since replaced (a cached page's old address), is answered
- * with the current logo, which may change at any time, so briefly.
+ * The typeface a submission asks for. A Google Fonts family (`googleFamily`,
+ * set only when the picker's choice differs from what is stored) replaces the
+ * whole typeface with its downloaded faces. Uploaded files (`fontFiles`, any
+ * number in one field) join the uploaded faces already stored, each mapped by
+ * the weight and style its own tables give, or replace a Google family, since
+ * faces of two families under one name would set a page in both. Neither
+ * leaves the typeface as it is.
+ *
+ * Every file is read and checked before any is stored, so a refusal has
+ * written nothing; a storage failure part-way discards what was stored.
  */
-export function logoCacheControl(url: URL, storageKey: string | null): string {
-	return storageKey !== null && url.searchParams.get('v') === logoVersion(storageKey)
+async function applyTypeface(form: FormData, current: Branding): Promise<TypefaceOutcome> {
+	const family = String(form.get('googleFamily') ?? '').trim();
+	const files = form.getAll('fontFiles').filter(hasFile);
+
+	if (family && files.length > 0) return refusal('googleFamily', 'font-both');
+
+	if (family && family !== current.googleFont?.family) {
+		const download = await downloadGoogleFamily(family, MAX_FONT_BYTES);
+		if (!download.ok) return refusal('googleFamily', `font-${download.reason}`, { file: family });
+		const faces = download.faces.map((face) => ({ ...face, fileName: null }));
+		return store(faces, current.fontFaces, {
+			family: download.family,
+			licence: download.licence
+		});
+	}
+
+	if (files.length === 0) {
+		return {
+			ok: true,
+			fontFaces: current.fontFaces,
+			googleFont: current.googleFont,
+			written: [],
+			replaced: []
+		};
+	}
+
+	const kept = current.googleFont ? [] : current.fontFaces;
+	const added: (FontMetadata & { bytes: Uint8Array; fileName: string })[] = [];
+	for (const upload of files) {
+		const file = upload.name.slice(0, 255);
+		// Size first: it is checked before any byte is read into memory.
+		const bytes = upload.size <= MAX_FONT_BYTES ? new Uint8Array(await upload.arrayBuffer()) : null;
+		if (!bytes || !sniffFontType(bytes)) return refusal('fontFiles', 'font-not-font', { file });
+		const metadata = readFontMetadata(bytes);
+		if (!metadata) return refusal('fontFiles', 'font-unreadable', { file });
+		const clash = [...kept, ...added].find((face) => overlaps(face, metadata));
+		if (clash) {
+			return refusal('fontFiles', 'font-duplicate', { file, other: clash.fileName ?? undefined });
+		}
+		added.push({ ...metadata, bytes, fileName: file });
+	}
+
+	if (kept.length + added.length > MAX_FONT_FACES) return refusal('fontFiles', 'font-too-many');
+	if (![...kept, ...added].some(coversRegular)) return refusal('fontFiles', 'font-regular');
+
+	const outcome = await store(added, current.googleFont ? current.fontFaces : [], null);
+	return outcome.ok ? { ...outcome, fontFaces: [...kept, ...outcome.fontFaces] } : outcome;
+}
+
+/** Stores new faces; `replacing` are the stored faces they take the place of. */
+async function store(
+	faces: (FontMetadata & { bytes: Uint8Array; fileName: string | null })[],
+	replacing: FontFace[],
+	googleFont: Branding['googleFont']
+): Promise<TypefaceOutcome> {
+	const written: string[] = [];
+	const stored: FontFace[] = [];
+	try {
+		for (const { bytes, contentType, weight, style, fileName } of faces) {
+			const key = newStorageKey();
+			const { sha256 } = await getStorage().put(key, bytes);
+			written.push(key);
+			stored.push({ storageKey: key, contentType, sha256, weight, style, fileName });
+		}
+	} catch (cause) {
+		await discard(written);
+		throw cause;
+	}
+	return {
+		ok: true,
+		fontFaces: stored,
+		googleFont,
+		written,
+		replaced: replacing.map((face) => face.storageKey)
+	};
+}
+
+/**
+ * The typeface without one face (`all` for every face), or a refusal when what
+ * is left would have no face for the portal's body text. Answers null when the
+ * face is already gone.
+ */
+export function withoutFace(
+	current: Branding,
+	key: string
+):
+	| { fontFaces: FontFace[]; googleFont: Branding['googleFont']; removed: FontFace[] }
+	| FontRefusal
+	| null {
+	const removed =
+		key === 'all'
+			? current.fontFaces
+			: current.fontFaces.filter((face) => fontFaceKey(face) === key);
+	if (removed.length === 0) return null;
+	const fontFaces = current.fontFaces.filter((face) => !removed.includes(face));
+	if (fontFaces.length > 0 && !fontFaces.some(coversRegular)) {
+		return { field: 'fontFaces', message: 'font-regular' };
+	}
+	return { fontFaces, googleFont: fontFaces.length > 0 ? current.googleFont : null, removed };
+}
+
+/**
+ * How long a theme asset's response may be kept. A request at the current
+ * version (`?v=` from `pageBranding` or `fontFaceUrl`) names one stored
+ * object, which never changes, so it is kept for good. Any other request,
+ * unversioned (the favicon's redirect) or at a version since replaced (a
+ * cached page's old address), is answered with what is stored now, which may
+ * change at any time, so briefly.
+ */
+export function versionedCacheControl(url: URL, version: string | null): string {
+	return version !== null && url.searchParams.get('v') === version
 		? 'public, max-age=31536000, immutable'
 		: 'public, max-age=60';
 }
+
+/** A logo's: its version is the digest of its storage key. */
+export const logoCacheControl = (url: URL, storageKey: string | null): string =>
+	versionedCacheControl(url, storageKey === null ? null : logoVersion(storageKey));
 
 /**
  * A stored theme asset as a response: the logos and the typefaces go through

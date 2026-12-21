@@ -109,7 +109,8 @@ test('an approver is refused Settings → Branding by route and by action', asyn
 		['/en/admin/settings/branding'],
 		[
 			{ path: '/en/admin/settings/branding?/save', form: { primaryColor: 'not-a-colour' } },
-			{ path: '/en/admin/settings/branding?/removeLogo', form: { variant: 'logo' } }
+			{ path: '/en/admin/settings/branding?/removeLogo', form: { variant: 'logo' } },
+			{ path: '/en/admin/settings/branding?/removeFont', form: { face: 'all' } }
 		]
 	);
 });

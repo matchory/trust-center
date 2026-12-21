@@ -1,9 +1,10 @@
-import { FONT_WEIGHTS } from '#lib/content-types.ts';
+import { coversRegular } from '#lib/font-faces.ts';
 import { contrastRatio, MIN_SURFACE_LUMINANCE, WCAG_AA_TEXT } from '#lib/contrast.ts';
 import {
 	accentRamp,
 	DARK_ACCENT_MAX_LUMINANCE,
 	DARK_ACCENT_MIN_LUMINANCE,
+	fontFaceUrl,
 	luminance,
 	parseHex,
 	toHex,
@@ -123,30 +124,30 @@ const FORMAT_HINT: Record<string, string> = {
 };
 
 /**
- * One rule per uploaded weight. The URL carries the first twelve characters of
- * the file's hash so a replaced font is a new URL and a cached one never lingers;
- * it is same-origin, which is all `font-src 'self'` allows.
+ * One rule per stored face, at the weight (or, for a variable face, the weight
+ * range) and the style read from its file. The URL is versioned by the file's
+ * hash (`fontFaceUrl`) and same-origin, which is all `font-src 'self'` allows.
  */
-export function fontFaceCss(fonts: Branding['fonts']): string {
-	// Weight 400 is the body face; without it the other weights would apply to
-	// nothing but headings in a fallback-rendered page, so none are declared.
-	if (!fonts['400']) return '';
+export function fontFaceCss(faces: Branding['fontFaces']): string {
+	// The body face (400, upright) is what the others hang off: without it they
+	// would apply to nothing but headings beside a body in the fallback face,
+	// so none are declared.
+	if (!faces.some(coversRegular)) return '';
 
 	let css = '';
-
-	// The fixed list, not Object.entries: the weight is written into the CSS
-	// unescaped, so it comes from the code and never from the stored record.
-	for (const weight of FONT_WEIGHTS) {
-		const file = fonts[weight];
-		if (!file) continue;
-		const format = FORMAT_HINT[file.contentType];
+	// Everything written into the CSS is a number, one of two literals or the
+	// URL built from them and a hex digest, all validated by the schema: nothing
+	// an operator typed reaches this text.
+	for (const face of faces) {
+		const format = FORMAT_HINT[face.contentType];
+		const { min, max } = face.weight;
 		css +=
 			`\n@font-face {\n` +
 			`\tfont-family: 'Operator';\n` +
-			`\tfont-weight: ${weight};\n` +
-			`\tfont-style: normal;\n` +
+			`\tfont-weight: ${min === max ? min : `${min} ${max}`};\n` +
+			`\tfont-style: ${face.style === 'italic' ? 'italic' : 'normal'};\n` +
 			`\tfont-display: swap;\n` +
-			`\tsrc: url(/api/branding/font/${weight}?v=${file.sha256.slice(0, 12)})` +
+			`\tsrc: url(${fontFaceUrl(face)})` +
 			(format ? ` format('${format}');\n` : `;\n`) +
 			`}\n`;
 	}
@@ -220,9 +221,11 @@ export function brandingCss(branding: Branding): string {
 			: '') +
 		`\n\t--ui-radius: ${branding.cornerStyle === 'crisp' ? '4px' : '8px'};\n` +
 		`\t--ui-body-weight: ${branding.bodyWeight === 'light' ? 300 : 400};\n` +
-		(branding.fonts['400'] ? `\t--ui-font-portal: 'Operator', ${PRODUCT_FONT_STACK};\n` : '') +
+		(branding.fontFaces.some(coversRegular)
+			? `\t--ui-font-portal: 'Operator', ${PRODUCT_FONT_STACK};\n`
+			: '') +
 		`}\n` +
-		fontFaceCss(branding.fonts)
+		fontFaceCss(branding.fontFaces)
 	);
 }
 

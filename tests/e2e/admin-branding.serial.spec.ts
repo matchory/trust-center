@@ -319,6 +319,97 @@ test('the remove button removes the logo after a confirmation, keeping unsaved e
 	await expect(page.getByTestId('admin-org').locator('img')).toHaveCount(0);
 });
 
+/** Starts a test from no typeface, whatever an earlier one stored. */
+async function clearTypeface() {
+	const [row] = await db.select().from(setting).where(eq(setting.key, 'branding'));
+	if (!row) return;
+	const value = { ...(row.value as Record<string, unknown>) };
+	delete value.fonts;
+	await db
+		.update(setting)
+		.set({ value: { ...value, fontFaces: [], googleFont: null } })
+		.where(eq(setting.key, 'branding'));
+}
+
+const font = (name: string) => ({
+	name,
+	mimeType: 'font/woff2',
+	buffer: readFileSync(new URL(`../fixtures/theme/${name}`, import.meta.url))
+});
+
+test('two font files dropped at once are mapped by their own weights, and one is removed', async ({
+	page,
+	request
+}) => {
+	await clearTypeface();
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+	await expect(page.getByTestId('branding-font-current')).toContainText(
+		'Das Portal verwendet die Schrift des Produkts.'
+	);
+
+	// Open from the start: the e2e servers run with the Google Fonts picker off
+	// (GOOGLE_FONTS_ENABLED=false), where the upload is the way.
+	await expect(page.getByTestId('branding-font-google')).toHaveCount(0);
+	await expect(page.getByTestId('branding-font-upload-toggle')).toHaveCount(0);
+	const files = page.getByTestId('branding-font-files');
+	await files.setInputFiles([font('fixture-serif-400.woff2'), font('fixture-serif-700.woff2')]);
+	await expect(page.getByTestId('branding-font-files-chosen')).toContainText(
+		'fixture-serif-700.woff2'
+	);
+
+	await submitAndWait(page, 'branding-save', '?/save');
+	await expect(page.getByTestId('branding-saved')).toBeVisible();
+
+	// No weight was named anywhere: both were read from the files.
+	await expect(page.getByTestId('branding-font-face-400')).toContainText('Normal 400');
+	await expect(page.getByTestId('branding-font-face-700')).toContainText('Fett 700');
+	await expect(page.getByTestId('branding-font-face-700')).toContainText('fixture-serif-700.woff2');
+	// The sample is drawn in this Trust Center's own copy of the faces.
+	const sample = page.getByTestId('branding-font-sample');
+	await expect(sample).toBeVisible();
+	await expect
+		.poll(() => sample.evaluate((el) => getComputedStyle(el).fontFamily))
+		.toMatch(/^"?TypefaceSample/);
+	await expect
+		.poll(() =>
+			page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').length)
+		)
+		.toBeGreaterThanOrEqual(2);
+
+	const css = await (await request.get('/branding.css')).text();
+	expect(css).toMatch(/font-weight: 700;[^}]*url\(\/api\/branding\/font\/700\?v=[0-9a-f]{12}\)/s);
+
+	page.once('dialog', (accepted) => accepted.accept());
+	await submitAndWait(page, 'branding-font-remove-700', '?/removeFont');
+	await expect(page.getByTestId('branding-font-face-700')).toHaveCount(0);
+	await expect(page.getByTestId('branding-font-face-400')).toBeVisible();
+	const stored = (await currentBranding()) as { fontFaces?: { weight: { min: number } }[] };
+	expect(stored.fontFaces?.map((face) => face.weight.min)).toEqual([400]);
+});
+
+test('a font file that repeats a stored weight is refused in a sentence naming both', async ({
+	page
+}) => {
+	await clearTypeface();
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+	await page.getByTestId('branding-font-files').setInputFiles([font('fixture-serif-400.woff2')]);
+	await submitAndWait(page, 'branding-save', '?/save');
+	await expect(page.getByTestId('branding-font-face-400')).toBeVisible();
+
+	await page
+		.getByTestId('branding-font-files')
+		.setInputFiles([font('fixture-sans-variable-normal.woff2')]);
+	await submitAndWait(page, 'branding-save', '?/save');
+
+	await expect(page.getByTestId('branding-font-error')).toHaveText(
+		'„fixture-sans-variable-normal.woff2“ deckt dieselbe Stärke und denselben Stil ab wie „fixture-serif-400.woff2“.'
+	);
+	// The refusal keeps the drop target open, and points the field at it.
+	await expect(page.getByTestId('branding-font-files')).toHaveAttribute('aria-invalid', 'true');
+});
+
 async function currentBranding() {
 	const [row] = await db.select().from(setting).where(eq(setting.key, 'branding'));
 	return (row?.value ?? {}) as { logoStorageKey?: string | null };

@@ -1,10 +1,11 @@
-import { Resolver } from 'node:dns/promises';
-import { isIP } from 'node:net';
 import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { oauthClient, oauthGrant } from '../db/schema';
 import { OAuthError } from './errors';
-import { fetchPinned, isPublicAddress, type PinnedResponse } from './fetch-guard';
+import { guardedGet, type GuardedFetchOptions, type PinnedResponse } from './fetch-guard';
+
+// Where they lived before fonts needed them too; importers keep this path.
+export { guardedGet, resolveAll, type GuardedFetchOptions } from './fetch-guard';
 
 export type DocumentResponse = PinnedResponse;
 
@@ -21,94 +22,11 @@ export interface ResolvedClient {
 	redirectUris: string[];
 }
 
-export interface GuardedFetchOptions {
-	fetchDocument?: (url: URL, address: string) => Promise<DocumentResponse>;
-	resolveHost?: (host: string) => Promise<string[]>;
-}
-
 type ResolveOptions = GuardedFetchOptions & { now?: Date };
 
 /** The cache lifetime a document asks for, kept between five minutes and a day. */
 const MIN_CACHE_MS = 5 * 60_000;
 const MAX_CACHE_MS = 24 * 60 * 60_000;
-
-/** A resolver that answers slowly is refused like a slow document. */
-const LOOKUP_TIMEOUT_MS = 3000;
-
-/**
- * Every address of `host`, in both families. Asked of the nameservers directly
- * rather than through `dns.lookup`: that call runs on libuv's four-thread pool
- * and cannot be cancelled, so four slow lookups, which anyone can cause by
- * naming a client_id on a slow nameserver, would hold up every file read and
- * every other lookup in the process long after their own timeout. The price is
- * that `/etc/hosts` is not read: a client's host must be in the DNS.
- *
- * `servers` exists for the tests, which run a nameserver of their own.
- */
-export async function resolveAll(
-	host: string,
-	opts: { servers?: string[]; timeoutMs?: number } = {}
-): Promise<string[]> {
-	// A resolver looks an address up as if it were a name; `lookup` returned it.
-	if (isIP(host)) return [host];
-
-	const resolver = new Resolver({ timeout: 1000, tries: 2 });
-	if (opts.servers) resolver.setServers(opts.servers);
-	// One deadline for both questions and every retry: `cancel` rejects what is
-	// still outstanding.
-	const deadline = setTimeout(() => resolver.cancel(), opts.timeoutMs ?? LOOKUP_TIMEOUT_MS);
-	// A host with addresses in one family only is ordinary; any other failure
-	// of either question refuses the host, since the family that failed is the
-	// one whose addresses went unchecked.
-	const orNone = (cause: NodeJS.ErrnoException): string[] => {
-		if (cause.code === 'ENODATA') return [];
-		throw cause;
-	};
-	try {
-		const [v4, v6] = await Promise.all([
-			resolver.resolve4(host).catch(orNone),
-			resolver.resolve6(host).catch(orNone)
-		]);
-		return [...v4, ...v6];
-	} finally {
-		clearTimeout(deadline);
-		resolver.cancel();
-	}
-}
-
-/**
- * GETs a document on a stranger's behalf: every address the host resolves to
- * must be public before any connection is made, and the connection goes to
- * the address that was checked. A non-200 answer is a throw too. The message
- * is for the log only; callers answer with a refusal of their own.
- */
-export async function guardedGet(
-	url: URL,
-	opts: GuardedFetchOptions = {}
-): Promise<DocumentResponse> {
-	let addresses: string[];
-	try {
-		addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
-	} catch (cause) {
-		// A host that does not resolve is the client's problem, said as one, not a 500.
-		throw new Error(`host could not be resolved: ${(cause as Error).message}`);
-	}
-	if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
-		throw new Error(`host does not resolve to public addresses only: ${addresses.join(', ')}`);
-	}
-
-	let response: DocumentResponse;
-	try {
-		response = await (opts.fetchDocument ?? ((target, address) => fetchPinned(target, address)))(
-			url,
-			addresses[0]!
-		);
-	} catch (cause) {
-		throw new Error(`document could not be fetched: ${(cause as Error).message}`);
-	}
-	if (response.status !== 200) throw new Error(`document answered ${response.status}`);
-	return response;
-}
 
 /**
  * The client a Client ID Metadata Document describes (operations spec

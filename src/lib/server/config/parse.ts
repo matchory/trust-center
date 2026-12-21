@@ -182,6 +182,12 @@ export interface AppConfig {
 	api: { enabled: boolean };
 	/** SCIM provisioning at `/auth/scim`; off, its paths answer 404. */
 	scim: { enabled: boolean };
+	/**
+	 * The branding page's Google Fonts picker, which has this server fetch the
+	 * family list and a chosen family's files from Google. Off, the server
+	 * makes no request to Google and the page offers upload only.
+	 */
+	googleFonts: { enabled: boolean };
 	/** Agents through OAuth and MCP; `enabled` gates `/mcp` and its resource metadata. */
 	mcp: {
 		enabled: boolean;
@@ -477,6 +483,13 @@ function buildSchema(compiledLocales: readonly string[]) {
 			// SCIM provisioning at /auth/scim, part of sign-in and no part of the
 			// API, so neither switch above reaches it.
 			SCIM_ENABLED: booleanFlag,
+			// On by default, unlike the switches above: it serves nothing, and only
+			// the console's branding page ever asks Google for anything. Off for a
+			// deployment whose server must not reach out at all.
+			GOOGLE_FONTS_ENABLED: z.preprocess(
+				(value) => (value === '' || value === undefined ? 'true' : value),
+				z.enum(['true', 'false']).transform((value) => value === 'true')
+			),
 			// How long an agent outlives its person's last sign-in. A refresh past
 			// it is refused, so a demotion or removal at the IdP reaches the agent
 			// within this window even without SCIM.
@@ -713,6 +726,7 @@ export function parseConfig(
 		apiRateLimitPerMinute: parsed.API_RATE_LIMIT_PER_MINUTE,
 		api: { enabled: parsed.API_ENABLED },
 		scim: { enabled: parsed.SCIM_ENABLED },
+		googleFonts: { enabled: parsed.GOOGLE_FONTS_ENABLED },
 		mcp: {
 			enabled: parsed.MCP_ENABLED,
 			agentSignInMaxAgeDays: parsed.AGENT_SIGNIN_MAX_AGE_DAYS,

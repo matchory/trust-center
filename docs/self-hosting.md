@@ -121,6 +121,7 @@ refusal is recorded in the audit log.
 | `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the MCP server (`/mcp`). Off, `/mcp` and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `API_ENABLED` is on. See "Agents and MCP". |
 | `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API, and lets API clients (service principals, registered under **API clients**) obtain tokens and call it. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
 | `SCIM_ENABLED` | no | `false` | Serves SCIM provisioning at `/auth/scim`, so your identity provider can switch staff off and on. Off, its paths answer 404. Independent of the two switches above. See §15. |
+| `GOOGLE_FONTS_ENABLED` | no | `true` | Offers the Google Fonts picker on the branding page, for which this server fetches Google's family list and a chosen family's files. Off, the server never contacts Google and typefaces are uploaded only. Visitors' browsers never contact Google either way. See "Typeface". |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute through MCP. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
@@ -878,17 +879,43 @@ it did. The settings screen shows the same messages as a warning ("This theme
 needs attention") until the colours are corrected; it does not change anything
 on its own.
 
-### Typeface files
+### Typeface
 
-Upload up to five files, one per weight: 300, 400, 500, 600 and 700. Each must be
-a `woff2`, `woff`, `ttf` or `otf` file of at most 1 MB; the type is read from
-the file's own bytes, not its name. **Weight 400 is required** once you upload
-any weight; a weight you leave out is drawn with the nearest one you uploaded.
+Choose a family from **Google Fonts**, or upload the font files yourself.
 
-The files are served from your own deployment (`/api/branding/font/{weight}`),
-cached long under an address that changes with each new upload, so no
-visitor's browser contacts a font service. **You need a licence for web use of every file you upload.** A
-desktop licence usually does not cover serving the file to browsers.
+**Google Fonts.** The picker lists Google's open-source families. When you
+save a choice, this server downloads the family's upright faces in the weights
+the portal uses (300 to 700, as far as the family has them) and stores them like
+uploaded files; the settings page then shows a sample from those copies. The
+family list is fetched once a day. If this server cannot reach Google, the
+picker offers the fifty most used families from a list bundled with the
+release, and a download that fails says so; upload the files instead. The
+server's requests go to `fonts.google.com`, `fonts.googleapis.com` and
+`fonts.gstatic.com`, and only to addresses it has checked are public. The
+console and the portal themselves never contact Google. Set
+`GOOGLE_FONTS_ENABLED=false` for a server that must not reach out at all: the
+picker then disappears and upload is the only way.
+
+**Upload.** Drop any number of `woff2`, `woff`, `ttf` or `otf` files at once,
+each at most 1 MB, up to twelve per typeface. Each file's weight and style are
+read from the file itself (`OS/2` and, for a variable font, its `wght` axis),
+so a variable font covers its whole weight range and an italic is used for
+italic text. A file whose weight cannot be read, or that covers a weight and
+style another file already covers, is refused with a sentence saying which.
+**One file must cover weight 400, upright**: the portal sets its text in it. A
+weight without a file of its own is drawn with the nearest one there is.
+Uploaded files join those already uploaded; they replace a Google Fonts family.
+
+Each face has its own remove button, and "Use the product's typeface" removes
+them all. The face that covers 400 can only go last.
+
+The files are served from your own deployment (`/api/branding/font/{face}`),
+cached long under an address that changes with each new file, so no visitor's
+browser contacts a font service. **You need a licence for web use of every file
+you upload.** A desktop licence usually does not cover serving the file to
+browsers. Google Fonts families are published under licences that allow it
+(the SIL Open Font License, the Apache License or the Ubuntu Font Licence), and
+the settings page names the one that applies.
 
 ### Security contact and `security.txt`
 
@@ -1055,7 +1082,9 @@ Postgres is down would restart every replica at once, which cures nothing.
   carry no personal data by design (§11).
 - **No third-party requests from the portal.** No CDN, no web fonts, no
   analytics. A Content-Security-Policy with every source at `'self'` and no
-  `unsafe-inline` makes the browser enforce it.
+  `unsafe-inline` makes the browser enforce it. A typeface chosen from Google
+  Fonts is downloaded by the server once, when it is saved, and served from
+  your deployment like an uploaded one (`GOOGLE_FONTS_ENABLED`).
 - **No cookies for public visitors.** The product sets exactly two session
   cookies, both after someone signs in and neither on a public page: the staff
   session, which the `__Host-` prefix requires be scoped to the whole site, and

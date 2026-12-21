@@ -14,7 +14,14 @@ import {
 import { getConfig } from '#lib/server/config/index.ts';
 import { securityTxtExpiry } from '#lib/server/content/security-txt.ts';
 import { themeIssues, type ThemeIssue } from '#lib/server/content/theme.ts';
-import { applyThemeAssets, discard } from '#lib/server/content/theme-assets.ts';
+import { googleFontList } from '#lib/server/content/google-fonts.ts';
+import {
+	applyThemeAssets,
+	discard,
+	MAX_FONT_BYTES,
+	withoutFace,
+	type FontRefusal
+} from '#lib/server/content/theme-assets.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { setting } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
@@ -51,7 +58,16 @@ export const load: PageServerLoad = async () => {
 		issues: themeIssues(branding).map(issueView),
 		// The server's own limit, so the page can refuse a logo that is too large
 		// before it is sent rather than after.
-		maxUploadBytes: getConfig().maxUploadBytes
+		maxUploadBytes: getConfig().maxUploadBytes,
+		maxFontBytes: MAX_FONT_BYTES,
+		// Not awaited: the page renders at once and the picker fills in when the
+		// list arrives. A cold list is a fetch of about 3 MB from Google, and a
+		// deployment that cannot reach Google waits for the timeout.
+		googleFontsEnabled: getConfig().googleFonts.enabled,
+		googleFonts: googleFontList().then((list) => ({
+			live: list.live,
+			families: list.families.map(({ family, category }) => ({ family, category }))
+		}))
 	};
 };
 
@@ -91,15 +107,17 @@ const changedFields = (after: Branding, before: Branding) =>
 
 /**
  * The version a form was loaded with: the row's `updated_at`, empty for "no
- * row yet". A submission without the field (a script) writes unconditionally,
- * as the setting did before versions existed.
+ * row yet". Undefined, read as stale, for a submission without the field or
+ * with one that is not a date: every form of the page sends it, so either is
+ * a form this page did not render, and writing it unconditionally could
+ * overwrite a save it never saw.
  */
 function expectedVersion(form: FormData): Date | null | undefined {
-	if (!form.has('version')) return undefined;
-	const value = String(form.get('version'));
+	const value = form.get('version');
+	if (typeof value !== 'string') return undefined;
 	if (value === '') return null;
 	const date = new Date(value);
-	return Number.isNaN(date.getTime()) ? new Date(0) : date;
+	return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
 const stale = () => fail<AdminActionFailure>(409, { field: 'version', message: 'stale' });
@@ -115,6 +133,8 @@ export const actions: Actions = {
 	save: async (event) => {
 		const { request, locals } = event;
 		const form = await request.formData();
+		const expected = expectedVersion(form);
+		if (expected === undefined) return stale();
 		const db = getDb();
 		const current = await getBranding(db);
 
@@ -180,7 +200,7 @@ export const actions: Actions = {
 
 		let updatedAt: Date | null;
 		try {
-			updatedAt = await setBranding(db, branding, { expectedUpdatedAt: expectedVersion(form) });
+			updatedAt = await setBranding(db, branding, { expectedUpdatedAt: expected });
 		} catch (cause) {
 			await discard(written);
 			throw cause;
@@ -217,6 +237,8 @@ export const actions: Actions = {
 		const form = await event.request.formData();
 		const slot = z.enum(['logo', 'logoDark']).safeParse(form.get('variant'));
 		if (!slot.success) return fail<AdminActionFailure>(400, { field: 'variant' });
+		const expected = expectedVersion(form);
+		if (expected === undefined) return stale();
 
 		const db = getDb();
 		const current = await getBranding(db);
@@ -231,7 +253,7 @@ export const actions: Actions = {
 		// Not a save of the page, so security.txt is not renewed (the page says a
 		// save renews it).
 		const updatedAt = await setBranding(db, branding, {
-			expectedUpdatedAt: expectedVersion(form),
+			expectedUpdatedAt: expected,
 			renew: false
 		});
 		if (updatedAt === null) return stale();
@@ -251,5 +273,51 @@ export const actions: Actions = {
 		// would drop the unsaved edits in the rest of the form: the new version,
 		// which is also its last-saved line.
 		return { removed: slot.data, updatedAt };
+	},
+
+	/**
+	 * Removes one face of the typeface (`face`, its key), or every face
+	 * (`all`), from a button beside it, without saving the rest of the form;
+	 * recorded as a logo's removal is. Refused when what is left would have no
+	 * face for the portal's body text.
+	 */
+	removeFont: async (event) => {
+		const form = await event.request.formData();
+		const key = form.get('face');
+		if (typeof key !== 'string' || key === '') {
+			return fail<AdminActionFailure>(400, { field: 'face' });
+		}
+		const expected = expectedVersion(form);
+		if (expected === undefined) return stale();
+
+		const db = getDb();
+		const current = await getBranding(db);
+		const outcome = withoutFace(current, key);
+		// Already gone, from a double submit or a stale tab: nothing happened.
+		if (outcome === null) return { removedFace: key };
+		if (!('removed' in outcome)) return fail<FontRefusal>(400, outcome);
+
+		const branding: Branding = {
+			...current,
+			fontFaces: outcome.fontFaces,
+			googleFont: outcome.googleFont
+		};
+		const updatedAt = await setBranding(db, branding, {
+			expectedUpdatedAt: expected,
+			renew: false
+		});
+		if (updatedAt === null) return stale();
+		await discard(outcome.removed.map((face) => face.storageKey));
+
+		await recordEvent(db, {
+			action: 'settings.branding.updated',
+			actor: { type: 'staff', id: event.locals.staff!.id },
+			subjectType: 'setting',
+			subjectId: 'branding',
+			ip: clientIp(event) ?? undefined,
+			meta: { changed: changedFields(branding, current), logoReplaced: false }
+		});
+
+		return { removedFace: key, updatedAt };
 	}
 };
