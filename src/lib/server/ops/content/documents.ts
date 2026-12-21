@@ -9,6 +9,7 @@ import {
 	addDocumentFile,
 	createDocument,
 	deleteDocument,
+	lockDocumentLinks,
 	deleteDocumentFile,
 	getDocumentForAdmin,
 	listDocumentsForAdmin,
@@ -485,7 +486,10 @@ export const deleteDocumentOp = defineOperation({
 		// The ladder `DOC-TAKEDOWN-IS-DELETE` put on the console, enforced here
 		// rather than only in the markup: a published document must be taken
 		// down before it can be destroyed, because this deletes every stored
-		// file and leaves the audit trail with nothing left to name.
+		// file and leaves the audit trail with nothing left to name. The rows the
+		// delete sets to null are locked first, in the order their own writers
+		// take them (`lockDocumentLinks`).
+		await lockDocumentLinks(ctx.db, input.id);
 		const [row] = await ctx.db
 			.select({ status: document.status })
 			.from(document)

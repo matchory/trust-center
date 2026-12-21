@@ -6,11 +6,13 @@ import { recordEvent, type AuditActor } from '../audit';
 import type { Db } from '../db';
 import { documentCategories } from './categories';
 import {
+	certification,
 	document,
 	documentCategory,
 	documentCategoryTranslation,
 	documentFile,
-	documentTranslation
+	documentTranslation,
+	postureStatement
 } from '../db/schema';
 import type { Confirmation } from '../ops/define';
 
@@ -418,6 +420,34 @@ export async function updateDocument(
  * that are gone. Deleted after it, a store that fails leaves an object no row
  * names, which the storage sweep collects.
  */
+/**
+ * Locks, in id order, every row the document's delete will change through a
+ * `set null` foreign key: the posture statements and certifications that link
+ * it. Called before the document's own row is locked.
+ *
+ * Without it the delete's cascade updates those rows in whatever order the
+ * scan meets them, while posture and certification writers lock their whole
+ * list in id order (`lockedOrder`): with two or more rows linking the
+ * document, the two could each hold a row the other waits for (40P01). Taken
+ * in id order, before the document, both follow one order. A writer that sets
+ * a link to this document checks it under a key-share lock, which waits for
+ * the delete's lock on the document, so that lock comes last here.
+ */
+export async function lockDocumentLinks(db: Db, id: string): Promise<void> {
+	await db
+		.select({ id: postureStatement.id })
+		.from(postureStatement)
+		.where(eq(postureStatement.linkDocumentId, id))
+		.orderBy(asc(postureStatement.id))
+		.for('update');
+	await db
+		.select({ id: certification.id })
+		.from(certification)
+		.where(eq(certification.certificateDocumentId, id))
+		.orderBy(asc(certification.id))
+		.for('update');
+}
+
 export async function deleteDocument(
 	db: Db,
 	input: {

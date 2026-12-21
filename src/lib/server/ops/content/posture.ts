@@ -130,11 +130,13 @@ const isHttpsUrl = (raw: string) => {
  * Every statement, locked, in the order the console and the home page show
  * (position, then slug).
  *
- * Statements have no parent row whose lock could stand for the list, so a
- * write that depends on the whole list (a reorder, a publish counting the
- * home page's places) locks every row. It takes them in id order, which no
- * write changes: two such writes queue on the same first row, and every other
- * write holds one row at most, so nothing can close a cycle with them. What
+ * Statements have no parent row whose lock could stand for the list, so every
+ * write that changes what the home page shows (a reorder, a publish counting
+ * its places, a withdrawal and a delete, which date the statements that stay)
+ * locks every row. It takes them in id order, which no write changes: two
+ * such writes queue on the same first row, every other posture write holds
+ * one row at most, and a document's delete takes the statements linking it in
+ * the same order (`lockDocumentLinks`), so nothing can close a cycle with them. What
  * row locks cannot hold back is a statement created meanwhile: created
  * unpublished, it takes no place, and a reorder that does not name it is
  * refused as a precondition until the list is read again.
@@ -307,9 +309,10 @@ export const updatePostureOp = defineOperation({
 		}),
 	output: postureAdmin,
 	current: async (ctx, input) => {
-		// A publish counts the home page's places, so the decision reads them
-		// under the locks `run` then holds in the same transaction. Only a
-		// publish: an edit of a statement already shown locks its own row.
+		// A publish counts the home page's places and a withdrawal dates the
+		// statements that stay, so either reads them under the locks `run` then
+		// holds in the same transaction (see `flipsHome`). Any other edit locks
+		// its own row only.
 		const order = (await flipsHome(ctx.db, input)) ? await lockedOrder(ctx.db) : [];
 		const [row] = await ctx.db
 			.select({

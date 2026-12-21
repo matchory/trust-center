@@ -28,6 +28,8 @@ let closeTwo: () => Promise<void>;
 let holder: Db;
 let closeHolder: () => Promise<void>;
 let staffId: string;
+const APPLICATION = `posture-lock-${crypto.randomUUID().slice(0, 8)}`;
+const categories: string[] = [];
 const ids: string[] = [];
 
 beforeAll(async () => {
@@ -42,16 +44,24 @@ beforeAll(async () => {
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'posture-lock-'))
 	});
-	const url = process.env.TEST_DATABASE_URL!;
-	({ db: one, close: closeOne } = createDb(url));
-	({ db: two, close: closeTwo } = createDb(url));
-	({ db: holder, close: closeHolder } = createDb(url));
+	// Tagged, so `waiting` counts this file's backends only: a file running
+	// beside it cannot make `until` return early.
+	const url = new URL(process.env.TEST_DATABASE_URL!);
+	url.searchParams.set('application_name', APPLICATION);
+	({ db: one, close: closeOne } = createDb(url.href));
+	({ db: two, close: closeTwo } = createDb(url.href));
+	({ db: holder, close: closeHolder } = createDb(url.href));
 	staffId = await seedStaff(one);
 });
 
 afterAll(async () => {
-	const { postureStatement, staffUser } = await import('../../src/lib/server/db/schema');
+	const { documentCategory, postureStatement, staffUser } =
+		await import('../../src/lib/server/db/schema');
 	if (ids.length > 0) await one.delete(postureStatement).where(inArray(postureStatement.id, ids));
+	// A category's documents go with it; none is left that a statement links.
+	if (categories.length > 0) {
+		await one.delete(documentCategory).where(inArray(documentCategory.id, categories));
+	}
 	await one.delete(staffUser).where(inArray(staffUser.id, [staffId]));
 	await closeHolder();
 	await closeTwo();
@@ -102,12 +112,11 @@ async function arrangement() {
 	};
 }
 
-/** Backends waiting on a lock in a statement on `posture_statement`. */
+/** This file's backends waiting on a lock. */
 async function waiting(): Promise<number> {
 	const rows = await one.execute<{ n: string }>(sql`
 		SELECT count(*)::text AS n FROM pg_stat_activity
-		WHERE wait_event_type = 'Lock'
-		  AND query ILIKE '%"posture_statement"%'`);
+		WHERE wait_event_type = 'Lock' AND application_name = ${APPLICATION}`);
 	return Number(rows[0]?.n ?? 0);
 }
 
@@ -250,5 +259,62 @@ it('a delete of a published statement and a withdrawal at once never deadlock', 
 		expectNoDeadlock(results);
 		expect(results.every((result) => result.status === 'fulfilled')).toBe(true);
 		await unpublish([b!, c!]);
+	}
+});
+
+// The interleaving the old order deadlocked on: a withdrawal of a holds a and
+// dates the shown rows; b is held, so it waits there, and a second withdrawal
+// takes c, which the first still needs. Whether the first met c before b
+// depends on the heap's order, so under the old locking this reproduces only
+// in the rounds where it does; the case stays as the guard either way.
+it('two withdrawals around a held row never deadlock', async () => {
+	const run = await ops();
+	for (let round = 0; round < 5; round++) {
+		const [a, b, c] = await threeShown();
+		const [first, second] = [await withdrawInput(a!), await withdrawInput(c!)];
+		const results = await interleaved(
+			b!,
+			() => run(one, 'posture.update', first),
+			() => run(two, 'posture.update', second)
+		);
+		expectNoDeadlock(results);
+		expect(results.every((result) => result.status === 'fulfilled')).toBe(true);
+		await unpublish([a!, b!, c!]);
+	}
+});
+
+// A document's delete sets every statement that links it to no link
+// (`set null`). It takes those statements in id order before its own row
+// (`lockDocumentLinks`), as a reorder takes every statement; the cascade's
+// own scan order could cycle with the reorder's.
+it('a document delete and a reorder at once never deadlock', async () => {
+	const run = await ops();
+	const { createCategory, createDocument } = await import('../../src/lib/server/content/documents');
+	const { postureStatement } = await import('../../src/lib/server/db/schema');
+	const categoryId = await createCategory(one, {
+		slug: `lock-${crypto.randomUUID()}`,
+		position: 0
+	});
+	categories.push(categoryId);
+	for (let round = 0; round < 5; round++) {
+		const documentId = await createDocument(one, {
+			slug: `lock-${crypto.randomUUID()}`,
+			categoryId
+		});
+		const linked = await threeShown();
+		await one
+			.update(postureStatement)
+			.set({ linkKind: 'document', linkDocumentId: documentId })
+			.where(inArray(postureStatement.id, linked));
+		const now = await arrangement();
+		const shown = [...now.shown].reverse();
+		const results = await interleaved(
+			linked[1]!,
+			() => run(one, 'posture.reorder', { shown, hidden: now.hidden }),
+			() => run(two, 'documents.delete', { id: documentId })
+		);
+		expectNoDeadlock(results);
+		expect(results.every((result) => result.status === 'fulfilled')).toBe(true);
+		await unpublish(linked);
 	}
 });

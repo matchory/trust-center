@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import {
 	SHOWN_CONTROL_STATUSES,
 	type ControlStatus,
@@ -331,18 +331,47 @@ export async function setControlTranslation(
 		});
 }
 
-/** Replaces the evidence set wholesale — the form submits the complete list. */
+/**
+ * Sets the evidence to the complete list the form submits, by difference:
+ * only the links that go are deleted, only the new ones inserted.
+ *
+ * Deleting every link and inserting them again deadlocked against a document's
+ * delete: this call held the old (control, document) row it had deleted and
+ * waited for the document's key-share lock (the re-insert's foreign-key check),
+ * while the document's delete held the document and its cascade waited for
+ * that very row. Left alone, a link that stays takes no lock and no check, so
+ * neither waits on the other in both directions.
+ */
 export async function setControlEvidence(
 	db: Db,
 	controlId: string,
 	documentIds: readonly string[]
 ): Promise<void> {
 	await db.transaction(async (tx) => {
-		await tx.delete(controlEvidence).where(eq(controlEvidence.controlId, controlId));
-		if (documentIds.length > 0) {
+		const wanted = [...new Set(documentIds)];
+		await tx
+			.delete(controlEvidence)
+			.where(
+				wanted.length > 0
+					? and(
+							eq(controlEvidence.controlId, controlId),
+							notInArray(controlEvidence.documentId, wanted)
+						)
+					: eq(controlEvidence.controlId, controlId)
+			);
+		const kept = new Set(
+			(
+				await tx
+					.select({ documentId: controlEvidence.documentId })
+					.from(controlEvidence)
+					.where(eq(controlEvidence.controlId, controlId))
+			).map((row) => row.documentId)
+		);
+		const added = wanted.filter((documentId) => !kept.has(documentId));
+		if (added.length > 0) {
 			await tx
 				.insert(controlEvidence)
-				.values(documentIds.map((documentId) => ({ controlId, documentId })));
+				.values(added.map((documentId) => ({ controlId, documentId })));
 		}
 	});
 }
