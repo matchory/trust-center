@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { guarded, guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import ApiClientScopes from '#lib/components/admin/ApiClientScopes.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -18,6 +19,14 @@
 	let { data, form }: PageProps = $props();
 
 	let principal = $derived(data.principal);
+	/**
+	 * The saved name through a derived of its own: `Input` keeps a typed value
+	 * only until the expression feeding it is read again, and `principal` is a
+	 * new object after every submit on this page (disabling, a credential's
+	 * forms), which would put the saved name back over an edit not saved yet.
+	 * A string compares equal to itself, so an unchanged name moves nothing.
+	 */
+	let savedName = $derived(principal.name);
 
 	const day = (value: Date | null) => (value ? formatDay(value, data.locale) : null);
 
@@ -167,7 +176,7 @@
 						name="name"
 						required
 						maxlength={100}
-						value={principal.name}
+						value={savedName}
 					/>
 				</Field>
 
@@ -186,6 +195,7 @@
 					selected={principal.scopes}
 					labels={data.labels}
 					selectedLabels={principal.labelIds}
+					labelsHref={localizePath('/admin/labels', data.locale)}
 					error={failed('scopes') ? m.admin_api_client_strong_unconfirmed() : null}
 				/>
 
@@ -231,12 +241,19 @@
 								m.admin_api_client_no_sign_in()}
 						</span>
 						{#if !credential.revokedAt}
-							<form method="POST" action="?/revoke" use:enhance={guardSubmit} class="ml-auto">
-								<input type="hidden" name="credentialId" value={credential.id} />
-								<Button size="sm" data-testid="credential-revoke-{credential.id}">
-									{m.admin_revoke()}
-								</Button>
-							</form>
+							<div class="ml-auto">
+								<ConfirmAction
+									action="?/revoke"
+									size="sm"
+									testId="credential-revoke-{credential.id}"
+									label={m.admin_revoke()}
+									sentence={m.admin_api_client_revoke_confirm()}
+								>
+									{#snippet fields()}
+										<input type="hidden" name="credentialId" value={credential.id} />
+									{/snippet}
+								</ConfirmAction>
+							</div>
 						{/if}
 					</li>
 				{/each}
