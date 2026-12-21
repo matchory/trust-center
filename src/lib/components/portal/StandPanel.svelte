@@ -73,7 +73,9 @@
 	<dl data-testid="certifications">
 		{#each certifications as item (item.id)}
 			{@const validity = VALIDITY_PILL[fileValidity(item)]}
-			<div data-testid="certification-{item.slug}" class={ROW}>
+			<!-- The id is the address the console links to ("Im Portal ansehen"):
+			     a certification has no page of its own. -->
+			<div id="certification-{item.slug}" data-testid="certification-{item.slug}" class={ROW}>
 				<dt class="font-medium">{item.framework}</dt>
 				<dd class={SENTENCE}>
 					<!-- No issuer, no auditor to name: "Audited by ." would be false. -->

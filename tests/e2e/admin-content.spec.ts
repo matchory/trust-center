@@ -127,15 +127,14 @@ test('an admin can publish a certification and see its badge on the landing page
 	await gotoAdmin(page, '/de/admin/certifications/new');
 	// The address is made from the framework: `iso-iec-27001-2022-<suffix>`.
 	await page.getByTestId('certification-framework').fill(`ISO/IEC 27001:2022 ${suffix}`);
+	await page.getByTestId('certification-scope').fill('Betrieb der Plattform');
 	await page.getByTestId('certification-issuer').fill('TÜV Süd');
-	await page.getByTestId('certification-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/certifications\/[0-9a-f-]{36}$/);
+	// The scope given on create is the German one.
+	await expect(page.getByTestId('translation-scope-de')).toHaveValue('Betrieb der Plattform');
 
-	await page.getByTestId('translation-scope-de').fill('Betrieb der Plattform');
-	await submitAndWait(page, 'translation-save', '?/saveTranslations');
-
-	await page.getByTestId('certification-published').check();
-	await submitAndWait(page, 'certification-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 
 	await page.goto('/de');
 	await expect(page.getByTestId(`certification-iso-iec-27001-2022-${suffix}`)).toBeVisible();
@@ -157,7 +156,7 @@ test('a certificate document that no longer exists is refused beside its field',
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/certifications/new');
 	await page.getByTestId('certification-framework').fill(`SOC 2 ${suffix}`);
-	await page.getByTestId('certification-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/certifications\/[0-9a-f-]{36}$/);
 
 	// The option a page loaded before its document was deleted.
@@ -167,7 +166,9 @@ test('a certificate document that no longer exists is refused beside its field',
 		select.append(option);
 		(select as HTMLSelectElement).value = option.value;
 	});
-	await submitAndWait(page, 'certification-save-meta', '?/saveMeta');
+	// A pick made by script does not fire `change`, so the bar is told.
+	await page.getByTestId('certification-document').dispatchEvent('change');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 
 	await expect(
 		page

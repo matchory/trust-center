@@ -1,144 +1,260 @@
 <script lang="ts">
-	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
-	import SlugField from '#lib/components/admin/SlugField.svelte';
-	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
-	import Button from '#lib/components/ui/Button.svelte';
+	import { certificationShownIn, certificationState } from '#lib/admin/certifications.ts';
+	import { nameOf } from '#lib/admin/names.ts';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
+	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
+	import AddressPanel from '#lib/components/admin/editor/AddressPanel.svelte';
+	import DeletePanel from '#lib/components/admin/editor/DeletePanel.svelte';
+	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
+	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
+	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
-	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
-	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
-	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import { endonym, languageName, localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { PORTAL_CACHE_SECONDS } from '#lib/portal/cache.ts';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	const formId = 'certification-form';
+	let dirty = $state(false);
 
 	const translationFor = (locale: string) =>
 		data.certification.translations.find((translation) => translation.locale === locale) ?? null;
 
 	const completenessFor = (locale: string) => {
-		const translation = translationFor(locale);
-		const fields = [translation?.scope];
+		const fields = [translationFor(locale)?.scope];
 		return { missing: fields.filter((field) => !field).length, total: fields.length };
 	};
 
 	/** `<input type="date">` wants YYYY-MM-DD, and only ever means a UTC day here. */
 	const dateValue = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : '');
+
+	const savedScopes = $derived(
+		data.certification.translations.map((translation) => translation.locale)
+	);
+	const shownIn = $derived(certificationShownIn(savedScopes, data.locales, data.defaultLocale));
+	const contentState = $derived(certificationState(data.certification.published, shownIn));
+
+	// The scopes typed but not yet saved, so the save button names what saving
+	// does: a published certification given its first scope comes onto the
+	// portal. A blank one changes nothing, as `set_translations` skips it.
+	// Forgotten whenever the form is clean again, after a save or a discard.
+	let typedScopes = $state<Record<string, string>>({});
+	$effect(() => {
+		if (!dirty) typedScopes = {};
+	});
+	const shownAfterSave = $derived(
+		certificationShownIn(
+			[
+				...savedScopes,
+				...Object.entries(typedScopes)
+					.filter(([, value]) => value.trim())
+					.map(([locale]) => locale)
+			],
+			data.locales,
+			data.defaultLocale
+		)
+	);
+
+	const languages = (locales: readonly string[]) =>
+		new Intl.ListFormat(data.locale, { type: 'conjunction' }).format(
+			locales.map((locale) => languageName(locale, data.locale))
+		);
+
+	const sentence = $derived.by(() => {
+		if (!data.certification.published) return m.admin_certification_unpublished();
+		const language = languageName(data.defaultLocale, data.locale);
+		if (shownIn.length === 0) return m.admin_certification_not_shown({ language });
+		if (shownIn.length < data.locales.length) {
+			return m.admin_certification_partly_shown({ languages: languages(shownIn), language });
+		}
+		return m.admin_certification_live({ seconds: PORTAL_CACHE_SECONDS });
+	});
+	const saveLabel = $derived(
+		data.certification.published && shownAfterSave.length > 0
+			? m.admin_save_and_publish_live()
+			: m.admin_save()
+	);
+
+	const fieldLabels = $derived({
+		slug: m.admin_slug(),
+		framework: m.admin_framework(),
+		issuer: m.admin_issuer(),
+		validFrom: m.admin_valid_from(),
+		validUntil: m.admin_valid_until(),
+		certificateDocumentId: m.admin_certificate(),
+		...Object.fromEntries(
+			data.locales.map((locale) => [`scope.${locale}`, `${m.admin_scope()} (${endonym(locale)})`])
+		)
+	});
+
+	const deleteText = $derived(
+		(contentState === 'hidden'
+			? m.admin_certification_delete_confirm
+			: data.certification.published
+				? m.admin_certification_delete_confirm_live
+				: m.admin_certification_delete_confirm)({ name: data.certification.framework })
+	);
+
+	const tooLong = (locale: string) =>
+		form?.field === 'scope' && form?.locale === locale && form?.message === 'too-long';
 </script>
 
-<PageHeader title={data.certification.framework} />
-
-<!-- Either form refused because the record changed since this page loaded:
-     a person's edit, or their agent's, landed first. -->
+<!-- Any of the editor's forms refused because the record changed since this
+     page loaded: a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
-<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
-	<input
-		type="hidden"
-		name="expectedUpdatedAt"
-		value={data.certification.updatedAt.toISOString()}
-	/>
-	<Panel>
-		<div class="grid gap-3">
-			<SlugField value={data.certification.slug} {form} />
+<EditorShell
+	title={data.breadcrumb}
+	state={contentState}
+	meta={data.certification.issuer}
+	portalHref={data.portalHref}
+	{formId}
+	{fieldLabels}
+	{saveLabel}
+	bind:dirty
+>
+	{#snippet main()}
+		<form id={formId} method="POST" action="?/save" use:enhance={guardSubmit} class="grid gap-6">
+			<!-- The version this page loaded: saving over a newer one is refused
+			     rather than silently overwriting it (operations spec §Operations). -->
+			<input
+				type="hidden"
+				name="expectedUpdatedAt"
+				value={data.certification.updatedAt.toISOString()}
+			/>
 
-			<Field label={m.admin_framework()}>
-				<Input name="framework" value={data.certification.framework} />
-			</Field>
-
-			<Field label={m.admin_issuer()}>
-				<Input name="issuer" value={data.certification.issuer ?? ''} />
-			</Field>
-
-			<Field label={m.admin_valid_from()}>
-				<Input type="date" name="validFrom" value={dateValue(data.certification.validFrom)} />
-			</Field>
-
-			<Field label={m.admin_valid_until()}>
-				<Input type="date" name="validUntil" value={dateValue(data.certification.validUntil)} />
-			</Field>
-
-			<!-- The one way this field fails: the document was deleted after the page
-			     loaded, and the operation names the field (`foreignKeyFields`). -->
-			<Field
-				label={m.admin_certificate()}
-				error={form?.field === 'certificateDocumentId' ? m.admin_error_missing_document() : null}
-			>
-				<Select name="certificateDocumentId" data-testid="certification-document">
-					<option value="">—</option>
-					{#each data.documents as doc (doc.id)}
-						<option value={doc.id} selected={doc.id === data.certification.certificateDocumentId}>
-							{nameOf(doc.titles, data.locale, data.defaultLocale) ?? doc.slug}
-						</option>
-					{/each}
-				</Select>
-			</Field>
-
-			<label class="flex items-center gap-2 text-sm">
+			<!-- The framework is a name, the same in every language, so it sits above
+			     the language tabs rather than in them. -->
+			<div class="grid gap-1">
 				<input
-					type="checkbox"
-					name="published"
-					data-testid="certification-published"
-					checked={data.certification.published}
+					data-testid="certification-framework"
+					name="framework"
+					value={data.certification.framework}
+					required
+					aria-label={m.admin_framework()}
+					aria-invalid={form?.field === 'framework' || undefined}
+					placeholder={m.admin_framework()}
+					class="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-2xl text-ink placeholder:text-ink-faint hover:border-line focus:border-line-strong"
 				/>
-				{m.admin_published()}
-			</label>
+				{#if form?.field === 'framework'}
+					<p class="px-2 text-sm text-danger">{m.admin_error_required()}</p>
+				{/if}
+			</div>
 
-			<Button variant="primary" data-testid="certification-save-meta" class="justify-self-start">
-				{m.admin_save()}
-			</Button>
-		</div>
-	</Panel>
-</form>
+			<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
+				{#snippet children(locale)}
+					<div class="grid gap-3">
+						<Field label={m.admin_scope()}>
+							<Textarea
+								data-testid="translation-scope-{locale}"
+								name="scope.{locale}"
+								rows={3}
+								value={translationFor(locale)?.scope ?? ''}
+								oninput={(event) =>
+									(typedScopes[locale] = (event.currentTarget as HTMLTextAreaElement).value)}
+							/>
+						</Field>
+						{#if tooLong(locale)}
+							<p data-testid="translation-too-long-{locale}" class="text-sm text-danger">
+								{m.admin_translation_too_long({ locale: endonym(locale) })}
+							</p>
+						{/if}
+					</div>
+				{/snippet}
+			</LocaleTabs>
 
-<form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
-	<input
-		type="hidden"
-		name="expectedUpdatedAt"
-		value={data.certification.updatedAt.toISOString()}
-	/>
-	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
-		{#snippet children(locale)}
-			<Panel>
-				<div class="grid gap-3">
-					<Field label={m.admin_scope()}>
-						<Textarea
-							data-testid="translation-scope-{locale}"
-							name="scope.{locale}"
-							rows={3}
-							value={translationFor(locale)?.scope ?? ''}
+			<Panel title={m.admin_certificate()}>
+				<div class="grid gap-4">
+					<Field
+						label={m.admin_issuer()}
+						error={form?.field === 'issuer' ? m.admin_error_required() : null}
+					>
+						<Input
+							data-testid="certification-issuer"
+							name="issuer"
+							value={data.certification.issuer ?? ''}
 						/>
 					</Field>
 
-					{#if form?.field === 'scope' && form?.locale === locale}
-						<p class="text-sm text-danger">{m.admin_error_required()}</p>
-					{/if}
+					<div class="grid gap-4 sm:grid-cols-2">
+						<Field label={m.admin_valid_from()}>
+							<Input
+								data-testid="certification-valid-from"
+								type="date"
+								name="validFrom"
+								value={dateValue(data.certification.validFrom)}
+							/>
+						</Field>
+						<Field label={m.admin_valid_until()}>
+							<Input
+								data-testid="certification-valid-until"
+								type="date"
+								name="validUntil"
+								value={dateValue(data.certification.validUntil)}
+							/>
+						</Field>
+					</div>
+
+					<!-- The one way this field fails: the document was deleted after the
+					     page loaded, and the operation names the field (`foreignKeyFields`). -->
+					<Field
+						label={m.admin_certificate_document()}
+						hint={m.admin_certificate_document_hint()}
+						error={form?.field === 'certificateDocumentId'
+							? m.admin_error_missing_document()
+							: null}
+					>
+						<Select name="certificateDocumentId" data-testid="certification-document">
+							<option value="">{m.admin_certificate_document_none()}</option>
+							{#each data.documents as doc (doc.id)}
+								<option
+									value={doc.id}
+									selected={doc.id === data.certification.certificateDocumentId}
+								>
+									{nameOf(doc.titles, data.locale, data.defaultLocale) ?? doc.slug}
+									({tierLabel(doc.tier, 'list')})
+								</option>
+							{/each}
+						</Select>
+					</Field>
 				</div>
 			</Panel>
-		{/snippet}
-	</LocaleTabs>
+		</form>
+	{/snippet}
 
-	<Button variant="primary" data-testid="translation-save" class="mt-3">
-		{m.admin_save()}
-	</Button>
-</form>
+	{#snippet rail()}
+		<PublishPanel
+			{sentence}
+			publishing={!data.certification.published}
+			disabled={dirty}
+			expectedUpdatedAt={data.certification.updatedAt.toISOString()}
+		/>
 
-<form method="POST" action="?/remove" use:enhance={guardSubmit} class="mt-10">
-	<Button
-		variant="danger"
-		data-testid="certification-delete"
-		onclick={(event) => {
-			if (!confirm(m.admin_confirm_delete())) event.preventDefault();
-		}}
-	>
-		{m.admin_delete()}
-	</Button>
-</form>
+		<AddressPanel
+			url={data.address}
+			value={data.certification.slug}
+			{form}
+			published={data.certification.published}
+			{formId}
+		/>
+
+		<HistoryPanel
+			entries={data.history}
+			allHref={data.staff.role === 'admin'
+				? `${localizePath('/admin/audit', data.locale)}?subjectType=certification&subjectId=${data.certification.id}`
+				: null}
+			locale={data.locale}
+		/>
+
+		<DeletePanel label={m.admin_delete()} confirmText={deleteText} />
+	{/snippet}
+</EditorShell>
