@@ -391,31 +391,61 @@ export const deleteControlOp = defineOperation({
 const sameMembers = (ids: readonly string[], order: readonly string[]) =>
 	ids.length === order.length && sameSet(ids, order);
 
+const sameOrder = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && a.every((id, index) => b[index] === id);
+
+/**
+ * Locks the group's row. A control inserted into the group or moved into it
+ * checks its foreign key with a share lock on this row, so holding it
+ * serialises those against a reorder, and two reorders of one group.
+ */
+async function lockGroup(db: Db, groupId: string) {
+	const [group] = await db
+		.select({ slug: controlGroup.slug })
+		.from(controlGroup)
+		.where(eq(controlGroup.id, groupId))
+		.for('update');
+	return group;
+}
+
+/**
+ * The group's controls in the order the console and the portal show (position,
+ * then slug), locked so none moves out of the group or is deleted under the call.
+ */
+const members = (db: Db, groupId: string) =>
+	db
+		.select({ id: control.id, slug: control.slug, published: control.published })
+		.from(control)
+		.where(eq(control.groupId, groupId))
+		.orderBy(asc(control.position), asc(control.slug))
+		.for('update');
+
 export const reorderControlsOp = defineOperation({
 	name: 'controls.reorder',
 	title: 'Reorder controls',
 	summary:
-		"Set the order of a group's controls: ids is every control of the group, each once, in the new order. When an admin has put controls under review, an order that moves a published control waits for your person.",
+		"Set the order of a group's controls: ids is every control of the group, each once, in the new order. expectedOrder, if sent, is the order you last read, and a call made after the order changed is a conflict. When an admin has put controls under review, an order that moves a published control waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	// Order changes no control's text, status or visibility, so it is the
 	// agent's to set; only under review does moving a published one wait.
 	agent: 'allowed',
-	input: z.object({ groupId: z.string().uuid(), ids: idListField }),
+	input: z.object({
+		groupId: z.string().uuid(),
+		ids: idListField,
+		// The order the caller last read, as `expectedUpdatedAt` is a row's
+		// version. Optional for the console, whose list posts the order it
+		// shows; a pending reorder always carries the one it was described from.
+		expectedOrder: idListField.optional()
+	}),
 	output: z.array(controlAdmin),
+	// The mode is decided from what this reads, so it reads under the locks
+	// `run` then holds in the same transaction.
 	current: async (ctx, input) => {
-		const [group] = await ctx.db
-			.select({ slug: controlGroup.slug })
-			.from(controlGroup)
-			.where(eq(controlGroup.id, input.groupId));
+		const group = await lockGroup(ctx.db, input.groupId);
 		if (!group) return null;
-		// The order the console and the portal show: position, then slug.
-		const rows = await ctx.db
-			.select({ id: control.id, slug: control.slug, published: control.published })
-			.from(control)
-			.where(eq(control.groupId, input.groupId))
-			.orderBy(asc(control.position), asc(control.slug));
+		const rows = await members(ctx.db, input.groupId);
 		const ids = rows.map((row) => row.id);
 		const titles =
 			ids.length === 0
@@ -465,28 +495,24 @@ export const reorderControlsOp = defineOperation({
 		`Reorder the controls of group ${current?.label ?? input.groupId}: ${input.ids
 			.map((id) => current?.labels.get(id) ?? id)
 			.join(', ')}`,
-	// The order is the whole change and carries no version: confirming applies
-	// it as long as it still names exactly the group's controls.
-	pin: (input) => input,
+	// A waiting reorder is pinned to the order it was described from, so
+	// confirming it after somebody reordered the group fails rather than undoing
+	// their order. An order the agent sent must be that one: a stale one is a
+	// conflict at once, not a request that fails later (as `pinUpdatedAt`).
+	pin: (input, current) => {
+		if (!current) return input;
+		if (input.expectedOrder && !sameOrder(input.expectedOrder, current.order)) {
+			throw new OpError('conflict', { field: 'expectedOrder' });
+		}
+		return { ...input, expectedOrder: current.order };
+	},
 	run: async (ctx, input) => {
-		const [group] = await ctx.db
-			.select({ id: controlGroup.id })
-			.from(controlGroup)
-			.where(eq(controlGroup.id, input.groupId));
-		if (!group) throw new OpError('not_found');
-		// Locked, so none of them moves to another group or is deleted between
-		// the check and the write.
-		const members = await ctx.db
-			.select({ id: control.id })
-			.from(control)
-			.where(eq(control.groupId, input.groupId))
-			.for('update');
-		if (
-			!sameMembers(
-				input.ids,
-				members.map((row) => row.id)
-			)
-		) {
+		if (!(await lockGroup(ctx.db, input.groupId))) throw new OpError('not_found');
+		const order = (await members(ctx.db, input.groupId)).map((row) => row.id);
+		if (input.expectedOrder && !sameOrder(input.expectedOrder, order)) {
+			throw new OpError('conflict', { field: 'expectedOrder' });
+		}
+		if (!sameMembers(input.ids, order)) {
 			throw new OpError('precondition', {
 				field: 'ids',
 				detail: 'ids must name every control of the group, each once'

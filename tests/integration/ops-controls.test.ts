@@ -978,6 +978,116 @@ describe('controls.reorder', () => {
 		}
 	});
 
+	/** A group of A, B, C with A published, and controls under review. */
+	async function reviewedGroup(id: string) {
+		const { db } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const { groupId: group, rows } = await groupOf(inConsole(id), ['A', 'B', 'C']);
+		const [current] = await read(inConsole(id), [rows[0]!.id]);
+		await run('controls.update', inConsole(id), {
+			id: rows[0]!.id,
+			expectedUpdatedAt: current!.updatedAt,
+			slug: rows[0]!.slug,
+			groupId: group,
+			status: 'implemented',
+			published: true,
+			evidence: []
+		});
+		await setReviewedTypes(db, ['controls']);
+		return { group, ids: rows.map((row) => row.id) };
+	}
+
+	async function positionsOf(id: string, ids: string[]) {
+		return (await read(inConsole(id), ids)).map((row) => row.position);
+	}
+
+	it('under review, a reorder that moves only unpublished controls runs at once', async () => {
+		const { db } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { group, ids } = await reviewedGroup(id);
+			const [a, b, c] = ids;
+			// Created in order A, B, C, all at position 0: shown by slug, A first.
+			await run('controls.reorder', agent, { groupId: group, ids: [a, c, b] });
+			expect(await positionsOf(id, [a!, c!, b!])).toEqual([0, 1, 2]);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	it('a confirmed pending reorder applies, and its event carries the confirmation', async () => {
+		const { db, confirmPendingAction } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { group, ids } = await reviewedGroup(id);
+			const [a, b, c] = ids;
+			const refusal = (await caught(
+				run('controls.reorder', agent, { groupId: group, ids: [c, b, a] })
+			)) as { pendingActionId: string };
+
+			expect(
+				await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+			).toEqual({ outcome: 'confirmed' });
+			expect(await positionsOf(id, [c!, b!, a!])).toEqual([0, 1, 2]);
+			const [event] = await events('control.reordered', group);
+			expect(event?.meta).toEqual({
+				name: 'Access',
+				ids: [c, b, a],
+				confirmedVia: 'console',
+				confirmedBy: id,
+				pendingActionId: refusal.pendingActionId
+			});
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	it('a pending reorder confirmed after a person reordered the group fails as a conflict', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { group, ids } = await reviewedGroup(id);
+			const [a, b, c] = ids;
+			const refusal = (await caught(
+				run('controls.reorder', agent, { groupId: group, ids: [c, b, a] })
+			)) as { pendingActionId: string };
+			const [waiting] = await db
+				.select({ input: schema.pendingAction.input })
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+			expect(waiting!.input).toMatchObject({ expectedOrder: [a, b, c] });
+
+			// The person orders the group otherwise in the console meanwhile.
+			await run('controls.reorder', inConsole(id), { groupId: group, ids: [b, a, c] });
+
+			expect(
+				await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+			).toMatchObject({ outcome: 'failed', error: { code: 'conflict', field: 'expectedOrder' } });
+			expect(await positionsOf(id, [b!, a!, c!])).toEqual([0, 1, 2]);
+			expect(await events('control.reordered', group)).toHaveLength(1);
+
+			// An agent that sends the order it read before that change is refused
+			// at once, and nothing waits.
+			expect(
+				await caught(
+					run('controls.reorder', agent, {
+						groupId: group,
+						ids: [c, b, a],
+						expectedOrder: [a, b, c]
+					})
+				)
+			).toMatchObject({ code: 'conflict', field: 'expectedOrder' });
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
 	// zod strips what a schema does not name, so an old client that still
 	// sends a position is not broken: it just stops moving rows.
 	it('update ignores a position it is sent', async () => {

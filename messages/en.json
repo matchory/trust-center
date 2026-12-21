@@ -1028,6 +1028,7 @@
 	"audit_sentence_action_access_grant_invited": "{actor} created {subject} by invitation",
 	"audit_sentence_action_access_request_submitted": "{subject} came in",
 	"audit_sentence_action_nda_acceptance_recorded": "{actor} accepted an agreement",
+	"audit_sentence_action_control_reordered": "{actor} reordered the controls of {subject}",
 	"audit_sentence_action_staff_login_denied": "{actor} tried to sign in and was turned away",
 	"audit_sentence_agent_assertion_exchanged": "{actor} exchanged an identity assertion for an access token",
 	"audit_sentence_agent_call_refused": "{actor} made a call and was refused",

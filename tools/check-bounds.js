@@ -340,9 +340,9 @@ export const NOT_STORED = [
 	},
 	// How many rows one call carries: each is its own answer, none a list.
 	{ fields: ['answers.import:rows'] },
-	// A group's whole order, which must name every control of the group: it
-	// becomes each control's position, and no list is kept.
-	{ fields: ['controls.reorder:ids'] }
+	// A group's whole order, and the order the caller last read: one becomes
+	// each control's position, the other is compared, and no list is kept.
+	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] }
 ];
 
 /**

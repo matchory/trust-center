@@ -808,7 +808,10 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	// submits the form; "the system submitted" would name the wrong party.
 	'access_request.submitted': m.audit_sentence_action_access_request_submitted,
 	// The actor is the person who agreed. They recorded nothing; they accepted.
-	'nda_acceptance.recorded': m.audit_sentence_action_nda_acceptance_recorded
+	'nda_acceptance.recorded': m.audit_sentence_action_nda_acceptance_recorded,
+	// The subject is the group, but what moved is its controls: "reordered the
+	// control group" would read as the group moving among groups.
+	'control.reordered': m.audit_sentence_action_control_reordered
 };
 
 /**
