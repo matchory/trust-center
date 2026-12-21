@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import { certification, certificationTranslation, document, documentFile } from '../db/schema';
@@ -140,6 +140,11 @@ export async function getCertificationForAdmin(
 	return (await listCertificationsForAdmin(db)).find((row) => row.id === id) ?? null;
 }
 
+/**
+ * A new certification goes last unless told otherwise: at position 0 it would
+ * sort among the first rows by slug, a place nobody chose. Two creates at once
+ * can share a position, which the slug then orders.
+ */
 export async function createCertification(
 	db: Db,
 	input: {
@@ -154,7 +159,12 @@ export async function createCertification(
 ): Promise<string> {
 	const [row] = await db
 		.insert(certification)
-		.values({ ...input, position: input.position ?? 0 })
+		.values({
+			...input,
+			position:
+				input.position ??
+				sql`(SELECT coalesce(max(${certification.position}) + 1, 0) FROM ${certification})`
+		})
 		.returning({ id: certification.id });
 
 	if (!row) throw new Error('failed to insert certification');

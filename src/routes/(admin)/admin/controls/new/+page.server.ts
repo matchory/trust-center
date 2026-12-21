@@ -3,7 +3,11 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import { listControlGroups } from '#lib/server/content/controls.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	formAction,
+	translationFailure,
+	translationsFromForm
+} from '#lib/server/ops/adapters/form.ts';
 import { createControlOp } from '#lib/server/ops/content/controls.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { m } from '#lib/paraglide/messages.js';
@@ -34,6 +38,7 @@ export const actions: Actions = {
 				303,
 				localizePath(`/admin/controls/${(result as { id: string }).id}`, event.locals.locale)
 			),
+		onFailure: translationFailure,
 		fallbackField: 'title'
 	})
 };

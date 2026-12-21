@@ -1,3 +1,4 @@
+import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '../../../bounds';
 import { eq } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
@@ -121,15 +122,20 @@ export const positionField = z.int32();
  * answer, a control's description); a short one is a label a list prints on
  * one line.
  */
-export const TRANSLATION_MAX = 20_000;
+// Defined beside the console's forms, which set the same `maxlength`.
+export { TRANSLATION_MAX, SHORT_TEXT_MAX };
 /**
  * A version's text per locale. A whole agreement runs past `TRANSLATION_MAX`,
  * and the console has always accepted any length here, so the bound is set
  * where no real agreement reaches it while an agent's text stays bounded.
  */
 export const AGREEMENT_BODY_MAX = 200_000;
-export const SHORT_TEXT_MAX = 200;
 export const ID_LIST_MAX = 200;
+/**
+ * A list's whole order, which a reorder must name in full: a type's every row,
+ * so the bound is set past any real list rather than at a form's checkbox count.
+ */
+export const ORDER_LIST_MAX = 1_000;
 /** A link, which outgrows a label: 2,000 is what browsers and servers agree to carry. */
 export const URL_MAX = 2_000;
 
@@ -172,6 +178,9 @@ export const textField = (max: number) =>
 
 /** A complete set of ids, as an editor submits its checkboxes. */
 export const idListField = z.array(z.string().uuid()).max(ID_LIST_MAX);
+
+/** A reorder's ids, and the order it last read: every row of the list it orders. */
+export const orderListField = z.array(z.string().uuid()).max(ORDER_LIST_MAX);
 
 /** `{ locale: { field: value } }`, the JSON counterpart of the console's `field.locale` inputs. */
 export const translationsInput = z.record(

@@ -1,7 +1,7 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import { certificationShownIn } from '#lib/admin/certifications.ts';
+import { utcDay } from '#lib/format.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
-import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { queryEvents } from '#lib/server/audit/index.ts';
 import { auditHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -11,6 +11,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import {
 	formAction,
 	saveAction,
+	translationFailure,
 	translationsFromForm,
 	type SaveStep
 } from '#lib/server/ops/adapters/form.ts';
@@ -19,7 +20,6 @@ import {
 	setCertificationTranslations,
 	updateCertificationOp
 } from '#lib/server/ops/content/certifications.ts';
-import type { OpError } from '#lib/server/ops/errors.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -64,19 +64,6 @@ const META_FIELDS = [
 	'validUntil',
 	'certificateDocumentId'
 ];
-
-/**
- * A scope past the operation's bound is refused on
- * `translations.<locale>.scope`, which the default mapping answers as
- * `translations`, a field the page shows nowhere. Named here as the field and
- * the locale, so the refusal arrives under its own tab.
- */
-function tooLong(cause: OpError) {
-	if (cause.code !== 'invalid' || cause.reason !== 'too_long' || !cause.field) return;
-	const [top, locale, field] = cause.field.split('.');
-	if (top !== 'translations' || !locale || !field) return;
-	return fail<AdminActionFailure>(400, { field, locale, message: 'too-long' });
-}
 
 // Every write is an operation (operations spec §Transports): the checks,
 // transaction and audit event are the ones an agent's MCP call runs.
@@ -128,7 +115,7 @@ export const actions: Actions = {
 			}
 			return steps;
 		},
-		onFailure: tooLong,
+		onFailure: translationFailure,
 		fallbackField: 'framework'
 	}),
 
@@ -139,7 +126,6 @@ export const actions: Actions = {
 		read: async (form, event) => {
 			const current = await getCertificationForAdmin(getDb(), event.params.id!);
 			if (!current) error(404, 'Certification not found');
-			const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
 			return {
 				id: current.id,
 				expectedUpdatedAt: form.get('expectedUpdatedAt'),
@@ -148,8 +134,8 @@ export const actions: Actions = {
 				issuer: current.issuer,
 				published: form.get('published') === 'true',
 				certificateDocumentId: current.certificateDocumentId,
-				validFrom: day(current.validFrom),
-				validUntil: day(current.validUntil)
+				validFrom: utcDay(current.validFrom),
+				validUntil: utcDay(current.validUntil)
 			};
 		},
 		fallbackField: 'published'

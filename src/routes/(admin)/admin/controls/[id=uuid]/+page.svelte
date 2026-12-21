@@ -133,18 +133,17 @@
 							/>
 						</Field>
 
-						{#if form?.field === 'title' && form?.locale === locale}
+						<!-- Each reason in its own words: only the title can be missing. -->
+						{#if (form?.field === 'title' || form?.field === 'description') && form?.locale === locale}
 							{#if form?.message === 'too-long'}
 								<p data-testid="translation-too-long-{locale}" class="text-sm text-danger">
 									{m.admin_translation_too_long({ locale: endonym(locale) })}
 								</p>
-							{:else}
+							{:else if form?.message === 'nul'}
+								<p class="text-sm text-danger">{m.admin_error_nul()}</p>
+							{:else if form?.field === 'title'}
 								<p class="text-sm text-danger">{m.admin_error_required()}</p>
 							{/if}
-						{:else if form?.field === 'description' && form?.locale === locale && form?.message === 'too-long'}
-							<p data-testid="translation-too-long-{locale}" class="text-sm text-danger">
-								{m.admin_translation_too_long({ locale: endonym(locale) })}
-							</p>
 						{/if}
 					</div>
 				{/snippet}

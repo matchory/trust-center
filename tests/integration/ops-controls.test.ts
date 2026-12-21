@@ -890,6 +890,20 @@ describe('controls.reorder', () => {
 		return Promise.all(ids.map((id) => run('controls.get', actor, { id }) as Promise<Row>));
 	}
 
+	it('a new control goes after every other in its group, whatever other groups hold', async () => {
+		const id = await person();
+		await groupOf(inConsole(id), ['X', 'Y', 'Z', 'W']);
+		const { rows } = await groupOf(inConsole(id), ['A', 'B', 'C']);
+		expect(
+			(
+				await read(
+					inConsole(id),
+					rows.map((row) => row.id)
+				)
+			).map((row) => row.position)
+		).toEqual([0, 1, 2]);
+	});
+
 	it('reorder writes the order and leaves every version alone', async () => {
 		const id = await person();
 		const { groupId: group, rows } = await groupOf(inConsole(id), ['A', 'B', 'C']);
@@ -1009,7 +1023,7 @@ describe('controls.reorder', () => {
 		try {
 			const { group, ids } = await reviewedGroup(id);
 			const [a, b, c] = ids;
-			// Created in order A, B, C, all at position 0: shown by slug, A first.
+			// Created in order A, B, C, each after the last: A first.
 			await run('controls.reorder', agent, { groupId: group, ids: [a, c, b] });
 			expect(await positionsOf(id, [a!, c!, b!])).toEqual([0, 1, 2]);
 		} finally {
@@ -1100,6 +1114,9 @@ describe('controls.reorder', () => {
 			updateInput(created, { status: 'planned', position: 9 })
 		)) as { position: number; status: string };
 
-		expect(updated).toMatchObject({ status: 'planned', position: 0 });
+		expect(updated).toMatchObject({
+			status: 'planned',
+			position: (created as unknown as { position: number }).position
+		});
 	});
 });

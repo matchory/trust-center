@@ -16,6 +16,14 @@ export function fileValidity(
 	return 'current';
 }
 
+/**
+ * A date column that holds a day (midnight UTC) as the day it means,
+ * YYYY-MM-DD: what an operation speaks of and what `<input type="date">` wants.
+ */
+export function utcDay(date: Date | null): string | null {
+	return date ? date.toISOString().slice(0, 10) : null;
+}
+
 export function formatBytes(bytes: number, locale: string): string {
 	// Intl handles the separators; the unit step is ours. Byte units are SI
 	// here (kB, MB) rather than binary, matching what a file manager shows.

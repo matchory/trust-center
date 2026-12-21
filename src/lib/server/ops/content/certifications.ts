@@ -13,6 +13,7 @@ import {
 } from '../../content/certifications';
 import type { Db } from '../../db';
 import { certification } from '../../db/schema';
+import { utcDay } from '../../../format';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
@@ -21,7 +22,7 @@ import {
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
-	idListField,
+	orderListField,
 	lockCurrent,
 	optionalDate,
 	optionalText,
@@ -62,7 +63,7 @@ const certificationAdmin = z.object({
 const byId = z.object({ id: z.string().uuid() });
 
 /** The day an operation speaks of; the columns hold midnight UTC. */
-const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
+const day = utcDay;
 
 async function adminShape(db: Db, id: string) {
 	const row = await getCertificationForAdmin(db, id);
@@ -422,11 +423,11 @@ export const reorderCertificationsOp = defineOperation({
 	// to set; only under review does moving a published one wait.
 	agent: 'allowed',
 	input: z.object({
-		ids: idListField,
+		ids: orderListField,
 		// The order the caller last read, as `expectedUpdatedAt` is a row's
 		// version. Optional for the console, whose list posts the order it
 		// shows; a pending reorder always carries the one it was described from.
-		expectedOrder: idListField.optional()
+		expectedOrder: orderListField.optional()
 	}),
 	output: z.array(certificationAdmin),
 	// The mode is decided from what this reads, so it reads under the locks

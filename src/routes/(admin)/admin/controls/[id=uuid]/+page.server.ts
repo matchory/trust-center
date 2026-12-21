@@ -1,8 +1,7 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import { nameOf, namesFrom } from '#lib/admin/names.ts';
 import { SHOWN_CONTROL_STATUSES } from '#lib/content-types.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
-import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { queryEvents } from '#lib/server/audit/index.ts';
 import { auditHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -12,6 +11,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import {
 	formAction,
 	saveAction,
+	translationFailure,
 	translationsFromForm,
 	type SaveStep
 } from '#lib/server/ops/adapters/form.ts';
@@ -20,7 +20,6 @@ import {
 	setControlTranslations,
 	updateControlOp
 } from '#lib/server/ops/content/controls.ts';
-import type { OpError } from '#lib/server/ops/errors.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -67,19 +66,6 @@ const evidenceFrom = (form: FormData) =>
 
 /** The inputs `controls.update` owns; any other changed name is a translation. */
 const META_FIELDS = ['slug', 'groupId', 'status', 'evidence'];
-
-/**
- * A text past the operation's bound is refused on
- * `translations.<locale>.<field>`, which the default mapping answers as
- * `translations`, a field the page shows nowhere. Named here as the field and
- * the locale, so the refusal arrives under its own tab.
- */
-function tooLong(cause: OpError) {
-	if (cause.code !== 'invalid' || cause.reason !== 'too_long' || !cause.field) return;
-	const [top, locale, field] = cause.field.split('.');
-	if (top !== 'translations' || !locale || !field) return;
-	return fail<AdminActionFailure>(400, { field, locale, message: 'too-long' });
-}
 
 // Every write is an operation (operations spec §Transports): the checks,
 // transaction and audit event are the ones an agent's MCP call runs. The
@@ -132,7 +118,7 @@ export const actions: Actions = {
 			}
 			return steps;
 		},
-		onFailure: tooLong,
+		onFailure: translationFailure,
 		fallbackField: 'title'
 	}),
 

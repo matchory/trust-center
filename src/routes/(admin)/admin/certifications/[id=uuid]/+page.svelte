@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { certificationShownIn, certificationState } from '#lib/admin/certifications.ts';
+	import { textError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
+	import { SHORT_TEXT_MAX } from '#lib/bounds.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
@@ -11,10 +13,12 @@
 	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
 	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
+	import FieldControl from '#lib/components/ui/FieldControl.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import { utcDay } from '#lib/format.ts';
 	import { endonym, languageName, localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { PORTAL_CACHE_SECONDS } from '#lib/portal/cache.ts';
@@ -34,8 +38,7 @@
 		return { missing: fields.filter((field) => !field).length, total: fields.length };
 	};
 
-	/** `<input type="date">` wants YYYY-MM-DD, and only ever means a UTC day here. */
-	const dateValue = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : '');
+	const dateValue = (date: Date | null) => utcDay(date) ?? '';
 
 	const savedScopes = $derived(
 		data.certification.translations.map((translation) => translation.locale)
@@ -70,8 +73,19 @@
 		);
 
 	const sentence = $derived.by(() => {
-		if (!data.certification.published) return m.admin_certification_unpublished();
 		const language = languageName(data.defaultLocale, data.locale);
+		// Unpublished, it says beforehand what publishing would show: without a
+		// scope in the default language, less than every language, or nothing.
+		if (!data.certification.published) {
+			if (shownIn.length === 0) return m.admin_certification_unpublished_no_scope({ language });
+			if (shownIn.length < data.locales.length) {
+				return m.admin_certification_unpublished_partly({
+					languages: languages(shownIn),
+					language
+				});
+			}
+			return m.admin_certification_unpublished();
+		}
 		if (shownIn.length === 0) return m.admin_certification_not_shown({ language });
 		if (shownIn.length < data.locales.length) {
 			return m.admin_certification_partly_shown({ languages: languages(shownIn), language });
@@ -104,8 +118,9 @@
 				: m.admin_certification_delete_confirm)({ name: data.certification.framework })
 	);
 
-	const tooLong = (locale: string) =>
-		form?.field === 'scope' && form?.locale === locale && form?.message === 'too-long';
+	const frameworkError = $derived(
+		textError(form, 'framework', { max: SHORT_TEXT_MAX, required: true })
+	);
 </script>
 
 <!-- Any of the editor's forms refused because the record changed since this
@@ -134,21 +149,22 @@
 
 			<!-- The framework is a name, the same in every language, so it sits above
 			     the language tabs rather than in them. -->
-			<div class="grid gap-1">
-				<input
-					data-testid="certification-framework"
-					name="framework"
-					value={data.certification.framework}
-					required
-					aria-label={m.admin_framework()}
-					aria-invalid={form?.field === 'framework' || undefined}
-					placeholder={m.admin_framework()}
-					class="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-2xl text-ink placeholder:text-ink-faint hover:border-line focus:border-line-strong"
-				/>
-				{#if form?.field === 'framework'}
-					<p class="px-2 text-sm text-danger">{m.admin_error_required()}</p>
-				{/if}
-			</div>
+			<Field label={m.admin_framework()} error={frameworkError}>
+				<FieldControl>
+					{#snippet children(describedBy)}
+						<input
+							data-testid="certification-framework"
+							name="framework"
+							value={data.certification.framework}
+							required
+							maxlength={SHORT_TEXT_MAX}
+							aria-describedby={describedBy}
+							aria-invalid={frameworkError ? true : undefined}
+							class="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-2xl text-ink placeholder:text-ink-faint hover:border-line focus:border-line-strong"
+						/>
+					{/snippet}
+				</FieldControl>
+			</Field>
 
 			<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 				{#snippet children(locale)}
@@ -163,10 +179,14 @@
 									(typedScopes[locale] = (event.currentTarget as HTMLTextAreaElement).value)}
 							/>
 						</Field>
-						{#if tooLong(locale)}
-							<p data-testid="translation-too-long-{locale}" class="text-sm text-danger">
-								{m.admin_translation_too_long({ locale: endonym(locale) })}
-							</p>
+						{#if form?.field === 'scope' && form?.locale === locale}
+							{#if form?.message === 'too-long'}
+								<p data-testid="translation-too-long-{locale}" class="text-sm text-danger">
+									{m.admin_translation_too_long({ locale: endonym(locale) })}
+								</p>
+							{:else if form?.message === 'nul'}
+								<p class="text-sm text-danger">{m.admin_error_nul()}</p>
+							{/if}
 						{/if}
 					</div>
 				{/snippet}
@@ -176,11 +196,12 @@
 				<div class="grid gap-4">
 					<Field
 						label={m.admin_issuer()}
-						error={form?.field === 'issuer' ? m.admin_error_required() : null}
+						error={textError(form, 'issuer', { max: SHORT_TEXT_MAX, required: false })}
 					>
 						<Input
 							data-testid="certification-issuer"
 							name="issuer"
+							maxlength={SHORT_TEXT_MAX}
 							value={data.certification.issuer ?? ''}
 						/>
 					</Field>
@@ -208,7 +229,9 @@
 					     page loaded, and the operation names the field (`foreignKeyFields`). -->
 					<Field
 						label={m.admin_certificate_document()}
-						hint={m.admin_certificate_document_hint()}
+						hint={m.admin_certificate_document_hint({
+							language: languageName(data.defaultLocale, data.locale)
+						})}
 						error={form?.field === 'certificateDocumentId'
 							? m.admin_error_missing_document()
 							: null}

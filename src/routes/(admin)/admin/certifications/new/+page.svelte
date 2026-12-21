@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { slugError } from '#lib/admin/form-failures.ts';
+	import { slugError, textError } from '#lib/admin/form-failures.ts';
+	import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '#lib/bounds.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
+	import FieldControl from '#lib/components/ui/FieldControl.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
@@ -43,30 +45,39 @@
 		<form id={formId} method="POST" use:enhance={guardSubmit} class="grid gap-6">
 			<Field
 				label={m.admin_framework()}
-				error={form?.field === 'framework'
-					? m.admin_error_required()
-					: slugError(form, m.admin_error_slug_from_name())}
+				error={textError(form, 'framework', { max: SHORT_TEXT_MAX, required: true }) ??
+					slugError(form, m.admin_error_slug_from_name())}
 			>
-				<input
-					bind:this={frameworkInput}
-					data-testid="certification-framework"
-					name="framework"
-					required
-					placeholder={m.admin_placeholder_framework()}
-					class="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-2xl text-ink placeholder:text-ink-faint hover:border-line focus:border-line-strong"
-				/>
+				<FieldControl>
+					{#snippet children(describedBy)}
+						<input
+							bind:this={frameworkInput}
+							data-testid="certification-framework"
+							name="framework"
+							required
+							maxlength={SHORT_TEXT_MAX}
+							aria-describedby={describedBy}
+							placeholder={m.admin_placeholder_framework()}
+							class="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-2xl text-ink placeholder:text-ink-faint hover:border-line focus:border-line-strong"
+						/>
+					{/snippet}
+				</FieldControl>
 			</Field>
 
 			<Field
 				label={m.admin_scope()}
 				hint={m.admin_create_locale_hint({ language: endonym(data.defaultLocale) })}
+				error={textError(form, 'scope', { max: TRANSLATION_MAX, required: false })}
 			>
 				<Textarea data-testid="certification-scope" name="scope.{data.defaultLocale}" rows={3} />
 			</Field>
 
 			<Panel title={m.admin_certificate()}>
-				<Field label={m.admin_issuer()}>
-					<Input data-testid="certification-issuer" name="issuer" />
+				<Field
+					label={m.admin_issuer()}
+					error={textError(form, 'issuer', { max: SHORT_TEXT_MAX, required: false })}
+				>
+					<Input data-testid="certification-issuer" name="issuer" maxlength={SHORT_TEXT_MAX} />
 				</Field>
 			</Panel>
 		</form>

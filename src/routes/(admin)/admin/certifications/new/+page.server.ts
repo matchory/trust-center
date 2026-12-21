@@ -1,7 +1,11 @@
 import { redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	formAction,
+	translationFailure,
+	translationsFromForm
+} from '#lib/server/ops/adapters/form.ts';
 import { createCertificationOp } from '#lib/server/ops/content/certifications.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { m } from '#lib/paraglide/messages.js';
@@ -26,6 +30,7 @@ export const actions: Actions = {
 				303,
 				localizePath(`/admin/certifications/${(result as { id: string }).id}`, event.locals.locale)
 			),
+		onFailure: translationFailure,
 		fallbackField: 'framework'
 	})
 };

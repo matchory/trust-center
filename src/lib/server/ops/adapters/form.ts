@@ -84,6 +84,23 @@ export function translationsFromForm(
 	return translations;
 }
 
+/**
+ * A translated field refused on `translations.<locale>.<field>`, which the
+ * default mapping answers as `translations`, a field no page shows. Named as
+ * the field and its locale, with the reason as pages word it, so the refusal
+ * arrives under its own language. Nothing for any other refusal.
+ */
+export function translationFailure(cause: OpError): ActionFailure<AdminActionFailure> | void {
+	if (cause.code !== 'invalid' || !cause.field) return;
+	const [top, locale, field] = cause.field.split('.');
+	if (top !== 'translations' || !locale || !field) return;
+	return fail<AdminActionFailure>(400, {
+		field,
+		locale,
+		...(cause.reason && CONSOLE_REASON[cause.reason] && { message: CONSOLE_REASON[cause.reason] })
+	});
+}
+
 type AdminEvent = Pick<RequestEvent, 'request' | 'locals' | 'getClientAddress' | 'params'>;
 
 /**

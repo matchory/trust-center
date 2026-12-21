@@ -136,8 +136,11 @@ test.describe('certification editor', () => {
 			const path = `/de/admin/certifications/${id}`;
 			await gotoAdmin(page, path);
 
+			// Before publishing, the rail says publishing alone would show nothing.
 			const sentence = page.getByTestId('publish-sentence');
-			await expect(sentence).toHaveText('Nicht veröffentlicht. Nur hier in der Konsole sichtbar.');
+			await expect(sentence).toHaveText(
+				'Nicht veröffentlicht. Auch veröffentlicht zeigt das Portal sie erst mit einem Umfang; mit einem Umfang auf Deutsch erscheint sie in jeder Sprache.'
+			);
 			await expect(page.getByTestId('editor-state')).toHaveText('Entwurf');
 
 			await submitAndWait(page, 'publish-toggle', '?/setPublished');
@@ -300,6 +303,10 @@ test.describe('certification create', () => {
 			await expect(page.getByTestId('certification-issuer')).toHaveValue('ENX');
 			await expect(page.locator('input[name="slug"]')).toHaveValue(`tisax-${suffix}`);
 			await expect(page.getByTestId('editor-state')).toHaveText('Entwurf');
+			// With its German scope, publishing would show it everywhere.
+			await expect(page.getByTestId('publish-sentence')).toHaveText(
+				'Nicht veröffentlicht. Nur hier in der Konsole sichtbar.'
+			);
 		} finally {
 			await fx.close();
 		}

@@ -649,7 +649,16 @@ describe('certifications.reorder', () => {
 			inConsole(id),
 			updateInput(created, { position: 9 })
 		)) as Row;
-		expect(updated.position).toBe(0);
+		expect(updated.position).toBe((created as unknown as Row).position);
+	});
+
+	it('a new certification goes after every other', async () => {
+		const id = await person();
+		const first = (await newCertification(inConsole(id))) as unknown as Row;
+		const second = (await newCertification(inConsole(id))) as unknown as Row;
+		expect(second.position).toBe(first.position + 1);
+		const all = await order(inConsole(id));
+		expect(all.at(-1)).toBe(second.id);
 	});
 
 	it('reorder writes the order and leaves every version alone', async () => {

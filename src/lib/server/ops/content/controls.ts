@@ -31,6 +31,7 @@ import {
 	deleteInput,
 	expectedUpdatedAt,
 	idListField,
+	orderListField,
 	lockCurrent,
 	named,
 	namesFromInput,
@@ -433,11 +434,11 @@ export const reorderControlsOp = defineOperation({
 	agent: 'allowed',
 	input: z.object({
 		groupId: z.string().uuid(),
-		ids: idListField,
+		ids: orderListField,
 		// The order the caller last read, as `expectedUpdatedAt` is a row's
 		// version. Optional for the console, whose list posts the order it
 		// shows; a pending reorder always carries the one it was described from.
-		expectedOrder: idListField.optional()
+		expectedOrder: orderListField.optional()
 	}),
 	output: z.array(controlAdmin),
 	// The mode is decided from what this reads, so it reads under the locks

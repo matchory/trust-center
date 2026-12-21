@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import {
 	SHOWN_CONTROL_STATUSES,
 	type ControlStatus,
@@ -250,6 +250,11 @@ export async function getControlForAdmin(db: Db, id: string): Promise<AdminContr
 	return (await listControlsForAdmin(db)).find((row) => row.id === id) ?? null;
 }
 
+/**
+ * A new control goes last in its group unless told otherwise: at position 0 it
+ * would sort among the first rows by slug, a place nobody chose. Two creates
+ * at once can share a position, which the slug then orders.
+ */
 export async function createControl(
 	db: Db,
 	input: { slug: string; groupId: string; status?: ControlStatus; position?: number }
@@ -260,7 +265,9 @@ export async function createControl(
 			slug: input.slug,
 			groupId: input.groupId,
 			status: input.status ?? 'planned',
-			position: input.position ?? 0
+			position:
+				input.position ??
+				sql`(SELECT coalesce(max(${control.position}) + 1, 0) FROM ${control} WHERE ${control.groupId} = ${input.groupId})`
 		})
 		.returning({ id: control.id });
 
