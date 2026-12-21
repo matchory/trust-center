@@ -53,6 +53,18 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
+/**
+ * The linked documents, from exactly one source. Without JavaScript the
+ * picker's `<noscript>` select carries the choice and its marker says so; with
+ * it, or before it has started, the hidden inputs carry the set on screen. The
+ * hidden inputs are in the server's HTML either way, so reading both would
+ * keep a document the person deselected.
+ */
+const evidenceFrom = (form: FormData) =>
+	(form.has('_evidence_noscript') ? form.getAll('evidence_noscript') : form.getAll('evidence')).map(
+		String
+	);
+
 /** The inputs `controls.update` owns; any other changed name is a translation. */
 const META_FIELDS = ['slug', 'groupId', 'status', 'evidence'];
 
@@ -100,7 +112,7 @@ export const actions: Actions = {
 						status: form.get('status'),
 						published: current?.published ?? false,
 						// The complete set every time, so an empty selection clears it.
-						evidence: form.getAll('evidence').map(String)
+						evidence: evidenceFrom(form)
 					})
 				});
 			}

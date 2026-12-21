@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { FileText, Plus, X } from '@lucide/svelte';
-	import { onMount, tick } from 'svelte';
+	import { tick } from 'svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -14,9 +14,10 @@
 	 * has no name, so typing in it is never a change the save bar counts.
 	 *
 	 * Without JavaScript the chips cannot change, so a native multiple select
-	 * inside `<noscript>` carries the selection instead. Exactly one of the two
-	 * submits: the hidden inputs are drawn only once this component has mounted,
-	 * and a browser running scripts never builds what `<noscript>` holds.
+	 * inside `<noscript>` carries the selection instead, under a name of its own
+	 * and with a marker the action prefers when it arrives. The hidden inputs
+	 * are in the server's HTML regardless: a save pressed before the page has
+	 * hydrated must carry the current set, or it would unlink every document.
 	 */
 	let {
 		name,
@@ -37,12 +38,7 @@
 	let open = $state(false);
 	let query = $state('');
 	let root: HTMLElement;
-	let mounted = $state(false);
 	const uid = $props.id();
-
-	onMount(() => {
-		mounted = true;
-	});
 
 	const byId = $derived(new Map(options.map((option) => [option.id, option])));
 	const chosen = $derived(ids.flatMap((id) => byId.get(id) ?? []));
@@ -121,7 +117,7 @@
 					>
 						<X size={14} aria-hidden="true" />
 					</button>
-					{#if mounted}<input type="hidden" {name} value={doc.id} />{/if}
+					<input type="hidden" {name} value={doc.id} />
 				</li>
 			{/each}
 		</ul>
@@ -130,8 +126,9 @@
 	{/if}
 
 	<noscript>
+		<input type="hidden" name="_{name}_noscript" value="1" />
 		<select
-			{name}
+			name="{name}_noscript"
 			multiple
 			size={Math.min(Math.max(options.length, 2), 8)}
 			aria-label={m.admin_evidence()}

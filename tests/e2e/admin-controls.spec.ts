@@ -383,7 +383,7 @@ test.describe('controls editor', () => {
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
 			// With JavaScript the hidden inputs submit, never the `<noscript>` select.
-			await expect(page.locator('select[name="evidence"]')).toHaveCount(0);
+			await expect(page.locator('select[name="evidence_noscript"]')).toHaveCount(0);
 
 			const add = page.getByTestId('evidence-add');
 			await add.click();
@@ -434,6 +434,39 @@ test.describe('controls editor', () => {
 		}
 	});
 
+	// The save bar is in the server's HTML, so a save can be pressed before the
+	// page's script has started. It must carry the evidence on screen: posted
+	// without it, the save would unlink every document in the person's name.
+	test('a save pressed before the page has started keeps the evidence', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { ids, suffix } = await seedGroup(fx);
+			const { first } = await seedDocuments(fx, suffix);
+			const controlId = ids[0]!;
+			await fx.db.insert(controlEvidence).values({ controlId, documentId: first });
+			await signInAsAdmin(page);
+
+			// The app's own chunks never arrive: scripting is on, so `<noscript>` is
+			// not built either, and the page stays as the server drew it.
+			await page.route('**/_app/immutable/**', (route) => route.abort());
+			const path = `/de/admin/controls/${controlId}`;
+			await page.goto(path);
+			await Promise.all([
+				page.waitForResponse(
+					(response) => response.request().method() === 'POST' && response.url().includes('?/save')
+				),
+				page.getByTestId('save-bar-save').click()
+			]);
+			await page.unroute('**/_app/immutable/**');
+
+			await gotoAdmin(page, path);
+			await expect(page.getByTestId(`evidence-chip-${first}`)).toBeVisible();
+			expect(await linkedEvidence(fx.db, controlId)).toEqual([first]);
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('the address is folded away and warns once published', async ({ page }) => {
 		const fx = openDb();
 		try {
@@ -471,16 +504,16 @@ test.describe('controls editor without JavaScript', () => {
 			await signInAsAdmin(page);
 			await page.goto(`/de/admin/controls/${controlId}`);
 
-			const select = page.locator('select[name="evidence"]');
+			const select = page.locator('select[name="evidence_noscript"]');
 			await expect(select).toHaveValues([first]);
 			await select.selectOption([first, second]);
 			await page.getByTestId('save-bar-save').click();
-			await expect(page.locator('select[name="evidence"]')).toHaveValues([first, second]);
+			await expect(page.locator('select[name="evidence_noscript"]')).toHaveValues([first, second]);
 			expect((await linkedEvidence(fx.db, controlId)).sort()).toEqual([first, second].sort());
 
-			await page.locator('select[name="evidence"]').selectOption([second]);
+			await page.locator('select[name="evidence_noscript"]').selectOption([second]);
 			await page.getByTestId('save-bar-save').click();
-			await expect(page.locator('select[name="evidence"]')).toHaveValues([second]);
+			await expect(page.locator('select[name="evidence_noscript"]')).toHaveValues([second]);
 			expect(await linkedEvidence(fx.db, controlId)).toEqual([second]);
 		} finally {
 			await fx.close();

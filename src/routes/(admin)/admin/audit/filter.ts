@@ -1,11 +1,12 @@
+import { SUBJECT_KINDS } from '#lib/admin/audit-subject.ts';
 import { ACTOR_TYPES, type AuditFilter } from '#lib/server/audit/index.ts';
+
+/** A subject type the log can record: anything else is a hand-edited URL, dropped like a bad date. */
+const isSubjectKind = (value: string) => (SUBJECT_KINDS as readonly string[]).includes(value);
 
 export function text(params: URLSearchParams, key: string): string {
 	return params.get(key)?.trim() ?? '';
 }
-
-/** The shape of every `subject_type` the log records (`control`, `document_file`). */
-const SUBJECT_TYPE = /^[a-z][a-z_]*$/;
 
 /**
  * A `<input type="date">` submits `YYYY-MM-DD` or nothing. Anything else is a
@@ -46,7 +47,7 @@ export function filterFrom(params: URLSearchParams): AuditFilter {
 	// neither: a subject id means nothing without the type it belongs to.
 	const subjectType = text(params, 'subjectType');
 	const subjectId = text(params, 'subjectId');
-	const subject = SUBJECT_TYPE.test(subjectType) && subjectId !== '';
+	const subject = isSubjectKind(subjectType) && subjectId !== '';
 
 	return {
 		action: action || undefined,
