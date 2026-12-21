@@ -8,8 +8,14 @@ import {
 	updateControlGroupOp
 } from '#lib/server/ops/content/control-groups.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
-export const load: PageServerLoad = async () => ({ groups: await listControlGroups(getDb()) });
+// The page's own name: the top bar's last crumb and the tab's title. The
+// <h1> says the same, and the section crumb before it names the parent.
+export const load: PageServerLoad = async () => ({
+	groups: await listControlGroups(getDb()),
+	breadcrumb: m.admin_control_groups()
+});
 
 const names = (form: FormData) =>
 	translationsFromForm(form, getConfig().locales, ['name', 'description']);

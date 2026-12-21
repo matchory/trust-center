@@ -19,5 +19,7 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = () => {
 	if (!import.meta.env.DEV) error(404, 'Not found');
 
-	return {};
+	// The console's <title> is the breadcrumb's (AdminTopBar), and axe reads
+	// the whole page when it checks the portal section of this sheet.
+	return { breadcrumb: 'States sheet' };
 };

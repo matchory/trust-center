@@ -70,6 +70,26 @@ test('the breadcrumb links every crumb but the current page', async ({ page }) =
 	});
 });
 
+test('a nested page names itself, and its parent is the linked crumb before it', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants/new');
+
+	// The heading is the page's own name: never "Freigaben · Einladen".
+	const heading = page.getByRole('heading', { level: 1 });
+	await expect(heading).toHaveText('Einladen');
+	await expect(heading).not.toContainText('\u00b7');
+
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('Einladen');
+	const parent = page.getByTestId('admin-breadcrumb-section').getByRole('link');
+	await expect(parent).toHaveText('Freigaben');
+	await expect(page).toHaveTitle(/^Einladen – Freigaben – /);
+
+	await parent.click();
+	await expect(page).toHaveURL(/\/de\/admin\/grants$/);
+});
+
 test('the theme button cycles light, dark, system', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/grants');

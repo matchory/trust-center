@@ -12,7 +12,7 @@
 	let { form }: PageProps = $props();
 </script>
 
-<PageHeader title={m.admin_new()} />
+<PageHeader title={m.admin_new_certification_title()} />
 
 <form
 	method="POST"

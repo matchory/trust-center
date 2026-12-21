@@ -40,8 +40,15 @@ declare global {
 			 * plus this record and nothing between them (spec §7.3). A plain
 			 * string because only the route knows what its record is called — an
 			 * id in the URL is not a name.
+			 *
+			 * A page below a record, or a sub-screen with no record of its own
+			 * (`grants/new`, `controls/groups`), names itself here too, so the
+			 * <h1> carries the page's own name and never "Parent · Page". A page
+			 * whose parent is a record rather than the section (an agreement's
+			 * version) passes the trail instead: every entry with a `path` (locale-
+			 * free) is a link, and the last entry is the page itself.
 			 */
-			breadcrumb?: string;
+			breadcrumb?: string | readonly { label: string; path?: string }[];
 		}
 		// interface PageState {}
 		// interface Platform {}

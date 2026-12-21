@@ -34,6 +34,7 @@ import { consumeRateLimitIfItFits, rateLimitKey, refundRateLimit } from '#lib/se
 import { DefaultTemplateMissing, RequirementNotRenderable } from '#lib/server/nda/requirements.ts';
 import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/server/nda/settings.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
 /**
  * The invitation surface lives under `/admin/grants` rather than beside the
@@ -54,6 +55,8 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 	]);
 
 	return {
+		// The page's own name, for the top bar's last crumb and the tab.
+		breadcrumb: m.admin_invite(),
 		documents,
 		groups,
 		tiers: [...PHASE_TIERS],

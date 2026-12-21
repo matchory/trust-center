@@ -6,8 +6,14 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
 import { createDocumentOp } from '#lib/server/ops/content/documents.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
-export const load: PageServerLoad = async () => ({ categories: await listCategories(getDb()) });
+// The page's own name: the top bar's last crumb and the tab's title. The
+// <h1> says the same, and the section crumb before it names the parent.
+export const load: PageServerLoad = async () => ({
+	categories: await listCategories(getDb()),
+	breadcrumb: m.admin_new_document_title()
+});
 
 export const actions: Actions = {
 	default: formAction(createDocumentOp, {

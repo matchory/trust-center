@@ -8,9 +8,11 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { ruleAuditMeta } from '../audit-meta';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async () => {
-	return { labels: await listLabels(getDb()) };
+	// The page's own name, for the top bar's last crumb and the tab.
+	return { labels: await listLabels(getDb()), breadcrumb: m.admin_new_rule_title() };
 };
 
 export const actions: Actions = {

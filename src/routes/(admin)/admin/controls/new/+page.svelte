@@ -33,7 +33,7 @@
 </script>
 
 <EditorShell
-	title={m.admin_new()}
+	title={m.admin_new_control_title()}
 	state="draft"
 	meta={null}
 	portalHref={null}

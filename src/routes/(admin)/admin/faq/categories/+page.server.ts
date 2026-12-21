@@ -10,9 +10,12 @@ import {
 import { fail } from '@sveltejs/kit';
 import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
+// The page's own name, for the top bar's last crumb and the tab.
 export const load: PageServerLoad = async () => ({
-	categories: await listAnswerCategories(getDb())
+	categories: await listAnswerCategories(getDb()),
+	breadcrumb: m.admin_categories()
 });
 
 const names = (form: FormData) => translationsFromForm(form, getConfig().locales, ['name']);

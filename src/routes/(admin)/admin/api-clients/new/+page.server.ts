@@ -8,11 +8,17 @@ import { requireAdmin } from '../guard';
 import { addsStrongScope, readPrincipalForm } from '../shared';
 import { scopeCoverage } from '../coverage';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	requireAdmin(locals);
 
-	return { coverage: scopeCoverage(), labels: await listLabels(getDb()) };
+	return {
+		coverage: scopeCoverage(),
+		labels: await listLabels(getDb()),
+		// The page's own name, for the top bar's last crumb and the tab.
+		breadcrumb: m.admin_new_api_client_title()
+	};
 };
 
 export const actions: Actions = {

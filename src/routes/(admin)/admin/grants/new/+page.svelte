@@ -43,7 +43,7 @@
 </script>
 
 <PageHeader
-	title={`${m.nav_grants()} · ${m.admin_invite()}`}
+	title={m.admin_invite()}
 	description={data.mailOff ? m.admin_invite_intro_mail_off() : m.admin_invite_intro()}
 	back={{ href: localizePath('/admin/grants', data.locale), label: m.nav_grants() }}
 />

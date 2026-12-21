@@ -3,6 +3,7 @@ import { listAnswersNeedingAttention } from '#lib/server/content/answers.ts';
 import { formAction, runConsoleOperation } from '#lib/server/ops/adapters/form.ts';
 import { dismissAnswerGapOp, listAnswerGapsOp } from '#lib/server/ops/content/answers.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async (event) => {
 	const [answers, gaps] = await Promise.all([
@@ -11,7 +12,8 @@ export const load: PageServerLoad = async (event) => {
 		// the agent can never disagree about what is open.
 		runConsoleOperation(event, listAnswerGapsOp, {})
 	]);
-	return { answers, gaps };
+	// The page's own name, for the top bar's last crumb and the tab.
+	return { answers, gaps, breadcrumb: m.admin_attention() };
 };
 
 // A second submit of the same form finds the gap already gone: the page stays

@@ -6,8 +6,14 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
 import { createControlOp } from '#lib/server/ops/content/controls.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
-export const load: PageServerLoad = async () => ({ groups: await listControlGroups(getDb()) });
+// The page's own name: the top bar's last crumb and the tab's title. The
+// <h1> says the same, and the section crumb before it names the parent.
+export const load: PageServerLoad = async () => ({
+	groups: await listControlGroups(getDb()),
+	breadcrumb: m.admin_new_control_title()
+});
 
 export const actions: Actions = {
 	// `controls.create` from the title a visitor will read, in the default

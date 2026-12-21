@@ -90,10 +90,6 @@
 	</section>
 {/snippet}
 
-<!-- No console page sets a title yet; this one does because axe reads the whole
-     page when it checks the portal section below. -->
-<svelte:head><title>States sheet</title></svelte:head>
-
 <h1 class="text-2xl text-ink">States sheet</h1>
 <p class="mb-4 text-base text-ink-muted">
 	Every primitive, every variant, every state — rendered from the real components. Dev only.

@@ -9,6 +9,7 @@
 	import { Monitor, Moon, Sun } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
 	import { parseTheme, THEMES, type Theme } from '#lib/theme.ts';
+	import { documentTitle } from '#lib/document-title.ts';
 
 	let {
 		organizationName,
@@ -71,13 +72,26 @@
 	// what a record is called — an id in the URL is not a name (spec §7.3).
 	// Routes that return nothing get two segments and the <h1> below says the
 	// rest.
-	let record = $derived(page.data.breadcrumb);
+	// A string is the one-record shorthand; a trail names the parents between
+	// the section and the page (an agreement above its version).
+	let trail = $derived.by(() => {
+		const crumb = page.data.breadcrumb;
+		return typeof crumb === 'string' ? [{ label: crumb }] : (crumb ?? []);
+	});
 
 	// Every crumb but the current page is a link. The section's crumb is the
 	// current page only on the section's own list: under it, on a record or on
 	// a sub-screen such as the control groups, it leads back there.
-	let sectionCurrent = $derived(!record && section?.path === current);
+	let sectionCurrent = $derived(trail.length === 0 && section?.path === current);
+
+	// The tab's title is the breadcrumb read backwards, so the two can never
+	// disagree: the page, its section, the organisation.
+	let title = $derived(documentTitle(trail.at(-1)?.label, section?.label(), organizationName));
 </script>
+
+<svelte:head>
+	<title>{title}</title>
+</svelte:head>
 
 <div
 	class="flex items-center justify-between gap-4 border-b border-line bg-panel px-4 py-3 lg:px-8"
@@ -118,12 +132,24 @@
 						{/if}
 					</li>
 				{/if}
-				{#if record}
+				{#each trail as crumb, index (index)}
 					<li aria-hidden="true">/</li>
-					<li data-testid="admin-breadcrumb-record" aria-current="page" class="truncate text-ink">
-						{record}
-					</li>
-				{/if}
+					{#if index < trail.length - 1}
+						<li data-testid="admin-breadcrumb-parent" class="truncate">
+							{#if crumb.path}
+								<a href={localizePath(crumb.path, locale)} class="hover:text-ink hover:underline">
+									{crumb.label}
+								</a>
+							{:else}
+								{crumb.label}
+							{/if}
+						</li>
+					{:else}
+						<li data-testid="admin-breadcrumb-record" aria-current="page" class="truncate text-ink">
+							{crumb.label}
+						</li>
+					{/if}
+				{/each}
 			</ol>
 		</nav>
 	</div>

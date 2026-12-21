@@ -34,7 +34,7 @@
 				: m.portal_home_title_we())
 	);
 	// The tab already ends in the organisation's name (Seo), so the product's own
-	// title there would say it twice: "Nordwind Trust Center · Nordwind".
+	// title there would say it twice: "Nordwind Trust Center – Nordwind".
 	let tabTitle = $derived(data.branding.homeTitle[data.locale] ?? m.nav_overview());
 	let lead = $derived(data.branding.homeLead[data.locale] ?? null);
 	let hasPanel = $derived(

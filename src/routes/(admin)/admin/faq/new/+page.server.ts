@@ -7,6 +7,7 @@ import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.
 import { createAnswerOp } from '#lib/server/ops/content/answers.ts';
 import { QUESTION_MAX } from '#lib/server/ops/content/shared.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
 // `?question=…&locale=…` is how an unanswered question (the attention page)
 // arrives: the field of that locale is pre-filled. A locale nobody enabled falls
@@ -16,6 +17,8 @@ export const load: PageServerLoad = async ({ url }) => {
 	const { locales, defaultLocale } = getConfig();
 	const asked = url.searchParams.get('locale');
 	return {
+		// The page's own name, for the top bar's last crumb and the tab.
+		breadcrumb: m.admin_new_answer_title(),
 		categories: await listAnswerCategories(getDb()),
 		formLocale: asked !== null && locales.includes(asked) ? asked : defaultLocale,
 		// Bounded like the field it fills: a link is typed by anyone.

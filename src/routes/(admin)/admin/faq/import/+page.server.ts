@@ -20,6 +20,7 @@ import { importAnswersOp } from '#lib/server/ops/content/answers.ts';
 import { QUESTION_MAX, TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
 import { readUpload, UploadRejected } from '#lib/server/upload.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
 const MB = 1024 * 1024;
 
@@ -44,6 +45,8 @@ const ALLOWED_TYPES = [
 ];
 
 export const load: PageServerLoad = async () => ({
+	// The page's own name, for the top bar's last crumb and the tab.
+	breadcrumb: m.admin_import_title(),
 	categories: await listAnswerCategories(getDb()),
 	locales: getConfig().locales,
 	maxMb: Math.floor(maxBytes() / MB),

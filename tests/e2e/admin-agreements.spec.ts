@@ -55,6 +55,15 @@ test('a new agreement has no effective version', async ({ page }) => {
 	await expect(page.getByTestId('agreement-no-effective-version')).toBeVisible();
 });
 
+test("a version's breadcrumb leads back through its agreement", async ({ page }) => {
+	const url = await draftVersion(page);
+	const agreement = url.replace(/\/versions\/[0-9a-f-]{36}$/, '');
+
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('Fassung 1');
+	await page.getByTestId('admin-breadcrumb-parent').getByRole('link').click();
+	await expect(page).toHaveURL(agreement);
+});
+
 test('a body is previewed before it can be published, and a bad body is refused', async ({
 	page
 }) => {
