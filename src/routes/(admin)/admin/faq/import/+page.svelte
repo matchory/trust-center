@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { tick } from 'svelte';
 	import { nameOf } from '#lib/admin/names.ts';
-	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
+	import { guarded, submitGuard } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -33,7 +33,9 @@
 					result: form.result,
 					sample: form.sample,
 					rowCount: form.rowCount,
-					dryRun: form.dryRun === true
+					dryRun: form.dryRun === true,
+					unconfirmed: form.unconfirmed === true,
+					previewed: form.previewed ?? ''
 				}
 			: null
 	);
@@ -106,6 +108,12 @@
 					update({ reset: false })
 		)}
 	>
+		<!-- The default button: Enter in a field submits the form by its first
+		     submit button, which must be the preview, never the import. -->
+		<button type="submit" formaction="?/preview" hidden tabindex="-1" aria-hidden="true"></button>
+		{#if outcome && !imported}
+			<input type="hidden" name="_previewed" value={outcome.previewed} />
+		{/if}
 		<p class="text-sm text-ink-muted">{m.admin_import_intro()}</p>
 
 		<Panel title={m.admin_import_step_file()}>
@@ -289,6 +297,12 @@
 			</Panel>
 		{/if}
 
+		{#if outcome?.unconfirmed}
+			<p role="alert" class="text-sm text-warn" data-testid="import-unconfirmed">
+				{m.admin_import_unconfirmed()}
+			</p>
+		{/if}
+
 		{#if outcome}
 			{@const counts = outcome.result}
 			<section data-testid="import-result" aria-live="polite">
@@ -333,6 +347,15 @@
 				</Panel>
 			</section>
 		{/if}
+
+		<!-- A setting changed by leaving its field asks for a preview, and a click
+		     on the import meanwhile is held by the submit guard: said, so the
+		     click that did nothing is not a mystery. -->
+		<p class="text-sm text-ink-muted" aria-live="polite" data-testid="import-refreshing">
+			{submitGuard.busy && submitGuard.pressed?.hasAttribute('data-preview')
+				? m.admin_import_refreshing()
+				: ''}
+		</p>
 
 		<div class="flex flex-wrap items-center gap-3">
 			{#if outcome && !imported}

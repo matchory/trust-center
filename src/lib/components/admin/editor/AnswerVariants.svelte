@@ -11,12 +11,13 @@
 	 * Other ways an answer's question is asked, edited with the rest of the
 	 * answer and saved by its one save.
 	 *
-	 * A saved phrasing that stays is posted as `variant=<id>`; one removed is
-	 * no longer posted, and the save deletes it. A new one is `variantLocale`
-	 * and `variantQuestion`, paired by position. Without JavaScript the
-	 * phrasings cannot be removed by a button, so each has a checkbox under
-	 * `variant_remove` inside `<noscript>`, and the blank row at the end, which
-	 * the server draws, adds one.
+	 * A removal is posted by name, `variant_remove=<id>`, never inferred from
+	 * what is missing: a phrasing an agent added after the page loaded is not
+	 * on it, and must not be deleted by a save that never showed it. A new one
+	 * is `variantLocale` and `variantQuestion`, paired by position. Without
+	 * JavaScript each phrasing has a checkbox under the same name inside
+	 * `<noscript>`, and the blank row at the end, which the server draws, adds
+	 * one.
 	 */
 	type Saved = { id: string; locale: string; question: string; source: string };
 
@@ -125,7 +126,7 @@
 								.join(', ')}
 						</span>
 					</span>
-					{#if !gone}<input type="hidden" name="variant" value={variant.id} />{/if}
+					{#if gone}<input type="hidden" name="variant_remove" value={variant.id} />{/if}
 					{#if interactive}
 						<Button
 							type="button"

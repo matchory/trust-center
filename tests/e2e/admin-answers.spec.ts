@@ -172,6 +172,46 @@ test('a questionnaire is previewed from its columns, then imported without choos
 	}
 });
 
+// An import is only of what was previewed. Enter in a field submits the form
+// by its first button, the preview; a setting changed without a preview (as
+// script may) is answered with a new preview, never imported.
+test('Enter after changing a setting previews again and imports nothing', async ({ page }) => {
+	const categoryId = await insertAnswerCategory(db, `enter-${suffix}`, {
+		names: { en: `Enter ${suffix}` }
+	});
+	await signInAsAdmin(page);
+	try {
+		await gotoAdmin(page, '/en/admin/faq/import');
+		await page.getByTestId('import-file').setInputFiles({
+			name: 'questionnaire.csv',
+			mimeType: 'text/csv',
+			buffer: Buffer.from(`Question,Answer\nEnter one ${suffix}?,Yes.\nEnter two ${suffix}?,No.\n`)
+		});
+		await page.getByTestId('import-category').selectOption({ label: `Enter ${suffix}` });
+		await settled(page);
+		await expect(page.getByTestId('import-created')).toHaveText('2 would be created');
+
+		await page.getByTestId('import-skip').fill('2');
+		await page.getByTestId('import-skip').press('Enter');
+		await settled(page);
+		await expect(page.getByTestId('import-created')).toHaveText('1 would be created');
+		expect(await db.select().from(answer).where(eq(answer.categoryId, categoryId))).toHaveLength(0);
+
+		// Changed with no event the page hears, then imported: refused with a
+		// fresh preview rather than importing rows nobody looked at.
+		await page.getByTestId('import-skip').evaluate((input: HTMLInputElement) => {
+			input.value = '0';
+		});
+		await page.getByTestId('import-submit').click();
+		await expect(page.getByTestId('import-unconfirmed')).toBeVisible();
+		// The header row is a row once nothing is skipped.
+		await expect(page.getByTestId('import-created')).toHaveText('3 would be created');
+		expect(await db.select().from(answer).where(eq(answer.categoryId, categoryId))).toHaveLength(0);
+	} finally {
+		await deleteAnswerCategories(db, [categoryId]);
+	}
+});
+
 test('a workbook that unpacks past the bound is refused with that reason', async ({ page }) => {
 	// Eleven megabytes of zeros deflate to a few kilobytes: the upload is small,
 	// what it unpacks to is not, and that is what the page has to say.

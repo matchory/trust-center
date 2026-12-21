@@ -48,10 +48,17 @@
 	const keyOf = (option: Pick<Option, 'kind' | 'id'>) => `${option.kind}:${option.id}`;
 
 	// svelte-ignore state_referenced_locally
-	// Seeded once: the editor's discard remounts this component, which is what
-	// puts the loaded set back, and a save reloads the page's data into a set
-	// that already matches it.
+	// Seeded from the loaded set. The editor's discard remounts this component;
+	// a save reloads the set as stored, a citation of something deleted
+	// meanwhile left out, so it is drawn from that again.
 	let keys = $state([...selected]);
+	// svelte-ignore state_referenced_locally
+	let loaded = selected;
+	$effect.pre(() => {
+		if (selected === loaded) return;
+		loaded = selected;
+		keys = [...selected];
+	});
 	let open = $state(false);
 	let query = $state('');
 	let root: HTMLElement;

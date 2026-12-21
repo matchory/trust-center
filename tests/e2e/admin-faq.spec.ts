@@ -378,7 +378,7 @@ test.describe('faq editor', () => {
 
 	// A review is a claim made in the person's name: its own action, confirmed,
 	// never part of the save.
-	test('marking reviewed asks first, and a dismissed question records nothing', async ({
+	test('marking reviewed states the claim first, and an unconfirmed one records nothing', async ({
 		page
 	}) => {
 		const fx = openDb();
@@ -391,17 +391,61 @@ test.describe('faq editor', () => {
 			// Only a published answer can be approved for sending without review.
 			await expect(page.getByTestId('answer-auto-send')).toBeDisabled();
 
-			page.once('dialog', (dialog) => void dialog.dismiss());
+			// Opened and closed again: the claim was read, never made.
 			await page.getByTestId('answer-mark-reviewed').click();
+			await expect(
+				page.getByText('in Ihrem Namen, dass Sie die gespeicherte Antwort')
+			).toBeVisible();
+			await page.getByTestId('answer-mark-reviewed').click();
+			await expect(page.getByTestId('answer-mark-reviewed-confirm')).toBeHidden();
 			expect(await eventsOf(fx.db, answerId)).toEqual([]);
 
-			page.once('dialog', (dialog) => {
-				expect(dialog.message()).toContain('in Ihrem Namen');
-				void dialog.accept();
-			});
-			await submitAndWait(page, 'answer-mark-reviewed', '?/markReviewed');
+			await page.getByTestId('answer-mark-reviewed').click();
+			await submitAndWait(page, 'answer-mark-reviewed-confirm', '?/markReviewed');
 			await expect(page.getByTestId('answer-state')).toContainText('geprüft am');
 			expect(await eventsOf(fx.db, answerId)).toEqual(['answer.reviewed']);
+		} finally {
+			await fx.close();
+		}
+	});
+
+	// A save names what it removes: a phrasing an agent recorded after the page
+	// loaded is not on the page, and the save must not delete it.
+	test('a phrasing added after the page loaded survives a save that removes another', async ({
+		page
+	}) => {
+		const fx = openDb();
+		try {
+			const { ids, suffix } = await seedCategory(fx);
+			const answerId = ids[0]!;
+			const [old] = await fx.db
+				.insert(answerVariant)
+				.values({
+					answerId,
+					locale: 'de',
+					question: `Alt ${suffix}`,
+					normalized: `alt ${suffix}`,
+					source: 'staff'
+				})
+				.returning({ id: answerVariant.id });
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/faq/${answerId}`);
+			await addAnswerVariant(fx.db, {
+				answerId,
+				locale: 'de',
+				question: `Vom Agenten ${suffix}`,
+				normalized: `vom agenten ${suffix}`,
+				source: 'agent'
+			});
+
+			await page.getByTestId(`answer-variant-delete-${old!.id}`).click();
+			await submitAndWait(page, 'save-bar-save', '?/save');
+
+			const left = await fx.db
+				.select({ question: answerVariant.question })
+				.from(answerVariant)
+				.where(eq(answerVariant.answerId, answerId));
+			expect(left).toEqual([{ question: `Vom Agenten ${suffix}` }]);
 		} finally {
 			await fx.close();
 		}
@@ -526,12 +570,23 @@ test.describe('faq editor without JavaScript', () => {
 				['answer.references_set', 'answer.variant_added'].sort()
 			);
 
+			// One more arrives after this page loaded; the save names only its own.
+			await addAnswerVariant(fx.db, {
+				answerId,
+				locale: 'de',
+				question: `Dazwischen ${suffix}`,
+				normalized: `dazwischen ${suffix}`,
+				source: 'agent'
+			});
 			await page.locator(`input[name="variant_remove"][value="${variant!.id}"]`).check();
 			await page.getByTestId('save-bar-save').click();
 			await expect(page.getByTestId(`answer-variant-${variant!.id}`)).toHaveCount(0);
 			expect(
-				await fx.db.select().from(answerVariant).where(eq(answerVariant.answerId, answerId))
-			).toEqual([]);
+				await fx.db
+					.select({ question: answerVariant.question })
+					.from(answerVariant)
+					.where(eq(answerVariant.answerId, answerId))
+			).toEqual([{ question: `Dazwischen ${suffix}` }]);
 		} finally {
 			await fx.close();
 		}

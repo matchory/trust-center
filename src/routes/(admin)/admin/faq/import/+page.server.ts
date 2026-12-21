@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { fail, type RequestEvent } from '@sveltejs/kit';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import {
@@ -87,7 +88,8 @@ type Refusal = AdminActionFailure & { values?: Values; outline?: SheetOutline; f
  * different one (a new file dropped, another sheet chosen) gets the outline's
  * guess instead of columns that described something else.
  */
-async function run(event: RequestEvent, dryRun: boolean) {
+async function run(event: RequestEvent, asked: boolean) {
+	let dryRun = asked;
 	const form = await event.request.formData();
 	const text = (name: string) => String(form.get(name) ?? '').trim();
 	const refuse = (field: string, message: string, extra: Omit<Refusal, 'field'> = {}) =>
@@ -158,6 +160,27 @@ async function run(event: RequestEvent, dryRun: boolean) {
 	}
 	if (rows.length === 0) return refuse('file', 'no-rows', context);
 
+	// What the preview showed, as one value: the file's bytes and every setting
+	// that decides what is imported. An import is only of what was previewed;
+	// anything else (Enter in a field that had not been previewed yet, another
+	// file chosen without JavaScript) is answered with a fresh preview instead.
+	const previewed = createHash('sha256')
+		.update(upload.bytes)
+		.update(
+			JSON.stringify([
+				values.sheet,
+				values.questionColumn,
+				values.answerColumn,
+				values.skipRows,
+				values.locale,
+				values.categoryId,
+				values.tier
+			])
+		)
+		.digest('hex');
+	const unconfirmed = !dryRun && text('_previewed') !== previewed;
+	if (unconfirmed) dryRun = true;
+
 	try {
 		// The tier and the locale are the operation's to refuse, as for an agent.
 		const result = await runConsoleOperation(event, importAnswersOp, {
@@ -170,6 +193,8 @@ async function run(event: RequestEvent, dryRun: boolean) {
 		return {
 			result,
 			dryRun,
+			unconfirmed,
+			previewed,
 			...context,
 			rowCount: rows.length,
 			sample: rows.slice(0, SAMPLE_ROWS).map((row) => ({

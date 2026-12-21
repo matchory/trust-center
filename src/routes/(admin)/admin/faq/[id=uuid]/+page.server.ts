@@ -121,13 +121,17 @@ function frameworkRefsFrom(form: FormData) {
 		.filter((item) => item.ref !== '');
 }
 
-/** The phrasings the form keeps, and the new ones it adds, paired by position. */
+/**
+ * The phrasings the form removes and the new ones it adds, paired by
+ * position. A removal is only one the page named (`variant_remove`), and only
+ * of a phrasing that is still there: one added after the page loaded, by an
+ * agent's outcome, say, is not on the page and stays.
+ */
 function variantsFrom(form: FormData, saved: AdminAnswer['variants']) {
-	const kept = new Set(form.getAll('variant').map(String));
-	for (const id of form.getAll('variant_remove')) kept.delete(String(id));
+	const named = new Set(form.getAll('variant_remove').map(String));
 	const locales = form.getAll('variantLocale');
 	return {
-		removed: saved.filter((variant) => !kept.has(variant.id)).map((variant) => variant.id),
+		removed: saved.filter((variant) => named.has(variant.id)).map((variant) => variant.id),
 		added: form
 			.getAll('variantQuestion')
 			.map((question, index) => ({
@@ -143,7 +147,7 @@ const orNull = (value: FormDataEntryValue | null) => String(value ?? '').trim() 
 /** The inputs `answers.update` owns. */
 const META_FIELDS = ['slug', 'categoryId', 'tier', 'ownerStaffId', 'reviewIntervalDays'];
 const TEXT_FIELDS = ['question', 'answer'];
-const VARIANT_FIELDS = ['variant', 'variantLocale', 'variantQuestion'];
+const VARIANT_FIELDS = ['variant_remove', 'variantLocale', 'variantQuestion'];
 
 const sameSet = (a: string[], b: string[]) =>
 	a.length === b.length && a.every((item) => b.includes(item));
@@ -261,6 +265,11 @@ export const actions: Actions = {
 				});
 			}
 
+			// No version check for phrasings, by choice: an agent's recorded outcome
+			// adds one, and a version that moved for that would turn every open
+			// editor's save stale. The save deletes only what the page named and
+			// adds only what it typed, so what arrived meanwhile is kept, and a
+			// phrasing added twice is refused as a duplicate.
 			if (touched(VARIANT_FIELDS)) {
 				const variants = variantsFrom(form, current.variants);
 				// Removed first, so a phrasing removed and added again in one save

@@ -116,8 +116,15 @@
 		return m.admin_answer_live({ seconds: PORTAL_CACHE_SECONDS });
 	});
 
+	// What the chip would read with the tier as picked: only a save to an
+	// answer the FAQ page shows goes live there.
 	const saveLabel = $derived(
-		answer.published && (pickedTier ?? answer.tier) === 'public'
+		answerContentState({
+			published: answer.published,
+			tier: (pickedTier ?? answer.tier) as typeof answer.tier,
+			shownIn,
+			categoryNamed
+		}) === 'published'
 			? m.admin_save_and_publish_live()
 			: m.admin_save()
 	);
@@ -131,7 +138,7 @@
 		reference: m.admin_answer_references(),
 		framework: m.admin_answer_framework_refs(),
 		ref: m.admin_answer_framework_refs(),
-		variant: m.admin_answer_variants(),
+		variant_remove: m.admin_answer_variants(),
 		variantLocale: m.admin_answer_variants(),
 		variantQuestion: m.admin_answer_variants(),
 		...Object.fromEntries(
@@ -172,6 +179,47 @@
 		if (event.key === 'Enter') event.preventDefault();
 	};
 </script>
+
+<!-- A claim made in the person's name: a disclosure that states it, with the
+     confirming submit inside, so it is confirmed with or without JavaScript.
+     Held, as a plain disabled button, while the form has unsaved changes. -->
+{#snippet claim(item: {
+	testId: string;
+	action: string;
+	label: string;
+	sentence: string;
+	confirm: string;
+	approved?: string;
+	disabled: boolean;
+})}
+	{#if item.disabled}
+		<Button data-testid={item.testId} class="justify-self-start" disabled>{item.label}</Button>
+	{:else}
+		<details class="group grid gap-2">
+			<summary
+				data-testid={item.testId}
+				class="inline-flex min-h-9 cursor-pointer list-none items-center rounded-lg border border-line-strong bg-panel px-3.5 py-1 text-base font-medium text-ink hover:bg-panel-muted [&::-webkit-details-marker]:hidden"
+			>
+				{item.label}
+			</summary>
+			<form
+				method="POST"
+				action={item.action}
+				use:enhance={guardSubmit}
+				class="mt-2 grid gap-2 rounded-lg border border-line bg-panel-muted p-3"
+			>
+				<input type="hidden" name="expectedUpdatedAt" value={version} />
+				{#if item.approved !== undefined}
+					<input type="hidden" name="approved" value={item.approved} />
+				{/if}
+				<p>{item.sentence}</p>
+				<Button variant="primary" class="justify-self-start" data-testid="{item.testId}-confirm">
+					{item.confirm}
+				</Button>
+			</form>
+		</details>
+	{/if}
+{/snippet}
 
 <!-- Any of the editor's forms refused because the record changed since this
      page loaded: a person's edit, or their agent's, landed first. -->
@@ -379,43 +427,38 @@
 					{/each}
 				</ul>
 
-				<form method="POST" action="?/markReviewed" use:enhance={guardSubmit} class="grid gap-2">
-					<input type="hidden" name="expectedUpdatedAt" value={version} />
-					<Button
-						data-testid="answer-mark-reviewed"
-						class="justify-self-start"
-						disabled={dirty}
-						onclick={(event) => {
-							if (!confirm(m.admin_answer_mark_reviewed_confirm())) event.preventDefault();
-						}}
-					>
-						{m.admin_answer_mark_reviewed()}
-					</Button>
-				</form>
+				{@render claim({
+					testId: 'answer-mark-reviewed',
+					action: '?/markReviewed',
+					label: m.admin_answer_mark_reviewed(),
+					sentence: m.admin_answer_mark_reviewed_confirm(),
+					confirm: m.admin_answer_mark_reviewed_yes(),
+					disabled: dirty
+				})}
 
-				<form method="POST" action="?/setAutoSend" use:enhance={guardSubmit} class="grid gap-2">
-					<input type="hidden" name="expectedUpdatedAt" value={version} />
-					<input type="hidden" name="approved" value={String(!approved)} />
-					<Button
-						data-testid="answer-auto-send"
-						class="justify-self-start"
-						disabled={dirty || (!approved && !answer.published)}
-						onclick={(event) => {
-							const text = approved
-								? m.admin_answer_auto_send_revoke_confirm()
-								: m.admin_answer_auto_send_approve_confirm();
-							if (!confirm(text)) event.preventDefault();
-						}}
-					>
-						{approved ? m.admin_answer_auto_send_revoke() : m.admin_answer_auto_send_approve()}
-					</Button>
+				<div class="grid gap-2">
+					{@render claim({
+						testId: 'answer-auto-send',
+						action: '?/setAutoSend',
+						label: approved
+							? m.admin_answer_auto_send_revoke()
+							: m.admin_answer_auto_send_approve(),
+						sentence: approved
+							? m.admin_answer_auto_send_revoke_confirm()
+							: m.admin_answer_auto_send_approve_confirm(),
+						confirm: approved
+							? m.admin_answer_auto_send_revoke_yes()
+							: m.admin_answer_auto_send_approve_yes(),
+						approved: String(!approved),
+						disabled: dirty || (!approved && !answer.published)
+					})}
 					{#if autoSendNote}
 						<p class="text-ink-muted" data-testid="answer-auto-send-note">{autoSendNote}</p>
 					{/if}
 					{#if form?.field === 'approved'}
 						<p role="alert" class="text-danger">{m.admin_error_auto_send_unpublished()}</p>
 					{/if}
-				</form>
+				</div>
 				{#if dirty}
 					<p class="text-ink-muted">{m.admin_answer_review_save_first()}</p>
 				{/if}
