@@ -430,7 +430,7 @@
 	"admin_company_requesters": "Personen",
 	"admin_confirm_delete": "Wirklich löschen? Das lässt sich nicht rückgängig machen.",
 	"admin_contact_email": "Kontakt-E-Mail",
-	"admin_content_state_announced": "Im Portal ab {date}",
+	"admin_content_state_announced": "Beginn am {date}",
 	"admin_content_state_draft": "Entwurf",
 	"admin_content_state_hidden": "Veröffentlicht, nicht gezeigt",
 	"admin_content_state_published": "Veröffentlicht",

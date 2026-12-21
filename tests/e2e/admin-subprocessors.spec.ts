@@ -221,7 +221,7 @@ test.describe('subprocessor editor', () => {
 
 			await updateSubprocessor(fx.db, id, { startedAt: new Date('2099-03-01T00:00:00Z') });
 			await gotoAdmin(page, path);
-			await expect(chip).toHaveText('Im Portal ab 01.03.2099');
+			await expect(chip).toHaveText('Beginn am 01.03.2099');
 			await expect(sentence).toHaveText(
 				'Im Portal aufgeführt, mit Beginn am 01.03.2099. Was Sie speichern, erscheint dort innerhalb von 60 Sekunden.'
 			);

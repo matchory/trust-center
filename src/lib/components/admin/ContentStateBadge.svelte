@@ -14,9 +14,9 @@
 	 *
 	 * `announced` is a subprocessor published ahead of its start: listed on the
 	 * portal under the day it starts, which `date` names, already formatted.
-	 * Worded as what the portal shows, not as "announced": whether it was
-	 * announced is the announcement badge's to say, and the two must never
-	 * contradict each other.
+	 * Worded as the day it starts, not as "announced" nor "on the portal from":
+	 * it is listed already, and whether it was announced is the announcement
+	 * badge's to say, so the two must never contradict each other.
 	 */
 	type ContentState = 'draft' | 'published' | 'hidden' | 'untranslated' | 'announced';
 

@@ -430,7 +430,7 @@
 	"admin_company_requesters": "People",
 	"admin_confirm_delete": "Delete? This cannot be undone.",
 	"admin_contact_email": "Contact email",
-	"admin_content_state_announced": "On the portal from {date}",
+	"admin_content_state_announced": "Starts {date}",
 	"admin_content_state_draft": "Draft",
 	"admin_content_state_hidden": "Published, not shown",
 	"admin_content_state_published": "Published",

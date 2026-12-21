@@ -451,6 +451,22 @@ describe('subprocessors.set_logo', () => {
 				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 			expect(waiting!.description).toMatch(/^Remove the logo of the published subprocessor /);
 			expect(await storedKey(created.id)).not.toBeNull();
+
+			// With the logo gone, removing it again changes nothing and waits for nobody.
+			const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
+			await confirmPendingAction(db, {
+				id: refusal.pendingActionId,
+				staffId: id,
+				via: 'console'
+			});
+			expect(await storedKey(created.id)).toBeNull();
+			const now = (await run('subprocessors.get', inConsole(id), { id: created.id })) as Row;
+			const again = (await run('subprocessors.set_logo', agent, {
+				id: created.id,
+				expectedUpdatedAt: now.updatedAt,
+				logo: null
+			})) as Row;
+			expect(again.updatedAt).toBe(now.updatedAt);
 		} finally {
 			await setReviewedTypes(db, []);
 		}

@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { VENDOR_LOGO_MAX_BYTES } from '../../../content-types';
@@ -446,13 +446,18 @@ export const setSubprocessorLogoOp = defineOperation({
 				slug: subprocessor.slug,
 				name: subprocessor.name,
 				published: subprocessor.published,
+				hasLogo: sql<boolean>`${subprocessor.logoStorageKey} IS NOT NULL`,
 				updatedAt: subprocessor.updatedAt
 			})
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id));
 		return row ? { ...row, label: quoted(row.name, row.slug) } : null;
 	},
-	review: { type: 'subprocessors', when: (_input, current) => !!current?.published },
+	// Removing a logo that is not there changes nothing, so nothing waits for it.
+	review: {
+		type: 'subprocessors',
+		when: (input, current) => !!current?.published && (input.logo !== null || current.hasLogo)
+	},
 	describe: (input, current) =>
 		`${input.logo ? 'Set the logo of' : 'Remove the logo of'} the published subprocessor ${current?.label ?? input.id}`,
 	pin: pinUpdatedAt,
