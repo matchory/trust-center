@@ -20,6 +20,7 @@ import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/ht
 import { isCrossSiteFormRequest } from '#lib/server/http/csrf.ts';
 import { formBodyTooLarge } from '#lib/server/http/form-limit.ts';
 import { waitForDatabase } from '#lib/server/db/wait.ts';
+import { onShutdown } from '#lib/server/shutdown.ts';
 import {
 	REQUESTER_SESSION_COOKIE,
 	requesterCookieOptions,
@@ -100,7 +101,7 @@ export const init: ServerInit = async () => {
 	// adapter-node already handles SIGTERM and SIGINT and emits this once the
 	// server has stopped accepting connections, so we add no signal handler of
 	// our own and cannot fight the adapter's shutdown ordering.
-	process.on('sveltekit:shutdown', () => {
+	onShutdown('telemetry', () => {
 		// A final flush failing — the collector being unreachable mid-deploy is
 		// the ordinary case, not an exotic one — must not become an unhandled
 		// rejection during teardown: under Node's default mode that can abort
@@ -165,7 +166,7 @@ export const init: ServerInit = async () => {
 		// interval that fires *during* teardown starts a transaction against a
 		// pool that is closing, which surfaces as a connection error attributed
 		// to a job rather than to the shutdown that caused it.
-		process.on('sveltekit:shutdown', stopJobRunner);
+		onShutdown('jobs', stopJobRunner);
 	}
 };
 
