@@ -209,15 +209,15 @@ export async function seedRequestForAgreement(
 	await gotoAdmin(page, '/de/admin/documents/new');
 	await page.getByTestId('document-title').fill(documentSlug);
 	await page.getByTestId('document-category').selectOption({ label: `Kategorie ${stamp}` });
-	await page.getByTestId('document-tier').selectOption('request');
-	await submitAndWait(page, 'document-create', '/admin/documents/new');
+	await page.getByTestId('document-tier-request').click();
+	await submitAndWait(page, 'save-bar-save', '/admin/documents/new');
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 	const documentId = page.url().split('/').pop()!;
 
 	// Membership is edited from the document, per Phase 3a.
 	await page.getByTestId(`document-group-${groupSlug}`).check();
-	await submitAndWait(page, 'document-save', '?/saveMeta');
-	await submitAndWait(page, 'document-publish', '?/setStatus');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 
 	// 5. The prospect submits for that one document, on a domain no rule
 	// matches, so the request lands in the queue rather than auto-approving.
