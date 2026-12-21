@@ -9,9 +9,16 @@ export const DOMAIN_MAX = 253;
 
 /**
  * A vendor's domain as a hostname in ASCII, or null when it is none: a URL,
- * an IP literal, a single label (`localhost`), or anything a DNS name cannot
- * be. An internationalised name comes back as its punycode, which is what is
- * stored and looked up.
+ * an IP literal, a single label (`localhost`), `www.` before a single label,
+ * or anything a DNS name cannot be. An internationalised name comes back as
+ * its punycode, which is what is stored and looked up.
+ *
+ * What it cannot refuse without the public suffix list, which this server
+ * does not carry: a public suffix of two labels typed as the domain (`co.uk`,
+ * `com.au`). The logo lookup then treats every site under it as that site's;
+ * it still asks only public addresses, for a few small images, at a rate
+ * per person, so the cost of the mistake is a wrong logo, which the person
+ * sees before saving.
  */
 export function parseDomain(value: string): string | null {
 	const trimmed = value.trim().toLowerCase().replace(/\.$/, '');
@@ -24,6 +31,9 @@ export function parseDomain(value: string): string | null {
 	if (!ascii || ascii.length > DOMAIN_MAX) return null;
 	const labels = ascii.split('.');
 	if (labels.length < 2 || !labels.every((label) => LABEL.test(label))) return null;
+	// `www.` names no site of its own: `www.com` would make every `.com` site
+	// the same one (`sameSite`).
+	if (labels[0] === 'www' && labels.length < 3) return null;
 	return TOP_LEVEL.test(labels.at(-1)!) ? ascii : null;
 }
 

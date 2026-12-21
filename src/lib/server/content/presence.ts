@@ -11,14 +11,13 @@ import {
 	documentCategoryTranslation,
 	documentTranslation,
 	subprocessor,
-	subprocessorTranslation,
 	updatePost,
 	updatePostTranslation
 } from '../db/schema';
 import { publicAnswer } from './answers';
 import { shownControl } from './controls';
 import { portalDocument } from './documents';
-import { publishedSubprocessor } from './subprocessors';
+import { shownSubprocessor } from './subprocessors';
 import { hasTranslation } from './translated';
 import { livePost } from './updates';
 
@@ -107,18 +106,7 @@ export async function presentSections(
 				db
 					.select(one)
 					.from(subprocessor)
-					.where(
-						and(
-							publishedSubprocessor(),
-							hasTranslation(
-								subprocessorTranslation,
-								subprocessorTranslation.subprocessorId,
-								subprocessorTranslation.locale,
-								subprocessor.id,
-								locales
-							)
-						)
-					)
+					.where(shownSubprocessor([locales.locale, locales.defaultLocale]))
 			),
 			faq: any(
 				db

@@ -17,7 +17,7 @@ import { publishedCertification } from './certifications';
 import { shownControl } from './controls';
 import { portalDocument } from './documents';
 import { publishedPosture } from './posture';
-import { publishedSubprocessor } from './subprocessors';
+import { shownSubprocessor } from './subprocessors';
 import { livePost } from './updates';
 
 /**
@@ -33,7 +33,7 @@ import { livePost } from './updates';
  * An answer counts from its `content_changed_at`, not its `updated_at`, which a
  * review, an approval or a reference also moves, none of which a visitor sees.
  *
- * A certification or a posture statement counts only where some enabled
+ * A certification, a subprocessor or a posture statement counts only where some enabled
  * locale can read it: the home page skips one with no scope (or no text) in
  * the reader's locale nor the default, so one with none in any enabled locale
  * is shown nowhere, and editing it changes nothing a visitor sees. A posture
@@ -93,7 +93,7 @@ export async function portalLastUpdated(
 		db
 			.select({ at: max(subprocessor.updatedAt) })
 			.from(subprocessor)
-			.where(publishedSubprocessor()),
+			.where(shownSubprocessor(locales)),
 		db
 			.select({ at: max(answer.contentChangedAt) })
 			.from(answer)

@@ -298,7 +298,7 @@ describe('hostile input', () => {
 });
 
 describe('what is public', () => {
-	it('never returns a draft or archived document, an unpublished or gated answer, a scheduled update, an unpublished subprocessor or a control that does not apply', async () => {
+	it('never returns a draft or archived document, an unpublished or gated answer, a scheduled update, an unpublished or unlisted subprocessor or a control that does not apply', async () => {
 		const word = token('hidden');
 		await addDocument('draft', { status: 'draft', title: { en: `Draft ${word}` } });
 		await addDocument('archived', { status: 'archived', title: { en: `Archived ${word}` } });
@@ -328,6 +328,12 @@ describe('what is public', () => {
 			published: false,
 			name: `Unpublished ${word} GmbH`,
 			purpose: { en: 'Hosting.' }
+		});
+		// Published, but with no texts the portal lists it nowhere.
+		await addSubprocessor('untranslated', {
+			published: true,
+			name: `Untranslated ${word} GmbH`,
+			purpose: {}
 		});
 		await addControl('na', {
 			status: 'not_applicable',

@@ -61,20 +61,20 @@ export interface PublicSubprocessor {
 	isPurposeFallback: boolean;
 }
 
-/** On the portal at all, ended entries included; exported for the search, which must agree with the list. */
-export function publishedSubprocessor() {
-	return eq(subprocessor.published, true);
-}
-
 /**
- * Listed on the portal in some enabled language: published, with a
- * translation in one of `locales`. The list itself skips a row per reader by
- * `pickTranslation`, which can only find one where this holds, so a row this
- * refuses is listed nowhere. What the logo route serves to anyone.
+ * The one subprocessor predicate (CLAUDE.md: pages, search, section presence
+ * and the rest share one per content type): listed on the portal for a
+ * reader of one of `locales`, ended entries included. That is published,
+ * with a translation in one of them: the list picks a row's texts in the
+ * reader's locale or the default one (`pickTranslation`) and skips a row with
+ * neither, so a published row with no translation is listed nowhere and is
+ * not "on the portal" for search, presence, the last-updated date or the
+ * logo route either. Pass the reader's locale and the default for one
+ * reader's view, every enabled locale for "anywhere".
  */
 export function shownSubprocessor(locales: readonly string[]) {
 	return and(
-		publishedSubprocessor(),
+		eq(subprocessor.published, true),
 		exists(
 			sql`(SELECT 1 FROM ${subprocessorTranslation} WHERE ${subprocessorTranslation.subprocessorId} = ${subprocessor.id} AND ${inArray(subprocessorTranslation.locale, [...locales])})`
 		)
