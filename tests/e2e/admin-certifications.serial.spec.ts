@@ -78,6 +78,23 @@ async function moved(page: Page, move: () => Promise<unknown>) {
 }
 
 test.describe('certifications list', () => {
+	// First in the file, while no certification is published: a segment that
+	// hides every row says so, not that the list has no entries.
+	test('a segment that hides every row says it is this view that is empty', async ({ page }) => {
+		const fx = openDb();
+		try {
+			await seedThree(fx);
+			await signInAsAdmin(page);
+			await gotoAdmin(page, '/de/admin/certifications?segment=published');
+			await expect(page.getByTestId('certification-no-matches')).toHaveText(
+				'In dieser Ansicht ist nichts.'
+			);
+			await expect(page.getByTestId('certifications-empty')).toHaveCount(0);
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('certifications are listed by framework and reordered from the keyboard', async ({
 		page
 	}) => {

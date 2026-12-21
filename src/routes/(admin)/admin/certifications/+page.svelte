@@ -103,27 +103,20 @@
 {/snippet}
 
 {#snippet empty()}
-	{#if total === 0}
-		<EmptyState
-			data-testid="certifications-empty"
-			title={m.admin_certifications_empty_title()}
-			message={m.admin_certifications_empty_message()}
+	<EmptyState
+		data-testid="certifications-empty"
+		title={m.admin_certifications_empty_title()}
+		message={m.admin_certifications_empty_message()}
+	>
+		<!-- Secondary: the header's "New" is the screen's one filled button (A10). -->
+		<Button
+			variant="secondary"
+			href={localizePath('/admin/certifications/new', data.locale)}
+			data-testid="certifications-empty-create"
 		>
-			<!-- Secondary: the header's "New" is the screen's one filled button (A10). -->
-			<Button
-				variant="secondary"
-				href={localizePath('/admin/certifications/new', data.locale)}
-				data-testid="certifications-empty-create"
-			>
-				{m.admin_certifications_empty_action()}
-			</Button>
-		</EmptyState>
-	{:else}
-		<EmptyState
-			data-testid="certifications-no-matches"
-			message={query.trim() ? m.admin_no_matches({ query: query.trim() }) : m.admin_no_entries()}
-		/>
-	{/if}
+			{m.admin_certifications_empty_action()}
+		</Button>
+	</EmptyState>
 {/snippet}
 
 <PageHeader title={m.nav_certifications()}>
@@ -168,4 +161,5 @@
 	{empty}
 	{refused}
 	{filterActive}
+	{query}
 />

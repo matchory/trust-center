@@ -17,6 +17,7 @@
 		type AdminColumn
 	} from '#lib/admin/table.ts';
 	import RowMenu from '#lib/components/admin/RowMenu.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 
 	type Section = { id: string; title: string; rows: readonly Row[] };
@@ -31,7 +32,8 @@
 		testIdPrefix = 'row',
 		empty,
 		refused = false,
-		filterActive = false
+		filterActive = false,
+		query = ''
 	}: {
 		sections: readonly Section[];
 		columns: readonly AdminColumn<NoInfer<Row>>[];
@@ -45,7 +47,11 @@
 		 */
 		sectionField?: string;
 		testIdPrefix?: string;
-		/** Rendered in place of the table when every section is empty. */
+		/**
+		 * Rendered in place of the table when the list itself is empty. A filter
+		 * that hides every row is not that: the table says so itself, so no
+		 * list can claim it has no entries while its filter is what hid them.
+		 */
 		empty: import('svelte').Snippet;
 		/** The server refused the last order as stale: says so, and the server's order is shown. */
 		refused?: boolean;
@@ -56,6 +62,8 @@
 		 * refuses at best.
 		 */
 		filterActive?: boolean;
+		/** The search the caller filtered by, named when it hides every row. */
+		query?: string;
 	} = $props();
 
 	// Moves need JavaScript, so their controls render only once it runs: without
@@ -260,7 +268,13 @@
 	] as const;
 </script>
 
-{#if isEmpty}
+{#if isEmpty && filterActive}
+	<!-- Filtered to nothing: by the search, named, or by a segment alone. -->
+	<EmptyState
+		data-testid="{testIdPrefix}-no-matches"
+		message={query.trim() ? m.admin_no_matches({ query: query.trim() }) : m.admin_view_empty()}
+	/>
+{:else if isEmpty}
 	{@render empty()}
 {:else}
 	{#if refused}

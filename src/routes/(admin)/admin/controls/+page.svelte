@@ -93,31 +93,24 @@
 {/snippet}
 
 {#snippet empty()}
-	{#if total === 0}
-		<!-- Only the first sentence of the copy the design gave: "they appear on
-		     the portal once you publish them" is untrue of a published control
-		     that is not applicable, which the portal does not list
-		     (`shownControl()`). -->
-		<EmptyState
-			data-testid="controls-empty"
-			title={m.admin_controls_empty_title()}
-			message={m.admin_controls_empty_message()}
+	<!-- Only the first sentence of the copy the design gave: "they appear on
+	     the portal once you publish them" is untrue of a published control
+	     that is not applicable, which the portal does not list
+	     (`shownControl()`). -->
+	<EmptyState
+		data-testid="controls-empty"
+		title={m.admin_controls_empty_title()}
+		message={m.admin_controls_empty_message()}
+	>
+		<!-- Secondary: the header's "New" is the screen's one filled button (A10). -->
+		<Button
+			variant="secondary"
+			href={localizePath('/admin/controls/new', data.locale)}
+			data-testid="controls-empty-create"
 		>
-			<!-- Secondary: the header's "New" is the screen's one filled button (A10). -->
-			<Button
-				variant="secondary"
-				href={localizePath('/admin/controls/new', data.locale)}
-				data-testid="controls-empty-create"
-			>
-				{m.admin_controls_empty_action()}
-			</Button>
-		</EmptyState>
-	{:else}
-		<EmptyState
-			data-testid="controls-no-matches"
-			message={query.trim() ? m.admin_no_matches({ query: query.trim() }) : m.admin_no_entries()}
-		/>
-	{/if}
+			{m.admin_controls_empty_action()}
+		</Button>
+	</EmptyState>
 {/snippet}
 
 <PageHeader title={m.nav_controls()}>
@@ -165,4 +158,5 @@
 	{empty}
 	{refused}
 	{filterActive}
+	{query}
 />
