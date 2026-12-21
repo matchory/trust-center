@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
+	import { onMount, tick } from 'svelte';
 	import {
 		ADMIN_SECTIONS,
 		isSectionActive,
@@ -9,7 +11,7 @@
 	import AdminTopBar from '#lib/components/admin/AdminTopBar.svelte';
 	import SignOutForm from '#lib/components/admin/SignOutForm.svelte';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
-	import { ShieldCheck } from '@lucide/svelte';
+	import { Menu, ShieldCheck, X } from '@lucide/svelte';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
 	import { staffRoleLabel } from '#lib/admin/words.ts';
@@ -40,19 +42,138 @@
 			)
 		})).filter((group) => group.sections.length > 0)
 	);
+
+	/**
+	 * Below `lg` the navigation is a drawer: a native modal `<dialog>`, which
+	 * brings focus trapping, Escape and an inert page behind it without code of
+	 * our own. Its copy of the nav is rendered only while it is open, so the
+	 * page never carries two sets of the nav's test ids or two navigations of
+	 * the same name.
+	 *
+	 * Without JavaScript the dialog cannot open, so the menu control is a link
+	 * to `#admin-nav` until the page has hydrated, and the sidebar's own nav —
+	 * folded away below `lg` — unfolds as a vertical list when it is the
+	 * fragment's target (`target:flex`). A `<details>` disclosure was the other
+	 * candidate, and the one this layout once rejected: it cannot be forced open
+	 * at `lg` by CSS without `::details-content`, which not every supported
+	 * browser has, so it would need a second copy of the nav.
+	 */
+	let drawer = $state<HTMLDialogElement>();
+	let drawerOpen = $state(false);
+	let hydrated = $state(false);
+
+	async function openDrawer() {
+		drawerOpen = true;
+		await tick();
+		drawer?.showModal();
+	}
+
+	onMount(() => {
+		hydrated = true;
+		// A modal left open while the window widens past `lg` would keep the
+		// page inert behind a drawer that is no longer drawn.
+		const wide = window.matchMedia('(width >= 64rem)');
+		const close = () => wide.matches && drawer?.close();
+		wide.addEventListener('change', close);
+		return () => wide.removeEventListener('change', close);
+	});
+
+	afterNavigate(() => drawer?.close());
 </script>
+
+{#snippet navGroups(inDrawer: boolean)}
+	{#each groups as group (group.key)}
+		{@const labelId = `nav-group-${group.key}${inDrawer ? '-drawer' : ''}`}
+		<div class="flex shrink-0 flex-col gap-1">
+			<!-- Not a heading element: the Integrations group label and the
+			     Integrations page's own <h1> are the same word, and a real
+			     <h2> here would give the page two same-named accessible
+			     headings — a real collision `admin-integrations.spec.ts`
+			     caught via `getByRole('heading', ...)` strict-mode.
+			     `aria-labelledby` below is what keeps the group's grouping
+			     announced to assistive tech despite not being a heading. -->
+			<p id={labelId} class="px-2.5 text-sm font-medium text-ink-muted">
+				{group.label()}
+			</p>
+
+			<ul class="flex flex-col gap-0.5" aria-labelledby={labelId}>
+				{#each group.sections as section (section.path)}
+					{@const active = isSectionActive(section.path, current)}
+					<li class="flex items-center gap-1">
+						<!-- Test ids on the sidebar's copy only: the drawer's exists
+						     while it is open, and the ids then still name one element. -->
+						<a
+							href={localizePath(section.path, data.locale)}
+							data-testid={inDrawer ? undefined : `admin-nav-${section.path.split('/').pop()}`}
+							aria-current={active ? 'page' : undefined}
+							class="flex items-center gap-2.5 rounded-lg px-2.5 py-1 text-base whitespace-nowrap
+								{active ? 'bg-accent-surface font-medium text-accent' : 'text-ink hover:bg-panel-muted'}"
+						>
+							<!-- Decorative: the label beside it is the accessible name, and
+							     an icon that repeated it would be announced twice. -->
+							<section.icon size={16} aria-hidden="true" class="shrink-0" />
+							{section.label()}
+						</a>
+
+						<!-- Hidden at zero rather than rendered as "0", which is the
+						     shape the audit-sink marker already has: a badge is a call
+						     to act, and there is nothing to act on. -->
+						{#if section.path === '/admin/requests' && data.openRequests}
+							<span
+								data-testid={inDrawer ? undefined : 'admin-nav-requests-count'}
+								class="rounded-full bg-accent-surface px-2 py-0.5 text-xs text-accent"
+							>
+								{data.openRequests}
+							</span>
+						{/if}
+
+						<!-- The audit sink's failure mode is that the compliance
+						     record quietly stops leaving the box, and on a deployment
+						     with no metrics collector nothing else would say so
+						     (spec §9, §10). -->
+						{#if section.path === '/admin/settings/integrations' && data.auditSinkBacklog}
+							<span
+								data-testid={inDrawer ? undefined : 'admin-nav-auditsink-backlog'}
+								title={m.admin_auditsink_backlog()}
+								class="rounded-full bg-warn-surface px-2 py-0.5 text-sm text-warn"
+							>
+								!
+							</span>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/each}
+{/snippet}
+
+{#snippet menu()}
+	{@const menuClass =
+		'grid size-8 shrink-0 place-items-center rounded-lg text-ink hover:bg-panel-muted lg:hidden'}
+	{#if hydrated}
+		<button
+			type="button"
+			data-testid="admin-menu"
+			aria-label={m.admin_menu()}
+			aria-haspopup="dialog"
+			aria-expanded={drawerOpen}
+			class={menuClass}
+			onclick={openDrawer}
+		>
+			<Menu size={18} aria-hidden="true" />
+		</button>
+	{:else}
+		<a href="#admin-nav" data-testid="admin-menu" aria-label={m.admin_menu()} class={menuClass}>
+			<Menu size={18} aria-hidden="true" />
+		</a>
+	{/if}
+{/snippet}
 
 <svelte:head>
 	<meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
 <div class="admin-shell min-h-screen bg-canvas text-ink lg:grid lg:grid-cols-[15rem_1fr]">
-	<!-- Below `lg` this is the same markup reflowed by CSS into a scrolling
-	     strip above the content, rather than a disclosure. A <details> cannot be
-	     forced open by CSS at wide viewports, so honouring one would mean a
-	     second copy of the nav; a JavaScript drawer would either render
-	     collapsed on the server, leaving a no-JS operator with no navigation, or
-	     render open and visibly collapse on hydration. -->
 	<!-- Three rows: the org block and the user block are pinned, and only the
 	     nav between them scrolls (spec §7.2). This replaces a column that
 	     fought for pixels — py-0.5 on the items, gap-3 on the nav — to seat
@@ -90,71 +211,15 @@
 			</span>
 		</a>
 
+		<!-- Folded away below `lg`, where the drawer carries it; without
+		     JavaScript the menu link targets it and it unfolds in place. -->
 		<nav
+			id="admin-nav"
 			aria-label={m.nav_admin()}
-			class="admin-nav flex gap-6 overflow-x-auto lg:min-h-0 lg:flex-col lg:gap-4
-				lg:overflow-x-visible lg:overflow-y-auto"
+			class="admin-nav hidden flex-col gap-4 target:flex lg:flex lg:min-h-0
+				lg:overflow-y-auto"
 		>
-			{#each groups as group (group.key)}
-				<div class="flex shrink-0 flex-col gap-1">
-					<!-- Not a heading element: the Integrations group label and the
-					     Integrations page's own <h1> are the same word, and a real
-					     <h2> here would give the page two same-named accessible
-					     headings — a real collision `admin-integrations.spec.ts`
-					     caught via `getByRole('heading', ...)` strict-mode.
-					     `aria-labelledby` below is what keeps the group's grouping
-					     announced to assistive tech despite not being a heading. -->
-					<p id="nav-group-{group.key}" class="px-2.5 text-sm font-medium text-ink-muted">
-						{group.label()}
-					</p>
-
-					<ul class="flex gap-0.5 lg:flex-col" aria-labelledby="nav-group-{group.key}">
-						{#each group.sections as section (section.path)}
-							{@const active = isSectionActive(section.path, current)}
-							<li class="flex items-center gap-1">
-								<a
-									href={localizePath(section.path, data.locale)}
-									data-testid="admin-nav-{section.path.split('/').pop()}"
-									aria-current={active ? 'page' : undefined}
-									class="flex items-center gap-2.5 rounded-lg px-2.5 py-1 text-base whitespace-nowrap
-										{active ? 'bg-accent-surface font-medium text-accent' : 'text-ink hover:bg-panel-muted'}"
-								>
-									<!-- Decorative: the label beside it is the accessible name, and
-									     an icon that repeated it would be announced twice. -->
-									<section.icon size={16} aria-hidden="true" class="shrink-0" />
-									{section.label()}
-								</a>
-
-								<!-- Hidden at zero rather than rendered as "0", which is the
-								     shape the audit-sink marker already has: a badge is a call
-								     to act, and there is nothing to act on. -->
-								{#if section.path === '/admin/requests' && data.openRequests}
-									<span
-										data-testid="admin-nav-requests-count"
-										class="rounded-full bg-accent-surface px-2 py-0.5 text-xs text-accent"
-									>
-										{data.openRequests}
-									</span>
-								{/if}
-
-								<!-- The audit sink's failure mode is that the compliance
-								     record quietly stops leaving the box, and on a deployment
-								     with no metrics collector nothing else would say so
-								     (spec §9, §10). -->
-								{#if section.path === '/admin/settings/integrations' && data.auditSinkBacklog}
-									<span
-										data-testid="admin-nav-auditsink-backlog"
-										title={m.admin_auditsink_backlog()}
-										class="rounded-full bg-warn-surface px-2 py-0.5 text-sm text-warn"
-									>
-										!
-									</span>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				</div>
-			{/each}
+			{@render navGroups(false)}
 		</nav>
 
 		<!-- `hidden lg:flex`: below `lg` the operator is in the top bar instead
@@ -180,6 +245,8 @@
 			organizationName={data.branding.organizationName}
 			theme={data.theme}
 			staffEmail={data.staff.email}
+			locale={data.locale}
+			{menu}
 		/>
 
 		<main class="mx-auto w-full max-w-[1200px] px-8 py-8">
@@ -187,3 +254,34 @@
 		</main>
 	</div>
 </div>
+
+<!-- Clicking the backdrop lands on the dialog itself, since its content fills
+     it edge to edge; that closes it, as the drawer pattern leads one to expect. -->
+<dialog
+	bind:this={drawer}
+	data-testid="admin-drawer"
+	aria-label={m.nav_admin()}
+	onclose={() => (drawerOpen = false)}
+	onclick={(event) => event.target === drawer && drawer.close()}
+	class="admin-shell m-0 h-dvh max-h-none w-72 max-w-[85vw] bg-panel text-ink backdrop:bg-canvas/70 backdrop:backdrop-blur-sm"
+>
+	{#if drawerOpen}
+		<div class="flex h-full flex-col gap-4 px-4 py-3">
+			<div class="flex items-center justify-between gap-2 px-2">
+				<span class="truncate text-base font-semibold">{m.admin_org_title()}</span>
+				<button
+					type="button"
+					aria-label={m.admin_menu_close()}
+					class="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-panel-muted"
+					onclick={() => drawer?.close()}
+				>
+					<X size={18} aria-hidden="true" />
+				</button>
+			</div>
+			<!-- `admin-nav` for the painted scrollbar the sidebar's nav has. -->
+			<nav aria-label={m.nav_admin()} class="admin-nav flex min-h-0 flex-col gap-4 overflow-y-auto">
+				{@render navGroups(true)}
+			</nav>
+		</div>
+	{/if}
+</dialog>

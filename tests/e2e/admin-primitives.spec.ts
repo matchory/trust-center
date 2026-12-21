@@ -158,9 +158,8 @@ test('the top bar names where you are, and keeps the theme control', async ({ pa
 	await expect(crumb).toContainText('Grants');
 	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveCount(0);
 
-	// The theme control moved out of the sidebar footer and kept its ids, so
-	// nothing that drives it had to change (spec §10).
-	await expect(page.getByTestId('theme-dark')).toBeVisible();
+	// The theme control lives in the top bar, one button cycling the modes.
+	await expect(page.getByTestId('theme-toggle')).toBeVisible();
 	await expect(page.getByTestId('sign-out')).toBeVisible();
 });
 
