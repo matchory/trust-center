@@ -1839,6 +1839,8 @@
 	"portal_nav_controls": "Security controls",
 	"portal_nav_faq": "FAQ",
 	"portal_nav_label": "Sections",
+	"portal_menu": "Menu",
+	"portal_menu_close": "Close menu",
 	"portal_nav_updates": "Updates",
 	"portal_no_sections": "Nothing has been published here yet.",
 	"portal_privacy": "Privacy",

@@ -4,7 +4,16 @@
 	import { endonym, localizePath, stripLocale } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
-	let { locales, current }: { locales: readonly string[]; current: string } = $props();
+	let {
+		locales,
+		current,
+		testids = true
+	}: {
+		locales: readonly string[];
+		current: string;
+		/** False for the drawer's copy, so a test id names one element while it is open. */
+		testids?: boolean;
+	} = $props();
 
 	// The locale-free path, so switching language keeps the visitor on the page
 	// they were reading rather than sending them back to the root.
@@ -20,7 +29,8 @@
 	function href(locale: string): string {
 		return gated
 			? `${localizePath('/access/switch', current)}?to=${encodeURIComponent(locale)}`
-			: localizePath(basePath, locale);
+			: // The query too, so a search or a documents filter survives the switch.
+				`${localizePath(basePath, locale)}${page.url.search}`;
 	}
 </script>
 
@@ -31,7 +41,7 @@
 			<!-- `lang` on each name: "Deutsch" on an English page is German, and a
 			     screen reader says it as German only when told (WCAG 3.1.2). -->
 			<span
-				data-testid="locale-switch-{locale}"
+				data-testid={testids ? `locale-switch-${locale}` : undefined}
 				lang={locale}
 				aria-current="true"
 				class="font-medium text-ink"
@@ -40,7 +50,7 @@
 			</span>
 		{:else}
 			<a
-				data-testid="locale-switch-{locale}"
+				data-testid={testids ? `locale-switch-${locale}` : undefined}
 				href={href(locale)}
 				hreflang={locale}
 				lang={locale}

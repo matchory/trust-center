@@ -76,36 +76,96 @@ test.describe('default theme', () => {
 		}
 	});
 
-	// PORTAL-NARROW-HEADER-HEIGHT: below 900px the navigation is one strip that
-	// scrolls sideways (the console's pattern) instead of wrapping into rows
-	// above the title, and every entry is still reached from the keyboard.
-	test('at 390px the navigation is one row that scrolls, and Tab reaches every entry', async ({
-		page
-	}) => {
+	// Below 900px the navigation is a drawer, as the console's is (owner's
+	// ruling over spec §6.1's "no menu button"): one header row with the name,
+	// the main action and the menu button, and every section a link in the
+	// drawer.
+	test('at 390px the header is one row and the drawer carries every section', async ({ page }) => {
 		await page.setViewportSize({ width: 390, height: 844 });
-		await page.goto('/de');
-		const nav = page.getByRole('navigation', { name: 'Bereiche' });
-		const links = nav.getByRole('link');
-		await expect(links).toHaveCount(6);
+		await page.goto('/de/faq');
 
-		const tops = await links.evaluateAll((items) =>
-			items.map((item) => Math.round(item.getBoundingClientRect().top))
+		// The header's own links are folded away; the row holds three things.
+		await expect(page.getByTestId('nav-overview')).toBeHidden();
+		const menu = page.getByTestId('portal-menu');
+		await expect(menu).toBeVisible();
+		const tops = await Promise.all(
+			[
+				page.getByRole('banner').getByRole('link').first(),
+				page.getByTestId('header-request-access'),
+				menu
+			].map(async (item) => (await item.boundingBox())!)
 		);
-		expect(new Set(tops).size, `rows at ${tops.join(', ')}`).toBe(1);
-		expect(await nav.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-		// The strip scrolls inside itself; the page does not.
+		const centres = tops.map((box) => Math.round(box.y + box.height / 2));
+		expect(Math.max(...centres) - Math.min(...centres), `centres ${centres}`).toBeLessThanOrEqual(
+			4
+		);
+		expect((await page.getByRole('banner').boundingBox())!.height).toBeLessThanOrEqual(72);
 		expect(
 			await page.evaluate(
 				() => document.documentElement.scrollWidth <= document.documentElement.clientWidth
 			)
 		).toBe(true);
 
-		const last = nav.getByTestId('nav-updates');
-		await expect(last).not.toBeInViewport({ ratio: 1 });
-		await page.getByTestId('nav-overview').focus();
-		for (let step = 0; step < 5; step++) await page.keyboard.press('Tab');
-		await expect(last).toBeFocused();
-		await expect(last).toBeInViewport({ ratio: 1 });
+		await menu.click();
+		const drawer = page.getByTestId('portal-drawer');
+		await expect(drawer).toBeVisible();
+		const nav = drawer.getByRole('navigation', { name: 'Bereiche' });
+		await expect(nav.getByRole('link')).toHaveText([
+			'Übersicht',
+			'Dokumente',
+			'Sicherheitsmaßnahmen',
+			'Unterauftragsverarbeiter',
+			'Häufige Fragen',
+			'Neuigkeiten',
+			'Ihre Dokumente'
+		]);
+		await expect(nav.getByRole('link', { name: 'Häufige Fragen' })).toHaveAttribute(
+			'aria-current',
+			'page'
+		);
+		// The language switch moved in with the links.
+		await expect(drawer.getByRole('navigation', { name: 'Sprache' })).toBeVisible();
+
+		// Escape closes it and hands focus back to the button that opened it.
+		await page.keyboard.press('Escape');
+		await expect(drawer).toBeHidden();
+		await expect(menu).toBeFocused();
+
+		// A link closes it on its way to the next page.
+		await menu.click();
+		await nav.getByRole('link', { name: 'Neuigkeiten' }).click();
+		await expect(page).toHaveURL(/\/de\/updates$/);
+		await expect(drawer).toBeHidden();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Neuigkeiten');
+	});
+
+	test('at 1280px there is no menu button and the drawer never opens', async ({ page }) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await page.goto('/en');
+		await expect(page.getByTestId('nav-overview')).toBeVisible();
+		await expect(page.getByTestId('portal-menu')).toBeHidden();
+	});
+
+	test('the header links every visitor to their documents, cookie-free', async ({ page }) => {
+		const response = await page.goto('/en/faq');
+		await expect(page.getByTestId('header-your-documents')).toHaveAttribute('href', '/en/access');
+		await expect(page.getByTestId('header-your-documents')).toHaveText('Your documents');
+		expect(response?.headers()['set-cookie']).toBeUndefined();
+		// A stranger following it is sent to sign in, not shown an error.
+		await page.getByTestId('header-your-documents').click();
+		await expect(page).toHaveURL(/\/en\/request\?resume=1/);
+	});
+
+	test('the language switch keeps the query', async ({ page }) => {
+		await page.goto('/en/documents?access=public');
+		await expect(page.getByTestId('locale-switch-de')).toHaveAttribute(
+			'href',
+			'/de/documents?access=public'
+		);
+		await page.goto('/en/search?q=iso');
+		await page.getByTestId('locale-switch-de').click();
+		await expect(page).toHaveURL(/\/de\/search\?q=iso$/);
+		await expect(page.getByTestId('search-input')).toHaveValue('iso');
 	});
 
 	test('at 1280px the navigation sits beside the name and does not scroll', async ({ page }) => {
@@ -151,11 +211,13 @@ test.describe('default theme', () => {
 		await expect(page.getByTestId('header-request-access')).toHaveText('Request access');
 	});
 
-	test('the header does not link the request page to itself', async ({ page }) => {
-		await page.goto('/en/request');
-		// The header has arrived, so the absence below is the page's.
-		await expect(page.getByTestId('nav-overview')).toBeVisible();
-		await expect(page.getByTestId('header-request-access')).toHaveCount(0);
+	test('the header does not offer a request inside the request flow', async ({ page }) => {
+		for (const path of ['/en/request', '/en/access/verify?token=none']) {
+			await page.goto(path);
+			// The header has arrived, so the absence below is the page's.
+			await expect(page.getByTestId('nav-overview')).toBeVisible();
+			await expect(page.getByTestId('header-request-access'), path).toHaveCount(0);
+		}
 
 		await page.goto('/en');
 		await expect(page.getByTestId('nav-overview')).toBeVisible();
@@ -228,6 +290,22 @@ test.describe('default theme', () => {
 		await expect(page.getByTestId('footer-subscribe')).toBeHidden();
 		// The page itself still prints.
 		await expect(page.getByTestId('certifications')).toBeVisible();
+	});
+});
+
+test.describe('without script, at 390px', () => {
+	test.use({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false });
+
+	test('the menu is a link that unfolds the sections under the header', async ({ page }) => {
+		await page.goto('/en');
+		const menu = page.getByTestId('portal-menu');
+		await expect(menu).toHaveAttribute('href', '#portal-menu');
+		await expect(page.getByTestId('nav-faq')).toBeHidden();
+		await menu.click();
+		await expect(page.getByTestId('nav-faq')).toBeVisible();
+		await expect(page.getByTestId('locale-switch-de')).toBeVisible();
+		await page.getByTestId('nav-faq').click();
+		await expect(page).toHaveURL(/\/en\/faq$/);
 	});
 });
 
