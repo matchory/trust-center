@@ -36,9 +36,11 @@
 	} & HTMLAttributes<HTMLDivElement> = $props();
 </script>
 
+<!-- `h-9`, the height of the search field and the buttons it sits in a row
+     with (DataTable's bar); the pills fill it rather than setting their own. -->
 <div
 	{...rest}
-	class="inline-flex items-center gap-1 rounded-full border border-line bg-panel p-1{className
+	class="inline-flex h-9 items-stretch gap-1 rounded-full border border-line bg-panel p-0.5{className
 		? ` ${className}`
 		: ''}"
 >
@@ -48,7 +50,7 @@
 			href={segment.href}
 			data-testid="{testIdPrefix}-{segment.value}"
 			aria-current={selected ? 'true' : undefined}
-			class="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium
+			class="flex items-center gap-1.5 rounded-full px-3.5 text-sm font-medium whitespace-nowrap
 				{selected ? 'bg-accent text-accent-ink' : 'text-ink-muted hover:bg-panel-muted'}"
 		>
 			{segment.label}

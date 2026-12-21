@@ -35,9 +35,14 @@
 		ghost: 'text-ink-muted hover:bg-panel-muted hover:text-ink active:bg-line'
 	};
 
-	// Padding, not a fixed height: the portal restyles `md` by padding and font
-	// size (app.css, `.portal-shell`), and a height here would clip its buttons.
-	const SIZE = { sm: 'px-2.5 py-1 text-sm', md: 'px-3.5 py-2 text-sm' };
+	// A minimum height, the same as `Input`'s and `Select`'s (`h-9`; `sm` is
+	// `h-8`), so a button beside a field lines up with it whatever its variant:
+	// height by padding made a bordered button 2px taller than a borderless one
+	// and both shorter than the field. A minimum rather than a fixed height,
+	// because the portal restyles `md` by padding and font size (app.css,
+	// `.portal-shell`) and a fixed one would clip its buttons, and because a
+	// long label that wraps must still fit.
+	const SIZE = { sm: 'min-h-8 px-2.5 py-1 text-sm', md: 'min-h-9 px-3.5 py-1.5 text-sm' };
 
 	// `className` is appended rather than left in `rest`: a literal `class=`
 	// after `{...rest}` would discard whatever the call site passed.

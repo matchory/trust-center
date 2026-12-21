@@ -24,9 +24,9 @@
 	<select
 		{...rest}
 		aria-invalid={invalid || undefined}
-		class="rounded-lg border bg-panel px-3 text-base text-ink disabled:bg-panel-muted disabled:text-ink-faint {multiple
+		class="rounded-lg border bg-panel px-3 text-sm text-ink disabled:bg-panel-muted disabled:text-ink-faint {multiple
 			? 'py-1'
-			: 'h-9 appearance-none pr-9'} {invalid ? 'border-danger' : 'border-line-strong'}{className
+			: 'h-9 appearance-none pr-8'} {invalid ? 'border-danger' : 'border-line-strong'}{className
 			? ` ${className}`
 			: ''}"
 	>
@@ -44,7 +44,7 @@
 		<ChevronDown
 			size={16}
 			aria-hidden="true"
-			class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-ink-muted"
+			class="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-ink-muted"
 		/>
 	</span>
 {/if}

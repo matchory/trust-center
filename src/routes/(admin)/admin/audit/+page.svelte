@@ -91,7 +91,8 @@
 				<Input type="date" name="to" data-testid="audit-filter-to" value={data.filter.to} />
 			</label>
 
-			<Button size="sm" data-testid="audit-filter-apply">
+			<!-- The fields' own size, so the row lines up: `sm` was 6px short of them. -->
+			<Button data-testid="audit-filter-apply">
 				{m.admin_audit_apply()}
 			</Button>
 			<a href={localizePath('/admin/audit', data.locale)} class="px-1 py-1 underline">

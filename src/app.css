@@ -282,6 +282,15 @@
 		height: 1rem;
 	}
 
+	/* The calendar glyph of a date field sits as close to the edge as `Select`'s
+	   chevron (`right-2.5`): the engine pads the glyph on top of the field's own
+	   12px, which left it visibly further in than the text sits at the left.
+	   Chromium and WebKit only; Firefox draws its glyph without this pseudo. */
+	.admin-shell input::-webkit-calendar-picker-indicator {
+		padding: 0;
+		margin-inline-end: -2px;
+	}
+
 	/* The nav is a scroll region by design now (spec §7.2), so its scrollbar
 	   has to be painted rather than an overlay. macOS shows overlay scrollbars
 	   only once a gesture starts, which is exactly how two nav entries hid
