@@ -1,14 +1,14 @@
 <!doctype html>
 <!--
 	The page SvelteKit sends when no Svelte error page can render: an error thrown
-	in `handle` (a role the console refuses, a locale that is not enabled) and a
-	failure in the root layout's load, which is what a database that does not
-	answer looks like. `staticErrorResponse` fills the same template for the
-	answers `handle` returns itself. Neither the locale nor the session is known here, and no
+	in `handle` (a role's refusal of a console form post, say) and a failure in
+	the root layout's load, which is what a database that does not answer looks
+	like. `staticErrorResponse` fills the same template for the answers `handle`
+	returns itself. Neither the locale nor the session is known here, and no
 	stylesheet of the app's can be named (its file names are hashed), so it is
-	bilingual, links to `/` (which negotiates the language), and carries its
-	own few rules. The inline <style> is not under the CSP: SvelteKit sends this
-	page without one.
+	bilingual, links to `/` (which negotiates the language), and carries its own
+	few rules. The inline <style> is not under the CSP: SvelteKit sends this page
+	without one.
 -->
 <html lang="de">
 	<head>

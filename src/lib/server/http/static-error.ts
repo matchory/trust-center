@@ -17,10 +17,11 @@ const ESCAPES: Record<string, string> = {
 export function staticErrorResponse(status: number, message: string, json: boolean): Response {
 	const headers = { 'cache-control': 'no-store' };
 	if (json) return Response.json({ message }, { status, headers });
-	const body = template.replaceAll('%sveltekit.status%', String(status)).replace(
-		'%sveltekit.error.message%',
-		message.replace(/[&<>"']/g, (c) => ESCAPES[c]!)
-	);
+	// Function replacements, so a `$&` or `$1` in a message is never read as a
+	// replacement pattern.
+	const body = template
+		.replaceAll('%sveltekit.status%', () => String(status))
+		.replace('%sveltekit.error.message%', () => message.replace(/[&<>"']/g, (c) => ESCAPES[c]!));
 	return new Response(body, {
 		status,
 		headers: { ...headers, 'content-type': 'text/html; charset=utf-8' }

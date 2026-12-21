@@ -199,9 +199,9 @@ test('an approver is refused the audit log and is not offered it in the nav', as
 	expect(response?.status()).toBe(403);
 	// Refused in `handle`, and sent on to the console's refusal page, which
 	// renders in the shell with the way back.
-	await expect(page).toHaveURL(/\/de\/admin\/refused$/);
+	await expect(page).toHaveURL(/\/de\/admin\/refused\?from=audit$/);
 	await expect(page.getByTestId('admin-error')).toContainText(
-		'Ihre Rolle umfasst diese Seite nicht.'
+		'Ihre Rolle umfasst den Bereich „Audit-Log“ nicht.'
 	);
 	await expect(page.getByTestId('admin-error-back')).toHaveAttribute('href', '/de/admin');
 });

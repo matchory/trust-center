@@ -68,10 +68,10 @@ test('a role refusal renders in the console with the role-trimmed navigation', a
 	const response = await page.goto('/de/admin/requests');
 
 	expect(response?.status()).toBe(403);
-	await expect(page).toHaveURL(/\/de\/admin\/refused$/);
+	await expect(page).toHaveURL(/\/de\/admin\/refused\?from=requests$/);
 	const error = page.getByTestId('admin-error');
 	await expect(error.getByRole('heading', { level: 1 })).toHaveText('Kein Zugriff');
-	await expect(error).toContainText('Ihre Rolle umfasst diese Seite nicht.');
+	await expect(error).toContainText('Ihre Rolle umfasst den Bereich „Anfragen“ nicht.');
 	await expect(page.getByTestId('admin-error-back')).toHaveAttribute('href', '/de/admin');
 	// The shell is the contributor's: the library, never the requests.
 	await expect(page.getByTestId('admin-nav-library')).toBeVisible();
@@ -135,6 +135,17 @@ test('the console error page and the staff bar are accessible in both schemes', 
 			await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 			await expectAccessible(page);
 		}
+	}
+});
+
+test('the refusal page refuses only what the role does not reach', async ({ page }) => {
+	await signInAsAdmin(page);
+	// No key, an unknown one, and a section an admin reaches: nothing to refuse,
+	// so the page sends the admin on to the console rather than saying so.
+	for (const search of ['', '?from=no-such-section', '?from=audit', '?from=../../de']) {
+		const response = await page.goto(`/de/admin/refused${search}`);
+		expect(response?.status(), search).toBe(200);
+		await expect(page, search).toHaveURL(/\/de\/admin$/);
 	}
 });
 

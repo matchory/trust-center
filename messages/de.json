@@ -1506,6 +1506,7 @@
 	"admin_error_fault_title": "Ein Fehler ist aufgetreten",
 	"admin_error_fault_body": "Bei uns ist etwas schiefgegangen. Bitte versuchen Sie es gleich noch einmal.",
 	"admin_error_role_body": "Ihre Rolle umfasst diese Seite nicht.",
+	"admin_error_role_section_body": "Ihre Rolle umfasst den Bereich „{section}“ nicht.",
 	"admin_error_consent_not_yours_body": "Dieses Formular wurde nicht für Sie ausgestellt. Starten Sie erneut in Ihrem Agenten.",
 	"admin_error_account_disabled_title": "Konto gesperrt",
 	"admin_error_account_disabled_body": "Ihr Konto wurde gesperrt, daher wurde nichts geändert.",

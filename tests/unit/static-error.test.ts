@@ -13,6 +13,11 @@ describe('staticErrorResponse', () => {
 		expect(body).not.toContain('%sveltekit');
 	});
 
+	it('reads no replacement pattern in a message', async () => {
+		const body = await staticErrorResponse(404, 'a $& b $1 c', false).text();
+		expect(body).toContain('a $&amp; b $1 c');
+	});
+
 	it('answers a data request in the shape SvelteKit gives one', async () => {
 		const response = staticErrorResponse(404, 'gone', true);
 		expect(response.headers.get('cache-control')).toBe('no-store');

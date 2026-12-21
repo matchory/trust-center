@@ -75,9 +75,9 @@ test('an approver is refused and never offered the link', async ({ page }) => {
 	expect(response?.status()).toBe(403);
 	// Refused in `handle`, and sent on to the console's refusal page, which
 	// renders in the shell with the way back.
-	await expect(page).toHaveURL(/\/de\/admin\/refused$/);
+	await expect(page).toHaveURL(/\/de\/admin\/refused\?from=settings\/integrations$/);
 	await expect(page.getByTestId('admin-error')).toContainText(
-		'Ihre Rolle umfasst diese Seite nicht.'
+		'Ihre Rolle umfasst den Bereich „Anbindungen“ nicht.'
 	);
 	await expect(page.getByTestId('admin-error-back')).toHaveAttribute('href', '/de/admin');
 });

@@ -56,7 +56,7 @@
 		if (kind === 'not-found')
 			return inConsole ? m.admin_error_not_found_title() : m.portal_error_not_found_title();
 		if (kind === 'forbidden')
-			return inConsole ? consoleRefusal(page.error?.code).title : m.portal_error_forbidden_title();
+			return inConsole ? consoleRefusal(page.error).title : m.portal_error_forbidden_title();
 		return inConsole ? m.admin_error_fault_title() : m.portal_error_title();
 	});
 	// Any other 4xx message is one a route chose to say; a 5xx one is
@@ -68,7 +68,7 @@
 		if (kind === 'not-found')
 			return inConsole ? m.admin_error_not_found_body() : m.portal_error_not_found_body();
 		if (kind === 'forbidden')
-			return inConsole ? consoleRefusal(page.error?.code).body : m.portal_error_forbidden_body();
+			return inConsole ? consoleRefusal(page.error).body : m.portal_error_forbidden_body();
 		if (kind === 'refused' && page.error?.message) return page.error.message;
 		return inConsole ? m.admin_error_fault_body() : m.portal_error_body();
 	});

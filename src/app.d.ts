@@ -18,6 +18,11 @@ declare global {
 				| 'role'
 				| 'consent-not-yours'
 				| 'account-disabled';
+			/**
+			 * With `code: 'role'` from the refusal page: the refused console
+			 * section, as an `ADMIN_SECTIONS` path, so the page can name it.
+			 */
+			section?: string;
 		}
 		interface Locals {
 			locale: string;

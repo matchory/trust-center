@@ -15,7 +15,7 @@
 	// load), the root error page answers instead, with the staff bar and the
 	// same way back.
 	let kind = $derived(errorKind(page.status));
-	let refusal = $derived(consoleRefusal(page.error?.code));
+	let refusal = $derived(consoleRefusal(page.error));
 	let title = $derived(
 		kind === 'not-found'
 			? m.admin_error_not_found_title()

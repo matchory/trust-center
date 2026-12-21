@@ -28,7 +28,8 @@ import {
 	validateRequesterSession
 } from '#lib/server/identity/requester.ts';
 import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
-import { classifyPath, localizePath, resolveLocale } from '#lib/i18n/locale.ts';
+import { classifyPath, localizePath, resolveLocale, stripLocale } from '#lib/i18n/locale.ts';
+import { ADMIN_SECTIONS, isSectionActive } from '#lib/admin/sections.ts';
 import { assertIsLocale, overwriteServerAsyncLocalStorage } from '#lib/paraglide/runtime.js';
 import { isAdminRoute, parseTheme, THEME_COOKIE, themeAttribute } from '#lib/theme.ts';
 import {
@@ -195,9 +196,25 @@ function refuseRole(event: Parameters<Handle>[0]['event'], message: string): nev
 		!event.isDataRequest &&
 		(event.request.headers.get('accept') ?? '').includes('text/html')
 	) {
-		redirect(303, localizePath('/admin/refused', event.locals.locale));
+		// The refused section as a key from the fixed list, never anything taken
+		// from the request: the refusal page names it, and must not echo an
+		// address someone else wrote. A refused route outside every section goes
+		// without one, and the refusal page sends the person on to `/admin`.
+		const path = stripLocale(event.url.pathname, COMPILED_LOCALES).path;
+		const section = ADMIN_SECTIONS.find(
+			(entry) => entry.path !== '/admin' && isSectionActive(entry.path, path)
+		);
+		const from = section ? `?from=${section.path.slice('/admin/'.length)}` : '';
+		redirect(303, `${localizePath('/admin/refused', event.locals.locale)}${from}`);
 	}
 	error(403, { message, code: 'role' });
+}
+
+/** Whether a request names JSON among the media types it accepts, parameters aside. */
+function acceptsJson(request: Request): boolean {
+	return (request.headers.get('accept') ?? '')
+		.split(',')
+		.some((type) => type.split(';')[0]!.trim().toLowerCase() === 'application/json');
 }
 
 /** The gated subtree the requester cookie is scoped to. */
@@ -228,7 +245,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		})
 	) {
 		const message = `Cross-site ${event.request.method} form submissions are forbidden`;
-		return event.request.headers.get('accept') === 'application/json'
+		return acceptsJson(event.request)
 			? Response.json({ message }, { status: 403 })
 			: new Response(message, { status: 403 });
 	}
@@ -246,7 +263,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		return staticErrorResponse(
 			404,
 			`Locale "${route.locale}" is not enabled on this deployment.`,
-			event.isDataRequest || event.request.headers.get('accept') === 'application/json'
+			event.isDataRequest || acceptsJson(event.request)
 		);
 	}
 
@@ -356,7 +373,9 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		if (event.route.id === '/(admin)/admin' && (method === 'GET' || method === 'HEAD')) {
 			redirect(303, localizePath('/admin/library', event.locals.locale));
 		}
-		if (!contributorMayReach(event.route.id)) refuseRole(event, 'Forbidden');
+		if (!contributorMayReach(event.route.id)) {
+			refuseRole(event, 'This page is not open to contributors.');
+		}
 	}
 
 	// The approver's boundary, by matched route for every method (red-team F-03).
