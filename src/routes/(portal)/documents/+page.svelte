@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { Download } from '@lucide/svelte';
-	import Button from '#lib/components/ui/Button.svelte';
-	import { PAGE_HEADER, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
+	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import AccessPill from '#lib/components/portal/AccessPill.svelte';
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StatusPill from '#lib/components/portal/StatusPill.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
 	import { DOCUMENT_TIERS, type DocumentTier } from '#lib/content-types.ts';
 	import { fileValidity, formatBytes, formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -18,10 +18,11 @@
 	let { data }: PageProps = $props();
 
 	let documentsPath = $derived(localizePath('/documents', data.locale));
-
-	// The lead says how each tier present is reached, and only for tiers this
-	// page lists: no promise of approval or of a time, which no visitor is owed.
-	let listed = $derived(new Set(data.tiers.map((item) => item.tier)));
+	// The lead explains only what the page holds: how gated documents are
+	// reached when there are any, and the agreement step when one needs it.
+	let hasGated = $derived(data.tiers.some((item) => item.tier !== 'public'));
+	let hasPublic = $derived(data.tiers.some((item) => item.tier === 'public'));
+	let hasNda = $derived(data.tiers.some((item) => item.tier === 'nda'));
 
 	/** A tier link toggles that tier; the order stays the canonical one, so the URL is stable. */
 	function toggleHref(tier: DocumentTier): string {
@@ -66,19 +67,21 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.nav_documents()}</h1>
-	{#if listed.size > 0}
-		<p class="mt-3 max-w-[60ch] text-ink-muted" data-testid="documents-lead">
-			{#if listed.has('public')}{m.portal_documents_lead_public()}{/if}
-			{#if listed.has('request')}
-				{m.portal_documents_lead_request({ tier: tierLabel('request', 'list') })}
+	{#if hasGated}
+		<p class={PAGE_LEAD} data-testid="documents-lead">
+			{#if hasPublic}
+				{m.portal_documents_lead_public()}
+				{m.portal_documents_lead_others()}
+			{:else}
+				{m.portal_documents_lead_gated()}
 			{/if}
-			{#if listed.has('nda')}{m.portal_documents_lead_nda({ tier: tierLabel('nda', 'list') })}{/if}
+			{#if hasNda}{m.portal_documents_lead_nda()}{/if}
 		</p>
 	{/if}
 	{#if data.publicPack}
-		<!-- A plain native POST, as on the home page: the answer is the archive
-		     as a download, and it works without JavaScript. `from` names this
-		     page, so a busy server sends the visitor back here. -->
+		<!-- The home page's pack, here too, where a visitor looks for "download
+		     everything". A plain native POST, as there: the answer is the archive.
+		     `from` names this page, so a busy server sends the visitor back here. -->
 		<form
 			method="POST"
 			action={localizePath('/documents/pack', data.locale)}

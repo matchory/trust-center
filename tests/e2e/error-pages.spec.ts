@@ -26,14 +26,14 @@ test('a missing record in the console keeps the shell and leads back to it', asy
 	await expect(page).toHaveTitle(/^Nicht gefunden – /);
 });
 
-test('signed in, a portal error carries the staff bar and leads to the console', async ({
+test('signed in, a portal error carries the staff bar and leads to the portal and the console', async ({
 	page
 }) => {
 	await signInAsAdmin(page);
 
-	for (const [path, testId, back] of [
-		[NOWHERE, 'root-error', 'root-error-back'],
-		[PORTAL_MISSING, 'portal-error', 'portal-error-back']
+	for (const [path, testId, back, console] of [
+		[NOWHERE, 'root-error', 'root-error-back', 'root-error-console'],
+		[PORTAL_MISSING, 'portal-error', 'portal-error-back', 'portal-error-console']
 	] as const) {
 		const response = await page.goto(path);
 		expect(response?.status(), path).toBe(404);
@@ -43,9 +43,32 @@ test('signed in, a portal error carries the staff bar and leads to the console',
 		const bar = page.getByTestId('staff-bar');
 		await expect(bar).toContainText(/Angemeldet als \S+@\S+/);
 		await expect(page.getByTestId('staff-bar-console')).toHaveAttribute('href', '/de/admin');
-		await expect(page.getByTestId(back)).toHaveAttribute('href', '/de/admin');
-		await expect(page.getByTestId(back)).toHaveText('Zurück zur Verwaltung');
+		// The visitor was on the portal, so its overview is the way back; the
+		// console is offered beside it, as the bar above offers it.
+		await expect(page.getByTestId(back)).toHaveAttribute('href', '/de');
+		await expect(page.getByTestId(back)).toHaveText('Zurück zur Übersicht');
+		await expect(page.getByTestId(console)).toHaveAttribute('href', '/de/admin');
+		await expect(page.getByTestId(console)).toHaveText('Zurück zur Verwaltung');
 	}
+});
+
+test('signed in, an address under the console no route matches leads back to the console', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	const response = await page.goto('/de/admin/no-such-section/deeper');
+	expect(response?.status()).toBe(404);
+	await expect(page.getByTestId('root-error-back')).toHaveAttribute('href', '/de/admin');
+	await expect(page.getByTestId('root-error-console')).toHaveCount(0);
+});
+
+test('the root error page carries the portal footer and the Trust Center wordmark', async ({
+	page
+}) => {
+	await page.goto(NOWHERE);
+	await expect(page.getByTestId('root-error')).toBeVisible();
+	await expect(page.getByTestId('portal-footer')).toBeVisible();
+	await expect(page.locator('header').getByRole('link').first()).toContainText('Trust Center');
 });
 
 test('signed in, every portal page carries the staff bar; signed out, none does', async ({
@@ -159,4 +182,12 @@ test('a refused sign-in keeps its own sentence, not the generic refusal', async 
 	await expect(page.getByTestId('root-error')).toContainText(
 		'Ihr Konto gehört keiner Gruppe an, die dieses Trust Center nutzen darf.'
 	);
+});
+
+test('a sign-in failure another attempt can fix still offers "Sign in again"', async ({ page }) => {
+	const response = await page.goto('/en/auth/sso/failed?reason=expired');
+	expect(response?.status()).toBe(400);
+	await expect(page.getByTestId('root-error-sign-in')).toHaveAttribute('href', '/auth/sso/login');
+	await expect(page.getByTestId('root-error-sign-in')).toHaveText('Sign in again');
+	await expect(page.getByTestId('root-error-ask-admin')).toHaveCount(0);
 });

@@ -417,17 +417,19 @@
 	}
 
 	/* The portal's buttons sit next to 15px body text, so the console's compact
-	   size would read as a footnote; the figures draw them at 10px by 18px.
-	   Keyed on the size Button emits, so a deliberately small button stays
-	   small. */
+	   size would read as a footnote. Keyed on the size Button emits, so a
+	   deliberately small button stays small. One control height, 44px, for a
+	   button and a field (`PORTAL_INPUT_CLASS`: a 24px line, 9px padding, two
+	   1px borders): a minimum, so a borderless action button and a bordered
+	   secondary one are the same height as the field beside them, and a long
+	   label that wraps still fits. */
 	a[data-variant][data-size='md'],
 	button[data-variant][data-size='md'] {
 		gap: 8px;
-		padding: 10px 18px;
+		min-height: 44px;
+		padding: 9px 18px;
 		font-size: 15px;
-		/* Stated, because the console's buttons moved to the field step and its
-		   1.6 leading: the portal's are drawn at the 1.45 they always had. */
-		line-height: 1.45;
+		line-height: 24px;
 	}
 
 	/* A raised card (spec §5.3): a shadow and no border on a light ground. The

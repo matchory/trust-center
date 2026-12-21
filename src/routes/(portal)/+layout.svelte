@@ -48,6 +48,7 @@
 		locale={data.locale}
 		locales={data.locales}
 		sections={data.sections}
+		hasGatedDocuments={data.hasGatedDocuments}
 		organizationName={data.branding.organizationName}
 		logoUrl={data.branding.logoUrl}
 		darkLogoUrl={data.branding.darkLogoUrl}

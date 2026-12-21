@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ChevronDown } from '@lucide/svelte';
 	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
 	import ChoiceCard from '#lib/components/portal/ChoiceCard.svelte';
@@ -80,19 +81,29 @@
 
 		<PortalField label={m.manage_language()}>
 			{#snippet children({ id: fieldId, describedBy })}
-				<select
-					id={fieldId}
-					name="locale"
-					aria-describedby={describedBy}
-					data-testid="manage-locale"
-					class="{PORTAL_INPUT_CLASS} justify-self-start"
-				>
-					{#each data.availableLocales as locale (locale)}
-						<option value={locale} selected={locale === data.selectedLocale}>
-							{endonym(locale)}
-						</option>
-					{/each}
-				</select>
+				<!-- Drawn rather than native: the browser's arrow sat against the
+				     field's edge. As wide as its longest language name, not the
+				     column, with room on the right for the chevron. -->
+				<div class="relative justify-self-start">
+					<select
+						id={fieldId}
+						name="locale"
+						aria-describedby={describedBy}
+						data-testid="manage-locale"
+						class="{PORTAL_INPUT_CLASS} w-auto min-w-48 cursor-pointer appearance-none pr-10"
+					>
+						{#each data.availableLocales as locale (locale)}
+							<option value={locale} selected={locale === data.selectedLocale}>
+								{endonym(locale)}
+							</option>
+						{/each}
+					</select>
+					<ChevronDown
+						size={18}
+						aria-hidden="true"
+						class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-ink-muted"
+					/>
+				</div>
 			{/snippet}
 		</PortalField>
 

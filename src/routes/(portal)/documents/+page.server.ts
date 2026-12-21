@@ -47,9 +47,8 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 	// publishing a new AVV expects it visible in seconds.
 	setHeaders({ 'cache-control': PORTAL_CACHE_CONTROL });
 
-	// The public pack, offered here too, where a visitor looks for "download
-	// everything": from the unfiltered list, as on the home page, so a tier
-	// filter never changes what the archive holds.
+	// The public pack, on the terms the home page offers it: from the unfiltered
+	// list, and only under the size the route would accept.
 	const packFiles = publicPackFiles(all);
 	const packBytes = packFiles.reduce((sum, file) => sum + file.sizeBytes, 0);
 
