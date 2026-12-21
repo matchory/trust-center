@@ -6,11 +6,28 @@ on:
   # release.yml runs this whole pipeline on the tagged commit before it publishes.
   workflow_call:
 
+# Nothing here writes to the repository or the registry. A job that needs more
+# says so; the default token can then only read.
+permissions:
+  contents: read
+
+# A new push to a pull request supersedes the run on the commit before it. Runs
+# on main and on a release tag are never cancelled: each is the record of that
+# commit, and a release waits on its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Three jobs side by side, since none needs another's output: what is wrong
+# with a change surfaces in the time its slowest job takes, not all of them.
 jobs:
-  verify:
+  static:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -18,14 +35,24 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      # No .env present: svelte-check now needs no environment at all, because
-      # nothing is imported from $env/static/public any more.
+      # No .env present: svelte-check needs no environment at all, because
+      # nothing is imported from $env/static/public.
       - run: pnpm check
-      # No .env present: proves `pnpm build` needs neither runtime secrets nor a
-      # reachable database. Configuration is read at boot, not at build.
-      - run: pnpm build
       - run: pnpm test:unit
-      - run: cp .env.example .env
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       # Declared rather than assumed. tests/helpers/syslog-server.ts generates
       # the syslog sink's TLS material with `openssl req -addext`, which
       # ubuntu-latest happens to ship — so a runner image that drops it, or one
@@ -34,52 +61,56 @@ jobs:
       - name: Confirm the integration suite's openssl prerequisite
         run: openssl version && openssl req -help 2>&1 | grep -q -- -addext
       - run: pnpm test:integration
-      # Still needed for the dev IdP the admin specs sign in against, and for the
-      # Postgres the e2e suite creates its disposable database inside.
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          # The image this job builds is loaded and smoke-tested, never pushed;
+          # release.yml builds the published one without any cache.
+          cache: pnpm # zizmor: ignore[cache-poisoning]
+      - run: pnpm install --frozen-lockfile
+      # No .env present: proves `pnpm build` needs neither runtime secrets nor a
+      # reachable database. Configuration is read at boot, not at build.
+      - run: pnpm build
+      - run: cp .env.example .env
+      # The dev IdP the admin specs sign in against, and the Postgres the e2e
+      # suite creates its disposable database inside.
       - run: docker compose -f compose.dev.yaml up -d --wait --build
       - run: pnpm exec playwright install --with-deps chromium
-      # No `pnpm db:migrate` here any more: the e2e suite creates and migrates
-      # its own database per run (tests/setup/e2e-db.ts), so migrating the shared
-      # dev database bought nothing. The smoke container below still migrates it
-      # on boot, which is what that step is there to prove.
+      # The e2e suite creates and migrates its own database per run
+      # (tests/setup/e2e-db.ts), so the shared dev database is never migrated.
       - run: pnpm test:e2e
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Layers come from the cache main's runs write; a pull request reads it
+      # and never writes, so no branch can plant a layer another build reuses.
       - name: Build the production image
-        run: docker build -t trust-center:ci .
-      - name: Confirm the image starts and serves the portal
-        run: |
-          docker run -d --name tc-smoke --network host \
-            -e DATABASE_URL=postgres://trustcenter:trustcenter@localhost:5432/trustcenter \
-            -e BASE_URL=http://localhost:3000 \
-            -e LOCALES=de,en -e DEFAULT_LOCALE=de \
-            -e OIDC_ISSUER=http://localhost:5556 \
-            -e OIDC_CLIENT_ID=trust-center -e OIDC_CLIENT_SECRET=dev-secret \
-            -e OIDC_ADMIN_GROUP=trust-center-admins \
-            trust-center:ci
-          for i in $(seq 1 30); do
-            if curl -fsS -o /dev/null http://localhost:3000/de; then break; fi
-            if [ "$i" = 30 ]; then docker logs tc-smoke; exit 1; fi
-            sleep 2
-          done
-          # The image's own HEALTHCHECK, run as Docker runs it: it is the only
-          # thing that proves the command works inside distroless, with no shell.
-          docker exec tc-smoke /nodejs/bin/node -e \
-            "fetch('http://127.0.0.1:3000/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
-          for i in $(seq 1 15); do
-            status=$(docker inspect -f '{{.State.Health.Status}}' tc-smoke)
-            if [ "$status" = healthy ]; then exit 0; fi
-            sleep 2
-          done
-          echo "health status: $status"
-          docker logs tc-smoke
-          exit 1
-      # The operator commands docs/self-hosting.md names, run the way it names
-      # them: the image's entrypoint is node and distroless has no shell, so a
-      # file missing from the runtime stage fails here and nowhere else. Against
-      # the database the smoke container just migrated, both are no-ops.
-      - name: Confirm the image's operator commands run
-        run: |
-          for tool in tools/migrate.js tools/rebuild-activity-ids.js; do
-            docker run --rm --network host \
-              -e DATABASE_URL=postgres://trustcenter:trustcenter@localhost:5432/trustcenter \
-              trust-center:ci "$tool"
-          done
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: trust-center:ci
+          cache-from: type=gha,scope=ci-image
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=ci-image,mode=max' || '' }}
+      - name: Confirm the image starts, serves the portal and runs its operator commands
+        run: .github/scripts/smoke-image.sh trust-center:ci
+
+  # Catches what review of a workflow misses: an unpinned action, a template
+  # expanded into a shell, a token with more rights than its job uses.
+  workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false

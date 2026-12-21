@@ -1,0 +1,12 @@
+rules:
+  # `uses: $/…` is newer than the linters and editors that read these files,
+  # and release.yml's call to ci.yml is the only place it would apply: a mistake
+  # there shows only when a tag is pushed. The workspace-relative form stays
+  # until that call can be proved on a pull request.
+  self-repository:
+    disable: true
+  # The matchory supply chain baseline's three days (.github/dependabot.yml),
+  # which pnpm-workspace.yaml's minimumReleaseAge matches.
+  dependabot-cooldown:
+    config:
+      days: 3
