@@ -66,6 +66,19 @@ interface DynamicActionSite {
  */
 const HISTORIC = new Set(['api_token.created', 'api_token.revoked']);
 
+/**
+ * Keys a migration writes in SQL, where no call site can be walked: the
+ * migration's own file is read instead, and must still name the action and
+ * the key, so a declaration outlives its writer only while the file says so.
+ */
+const MIGRATION_KEYS = [
+	{
+		file: 'drizzle/0056_posture_published_means_shown.sql',
+		action: 'posture.updated',
+		key: 'reason'
+	}
+] as const;
+
 const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	{
 		file: 'src/lib/server/ops/content/categories.ts',
@@ -273,16 +286,7 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	{
 		file: 'src/lib/server/ops/content/posture.ts',
 		expr: 'meta',
-		keys: [
-			'slug',
-			'status',
-			'linkKind',
-			'linkDocumentId',
-			'linkSection',
-			'linkUrl',
-			'position',
-			'published'
-		],
+		keys: ['slug', 'status', 'linkKind', 'linkDocumentId', 'linkSection', 'linkUrl', 'published'],
 		note: 'posture.update spells its meta out from its parsed input, minus id and expectedUpdatedAt.'
 	},
 	{
@@ -1078,6 +1082,11 @@ describe('audit meta keys are frozen per action name', () => {
 			for (const action of editorActions(editor)) {
 				for (const key of editor.emitted) note(action, key);
 			}
+		}
+
+		for (const { file, action, key } of MIGRATION_KEYS) {
+			const sql = readFileSync(file, 'utf8');
+			if (sql.includes(`'${action}'`) && sql.includes(`'${key}'`)) note(action, key);
 		}
 
 		const current = Object.entries(META_KEYS).filter(([action]) => !HISTORIC.has(action));

@@ -137,10 +137,6 @@
 				{m.admin_published()}
 			</label>
 
-			<Field label={m.admin_posture_position()} hint={m.admin_posture_position_hint()}>
-				<Input name="position" type="number" value={data.statement.position} />
-			</Field>
-
 			<Button variant="primary" data-testid="posture-save-meta" class="justify-self-start">
 				{m.admin_save()}
 			</Button>

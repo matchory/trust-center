@@ -70,6 +70,7 @@ export const MCP_TOOLS: Readonly<Record<string, string>> = {
 	'posture.get': 'posture_get',
 	'posture.create': 'posture_create',
 	'posture.update': 'posture_update',
+	'posture.reorder': 'posture_reorder',
 	'posture.set_translations': 'posture_set_translations',
 	'posture.delete': 'posture_delete',
 	'updates.list': 'updates_list',

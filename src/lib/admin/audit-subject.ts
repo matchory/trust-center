@@ -423,7 +423,9 @@ const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale)
 	wrong_resource: m.audit_reason_wrong_resource,
 	wrong_verifier: m.audit_reason_wrong_verifier,
 	person_disabled: m.audit_reason_person_disabled,
-	sign_in_lapsed: m.audit_reason_sign_in_lapsed
+	sign_in_lapsed: m.audit_reason_sign_in_lapsed,
+	// drizzle/0056: the statements past the home page's sixth place.
+	home_page_limit: m.audit_reason_home_page_limit
 };
 
 function reasonClause(reason: string, options?: MessageLocale): string {
@@ -687,10 +689,11 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 
 	// --- Posture statements --------------------------------------------------
 	'posture.created': { kind: 'posture_statement', name: named },
-	'posture.updated': { kind: 'posture_statement', name: named },
+	'posture.updated': { kind: 'posture_statement', name: named, detail: 'reason' },
 	'posture.published': { kind: 'posture_statement', name: named },
 	'posture.translation.updated': { kind: 'posture_statement', name: nameOnly, detail: 'locales' },
 	'posture.deleted': { kind: 'posture_statement', name: nameOnly },
+	'posture.reordered': { kind: 'posture_statement', name: none },
 
 	// --- Subprocessors -------------------------------------------------------
 	'subprocessor.created': { kind: 'subprocessor', name: named },
@@ -815,7 +818,9 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'control.reordered': m.audit_sentence_action_control_reordered,
 	// About the list, not one certification: "reordered a certification" would
 	// say one moved.
-	'certification.reordered': m.audit_sentence_action_certification_reordered
+	'certification.reordered': m.audit_sentence_action_certification_reordered,
+	// About the home page's list: what it shows and in which order.
+	'posture.reordered': m.audit_sentence_action_posture_reordered
 };
 
 /**

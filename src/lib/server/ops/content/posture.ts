@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	MAX_PUBLIC_POSTURE_STATEMENTS,
@@ -13,7 +13,7 @@ import {
 	deletePosture,
 	getPostureForAdmin,
 	listPostureForAdmin,
-	publishedPosture,
+	reorderPosture,
 	setPostureTranslation,
 	updatePosture
 } from '../../content/posture';
@@ -33,12 +33,13 @@ import {
 	namesFromInput,
 	namesOf,
 	optionalText,
+	orderListField,
 	pinUpdatedAt,
-	positionField,
 	publishOnly,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
+	sameSet,
 	translationsInput,
 	URL_MAX,
 	withIsoUpdatedAt
@@ -86,8 +87,7 @@ const REVIEWED = {
 	linkKind: 'link kind',
 	linkDocumentId: 'linked document',
 	linkSection: 'linked section',
-	linkUrl: 'link',
-	position: 'position'
+	linkUrl: 'link'
 } as const;
 
 async function writeTranslations(
@@ -123,6 +123,68 @@ const isHttpsUrl = (raw: string) => {
 		return false;
 	}
 };
+
+/**
+ * Every statement, locked, in the order the console and the home page show
+ * (position, then slug).
+ *
+ * Statements have no parent row whose lock could stand for the list, so a
+ * write that depends on the whole list (a reorder, a publish counting the
+ * home page's places) locks every row. It takes them in id order, which no
+ * write changes: two such writes queue on the same first row, and every other
+ * write holds one row at most, so nothing can close a cycle with them. What
+ * row locks cannot hold back is a statement created meanwhile: created
+ * unpublished, it takes no place, and a reorder that does not name it is
+ * refused as a precondition until the list is read again.
+ */
+async function lockedOrder(db: Db) {
+	await db
+		.select({ id: postureStatement.id })
+		.from(postureStatement)
+		.orderBy(asc(postureStatement.id))
+		.for('update');
+	return db
+		.select({
+			id: postureStatement.id,
+			slug: postureStatement.slug,
+			published: postureStatement.published
+		})
+		.from(postureStatement)
+		.orderBy(asc(postureStatement.position), asc(postureStatement.slug));
+}
+
+/** Each statement as a pending action's sentence names it, in one read. */
+async function labelled<R extends { id: string; slug: string }>(db: Db, rows: R[], locale: string) {
+	const translations = await db
+		.select({
+			id: postureStatementTranslation.statementId,
+			locale: postureStatementTranslation.locale,
+			label: postureStatementTranslation.label
+		})
+		.from(postureStatementTranslation);
+	const labels = (id: string) =>
+		Object.fromEntries(
+			translations.filter((row) => row.id === id).map((row) => [row.locale, row.label])
+		);
+	return new Map(rows.map((row) => [row.id, named(labels(row.id), locale, row.slug)]));
+}
+
+/** The published statements, which are the home page's, in its order. */
+const shownOf = (rows: { id: string; published: boolean }[]) =>
+	rows.filter((row) => row.published).map((row) => row.id);
+
+const sameOrder = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && a.every((id, index) => b[index] === id);
+
+/** Refused before anything is written: the home page shows six, and a seventh would be a place nobody sees. */
+function refuseSeventh(publishedOthers: number) {
+	if (publishedOthers >= MAX_PUBLIC_POSTURE_STATEMENTS) {
+		throw new OpError('precondition', {
+			field: 'published',
+			detail: `the home page shows ${MAX_PUBLIC_POSTURE_STATEMENTS} statements and all ${MAX_PUBLIC_POSTURE_STATEMENTS} places are taken; withdraw one first (posture.reorder does both in one call)`
+		});
+	}
+}
 
 export const listPosture = defineOperation({
 	name: 'posture.list',
@@ -183,7 +245,7 @@ export const updatePostureOp = defineOperation({
 	name: 'posture.update',
 	title: 'Update posture statement',
 	summary:
-		"Change a posture statement's slug, status, position, published flag and link. linkKind names the one link field that is set (linkDocumentId, linkSection or an https linkUrl); the other two must be null, and all three are null for none. Publishing and withdrawing wait for your person and must be the only change; so does moving or renaming a published statement while more than six are published, because the portal shows six. When an admin has put posture statements under review, any change to a published one waits.",
+		"Change a posture statement's slug, status, published flag and link. linkKind names the one link field that is set (linkDocumentId, linkSection or an https linkUrl); the other two must be null, and all three are null for none. Published means shown on the portal's home page, which has six places: publishing a seventh is refused, and a statement you publish is shown after the others. The order, and publishing or withdrawing several at once, is posture.reorder's. Publishing and withdrawing wait for your person and must be the only change. When an admin has put posture statements under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -199,7 +261,6 @@ export const updatePostureOp = defineOperation({
 			linkDocumentId: z.uuid().nullable(),
 			linkSection: z.enum(PORTAL_SECTION_KEYS).nullable(),
 			linkUrl: optionalText(URL_MAX),
-			position: positionField,
 			published: z.boolean()
 		})
 		// Exactly the field the kind names is filled in. Mirrors
@@ -229,6 +290,9 @@ export const updatePostureOp = defineOperation({
 		}),
 	output: postureAdmin,
 	current: async (ctx, input) => {
+		// A publish counts the home page's places, so the decision reads them
+		// under the locks `run` then holds in the same transaction.
+		const order = input.published ? await lockedOrder(ctx.db) : [];
 		const [row] = await ctx.db
 			.select({
 				slug: postureStatement.slug,
@@ -237,7 +301,6 @@ export const updatePostureOp = defineOperation({
 				linkDocumentId: postureStatement.linkDocumentId,
 				linkSection: postureStatement.linkSection,
 				linkUrl: postureStatement.linkUrl,
-				position: postureStatement.position,
 				published: postureStatement.published,
 				updatedAt: postureStatement.updatedAt
 			})
@@ -247,69 +310,46 @@ export const updatePostureOp = defineOperation({
 		return {
 			...row,
 			label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug),
-			publishedCount: await ctx.db.$count(postureStatement, publishedPosture())
+			publishedOthers: shownOf(order).filter((id) => id !== input.id).length
 		};
 	},
 	agent: (input, current) => {
 		const mode = publishOnly(input, current, {
 			published: (row) => row.published,
-			compare: [
-				'slug',
-				'status',
-				'linkKind',
-				'linkDocumentId',
-				'linkSection',
-				'linkUrl',
-				'position'
-			],
+			compare: ['slug', 'status', 'linkKind', 'linkDocumentId', 'linkSection', 'linkUrl'],
 			field: 'published'
 		});
-		if (mode === 'confirm' || !current?.published) return mode;
-		// The portal shows the first six published statements by position, then
-		// slug (`listPublicPostureStatements`). Past six, a published statement's
-		// place decides which ones visitors see, so moving it is decided as a
-		// withdrawal is. Any move, not only one across the sixth place: which six
-		// a visitor gets also depends on which have a translation they can read.
-		const moves = input.position !== current.position || input.slug !== current.slug;
-		if (!moves || current.publishedCount <= MAX_PUBLIC_POSTURE_STATEMENTS) return 'allowed';
-		const nothingElse =
-			input.status === current.status &&
-			input.linkKind === current.linkKind &&
-			input.linkDocumentId === current.linkDocumentId &&
-			input.linkSection === current.linkSection &&
-			input.linkUrl === current.linkUrl;
-		if (!nothingElse) {
-			throw new OpError('invalid', {
-				field: input.position !== current.position ? 'position' : 'slug',
-				detail: `more than ${MAX_PUBLIC_POSTURE_STATEMENTS} statements are published, so moving a published one must change nothing else; save the other changes first, then ask for the move alone`
-			});
-		}
-		return 'confirm';
+		// A publish that cannot apply is refused now, not queued for a person
+		// to confirm something that would then fail.
+		if (mode === 'confirm' && input.published) refuseSeventh(current!.publishedOthers);
+		return mode;
 	},
 	review: {
 		type: 'posture',
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
 	describe: (input, current) => {
+		const label = current?.label ?? input.slug;
 		if (!current || input.published !== current.published) {
-			return `${input.published ? 'Publish' : 'Withdraw'} the posture statement ${current?.label ?? input.slug}`;
+			return input.published
+				? `Publish the posture statement ${label}, shown on the home page after the others`
+				: `Withdraw the posture statement ${label} from the home page`;
 		}
-		const moves = input.position !== current.position || input.slug !== current.slug;
-		if (!moves || current.publishedCount <= MAX_PUBLIC_POSTURE_STATEMENTS) {
-			return reviewedChange(
-				`published posture statement ${current.label}`,
-				changesOf(input, current, REVIEWED, ['linkDocumentId'])
-			);
-		}
-		const renamed =
-			input.slug === current.slug ? '' : ` and change its web address to ${input.slug}`;
-		return `Move the published posture statement ${current.label} to position ${input.position}${renamed}; more than ${MAX_PUBLIC_POSTURE_STATEMENTS} are published, so this can change which ${MAX_PUBLIC_POSTURE_STATEMENTS} the portal shows`;
+		return reviewedChange(
+			`published posture statement ${current.label}`,
+			changesOf(input, current, REVIEWED, ['linkDocumentId'])
+		);
 	},
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
+		// Every row first, in id order, then this one (already held): taking
+		// this row first and the rest after could close a cycle with a reorder.
+		const order = input.published ? await lockedOrder(ctx.db) : [];
+		const row = await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
+		const publishing = input.published && !row.published;
+		if (publishing) refuseSeventh(shownOf(order).length);
 		const meta = {
 			slug: input.slug,
 			status: input.status,
@@ -317,10 +357,9 @@ export const updatePostureOp = defineOperation({
 			linkDocumentId: input.linkDocumentId,
 			linkSection: input.linkSection,
 			linkUrl: input.linkUrl,
-			position: input.position,
 			published: input.published
 		};
-		await updatePosture(ctx.db, input.id, meta);
+		await updatePosture(ctx.db, input.id, { ...meta, last: publishing });
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction('posture', meta, (data) => data.published),
 			...audited(ctx, input.id),
@@ -426,11 +465,135 @@ export const deletePostureOp = defineOperation({
 	}
 });
 
+/** One list per section, as `posture.reorder` takes it and `expectedOrder` carries it. */
+const sectionsInput = z.object({
+	shown: z.array(z.string().uuid()).max(MAX_PUBLIC_POSTURE_STATEMENTS),
+	hidden: orderListField
+});
+
+export const reorderPostureOp = defineOperation({
+	name: 'posture.reorder',
+	title: 'Arrange posture statements',
+	summary: `Decide what the portal's home page shows: shown is the statements on it, in their order (at most ${MAX_PUBLIC_POSTURE_STATEMENTS}), hidden is every other statement, in the order the console lists them. Together they name every statement, each once. A statement moved into shown is published, one moved out is withdrawn. expectedOrder, if sent, is the shown and hidden you last read, and a call made after either changed is a conflict. Any change to what the home page shows or its order waits for your person; reordering only the hidden ones does not.`,
+	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
+	input: sectionsInput.extend({
+		// The order the caller last read, as `expectedUpdatedAt` is a row's
+		// version. Optional for the console, whose list posts the order it
+		// shows; a pending reorder always carries the one it was described from.
+		expectedOrder: sectionsInput.optional()
+	}),
+	output: z.array(postureAdmin),
+	// The mode is decided from what this reads, so it reads under the locks
+	// `run` then holds in the same transaction.
+	current: async (ctx) => {
+		const rows = await lockedOrder(ctx.db);
+		return { rows, labels: await labelled(ctx.db, rows, ctx.locale) };
+	},
+	// The home page's list as a whole: what it shows and in which order are
+	// one change a person decides, as publishing one statement is. Only the
+	// order of the statements it does not show is the agent's.
+	agent: (input, current) =>
+		current && !sameOrder(input.shown, shownOf(current.rows)) ? 'confirm' : 'allowed',
+	// The whole call in one sentence: the home page as it will read, what that
+	// publishes and withdraws, and the order of the rest. A change that waits is
+	// the only change in its call (CLAUDE.md), and this is one change, the
+	// arrangement, said whole: the person confirms exactly the lists the call
+	// writes, with nothing of it left out of the sentence.
+	describe: (input, current) => {
+		const name = (id: string) => current?.labels.get(id) ?? id;
+		const list = (ids: readonly string[]) => ids.map(name).join(', ');
+		const before = new Set(current ? shownOf(current.rows) : []);
+		const published = input.shown.filter((id) => !before.has(id));
+		const withdrawn = input.hidden.filter((id) => before.has(id));
+		return [
+			input.shown.length > 0
+				? `Show on the home page, in this order: ${list(input.shown)}`
+				: 'Show no posture statements on the home page',
+			published.length > 0 ? `this publishes ${list(published)}` : null,
+			withdrawn.length > 0 ? `this withdraws ${list(withdrawn)}` : null,
+			input.hidden.length > 0 ? `not shown, in this order: ${list(input.hidden)}` : null
+		]
+			.filter(Boolean)
+			.join('; ');
+	},
+	// A waiting arrangement is pinned to the one it was described from, so
+	// confirming it after somebody rearranged the list fails rather than
+	// undoing their order. An order the agent sent must be that one: a stale
+	// one is a conflict at once, not a request that fails later.
+	pin: (input, current) => {
+		if (!current) return input;
+		const read = sectionsOf(current.rows);
+		if (input.expectedOrder && !sameSections(input.expectedOrder, read)) {
+			throw new OpError('conflict', { field: 'expectedOrder' });
+		}
+		return { ...input, expectedOrder: read };
+	},
+	run: async (ctx, input) => {
+		const rows = await lockedOrder(ctx.db);
+		const read = sectionsOf(rows);
+		if (input.expectedOrder && !sameSections(input.expectedOrder, read)) {
+			throw new OpError('conflict', { field: 'expectedOrder' });
+		}
+		const ids = [...input.shown, ...input.hidden];
+		if (ids.length !== rows.length || !sameSet(ids, read.shown.concat(read.hidden))) {
+			throw new OpError('precondition', {
+				field: 'shown',
+				detail: 'shown and hidden must name every posture statement, each once'
+			});
+		}
+		const before = new Set(read.shown);
+		const published = input.shown.filter((id) => !before.has(id));
+		const withdrawn = input.hidden.filter((id) => before.has(id));
+		await reorderPosture(ctx.db, input.shown, input.hidden, new Set([...published, ...withdrawn]));
+
+		// Each statement whose flag moved gets the event its own publish or
+		// withdrawal has always written, so its history says so; the
+		// arrangement itself is about the list, with no subject id.
+		const slugs = new Map(rows.map((row) => [row.id, row.slug]));
+		for (const id of [...published, ...withdrawn]) {
+			const isPublished = published.includes(id);
+			await recordEvent(ctx.db, {
+				action: isPublished ? 'posture.published' : 'posture.updated',
+				...audited(ctx, id),
+				meta: {
+					slug: slugs.get(id),
+					published: isPublished,
+					name: auditName(await labelsOf(ctx.db, id)),
+					...ctx.confirmation
+				}
+			});
+		}
+		await recordEvent(ctx.db, {
+			action: 'posture.reordered',
+			actor: actorToAudit(ctx.actor),
+			subjectType: 'posture_statement',
+			ip: ctx.ip,
+			ua: ctx.ua,
+			meta: { shown: input.shown, hidden: input.hidden, ...ctx.confirmation }
+		});
+		return (await listPostureForAdmin(ctx.db)).map(withIsoUpdatedAt);
+	}
+});
+
+/** The two sections as the rows stand: published ones are the home page's. */
+const sectionsOf = (rows: { id: string; published: boolean }[]) => ({
+	shown: shownOf(rows),
+	hidden: rows.filter((row) => !row.published).map((row) => row.id)
+});
+
+const sameSections = (
+	a: { shown: readonly string[]; hidden: readonly string[] },
+	b: { shown: readonly string[]; hidden: readonly string[] }
+) => sameOrder(a.shown, b.shown) && sameOrder(a.hidden, b.hidden);
+
 export const POSTURE_OPERATIONS = [
 	listPosture,
 	getPosture,
 	createPostureOp,
 	updatePostureOp,
+	reorderPostureOp,
 	setPostureTranslations,
 	deletePostureOp
 ];

@@ -48,7 +48,6 @@ export const actions: Actions = {
 				linkDocumentId: kind === 'document' ? orNull(form.get('linkDocumentId')) : null,
 				linkSection: kind === 'section' ? orNull(form.get('linkSection')) : null,
 				linkUrl: kind === 'url' ? orNull(form.get('linkUrl')) : null,
-				position: Number(form.get('position') ?? 0),
 				published: form.get('published') === 'on'
 			};
 		},

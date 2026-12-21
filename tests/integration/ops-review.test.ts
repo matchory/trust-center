@@ -425,8 +425,7 @@ const CASES: Case[] = [
 					'linkKind',
 					'linkDocumentId',
 					'linkSection',
-					'linkUrl',
-					'position'
+					'linkUrl'
 				]),
 				expectedUpdatedAt: row.updatedAt,
 				published: true

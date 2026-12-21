@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import {
 	MAX_PUBLIC_POSTURE_STATEMENTS,
 	type DocumentTier,
@@ -194,13 +194,14 @@ export async function getPostureForAdmin(db: Db, id: string): Promise<AdminPostu
 	return (await listPostureForAdmin(db)).find((row) => row.id === id) ?? null;
 }
 
-export async function createPosture(
-	db: Db,
-	input: { slug: string; position?: number }
-): Promise<string> {
+/** After every other statement, so a new one comes last in "Nicht gezeigt" and a publish appends. */
+const nextPosition = () =>
+	sql<number>`(SELECT coalesce(max(${postureStatement.position}) + 1, 0) FROM ${postureStatement})`;
+
+export async function createPosture(db: Db, input: { slug: string }): Promise<string> {
 	const [row] = await db
 		.insert(postureStatement)
-		.values({ ...input, position: input.position ?? 0 })
+		.values({ ...input, position: nextPosition() })
 		.returning({ id: postureStatement.id });
 
 	if (!row) throw new Error('failed to insert posture statement');
@@ -218,15 +219,41 @@ export async function updatePosture(
 		linkSection: PortalSectionKey | null;
 		linkUrl: string | null;
 		published: boolean;
-		position: number;
-	}>
+	}> & { last?: boolean }
 ): Promise<boolean> {
+	const { last, ...values } = input;
 	const changed = await db
 		.update(postureStatement)
-		.set({ ...input, updatedAt: new Date() })
+		// `last` when publishing: the statement joins the home page after the
+		// ones already shown, never in the place an old position gave it.
+		.set({ ...values, ...(last && { position: nextPosition() }), updatedAt: new Date() })
 		.where(eq(postureStatement.id, id))
 		.returning({ id: postureStatement.id });
 	return changed.length > 0;
+}
+
+/**
+ * The home page's statements and the rest, each in order: published ones get
+ * the first positions, the others the ones after, so the console's two
+ * sections and the portal read the same order. Only a row whose flag changes
+ * gets a new version: that is a change of what it is, where a move is not.
+ */
+export async function reorderPosture(
+	db: Db,
+	shown: readonly string[],
+	hidden: readonly string[],
+	flipped: ReadonlySet<string>
+): Promise<void> {
+	const order = [
+		...shown.map((id) => ({ id, published: true })),
+		...hidden.map((id) => ({ id, published: false }))
+	];
+	for (const [position, { id, published }] of order.entries()) {
+		await db
+			.update(postureStatement)
+			.set({ position, published, ...(flipped.has(id) && { updatedAt: new Date() }) })
+			.where(eq(postureStatement.id, id));
+	}
 }
 
 /** Whether a row went: the caller records the deletion only when one did. */

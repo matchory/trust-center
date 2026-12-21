@@ -344,7 +344,17 @@ export const NOT_STORED = [
 	// each control's position, the other is compared, and no list is kept.
 	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] },
 	// The same for the whole list of certifications, which has no parent.
-	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] }
+	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] },
+	// The home page's statements and the rest: each becomes a position and a
+	// published flag, and the order last read is compared.
+	{
+		fields: [
+			'posture.reorder:shown',
+			'posture.reorder:hidden',
+			'posture.reorder:expectedOrder.shown',
+			'posture.reorder:expectedOrder.hidden'
+		]
+	}
 ];
 
 /**

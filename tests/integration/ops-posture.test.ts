@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { readFile } from 'node:fs/promises';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
 /**
@@ -54,6 +55,19 @@ afterAll(async () => {
 	}
 	if (staff.length > 0)
 		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+});
+
+// The home page has six places, counted over the whole table: a statement
+// this file left published would take one from every later test. Withdrawn
+// here directly, as setup, not through an operation that would record it.
+afterEach(async () => {
+	const { db, schema } = await modules();
+	if (statements.length > 0) {
+		await db
+			.update(schema.postureStatement)
+			.set({ published: false })
+			.where(inArray(schema.postureStatement.id, statements));
+	}
 });
 
 async function person(): Promise<string> {
@@ -156,7 +170,6 @@ function updateInput(current: AdminPosture, overrides: Record<string, unknown> =
 		linkDocumentId: null,
 		linkSection: null,
 		linkUrl: null,
-		position: 0,
 		published: false,
 		...overrides
 	};
@@ -187,7 +200,8 @@ describe('posture statement operations', () => {
 				status: 'on_request',
 				linkKind: 'url',
 				linkUrl: 'https://example.com/pentest',
-				position: 4
+				// No longer an input (posture.reorder's): stripped, and ignored.
+				position: 99
 			})
 		)) as AdminPosture;
 
@@ -195,7 +209,7 @@ describe('posture statement operations', () => {
 			status: 'on_request',
 			linkKind: 'url',
 			linkUrl: 'https://example.com/pentest',
-			position: 4
+			position: created.position
 		});
 		const [event] = await events('posture.updated', created.id);
 		expect(event).toMatchObject({
@@ -208,10 +222,10 @@ describe('posture statement operations', () => {
 				linkDocumentId: null,
 				linkSection: null,
 				linkUrl: 'https://example.com/pentest',
-				position: 4,
 				published: false
 			}
 		});
+		expect(event!.meta).not.toHaveProperty('position');
 	});
 
 	it('a link section is stored when the kind names it', async () => {
@@ -277,14 +291,16 @@ describe('posture statement operations', () => {
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
 		const id = await person();
 		const created = await newStatement(inConsole(id));
-		await run('posture.update', inConsole(id), updateInput(created, { position: 1 }));
+		await run('posture.update', inConsole(id), updateInput(created, { status: 'current' }));
 
 		expect(
-			await caught(run('posture.update', inConsole(id), updateInput(created, { position: 9 })))
+			await caught(
+				run('posture.update', inConsole(id), updateInput(created, { status: 'on_request' }))
+			)
 		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
 		expect(await events('posture.updated', created.id)).toHaveLength(1);
 		const current = (await run('posture.get', inConsole(id), { id: created.id })) as AdminPosture;
-		expect(current.position).toBe(1);
+		expect(current.status).toBe('current');
 	});
 
 	// The console marks the field that named the missing row, not the form.
@@ -351,7 +367,7 @@ describe('posture statement operations', () => {
 		).toMatchObject({ code: 'confirmation_required', pendingActionId: expect.any(String) });
 		expect(
 			await caught(
-				run('posture.update', agent, updateInput(created, { published: true, position: 9 }))
+				run('posture.update', agent, updateInput(created, { published: true, status: 'current' }))
 			)
 		).toMatchObject({ code: 'invalid', field: 'published' });
 
@@ -510,103 +526,15 @@ describe('posture statement operations', () => {
 
 	// What Postgres would refuse, or store without limit, is refused before it
 	// is asked (see controls.update).
-	it('a position and a link address beyond their bounds are invalid', async () => {
+	it('a link address beyond its bound is invalid', async () => {
 		const id = await person();
 		const created = await newStatement(inConsole(id));
 		const refused = async (overrides: Record<string, unknown>) =>
 			caught(run('posture.update', inConsole(id), updateInput(created, overrides)));
 
-		expect(await refused({ position: 3_000_000_000 })).toMatchObject({
-			code: 'invalid',
-			field: 'position'
-		});
 		expect(
 			await refused({ linkKind: 'url', linkUrl: `https://example.com/${'x'.repeat(2_000)}` })
 		).toMatchObject({ code: 'invalid', field: 'linkUrl' });
-	});
-
-	// The portal shows the first six published statements in order
-	// (`listPublicPostureStatements`), so past six an order change decides which
-	// ones visitors see, as the published flag does.
-	it('reordering a published statement while more than six are published waits for confirmation', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
-		const published: AdminPosture[] = [];
-		for (let index = 0; index < 7; index += 1) {
-			const created = await newStatement(inConsole(id));
-			published.push(
-				(await run(
-					'posture.update',
-					inConsole(id),
-					updateInput(created, { published: true })
-				)) as AdminPosture
-			);
-		}
-		const moved = published[6]!;
-
-		try {
-			const refusal = (await caught(
-				run('posture.update', agent, updateInput(moved, { published: true, position: -5 }))
-			)) as { code: string; pendingActionId: string };
-			expect(refusal).toMatchObject({ code: 'confirmation_required' });
-			const [waiting] = await db
-				.select()
-				.from(schema.pendingAction)
-				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-			expect(waiting!.description).toBe(
-				`Move the published posture statement ${moved.slug} to position -5; more than 6 are published, so this can change which 6 the portal shows`
-			);
-			expect(await run('posture.get', agent, { id: moved.id })).toMatchObject({ position: 0 });
-
-			// What the person confirms is the move and nothing beside it.
-			expect(
-				await caught(
-					run(
-						'posture.update',
-						agent,
-						updateInput(moved, { published: true, position: -5, status: 'current' })
-					)
-				)
-			).toMatchObject({ code: 'invalid', field: 'position' });
-
-			// A change that orders nothing still needs nobody.
-			const edited = (await run(
-				'posture.update',
-				agent,
-				updateInput(moved, { published: true, status: 'current' })
-			)) as AdminPosture;
-			expect(edited.status).toBe('current');
-
-			// The edit moved the version, so the move asked for before it is stale.
-			expect(
-				await confirmPendingAction(db, { id: waiting!.id, staffId: id, via: 'console' })
-			).toMatchObject({ outcome: 'failed', error: { code: 'conflict' } });
-
-			const again = (await caught(
-				run(
-					'posture.update',
-					agent,
-					updateInput(edited, { published: true, status: 'current', position: -5 })
-				)
-			)) as { pendingActionId: string };
-			expect(
-				await confirmPendingAction(db, { id: again.pendingActionId, staffId: id, via: 'console' })
-			).toMatchObject({ outcome: 'confirmed' });
-			expect(await run('posture.get', agent, { id: moved.id })).toMatchObject({ position: -5 });
-		} finally {
-			// The count is the table's: left published, these would put every later
-			// reorder in this database past the limit.
-			await db
-				.update(schema.postureStatement)
-				.set({ published: false })
-				.where(
-					inArray(
-						schema.postureStatement.id,
-						published.map((row) => row.id)
-					)
-				);
-		}
 	});
 });
 
@@ -677,7 +605,9 @@ describe('a posture statement is named by its label', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		// The caller's locale is `en` (see `run`).
-		expect(pending?.description).toBe(`Publish the posture statement “${name}”`);
+		expect(pending?.description).toBe(
+			`Publish the posture statement “${name}”, shown on the home page after the others`
+		);
 	});
 
 	it('the delete event names the statement as it read', async () => {
@@ -691,5 +621,328 @@ describe('a posture statement is named by its label', () => {
 		await run('posture.delete', inConsole(id), { id: created.id });
 		const [event] = await events('posture.deleted', created.id);
 		expect(event?.meta).toEqual({ name });
+	});
+});
+
+// Published means shown (console editor spec, "Posture statements: published
+// means shown"): the home page has six places, `posture.reorder` decides what
+// it shows and in which order, and a publish never takes a seventh place.
+describe('the home page shows six statements, and posture.reorder arranges them', () => {
+	async function published(actor: Actor, count: number): Promise<AdminPosture[]> {
+		const rows: AdminPosture[] = [];
+		for (let index = 0; index < count; index += 1) {
+			const created = await newStatement(inConsole((actor as { staffId: string }).staffId));
+			rows.push(
+				(await run(
+					'posture.update',
+					inConsole((actor as { staffId: string }).staffId),
+					updateInput(created, { published: true })
+				)) as AdminPosture
+			);
+		}
+		return rows;
+	}
+
+	/** Every statement in the table, as a reorder must name them: the two sections as they stand. */
+	async function arrangement(actor: Actor) {
+		const all = (await run('posture.list', actor, {})) as AdminPosture[];
+		return {
+			all,
+			shown: all.filter((row) => row.published).map((row) => row.id),
+			hidden: all.filter((row) => !row.published).map((row) => row.id)
+		};
+	}
+
+	it('a publish joins the home page last, and a seventh is refused with nothing written', async () => {
+		const id = await person();
+		const before = await arrangement(inConsole(id));
+		const room = 6 - before.shown.length;
+		const six = await published(inConsole(id), room);
+		const all = await arrangement(inConsole(id));
+		expect(all.shown).toHaveLength(6);
+		// Each publish appended: the home page reads in the order they were published.
+		expect(all.shown.slice(before.shown.length)).toEqual(six.map((row) => row.id));
+
+		const seventh = await newStatement(inConsole(id));
+		expect(
+			await caught(run('posture.update', inConsole(id), updateInput(seventh, { published: true })))
+		).toMatchObject({ code: 'precondition', field: 'published' });
+		expect(await run('posture.get', inConsole(id), { id: seventh.id })).toMatchObject({
+			published: false,
+			updatedAt: seventh.updatedAt
+		});
+		expect(await events('posture.published', seventh.id)).toHaveLength(0);
+
+		// An agent's seventh is refused at once, not queued for a person to
+		// confirm a publish that cannot apply.
+		const agent = await agentOf(id);
+		const { db, schema } = await modules();
+		expect(
+			await caught(run('posture.update', agent, updateInput(seventh, { published: true })))
+		).toMatchObject({ code: 'precondition', field: 'published' });
+		expect(
+			await db
+				.select()
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+		).toEqual([]);
+
+		// Editing a statement already shown is no seventh place.
+		const edited = (await run(
+			'posture.update',
+			inConsole(id),
+			updateInput(six[0]!, { published: true, status: 'current' })
+		)) as AdminPosture;
+		expect(edited.status).toBe('current');
+	});
+
+	it('a reorder publishes, withdraws and orders in one call; only flipped rows get a new version', async () => {
+		const id = await person();
+		const [a, b] = await published(inConsole(id), 2);
+		const c = await newStatement(inConsole(id));
+		const now = await arrangement(inConsole(id));
+		const versions = new Map(now.all.map((row) => [row.id, row.updatedAt]));
+
+		// c onto the home page, first; a off it; b stays, after c.
+		const others = now.shown.filter((row) => row !== a!.id && row !== b!.id);
+		const shown = [c.id, ...others, b!.id];
+		const hidden = [a!.id, ...now.hidden.filter((row) => row !== c.id)];
+		const result = (await run('posture.reorder', inConsole(id), {
+			shown,
+			hidden
+		})) as AdminPosture[];
+
+		expect(result.filter((row) => row.published).map((row) => row.id)).toEqual(shown);
+		expect(result.filter((row) => !row.published).map((row) => row.id)).toEqual(hidden);
+		expect(result.map((row) => row.id)).toEqual([...shown, ...hidden]);
+		for (const row of result) {
+			if (row.id === a!.id || row.id === c.id) expect(row.updatedAt).not.toBe(versions.get(row.id));
+			else expect(row.updatedAt).toBe(versions.get(row.id));
+		}
+
+		const [publishedEvent] = await events('posture.published', c.id);
+		expect(publishedEvent?.meta).toMatchObject({ slug: c.slug, published: true });
+		const withdrawn = await events('posture.updated', a!.id);
+		expect(withdrawn.at(-1)?.meta).toMatchObject({ slug: a!.slug, published: false });
+
+		const { db, schema } = await modules();
+		const [listEvent] = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(eq(schema.auditEvent.action, 'posture.reordered'))
+			.orderBy(desc(schema.auditEvent.seq))
+			.limit(1);
+		expect(listEvent).toMatchObject({
+			actorId: id,
+			subjectType: 'posture_statement',
+			subjectId: null,
+			meta: { shown, hidden }
+		});
+	});
+
+	it('refuses a list that is not every statement once, and more than six shown', async () => {
+		const id = await person();
+		const created = await newStatement(inConsole(id));
+		const now = await arrangement(inConsole(id));
+		const refused = (input: unknown) => caught(run('posture.reorder', inConsole(id), input));
+
+		const missing = { shown: now.shown, hidden: now.hidden.filter((row) => row !== created.id) };
+		expect(await refused(missing)).toMatchObject({ code: 'precondition', field: 'shown' });
+		const extra = { shown: now.shown, hidden: [...now.hidden, randomUUID()] };
+		expect(await refused(extra)).toMatchObject({ code: 'precondition', field: 'shown' });
+		const twice = { shown: [...now.shown, created.id], hidden: now.hidden };
+		expect(await refused(twice)).toMatchObject({ code: 'precondition', field: 'shown' });
+
+		const many = [...now.shown, ...now.hidden].slice(0, 7);
+		if (many.length === 7) {
+			expect(
+				await refused({ shown: many, hidden: [...now.shown, ...now.hidden].slice(7) })
+			).toMatchObject({ code: 'invalid', field: 'shown' });
+		}
+		expect(await run('posture.get', inConsole(id), { id: created.id })).toMatchObject({
+			published: false,
+			updatedAt: created.updatedAt
+		});
+	});
+
+	it('an agent orders what is not shown alone; a change to the home page waits, said whole', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const [shownOne] = await published(inConsole(id), 1);
+		const x = await newStatement(inConsole(id));
+		const y = await newStatement(inConsole(id));
+		const now = await arrangement(inConsole(id));
+
+		// Only the hidden ones' order: the agent's to set.
+		const swapped = [...now.hidden];
+		const [ix, iy] = [swapped.indexOf(x.id), swapped.indexOf(y.id)];
+		[swapped[ix], swapped[iy]] = [swapped[iy]!, swapped[ix]!];
+		await run('posture.reorder', agent, { shown: now.shown, hidden: swapped });
+		expect((await arrangement(agent)).hidden).toEqual(swapped);
+
+		// Putting x on the home page and taking shownOne off waits, described whole.
+		const shown = [x.id, ...now.shown.filter((row) => row !== shownOne!.id)];
+		const hidden = [shownOne!.id, ...swapped.filter((row) => row !== x.id)];
+		const refusal = (await caught(run('posture.reorder', agent, { shown, hidden }))) as {
+			code: string;
+			pendingActionId: string;
+		};
+		expect(refusal.code).toBe('confirmation_required');
+		const [waiting] = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+		// Ours have no text, so the sentence names them by slug; what other files
+		// left in the table is named as it reads, so only its place is checked.
+		const shownSlugs = (await arrangement(agent)).all
+			.filter((row) => shown.includes(row.id))
+			.sort((a, b) => shown.indexOf(a.id) - shown.indexOf(b.id))
+			.map((row) => row.slug);
+		expect(waiting!.description).toBe(
+			`Show on the home page, in this order: ${shownSlugs.join(', ')}; this publishes ${x.slug}; this withdraws ${shownOne!.slug}; not shown, in this order: ${shownOne!.slug}, ` +
+				waiting!.description.split(`not shown, in this order: ${shownOne!.slug}, `)[1]
+		);
+		expect(waiting!.description.split('; ')).toHaveLength(4);
+		expect((await arrangement(agent)).shown).toEqual(now.shown);
+
+		// Reordering only the home page waits too: it is what visitors read.
+		if (now.shown.length > 1) {
+			const reversed = [...now.shown].reverse();
+			expect(
+				await caught(run('posture.reorder', agent, { shown: reversed, hidden: swapped }))
+			).toMatchObject({ code: 'confirmation_required' });
+		}
+
+		expect(
+			await confirmPendingAction(db, { id: waiting!.id, staffId: id, via: 'console' })
+		).toMatchObject({ outcome: 'confirmed' });
+		const after = await arrangement(agent);
+		expect(after.shown).toEqual(shown);
+		expect(after.hidden).toEqual(hidden);
+		const [event] = await events('posture.published', x.id);
+		expect(event?.meta).toMatchObject({ confirmedVia: 'console', pendingActionId: waiting!.id });
+	});
+
+	it('a pending reorder confirmed after a person rearranged fails as stale; a stale expectedOrder is refused at once', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const x = await newStatement(inConsole(id));
+		const now = await arrangement(inConsole(id));
+
+		const shown = [...now.shown, x.id];
+		const hidden = now.hidden.filter((row) => row !== x.id);
+		const refusal = (await caught(run('posture.reorder', agent, { shown, hidden }))) as {
+			pendingActionId: string;
+		};
+
+		// The person arranges the list meanwhile: the hidden ones reversed.
+		await run('posture.reorder', inConsole(id), {
+			shown: now.shown,
+			hidden: [...now.hidden].reverse()
+		});
+		expect(
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+		).toMatchObject({ outcome: 'failed', error: { code: 'conflict', field: 'expectedOrder' } });
+		expect((await arrangement(agent)).shown).toEqual(now.shown);
+
+		// Sent with the order it read before the person's, the agent is refused now.
+		expect(
+			await caught(
+				run('posture.reorder', agent, {
+					shown,
+					hidden,
+					expectedOrder: { shown: now.shown, hidden: now.hidden }
+				})
+			)
+		).toMatchObject({ code: 'conflict', field: 'expectedOrder' });
+		const waiting = await db
+			.select()
+			.from(schema.pendingAction)
+			.where(eq(schema.pendingAction.grantId, agent.via.grantId));
+		expect(waiting).toHaveLength(1);
+	});
+});
+
+// drizzle/0056, replayed in a transaction that is rolled back: the table is
+// emptied and filled inside it, so what other files left behind cannot
+// change what it does, and nothing it writes survives.
+describe('the migration that made published mean shown', () => {
+	it('withdraws those past the sixth by position with an event each, and gives distinct positions', async () => {
+		const { db, schema } = await modules();
+		const migration = await readFile('drizzle/0056_posture_published_means_shown.sql', 'utf8');
+		const rollback = new Error('rollback');
+		const seen: { rows: unknown[]; events: unknown[] } = { rows: [], events: [] };
+
+		await expect(
+			db.transaction(async (tx) => {
+				await tx.delete(schema.postureStatement);
+				const slugs = ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'];
+				// Eight published, positions tied in pairs so the slug breaks ties:
+				// the home page today shows a…f (position 0, 0, 1, 1, 2, 2), not g, h.
+				for (const [index, slug] of slugs.entries()) {
+					await tx.insert(schema.postureStatement).values({
+						slug: `m-${slug}`,
+						published: true,
+						position: Math.floor((7 - index) / 2)
+					});
+				}
+				await tx.insert(schema.postureStatement).values({ slug: 'm-z', position: 0 });
+				const { auditEvent } = schema;
+				const [{ seq: before } = { seq: 0n }] = await tx
+					.select({ seq: auditEvent.seq })
+					.from(auditEvent)
+					.orderBy(desc(auditEvent.seq))
+					.limit(1);
+
+				for (const statement of migration.split('--> statement-breakpoint')) {
+					await tx.execute(sql.raw(statement));
+				}
+
+				seen.rows = await tx
+					.select({
+						slug: schema.postureStatement.slug,
+						published: schema.postureStatement.published,
+						position: schema.postureStatement.position
+					})
+					.from(schema.postureStatement)
+					.orderBy(schema.postureStatement.position);
+				seen.events = await tx
+					.select({
+						action: auditEvent.action,
+						actorType: auditEvent.actorType,
+						subjectType: auditEvent.subjectType,
+						meta: auditEvent.meta
+					})
+					.from(auditEvent)
+					.where(gt(auditEvent.seq, before))
+					.orderBy(auditEvent.seq);
+				throw rollback;
+			})
+		).rejects.toBe(rollback);
+
+		expect(seen.rows).toEqual([
+			...['a', 'b', 'c', 'd', 'e', 'f'].map((slug, position) => ({
+				slug: `m-${slug}`,
+				published: true,
+				position
+			})),
+			// The rest in the console's old order: position, then slug.
+			{ slug: 'm-z', published: false, position: 6 },
+			{ slug: 'm-g', published: false, position: 7 },
+			{ slug: 'm-h', published: false, position: 8 }
+		]);
+		expect(seen.events).toHaveLength(2);
+		expect(seen.events).toEqual(
+			expect.arrayContaining(
+				['g', 'h'].map((slug) => ({
+					action: 'posture.updated',
+					actorType: 'system',
+					subjectType: 'posture_statement',
+					meta: { slug: `m-${slug}`, published: false, reason: 'home_page_limit' }
+				}))
+			)
+		);
 	});
 });

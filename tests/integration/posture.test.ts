@@ -47,7 +47,10 @@ afterAll(async () => {
 
 async function statement(
 	slug: string,
-	fields: Partial<Parameters<typeof updatePosture>[2]> = {},
+	{
+		position,
+		...fields
+	}: Partial<Parameters<typeof updatePosture>[2]> & { position?: number } = {},
 	translations: Record<string, { label: string; statement: string }> = {
 		de: { label: slug, statement: `Aussage ${slug}` }
 	}
@@ -57,6 +60,11 @@ async function statement(
 		await setPostureTranslation(db, id, locale, values);
 	}
 	await updatePosture(db, id, { published: true, ...fields });
+	// The order is `posture.reorder`'s, which this data-level file does not
+	// run: the position is set as a reorder would leave it.
+	if (position !== undefined) {
+		await db.update(postureStatement).set({ position }).where(eq(postureStatement.id, id));
+	}
 	return id;
 }
 

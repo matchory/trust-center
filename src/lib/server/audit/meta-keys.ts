@@ -367,6 +367,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'posture.created': ['name', 'slug'],
 	// `confirmedVia` when a person confirmed an agent's change of the published
 	// flag (operations spec §Agent modes).
+	// `reason` only on the migration that withdrew the statements past the
+	// home page's sixth place (drizzle/0056), written by the system.
 	'posture.updated': [
 		'name',
 		'slug',
@@ -375,8 +377,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkDocumentId',
 		'linkSection',
 		'linkUrl',
-		'position',
 		'published',
+		'reason',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -389,7 +391,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkDocumentId',
 		'linkSection',
 		'linkUrl',
-		'position',
 		'published',
 		'confirmedVia',
 		'confirmedBy',
@@ -397,6 +398,10 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'posture.translation.updated': ['name', 'locales'],
 	'posture.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	// About the home page's list, so no subject id and no name: `shown` is the
+	// statements on it in order, `hidden` every other one; the statements a
+	// reorder publishes or withdraws each get their own event as well.
+	'posture.reordered': ['shown', 'hidden', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- Controls ------------------------------------------------------------
 	// `evidence` is a set of document ids the editor's `meta` override replaces

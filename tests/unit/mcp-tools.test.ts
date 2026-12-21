@@ -71,6 +71,7 @@ describe('MCP_TOOLS', () => {
 			'posture_delete',
 			'posture_get',
 			'posture_list',
+			'posture_reorder',
 			'posture_set_translations',
 			'posture_update',
 			'subprocessors_create',

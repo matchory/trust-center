@@ -493,6 +493,15 @@ in `detail` rather than `message`, and an unusable cursor, limit or pattern is
 `422` rather than `400`. `API_RATE_LIMIT_PER_MINUTE` now covers all of `/api/v2`,
 agents included, and `MCP_RATE_LIMIT_PER_MINUTE` only `/mcp`.
 
+**Upgrading to the version where a published posture statement is a shown one**
+(migration `0056`): the home page shows six statements, and from this version
+a seventh cannot be published. If more than six are published, the migration
+unpublishes those after the sixth in the console's order. They were not shown,
+so the home page does not change; each gets an entry in the audit log, by the
+system, with the reason. `posture.update` no longer takes `position`: the order,
+and publishing or withdrawing several statements at once, is `posture.reorder`
+(`PUT /api/v2/posture/order`, MCP tool `posture_reorder`).
+
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 
@@ -2565,9 +2574,9 @@ library and report gaps, and no other tool is offered to it.
   - changing a document's status (publishing, archiving, returning it to draft),
     always;
   - uploading or deleting a file of a published document;
-  - changing the position or slug of a published posture statement while more
-    than six are published: the portal shows the first six, so the order
-    decides which;
+  - changing which posture statements the home page shows, or their order
+    there (`posture.reorder`): published means shown, the home page has six
+    places, and publishing a seventh is refused rather than queued;
   - setting, moving or clearing an update's publication date, including a
     future one, and changing the kind of an update that has a date, because
     subscribers to that kind may be emailed;
@@ -2577,7 +2586,7 @@ library and report gaps, and no other tool is offered to it.
     whatever it says.
 
   A request to publish or withdraw, to change a document's tier or groups, to
-  move such a posture statement, to date or re-kind an update, or to change a
+  date or re-kind an update, or to change a
   published agreement version's text, must change nothing else, so what the
   person confirms is exactly what it says. Publishing or retiring an agreement
   version waits only when it would change something: a call that would be
