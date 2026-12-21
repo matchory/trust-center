@@ -102,8 +102,11 @@ function readPerLocale(
  * row can never be corrected once written. `savedAt` moves on every save and is
  * not a change an operator made.
  */
+// Over the keys of both: an optional field cleared (a Google family dropped
+// with its last face) is absent from `after`, and a scan of its keys alone
+// reported the removal as no change at all.
 const changedFields = (after: Branding, before: Branding) =>
-	(Object.keys(after) as (keyof Branding)[]).filter(
+	([...new Set([...Object.keys(after), ...Object.keys(before)])] as (keyof Branding)[]).filter(
 		(key) => key !== 'savedAt' && JSON.stringify(after[key]) !== JSON.stringify(before[key])
 	);
 
@@ -218,14 +221,20 @@ export const actions: Actions = {
 
 		const changed = changedFields(branding, current);
 
-		await recordEvent(db, {
-			action: 'settings.branding.updated',
-			actor: { type: 'staff', id: locals.staff!.id },
-			subjectType: 'setting',
-			subjectId: 'branding',
-			ip: clientIp(event) ?? undefined,
-			meta: { changed, logoReplaced }
-		});
+		// A save that changed nothing is still written, because saving is how
+		// security.txt is renewed (the page says so), but it is not an event: the
+		// log read "changed the appearance settings, 0 changes" for every such
+		// press, a record of something that did not happen.
+		if (changed.length > 0 || logoReplaced) {
+			await recordEvent(db, {
+				action: 'settings.branding.updated',
+				actor: { type: 'staff', id: locals.staff!.id },
+				subjectType: 'setting',
+				subjectId: 'branding',
+				ip: clientIp(event) ?? undefined,
+				meta: { changed, logoReplaced }
+			});
+		}
 
 		return { saved: true };
 	},
