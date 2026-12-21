@@ -11,11 +11,12 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request supersedes the run on the commit before it. Runs
-# on main and on a release tag are never cancelled: each is the record of that
-# commit, and a release waits on its own.
+# A new push to a pull request supersedes the run on the commit before it. Every
+# other run, on main or for a release, gets a group of its own: a shared group
+# keeps only one run waiting and drops the one before it, whatever
+# cancel-in-progress says, and each of those runs is the record of its commit.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Three jobs side by side, since none needs another's output: what is wrong
