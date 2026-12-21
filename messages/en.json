@@ -900,6 +900,16 @@
 	"admin_publish_save_first": "Save or discard your changes first.",
 	"admin_rail_address": "Address on the portal",
 	"admin_rail_publishing": "Publishing",
+	"admin_rail_classification": "Classification",
+	"admin_control_group": "Group",
+	"admin_control_live": "Visible on the portal. What you save, visitors see at once.",
+	"admin_control_not_shown": "Published, but not shown on the portal while its status is \"Not applicable\".",
+	"admin_control_unpublished": "Not published. Visible only here in the console.",
+	"admin_withdraw": "Withdraw",
+	"admin_evidence_add": "Link a document",
+	"admin_evidence_search": "Search documents",
+	"admin_evidence_remove": "Remove {title}",
+	"admin_evidence_none": "No evidence linked yet.",
 	"admin_save_and_publish_live": "Save, live on the portal",
 	"admin_save_bar_changes": [
 		{

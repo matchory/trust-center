@@ -900,6 +900,16 @@
 	"admin_publish_save_first": "Speichern oder verwerfen Sie zuerst Ihre Änderungen.",
 	"admin_rail_address": "Adresse im Portal",
 	"admin_rail_publishing": "Veröffentlichung",
+	"admin_rail_classification": "Einordnung",
+	"admin_control_group": "Gruppe",
+	"admin_control_live": "Im Portal sichtbar. Was Sie speichern, sehen Besuchende sofort.",
+	"admin_control_not_shown": "Veröffentlicht, aber mit dem Stand „Nicht anwendbar“ im Portal nicht gezeigt.",
+	"admin_control_unpublished": "Nicht veröffentlicht. Nur hier in der Konsole sichtbar.",
+	"admin_withdraw": "Zurückziehen",
+	"admin_evidence_add": "Dokument verknüpfen",
+	"admin_evidence_search": "Dokument suchen",
+	"admin_evidence_remove": "{title} entfernen",
+	"admin_evidence_none": "Noch keine Nachweise verknüpft.",
 	"admin_save_and_publish_live": "Speichern, sofort im Portal",
 	"admin_save_bar_changes": [
 		{

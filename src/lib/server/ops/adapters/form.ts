@@ -215,6 +215,8 @@ interface SaveActionOptions {
 	/** The steps this form's save runs, in order; none is a successful no-op. */
 	steps: (form: FormData, event: AdminEvent) => SaveStep[] | Promise<SaveStep[]>;
 	onSuccess?: (results: unknown[], event: AdminEvent) => void;
+	/** As `formAction`'s: a refusal the page reads differently, or nothing for the default. */
+	onFailure?: (cause: OpError, event: AdminEvent) => ActionFailure<AdminActionFailure> | void;
 	fallbackField: string;
 }
 
@@ -227,6 +229,10 @@ export function saveAction(opts: SaveActionOptions) {
 		try {
 			results = await runConsoleOperations(event, steps);
 		} catch (cause) {
+			if (opts.onFailure && cause instanceof OpError) {
+				const failure = opts.onFailure(cause, event);
+				if (failure) return failure;
+			}
 			return formFailure(cause, opts.fallbackField);
 		}
 		opts.onSuccess?.(results, event);

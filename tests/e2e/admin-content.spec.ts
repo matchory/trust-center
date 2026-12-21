@@ -102,17 +102,14 @@ test('an admin can publish a control and see it on the portal', async ({ page })
 	// leaves the address where it was.
 	await expect(page.getByTestId('translation-title-de')).toHaveValue(`ctl-${suffix}`);
 
+	// The title and the status go in one save; publishing is the rail's own step.
 	await page.getByTestId('translation-title-de').fill('Mehr-Faktor-Authentifizierung');
-	await submitAndWait(page, 'translation-save', '?/saveTranslations');
-
-	await page.getByTestId('control-status').selectOption('implemented');
-	await page.getByTestId('control-published').check();
-	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
+	await page.getByTestId('control-status-implemented').click();
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 	// Status is a word on the console too, never the stored `implemented`.
-	await expect(page.getByTestId('control-status-badge')).toHaveText('Umgesetzt');
-	await expect(
-		page.getByTestId('control-status').locator('option[value="not_applicable"]')
-	).toHaveText('Nicht anwendbar');
+	await expect(page.getByTestId('control-status-implemented')).toHaveText('Umgesetzt');
+	await expect(page.getByTestId('control-status-not_applicable')).toHaveText('Nicht anwendbar');
 
 	await page.goto('/de/controls');
 	await expect(page.getByTestId(`control-ctl-${suffix}`)).toBeVisible();
@@ -409,12 +406,13 @@ test('an address another control already uses is refused beside the field, sayin
 
 	const slugInput = page.locator('input[name="slug"]');
 	await expect(slugInput).toHaveValue(`taken-b-${suffix}`);
+	await page.getByTestId('address-edit').click();
 	await slugInput.fill(`taken-a-${suffix}`);
-	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 	await expect(page.getByText('Diese Webadresse ist bereits vergeben.')).toBeVisible();
 
 	await slugInput.fill('Nicht Erlaubt!');
-	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 	await expect(
 		page.getByText('Verwenden Sie nur Kleinbuchstaben, Ziffern und Bindestriche.')
 	).toBeVisible();

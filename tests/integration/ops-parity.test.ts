@@ -173,7 +173,8 @@ describe('operations parity', () => {
 		expect(source).not.toMatch(
 			/\b(createTemplate|updateTemplate|setTemplateTranslation|createVersion|createUpdate|updateUpdate|deleteUpdate|setUpdateTranslation|setUpdateSubprocessors)\b(?!:)/
 		);
-		// Every exported action is a `formAction(…)`, with two exemptions. A
+		// Every exported action is a `formAction(…)` or, for an editor's one save
+		// over several operations, a `saveAction(…)`, with two exemptions. A
 		// multipart upload, which `formAction` cannot carry, is hand-written over
 		// `runConsoleOperation`, so it still goes through the same checks and the same
 		// audit. An agreement body's import writes nothing: it hands the text
@@ -184,7 +185,9 @@ describe('operations parity', () => {
 		const names = [...actions.matchAll(/^\t(\w+): /gm)]
 			.map((match) => match[1])
 			.filter((name) => !handWritten.includes(name!));
-		const wrapped = [...actions.matchAll(/^\t(\w+): formAction\(/gm)].map((match) => match[1]);
+		const wrapped = [...actions.matchAll(/^\t(\w+): (?:formAction|saveAction)\(/gm)].map(
+			(match) => match[1]
+		);
 		expect(names.length).toBeGreaterThan(0);
 		expect(wrapped).toEqual(names);
 		if (uploads.length > 0) expect(source).toMatch(/runConsoleOperation\(/);

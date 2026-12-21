@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { expect, test, type Page } from './fixtures';
 import {
 	createControl,
@@ -7,9 +7,18 @@ import {
 	setControlGroupTranslation,
 	setControlTranslation
 } from '../../src/lib/server/content/controls';
+import { createCategory, createDocument } from '../../src/lib/server/content/documents';
 import { createDb } from '../../src/lib/server/db';
-import { control, controlGroup } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import {
+	auditEvent,
+	control,
+	controlEvidence,
+	controlGroup,
+	// Renamed: the browser callbacks in this file read the page's `document`.
+	document as documentTable,
+	documentCategory
+} from '../../src/lib/server/db/schema';
+import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 type Db = ReturnType<typeof createDb>['db'];
 
@@ -150,6 +159,222 @@ test.describe('controls list', () => {
 			await page.getByTestId(`control-${ids[2]}`).getByTestId('move-up').click();
 
 			await expect(page.getByTestId('reorder-refused')).toBeVisible();
+		} finally {
+			await removeGroup(db, groupId);
+			await close();
+		}
+	});
+});
+
+test.describe('controls editor', () => {
+	/** A second group to move a control into, named in German as the select shows it. */
+	async function seedOtherGroup(db: Db, suffix: string) {
+		const id = await createControlGroup(db, { slug: `other-${suffix}` });
+		const name = `Andere ${suffix}`;
+		await setControlGroupTranslation(db, id, 'de', { name, description: null });
+		return { id, name };
+	}
+
+	test('one save writes the group and both languages', async ({ page }) => {
+		const { db, close } = openDb();
+		const { groupId, ids, suffix } = await seedGroup(db);
+		const other = await seedOtherGroup(db, suffix);
+		const controlId = ids[0]!;
+		try {
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
+
+			await page.getByTestId('translation-title-de').fill(`Neu ${suffix}`);
+			await page.getByTestId('locale-tab-en').click();
+			await page.getByTestId('translation-title-en').fill(`New ${suffix}`);
+			await page.locator('select[name="groupId"]').selectOption({ label: other.name });
+			await submitAndWait(page, 'save-bar-save', '?/save');
+
+			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
+			await expect(page.getByTestId('translation-title-de')).toHaveValue(`Neu ${suffix}`);
+			await expect(page.getByTestId('translation-title-en')).toHaveValue(`New ${suffix}`);
+			await expect(page.locator('select[name="groupId"]')).toHaveValue(other.id);
+
+			const events = await db
+				.select({ action: auditEvent.action })
+				.from(auditEvent)
+				.where(and(eq(auditEvent.subjectType, 'control'), eq(auditEvent.subjectId, controlId)));
+			expect(events.map((event) => event.action)).toEqual(
+				expect.arrayContaining(['control.updated', 'control.translation.updated'])
+			);
+		} finally {
+			await removeGroup(db, other.id);
+			await removeGroup(db, groupId);
+			await close();
+		}
+	});
+
+	// The English title is the second step; past the operation's bound it is
+	// refused, and the group the first step already wrote must roll back with it.
+	test('a refused save writes nothing', async ({ page }) => {
+		const { db, close } = openDb();
+		const { groupId, ids, suffix } = await seedGroup(db);
+		const other = await seedOtherGroup(db, suffix);
+		const controlId = ids[0]!;
+		try {
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
+
+			await page.locator('select[name="groupId"]').selectOption({ label: other.name });
+			await page.getByTestId('locale-tab-en').click();
+			await page.getByTestId('translation-title-en').fill('x'.repeat(20_001));
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			await expect(page.getByTestId('translation-too-long-en')).toBeVisible();
+
+			// The form is still dirty, so leaving asks; the answer is to leave.
+			page.once('dialog', (dialog) => dialog.accept());
+			await page.reload();
+			await expect(page.locator('select[name="groupId"]')).toHaveValue(groupId);
+			const [row] = await db
+				.select({ groupId: control.groupId })
+				.from(control)
+				.where(eq(control.id, controlId));
+			expect(row?.groupId).toBe(groupId);
+		} finally {
+			await removeGroup(db, other.id);
+			await removeGroup(db, groupId);
+			await close();
+		}
+	});
+
+	test('the rail says what saving does', async ({ page }) => {
+		const { db, close } = openDb();
+		const { groupId, ids, suffix } = await seedGroup(db);
+		try {
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/${ids[0]}`);
+
+			await expect(page.getByTestId('publish-sentence')).toHaveText(
+				'Nicht veröffentlicht. Nur hier in der Konsole sichtbar.'
+			);
+			await submitAndWait(page, 'publish-toggle', '?/setPublished');
+			await expect(page.getByTestId('publish-sentence')).toHaveText(
+				'Im Portal sichtbar. Was Sie speichern, sehen Besuchende sofort.'
+			);
+
+			await page.getByTestId('translation-title-de').fill(`Live ${suffix}`);
+			await expect(page.getByTestId('save-bar-save')).toHaveText('Speichern, sofort im Portal');
+		} finally {
+			await removeGroup(db, groupId);
+			await close();
+		}
+	});
+
+	test('publishing waits for unsaved changes', async ({ page }) => {
+		const { db, close } = openDb();
+		const { groupId, ids, suffix } = await seedGroup(db);
+		try {
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/${ids[0]}`);
+
+			await page.getByTestId('translation-title-de').fill(`Entwurf ${suffix}`);
+			await expect(page.getByTestId('publish-toggle')).toBeDisabled();
+			await expect(
+				page.getByText('Speichern oder verwerfen Sie zuerst Ihre Änderungen.')
+			).toBeVisible();
+		} finally {
+			await removeGroup(db, groupId);
+			await close();
+		}
+	});
+
+	test('leaving with unsaved changes asks', async ({ page }) => {
+		const { db, close } = openDb();
+		const { groupId, ids, suffix } = await seedGroup(db);
+		try {
+			await signInAsAdmin(page);
+			const path = `/de/admin/controls/${ids[0]}`;
+			await gotoAdmin(page, path);
+			const documents = page.getByRole('navigation', { name: 'Verwaltung' }).getByRole('link', {
+				name: 'Dokumente',
+				exact: true
+			});
+
+			await page.getByTestId('translation-title-de').fill(`Verlassen ${suffix}`);
+			let asked = 0;
+			page.once('dialog', (dialog) => {
+				asked++;
+				void dialog.dismiss();
+			});
+			await documents.click();
+			await expect.poll(() => asked).toBe(1);
+			await expect(page).toHaveURL(new RegExp(`${path}$`));
+
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			page.on('dialog', (dialog) => {
+				asked++;
+				void dialog.dismiss();
+			});
+			await documents.click();
+			await expect(page).toHaveURL(/\/de\/admin\/documents$/);
+			expect(asked).toBe(1);
+		} finally {
+			await removeGroup(db, groupId);
+			await close();
+		}
+	});
+
+	// The picker changes the form by script; the save bar must still see it.
+	test('evidence is linked and unlinked from the picker', async ({ page }) => {
+		const { db, close } = openDb();
+		const { groupId, ids, suffix } = await seedGroup(db);
+		const categoryId = await createCategory(db, { slug: `evidence-${suffix}` });
+		const first = await createDocument(db, { slug: `evidence-a-${suffix}`, categoryId });
+		const second = await createDocument(db, { slug: `evidence-b-${suffix}`, categoryId });
+		const controlId = ids[0]!;
+		const linked = async () =>
+			(
+				await db
+					.select({ documentId: controlEvidence.documentId })
+					.from(controlEvidence)
+					.where(eq(controlEvidence.controlId, controlId))
+			).map((row) => row.documentId);
+		try {
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
+
+			await page.getByTestId('evidence-add').click();
+			await page.getByRole('searchbox').fill(`evidence-b-${suffix}`);
+			await expect(page.getByTestId(`evidence-option-${first}`)).toHaveCount(0);
+			await page.getByTestId(`evidence-option-${second}`).click();
+			await expect(page.getByTestId(`evidence-chip-${second}`)).toBeVisible();
+			await expect(page.getByTestId('save-bar-changes')).toContainText('Nachweise');
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			expect(await linked()).toEqual([second]);
+
+			await page.getByTestId(`evidence-chip-${second}`).getByRole('button').click();
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			expect(await linked()).toEqual([]);
+		} finally {
+			await removeGroup(db, groupId);
+			await db.delete(documentTable).where(eq(documentTable.categoryId, categoryId));
+			await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
+			await close();
+		}
+	});
+
+	test('the address is folded away and warns once published', async ({ page }) => {
+		const { db, close } = openDb();
+		const { groupId, ids } = await seedGroup(db);
+		await db.update(control).set({ published: true }).where(eq(control.id, ids[1]!));
+		try {
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/${ids[0]}`);
+			const slug = page.locator('input[name="slug"]');
+			await expect(slug).toBeHidden();
+			await page.getByTestId('address-edit').click();
+			await expect(slug).toBeVisible();
+
+			await gotoAdmin(page, `/de/admin/controls/${ids[1]}`);
+			await page.getByTestId('address-edit').click();
+			await expect(
+				page.getByText('Wenn Sie sie ändern, funktionieren Links mit der alten Adresse nicht mehr.')
+			).toBeVisible();
 		} finally {
 			await removeGroup(db, groupId);
 			await close();

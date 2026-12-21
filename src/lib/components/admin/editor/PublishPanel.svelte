@@ -51,7 +51,7 @@
 				data-testid="publish-toggle"
 				class="justify-self-start"
 			>
-				{publishing ? m.admin_publish() : m.admin_document_unpublish()}
+				{publishing ? m.admin_publish() : m.admin_withdraw()}
 			</Button>
 			{#if disabled}
 				<p id={hintId} class="text-ink-muted">{m.admin_publish_save_first()}</p>

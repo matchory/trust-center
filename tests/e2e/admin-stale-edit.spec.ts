@@ -36,8 +36,8 @@ test('saving a control that changed since the page loaded says so and writes not
 			.set({ status: 'in_progress', updatedAt: new Date(Date.now() + 60_000) })
 			.where(eq(control.id, controlId));
 
-		await page.locator('select[name="status"]').selectOption('implemented');
-		await page.getByTestId('control-save-meta').click();
+		await page.getByTestId('control-status-implemented').click();
+		await page.getByTestId('save-bar-save').click();
 
 		await expect(page.getByTestId('stale-edit')).toHaveText(
 			'This was changed after you opened it, so your changes were not saved. Reload to see the current version.'
