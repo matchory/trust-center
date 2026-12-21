@@ -23,42 +23,49 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	const db = getDb();
 	const config = getConfig();
-	const granted = await grantedDocumentList(db, requester.id, {
-		locale: locals.locale,
-		locales: config.locales
-	});
-
-	// What they still owe. Without this a requester whose grant is waiting on an
-	// acceptance lands here, sees an empty page, and has no way to learn that one
-	// step is left — the approval mail is the only place it was ever said.
-	const outstanding = await outstandingAgreements(db, requester.id, {
-		locales: config.locales,
-		locale: locals.locale,
-		scope: await acceptanceScope(db)
-	});
-
-	// Listed whatever the state of their grants: a record is evidence of what
-	// they signed, and it outlives the access it was signed for.
-	const records = await db
-		.select({
-			acceptanceId: ndaAcceptance.id,
-			acceptedAt: ndaAcceptance.acceptedAt,
-			slug: ndaTemplate.slug,
-			version: ndaTemplateVersion.version,
-			name: ndaTemplateTranslation.name
-		})
-		.from(ndaAcceptance)
-		.innerJoin(ndaTemplateVersion, eq(ndaTemplateVersion.id, ndaAcceptance.versionId))
-		.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
-		.leftJoin(
-			ndaTemplateTranslation,
-			and(
-				eq(ndaTemplateTranslation.templateId, ndaTemplate.id),
-				eq(ndaTemplateTranslation.locale, locals.locale)
+	// Independent reads, so they go together rather than one round trip after
+	// another; only the waiting list below needs two of them first.
+	const [granted, outstanding, records] = await Promise.all([
+		grantedDocumentList(db, requester.id, {
+			locale: locals.locale,
+			locales: config.locales
+		}),
+		// What they still owe. Without this a requester whose grant is waiting on
+		// an acceptance lands here, sees an empty page, and has no way to learn
+		// that one step is left — the approval mail is the only place it was ever
+		// said.
+		acceptanceScope(db).then((scope) =>
+			outstandingAgreements(db, requester.id, {
+				locales: config.locales,
+				locale: locals.locale,
+				scope
+			})
+		),
+		// Listed whatever the state of their grants: a record is evidence of what
+		// they signed, and it outlives the access it was signed for.
+		db
+			.select({
+				acceptanceId: ndaAcceptance.id,
+				acceptedAt: ndaAcceptance.acceptedAt,
+				slug: ndaTemplate.slug,
+				version: ndaTemplateVersion.version,
+				name: ndaTemplateTranslation.name
+			})
+			.from(ndaAcceptance)
+			.innerJoin(ndaTemplateVersion, eq(ndaTemplateVersion.id, ndaAcceptance.versionId))
+			.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
+			.leftJoin(
+				ndaTemplateTranslation,
+				and(
+					eq(ndaTemplateTranslation.templateId, ndaTemplate.id),
+					eq(ndaTemplateTranslation.locale, locals.locale)
+				)
 			)
-		)
-		.where(and(eq(ndaAcceptance.requesterId, requester.id), isNotNull(ndaAcceptance.recordPdfKey)))
-		.orderBy(desc(ndaAcceptance.acceptedAt));
+			.where(
+				and(eq(ndaAcceptance.requesterId, requester.id), isNotNull(ndaAcceptance.recordPdfKey))
+			)
+			.orderBy(desc(ndaAcceptance.acceptedAt))
+	]);
 
 	const acceptanceRecords = records.map((row) => ({ ...row, name: row.name ?? row.slug }));
 
