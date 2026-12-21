@@ -113,12 +113,11 @@ export async function purgeRequester(
 				.where(and(eq(outboundEmail.to, row.email), eq(outboundEmail.status, 'pending')));
 
 			// Every row, not just the pending ones: a delivered notification names
-			// the address as plainly as an undelivered one. The rows themselves
-			// stay — that a notification went out is a fact about the system, not
-			// about the person. `to` is NOT NULL, so it is blanked, not nulled.
+			// the address as plainly as an undelivered one. `to` is NOT NULL, so it
+			// is blanked, not nulled.
 			//
 			// The payload goes in the same statement, and not only the address:
-			// `redactDeliveredMail` clears it after mailRetentionDays, an unrelated
+			// `sweepSettledMail` deletes the row after mailRetentionDays, an unrelated
 			// window a purge must not wait on, and this phase puts the highest-value
 			// payload in the system behind it — the key of a signed record. Last,
 			// because it matches on the address the pending update above also used.

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../../src/lib/server/db';
 import {
 	accessRequest,
+	magicLink,
 	outboundEmail,
 	requesterSession,
 	staffSession,
@@ -11,6 +12,7 @@ import {
 } from '../../src/lib/server/db/schema';
 import { cleanupExpiredSessions, runJob } from '../../src/lib/server/jobs';
 import { createJobLocks, type JobLocks } from '../../src/lib/server/jobs/runner';
+import { consumeMagicLink, issueMagicLink } from '../../src/lib/server/identity/magic-link';
 import { createRequesterSession, upsertRequester } from '../../src/lib/server/identity/requester';
 import { recordingSpans } from '../helpers/telemetry';
 import type { Db } from '../../src/lib/server/db';
@@ -162,6 +164,30 @@ describe('cleanupExpiredSessions', () => {
 		expect(
 			await db.select().from(requesterSession).where(eq(requesterSession.requesterId, person.id))
 		).toHaveLength(0);
+	});
+});
+
+describe('cleanupExpiredSessions and magic links', () => {
+	it('deletes an expired link and keeps one that can still be used', async () => {
+		const person = await upsertRequester(db, {
+			email: `links-${randomUUID()}@acme.example`,
+			name: 'A',
+			company: 'Acme',
+			locale: 'de'
+		});
+		await issueMagicLink(db, { purpose: 'sign_in', ttlMinutes: -1, requesterId: person.id });
+		const live = await issueMagicLink(db, {
+			purpose: 'sign_in',
+			ttlMinutes: 30,
+			requesterId: person.id
+		});
+
+		await cleanupExpiredSessions(db);
+
+		expect(
+			await db.select().from(magicLink).where(eq(magicLink.requesterId, person.id))
+		).toHaveLength(1);
+		expect(await consumeMagicLink(db, live.token, 'sign_in')).not.toBeNull();
 	});
 });
 

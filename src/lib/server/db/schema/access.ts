@@ -182,6 +182,8 @@ export const accessGrant = pgTable(
 	},
 	(table) => [
 		index('access_grant_requester_idx').on(table.requesterId),
+		// The request sweep's `set null` and egress's lookup of a request's grant.
+		index('access_grant_request_idx').on(table.requestId),
 		// The reminder job scans by expiry; the download path filters by it.
 		index('access_grant_expires_idx').on(table.expiresAt),
 		// NOT NULL alone would admit 0, which is a grant that expires the moment

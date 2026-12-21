@@ -378,7 +378,7 @@ describe('purging a signatory', () => {
 
 	it('blanks the payload of every mail naming this person, not only the address', async () => {
 		// purgeRequester blanked only `to`; payloads are cleared by
-		// redactDeliveredMail after mailRetentionDays, an unrelated window. This
+		// sweepSettledMail after mailRetentionDays, an unrelated window. This
 		// phase adds the highest-value payload in the system to that gap.
 		await purgeRequester(db, { requesterId, staffUserId, ip: null, storage });
 

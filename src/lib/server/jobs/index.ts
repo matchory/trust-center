@@ -10,6 +10,7 @@ import { runAuditSinkBatch, runAuditSinkShip } from '../auditsink';
 import {
 	accessRequest,
 	auditEvent,
+	magicLink,
 	outboundEmail,
 	requesterSession,
 	staffSession
@@ -19,9 +20,9 @@ import { getMailer, MailNotConfigured } from '../mail';
 import { drainOutbox } from '../mail/queue';
 import {
 	expireUnsentQuestions,
-	redactDeliveredMail,
 	sweepEventDeliveries,
-	sweepRateLimits
+	sweepRateLimits,
+	sweepSettledMail
 } from '../retention';
 import { getStorage } from '../storage';
 import { sweepStorage } from '../storage/sweep';
@@ -35,11 +36,16 @@ import { sweepUnusedClients } from '../oauth/clients';
 
 export { runJob };
 
-/** Expired sessions are dead weight on every validation and a retention risk. */
+/**
+ * Expired sessions are dead weight on every validation and a retention risk.
+ * An expired magic link likewise: consuming one requires it unexpired, so it
+ * can never be used, and a sign-in link is issued on every request for one.
+ */
 export async function cleanupExpiredSessions(db: Db): Promise<void> {
 	const now = new Date();
 	await db.delete(staffSession).where(lt(staffSession.expiresAt, now));
 	await db.delete(requesterSession).where(lt(requesterSession.expiresAt, now));
+	await db.delete(magicLink).where(lt(magicLink.expiresAt, now));
 }
 
 /**
@@ -219,7 +225,7 @@ export const JOBS: readonly Job[] = [
 			// A day, not an hour: no limiter here uses a window longer than an
 			// hour, and deleting a counter can only forgive, never deny.
 			await sweepRateLimits(db, { olderThanHours: 24 });
-			await redactDeliveredMail(db, { retentionDays: getConfig().mailRetentionDays });
+			await sweepSettledMail(db, { retentionDays: getConfig().mailRetentionDays });
 			// Whether or not a mail server is configured: a question nobody has
 			// received in seven days is withdrawn rather than sent late.
 			await expireUnsentQuestions(db);

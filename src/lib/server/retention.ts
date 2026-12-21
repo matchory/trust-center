@@ -26,42 +26,33 @@ export async function sweepRateLimits(
 }
 
 /**
- * Retires the personal data in settled notifications without losing the record
- * that they happened.
+ * Deletes settled notifications past the retention window.
  *
  * `outbound_email` otherwise names every address this deployment has ever
- * mailed, forever — a retention policy nobody chose. The rows themselves stay,
- * for the same reason `purgeRequester` keeps them: that a notification went out
- * is a fact about the system rather than about the person. `to` is NOT NULL, so
- * it is blanked rather than nulled, matching that function exactly.
+ * mailed, forever — a retention policy nobody chose — and its payloads carry
+ * magic-link URLs, and a spent token is still a token. Nothing reads a settled
+ * row: the drain claims pending ones, and the purge and the request sweep blank
+ * the ones they must at once. So the row goes, rather than being kept blanked
+ * and read by every later sweep.
  *
- * `payload` goes too, and not only because it can name the recipient: a
- * `verify_request` payload carries the magic-link URL, and a spent token is
- * still a token.
- *
- * Only settled rows. A pending notification has not been delivered, and
- * blanking its address would strand the mail rather than retire it — the drain
- * would then fail on it forever.
+ * Only settled rows. A pending notification has not been delivered, however
+ * old; withdrawing one is `expireUnsentQuestions`' decision, not this one's.
  */
-export async function redactDeliveredMail(
+export async function sweepSettledMail(
 	db: Db,
 	options: { retentionDays: number }
-): Promise<{ redacted: number }> {
-	const redacted = await db
-		.update(outboundEmail)
-		.set({ to: '', payload: {} })
+): Promise<{ deleted: number }> {
+	const deleted = await db
+		.delete(outboundEmail)
 		.where(
 			and(
 				inArray(outboundEmail.status, ['sent', 'failed']),
-				lt(outboundEmail.createdAt, sql`now() - make_interval(days => ${options.retentionDays})`),
-				// Already redacted rows are skipped, so a second pass is a no-op
-				// rather than a rewrite of every settled row in the table.
-				sql`${outboundEmail.to} <> ''`
+				lt(outboundEmail.createdAt, sql`now() - make_interval(days => ${options.retentionDays})`)
 			)
 		)
 		.returning({ id: outboundEmail.id });
 
-	return { redacted: redacted.length };
+	return { deleted: deleted.length };
 }
 
 /**

@@ -49,8 +49,8 @@ export const auditEvent = pgTable(
 		index('audit_event_at_idx').on(table.at),
 		index('audit_event_actor_idx').on(table.actorType, table.actorId),
 		// The Overview's "last published" (spec §8.3) asks for the newest event
-		// whose action ends in `.published`. A leading `%` is unindexable and
-		// nothing here indexes `action` at all, so without this the planner walks
+		// whose action ends in `.published`. A leading `%` is unindexable, even
+		// by `audit_event_action_idx`, so without this the planner walks
 		// `audit_event_seq_unique` backwards until it meets a publish row — the
 		// cost being every event written *since* the last publish, and a scan of
 		// the whole ledger on a deployment that has never published one.
@@ -73,6 +73,13 @@ export const auditEvent = pgTable(
 		// index's name still in the plan. `tests/integration/publish-plan.test.ts`
 		// asserts the absence of the `Sort` node, because asserting the name
 		// passes on an index that has stopped helping.
+		// The log filtered by one action, newest first, in pages: without it a
+		// rare action meant walking `audit_event_seq_unique` back through the whole
+		// ledger to fill a page. Ascending on purpose: read backwards it is
+		// `seq DESC NULLS FIRST`, which is what the page's bare `ORDER BY seq DESC`
+		// means, and read forwards it serves paging towards newer events.
+		// `tests/integration/audit-plan.test.ts` asserts the plan has no `Sort`.
+		index('audit_event_action_idx').on(table.action, table.seq),
 		index('audit_event_published_idx')
 			.on(table.seq.desc().nullsFirst())
 			.where(sql`${table.action} LIKE '%.published'`),

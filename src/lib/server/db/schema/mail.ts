@@ -71,6 +71,10 @@ export const outboundEmail = pgTable(
 		index('outbound_email_claim_idx')
 			.on(table.nextAttemptAt)
 			.where(sql`${table.status} = 'pending'`),
+		// The purge and the request sweep find a person's mail by address.
+		index('outbound_email_to_idx').on(table.to),
+		// The retention sweep's cutoff, so a tick reads only what it deletes.
+		index('outbound_email_created_idx').on(table.createdAt),
 		check('outbound_email_status_check', sql`${table.status} IN ('pending', 'sent', 'failed')`),
 		// The pattern holds no quote, so it is safe to inline as a literal.
 		check(

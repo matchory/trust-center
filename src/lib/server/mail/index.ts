@@ -5,8 +5,8 @@ import { createSmtpMailer } from './smtp';
  * What a queue row records about a file it carries: the storage key, never the
  * bytes.
  *
- * `outbound_email.payload` is jsonb, it is retained until `redactDeliveredMail`
- * clears it, and `purgeRequester` must be able to blank it. A base64 PDF in
+ * `outbound_email.payload` is jsonb, it is retained until `sweepSettledMail`
+ * deletes the row, and `purgeRequester` must be able to blank it. A base64 PDF in
  * that column would make every purge and every retention sweep move megabytes,
  * and would put a second full copy of a signed record somewhere with its own
  * lifetime. The drain loop resolves the key at send time instead — which is
