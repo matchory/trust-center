@@ -1946,8 +1946,8 @@ evidence rather than proof.
 
 Two endpoints of the API, `/api/v2/activity` and `/api/v2/facts`, serve
 integrations rather than content: a SIEM that reads what happened here, and a
-CRM that says which domains are customers. Both answer whatever `API_ENABLED`
-says, because that switch is the content API's (§16), and both are useless
+CRM that says which domains are customers. Both answer even while `API_ENABLED`
+is off, because that switch is the content API's (§16), and both are useless
 without a credential: they answer nothing until an administrator registers an
 **API client**. Only an API client may call them, never a person's agent.
 

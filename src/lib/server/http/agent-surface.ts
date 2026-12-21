@@ -19,8 +19,8 @@ type Switches = {
 };
 
 /**
- * The activity feed and facts answer whatever `API_ENABLED` says: the switch is
- * the content API's. Exact, so nothing else under the prefix is let through.
+ * The activity feed and facts answer even while `API_ENABLED` is off: the switch
+ * is the content API's. Exact, so nothing else under the prefix is let through.
  */
 const CLIENT_ENDPOINTS = new Set(['/api/v2/activity', '/api/v2/facts']);
 
