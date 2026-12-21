@@ -140,6 +140,7 @@ Three properties of the surface are easy to undo by accident:
 
 ## Conventions
 
+- **A pre-existing problem you come across is yours to fix.** Fix it in the change you are making, or, when fixing it would derail that change, put it in `docs/superpowers/backlog.md` with what you saw and where. Never accept a constraint or a defect as a given or as "house style", and never build a workaround around it: the aim is the best outcome everywhere, not the smallest diff.
 - Tabs, single quotes, no trailing commas, 100-column print width (`.prettierrc`).
 - Comments in this codebase explain _why a decision was made_, often naming the failure mode it prevents or a spec section. Match that: prefer a comment recording the reason over one restating the code.
 - CSP is configured in `vite.config.ts` in `auto` mode with no third-party origins — the public portal makes no external requests and sets no cookies. Keep it that way; the e2e security spec enforces it.
