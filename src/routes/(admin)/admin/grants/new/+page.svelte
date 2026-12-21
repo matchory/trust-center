@@ -40,7 +40,10 @@
 	type Person = { email: string; name: string; company: string };
 
 	/** The invitation form's lookup endpoint; `null` when it answers nothing usable. */
-	async function ask<T>(question: { q: string } | { email: string }, signal?: AbortSignal) {
+	async function ask<T>(
+		question: { q: string; exclude: string[] } | { emails: string[] },
+		signal?: AbortSignal
+	) {
 		const response = await fetch(localizePath('/admin/grants/new/invitees', data.locale), {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
@@ -50,30 +53,47 @@
 		return response.ok ? ((await response.json()) as T) : null;
 	}
 
-	const search = async (q: string, signal: AbortSignal) =>
-		(await ask<{ people: Person[] }>({ q }, signal))?.people ?? [];
+	// Searching requesters by a fragment is browsing the requester list, which
+	// is an admin's; the endpoint refuses it to anyone else, and the field then
+	// offers no suggestions rather than asking to be refused.
+	const search = $derived(
+		data.staff.role === 'admin'
+			? async (q: string, exclude: string[], signal: AbortSignal) =>
+					(await ask<{ people: Person[] }>({ q, exclude }, signal))?.people ?? []
+			: undefined
+	);
 
 	/**
-	 * A new chip's details: what a refused submit sent for it, then what the
-	 * server knows. A known person's stored details replace it, as they are what
-	 * the invitation keeps. Otherwise the company their domain belongs to, where
-	 * an access rule says it is one, fills an empty company field; never one the
-	 * operator has typed into meanwhile.
+	 * New chips' details: what a refused submit sent for them, then what the
+	 * server knows, asked once for a whole paste. A known person's stored
+	 * details replace them, as they are what the invitation keeps. Otherwise the
+	 * company their domain belongs to, where an access rule says it is one,
+	 * fills an empty company field; never one the operator has typed into
+	 * meanwhile.
 	 */
-	async function added(address: string) {
-		if (invitees[address]) return;
-		const echoed = form?.entered?.find((entry) => entry.email === address);
-		invitees[address] = { name: echoed?.name ?? '', company: echoed?.company ?? '', known: false };
+	async function added(fresh: string[]) {
+		const unseen = fresh.filter((address) => !invitees[address]);
+		if (unseen.length === 0) return;
+		for (const address of unseen) {
+			const echoed = form?.entered?.find((entry) => entry.email === address);
+			invitees[address] = {
+				name: echoed?.name ?? '',
+				company: echoed?.company ?? '',
+				known: false
+			};
+		}
 
-		const answer = await ask<{ known: Person | null; company: string | null }>({
-			email: address
-		}).catch(() => null);
-		const current = invitees[address];
-		if (!answer || !current) return;
-		if (answer.known) {
-			invitees[address] = { name: answer.known.name, company: answer.known.company, known: true };
-		} else if (answer.company && !current.company) {
-			current.company = answer.company;
+		const answer = await ask<{
+			people: { email: string; known: Person | null; company: string | null }[];
+		}>({ emails: unseen }).catch(() => null);
+		for (const { email, known, company } of answer?.people ?? []) {
+			const current = invitees[email];
+			if (!current) continue;
+			if (known) {
+				invitees[email] = { name: known.name, company: known.company, known: true };
+			} else if (company && !current.company) {
+				current.company = company;
+			}
 		}
 	}
 

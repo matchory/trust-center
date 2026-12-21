@@ -10,7 +10,7 @@ import {
 	skippedInvitations
 } from '../../src/lib/server/access/requests';
 import { MAX_BULK_INVITES } from '../../src/lib/admin/invite-addresses';
-import { lookupInvitee, searchInvitees } from '../../src/lib/server/access/invite-lookup';
+import { lookupInvitees, searchInvitees } from '../../src/lib/server/access/invite-lookup';
 import { createRule } from '../../src/lib/server/access/rules';
 import { grantState, mayDownload } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
@@ -981,6 +981,10 @@ describe('the invitation form’s lookups', () => {
 			`Ada ${stamp} Lovelace`
 		]);
 		expect(await searchInvitees(db, `gone-${stamp}`)).toEqual([]);
+		// A chosen address leaves its place to the next match.
+		expect(
+			await searchInvitees(db, `search-${stamp}`, [`ADA-${stamp}@search-${stamp}.example`])
+		).toEqual([]);
 		// A wildcard typed is a character, and one letter is no search at all.
 		expect(await searchInvitees(db, '%%')).toEqual([]);
 		expect(await searchInvitees(db, 'a')).toEqual([]);
@@ -1008,12 +1012,16 @@ describe('the invitation form’s lookups', () => {
 			person(`only@${unruled}`, 'Only', 'Only Person Ltd')
 		]);
 
-		expect(await lookupInvitee(db, `A@${ruled}`)).toEqual({
-			known: { email: `a@${ruled}`, name: 'A', company: 'Ruled GmbH' },
-			company: 'Ruled GmbH'
-		});
-		// Most of the domain's people gave it.
-		expect(await lookupInvitee(db, `new@${ruled}`)).toEqual({ known: null, company: 'Ruled GmbH' });
-		expect(await lookupInvitee(db, `new@${unruled}`)).toEqual({ known: null, company: null });
+		// One question for the lot, answered in the order asked.
+		expect(await lookupInvitees(db, [`A@${ruled}`, `new@${ruled}`, `new@${unruled}`])).toEqual([
+			{
+				email: `a@${ruled}`,
+				known: { email: `a@${ruled}`, name: 'A', company: 'Ruled GmbH' },
+				company: 'Ruled GmbH'
+			},
+			// Most of the domain's people gave it.
+			{ email: `new@${ruled}`, known: null, company: 'Ruled GmbH' },
+			{ email: `new@${unruled}`, known: null, company: null }
+		]);
 	});
 });

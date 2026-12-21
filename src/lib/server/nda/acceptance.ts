@@ -239,7 +239,17 @@ export async function validAcceptance(
  * written before D2, so the safety claim above stands — but the two functions
  * disagree in more configurations than a reader would guess.
  */
-export async function domainIsRuleMatched(db: Db, domain: string): Promise<boolean> {
+async function domainIsRuleMatched(db: Db, domain: string): Promise<boolean> {
+	return (await ruleMatchedDomains(db, [domain])).has(domain);
+}
+
+/**
+ * `domainIsRuleMatched` for several domains with the rules read once: the
+ * invitation form asks it for a whole pasted list. One predicate, so the two
+ * cannot come to answer differently.
+ */
+export async function ruleMatchedDomains(db: Db, domains: readonly string[]): Promise<Set<string>> {
+	if (domains.length === 0) return new Set();
 	const rules = await db
 		.select({
 			id: accessRule.id,
@@ -250,31 +260,33 @@ export async function domainIsRuleMatched(db: Db, domain: string): Promise<boole
 		})
 		.from(accessRule);
 
-	if (rules.length === 0) return false;
+	if (rules.length === 0) return new Set();
 
 	const tierRows = await db
 		.select({ ruleId: accessRuleTier.ruleId, tier: accessRuleTier.tier })
 		.from(accessRuleTier);
 	const tiersByRule = groupByKey(tierRows, (row) => row.ruleId);
 
-	const matched = matchRule(
-		rules.map((rule) => ({
-			...rule,
-			action: rule.action as AccessRuleAction,
-			tiers: (tiersByRule.get(rule.id) ?? []).map((row) => row.tier as ScopeTier)
-		})),
-		domain
-	);
+	const forMatching = rules.map((rule) => ({
+		...rule,
+		action: rule.action as AccessRuleAction,
+		tiers: (tiersByRule.get(rule.id) ?? []).map((row) => row.tier as ScopeTier)
+	}));
 
-	return matched?.action === 'auto_approve' && matched.requiredLabelId === null;
+	return new Set(
+		domains.filter((domain) => {
+			const matched = matchRule(forMatching, domain);
+			return matched?.action === 'auto_approve' && matched.requiredLabelId === null;
+		})
+	);
 }
 
 /**
  * The name the §5.6 test asserts it under. The predicate it wraps is the
  * reason spec §5.4 is true, and a property that load-bearing must be
  * assertable directly rather than inferred from a download that did not happen.
- * The invitation form reads it as `domainIsRuleMatched`, for the same question:
- * whether an operator has said this domain is a company.
+ * The invitation form reads it through `ruleMatchedDomains`, for the same
+ * question: whether an operator has said this domain is a company.
  */
 export const domainScopeWidens = domainIsRuleMatched;
 

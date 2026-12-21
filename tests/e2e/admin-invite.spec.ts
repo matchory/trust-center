@@ -194,8 +194,19 @@ test('more addresses than one form may send stay out of the list, and nothing is
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/grants/new');
 
+	// The whole paste is looked up in one question, not fifty.
+	const lookups: string[] = [];
+	page.on('request', (request) => {
+		// Address lookups only: the entry left in the field is searched for too.
+		const body = request.postData() ?? '';
+		if (request.url().endsWith('/admin/grants/new/invitees') && body.includes('"emails"')) {
+			lookups.push(body);
+		}
+	});
 	await paste(page, many.join('\n'));
 	await expect(page.getByTestId('invite-email-chip')).toHaveCount(50);
+	await expect.poll(() => lookups.length).toBe(1);
+	expect(JSON.parse(lookups[0]!).emails).toHaveLength(50);
 	await expect(page.getByTestId('invite-email')).toHaveValue(many[50]!);
 	await expect(page.getByTestId('invite-email-problem')).toHaveText(
 		'At most 50 addresses at a time.'
@@ -307,7 +318,7 @@ test('a known person is found by name and picked by keyboard, and a ruled domain
 	}
 });
 
-test('the lookup behind the address field answers staff who may invite, and nobody else', async ({
+test('the lookup behind the address field: admins search, approvers look up exact addresses only', async ({
 	page,
 	browser
 }) => {
@@ -320,37 +331,58 @@ test('the lookup behind the address field answers staff who may invite, and nobo
 		companyDomain: `lookup-${stamp}.example`,
 		locale: 'en'
 	});
-	const lookup = (question: object, from = page) =>
-		from.request.post('/en/admin/grants/new/invitees', {
-			data: question,
-			maxRedirects: 0
-		});
+	const lookup = (question: object, from: Page) =>
+		from.request.post('/en/admin/grants/new/invitees', { data: question, maxRedirects: 0 });
+
+	// Each role in a session of its own: the dev IdP remembers who signed in
+	// last, so one browser would come back as the same person.
+	async function as(signIn: (page: Page) => Promise<void>, ask: (page: Page) => Promise<void>) {
+		const context = await browser.newContext();
+		const staffPage = await context.newPage();
+		await signIn(staffPage);
+		await ask(staffPage);
+		await context.close();
+	}
 
 	// Nobody signed in: refused before the endpoint runs.
 	await page.goto('/en');
-	expect((await lookup({ q: `lookup-${stamp}` })).ok()).toBe(false);
+	expect((await lookup({ q: `lookup-${stamp}` }, page)).ok()).toBe(false);
 
-	await signInAsApprover(page);
-	const found = await lookup({ q: `lookup-${stamp}` });
-	expect(found.status()).toBe(200);
-	expect(await found.json()).toEqual({
-		people: [{ email, name: `Lookup ${stamp}`, company: 'Lookup AG' }]
-	});
-	expect(await (await lookup({ email: email.toUpperCase() })).json()).toMatchObject({
-		known: { email }
+	await as(signInAsAdmin, async (admin) => {
+		const found = await lookup({ q: `lookup-${stamp}` }, admin);
+		expect(found.status()).toBe(200);
+		expect(await found.json()).toEqual({
+			people: [{ email, name: `Lookup ${stamp}`, company: 'Lookup AG' }]
+		});
 	});
 
-	// A contributor, in a session of their own: the dev IdP remembers who
-	// signed in last, so the same browser would come back as the approver.
-	const context = await browser.newContext();
-	const contributor = await context.newPage();
-	await signInAsContributor(contributor);
-	const refused = await lookup({ q: `lookup-${stamp}` }, contributor);
-	const refusedStatus = refused.status();
-	const refusedBody = await refused.text();
-	await context.close();
-	expect(refusedStatus).toBeGreaterThanOrEqual(300);
-	expect(refusedBody).not.toContain(email);
+	await as(signInAsApprover, async (approver) => {
+		// Browsing requesters by a fragment is the admin-only requester list.
+		const search = await lookup({ q: `lookup-${stamp}` }, approver);
+		expect(search.status()).toBe(403);
+		expect(await search.text()).not.toContain(email);
+
+		// The address they already have: whether it is known, and what is kept.
+		const exact = await lookup({ emails: [email.toUpperCase()] }, approver);
+		expect(exact.status()).toBe(200);
+		expect(await exact.json()).toEqual({
+			people: [
+				{
+					email,
+					known: { email, name: `Lookup ${stamp}`, company: 'Lookup AG' },
+					company: 'Lookup AG'
+				}
+			]
+		});
+		// Something that is not an address is no lookup at all.
+		expect((await lookup({ emails: [`lookup-${stamp}`] }, approver)).status()).toBe(400);
+	});
+
+	await as(signInAsContributor, async (contributor) => {
+		const refused = await lookup({ emails: [email] }, contributor);
+		expect(refused.status()).toBeGreaterThanOrEqual(300);
+		expect(await refused.text()).not.toContain(email);
+	});
 });
 
 test('one address is still the single invitation, and lands on the grants list', async ({

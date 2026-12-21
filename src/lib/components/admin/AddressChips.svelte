@@ -65,18 +65,23 @@
 		 */
 		initial?: string;
 		/**
-		 * Known people matching what was typed, with the name a person reads
-		 * beside each address. Asked after a pause in typing; `signal` aborts a
-		 * question the next keystroke has made stale.
+		 * Known people matching the entry being typed, with the name a person
+		 * reads beside each address, leaving out `exclude` (the chips). Asked
+		 * after a pause in typing; `signal` aborts a question the next keystroke
+		 * has made stale. Without it, the field offers no suggestions.
 		 */
-		search?: (query: string, signal: AbortSignal) => Promise<{ email: string; name: string }[]>;
+		search?: (
+			query: string,
+			exclude: string[],
+			signal: AbortSignal
+		) => Promise<{ email: string; name: string }[]>;
 		addresses?: string[];
 		/** The chip whose `details` are open. */
 		selected?: string | null;
 		/** The name a chip shows before its address, when it has one. */
 		chipName?: (address: string) => string;
-		/** Called once for each address that becomes a chip. */
-		onadd?: (address: string) => void;
+		/** Called once per change with every address that just became a chip. */
+		onadd?: (addresses: string[]) => void;
 		fields?: Snippet<[string]>;
 		details?: Snippet<[string]>;
 		detailsLabel?: (address: string) => string;
@@ -113,15 +118,21 @@
 
 	// Asked after a pause rather than per keystroke, and only the latest
 	// question's answer is shown: an earlier, slower one must not replace it.
+	// The entry being typed: what follows the last comma or semicolon, so an
+	// entry left in the field that could not become a chip is not searched for
+	// along with it. A space stays in, as a name has one.
+	const typing = $derived(text.split(/[,;]/).at(-1)!.trim());
+
 	$effect(() => {
-		const query = text.trim();
+		const query = typing;
+		const exclude = [...addresses];
 		if (!enhanced || !search || query.length < SEARCH_MIN) {
 			found = [];
 			return;
 		}
 		const controller = new AbortController();
 		const timer = setTimeout(() => {
-			search(query, controller.signal).then(
+			search(query, exclude, controller.signal).then(
 				(people) => {
 					if (!controller.signal.aborted) found = people;
 				},
@@ -191,7 +202,6 @@
 			} else {
 				addresses = [...addresses, address];
 				added.push(address);
-				onadd?.(address);
 			}
 		}
 
@@ -200,6 +210,7 @@
 		active = -1;
 		armed = false;
 		if (added.length > 0) {
+			onadd?.(added);
 			status = m.admin_address_added({ addresses: added.join(', ') });
 			changed();
 		}
