@@ -27,11 +27,24 @@ const fontFile = z.object({
    portal's fallback notice is for content, not for a heading. */
 const perLocale = (max: number) => z.record(z.string(), z.string().min(1).max(max)).default({});
 
+/**
+ * What the portal renders when no operator has chosen a colour. The accent and
+ * the ink are `app.css`'s own `--ui-light-accent` and `--ui-light-ink`; the
+ * surface is white, the portal's light canvas since the theme first existed
+ * (the console's own canvas is the slightly darker `--ui-light-canvas`, which
+ * is not an operator colour). The settings page shows these in its pickers.
+ */
+export const DEFAULT_COLOURS = {
+	primaryColor: '#1c6b80',
+	surfaceColor: '#ffffff',
+	inkColor: '#14181f'
+} as const;
+
 const schema = z.object({
 	organizationName: z.string().min(1).max(120).default(DEFAULT_ORGANIZATION_NAME),
-	primaryColor: hexColor.default('#1c6b80'),
-	surfaceColor: hexColor.default('#ffffff'),
-	inkColor: hexColor.default('#14181f'),
+	primaryColor: hexColor.default(DEFAULT_COLOURS.primaryColor),
+	surfaceColor: hexColor.default(DEFAULT_COLOURS.surfaceColor),
+	inkColor: hexColor.default(DEFAULT_COLOURS.inkColor),
 	// Null means "use the accent": the action colour is optional so a value
 	// stored before it existed keeps rendering exactly as it did.
 	actionColor: hexColor.nullable().default(null),
@@ -83,9 +96,25 @@ export async function getBranding(db: Db): Promise<Branding> {
 	return parseBranding(row?.value);
 }
 
+/**
+ * The record as stored: a colour equal to its default is left out, and
+ * `parseBranding` fills it back in on read. The settings form always posts
+ * every colour, so without this a save that touched only the organisation
+ * name would record the product's defaults as if the operator had chosen
+ * them, and a later release that changes a default would never reach that
+ * deployment. Picking exactly the default is, by the same token, keeping it.
+ */
+export function brandingForStorage(branding: Branding): Partial<Branding> {
+	const stored: Partial<Branding> = { ...branding };
+	for (const key of Object.keys(DEFAULT_COLOURS) as (keyof typeof DEFAULT_COLOURS)[]) {
+		if (branding[key].toLowerCase() === DEFAULT_COLOURS[key]) delete stored[key];
+	}
+	return stored;
+}
+
 /** Callers do not supply `savedAt`: a stamp the caller could set is a stamp that could lie. */
 export async function setBranding(db: Db, values: Branding): Promise<void> {
-	const value: Branding = { ...values, savedAt: new Date().toISOString() };
+	const value = brandingForStorage({ ...values, savedAt: new Date().toISOString() });
 
 	await db
 		.insert(setting)

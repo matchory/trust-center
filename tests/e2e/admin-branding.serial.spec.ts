@@ -53,6 +53,71 @@ test('the contrast readout answers as the operator picks a colour', async ({ pag
 	await expect(readout).toHaveAttribute('data-passes', 'false');
 });
 
+test('a save with the colours untouched keeps them and the readout', async ({ page }) => {
+	// The owner's report: saving only the organisation name turned the readout
+	// into "NaN:1" and every picker black. The form's reset after a successful
+	// save emptied the hex fields and the page's colour state followed them.
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+
+	const primary = page.getByTestId('branding-primary-color');
+	const before = await primary.inputValue();
+	const readout = page.getByTestId('branding-contrast');
+	const ratio = await readout.textContent();
+
+	await page.getByTestId('branding-save').click();
+	await expect(page.getByTestId('branding-saved')).toBeVisible();
+
+	await expect(primary).toHaveValue(before);
+	await expect(page.getByTestId('branding-primary-color-swatch')).toHaveValue(before);
+	await expect(readout).toHaveText(ratio!);
+	await expect(readout).not.toContainText('NaN');
+});
+
+test('a hex typed into the field is what is saved and reaches /branding.css', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+
+	const primary = page.getByTestId('branding-primary-color');
+
+	// Half-typed: no verdict and no number, and the field says what it wants.
+	await primary.fill('#7a1c8');
+	await expect(primary).toHaveAttribute('aria-invalid', 'true');
+	await expect(page.getByTestId('branding-contrast')).not.toHaveAttribute('data-passes');
+	await expect(page.getByTestId('branding-contrast')).toContainText('–:1');
+
+	await primary.fill('#7a1c80');
+	await expect(page.getByTestId('branding-primary-color-swatch')).toHaveValue('#7a1c80');
+	await page.getByTestId('branding-save').click();
+	await expect(page.getByTestId('branding-saved')).toBeVisible();
+
+	const [row] = await db.select().from(setting).where(eq(setting.key, 'branding'));
+	expect(row?.value).toMatchObject({ primaryColor: '#7a1c80' });
+	const css = await page.request.get('/branding.css');
+	expect(await css.text()).toContain('--tc-primary: #7a1c80');
+});
+
+test('corners and text weight are chosen by what they look like', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+
+	// Real radios in a named group: the choice is reachable by role and name.
+	await expect(page.getByRole('group', { name: 'Ecken' })).toBeVisible();
+	await page.getByTestId('branding-cornerStyle-crisp').click();
+	await page.getByTestId('branding-bodyWeight-light').click();
+	await expect(page.getByRole('radio', { name: /Scharf/ })).toBeChecked();
+
+	await page.getByTestId('branding-save').click();
+	await expect(page.getByTestId('branding-saved')).toBeVisible();
+	// Kept across the save rather than reset to what the page was rendered with.
+	await expect(page.getByRole('radio', { name: /Scharf/ })).toBeChecked();
+	await expect(page.getByRole('radio', { name: /Leicht/ })).toBeChecked();
+
+	const css = await (await page.request.get('/branding.css')).text();
+	expect(css).toContain('--ui-radius: 4px');
+	expect(css).toContain('--ui-body-weight: 300');
+});
+
 test('discard returns the form to what is saved', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/settings/branding');
@@ -117,8 +182,8 @@ test('saving twice keeps every theme field', async ({ page }) => {
 	await page.getByTestId('branding-action-same').uncheck();
 	await page.getByTestId('branding-action-color').fill('#e89500');
 	await page.getByTestId('branding-ink-color').fill('#00162e');
-	await page.getByTestId('branding-corner-style').selectOption('crisp');
-	await page.getByTestId('branding-body-weight').selectOption('light');
+	await page.getByTestId('branding-cornerStyle-crisp').click();
+	await page.getByTestId('branding-bodyWeight-light').click();
 	await page.getByTestId('branding-security-contact').fill('security@acme.example');
 	await page.getByTestId('branding-vulnerability-policy').fill('https://acme.example/policy');
 	await page.getByTestId('branding-status-page').fill('https://status.acme.example');

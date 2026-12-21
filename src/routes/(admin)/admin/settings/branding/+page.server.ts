@@ -95,8 +95,8 @@ export const actions: Actions = {
 		if (!outcome.ok) return outcome.failure;
 		const { assets, written, replaced, logoReplaced } = outcome;
 
-		// "Same as accent" is a value of its own: the colour input always posts a
-		// colour, so only the checkbox can say "none".
+		// "Same as accent" is a value of its own: a colour field can only post a
+		// colour (or, disabled, nothing at all), so only the checkbox can say "none".
 		const actionColor = form.has('actionSameAsAccent')
 			? null
 			: read('actionColor', current.actionColor);

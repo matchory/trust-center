@@ -6,9 +6,17 @@
 		hint = null,
 		error = null,
 		errorTestId,
+		for: controlId = null,
 		children
 	}: {
 		label: string;
+		/**
+		 * The control's id, for a field that holds more than one control. A
+		 * wrapping label names only its first labelable descendant, so a swatch
+		 * written before its hex field would take the label, and a click on the
+		 * label would open the colour picker instead of focusing the text.
+		 */
+		for?: string | null;
 		hint?: string | null;
 		error?: string | null;
 		errorTestId?: string;
@@ -19,8 +27,7 @@
 <!-- A wrapping <label> rather than a `for`/`id` pair: the control is always the
      only one inside, and an id would have to be unique across a page that
      repeats fields per locale. -->
-<label class="grid gap-1.5">
-	<span class="text-sm font-medium text-ink">{label}</span>
+{#snippet body()}
 	{@render children()}
 	{#if hint}<span class="text-sm text-ink-muted">{hint}</span>{/if}
 	{#if error}
@@ -29,4 +36,16 @@
 			{error}
 		</span>
 	{/if}
-</label>
+{/snippet}
+
+{#if controlId}
+	<div class="grid gap-1.5">
+		<label for={controlId} class="text-sm font-medium text-ink">{label}</label>
+		{@render body()}
+	</div>
+{:else}
+	<label class="grid gap-1.5">
+		<span class="text-sm font-medium text-ink">{label}</span>
+		{@render body()}
+	</label>
+{/if}

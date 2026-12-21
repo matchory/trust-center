@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import FileDropzone from '#lib/components/ui/FileDropzone.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
-	import Select from '#lib/components/ui/Select.svelte';
+	import ColorInput from '#lib/components/ui/ColorInput.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
@@ -14,9 +14,9 @@
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Check from '@lucide/svelte/icons/check';
 	import Ban from '@lucide/svelte/icons/ban';
-	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
+	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import { FONT_WEIGHTS, HOME_LEAD_MAX, HOME_TITLE_MAX } from '#lib/content-types.ts';
-	import { contrastRatio, WCAG_AA_TEXT } from '#lib/contrast.ts';
+	import { contrastReadout, isHexColour, WCAG_AA_TEXT } from '#lib/contrast.ts';
 	import { formatDateTime, formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -25,21 +25,19 @@
 	let { data, form }: PageProps = $props();
 
 	/**
-	 * The two colours the readout is about, held as local state because it
-	 * updates as the operator drags the picker — before anything is saved and
-	 * without a round trip. Seeded from the saved values; `data` is the fallback
-	 * on a fresh load, not a source these track.
+	 * The colours the readout is about, held as local state because it updates
+	 * as the operator types or picks, before anything is saved. Derived from the
+	 * saved values rather than seeded from them once, so each is the saved value
+	 * again whenever the page's data reloads and the operator's own edit in
+	 * between. Seeded once, they followed the form's reset after a save to an
+	 * empty hex (the readout's "NaN:1", the black pickers) and never came back.
 	 */
-	// svelte-ignore state_referenced_locally
-	let primary = $state(data.branding.primaryColor);
-	// svelte-ignore state_referenced_locally
-	let surface = $state(data.branding.surfaceColor);
-	// svelte-ignore state_referenced_locally
-	let sameAsAccent = $state(data.branding.actionColor === null);
-	// A native colour input has no empty state, so while "same as accent" is on
-	// it shows the accent it stands for rather than black.
-	// svelte-ignore state_referenced_locally
-	let action = $state(data.branding.actionColor ?? data.branding.primaryColor);
+	let primary = $derived(data.branding.primaryColor);
+	let surface = $derived(data.branding.surfaceColor);
+	let ink = $derived(data.branding.inkColor);
+	let sameAsAccent = $derived(data.branding.actionColor === null);
+	// While "same as accent" is on, the field shows the accent it stands for.
+	let action = $derived(data.branding.actionColor ?? data.branding.primaryColor);
 
 	// What the page warns about: a refused save names every fault in what was
 	// submitted; otherwise it is whatever the stored theme still gets wrong (a
@@ -49,12 +47,28 @@
 	);
 	let issues = $derived(refusedIssues ?? data.issues);
 
-	// The operator's brand colour as *text on their own portal's surface*, which
-	// is the pair §2.4 measures and the pair a reader actually has to resolve.
-	// Not against the console: this page changes nothing here (see the copy
-	// below).
-	let ratio = $derived(contrastRatio(primary, surface));
-	let passes = $derived(ratio >= WCAG_AA_TEXT);
+	// The operator's brand colour as given, on their own portal's surface. Null
+	// while either hex is incomplete, which shows a dash rather than a number.
+	let readout = $derived(contrastReadout(primary, surface));
+	const ratioFormat = $derived(
+		new Intl.NumberFormat(data.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+	);
+
+	// Kept across a save rather than reset: what was submitted is what was saved,
+	// and the default reset puts every field back to what the page was first
+	// rendered with until the data reloads (the radios lost their selection, the
+	// colours went blank). Only the file inputs are cleared, so a chosen logo or
+	// font is not uploaded again by the next save.
+	const keepValues = guarded(() => async ({ formElement, result, update }) => {
+		await update({ reset: false });
+		if (result.type !== 'success') return;
+		for (const input of formElement.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
+			input.value = '';
+		}
+	});
+
+	const hexError = (value: string, disabled = false) =>
+		disabled || isHexColour(value) ? null : m.admin_branding_hex_invalid();
 
 	// Both fields are optional, so "missing" here means "shows the product's
 	// own text", which is what the chip's count tells the operator.
@@ -65,26 +79,87 @@
 	});
 </script>
 
-<PageHeader title={m.admin_branding()} />
+{#snippet corner(value: string)}
+	<!-- The corner of a card at the radius it gets: 8px soft, 4px crisp, as
+	     `brandingCss()` writes `--ui-radius`. -->
+	<span
+		aria-hidden="true"
+		class="size-4 border-t-2 border-l-2 border-current {value === 'soft'
+			? 'rounded-tl-[8px]'
+			: 'rounded-tl-[4px]'}"
+	></span>
+{/snippet}
 
-{#if issues.length > 0}
-	<Notice tone="warn" title={m.admin_branding_issues_title()} data-testid="branding-issues">
-		<ul class="grid gap-1">
-			{#each issues as issue (issue.field)}
-				<li data-testid="branding-issue-{issue.field}">{issue.message}</li>
+{#snippet weight(value: string)}
+	<span
+		aria-hidden="true"
+		class="text-lg leading-none {value === 'light' ? 'font-light' : 'font-normal'}"
+	>
+		Aa
+	</span>
+{/snippet}
+
+{#snippet choices(group: {
+	name: string;
+	legend: string;
+	hint: string;
+	current: string;
+	options: { value: string; label: string }[];
+	sample: import('svelte').Snippet<[string]>;
+})}
+	<fieldset class="grid gap-1.5">
+		<legend class="mb-1.5 text-sm font-medium text-ink">{group.legend}</legend>
+		<!-- `h-9`: the console's one control height, which the padded labels
+		     overshot by a pixel and a half. -->
+		<div class="flex h-9 w-fit gap-1 rounded-lg border border-line-strong p-1">
+			{#each group.options as option (option.value)}
+				<label
+					data-testid="branding-{group.name}-{option.value}"
+					class="flex cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm text-ink-muted hover:bg-panel-muted has-checked:bg-accent has-checked:text-accent-ink has-focus-visible:ring-2 has-focus-visible:ring-accent"
+				>
+					<input
+						type="radio"
+						name={group.name}
+						value={option.value}
+						checked={option.value === group.current}
+						class="sr-only"
+					/>
+					{@render group.sample(option.value)}
+					{option.label}
+				</label>
 			{/each}
-		</ul>
-	</Notice>
-{/if}
+		</div>
+		<span class="text-sm text-ink-muted">{group.hint}</span>
+	</fieldset>
+{/snippet}
+
+<PageHeader title={m.admin_branding()} />
 
 <!-- A7 lays this screen out in two columns, with "What this affects" as a right
      rail rather than a panel below the fold. It is what an operator checks
      *while* changing a colour — the boundary between the portal and this
      console — so it belongs beside the fields, not under them. -->
 <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+	<!-- Inside the page's grid, across both columns, so the grid's gap keeps
+	     it off the form rather than a margin of its own. -->
+	{#if issues.length > 0}
+		<Notice
+			class="lg:col-span-2"
+			tone="warn"
+			title={m.admin_branding_issues_title()}
+			data-testid="branding-issues"
+		>
+			<ul class="grid gap-1">
+				{#each issues as issue (issue.field)}
+					<li data-testid="branding-issue-{issue.field}">{issue.message}</li>
+				{/each}
+			</ul>
+		</Notice>
+	{/if}
+
 	<!-- No `max-w-lg`: the grid column is the measure now, and A7 draws these
 	     fields spanning their panel. -->
-	<form method="POST" enctype="multipart/form-data" use:enhance={guardSubmit} class="grid gap-4">
+	<form method="POST" enctype="multipart/form-data" use:enhance={keepValues} class="grid gap-4">
 		<!-- Two named panels, as A7 groups them. One unnamed panel made
 		     "organisation name" and "imprint URL" read as the same kind of
 		     setting; they are not, and only one of the two is a colour decision. -->
@@ -156,102 +231,92 @@
 
 		<Panel title={m.admin_branding_colours()}>
 			<div class="grid gap-4">
-				<Field label={m.admin_color_primary()}>
-					<div class="flex items-center gap-2">
-						<input
-							type="color"
-							data-testid="branding-primary-color"
-							name="primaryColor"
-							bind:value={primary}
-							class="h-9 w-16 rounded border border-line"
-						/>
-						<!-- A7 pairs the swatch with the hex. A native colour input can
-						     only be dragged, and an operator arrives holding a brand hex
-						     from a style guide — so the one interaction this screen exists
-						     for was the one it did not offer. Bound to the same value, so
-						     either control moves the readout and the form still posts one
-						     field. No `name`: the swatch above is what submits.
-						     Not a `Field` of its own — it labels nothing new, it is a
-						     second way into the same one. -->
-						<input
-							type="text"
-							data-testid="branding-primary-hex"
-							bind:value={primary}
-							spellcheck="false"
-							aria-label={m.admin_branding_hex()}
-							class="mono w-28 rounded border border-line bg-panel px-2 py-1.5 text-sm"
-						/>
-					</div>
+				<Field label={m.admin_color_primary()} for="branding-primary" error={hexError(primary)}>
+					<ColorInput
+						id="branding-primary"
+						name="primaryColor"
+						bind:value={primary}
+						saved={data.branding.primaryColor}
+						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_color_primary() })}
+						testId="branding-primary-color"
+					/>
 				</Field>
 
-				<Field label={m.admin_color_surface()}>
-					<div class="flex items-center gap-2">
-						<input
-							type="color"
-							data-testid="branding-surface-color"
-							name="surfaceColor"
-							bind:value={surface}
-							class="h-9 w-16 rounded border border-line"
-						/>
-						<!-- The same pairing, and the same reasons, for the second half of
-						     the measured pair. -->
-						<input
-							type="text"
-							data-testid="branding-surface-hex"
-							bind:value={surface}
-							spellcheck="false"
-							aria-label={m.admin_branding_hex()}
-							class="mono w-28 rounded border border-line bg-panel px-2 py-1.5 text-sm"
-						/>
-					</div>
+				<Field label={m.admin_color_surface()} for="branding-surface" error={hexError(surface)}>
+					<ColorInput
+						id="branding-surface"
+						name="surfaceColor"
+						bind:value={surface}
+						saved={data.branding.surfaceColor}
+						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_color_surface() })}
+						testId="branding-surface-color"
+					/>
 				</Field>
 
-				<!-- §9.6's one new mechanism. `data-passes` carries the verdict for the
-				     suite, because the number alone cannot be asserted stably — it moves
-				     with the picker — and the verdict is what the operator is being told.
-				     With no JavaScript this renders the saved pair's ratio, which is
-				     still true, just not live.
-				     A badge rather than a sentence, corrected in phase 6 against A7,
-				     which draws the readout as a green `5.4:1` beside the field. The
-				     failing state was already loud; the passing one was grey prose, so
-				     the mechanism §9.6 calls this screen's only new one said nothing at
-				     all in the case it is in almost all of the time. A10's rule decides
-				     the rest: non-neutral badges carry a glyph, and tone decides the
-				     shape. -->
-				<p data-testid="branding-contrast" data-passes={passes} class="flex items-center gap-2">
-					<Badge tone={passes ? 'ok' : 'danger'} icon={passes ? Check : OctagonAlert}>
-						{m.admin_branding_contrast({ ratio: ratio.toFixed(2) })}
+				<!-- §9.6's readout. `data-passes` carries the verdict for the suite,
+				     because the number moves with the picker and the verdict is what
+				     the operator is being told; it is absent while a hex is
+				     incomplete, when there is no verdict to give. With no
+				     JavaScript this renders the saved pair's ratio.
+				     The raw colour is measured because it is what the operator
+				     chose, but it is not what visitors read: text and links on the
+				     portal use the accent `brandingCss()` derives from it, darkened
+				     until it reads on any surface this page lets them save. So a
+				     low ratio is a note about the derivation, not a warning that
+				     visitors cannot read the portal, which was never true.
+				     A badge as A7 draws it, and with a glyph in every tone but
+				     neutral, by A10's rule. -->
+				<p
+					data-testid="branding-contrast"
+					data-passes={readout ? readout.passes : undefined}
+					class="flex flex-wrap items-center gap-2"
+				>
+					<Badge
+						tone={!readout ? 'neutral' : readout.passes ? 'ok' : 'warn'}
+						icon={!readout ? undefined : readout.passes ? Check : CircleAlert}
+					>
+						{m.admin_branding_contrast({
+							ratio: readout ? ratioFormat.format(readout.ratio) : '–'
+						})}
 					</Badge>
-					{#if !passes}
-						<span class="text-sm text-danger">
-							{m.admin_branding_contrast_fails({ target: WCAG_AA_TEXT.toFixed(1) })}
+					{#if readout && !readout.passes}
+						<span class="text-sm text-ink-muted">
+							{m.admin_branding_contrast_fails({
+								target: WCAG_AA_TEXT.toLocaleString(data.locale)
+							})}
 						</span>
 					{/if}
 				</p>
 
-				<Field label={m.admin_color_ink()}>
-					<input
-						type="color"
-						data-testid="branding-ink-color"
+				<Field label={m.admin_color_ink()} for="branding-ink" error={hexError(ink)}>
+					<ColorInput
+						id="branding-ink"
 						name="inkColor"
-						value={data.branding.inkColor}
-						class="h-9 w-16 rounded border border-line"
+						bind:value={ink}
+						saved={data.branding.inkColor}
+						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_color_ink() })}
+						testId="branding-ink-color"
 					/>
 				</Field>
 
-				<Field label={m.admin_branding_action_color()} hint={m.admin_branding_action_color_hint()}>
-					<div class="flex items-center gap-2">
-						<!-- The colour input always posts one. "Same as accent" is the
-						     checkbox's to say, so a stored null survives a save. -->
-						<input
-							type="color"
-							data-testid="branding-action-color"
-							name="actionColor"
-							bind:value={action}
-							disabled={sameAsAccent}
-							class="h-9 w-16 rounded border border-line disabled:opacity-50"
-						/>
-					</div>
+				<Field
+					label={m.admin_branding_action_color()}
+					for="branding-action"
+					hint={m.admin_branding_action_color_hint()}
+					error={hexError(action, sameAsAccent)}
+				>
+					<!-- Disabled while "same as accent" is on, so nothing is posted
+					     for it: the checkbox is what says "none", and a stored null
+					     survives a save. -->
+					<ColorInput
+						id="branding-action"
+						name="actionColor"
+						bind:value={action}
+						saved={data.branding.actionColor ?? data.branding.primaryColor}
+						disabled={sameAsAccent}
+						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_branding_action_color() })}
+						testId="branding-action-color"
+					/>
 				</Field>
 				<label class="flex items-center gap-2 text-sm">
 					<input
@@ -267,27 +332,35 @@
 
 		<Panel title={m.admin_branding_shape()}>
 			<div class="grid gap-4">
-				<Field label={m.admin_branding_corner_style()} hint={m.admin_branding_corner_style_hint()}>
-					<Select name="cornerStyle" data-testid="branding-corner-style">
-						<option value="soft" selected={data.branding.cornerStyle === 'soft'}>
-							{m.admin_branding_corner_soft()}
-						</option>
-						<option value="crisp" selected={data.branding.cornerStyle === 'crisp'}>
-							{m.admin_branding_corner_crisp()}
-						</option>
-					</Select>
-				</Field>
+				<!-- Radios drawn as what they choose, rather than a select of two
+				     words: the corner as a box with that radius, the weight as
+				     "Aa" set in it. Real radios under the labels, so the group has
+				     a name, arrow keys move within it and it posts without
+				     JavaScript; `w-fit` keeps the group as wide as its options,
+				     as `StatusSegmented` does. -->
+				{@render choices({
+					name: 'cornerStyle',
+					legend: m.admin_branding_corner_style(),
+					hint: m.admin_branding_corner_style_hint(),
+					current: data.branding.cornerStyle,
+					options: [
+						{ value: 'soft', label: m.admin_branding_corner_soft() },
+						{ value: 'crisp', label: m.admin_branding_corner_crisp() }
+					],
+					sample: corner
+				})}
 
-				<Field label={m.admin_branding_body_weight()} hint={m.admin_branding_body_weight_hint()}>
-					<Select name="bodyWeight" data-testid="branding-body-weight">
-						<option value="regular" selected={data.branding.bodyWeight === 'regular'}>
-							{m.admin_branding_body_weight_regular()}
-						</option>
-						<option value="light" selected={data.branding.bodyWeight === 'light'}>
-							{m.admin_branding_body_weight_light()}
-						</option>
-					</Select>
-				</Field>
+				{@render choices({
+					name: 'bodyWeight',
+					legend: m.admin_branding_body_weight(),
+					hint: m.admin_branding_body_weight_hint(),
+					current: data.branding.bodyWeight,
+					options: [
+						{ value: 'regular', label: m.admin_branding_body_weight_regular() },
+						{ value: 'light', label: m.admin_branding_body_weight_light() }
+					],
+					sample: weight
+				})}
 			</div>
 		</Panel>
 
@@ -356,7 +429,7 @@
 						<FileDropzone class="flex-1">
 							<span>
 								{m.admin_branding_logo_replace()}
-								<span class="text-ink-muted">· {m.admin_branding_logo_hint()}</span>
+								<span class="block text-ink-muted">{m.admin_branding_logo_hint()}</span>
 							</span>
 							<input
 								type="file"
@@ -393,7 +466,7 @@
 						<FileDropzone class="flex-1">
 							<span>
 								{m.admin_branding_logo_replace()}
-								<span class="text-ink-muted">· {m.admin_branding_logo_hint()}</span>
+								<span class="block text-ink-muted">{m.admin_branding_logo_hint()}</span>
 							</span>
 							<input
 								type="file"

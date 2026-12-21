@@ -26,14 +26,18 @@ export const WCAG_AA_TEXT = 4.5;
  *  boundary, which is what the focus ring is measured against. */
 export const WCAG_AA_LARGE = 3;
 
+/** What the stored branding accepts as a colour (`branding.ts`'s `hexColor`). */
+export function isHexColour(value: string): boolean {
+	return /^#[0-9a-fA-F]{6}$/.test(value);
+}
+
 /**
  * A six-digit hex, with or without its hash and in either case.
  *
  * Lenient on purpose: an `<input type="color">` always yields lowercase
  * `#rrggbb`, but the stored branding value is operator data, and being strict
  * here would only move a normalisation to the call site. A malformed value
- * yields `NaN`, which renders as a dash rather than as a wrong number — the
- * readout's own job, not this function's.
+ * yields `NaN`; `contrastReadout` is what keeps that from being shown.
  */
 export function relativeLuminance(hex: string): number {
 	const digits = hex.replace(/^#/, '');
@@ -57,4 +61,19 @@ export function relativeLuminance(hex: string): number {
 export function contrastRatio(a: string, b: string): number {
 	const [low, high] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => x - y);
 	return (high! + 0.05) / (low! + 0.05);
+}
+
+/**
+ * The branding page's readout: the ratio and its verdict, or null while either
+ * value is not a six-digit hex — half-typed in the hex field, or emptied by a
+ * form reset. Null rather than `NaN`, which the page once printed as "NaN:1",
+ * and which compares false against the threshold and so also read as a fail.
+ */
+export function contrastReadout(
+	foreground: string,
+	background: string
+): { ratio: number; passes: boolean } | null {
+	const ratio = contrastRatio(foreground, background);
+	if (!Number.isFinite(ratio)) return null;
+	return { ratio, passes: ratio >= WCAG_AA_TEXT };
 }
