@@ -1,14 +1,15 @@
 import { error } from '@sveltejs/kit';
 import { companyDetail, COMPANY_DOMAIN } from '#lib/server/analytics/index.ts';
 import { renderReport } from '#lib/server/analytics/report.ts';
-import { requireAdminRole } from '#lib/server/admin/guard.ts';
+import { redirectForeignNavigation, requireAdminRole } from '#lib/server/admin/guard.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getBranding } from '#lib/server/content/branding.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ params, locals }) => {
+export const GET: RequestHandler = async (event) => {
+	const { params, locals } = event;
 	// The guard lives here, not on the button. A missing button is an
 	// affordance; this is the gate (spec §4).
 	const staff = requireAdminRole(
@@ -20,6 +21,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 	// the people who exercised erasure, since `requester.company_domain` is ''
 	// for every one of them.
 	if (!COMPANY_DOMAIN.test(params.domain)) error(404, 'Not found');
+	redirectForeignNavigation(event, `/admin/companies/${params.domain}`);
 
 	const db = getDb();
 	const config = getConfig();
