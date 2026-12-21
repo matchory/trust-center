@@ -18,6 +18,15 @@ const MCP_ONLY = 'http://localhost:4176';
 // fixed in b72f18c). Only a deliberate mismatch can fail that way.
 const CONFIGURED_ORIGIN = 'https://trust.example.test';
 
+// Screenshot captures (`@shots`) and the states-sheet check, which needs a dev
+// server (`@states`), assert nothing a CI run could act on. They are left out
+// of every project below rather than skipped inside it, so a skip in the
+// report means a case that should have run, and they run in the `shots`
+// projects, which exist only when SHOTS or STATES_URL asks for them:
+// `SHOTS=1 pnpm test:e2e --project=shots`.
+const ON_DEMAND = /@shots|@states/;
+const onDemand = process.env.SHOTS || process.env.STATES_URL;
+
 // Awaited at config load, on purpose: Playwright interpolates `webServer.env`
 // while this module is evaluated, which is before `globalSetup` would run. A
 // database provisioned any later could not reach the server under test.
@@ -26,6 +35,9 @@ const databaseUrl = await provisionE2eDatabase();
 export default defineConfig({
 	testDir: 'tests/e2e',
 	timeout: 30_000,
+	// A `.only` left in a spec would turn CI's run into a run of that one case,
+	// and green. Vitest refuses it under CI by default; Playwright must be told.
+	forbidOnly: !!process.env.CI,
 	globalTeardown: './tests/setup/e2e-db-teardown.ts',
 	// Pin the browser's locale so Accept-Language (which resolveLocale()
 	// honours at the unprefixed root) is deterministic across machines/CI,
@@ -47,6 +59,7 @@ export default defineConfig({
 		{
 			name: 'serial',
 			testMatch: /\.serial\.spec\.ts$/,
+			grepInvert: ON_DEMAND,
 			workers: 1,
 			fullyParallel: false
 		},
@@ -58,6 +71,7 @@ export default defineConfig({
 				/api-only\.spec\.ts$/,
 				/mcp-only\.spec\.ts$/
 			],
+			grepInvert: ON_DEMAND,
 			dependencies: ['serial']
 		},
 		{
@@ -75,7 +89,26 @@ export default defineConfig({
 			name: 'mcp-only',
 			testMatch: /mcp-only\.spec\.ts$/,
 			use: { baseURL: MCP_ONLY, locale: 'de-DE', trace: 'retain-on-failure' }
-		}
+		},
+		// The same split as `serial` and `app`, for the same reason: a serial
+		// file's capture applies the fixture theme or needs an empty portal.
+		...(onDemand
+			? [
+					{
+						name: 'shots-serial',
+						testMatch: /\.serial\.spec\.ts$/,
+						grep: ON_DEMAND,
+						workers: 1,
+						fullyParallel: false
+					},
+					{
+						name: 'shots',
+						testIgnore: [/\.serial\.spec\.ts$/],
+						grep: ON_DEMAND,
+						dependencies: ['shots-serial']
+					}
+				]
+			: [])
 	],
 
 	// Run the server that actually ships — `build/index.js`, the same entry the
