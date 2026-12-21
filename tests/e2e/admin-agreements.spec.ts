@@ -4,6 +4,7 @@ import {
 	draftVersion,
 	fillBody,
 	gotoAdmin,
+	importBody,
 	publishVersion,
 	signInAsAdmin,
 	submitAndWait
@@ -273,7 +274,7 @@ test('imports a docx into a draft body without saving it, and previews it', asyn
 	const imported = page.waitForResponse(
 		(response) => response.request().method() === 'POST' && response.url().includes('?/import')
 	);
-	await page.getByTestId('import-file-de').setInputFiles({
+	await importBody(page, 'de', {
 		name: 'nda.docx',
 		mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 		buffer: Buffer.from(
@@ -300,13 +301,15 @@ test('imports a docx into a draft body without saving it, and previews it', asyn
 
 test('a refused import says why in words', async ({ page }) => {
 	await gotoAdmin(page, await draftVersion(page));
+	// With JavaScript the file imports when chosen; the button is no-JS only.
+	await expect(page.getByTestId('import-file-de')).toBeAttached();
+	await expect(page.getByTestId('import-submit-de')).toHaveCount(0);
 
 	await page.getByTestId('import-file-de').setInputFiles({
 		name: 'notes.txt',
 		mimeType: 'text/plain',
 		buffer: Buffer.from('plain text')
 	});
-	await submitAndWait(page, 'import-submit-de', '?/import');
 	await expect(page.getByTestId('import-error')).toHaveText(
 		'Importieren lassen sich nur PDF- und Word-Dateien (.docx).'
 	);

@@ -6,6 +6,7 @@ import { documentCategory, documentFile } from '../../src/lib/server/db/schema';
 import {
 	draftVersion,
 	gotoAdmin,
+	importBody,
 	signInAsAdmin,
 	submitAndWait,
 	uploadFile
@@ -202,25 +203,21 @@ test('the import route refuses a pdf over the page cap', async ({ page }) => {
 	// gap the documents route no longer has.
 	await gotoAdmin(page, await draftVersion(page));
 
-	await page.getByTestId('import-file-de').setInputFiles({
+	await importBody(page, 'de', {
 		name: 'huge.pdf',
 		mimeType: 'application/pdf',
 		buffer: Buffer.from(await blankPdf(MAX_PAGES + 1))
 	});
-
-	await submitAndWait(page, 'import-submit-de', '?/import');
 	await expect(page.getByTestId('import-error')).toBeVisible();
 });
 
 test('the import route refuses a scan', async ({ page }) => {
 	await gotoAdmin(page, await draftVersion(page));
 
-	await page.getByTestId('import-file-de').setInputFiles({
+	await importBody(page, 'de', {
 		name: 'scan.pdf',
 		mimeType: 'application/pdf',
 		buffer: Buffer.from(await blankPdf())
 	});
-
-	await submitAndWait(page, 'import-submit-de', '?/import');
 	await expect(page.getByTestId('import-error')).toBeVisible();
 });

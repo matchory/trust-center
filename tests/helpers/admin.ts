@@ -332,6 +332,24 @@ export async function createVersion(page: Page) {
 }
 
 /**
+ * Chooses a file for a draft's import, which imports it at once (the button
+ * is only drawn without JavaScript), and waits for the import's answer.
+ */
+export async function importBody(
+	page: Page,
+	locale: string,
+	file: { name: string; mimeType: string; buffer: Buffer }
+) {
+	await Promise.all([
+		page.waitForResponse(
+			(response) => response.request().method() === 'POST' && response.url().includes('?/import')
+		),
+		page.getByTestId(`import-file-${locale}`).setInputFiles(file)
+	]);
+	await page.waitForFunction(() => !('submitting' in document.documentElement.dataset));
+}
+
+/**
  * Publishes the version whose page is open, once a save has settled: the
  * button waits for the saved text in every language, and asks first.
  */

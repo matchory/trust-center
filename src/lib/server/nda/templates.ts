@@ -241,15 +241,6 @@ export async function publishVersion(
 }
 
 /**
- * The version a requester would be shown right now: published, in force, not
- * retired, and complete in every enabled locale.
- *
- * Completeness is re-checked here rather than trusted from publish, because
- * `LOCALES` can gain a locale after a version was published. §5.2 requires that
- * to surface rather than leave a requester on an "unavailable" page while
- * `acceptance_due_at` ticks down with nobody told.
- */
-/**
  * The one answer to "which version is in force": of the published, unretired
  * versions, newest `effective_from` first, the first with a body in every
  * enabled locale (§5.2). `effectiveVersion` decides what a requester signs and
@@ -272,6 +263,15 @@ function versionInForce<V extends { id: string }>(
 	return { winner: null, blocked };
 }
 
+/**
+ * The version a requester would be shown right now: published, in force, not
+ * retired, and complete in every enabled locale.
+ *
+ * Completeness is re-checked here rather than trusted from publish, because
+ * `LOCALES` can gain a locale after a version was published. §5.2 requires that
+ * to surface rather than leave a requester on an "unavailable" page while
+ * `acceptance_due_at` ticks down with nobody told.
+ */
 export async function effectiveVersion(
 	db: Db,
 	templateId: string,

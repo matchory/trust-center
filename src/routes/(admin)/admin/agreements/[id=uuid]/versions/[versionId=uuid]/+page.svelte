@@ -31,8 +31,10 @@
 	// cover"): a published one is what requesters are, or were, asked to sign.
 	const editable = $derived(standing === 'draft');
 	// The header chip says the version's own standing, in its own words.
+	// Published but not in force, retired included, keeps the tone and glyph
+	// of a published item nobody is shown.
 	const shellState = $derived(
-		standing === 'in-force' ? 'published' : standing === 'superseded' ? 'hidden' : 'draft'
+		standing === 'in-force' ? 'published' : standing === 'draft' ? 'draft' : 'hidden'
 	);
 	const STANDING_LABEL = {
 		draft: () => m.admin_agreement_draft(),
@@ -225,13 +227,17 @@
 									}}
 								/>
 							</FileDropzone>
-							<Button
-								data-testid="import-submit-{locale}"
-								form="import-form-{locale}"
-								class="justify-self-start"
-							>
-								{m.admin_agreement_import_submit()}
-							</Button>
+							<!-- With JavaScript choosing the file imports it; the button is the
+							     way without. -->
+							<noscript>
+								<Button
+									data-testid="import-submit-{locale}"
+									form="import-form-{locale}"
+									class="justify-self-start"
+								>
+									{m.admin_agreement_import_submit()}
+								</Button>
+							</noscript>
 
 							{#if form?.field === 'import' && form?.locale === locale}
 								<p data-testid="import-error" class="text-sm text-danger">
