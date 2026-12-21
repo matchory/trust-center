@@ -200,8 +200,8 @@
 			data-testid="admin-org"
 			class="flex items-center gap-3 px-2"
 		>
-			{#if data.branding.hasLogo}
-				<img src="/api/branding/logo" alt={data.branding.organizationName} class="h-8 w-auto" />
+			{#if data.branding.logoUrl}
+				<img src={data.branding.logoUrl} alt={data.branding.organizationName} class="h-8 w-auto" />
 			{:else}
 				<!-- A1's mark. Decorative: the title beside it is the link's name. -->
 				<span

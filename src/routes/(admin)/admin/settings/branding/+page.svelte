@@ -441,9 +441,9 @@
 							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
 								bg-panel-muted px-3 py-4"
 						>
-							{#if data.branding.hasLogo}
+							{#if data.branding.logoUrl}
 								<img
-									src="/api/branding/logo"
+									src={data.branding.logoUrl}
 									alt={data.branding.organizationName}
 									class="max-h-10 w-auto"
 								/>
@@ -476,9 +476,9 @@
 							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
 								bg-[var(--ui-dark-canvas)] px-3 py-4"
 						>
-							{#if data.branding.hasDarkLogo}
+							{#if data.branding.darkLogoUrl}
 								<img
-									src="/api/branding/logo-dark"
+									src={data.branding.darkLogoUrl}
 									alt={data.branding.organizationName}
 									class="max-h-10 w-auto"
 								/>
@@ -504,7 +504,7 @@
 					</div>
 				</Field>
 
-				{#if data.branding.hasDarkLogo}
+				{#if data.branding.darkLogoUrl}
 					<label class="flex items-center gap-2 text-sm">
 						<input type="checkbox" name="removeLogoDark" data-testid="branding-logo-dark-remove" />
 						{m.admin_branding_logo_dark_remove()}

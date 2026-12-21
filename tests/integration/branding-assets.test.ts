@@ -686,7 +686,7 @@ describe('branding in page data', () => {
 			for (const key of Object.values(keys)) {
 				expect.soft(serialised.includes(key) ? key : null, name).toBeNull();
 			}
-			expect.soft(serialised, name).toContain('"hasLogo":true');
+			expect.soft(serialised, name).toMatch(/"logoUrl":"\/api\/branding\/logo\?v=[0-9a-f]{12}"/);
 		}
 	});
 });

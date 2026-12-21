@@ -11,8 +11,8 @@
 
 <svelte:head>
 	<link rel="stylesheet" href="/branding.css" />
-	{#if data.branding.hasLogo}
-		<link rel="icon" href="/api/branding/logo" />
+	{#if data.branding.logoUrl}
+		<link rel="icon" href={data.branding.logoUrl} />
 	{/if}
 </svelte:head>
 
@@ -49,8 +49,8 @@
 		locales={data.locales}
 		sections={data.sections}
 		organizationName={data.branding.organizationName}
-		hasLogo={data.branding.hasLogo}
-		hasDarkLogo={data.branding.hasDarkLogo}
+		logoUrl={data.branding.logoUrl}
+		darkLogoUrl={data.branding.darkLogoUrl}
 		requesterEmail={page.data.requester?.email ?? null}
 	/>
 
@@ -61,8 +61,8 @@
 	<PortalFooter
 		locale={data.locale}
 		organizationName={data.branding.organizationName}
-		hasLogo={data.branding.hasLogo}
-		hasDarkLogo={data.branding.hasDarkLogo}
+		logoUrl={data.branding.logoUrl}
+		darkLogoUrl={data.branding.darkLogoUrl}
 		imprintUrl={data.branding.imprintUrl}
 		privacyUrl={data.branding.privacyUrl}
 		securityContactEmail={data.branding.securityContactEmail}

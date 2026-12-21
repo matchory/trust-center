@@ -20,8 +20,8 @@
 		locale?: string;
 		branding?: {
 			organizationName: string;
-			hasLogo: boolean;
-			hasDarkLogo: boolean;
+			logoUrl: string | null;
+			darkLogoUrl: string | null;
 		};
 		staffEmail?: string | null;
 	};
@@ -33,8 +33,8 @@
 			'en'
 	);
 	let organizationName = $derived(data.branding?.organizationName ?? m.site_title());
-	let hasLogo = $derived(data.branding?.hasLogo ?? false);
-	let hasDarkLogo = $derived(data.branding?.hasDarkLogo ?? false);
+	let logoUrl = $derived(data.branding?.logoUrl ?? null);
+	let darkLogoUrl = $derived(data.branding?.darkLogoUrl ?? null);
 	let kind = $derived(errorKind(page.status));
 	// A signed-in staff member, from the root load (never in a cached response:
 	// see `handle`). They get the bar and a way back to the console; a visitor
@@ -88,11 +88,11 @@
 	<header class="border-b border-line bg-canvas">
 		<div class="mx-auto flex max-w-[1120px] items-center px-8 py-[18px] p-small">
 			<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
-				{#if hasLogo}
+				{#if logoUrl}
 					<PortalLogo
 						name={organizationName}
-						{hasLogo}
-						{hasDarkLogo}
+						{logoUrl}
+						{darkLogoUrl}
 						ground="page"
 						class="h-5 w-auto"
 						testid="header-logo"

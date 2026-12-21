@@ -7,8 +7,8 @@
 	let {
 		locale,
 		organizationName,
-		hasLogo,
-		hasDarkLogo,
+		logoUrl,
+		darkLogoUrl,
 		imprintUrl,
 		privacyUrl,
 		securityContactEmail,
@@ -18,8 +18,8 @@
 	}: {
 		locale: string;
 		organizationName: string;
-		hasLogo: boolean;
-		hasDarkLogo: boolean;
+		logoUrl: string | null;
+		darkLogoUrl: string | null;
 		imprintUrl: string | null;
 		privacyUrl: string | null;
 		securityContactEmail: string | null;
@@ -37,11 +37,11 @@
      light chip, never a dark wordmark straight on the ground. -->
 <footer data-testid="portal-footer" class="p-footer p-small mt-[72px]">
 	<div class="mx-auto flex max-w-[1120px] flex-wrap items-center gap-x-6 gap-y-4 px-8 py-7">
-		{#if hasDarkLogo || hasLogo}
+		{#if darkLogoUrl || logoUrl}
 			<PortalLogo
 				name={organizationName}
-				{hasLogo}
-				{hasDarkLogo}
+				{logoUrl}
+				{darkLogoUrl}
 				ground="dark"
 				class="h-[17px] w-auto"
 				testid="footer-logo"
@@ -50,7 +50,7 @@
 			<!-- Free text: a long word wraps rather than widening the page. -->
 			<span class="min-w-0 font-semibold wrap-anywhere">{organizationName}</span>
 		{/if}
-		{#if hasDarkLogo || hasLogo || organizationName !== DEFAULT_ORGANIZATION_NAME}
+		{#if darkLogoUrl || logoUrl || organizationName !== DEFAULT_ORGANIZATION_NAME}
 			<span>{m.site_title()}</span>
 		{/if}
 

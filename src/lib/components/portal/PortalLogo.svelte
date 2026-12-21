@@ -1,16 +1,16 @@
 <script lang="ts">
 	let {
 		name,
-		hasLogo,
-		hasDarkLogo,
+		logoUrl,
+		darkLogoUrl,
 		ground,
 		class: className,
 		testid
 	}: {
 		/** The organisation's name, which is what the image stands for. */
 		name: string;
-		hasLogo: boolean;
-		hasDarkLogo: boolean;
+		logoUrl: string | null;
+		darkLogoUrl: string | null;
 		/**
 		 * What the logo sits on. `page` follows the colour scheme, as the header
 		 * does; `dark` is dark in both schemes, as the footer is.
@@ -27,29 +27,24 @@
      one is used there; without it the light logo goes on a light chip. Draws
      nothing when no logo fits, and the caller writes the name instead. -->
 {#if ground === 'dark'}
-	{#if hasDarkLogo}
-		<img data-testid={testid} src="/api/branding/logo-dark" alt={name} class="block {className}" />
-	{:else if hasLogo}
-		<img
-			data-testid={testid}
-			src="/api/branding/logo"
-			alt={name}
-			class="p-logo-chip block {className}"
-		/>
+	{#if darkLogoUrl}
+		<img data-testid={testid} src={darkLogoUrl} alt={name} class="block {className}" />
+	{:else if logoUrl}
+		<img data-testid={testid} src={logoUrl} alt={name} class="p-logo-chip block {className}" />
 	{/if}
-{:else if hasLogo}
+{:else if logoUrl}
 	<!-- The swap is the browser's, by media query: the portal follows
 	     `prefers-color-scheme` and nothing else, so it needs no script and no
 	     cookie (spec §4.4). -->
 	<picture>
-		{#if hasDarkLogo}
-			<source media="(prefers-color-scheme: dark)" srcset="/api/branding/logo-dark" />
+		{#if darkLogoUrl}
+			<source media="(prefers-color-scheme: dark)" srcset={darkLogoUrl} />
 		{/if}
 		<img
 			data-testid={testid}
-			src="/api/branding/logo"
+			src={logoUrl}
 			alt={name}
-			class="block {className}{hasDarkLogo ? '' : ' p-logo-chip-dark'}"
+			class="block {className}{darkLogoUrl ? '' : ' p-logo-chip-dark'}"
 		/>
 	</picture>
 {/if}

@@ -14,16 +14,16 @@
 		locales,
 		sections,
 		organizationName,
-		hasLogo,
-		hasDarkLogo,
+		logoUrl,
+		darkLogoUrl,
 		requesterEmail
 	}: {
 		locale: string;
 		locales: readonly string[];
 		sections: readonly PortalSectionKey[];
 		organizationName: string;
-		hasLogo: boolean;
-		hasDarkLogo: boolean;
+		logoUrl: string | null;
+		darkLogoUrl: string | null;
 		/**
 		 * Inside `/access` only, from that subtree's own layout data: the portal's
 		 * layout load reads nothing about a visitor, and a public page never has a
@@ -51,11 +51,11 @@
 		     operator's free text, and one long word must wrap rather than widen the
 		     page at 390px. -->
 		<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
-			{#if hasLogo}
+			{#if logoUrl}
 				<PortalLogo
 					name={organizationName}
-					{hasLogo}
-					{hasDarkLogo}
+					{logoUrl}
+					{darkLogoUrl}
 					ground="page"
 					class="h-5 w-auto"
 					testid="header-logo"

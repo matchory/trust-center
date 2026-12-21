@@ -397,7 +397,10 @@ test.describe('fixture theme', () => {
 
 	test('the footer shows the dark-ground logo', async ({ page }) => {
 		await page.goto('/en');
-		await expect(page.getByTestId('footer-logo')).toHaveAttribute('src', '/api/branding/logo-dark');
+		await expect(page.getByTestId('footer-logo')).toHaveAttribute(
+			'src',
+			/^\/api\/branding\/logo-dark\?v=[0-9a-f]{12}$/
+		);
 	});
 });
 
@@ -415,7 +418,10 @@ test.describe('an operator with only a light-ground logo', () => {
 			await expect
 				.poll(() => header.evaluate((image: HTMLImageElement) => image.currentSrc))
 				.toMatch(/\/api\/branding\/logo$/);
-			await expect(page.getByTestId('footer-logo')).toHaveAttribute('src', '/api/branding/logo');
+			await expect(page.getByTestId('footer-logo')).toHaveAttribute(
+				'src',
+				/^\/api\/branding\/logo\?v=[0-9a-f]{12}$/
+			);
 
 			const [lightPanel, darkCanvas] = await page.evaluate(() => {
 				const shell = document.querySelector('.portal-shell')!;
