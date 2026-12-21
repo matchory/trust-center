@@ -3,7 +3,11 @@ import { inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { ndaTemplate, ndaTemplateTranslation } from '../../src/lib/server/db/schema';
-import { agreementTitles, recordFilename } from '../../src/lib/server/nda/names';
+import {
+	agreementTitles,
+	attachmentDisposition,
+	recordFilename
+} from '../../src/lib/server/nda/names';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -59,6 +63,28 @@ describe('recordFilename', () => {
 	it('keeps a slash in operator text from reaching a file system as a path', () => {
 		expect(recordFilename('Terms/Conditions', 1, 'en')).toBe(
 			'Terms-Conditions v1 (acceptance record).pdf'
+		);
+	});
+
+	it('drops what Windows refuses in a file name', () => {
+		expect(recordFilename('NDA: "Final" <v2>? *|', 1, 'en')).toBe(
+			'NDA Final v2 v1 (acceptance record).pdf'
+		);
+		// Nothing left of the title: the generic word stands in.
+		expect(recordFilename(' ?* ', 3, 'de')).toBe('Vereinbarung v3 (Zustimmungsnachweis).pdf');
+	});
+});
+
+describe('attachmentDisposition', () => {
+	it('encodes per RFC 8187 and adds a plain ASCII fallback', () => {
+		expect(attachmentDisposition('Geheimhaltung v2 (Zustimmungsnachweis).pdf')).toBe(
+			`attachment; filename="Geheimhaltung v2 (Zustimmungsnachweis).pdf"; filename*=UTF-8''Geheimhaltung%20v2%20%28Zustimmungsnachweis%29.pdf`
+		);
+		expect(attachmentDisposition("Ärzte's Vertrag*.pdf")).toBe(
+			`attachment; filename="Arzte's Vertrag*.pdf"; filename*=UTF-8''%C3%84rzte%27s%20Vertrag%2A.pdf`
+		);
+		expect(attachmentDisposition('合同.pdf')).toBe(
+			`attachment; filename="__.pdf"; filename*=UTF-8''%E5%90%88%E5%90%8C.pdf`
 		);
 	});
 });

@@ -35,9 +35,9 @@ describe('the invitation mail', () => {
 
 			expect(mail.text, `${locale} link`).toContain(PAYLOAD.url);
 			expect(mail.text, `${locale} count`).toContain('4');
-			// The other templates say "expires shortly", which an unsolicited mail
-			// cannot afford: a reader deciding whether to trust it needs the term.
-			expect(mail.text, `${locale} validity`).toContain('60');
+			// An unsolicited mail cannot afford "expires shortly": a reader deciding
+			// whether to trust it needs the term, in the words the portal uses.
+			expect(mail.text, `${locale} validity`).toMatch(/1 (hour|Stunde)\b/);
 		}
 	});
 

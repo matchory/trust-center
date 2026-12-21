@@ -6,6 +6,7 @@
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StepsPanel from '#lib/components/portal/StepsPanel.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { linkLifetime } from '#lib/portal/lifetime.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -13,13 +14,8 @@
 
 	let requestPath = $derived(localizePath('/request', data.locale));
 
-	// Whole hours read as hours; anything else stays in minutes rather than
-	// being rounded into a promise the link does not keep.
-	let lifetime = $derived(
-		data.linkTtlMinutes >= 60 && data.linkTtlMinutes % 60 === 0
-			? m.portal_request_hours({ count: data.linkTtlMinutes / 60 })
-			: m.portal_request_minutes({ count: data.linkTtlMinutes })
-	);
+	// The same words the mail uses for the same link.
+	let lifetime = $derived(linkLifetime(data.linkTtlMinutes));
 
 	// Kit types `form` as every action's result with the others' keys optional,
 	// so the refusal is told apart by its own key having a value.

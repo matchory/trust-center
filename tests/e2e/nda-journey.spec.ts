@@ -189,8 +189,12 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	const record = await page.request.get(recordHref);
 	expect(record.status()).toBe(200);
 	expect(record.headers()['content-type']).toContain('application/pdf');
+	// RFC 8187: the parentheses are not attr-chars, so they are escaped too.
+	const recordName = `${agreementName} v1 (Zustimmungsnachweis).pdf`;
 	expect(record.headers()['content-disposition']).toBe(
-		`attachment; filename*=UTF-8''${encodeURIComponent(`${agreementName} v1 (Zustimmungsnachweis).pdf`)}`
+		`attachment; filename="${recordName}"; filename*=UTF-8''${encodeURIComponent(recordName)
+			.replace('(', '%28')
+			.replace(')', '%29')}`
 	);
 	expect(await drawnText(await record.body())).toContain('Šimon Čech');
 });

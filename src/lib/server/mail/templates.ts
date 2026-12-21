@@ -2,6 +2,7 @@ import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
 import { formatDay } from '../../format';
 import { localizePath } from '../../i18n/locale';
+import { linkLifetime } from '../../portal/lifetime';
 import type { MailAttachment } from './index';
 
 export const MAIL_TEMPLATES = [
@@ -152,7 +153,11 @@ function renderBody(
 	const organization = String(payload.organization ?? context.organization);
 	// The lifetime the link was issued with, carried by the row where the caller
 	// knew it, so the mail states it exactly rather than "expires shortly".
-	const linkTtlMinutes = String(payload.linkTtlMinutes ?? context.linkTtlMinutes);
+	// In the words the page that promised the link uses (`linkLifetime`).
+	const lifetime = linkLifetime(
+		Number(payload.linkTtlMinutes ?? context.linkTtlMinutes),
+		options.locale
+	);
 	// The reminders carry no link of their own: what they point at is a public
 	// page, the same for every reader, so it is built here in the row's locale.
 	const portalPath = (path: string) => `${context.baseUrl}${localizePath(path, locale)}`;
@@ -161,23 +166,17 @@ function renderBody(
 		case 'verify_request':
 			return {
 				subject: m.mail_verify_request_subject({}, options),
-				text: m.mail_verify_request_body({ url, linkTtlMinutes }, options)
+				text: m.mail_verify_request_body({ url, lifetime }, options)
 			};
 		case 'request_approved':
 			return {
 				subject: m.mail_request_approved_subject({}, options),
-				text: m.mail_request_approved_body(
-					{ url, documentCount, expiresAt, linkTtlMinutes },
-					options
-				)
+				text: m.mail_request_approved_body({ url, documentCount, expiresAt, lifetime }, options)
 			};
 		case 'request_acceptance_required':
 			return {
 				subject: m.mail_request_acceptance_required_subject({}, options),
-				text: m.mail_request_acceptance_required_body(
-					{ url, agreementCount, linkTtlMinutes },
-					options
-				)
+				text: m.mail_request_acceptance_required_body({ url, agreementCount, lifetime }, options)
 			};
 		case 'request_denied': {
 			// Two bodies, as `request_question` has: a decision saved without a
@@ -207,7 +206,7 @@ function renderBody(
 		case 'sign_in':
 			return {
 				subject: m.mail_sign_in_subject({}, options),
-				text: m.mail_sign_in_body({ url, linkTtlMinutes }, options)
+				text: m.mail_sign_in_body({ url, lifetime }, options)
 			};
 		case 'invite':
 			// No staff name anywhere in it. The invitee has a relationship with the
@@ -215,7 +214,7 @@ function renderBody(
 			// in this list exposes staff identity to a requester.
 			return {
 				subject: m.mail_invite_subject({ organization }, options),
-				text: m.mail_invite_body({ organization, documentCount, url, linkTtlMinutes }, options)
+				text: m.mail_invite_body({ organization, documentCount, url, lifetime }, options)
 			};
 		case 'grant_expiring':
 			return {
@@ -248,7 +247,7 @@ function renderBody(
 		case 'subscription_confirm':
 			return {
 				subject: m.mail_subscription_confirm_subject({}, options),
-				text: m.mail_subscription_confirm_body({ url, linkTtlMinutes }, options)
+				text: m.mail_subscription_confirm_body({ url, lifetime }, options)
 			};
 		case 'subscription_notice': {
 			// Composed here rather than by the notify job, so the payload column

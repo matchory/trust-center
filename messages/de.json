@@ -1618,13 +1618,13 @@
 				"input documentCount",
 				"input organization",
 				"input url",
-				"input linkTtlMinutes",
+				"input lifetime",
 				"local documentCountPlural = documentCount: plural"
 			],
 			"selectors": ["documentCountPlural"],
 			"match": {
-				"documentCountPlural=one": "{organization} hat Ihnen Zugang zu einem Dokument im Trust Center gegeben. Jemand bei {organization} hat den Zugang für Sie eingerichtet.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {linkTtlMinutes} Minuten gültig. Gilt für die Dokumente eine Vereinbarung, lesen Sie diese und stimmen ihr zu, bevor Sie etwas herunterladen können. Falls Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie einfach: Solange der Link nicht geöffnet wird, geschieht nichts.",
-				"documentCountPlural=other": "{organization} hat Ihnen Zugang zu {documentCount} Dokumenten im Trust Center gegeben. Jemand bei {organization} hat den Zugang für Sie eingerichtet.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {linkTtlMinutes} Minuten gültig. Gilt für die Dokumente eine Vereinbarung, lesen Sie diese und stimmen ihr zu, bevor Sie etwas herunterladen können. Falls Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie einfach: Solange der Link nicht geöffnet wird, geschieht nichts."
+				"documentCountPlural=one": "{organization} hat Ihnen Zugang zu einem Dokument im Trust Center gegeben. Jemand bei {organization} hat den Zugang für Sie eingerichtet.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Gilt für die Dokumente eine Vereinbarung, lesen Sie diese und stimmen ihr zu, bevor Sie etwas herunterladen können. Falls Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie einfach: Solange der Link nicht geöffnet wird, geschieht nichts.",
+				"documentCountPlural=other": "{organization} hat Ihnen Zugang zu {documentCount} Dokumenten im Trust Center gegeben. Jemand bei {organization} hat den Zugang für Sie eingerichtet.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Gilt für die Dokumente eine Vereinbarung, lesen Sie diese und stimmen ihr zu, bevor Sie etwas herunterladen können. Falls Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie einfach: Solange der Link nicht geöffnet wird, geschieht nichts."
 			}
 		}
 	],
@@ -1636,13 +1636,13 @@
 			"declarations": [
 				"input agreementCount",
 				"input url",
-				"input linkTtlMinutes",
+				"input lifetime",
 				"local agreementCountPlural = agreementCount: plural"
 			],
 			"selectors": ["agreementCountPlural"],
 			"match": {
-				"agreementCountPlural=one": "Ihre Anfrage wurde angenommen. Bevor Sie die Dokumente öffnen können, lesen Sie bitte eine Vereinbarung und stimmen ihr zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist {linkTtlMinutes} Minuten gültig.",
-				"agreementCountPlural=other": "Ihre Anfrage wurde angenommen. Bevor Sie die Dokumente öffnen können, lesen Sie bitte {agreementCount} Vereinbarungen und stimmen ihnen zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist {linkTtlMinutes} Minuten gültig."
+				"agreementCountPlural=one": "Ihre Anfrage wurde angenommen. Bevor Sie die Dokumente öffnen können, lesen Sie bitte eine Vereinbarung und stimmen ihr zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig.",
+				"agreementCountPlural=other": "Ihre Anfrage wurde angenommen. Bevor Sie die Dokumente öffnen können, lesen Sie bitte {agreementCount} Vereinbarungen und stimmen ihnen zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig."
 			}
 		}
 	],
@@ -1653,13 +1653,13 @@
 				"input documentCount",
 				"input url",
 				"input expiresAt",
-				"input linkTtlMinutes",
+				"input lifetime",
 				"local documentCountPlural = documentCount: plural"
 			],
 			"selectors": ["documentCountPlural"],
 			"match": {
-				"documentCountPlural=one": "Ihre Anfrage wurde angenommen. Sie haben bis zum {expiresAt} Zugang zu einem Dokument.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {linkTtlMinutes} Minuten gültig.",
-				"documentCountPlural=other": "Ihre Anfrage wurde angenommen. Sie haben bis zum {expiresAt} Zugang zu {documentCount} Dokumenten.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {linkTtlMinutes} Minuten gültig."
+				"documentCountPlural=one": "Ihre Anfrage wurde angenommen. Sie haben bis zum {expiresAt} Zugang zu einem Dokument.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig.",
+				"documentCountPlural=other": "Ihre Anfrage wurde angenommen. Sie haben bis zum {expiresAt} Zugang zu {documentCount} Dokumenten.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig."
 			}
 		}
 	],
@@ -1670,19 +1670,19 @@
 	"mail_request_question_body": "Bevor wir über Ihre Dokumentenanfrage entscheiden können, haben wir eine Frage:\n\n{question}\n\nBitte antworten Sie auf diese E-Mail. Ihre Anfrage bleibt in der Zwischenzeit offen.",
 	"mail_request_question_body_no_reply": "Bevor wir über Ihre Dokumentenanfrage entscheiden können, haben wir eine Frage:\n\n{question}\n\nIhre Anfrage bleibt in der Zwischenzeit offen.",
 	"mail_request_question_subject": "Eine Frage zu Ihrer Dokumentenanfrage",
-	"mail_sign_in_body": "Über diesen Link öffnen Sie Ihre Zugangsseite:\n{url}\n\nDer Link funktioniert einmal und ist {linkTtlMinutes} Minuten gültig.",
+	"mail_sign_in_body": "Über diesen Link öffnen Sie Ihre Zugangsseite:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig.",
 	"mail_sign_in_subject": "Ihr Anmeldelink",
 	"mail_staff_new_request_body": "Eine neue Anfrage wartet auf Ihre Prüfung:\n{url}",
 	"mail_staff_new_request_subject": "Neue Anfrage im Trust Center",
 	"mail_subscription_already_body": "Diese Adresse hat Neuigkeiten bereits abonniert. Wir haben nichts geändert.\n\nThemen ändern oder abbestellen:\n{url}",
 	"mail_subscription_already_subject": "Sie erhalten unsere Neuigkeiten bereits",
-	"mail_subscription_confirm_body": "Bitte bestätigen Sie, dass Sie Neuigkeiten aus unserem Trust Center per E-Mail erhalten möchten:\n{url}\n\nDer Link funktioniert einmal und ist {linkTtlMinutes} Minuten gültig. Wenn Sie das nicht waren, ignorieren Sie diese E-Mail; es wird nichts gesendet.",
+	"mail_subscription_confirm_body": "Bitte bestätigen Sie, dass Sie Neuigkeiten aus unserem Trust Center per E-Mail erhalten möchten:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Wenn Sie das nicht waren, ignorieren Sie diese E-Mail; es wird nichts gesendet.",
 	"mail_subscription_confirm_subject": "Bitte bestätigen Sie Ihr Abonnement",
 	"mail_subscription_notice_body": "Neues in unserem Trust Center ({count}):\n\n{items}\n\nThemen ändern oder abbestellen:\n{url}",
 	"mail_subscription_notice_fallback": "in einer anderen Sprache",
 	"mail_subscription_notice_fallback_named": "nur auf {language} verfügbar",
 	"mail_subscription_notice_subject": "Neues in unserem Trust Center",
-	"mail_verify_request_body": "Sie haben Zugang zu Dokumenten in unserem Trust Center angefragt.\n\nBestätigen Sie Ihre E-Mail-Adresse, um fortzufahren:\n{url}\n\nDer Link funktioniert einmal und ist {linkTtlMinutes} Minuten gültig. Falls die Anfrage nicht von Ihnen stammt, ignorieren Sie diese Nachricht: Solange der Link nicht geöffnet wird, geschieht nichts.",
+	"mail_verify_request_body": "Sie haben Zugang zu Dokumenten in unserem Trust Center angefragt.\n\nBestätigen Sie Ihre E-Mail-Adresse, um fortzufahren:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Falls die Anfrage nicht von Ihnen stammt, ignorieren Sie diese Nachricht: Solange der Link nicht geöffnet wird, geschieht nichts.",
 	"mail_verify_request_subject": "Bitte bestätigen Sie Ihre Anfrage",
 	"manage_dead_body": "Das Abonnement, das er verwaltet hat, besteht nicht mehr, etwa weil es abbestellt wurde.",
 	"manage_dead_title": "Dieser Link funktioniert nicht mehr",

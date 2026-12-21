@@ -204,6 +204,18 @@ describe('the sender and the links a reader acts on', () => {
 		}
 	});
 
+	it('says a lifetime of whole hours in hours, as the request page does', () => {
+		expect(render('sign_in', 'en', { ...SAMPLE, linkTtlMinutes: 120 }).text).toContain(
+			'valid for 2 hours'
+		);
+		expect(render('invite', 'de', { ...SAMPLE, linkTtlMinutes: 60 }).text).toContain(
+			'1 Stunde gültig'
+		);
+		expect(render('sign_in', 'en', { ...SAMPLE, linkTtlMinutes: 90 }).text).toContain(
+			'valid for 90 minutes'
+		);
+	});
+
 	it('sends a denial without a reason as a whole sentence, not a dangling paragraph', () => {
 		for (const locale of ['de', 'en'] as const) {
 			const bare = render('request_denied', locale, { reason: '  ' });

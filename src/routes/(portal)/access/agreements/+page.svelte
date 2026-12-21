@@ -50,7 +50,7 @@
 				class="p-card flex flex-wrap items-center gap-x-5 gap-y-3 bg-panel px-6 py-5"
 			>
 				<div class="min-w-[min(260px,100%)] flex-1">
-					<h2 class="p-group">{agreement.name ?? m.portal_agreement_untitled()}</h2>
+					<h2 class="p-group">{agreement.name}</h2>
 					{#if agreement.description}
 						<p class="mt-1 p-small text-ink-muted">{agreement.description}</p>
 					{/if}

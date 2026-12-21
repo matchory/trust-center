@@ -13,6 +13,7 @@ import {
 import { matchRule } from '../access/rules';
 import { groupByKey } from '../collections';
 import { effectiveVersion } from './templates';
+import { agreementTitles } from './names';
 import type { EffectiveVersion } from './templates';
 import type { AccessRuleAction, ScopeTier } from '../../access-types';
 import type { AcceptanceScope } from '../../nda-types';
@@ -293,7 +294,8 @@ export const domainScopeWidens = domainIsRuleMatched;
 export interface OutstandingAgreement {
 	templateId: string;
 	slug: string;
-	name: string | null;
+	/** What the reader reads it as; never the slug (`agreementTitles`). */
+	name: string;
 	description: string | null;
 }
 
@@ -387,10 +389,17 @@ export async function outstandingAgreements(
 		outstanding.push({
 			templateId: row.templateId,
 			slug: slugs.get(row.templateId) ?? row.templateId,
-			name: translation?.name ?? null,
+			name: '',
 			description: translation?.description ?? null
 		});
 	}
 
-	return outstanding;
+	// Named as the agreement page and the record name them, by the one rule:
+	// the reader's language, another, then the generic word.
+	const titles = await agreementTitles(
+		db,
+		outstanding.map((row) => row.templateId),
+		options.locale
+	);
+	return outstanding.map((row) => ({ ...row, name: titles.get(row.templateId)! }));
 }

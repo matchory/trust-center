@@ -106,6 +106,11 @@ test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 	// The save says it took, rather than redrawing the same page in silence.
 	await expect(page.getByTestId('manage-saved')).toHaveText('Ihre Änderungen sind gespeichert.');
 	await expect(page.getByTestId('manage-topic-document')).toBeChecked();
+	// Said once: the marker leaves the address, so a reload does not repeat it.
+	await expect(page).not.toHaveURL(/saved=1/);
+	await page.reload();
+	await expect(page.getByTestId('manage-topic-document')).toBeChecked();
+	await expect(page.getByTestId('manage-saved')).toHaveCount(0);
 
 	// The same rule as the subscribe form: a save with no topics is refused
 	// rather than silently treated as an unsubscribe (spec §5).

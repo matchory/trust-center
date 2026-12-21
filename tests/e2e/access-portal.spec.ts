@@ -142,7 +142,7 @@ async function signIn(
 	// cookie yet, which bounces to the *public* request form — and asserting on
 	// that response's headers fails on cache-control rather than on the sign-in
 	// that actually did not happen.
-	await page.waitForURL(new RegExp(`/${locale}/access\\?confirmed=1$`));
+	await page.waitForURL(new RegExp(`/${locale}/access(\\?confirmed=1)?$`));
 
 	return email;
 }
@@ -158,7 +158,7 @@ test('a verified requester lands on the portal and sees the granted document', a
 }) => {
 	const email = await signIn(page, AUTO_DOMAIN);
 
-	await expect(page).toHaveURL(/\/de\/access\?confirmed=1$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 	await expect(page.getByTestId('access-identity')).toContainText(email);
 	await expect(page.getByTestId('access-document-portal-gated-fixture')).toBeVisible();
 	await expect(page.getByTestId('access-download-portal-gated-fixture')).toBeVisible();
@@ -173,7 +173,7 @@ test('a verified requester lands on the portal and sees the granted document', a
 
 test('switching locale keeps the requester signed in', async ({ page, context }) => {
 	await signIn(page, AUTO_DOMAIN);
-	await expect(page).toHaveURL(/\/de\/access\?confirmed=1$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	await page.getByTestId('locale-switch-en').click();
 
@@ -203,7 +203,7 @@ test('a requester whose request is still pending sees no documents', async ({ pa
 	// "everything else becomes pending". The session exists; the grant does not.
 	await signIn(page, `portal-pending-${Date.now()}.example`, 'de', { track: true });
 
-	await expect(page).toHaveURL(/\/de\/access\?confirmed=1$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 	// The confirmation worked, said in words that hold whatever the request's
 	// outcome; and the empty state promises no approval.
 	await expect(page.getByTestId('access-confirmed')).toHaveText(
@@ -212,6 +212,11 @@ test('a requester whose request is still pending sees no documents', async ({ pa
 	await expect(page.getByTestId('access-empty')).toHaveText(
 		'Sobald Dokumente für Sie freigegeben werden, erscheinen sie hier.'
 	);
+	// Said once: the marker leaves the address, so a reload does not repeat it.
+	await expect(page).toHaveURL(/\/de\/access$/);
+	await page.reload();
+	await expect(page.getByTestId('access-empty')).toBeVisible();
+	await expect(page.getByTestId('access-confirmed')).toHaveCount(0);
 	await expect(page.getByTestId('access-document-portal-gated-fixture')).toHaveCount(0);
 });
 
@@ -251,7 +256,7 @@ test('a spent verification link cannot be replayed', async ({ page }) => {
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/de\/access\?confirmed=1$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();
@@ -569,7 +574,7 @@ test('a used link shows the one failure page, with the ways on', async ({ page }
 	await page.goto(url);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm your email address');
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/en\/access\?confirmed=1$/);
+	await expect(page).toHaveURL(/\/en\/access(\?confirmed=1)?$/);
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();

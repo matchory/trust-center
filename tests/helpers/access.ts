@@ -211,3 +211,32 @@ export async function cleanupAccess(db: Db, seed: AccessSeed): Promise<void> {
 	await db.delete(documentCategory).where(eq(documentCategory.id, seed.categoryId));
 	for (const key of seed.storageKeys) await storage().delete(key);
 }
+
+/**
+ * Publishes one gated document and returns its undo. The request form is
+ * offered only while something is requestable, and nothing in the `app`
+ * project promises that, so a spec that fills the form publishes its own. The
+ * undo assumes the spec asks by tier, as "everything" does: no scope row then
+ * names the document.
+ */
+export async function publishRequestableDocument(db: Db): Promise<() => Promise<void>> {
+	const suffix = randomUUID().slice(0, 8);
+	const [category] = await db
+		.insert(documentCategory)
+		.values({ slug: `requestable-${suffix}` })
+		.returning({ id: documentCategory.id });
+	const [doc] = await db
+		.insert(document)
+		.values({
+			slug: `requestable-${suffix}`,
+			categoryId: category!.id,
+			tier: 'request',
+			status: 'published'
+		})
+		.returning({ id: document.id });
+
+	return async () => {
+		await db.delete(document).where(eq(document.id, doc!.id));
+		await db.delete(documentCategory).where(eq(documentCategory.id, category!.id));
+	};
+}

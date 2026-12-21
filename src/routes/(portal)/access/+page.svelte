@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import { Download } from '@lucide/svelte';
+	import { afterNavigate, replaceState } from '$app/navigation';
+	import { page } from '$app/state';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
@@ -11,6 +13,18 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	// Said once: the marker leaves the address after the page has shown it, so a
+	// reload does not say it again. Without script it stays, which is harmless.
+	afterNavigate(() => {
+		if (!page.url.searchParams.has('confirmed')) return;
+		const url = new URL(page.url.href);
+		url.searchParams.delete('confirmed');
+		// The page's own address, locale prefix and all: resolve() takes route ids,
+		// and a prefixed path is not one (CLAUDE.md, locale routing).
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		replaceState(url, page.state);
+	});
 
 	let agreementsHref = $derived(localizePath('/access/agreements', data.locale));
 	let requestHref = $derived(localizePath('/request', data.locale));

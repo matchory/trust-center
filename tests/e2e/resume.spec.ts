@@ -7,6 +7,7 @@ import {
 	upsertRequester
 } from '../../src/lib/server/identity/requester';
 import { expect, test } from './fixtures';
+import { publishRequestableDocument } from '../helpers/access';
 
 // Spec §9.9's return visit. The consuming half of this flow has existed since
 // Phase 2 — /access/verify accepts a `sign_in` token — so what is under test
@@ -20,12 +21,20 @@ if (!databaseUrl) {
 let db: Db;
 let closeDb: () => Promise<void>;
 
-test.beforeAll(() => {
+let unpublish: (() => Promise<void>) | undefined;
+
+// The request form is offered only while a gated document is published.
+test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
+	unpublish = await publishRequestableDocument(db);
 });
 
 test.afterAll(async () => {
-	await closeDb();
+	try {
+		await unpublish?.();
+	} finally {
+		await closeDb();
+	}
 });
 
 test('a requester with no session is sent to the request page and told why', async ({ page }) => {
