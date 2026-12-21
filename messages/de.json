@@ -90,7 +90,7 @@
 	"admin_agreement_description_hint": "Steht für Anfragende unter dem Namen, in der Liste ihrer Vereinbarungen.",
 	"admin_agreement_versions_empty": "Noch keine Fassung. Legen Sie eine an, um den Text der Vereinbarung zu schreiben.",
 	"admin_agreement_new_version_confirm": "Fassung {version} als leeren Entwurf anlegen? Niemand wird gebeten, ihr zuzustimmen, bevor Sie sie veröffentlichen.",
-	"admin_agreement_not_deleted": "Vereinbarungen bleiben erhalten, damit Dokumente unter NDA nie ohne eine geöffnet werden. Damit Anfragende ihr nicht mehr zustimmen müssen, wählen Sie in den Dokumentgruppen und bei der Standardvereinbarung eine andere. Das gilt für Freigaben, die Sie ab dann erteilen: Bestehende Freigaben verlangen sie weiter, solange sie gelten. Setzen Sie stattdessen jede Fassung außer Kraft, bleiben die Dokumente, die sie verlangen, gesperrt, bis Sie eine neue Fassung veröffentlichen, außer für Anfragende, für die Sie bei der Entscheidung über ihre Anfrage darauf verzichtet haben.",
+	"admin_agreement_not_deleted": "Vereinbarungen bleiben erhalten, damit Dokumente unter NDA nie ohne eine geöffnet werden. Damit sie nicht mehr verlangt wird, wählen Sie in den Dokumentgruppen und als Standard eine andere. Setzen Sie alle Fassungen außer Kraft, öffnen sich die Dokumente, die sie verlangen, erst wieder mit einer neuen Fassung, außer für Anfragende, für die Sie darauf verzichtet haben.",
 	"admin_agreement_in_force": "In Kraft",
 	"admin_agreement_not_in_force": "Nicht in Kraft",
 	"admin_markdown_element_quote": "Zitat",
