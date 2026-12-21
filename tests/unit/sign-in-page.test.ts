@@ -1,0 +1,79 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const config = vi.hoisted(() => ({
+	scim: { enabled: false },
+	baseUrl: 'https://trust.example.com',
+	oidc: {
+		issuer: 'https://idp.example.com',
+		clientId: 'trust-center',
+		clientSecret: 'a-secret-that-must-not-leave-the-server',
+		groupsClaim: 'groups',
+		usernameClaim: 'preferred_username',
+		scopes: 'openid email profile',
+		adminGroup: 'admins',
+		approverGroup: undefined as string | undefined,
+		contributorGroup: undefined as string | undefined
+	}
+}));
+const createScimSecret = vi.hoisted(() => vi.fn());
+const listScimSecrets = vi.hoisted(() => vi.fn(async () => []));
+
+vi.mock('../../src/lib/server/config/index.ts', () => ({ getConfig: () => config }));
+vi.mock('../../src/lib/server/db/instance.ts', () => ({ getDb: () => ({}) }));
+vi.mock('../../src/lib/server/scim/secret.ts', () => ({
+	createScimSecret,
+	listScimSecrets,
+	revokeScimSecret: vi.fn()
+}));
+
+const { actions, load } =
+	await import('../../src/routes/(admin)/admin/settings/sign-in/+page.server');
+
+const locals = { staff: { id: 'staff-1', role: 'admin' } } as App.Locals;
+
+beforeEach(() => {
+	createScimSecret.mockReset().mockResolvedValue({ secret: 'tcsc_x' });
+	listScimSecrets.mockClear();
+});
+
+describe('the sign-in page', () => {
+	it('refuses a crafted createSecret while SCIM is off, creating nothing', async () => {
+		config.scim.enabled = false;
+
+		await expect(actions.createSecret!({ locals } as never)).rejects.toMatchObject({ status: 404 });
+		expect(createScimSecret).not.toHaveBeenCalled();
+	});
+
+	it('creates a secret while SCIM is on', async () => {
+		config.scim.enabled = true;
+
+		await expect(actions.createSecret!({ locals } as never)).resolves.toEqual({
+			secret: 'tcsc_x'
+		});
+	});
+
+	it('hands the page no endpoint and no secrets while SCIM is off', async () => {
+		config.scim.enabled = false;
+
+		const data = (await load({ locals } as never)) as Record<string, unknown>;
+
+		expect(data.scimUrl).toBeNull();
+		expect(data.secrets).toEqual([]);
+		expect(listScimSecrets).not.toHaveBeenCalled();
+	});
+
+	it('never puts the client secret in what it hands the page', async () => {
+		config.scim.enabled = true;
+
+		const data = await load({ locals } as never);
+
+		expect(JSON.stringify(data)).not.toContain(config.oidc.clientSecret);
+		expect(data).toMatchObject({
+			idp: {
+				redirectUri: 'https://trust.example.com/auth/sso/callback',
+				approverGroup: null,
+				contributorGroup: null
+			}
+		});
+	});
+});
