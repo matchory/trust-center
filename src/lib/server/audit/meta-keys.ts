@@ -279,11 +279,19 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'document_category.created': ['name', 'slug'],
 	'document_category.updated': ['name'],
 	'document_category.deleted': ['name'],
+	// About the whole list, so no subject id and no name; `ids` is every one in
+	// the order written, and `confirmedVia` is set when a person confirmed an
+	// agent's order under review.
+	'document_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- FAQ answers ---------------------------------------------------------
 	'answer_category.created': ['name', 'slug'],
 	'answer_category.updated': ['name'],
 	'answer_category.deleted': ['name'],
+	// About the whole list, so no subject id and no name; `ids` is every one in
+	// the order written, and `confirmedVia` is set when a person confirmed an
+	// agent's order under review.
+	'answer_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	// `imported` when the answer came in through the import of a past
 	// questionnaire rather than being written.
 	'answer.created': ['name', 'slug', 'categoryId', 'tier', 'imported'],
@@ -446,6 +454,10 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `confirmedVia` is set when a person confirmed an agent's order under review.
 	'control.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.deleted': ['name'],
+	// About the whole list, so no subject id and no name; `ids` is every one in
+	// the order written, and `confirmedVia` is set when a person confirmed an
+	// agent's order under review.
+	'control_group.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- Subprocessors -------------------------------------------------------
 	'subprocessor.created': ['name', 'slug', 'country', 'domain'],

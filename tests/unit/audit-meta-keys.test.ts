@@ -99,6 +99,16 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'The shared category operations, one `type` per kind: answer-categories.ts, document-categories.ts and control-groups.ts.'
 	},
 	{
+		file: 'src/lib/server/ops/content/categories.ts',
+		expr: '`${kind.type}.reordered`',
+		actions: [
+			'answer_category.reordered',
+			'document_category.reordered',
+			'control_group.reordered'
+		],
+		note: 'The shared category operations, one `type` per kind: answer-categories.ts, document-categories.ts and control-groups.ts.'
+	},
+	{
 		file: 'src/lib/server/ops/content/controls.ts',
 		expr: "resolveMetaAction('control', meta, (data) => data.published)",
 		actions: ['control.updated', 'control.published'],
@@ -232,6 +242,12 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 			'validUntil'
 		],
 		note: 'certifications.update spreads its parsed input minus id and expectedUpdatedAt, dates as Dates.'
+	},
+	{
+		file: 'src/lib/server/ops/content/categories.ts',
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
 		file: 'src/lib/server/ops/content/certifications.ts',

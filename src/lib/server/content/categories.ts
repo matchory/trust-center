@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { groupByKey } from '../collections';
 import type { Db } from '../db';
 import {
@@ -38,8 +38,15 @@ export interface CategoryStore {
 	/** The translation table's column naming the category. */
 	key: typeof answerCategoryTranslation.categoryId;
 	list(db: Db): Promise<CategoryRow[]>;
+	/** Without a position, the new row goes after every other. */
 	create(db: Db, input: { slug: string; position?: number }): Promise<string>;
 	update(db: Db, id: string, input: Partial<{ slug: string; position: number }>): Promise<boolean>;
+	/**
+	 * Writes `position = index` for each id. It does not touch `updatedAt`: the
+	 * order is the list's, not a change to any one row, so an editor open on one
+	 * is not made stale by somebody dragging the list.
+	 */
+	reorder(db: Db, ids: readonly string[]): Promise<void>;
 	setTranslation(
 		db: Db,
 		id: string,
@@ -106,7 +113,11 @@ function categoryStore(spec: {
 		async create(db, input) {
 			const [row] = await db
 				.insert(table)
-				.values({ slug: input.slug, position: input.position ?? 0 })
+				.values({
+					slug: input.slug,
+					position:
+						input.position ?? sql`(SELECT coalesce(max(${table.position}) + 1, 0) FROM ${table})`
+				})
 				.returning({ id: table.id });
 
 			if (!row) throw new Error('failed to insert a category');
@@ -120,6 +131,12 @@ function categoryStore(spec: {
 				.where(eq(table.id, id))
 				.returning({ id: table.id });
 			return changed.length > 0;
+		},
+
+		async reorder(db, ids) {
+			for (const [position, id] of ids.entries()) {
+				await db.update(table).set({ position }).where(eq(table.id, id));
+			}
 		},
 
 		async setTranslation(db, id, locale, values) {

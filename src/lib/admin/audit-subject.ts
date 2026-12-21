@@ -659,11 +659,13 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document_category.created': { kind: 'document_category', name: named },
 	'document_category.updated': { kind: 'document_category', name: nameOnly },
 	'document_category.deleted': { kind: 'document_category', name: nameOnly },
+	'document_category.reordered': { kind: 'document_category', name: none },
 
 	// --- FAQ answers ---------------------------------------------------------
 	'answer_category.created': { kind: 'answer_category', name: named },
 	'answer_category.updated': { kind: 'answer_category', name: nameOnly },
 	'answer_category.deleted': { kind: 'answer_category', name: nameOnly },
+	'answer_category.reordered': { kind: 'answer_category', name: none },
 	'answer.created': { kind: 'answer', name: named },
 	'answer.updated': { kind: 'answer', name: named },
 	'answer.published': { kind: 'answer', name: named },
@@ -697,6 +699,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// A control action about the group: the order is the group's list, not any one control.
 	'control.reordered': { kind: 'control_group', name: nameOnly },
 	'control_group.deleted': { kind: 'control_group', name: nameOnly },
+	'control_group.reordered': { kind: 'control_group', name: none },
 
 	// --- Posture statements --------------------------------------------------
 	'posture.created': { kind: 'posture_statement', name: named },
@@ -840,7 +843,11 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	// About the home page's list: what it shows and in which order.
 	'posture.reordered': m.audit_sentence_action_posture_reordered,
 	// The subject is the category, but what moved is its documents.
-	'document.reordered': m.audit_sentence_action_document_reordered
+	'document.reordered': m.audit_sentence_action_document_reordered,
+	// About the lists themselves: the categories or groups moved among each other.
+	'control_group.reordered': m.audit_sentence_action_control_group_reordered,
+	'document_category.reordered': m.audit_sentence_action_document_category_reordered,
+	'answer_category.reordered': m.audit_sentence_action_answer_category_reordered
 };
 
 /**

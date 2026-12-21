@@ -546,6 +546,17 @@ another category goes last there. The migration writes no audit events: what
 it records is what the home page already showed. Pinning, unpinning and
 reordering the pins date the portal's "last updated" (migration `0061`).
 
+**Upgrading to the version where categories and groups are ordered by
+dragging** (no migration): `control_groups.update`,
+`document_categories.update` and `answer_categories.update` no longer take
+`position`, and their `create` no longer takes one either: a new one goes
+last. A `position` an older client sends is ignored. The order is
+`control_groups.reorder`, `document_categories.reorder` and
+`answer_categories.reorder` (`PUT /api/v2/control-groups/order`,
+`/api/v2/document-categories/order`, `/api/v2/answer-categories/order`; MCP
+tools `control_groups_reorder`, `document_categories_reorder`,
+`answer_categories_reorder`), each taking every id once, in the new order.
+
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 
