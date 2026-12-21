@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, eq, gt, isNotNull, isNull, lt } from 'drizzle-orm';
+import { newSecret, tokenDigest } from '../crypto/token';
 import type { UpdateKind } from '../../content-types';
 import { localizePath } from '../../i18n/locale';
 import { subscription, subscriptionManageToken, subscriptionTopic } from '../db/schema';
@@ -9,15 +9,6 @@ import type { Db } from '../db';
  * assignable to it. Derived from `Db` rather than re-declared so it cannot
  * drift from whatever `db.transaction` actually hands a callback. */
 type DbTransaction = Parameters<Parameters<Db['transaction']>[0]>[0];
-
-/** As `magic_link` does: a database disclosure hands the reader no working link. */
-export function hashToken(token: string): string {
-	return createHash('sha256').update(token).digest('hex');
-}
-
-export function newToken(): string {
-	return randomBytes(32).toString('base64url');
-}
 
 /**
  * The locale every subscriber-facing mail and link must use: the stored one,
@@ -89,7 +80,7 @@ export async function subscribe(
 	// Lowercased here rather than at the call site, as `upsertRequester` does,
 	// so the unique constraint is the real one rather than a near-miss.
 	const email = input.email.trim().toLowerCase();
-	const token = newToken();
+	const token = newSecret();
 	const expiresAt = new Date(Date.now() + input.ttlMinutes * 60_000);
 
 	return db.transaction(async (tx) => {
@@ -101,7 +92,7 @@ export async function subscribe(
 			.values({
 				email,
 				locale: input.locale,
-				confirmTokenHash: hashToken(token),
+				confirmTokenHash: tokenDigest(token),
 				confirmExpiresAt: expiresAt
 			})
 			.onConflictDoNothing({ target: subscription.email })
@@ -129,7 +120,7 @@ export async function subscribe(
 			.update(subscription)
 			.set({
 				locale: input.locale,
-				confirmTokenHash: hashToken(token),
+				confirmTokenHash: tokenDigest(token),
 				confirmExpiresAt: expiresAt
 			})
 			.where(eq(subscription.id, existing.id));
@@ -162,10 +153,10 @@ export async function issueManageToken(
 			.for('update');
 		if (!row) return null;
 
-		const token = newToken();
+		const token = newSecret();
 		await tx
 			.insert(subscriptionManageToken)
-			.values({ tokenHash: hashToken(token), subscriptionId: id });
+			.values({ tokenHash: tokenDigest(token), subscriptionId: id });
 		return { token, locale: row.locale };
 	});
 }
@@ -202,7 +193,7 @@ export async function confirmSubscription(
 		})
 		.where(
 			and(
-				eq(subscription.confirmTokenHash, hashToken(token)),
+				eq(subscription.confirmTokenHash, tokenDigest(token)),
 				isNull(subscription.confirmedAt),
 				gt(subscription.confirmExpiresAt, now)
 			)
@@ -243,7 +234,7 @@ export async function subscriptionByManageToken(
 		})
 		.from(subscriptionManageToken)
 		.innerJoin(subscription, eq(subscription.id, subscriptionManageToken.subscriptionId))
-		.where(eq(subscriptionManageToken.tokenHash, hashToken(token)));
+		.where(eq(subscriptionManageToken.tokenHash, tokenDigest(token)));
 
 	if (!row) return null;
 

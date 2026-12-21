@@ -260,7 +260,7 @@ export interface AuditExportRow {
  * every value read as text.
  *
  * The casts are the trap `auditsink/serialize.ts`'s AUDIT_SELECT and
- * `api/activity.ts`'s readActivity both exist for — `seq` is a bigserial and
+ * `rest/activity.ts`'s readActivity both exist for — `seq` is a bigserial and
  * `at` a timestamptz, and `meta` is jsonb whose arbitrary-precision numerics a
  * JSON.parse/stringify round trip would silently narrow to a double. Casting in
  * SQL means the driver hands back exactly the characters that reach the file.

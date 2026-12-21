@@ -4,13 +4,13 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import * as schema from '../../src/lib/server/db/schema';
-import { readActivity, serializeActivityPage } from '../../src/lib/server/api/activity';
-import { recordRead } from '../../src/lib/server/api/reads';
+import { readActivity, serializeActivityPage } from '../../src/lib/server/rest/activity';
+import { recordRead } from '../../src/lib/server/rest/reads';
 import { verifyAccessToken } from '../../src/lib/server/oauth/tokens';
 import { consumeRateLimit, rateLimitKey } from '../../src/lib/server/ratelimit';
 import { createApiClient } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
-import type { ActivityCursor } from '../../src/lib/server/api/activity';
+import type { ActivityCursor } from '../../src/lib/server/rest/activity';
 import type { Db } from '../../src/lib/server/db';
 
 /**

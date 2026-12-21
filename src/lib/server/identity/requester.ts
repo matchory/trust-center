@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { newSecret, tokenDigest } from '../crypto/token';
 import { groupByKey } from '../collections';
 import { grantState } from '../access/grants';
 import {
@@ -51,16 +51,6 @@ export function requesterCookieOptions(locale: string) {
 }
 
 export type Requester = typeof requester.$inferSelect;
-
-/**
- * Same construction as the staff session's, deliberately duplicated rather than
- * shared: spec §6.3 keeps the two identity models strictly separate, and a
- * shared helper is the seam along which a requester eventually validates as
- * staff. A few lines is a cheaper price than that risk.
- */
-function hashToken(token: string): string {
-	return createHash('sha256').update(token).digest('hex');
-}
 
 /** The domain a rule is matched against. Everything after the last `@`. */
 export function domainOf(email: string): string {
@@ -203,11 +193,11 @@ export async function createRequesterSession(
 	db: Db,
 	input: { requesterId: string; ttlHours: number; ip?: string | null; ua?: string | null }
 ): Promise<{ token: string; expiresAt: Date }> {
-	const token = randomBytes(32).toString('base64url');
+	const token = newSecret();
 	const expiresAt = new Date(Date.now() + input.ttlHours * 60 * 60 * 1000);
 
 	await db.insert(requesterSession).values({
-		tokenHash: hashToken(token),
+		tokenHash: tokenDigest(token),
 		requesterId: input.requesterId,
 		expiresAt,
 		ip: input.ip ?? null,
@@ -241,7 +231,7 @@ export async function validateRequesterSession(
 		.from(requesterSession)
 		.innerJoin(requester, eq(requesterSession.requesterId, requester.id))
 		.where(
-			and(eq(requesterSession.tokenHash, hashToken(token)), isNull(requesterSession.revokedAt))
+			and(eq(requesterSession.tokenHash, tokenDigest(token)), isNull(requesterSession.revokedAt))
 		)
 		.limit(1);
 
@@ -258,7 +248,7 @@ export async function revokeRequesterSession(db: Db, token: string): Promise<voi
 	await db
 		.update(requesterSession)
 		.set({ revokedAt: new Date() })
-		.where(eq(requesterSession.tokenHash, hashToken(token)));
+		.where(eq(requesterSession.tokenHash, tokenDigest(token)));
 }
 
 /** Used by purgeRequester, and by `signInRequester` whenever a requester signs in. */

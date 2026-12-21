@@ -4,7 +4,7 @@ import { isScope, type Scope } from '../../scopes';
 import type { Db } from '../db';
 import { limiterAddress } from '../http/client-ip';
 import { oauthAssertionJti, servicePrincipal, servicePrincipalCredential } from '../db/schema';
-import { tokenDigest, digestsMatch } from '../api/token-format';
+import { safeEqual, tokenDigest } from '../crypto/token';
 import { MAX_ASSERTION_LENGTH, SKEW_S } from '../oauth/assertion';
 import { OAuthError } from '../oauth/errors';
 import { consumeRateLimit, rateLimitKey, refundRateLimit } from '../ratelimit';
@@ -242,7 +242,7 @@ function matchSecret(secret: string, credentials: { id: string; secretHash: stri
 	let matched: string | null = null;
 	for (const credential of credentials) {
 		if (credential.secretHash === null) continue;
-		if (digestsMatch(credential.secretHash, presented)) matched = credential.id;
+		if (safeEqual(credential.secretHash, presented)) matched = credential.id;
 	}
 	if (matched === null) refuse('client secret does not match');
 

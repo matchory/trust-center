@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { MAX_DOMAIN_LENGTH, RULE_PATTERN } from '#lib/server/access/rules.ts';
-import { assertFacts, LabelNotPermitted, readFacts, UnknownLabel } from '#lib/server/api/facts.ts';
+import { assertFacts, LabelNotPermitted, readFacts, UnknownLabel } from '#lib/server/rest/facts.ts';
 import { clientEndpoint } from '#lib/server/rest/client-endpoint.ts';
 import { routeProblem } from '#lib/server/rest/problem.ts';
 import { json, problemResponse } from '#lib/server/rest/respond.ts';

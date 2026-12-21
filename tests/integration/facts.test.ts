@@ -11,7 +11,7 @@ import {
 	LabelNotPermitted,
 	readFacts,
 	UnknownLabel
-} from '../../src/lib/server/api/facts';
+} from '../../src/lib/server/rest/facts';
 import { createApiClient, deleteApiClients, type TestClient } from '../helpers/api-client';
 import { rejectionCause } from '../helpers/db';
 import { seedStaff } from '../setup/fixtures';

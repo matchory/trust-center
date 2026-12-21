@@ -20,7 +20,7 @@ import { randomBytes } from 'node:crypto';
  * table's rows, or a data-only restore that loaded both tables with triggers
  * off).
  *
- * Shared with the application (src/lib/server/api/activity.ts), which refuses
+ * Shared with the application (src/lib/server/rest/activity.ts), which refuses
  * to serve `/api/v2/activity` on ids this statement calls unfit: the question
  * the operator's command asks and the one the reader asks must be the same
  * one, or the reader withholds a ledger the command calls sound. The snapshot's

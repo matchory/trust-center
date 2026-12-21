@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
 	and,
 	eq,
@@ -16,6 +16,7 @@ import {
 import { alias } from 'drizzle-orm/pg-core';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
+import { newSecret, safeEqual, tokenDigest } from '../crypto/token';
 import type { Db } from '../db';
 import {
 	oauthAssertionJti,
@@ -117,8 +118,6 @@ export interface TokenSet extends AccessTokenResponse {
 	refresh_token: string;
 }
 
-const digest = (token: string) => createHash('sha256').update(token).digest('hex');
-
 async function issue(
 	db: Db,
 	input: {
@@ -133,11 +132,11 @@ async function issue(
 ): Promise<string> {
 	// Distinct prefixes from API clients' tokens, so a token in a log or a paste
 	// says which kind it is, and one can never be mistaken for the other.
-	const token = PREFIX[input.kind] + randomBytes(32).toString('base64url');
+	const token = newSecret(PREFIX[input.kind]);
 	await db.insert(oauthToken).values({
 		grantId: input.grantId,
 		kind: input.kind,
-		tokenHash: digest(token),
+		tokenHash: tokenDigest(token),
 		codeChallenge: input.codeChallenge,
 		redirectUri: input.redirectUri,
 		parentId: input.parentId,
@@ -217,7 +216,7 @@ async function lookup(db: Db, token: string, kind: OAuthTokenKind) {
 		.from(oauthToken)
 		.innerJoin(oauthGrant, eq(oauthGrant.id, oauthToken.grantId))
 		.innerJoin(oauthClient, eq(oauthClient.id, oauthGrant.clientId))
-		.where(and(eq(oauthToken.tokenHash, digest(token)), eq(oauthToken.kind, kind)));
+		.where(and(eq(oauthToken.tokenHash, tokenDigest(token)), eq(oauthToken.kind, kind)));
 	return row ?? null;
 }
 
@@ -273,9 +272,7 @@ async function siblingSpent(db: Db, row: { id: string; parentId: string | null }
 
 function pkceMatches(verifier: string, challenge: string | null): boolean {
 	if (!challenge) return false;
-	const computed = Buffer.from(createHash('sha256').update(verifier).digest('base64url'));
-	const expected = Buffer.from(challenge);
-	return computed.length === expected.length && timingSafeEqual(computed, expected);
+	return safeEqual(createHash('sha256').update(verifier).digest('base64url'), challenge);
 }
 
 export async function exchangeCode(
@@ -642,7 +639,7 @@ export async function revokeByToken(db: Db, token: string, caller?: TokenCaller)
 		.select({ grantId: oauthToken.grantId, staffId: oauthGrant.staffUserId })
 		.from(oauthToken)
 		.innerJoin(oauthGrant, eq(oauthGrant.id, oauthToken.grantId))
-		.where(eq(oauthToken.tokenHash, digest(token)));
+		.where(eq(oauthToken.tokenHash, tokenDigest(token)));
 	if (row) {
 		// Always through the agent, whatever is known of where it asked from:
 		// only a client holding the grant's token reaches this.

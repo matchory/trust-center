@@ -150,7 +150,7 @@ Each of these was found the expensive way. They are here rather than in a phase 
 
 **Drizzle and postgres-js**
 
-- `db.execute` does **not** apply postgres-js's type parsers. `timestamptz` arrives as Postgres text, `int8` and `bigserial` as strings, `jsonb` as a parsed object whose numerics have already been through a double. Read what matters as text in the projection — `auditsink/serialize.ts` and `api/activity.ts` both do, and both say why.
+- `db.execute` does **not** apply postgres-js's type parsers. `timestamptz` arrives as Postgres text, `int8` and `bigserial` as strings, `jsonb` as a parsed object whose numerics have already been through a double. Read what matters as text in the projection — `auditsink/serialize.ts` and `rest/activity.ts` both do, and both say why.
 - A raw `BEGIN` through drizzle is refused (`UNSAFE_TRANSACTION`), because the `BEGIN` and the statement can land on different pooled connections. Use `db.transaction`.
 - Postgres reports an explicit `ON DELETE RESTRICT` as **23001** and a default `NO ACTION` as **23503**. Catch both; `deleteGroup` and `deleteLabel` are the precedents.
 - A comment inside a ` sql` `` template must not contain a backtick — it terminates the literal and the parse error points at the SQL.

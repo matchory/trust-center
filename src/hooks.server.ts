@@ -138,7 +138,7 @@ export const init: ServerInit = async () => {
 		// depends on it. Inside this branch because without the migrations the
 		// table may not exist yet; the reader asks for itself on first use
 		// either way.
-		const { activityIdsFit } = await import('#lib/server/api/activity.ts');
+		const { activityIdsFit } = await import('#lib/server/rest/activity.ts');
 		if (!(await activityIdsFit(getDb()))) {
 			console.error(
 				JSON.stringify({

@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
+import { newSecret, tokenDigest } from '../crypto/token';
 import { staffSession, staffUser } from '../db/schema';
 import type { Db } from '../db';
 import type { StaffRole } from './roles';
@@ -24,10 +24,6 @@ export const STAFF_COOKIE_OPTIONS = {
 } as const;
 
 export type StaffUser = typeof staffUser.$inferSelect;
-
-function hashToken(token: string): string {
-	return createHash('sha256').update(token).digest('hex');
-}
 
 /**
  * The person's row as the identity provider describes them. `last_login_at` is
@@ -75,11 +71,11 @@ export async function createStaffSession(
 	db: Db,
 	input: { staffUserId: string; ttlHours: number; ip?: string; ua?: string }
 ): Promise<{ token: string; expiresAt: Date }> {
-	const token = randomBytes(32).toString('base64url');
+	const token = newSecret();
 	const expiresAt = new Date(Date.now() + input.ttlHours * 60 * 60 * 1000);
 
 	await db.insert(staffSession).values({
-		tokenHash: hashToken(token),
+		tokenHash: tokenDigest(token),
 		staffUserId: input.staffUserId,
 		expiresAt,
 		ip: input.ip ?? null,
@@ -97,7 +93,7 @@ export async function validateStaffSession(
 		.select({ session: staffSession, user: staffUser })
 		.from(staffSession)
 		.innerJoin(staffUser, eq(staffSession.staffUserId, staffUser.id))
-		.where(and(eq(staffSession.tokenHash, hashToken(token)), isNull(staffSession.revokedAt)))
+		.where(and(eq(staffSession.tokenHash, tokenDigest(token)), isNull(staffSession.revokedAt)))
 		.limit(1);
 
 	if (!row) return null;
@@ -123,5 +119,5 @@ export async function revokeStaffSession(db: Db, token: string): Promise<void> {
 	await db
 		.update(staffSession)
 		.set({ revokedAt: new Date() })
-		.where(eq(staffSession.tokenHash, hashToken(token)));
+		.where(eq(staffSession.tokenHash, tokenDigest(token)));
 }

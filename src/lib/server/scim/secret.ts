@@ -1,6 +1,5 @@
-import { randomBytes } from 'node:crypto';
 import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
-import { tokenDigest } from '../api/token-format';
+import { newSecret, tokenDigest } from '../crypto/token';
 import { recordEvent } from '../audit';
 import { scimSecret } from '../db/schema';
 import type { Db } from '../db';
@@ -13,7 +12,7 @@ export async function createScimSecret(
 	db: Db,
 	input: { staffId: string }
 ): Promise<{ id: string; secret: string } | 'limit'> {
-	const secret = 'tcsc_' + randomBytes(32).toString('base64url');
+	const secret = newSecret('tcsc_');
 
 	return db.transaction(async (tx) => {
 		// There is no parent row to lock, and two creations that each counted one

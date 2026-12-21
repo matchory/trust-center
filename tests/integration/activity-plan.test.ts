@@ -1,7 +1,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { decodeCursor, readActivity } from '../../src/lib/server/api/activity';
+import { decodeCursor, readActivity } from '../../src/lib/server/rest/activity';
 import { recordEvent } from '../../src/lib/server/audit';
 import { schema, type Db } from '../../src/lib/server/db';
 import { awaitHorizon } from '../helpers/horizon';

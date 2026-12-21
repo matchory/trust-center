@@ -604,7 +604,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
  *
  * There are four readers of `audit_event`, and they are not equivalent:
  *
- * - **`activity:read`** (`src/lib/server/api/activity.ts`) — a scoped token,
+ * - **`activity:read`** (`src/lib/server/rest/activity.ts`) — a scoped token,
  *   often a third party's automation. Withheld, in the SQL projection, so the
  *   values never leave Postgres (spec §7.2's construction, not a serializer).
  * - **Event egress** (`src/lib/server/egress/enrich.ts`) — enriched events

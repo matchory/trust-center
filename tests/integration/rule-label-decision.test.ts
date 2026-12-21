@@ -14,7 +14,7 @@ import {
 import { domainScopeWidens } from '../../src/lib/server/nda/acceptance';
 import { submitRequest } from '../../src/lib/server/access/requests';
 import { verifyRequest } from '../../src/lib/server/access/verify';
-import { assertFacts } from '../../src/lib/server/api/facts';
+import { assertFacts } from '../../src/lib/server/rest/facts';
 import { createLabel } from '../../src/lib/server/access/labels';
 import { grantTiers } from '../../src/lib/server/access/scope';
 import { createApiClient, deleteApiClients } from '../helpers/api-client';

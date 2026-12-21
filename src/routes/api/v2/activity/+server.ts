@@ -5,8 +5,8 @@ import {
 	decodeCursor,
 	readActivity,
 	serializeActivityPage
-} from '#lib/server/api/activity.ts';
-import { recordRead } from '#lib/server/api/reads.ts';
+} from '#lib/server/rest/activity.ts';
+import { recordRead } from '#lib/server/rest/reads.ts';
 import { clientEndpoint } from '#lib/server/rest/client-endpoint.ts';
 import { routeProblem, type ProblemKind } from '#lib/server/rest/problem.ts';
 import { problemResponse, respond } from '#lib/server/rest/respond.ts';
