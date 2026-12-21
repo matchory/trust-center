@@ -3,3 +3,17 @@ allowBuilds:
   esbuild: true
   protobufjs: true
   ssh2: true
+# The supply chain baseline's three-day cooldown, the one Dependabot keeps
+# (.github/dependabot.yml), applied to every install rather than only to the
+# versions Dependabot proposes: a compromised release is usually pulled within
+# hours, and a `pnpm add` on the day it lands would otherwise resolve it.
+minimumReleaseAge: 4320
+# Refuses a version published with weaker provenance than an earlier one of the
+# same package, which is what a hijacked maintainer token publishing by hand
+# looks like next to a release built by the package's own CI.
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  # svelte-check's watcher. 4.0.1 carried provenance and 4.0.2 and 4.0.3 were
+  # published by hand by the package's sole maintainer in December 2024; the
+  # exact version is excepted, so a later downgrade is still refused.
+  - chokidar@4.0.3
