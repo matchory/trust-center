@@ -80,7 +80,8 @@ async function exportCsv(action: string): Promise<string> {
 		locals: { staff: { id: '00000000-0000-0000-0000-0000000000ad', role: 'admin' } },
 		url: new URL(
 			`https://trust.example.test/de/admin/audit/export?action=${encodeURIComponent(action)}`
-		)
+		),
+		request: new Request('https://trust.example.test/de/admin/audit/export')
 	});
 
 	expect(response.status).toBe(200);
