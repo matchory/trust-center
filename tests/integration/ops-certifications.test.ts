@@ -749,6 +749,37 @@ describe('certifications.reorder', () => {
 		return { all, a: a!, b: b!, c: c! };
 	}
 
+	// A list that can never apply is refused when the agent sends it, never
+	// queued for a person to confirm a sentence about ids nothing names.
+	it("under review, an agent's list that is not every certification is refused at once, and nothing waits", async () => {
+		const { db, schema } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { all, a, b, c } = await reviewed(id);
+			const moved = withTail(all, [c, b, a]);
+			for (const wrong of [
+				moved.filter((other) => other !== b),
+				[...moved, randomUUID()],
+				[...moved, a]
+			]) {
+				expect(
+					await caught(run('certifications.reorder', agent, { ids: wrong })),
+					JSON.stringify(wrong)
+				).toMatchObject({ code: 'precondition', field: 'ids' });
+			}
+			expect(
+				await db
+					.select()
+					.from(schema.pendingAction)
+					.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+			).toEqual([]);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
 	it('under review, a reorder that moves only unpublished certifications runs at once', async () => {
 		const { db } = await modules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');

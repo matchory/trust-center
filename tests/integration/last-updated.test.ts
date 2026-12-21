@@ -1,16 +1,19 @@
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	answer,
 	certification,
+	certificationTranslation,
 	control,
 	document,
 	documentCategory,
 	documentFile,
 	postureStatement,
+	postureStatementTranslation,
 	subprocessor,
 	updatePost
 } from '../../src/lib/server/db/schema';
@@ -34,6 +37,8 @@ afterAll(async () => {
 class Rollback extends Error {}
 
 const DAY = 86_400_000;
+/** The locales the portal serves in these cases, as `LOCALES` does. */
+const ENABLED = { locales: ['de', 'en'] };
 const at = (days: number) => new Date(Date.UTC(2026, 0, 1) + days * DAY);
 
 /**
@@ -80,7 +85,7 @@ async function insertDocument(tx: Db, status: 'draft' | 'published', updatedAt: 
 describe('portalLastUpdated', () => {
 	it('is null when nothing is published', async () => {
 		await inEmptyPortal(async (tx) => {
-			expect(await portalLastUpdated(tx)).toBeNull();
+			expect(await portalLastUpdated(tx, ENABLED)).toBeNull();
 		});
 	});
 
@@ -101,7 +106,7 @@ describe('portalLastUpdated', () => {
 				kind: 'advisory',
 				publishedAt: new Date(Date.now() + DAY)
 			});
-			expect(await portalLastUpdated(tx)).toEqual(at(3));
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(3));
 
 			// An update counts from the day it went out, not from its last edit.
 			await tx.insert(updatePost).values({
@@ -110,7 +115,7 @@ describe('portalLastUpdated', () => {
 				publishedAt: at(5),
 				updatedAt: at(2)
 			});
-			expect(await portalLastUpdated(tx)).toEqual(at(5));
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(5));
 		});
 	});
 
@@ -173,7 +178,7 @@ describe('portalLastUpdated', () => {
 				ownerStaffId: null,
 				reviewIntervalDays: null
 			});
-			const published = await portalLastUpdated(tx);
+			const published = await portalLastUpdated(tx, ENABLED);
 			expect(published).not.toBeNull();
 
 			// Neither is something a visitor reads.
@@ -187,14 +192,14 @@ describe('portalLastUpdated', () => {
 				references: []
 			});
 			expect(Date.parse(current.updatedAt)).toBeGreaterThan(published!.getTime());
-			expect(await portalLastUpdated(tx)).toEqual(published);
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(published);
 
 			current = await run('answers.set_translations', {
 				id: current.id,
 				expectedUpdatedAt: current.updatedAt,
 				translations: translations('Yes, with AES-256.')
 			});
-			const edited = await portalLastUpdated(tx);
+			const edited = await portalLastUpdated(tx, ENABLED);
 			expect(edited!.getTime()).toBeGreaterThan(published!.getTime());
 		});
 	});
@@ -217,7 +222,7 @@ describe('portalLastUpdated', () => {
 				reviewIntervalDays: null,
 				...overrides
 			});
-			const lastUpdated = async () => (await portalLastUpdated(tx))?.getTime() ?? null;
+			const lastUpdated = async () => (await portalLastUpdated(tx, ENABLED))?.getTime() ?? null;
 			const moved = async (before: number | null) => {
 				const after = await lastUpdated();
 				expect(after).not.toBeNull();
@@ -301,7 +306,92 @@ describe('portalLastUpdated', () => {
 				isCurrent: true,
 				createdAt: at(7)
 			});
-			expect(await portalLastUpdated(tx)).toEqual(at(7));
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(7));
+		});
+	});
+	// The home page skips a certification with no scope in the reader's
+	// locale nor the default one: with none in any enabled locale it is shown
+	// nowhere, and editing it must not date the portal.
+	it('counts a published certification only where some enabled locale has its scope', async () => {
+		await inEmptyPortal(async (tx) => {
+			await insertDocument(tx, 'published', at(1));
+			const [row] = await tx
+				.insert(certification)
+				.values({
+					slug: `last-updated-${crypto.randomUUID()}`,
+					framework: 'ISO/IEC 27001:2022',
+					published: true,
+					updatedAt: at(4)
+				})
+				.returning({ id: certification.id });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+
+			// A scope only in a locale the portal does not serve shows it nowhere either.
+			await tx
+				.insert(certificationTranslation)
+				.values({ certificationId: row!.id, locale: 'fr', scope: 'Exploitation' });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+
+			await tx
+				.insert(certificationTranslation)
+				.values({ certificationId: row!.id, locale: 'en', scope: 'Operations' });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(4));
+		});
+	});
+
+	it('counts a posture statement only where it has text, and dates a change of the home page', async () => {
+		await inEmptyPortal(async (tx) => {
+			await insertDocument(tx, 'published', at(1));
+			const statement = async (slug: string, published: boolean, text: boolean) => {
+				const [row] = await tx
+					.insert(postureStatement)
+					.values({ slug: `${slug}-${crypto.randomUUID()}`, published, updatedAt: at(2) })
+					.returning({ id: postureStatement.id });
+				if (text) {
+					await tx
+						.insert(postureStatementTranslation)
+						.values({ statementId: row!.id, locale: 'de', label: slug, statement: slug });
+				}
+				return row!.id;
+			};
+			const silent = await statement('silent', true, false);
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+			await tx
+				.update(postureStatement)
+				.set({ updatedAt: at(3) })
+				.where(eq(postureStatement.id, silent));
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+
+			const a = await statement('a', true, true);
+			const b = await statement('b', true, true);
+			// One not shown, so there is a hidden order to change.
+			await statement('c', false, true);
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(2));
+
+			// What the table holds besides this case's rows, in the sections they stand in.
+			const all = await tx
+				.select({ id: postureStatement.id, published: postureStatement.published })
+				.from(postureStatement)
+				.orderBy(postureStatement.position, postureStatement.slug);
+			const shown = all.filter((row) => row.published).map((row) => row.id);
+			const hidden = all.filter((row) => !row.published).map((row) => row.id);
+			const run = await answerOps(tx);
+
+			// Reordering only what is not shown changes nothing a visitor sees.
+			await run('posture.reorder', { shown, hidden: [...hidden].reverse() });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(2));
+
+			// Swapping a and b on the home page dates the portal, though no version moved.
+			const before = Date.now();
+			const swapped = shown.map((id) => (id === a ? b : id === b ? a : id));
+			await run('posture.reorder', { shown: swapped, hidden: [...hidden].reverse() });
+			const dated = await portalLastUpdated(tx, ENABLED);
+			expect(dated!.getTime()).toBeGreaterThanOrEqual(before - 1000);
+			const [versionA] = await tx
+				.select({ updatedAt: postureStatement.updatedAt })
+				.from(postureStatement)
+				.where(eq(postureStatement.id, a));
+			expect(versionA!.updatedAt).toEqual(at(2));
 		});
 	});
 });

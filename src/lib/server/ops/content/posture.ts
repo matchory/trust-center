@@ -15,6 +15,7 @@ import {
 	listPostureForAdmin,
 	reorderPosture,
 	setPostureTranslation,
+	stampHome,
 	updatePosture
 } from '../../content/posture';
 import type { Db } from '../../db';
@@ -39,7 +40,8 @@ import {
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
-	sameSet,
+	requireEvery,
+	sameOrder,
 	translationsInput,
 	URL_MAX,
 	withIsoUpdatedAt
@@ -173,8 +175,17 @@ async function labelled<R extends { id: string; slug: string }>(db: Db, rows: R[
 const shownOf = (rows: { id: string; published: boolean }[]) =>
 	rows.filter((row) => row.published).map((row) => row.id);
 
-const sameOrder = (a: readonly string[], b: readonly string[]) =>
-	a.length === b.length && a.every((id, index) => b[index] === id);
+const EVERY_STATEMENT = 'shown and hidden must name every posture statement, each once';
+
+/** Whether a save publishes: read before any lock, to decide which locks to take. */
+async function wouldPublish(db: Db, input: { id: string; published: boolean }) {
+	if (!input.published) return false;
+	const [row] = await db
+		.select({ published: postureStatement.published })
+		.from(postureStatement)
+		.where(eq(postureStatement.id, input.id));
+	return !!row && !row.published;
+}
 
 /** Refused before anything is written: the home page shows six, and a seventh would be a place nobody sees. */
 function refuseSeventh(publishedOthers: number) {
@@ -291,8 +302,9 @@ export const updatePostureOp = defineOperation({
 	output: postureAdmin,
 	current: async (ctx, input) => {
 		// A publish counts the home page's places, so the decision reads them
-		// under the locks `run` then holds in the same transaction.
-		const order = input.published ? await lockedOrder(ctx.db) : [];
+		// under the locks `run` then holds in the same transaction. Only a
+		// publish: an edit of a statement already shown locks its own row.
+		const order = (await wouldPublish(ctx.db, input)) ? await lockedOrder(ctx.db) : [];
 		const [row] = await ctx.db
 			.select({
 				slug: postureStatement.slug,
@@ -344,11 +356,18 @@ export const updatePostureOp = defineOperation({
 	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		// Every row first, in id order, then this one (already held): taking
-		// this row first and the rest after could close a cycle with a reorder.
-		const order = input.published ? await lockedOrder(ctx.db) : [];
+		// A publish takes every row first, in id order, then this one (already
+		// held): taking this row first and the rest after could close a cycle
+		// with a reorder. Any other save locks this row alone.
+		const lockedAll = await wouldPublish(ctx.db, input);
+		const order = lockedAll ? await lockedOrder(ctx.db) : [];
 		const row = await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
 		const publishing = input.published && !row.published;
+		// Read unlocked, the flag said published; locked, it says not. A
+		// withdrawal moved the version in between, so the caller's is stale.
+		if (publishing && !lockedAll) {
+			throw new OpError('conflict', { field: 'expectedUpdatedAt', reason: 'stale' });
+		}
 		if (publishing) refuseSeventh(shownOf(order).length);
 		const meta = {
 			slug: input.slug,
@@ -360,6 +379,9 @@ export const updatePostureOp = defineOperation({
 			published: input.published
 		};
 		await updatePosture(ctx.db, input.id, { ...meta, last: publishing });
+		// A withdrawal changes the home page, yet the withdrawn row no longer
+		// counts towards its date: the statements that stay are dated instead.
+		if (row.published && !input.published) await stampHome(ctx.db);
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction('posture', meta, (data) => data.published),
 			...audited(ctx, input.id),
@@ -502,7 +524,8 @@ export const reorderPostureOp = defineOperation({
 	// arrangement, said whole: the person confirms exactly the lists the call
 	// writes, with nothing of it left out of the sentence.
 	describe: (input, current) => {
-		const name = (id: string) => current?.labels.get(id) ?? id;
+		// `pin` has refused any id the table does not hold, so every one has a name.
+		const name = (id: string) => current?.labels.get(id) ?? 'unknown';
 		const list = (ids: readonly string[]) => ids.map(name).join(', ');
 		const before = new Set(current ? shownOf(current.rows) : []);
 		const published = input.shown.filter((id) => !before.has(id));
@@ -528,6 +551,12 @@ export const reorderPostureOp = defineOperation({
 		if (input.expectedOrder && !sameSections(input.expectedOrder, read)) {
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
+		requireEvery(
+			[...input.shown, ...input.hidden],
+			[...read.shown, ...read.hidden],
+			'shown',
+			EVERY_STATEMENT
+		);
 		return { ...input, expectedOrder: read };
 	},
 	run: async (ctx, input) => {
@@ -536,17 +565,22 @@ export const reorderPostureOp = defineOperation({
 		if (input.expectedOrder && !sameSections(input.expectedOrder, read)) {
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
-		const ids = [...input.shown, ...input.hidden];
-		if (ids.length !== rows.length || !sameSet(ids, read.shown.concat(read.hidden))) {
-			throw new OpError('precondition', {
-				field: 'shown',
-				detail: 'shown and hidden must name every posture statement, each once'
-			});
-		}
+		requireEvery(
+			[...input.shown, ...input.hidden],
+			[...read.shown, ...read.hidden],
+			'shown',
+			EVERY_STATEMENT
+		);
 		const before = new Set(read.shown);
 		const published = input.shown.filter((id) => !before.has(id));
 		const withdrawn = input.hidden.filter((id) => before.has(id));
-		await reorderPosture(ctx.db, input.shown, input.hidden, new Set([...published, ...withdrawn]));
+		await reorderPosture(
+			ctx.db,
+			input.shown,
+			input.hidden,
+			new Set([...published, ...withdrawn]),
+			!sameOrder(input.shown, read.shown)
+		);
 
 		// Each statement whose flag moved gets the event its own publish or
 		// withdrawal has always written, so its history says so; the

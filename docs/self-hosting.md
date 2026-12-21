@@ -496,9 +496,12 @@ agents included, and `MCP_RATE_LIMIT_PER_MINUTE` only `/mcp`.
 **Upgrading to the version where a published posture statement is a shown one**
 (migration `0056`): the home page shows six statements, and from this version
 a seventh cannot be published. If more than six are published, the migration
-unpublishes those after the sixth in the console's order. They were not shown,
-so the home page does not change; each gets an entry in the audit log, by the
-system, with the reason. `posture.update` no longer takes `position`: the order,
+unpublishes those after the sixth in the console's order. In every language
+where the first six all have text, the home page does not change. In a language
+where one of them has none, the portal skipped it and a statement after the
+sixth filled its place there; that statement is no longer shown. The audit log
+names each one the migration unpublished, by the system, with the reason
+(`home_page_limit`). `posture.update` no longer takes `position`: the order,
 and publishing or withdrawing several statements at once, is `posture.reorder`
 (`PUT /api/v2/posture/order`, MCP tool `posture_reorder`).
 

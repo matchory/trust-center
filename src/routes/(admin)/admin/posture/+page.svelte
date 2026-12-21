@@ -93,9 +93,9 @@
 	};
 
 	let refused = $derived(form?.field === 'shown' && form?.message === 'precondition');
-	// Only a list sent past six gets here: the table refuses that move before
-	// posting it, so this is the operation's count, said in the same words.
-	let overfull = $derived(form?.field === 'shown' && form?.message !== 'precondition');
+	// A list sent past six: the table refuses that move before posting it, so
+	// this is the operation's count (its bound on `shown`), in the same words.
+	let overfull = $derived(form?.field === 'shown' && form?.message === 'too-many');
 
 	const shownIn = (row: Row) => postureShownIn(row.textLocales, data.locales, data.defaultLocale);
 

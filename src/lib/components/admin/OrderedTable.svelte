@@ -594,15 +594,31 @@
 										{#if linked}
 											{#each ordered as target (target.id)}
 												{#if target.id !== section.id}
+													{@const full = wouldOverfill(target.id, row.id)}
+													{@const reasonId = `${hintId}-full-${row.id}-${target.id}`}
+													<!-- Full, the move is off and says why where it is offered;
+													     the reason describes the button for a screen reader. -->
 													<button
 														type="button"
 														data-testid="move-into-{target.id}"
-														disabled={filterActive}
+														disabled={filterActive || full}
+														aria-describedby={full ? reasonId : undefined}
 														onclick={(event) => moveInto(event, section.id, row.id, target.id)}
-														class="flex w-full cursor-pointer items-center gap-4
-															disabled:cursor-not-allowed disabled:opacity-40"
+														class="grid w-full cursor-pointer gap-0.5 text-left
+															disabled:cursor-not-allowed"
 													>
-														{linked.moveInto[target.id]?.() ?? target.title}
+														<span class={filterActive || full ? 'opacity-40' : ''}>
+															{linked.moveInto[target.id]?.() ?? target.title}
+														</span>
+														{#if full}
+															<span
+																id={reasonId}
+																data-testid="move-into-{target.id}-full"
+																class="max-w-64 text-xs text-ink-muted"
+															>
+																{linked.full(target.id)}
+															</span>
+														{/if}
 													</button>
 												{/if}
 											{/each}

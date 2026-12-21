@@ -36,7 +36,7 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 		listPortalDocuments(db, opts),
 		listPublicControlGroups(db, opts),
 		listPublicUpdates(db, { ...opts, limit: HOME_UPDATES }),
-		portalLastUpdated(db),
+		portalLastUpdated(db, { locales: getConfig().locales }),
 		parent()
 	]);
 

@@ -29,6 +29,12 @@ export const postureStatement = pgTable(
 		linkUrl: text('link_url'),
 		published: boolean('published').notNull().default(false),
 		position: integer('position').notNull().default(0),
+		// When the home page's list this statement is on last changed: what it
+		// shows or in which order. Not the version (`updated_at`), which a move
+		// must not touch or every open editor's save would turn stale; read only
+		// by the portal's "last updated" date, so a rearranged home page dates
+		// itself. Null until the first change after drizzle/0057.
+		homeChangedAt: timestamp('home_changed_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},

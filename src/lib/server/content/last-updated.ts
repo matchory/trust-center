@@ -1,12 +1,14 @@
-import { and, eq, max, sql } from 'drizzle-orm';
+import { and, eq, exists, inArray, max, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import {
 	answer,
 	certification,
+	certificationTranslation,
 	control,
 	document,
 	documentFile,
 	postureStatement,
+	postureStatementTranslation,
 	subprocessor,
 	updatePost
 } from '../db/schema';
@@ -31,11 +33,45 @@ import { livePost } from './updates';
  * An answer counts from its `content_changed_at`, not its `updated_at`, which a
  * review, an approval or a reference also moves, none of which a visitor sees.
  *
+ * A certification or a posture statement counts only where some enabled
+ * locale can read it: the home page skips one with no scope (or no text) in
+ * the reader's locale nor the default, so one with none in any enabled locale
+ * is shown nowhere, and editing it changes nothing a visitor sees. A posture
+ * statement also counts from `home_changed_at`, the last change to which
+ * statements the home page shows or their order, which moves no version.
+ *
  * One statement, because the home page asks on every uncached request.
  * `greatest` skips nulls, so a type with nothing published simply drops out,
  * and the answer is null only when nothing is published at all.
  */
-export async function portalLastUpdated(db: Db): Promise<Date | null> {
+export async function portalLastUpdated(
+	db: Db,
+	opts: { locales: readonly string[] }
+): Promise<Date | null> {
+	const locales = [...opts.locales];
+	const readableCertification = exists(
+		db
+			.select({ one: sql`1` })
+			.from(certificationTranslation)
+			.where(
+				and(
+					eq(certificationTranslation.certificationId, certification.id),
+					inArray(certificationTranslation.locale, locales)
+				)
+			)
+	);
+	const readablePosture = exists(
+		db
+			.select({ one: sql`1` })
+			.from(postureStatementTranslation)
+			.where(
+				and(
+					eq(postureStatementTranslation.statementId, postureStatement.id),
+					inArray(postureStatementTranslation.locale, locales)
+				)
+			)
+	);
+
 	const sources = [
 		db
 			.select({ at: max(document.updatedAt) })
@@ -49,7 +85,7 @@ export async function portalLastUpdated(db: Db): Promise<Date | null> {
 		db
 			.select({ at: max(certification.updatedAt) })
 			.from(certification)
-			.where(publishedCertification()),
+			.where(and(publishedCertification(), readableCertification)),
 		db
 			.select({ at: max(control.updatedAt) })
 			.from(control)
@@ -65,7 +101,11 @@ export async function portalLastUpdated(db: Db): Promise<Date | null> {
 		db
 			.select({ at: max(postureStatement.updatedAt) })
 			.from(postureStatement)
-			.where(publishedPosture()),
+			.where(and(publishedPosture(), readablePosture)),
+		db
+			.select({ at: max(postureStatement.homeChangedAt) })
+			.from(postureStatement)
+			.where(and(publishedPosture(), readablePosture)),
 		db
 			.select({ at: max(updatePost.publishedAt) })
 			.from(updatePost)

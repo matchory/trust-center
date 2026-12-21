@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
+import { MAX_PUBLIC_POSTURE_STATEMENTS } from '../../src/lib/content-types';
 import {
 	answer,
 	answerCategory,
@@ -662,9 +663,22 @@ export async function seedPostureStatements(
 		}
 	] as const;
 
+	// As the console would leave them: published means shown, so the three
+	// must fit in the home page's six, and each takes a position of its own
+	// after every existing one, as a publish appends.
+	const shown = await db.$count(postureStatement, eq(postureStatement.published, true));
+	if (shown + defs.length > MAX_PUBLIC_POSTURE_STATEMENTS) {
+		throw new Error(
+			`seedPostureStatements: ${shown} statements are already published, and the home page shows ${MAX_PUBLIC_POSTURE_STATEMENTS}`
+		);
+	}
+	const [{ last } = { last: -1 }] = await db
+		.select({ last: sql<number>`coalesce(max(${postureStatement.position}), -1)` })
+		.from(postureStatement);
 	const slugs: Record<string, string> = {};
 	const ids: string[] = [];
-	for (const [position, def] of defs.entries()) {
+	for (const [index, def] of defs.entries()) {
+		const position = Number(last) + 1 + index;
 		const [row] = await db
 			.insert(postureStatement)
 			.values({

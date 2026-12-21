@@ -40,6 +40,9 @@ import {
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
+	requireEvery,
+	sameMembers,
+	sameOrder,
 	sameSet,
 	translationsInput,
 	withIsoUpdatedAt
@@ -388,12 +391,7 @@ export const deleteControlOp = defineOperation({
 	}
 });
 
-/** Exactly the group's controls, each once: what a reorder must name. */
-const sameMembers = (ids: readonly string[], order: readonly string[]) =>
-	ids.length === order.length && sameSet(ids, order);
-
-const sameOrder = (a: readonly string[], b: readonly string[]) =>
-	a.length === b.length && a.every((id, index) => b[index] === id);
+const EVERY_CONTROL = 'ids must name every control of the group, each once';
 
 /**
  * Locks the group's row. A control inserted into the group or moved into it
@@ -492,9 +490,10 @@ export const reorderControlsOp = defineOperation({
 			sameMembers(input.ids, current.order) &&
 			input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id)
 	},
+	// `pin` has refused any id the group does not hold, so every one has a name.
 	describe: (input, current) =>
-		`Reorder the controls of group ${current?.label ?? input.groupId}: ${input.ids
-			.map((id) => current?.labels.get(id) ?? id)
+		`Reorder the controls of group ${current?.label ?? 'unknown'}: ${input.ids
+			.map((id) => current?.labels.get(id) ?? 'unknown')
 			.join(', ')}`,
 	// A waiting reorder is pinned to the order it was described from, so
 	// confirming it after somebody reordered the group fails rather than undoing
@@ -505,6 +504,7 @@ export const reorderControlsOp = defineOperation({
 		if (input.expectedOrder && !sameOrder(input.expectedOrder, current.order)) {
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
+		requireEvery(input.ids, current.order, 'ids', EVERY_CONTROL);
 		return { ...input, expectedOrder: current.order };
 	},
 	run: async (ctx, input) => {
@@ -513,12 +513,7 @@ export const reorderControlsOp = defineOperation({
 		if (input.expectedOrder && !sameOrder(input.expectedOrder, order)) {
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
-		if (!sameMembers(input.ids, order)) {
-			throw new OpError('precondition', {
-				field: 'ids',
-				detail: 'ids must name every control of the group, each once'
-			});
-		}
+		requireEvery(input.ids, order, 'ids', EVERY_CONTROL);
 		await reorderControls(ctx.db, input.groupId, input.ids);
 		const names = await namesOf(
 			ctx.db,

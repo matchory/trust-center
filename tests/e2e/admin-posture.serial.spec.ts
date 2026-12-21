@@ -180,8 +180,20 @@ test.describe('posture list', () => {
 			await gotoAdmin(page, '/de/admin/posture');
 
 			await expect(page.getByTestId('posture-section-shown')).toContainText('Im Portal (6 von 6)');
+			// The menu offers the move but turns it off, saying why.
 			await page.getByTestId(`posture-menu-${extra}`).click();
-			await page.getByTestId(`posture-${extra}`).getByTestId('move-into-shown').click();
+			const into = page.getByTestId(`posture-${extra}`).getByTestId('move-into-shown');
+			await expect(into).toBeDisabled();
+			await expect(
+				page.getByTestId(`posture-${extra}`).getByTestId('move-into-shown-full')
+			).toHaveText('Im Portal sind alle 6 Plätze belegt. Nehmen Sie erst eine Aussage heraus.');
+			await page.keyboard.press('Escape');
+
+			// A drag onto the home page is refused, and the refusal arrives.
+			const firstShown = own[0]!;
+			await page
+				.getByTestId(`posture-handle-${extra}`)
+				.dragTo(page.getByTestId(`posture-${firstShown}`));
 			await expect(page.getByTestId('posture-full')).toHaveText(
 				'Im Portal sind alle 6 Plätze belegt. Nehmen Sie erst eine Aussage heraus.'
 			);

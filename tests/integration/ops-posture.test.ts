@@ -765,6 +765,35 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 		});
 	});
 
+	// A list that can never apply is refused when the agent sends it, never
+	// queued for a person to confirm a sentence about ids nothing names.
+	it("an agent's arrangement that is not every statement once is refused at once, and nothing waits", async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const x = await newStatement(inConsole(id));
+		const y = await newStatement(inConsole(id));
+		const now = await arrangement(inConsole(id));
+		const rest = now.hidden.filter((row) => row !== x.id);
+		// Each puts x on the home page, a change that would wait, and is wrong.
+		for (const wrong of [
+			{ shown: [...now.shown, x.id], hidden: rest.filter((row) => row !== y.id) },
+			{ shown: [...now.shown, x.id], hidden: [...rest, randomUUID()] },
+			{ shown: [...now.shown, x.id], hidden: [...rest, x.id] }
+		]) {
+			expect(
+				await caught(run('posture.reorder', agent, wrong)),
+				JSON.stringify(wrong)
+			).toMatchObject({ code: 'precondition', field: 'shown' });
+		}
+		expect(
+			await db
+				.select()
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+		).toEqual([]);
+	});
+
 	it('an agent orders what is not shown alone; a change to the home page waits, said whole', async () => {
 		const { db, schema, confirmPendingAction } = await modules();
 		const id = await person();
@@ -865,9 +894,11 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 	});
 });
 
-// drizzle/0056, replayed in a transaction that is rolled back: the table is
-// emptied and filled inside it, so what other files left behind cannot
-// change what it does, and nothing it writes survives.
+// drizzle/0056, replayed in a transaction that is rolled back, against
+// temporary copies of the two tables it touches: a temporary table comes
+// first on the search path, so the migration's unqualified names reach the
+// copies. What other files left in the shared tables cannot change what it
+// does, it takes no lock on their rows, and nothing it writes survives.
 describe('the migration that made published mean shown', () => {
 	it('withdraws those past the sixth by position with an event each, and gives distinct positions', async () => {
 		const { db, schema } = await modules();
@@ -877,7 +908,13 @@ describe('the migration that made published mean shown', () => {
 
 		await expect(
 			db.transaction(async (tx) => {
-				await tx.delete(schema.postureStatement);
+				for (const table of ['posture_statement', 'audit_event']) {
+					await tx.execute(
+						sql.raw(
+							`CREATE TEMPORARY TABLE "${table}" (LIKE "public"."${table}" INCLUDING ALL) ON COMMIT DROP`
+						)
+					);
+				}
 				const slugs = ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'];
 				// Eight published, positions tied in pairs so the slug breaks ties:
 				// the home page today shows a…f (position 0, 0, 1, 1, 2, 2), not g, h.

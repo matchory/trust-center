@@ -15,6 +15,8 @@ import { runOperation } from '../run';
  */
 const CONSOLE_REASON: Partial<Record<OpErrorReason, string>> = {
 	too_long: 'too-long',
+	// A list past its bound: posture's home page past its six places.
+	too_many: 'too-many',
 	nul: 'nul'
 };
 

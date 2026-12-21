@@ -32,7 +32,9 @@ import {
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
-	sameSet,
+	requireEvery,
+	sameMembers,
+	sameOrder,
 	SHORT_TEXT_MAX,
 	textField,
 	translationsInput,
@@ -371,12 +373,7 @@ export const deleteCertificationOp = defineOperation({
 	}
 });
 
-/** Every certification, each once: what a reorder must name. */
-const sameMembers = (ids: readonly string[], order: readonly string[]) =>
-	ids.length === order.length && sameSet(ids, order);
-
-const sameOrder = (a: readonly string[], b: readonly string[]) =>
-	a.length === b.length && a.every((id, index) => b[index] === id);
+const EVERY_CERTIFICATION = 'ids must name every certification, each once';
 
 /**
  * Every certification, locked, in the order the console and the portal show
@@ -449,8 +446,9 @@ export const reorderCertificationsOp = defineOperation({
 			sameMembers(input.ids, current.order) &&
 			input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id)
 	},
+	// `pin` has refused any id the list does not hold, so every one has a name.
 	describe: (input, current) =>
-		`Reorder the certifications: ${input.ids.map((id) => current?.labels.get(id) ?? id).join(', ')}`,
+		`Reorder the certifications: ${input.ids.map((id) => current?.labels.get(id) ?? 'unknown').join(', ')}`,
 	// A waiting reorder is pinned to the order it was described from, so
 	// confirming it after somebody reordered the list fails rather than undoing
 	// their order. An order the agent sent must be that one: a stale one is a
@@ -460,6 +458,7 @@ export const reorderCertificationsOp = defineOperation({
 		if (input.expectedOrder && !sameOrder(input.expectedOrder, current.order)) {
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
+		requireEvery(input.ids, current.order, 'ids', EVERY_CERTIFICATION);
 		return { ...input, expectedOrder: current.order };
 	},
 	run: async (ctx, input) => {
@@ -467,12 +466,7 @@ export const reorderCertificationsOp = defineOperation({
 		if (input.expectedOrder && !sameOrder(input.expectedOrder, order)) {
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
-		if (!sameMembers(input.ids, order)) {
-			throw new OpError('precondition', {
-				field: 'ids',
-				detail: 'ids must name every certification, each once'
-			});
-		}
+		requireEvery(input.ids, order, 'ids', EVERY_CERTIFICATION);
 		await reorderCertifications(ctx.db, input.ids);
 		// About the list, not one certification: no subject id, and no name.
 		await recordEvent(ctx.db, {

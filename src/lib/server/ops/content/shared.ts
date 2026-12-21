@@ -261,6 +261,28 @@ export function sameSet(a: readonly unknown[], b: readonly unknown[]): boolean {
 	return left.size === right.size && [...left].every((item) => right.has(item));
 }
 
+/** Every row of a list, each once: what a reorder must name (a duplicate shortens the set). */
+export const sameMembers = (ids: readonly string[], order: readonly string[]) =>
+	ids.length === order.length && sameSet(ids, order);
+
+export const sameOrder = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && a.every((id, index) => b[index] === id);
+
+/**
+ * Refuses a reorder whose ids are not exactly the list's, each once. Run by
+ * a reorder's `pin` as well as its `run`: a list that can never apply is
+ * refused when the agent sends it, never queued for a person to confirm a
+ * sentence about ids nothing names.
+ */
+export function requireEvery(
+	ids: readonly string[],
+	order: readonly string[],
+	field: string,
+	detail: string
+): void {
+	if (!sameMembers(ids, order)) throw new OpError('precondition', { field, detail });
+}
+
 function sameValue(a: unknown, b: unknown): boolean {
 	if (Array.isArray(a) && Array.isArray(b)) return sameSet(a, b);
 	return a === b;

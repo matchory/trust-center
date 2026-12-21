@@ -1015,6 +1015,37 @@ describe('controls.reorder', () => {
 		return (await read(inConsole(id), ids)).map((row) => row.position);
 	}
 
+	// A list that can never apply is refused when the agent sends it, never
+	// queued for a person to confirm a sentence about ids the group lacks.
+	it("under review, an agent's list that is not the group's controls is refused at once, and nothing waits", async () => {
+		const { db, schema } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { group, ids } = await reviewedGroup(id);
+			const [a, b, c] = ids as [string, string, string];
+			for (const wrong of [
+				[c, a],
+				[c, b, a, randomUUID()],
+				[c, b, a, a]
+			]) {
+				expect(
+					await caught(run('controls.reorder', agent, { groupId: group, ids: wrong })),
+					JSON.stringify(wrong)
+				).toMatchObject({ code: 'precondition', field: 'ids' });
+			}
+			expect(
+				await db
+					.select()
+					.from(schema.pendingAction)
+					.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+			).toEqual([]);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
 	it('under review, a reorder that moves only unpublished controls runs at once', async () => {
 		const { db } = await modules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');

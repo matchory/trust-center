@@ -242,7 +242,8 @@ export async function reorderPosture(
 	db: Db,
 	shown: readonly string[],
 	hidden: readonly string[],
-	flipped: ReadonlySet<string>
+	flipped: ReadonlySet<string>,
+	homeChanged: boolean
 ): Promise<void> {
 	const order = [
 		...shown.map((id) => ({ id, published: true })),
@@ -254,6 +255,15 @@ export async function reorderPosture(
 			.set({ position, published, ...(flipped.has(id) && { updatedAt: new Date() }) })
 			.where(eq(postureStatement.id, id));
 	}
+	if (homeChanged) await stampHome(db);
+}
+
+/**
+ * Dates a change of the home page's list on the statements it now shows: the
+ * portal's "last updated" reads it (`home_changed_at`), and no version moves.
+ */
+export async function stampHome(db: Db): Promise<void> {
+	await db.update(postureStatement).set({ homeChangedAt: new Date() }).where(publishedPosture());
 }
 
 /** Whether a row went: the caller records the deletion only when one did. */

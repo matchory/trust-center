@@ -4,11 +4,14 @@
 -- From here a published statement is a shown one: posture.update and
 -- posture.reorder refuse a seventh.
 --
--- Those past the sixth are unpublished. They are not shown today, so nothing
--- a visitor sees changes. Each gets an audit event, written as the system and
--- with the action a withdrawal has always had, plus the reason, so the change
--- is on the record and in the statement's own history. The version moves with
--- the flag, so a pending agent action read from the old row fails as stale.
+-- Those past the sixth are unpublished. In every language where the first
+-- six all have text, the home page does not change. Where one of them has
+-- none, the portal skipped it and a statement past the sixth filled its place
+-- there; that statement is no longer shown. Each gets an audit event,
+-- written as the system and with the action a withdrawal has always had,
+-- plus the reason, so the change is on the record and in the statement's own
+-- history. The version moves with the flag, so a pending agent action read
+-- from the old row fails as stale.
 -- The event carries no `name`: the label is per locale, and which locale is
 -- the default is configuration a migration cannot read; the ledger names the
 -- statement by its slug instead.
