@@ -3,11 +3,11 @@ allowBuilds:
   esbuild: true
   protobufjs: true
   ssh2: true
-# The supply chain baseline's three-day cooldown, the one Dependabot keeps
+# The supply chain baseline's seven-day cooldown, the one Dependabot keeps
 # (.github/dependabot.yml), applied to every install rather than only to the
 # versions Dependabot proposes: a compromised release is usually pulled within
 # hours, and a `pnpm add` on the day it lands would otherwise resolve it.
-minimumReleaseAge: 4320
+minimumReleaseAge: 10080
 # Refuses a version published with weaker provenance than an earlier one of the
 # same package, which is what a hijacked maintainer token publishing by hand
 # looks like next to a release built by the package's own CI.
