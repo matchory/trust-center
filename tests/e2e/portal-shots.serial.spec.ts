@@ -27,7 +27,7 @@ import { seedManageToken } from '../helpers/db';
 
 /**
  * Not a test: the portal's capture pass for the screenshot comparison against
- * docs/design/portal/P1–P4 (spec §10), run on demand with SHOTS=1. Every portal
+ * docs/design/portal/P1–P4 (spec §10), run on demand in the `shots` project. Every portal
  * page and state, at 1440×900 and 390×844, in both locales, both schemes and
  * both themes, under `screenshots/portal/sweep/` (git-ignored).
  *
@@ -35,8 +35,6 @@ import { seedManageToken } from '../helpers/db';
  * blocks the earlier portal specs carry stay where they are: each photographs
  * the one surface its task built, and this pass is the whole portal at once.
  */
-test.skip(!process.env.SHOTS, 'a capture harness, not an assertion — set SHOTS=1 to run it');
-
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
@@ -389,7 +387,7 @@ const STATES: [name: string, visit: (v: Visit) => Promise<void | (() => Promise<
 ];
 
 for (const theme of THEMES) {
-	test.describe(`${theme} theme`, () => {
+	test.describe(`${theme} theme`, { tag: '@shots' }, () => {
 		if (theme === 'fixture') {
 			test.beforeAll(async () => {
 				await applyFixtureTheme(db);

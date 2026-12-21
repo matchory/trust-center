@@ -533,7 +533,12 @@ test.describe('the fixture theme itself', () => {
 
 	test('resetTheme takes the typeface away again', async ({ request }) => {
 		await resetTheme(db);
-		const css = await (await request.get('/branding.css')).text();
+		const response = await request.get('/branding.css');
+		expect(response.status()).toBe(200);
+		const css = await response.text();
+		// The ramp is emitted for every theme, so this tells a served stylesheet
+		// from an empty or error body that would also lack the typeface.
+		expect(css).toContain(':root:root');
 		expect(css).not.toContain('@font-face');
 	});
 });

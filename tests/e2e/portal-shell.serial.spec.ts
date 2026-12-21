@@ -493,9 +493,7 @@ test.describe('security.txt', () => {
 
 // Not a test: a look at the shell, run on demand with SHOTS=1 and compared by eye
 // against docs/design/portal/P1-home.png. `screenshots/` is git-ignored.
-test.describe('screenshots', () => {
-	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
-
+test.describe('screenshots', { tag: '@shots' }, () => {
 	for (const theme of ['default', 'fixture'] as const) {
 		test(`the shell under the ${theme} theme`, async ({ page }) => {
 			if (theme === 'fixture') await applyFixtureTheme(db);

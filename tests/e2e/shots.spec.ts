@@ -31,10 +31,9 @@ import { awaitHydration } from '../helpers/hydration';
  * ORIGIN, BODY_SIZE_LIMIT and ADDRESS_HEADER, each for a reason a second copy
  * would lose.
  *
- * Skipped unless SHOTS=1, so a normal `pnpm test:e2e` neither pays for it nor
- * forgets it is here.
+ * Tagged `@shots`, so it runs only in the `shots` project (SHOTS=1): a normal
+ * `pnpm test:e2e` neither pays for it nor counts it as skipped.
  */
-test.skip(!process.env.SHOTS, 'a capture harness, not an assertion — set SHOTS=1 to run it');
 
 /**
  * Three passes, matched to what the figures actually are rather than to a
@@ -364,7 +363,7 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 	}
 }
 
-test('photograph the console', async ({ page }) => {
+test('photograph the console', { tag: '@shots' }, async ({ page }) => {
 	// Three passes over thirty-odd routes, behind a sign-in. The 30s default is
 	// for an assertion, not a walk.
 	test.setTimeout(15 * 60 * 1000);

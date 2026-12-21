@@ -276,10 +276,10 @@ test('a status badge stays on one line in German at 900px', async ({ page }) => 
  *
  * That sheet 404s in the build this suite runs against (asserted above), so
  * this case needs a dev server and is skipped without one:
- * `STATES_URL=http://localhost:5173 pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=app --no-deps`.
+ * `STATES_URL=http://localhost:5173 pnpm test:e2e tests/e2e/admin-primitives.spec.ts --project=shots --no-deps`.
  * `SHOTS=1` also saves the section, for comparing against the figures.
  */
-test.describe('the portal primitives on the states sheet', () => {
+test.describe('the portal primitives on the states sheet', { tag: '@states' }, () => {
 	test.skip(!process.env.STATES_URL, 'the states sheet exists only on a dev server');
 	test.use({ baseURL: process.env.STATES_URL });
 	// One after the other: Vite answers a module compiled for one page with a

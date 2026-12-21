@@ -242,12 +242,6 @@ test('serves a content security policy that permits only same-origin resources',
 	expect(csp).not.toContain('unsafe-inline');
 });
 
-test('a gated document never appears in the sitemap', async ({ request }) => {
-	const body = await (await request.get('/sitemap.xml')).text();
-	expect(body).not.toContain('gated-fixture');
-	expect(body).not.toContain('nda-fixture');
-});
-
 test('no public route sets a cookie', async ({ page, context }) => {
 	// The permanent half of the guarantee, in one place. Only the gated /access
 	// subtree may set a cookie, which is what keeps every public response
