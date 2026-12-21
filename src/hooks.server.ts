@@ -28,8 +28,7 @@ import {
 	validateRequesterSession
 } from '#lib/server/identity/requester.ts';
 import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
-import { classifyPath, localizePath, resolveLocale, stripLocale } from '#lib/i18n/locale.ts';
-import { ADMIN_SECTIONS, isSectionActive } from '#lib/admin/sections.ts';
+import { classifyPath, localizePath, resolveLocale } from '#lib/i18n/locale.ts';
 import { assertIsLocale, overwriteServerAsyncLocalStorage } from '#lib/paraglide/runtime.js';
 import { isAdminRoute, parseTheme, THEME_COOKIE, themeAttribute } from '#lib/theme.ts';
 import {
@@ -196,16 +195,19 @@ function refuseRole(event: Parameters<Handle>[0]['event'], message: string): nev
 		!event.isDataRequest &&
 		(event.request.headers.get('accept') ?? '').includes('text/html')
 	) {
-		// The refused section as a key from the fixed list, never anything taken
-		// from the request: the refusal page names it, and must not echo an
-		// address someone else wrote. A refused route outside every section goes
-		// without one, and the refusal page sends the person on to `/admin`.
-		const path = stripLocale(event.url.pathname, COMPILED_LOCALES).path;
-		const section = ADMIN_SECTIONS.find(
-			(entry) => entry.path !== '/admin' && isSectionActive(entry.path, path)
+		// Which page was refused, from the matched route's id (the app's own
+		// route table) up to its first parameter, never from the path as
+		// written: the refusal page looks it up in `ADMIN_SECTIONS` and names
+		// only a section it finds there, so nothing a link's author wrote is
+		// echoed. Not looked up here: the section list carries the sidebar's
+		// icon components, which the hook has no use for on any other request.
+		const segments = (event.route.id ?? '').replace(/^\/\(admin\)\/admin\/?/, '').split('/');
+		const firstParameter = segments.findIndex((segment) => segment.includes('['));
+		const from = segments.slice(0, firstParameter === -1 ? undefined : firstParameter).join('/');
+		redirect(
+			303,
+			`${localizePath('/admin/refused', event.locals.locale)}${from ? `?from=${from}` : ''}`
 		);
-		const from = section ? `?from=${section.path.slice('/admin/'.length)}` : '';
-		redirect(303, `${localizePath('/admin/refused', event.locals.locale)}${from}`);
 	}
 	error(403, { message, code: 'role' });
 }

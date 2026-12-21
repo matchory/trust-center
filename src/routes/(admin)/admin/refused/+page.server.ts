@@ -1,5 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
-import { ADMIN_SECTIONS } from '#lib/admin/sections.ts';
+import { ADMIN_SECTIONS, isSectionActive } from '#lib/admin/sections.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { approverMayReach } from '#lib/server/auth/admin-routes.ts';
 import { contributorMayReach } from '#lib/server/auth/contributor-routes.ts';
@@ -14,15 +14,22 @@ function reaches(role: StaffRole, routeId: string): boolean {
 }
 
 // Where `handle` sends a browser's page navigation to a console route the
-// person's role does not include (`refuseRole`), with the refused section as a
-// key from `ADMIN_SECTIONS`. On every role's allow-list, so it renders in the
+// person's role does not include (`refuseRole`), with the refused route's path
+// as `from`, which is only ever looked up in `ADMIN_SECTIONS`. On every role's allow-list, so it renders in the
 // console's shell with the navigation that role is shown. The sentence it ends
 // in must be true for whoever opens it: with no key, an unknown one, or one
 // the person's role does reach (an admin, a bookmark, a role since raised),
 // there is nothing to refuse, and the person is sent on to the console.
 export const load: PageServerLoad = ({ url, locals }) => {
 	const key = url.searchParams.get('from');
-	const section = key ? ADMIN_SECTIONS.find((entry) => entry.path === `/admin/${key}`) : undefined;
+	// The section that owns the refused page, the longest match winning, so a
+	// record under `/admin/settings/access` is that section's and not a
+	// broader one's.
+	const section = key
+		? ADMIN_SECTIONS.filter(
+				(entry) => entry.path !== '/admin' && isSectionActive(entry.path, `/admin/${key}`)
+			).sort((a, b) => b.path.length - a.path.length)[0]
+		: undefined;
 	const role = locals.staff?.role;
 	if (!section || section.path === '/admin' || !role || reaches(role, `/(admin)${section.path}`)) {
 		redirect(303, localizePath('/admin', locals.locale));
