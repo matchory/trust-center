@@ -29,6 +29,8 @@
 		/** The version the page loaded, refused as stale if it has moved since. */
 		expectedUpdatedAt?: string | null;
 	} = $props();
+
+	const hintId = $props.id();
 </script>
 
 <Panel title={m.admin_rail_publishing()}>
@@ -45,13 +47,14 @@
 			<Button
 				variant={publishing && !disabled ? 'primary' : 'secondary'}
 				{disabled}
+				aria-describedby={disabled ? hintId : undefined}
 				data-testid="publish-toggle"
 				class="justify-self-start"
 			>
 				{publishing ? m.admin_publish() : m.admin_document_unpublish()}
 			</Button>
 			{#if disabled}
-				<p class="text-ink-muted">{m.admin_publish_save_first()}</p>
+				<p id={hintId} class="text-ink-muted">{m.admin_publish_save_first()}</p>
 			{/if}
 		</form>
 	</div>

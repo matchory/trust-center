@@ -11,6 +11,11 @@
 	 * area beside the rail, and the one save bar. The page owns its `<form>` and
 	 * passes its id; inputs in the rail join it by their `form` attribute, since
 	 * the rail's own forms (publish, delete) cannot nest inside it.
+	 *
+	 * **The page form must use `use:enhance={guardSubmit}` or `guarded(...)`.**
+	 * The save bar learns that a save succeeded from `submitGuard`; a form that
+	 * bypasses it keeps the bar showing after its save, and its redirect would
+	 * meet the leave prompt.
 	 */
 	let {
 		title,
