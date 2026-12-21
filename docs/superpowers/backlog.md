@@ -180,9 +180,10 @@ next reader does not re-verify what has been verified.
 ### Closed 2026-12-21
 
 **`NO-ROLE-NEW-SUBJECT` — a refusal under a new IdP subject closes the address's row.** When no row
-has the subject, the `no_role` refusal ends the sessions and agents of the rows an assertion
-exchange would find for the address (`staffWithAddress`), to revoke only. Test:
-`auth-callback-agents.test.ts` (under a new subject).
+has the subject, the `no_role` refusal ends the sessions and agents of the one row an assertion
+exchange would find for the address, on the exchange's terms (`exchangeAddress`, exactly one row,
+the grant offered), and never for an address the IdP marks as unverified. Test:
+`auth-callback-agents.test.ts` (under a new subject, and the cases that close nothing).
 
 ### Closed 2026-12-20
 

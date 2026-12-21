@@ -2133,16 +2133,23 @@ them" is exactly the question an access review asks long after there is any
 error description, which some directories fill with the account that was
 attempted.
 The callback is a URL anyone can call, so `staff.login_failed` is recorded only
-so often. A failure anyone can cause with no sign-in at all (`idp_error`,
-`state_mismatch`) is recorded ten times an hour per client address (an IPv6
-address counts by its `/64`), and a thousand times an hour across all addresses
-together. A failure past the sign-in's own check (`code_exchange_failed`,
-`missing_claims`) has a separate allowance of thirty an hour per address and no
-shared one, so a flood of the first kind cannot hide a replayed code. Past an
+so often. A failure anyone can cause with no sign-in at all (`idp_error`, and
+`state_mismatch`, which includes a callback that carries no sign-in cookie, as
+when they lapsed while the person was at the IdP) is recorded ten times an hour
+per client address (an IPv6 address counts by its `/64`). A failure past the
+sign-in's own check (`code_exchange_failed`, `missing_claims`) has an allowance
+of thirty an hour per address. Each of the two kinds also has an allowance of a
+thousand an hour shared by every address. The first failure past a shared
+allowance in its hour writes one `staff.login_failures_suppressed` event, with
+the kind and the allowance, so the log says when recording stopped; past an
 allowance the callback still answers, and records nothing. The IdP's error and
-description are cut to 64 and 256 characters, and a callback that carries none
-of the sign-in's cookies, which no sign-in started here, is answered and not
-recorded. Every event keeps at most 512 characters of the user agent.
+description are cut to 64 and 256 characters, and every event keeps at most
+512 characters of the user agent.
+
+One client address may start thirty sign-ins at `/auth/sso/login` in ten
+minutes. Each start sets the cookies a callback needs to reach your identity
+provider's token endpoint; past the limit the person is shown a page asking
+them to try again in a few minutes, and is not sent to the identity provider.
 
 Those belong in your record and not in a third party's automation, so the audit
 row keeps them and the API projection drops them. **An `activity:read` client
@@ -2796,9 +2803,10 @@ until they sign in successfully again.
 
 That refusal finds the person by their identity provider's subject. If the
 provider has issued them a new one, no record has it, and the refusal instead
-closes the records an automatic connection would find for the address (see
+closes the record an automatic connection would find for the address (see
 "Who it connects" below), on the same terms: only while an issuer is trusted,
-only for an address in `AGENT_EMAIL_DOMAINS` that is plain ASCII, and never when
+only for an address in `AGENT_EMAIL_DOMAINS` that is plain ASCII and that exactly
+one record has (with two, an automatic connection connects nobody), and never when
 the provider marks the address as anything but verified (`email_verified`
 absent or `true`). Entra ID does not send `email_verified` by default, so there
 the address is taken as the provider gives it, as an automatic connection takes

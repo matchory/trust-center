@@ -122,6 +122,7 @@ export const AUDIT_VERB_SENTENCE = {
 	info_requested: m.audit_sentence_info_requested,
 	invited: m.audit_sentence_invited,
 	login_failed: m.audit_sentence_login_failed,
+	login_failures_suppressed: m.audit_sentence_login_failures_suppressed,
 	logout: m.audit_sentence_logout,
 	pending: m.audit_sentence_pending,
 	personal_email_notice_set: m.audit_sentence_personal_email_notice_set,
@@ -772,6 +773,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// are in `meta` and withheld from every consumer (`WITHHELD_META_KEYS`), so
 	// `reason` is the clause and the identity stays where it was put.
 	'staff.login_failed': { kind: 'staff', name: none, detail: 'reason' },
+	'staff.login_failures_suppressed': { kind: 'staff', name: none },
 	'staff.login.denied': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.login.succeeded': { kind: 'staff', name: none, detail: 'role' },
 	'staff.logout': { kind: 'staff', name: none },

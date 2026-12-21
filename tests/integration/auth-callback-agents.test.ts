@@ -454,6 +454,18 @@ describe('the sign-in callback and a person’s agents', () => {
 			expect((await after(who)).revokedAt).toBeNull();
 		});
 
+		// The exchange connects nobody when two rows share the address, so there
+		// is nothing it could have opened, and which row is the person's is a
+		// guess this refusal does not make.
+		it('when two rows share the address', async () => {
+			const shared = `shared-${randomUUID()}@fixture.example`;
+			const one = await person({ email: shared });
+			const two = await person({ email: shared });
+			expect(await refusedUnderNewSubject(one)).toMatchObject(refused('no_role'));
+			expect((await after(one)).revokedAt).toBeNull();
+			expect((await after(two)).revokedAt).toBeNull();
+		});
+
 		it('when the assertion grant is not offered', async () => {
 			const who = await person();
 			assertionGrant = false;

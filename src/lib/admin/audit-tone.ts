@@ -69,6 +69,9 @@ export const AUDIT_VERB_TONE = {
 	// An agent's pending action a person confirmed and that did not run.
 	failed: 'danger',
 	login_failed: 'danger',
+	// Failed sign-ins stopped being recorded for the hour: someone sent more
+	// than the allowance, and the record has a gap a review must see.
+	login_failures_suppressed: 'danger',
 	purged: 'danger',
 	// An agent's pending action a person turned down, or that lapsed.
 	rejected: 'danger',

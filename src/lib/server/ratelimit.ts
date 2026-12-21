@@ -36,7 +36,7 @@ export interface RateLimitResult {
 export async function consumeRateLimit(
 	db: Db,
 	input: { key: string; limit: number; windowSeconds: number; cost?: number }
-): Promise<RateLimitResult> {
+): Promise<RateLimitResult & { count: number }> {
 	// What this call spends: one, unless one request carries several units of
 	// what the limit counts (a batch of MCP messages, a list of invitations).
 	const cost = input.cost ?? 1;
@@ -66,7 +66,9 @@ export async function consumeRateLimit(
 	const row = rows[0];
 	if (!row) throw new Error('rate limit upsert returned no row');
 
-	return { allowed: row.count <= input.limit, retryAfterSeconds: row.retryAfter };
+	// `count` is the window's total after this call: the one caller whose cost
+	// carried it past the limit can tell it was the first refused.
+	return { allowed: row.count <= input.limit, retryAfterSeconds: row.retryAfter, count: row.count };
 }
 
 export interface SpendResult extends RateLimitResult {

@@ -15,7 +15,8 @@ export const SIGN_IN_FAILURES = {
 	no_role: 403,
 	scim_inactive: 403,
 	no_username: 403,
-	disabled: 403
+	disabled: 403,
+	throttled: 429
 } as const;
 
 export type SignInFailure = keyof typeof SIGN_IN_FAILURES;

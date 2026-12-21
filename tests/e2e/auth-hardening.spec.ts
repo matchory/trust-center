@@ -79,9 +79,10 @@ test('signing in again revokes the session held elsewhere', async ({ browser }) 
 });
 
 // Straight to the callback, so no flow cookie was ever set — the shape a
-// replayed or forged callback link arrives in. It belongs to no sign-in started
-// here, so there is no attempt to record, and anyone could send it without end.
-test('a callback with no flow cookie is refused and not recorded', async ({ page }) => {
+// replayed or forged callback link arrives in, and also that of a sign-in whose
+// cookies lapsed at the IdP. Recorded, within the allowances of what anyone can
+// send.
+test('a callback with no flow cookie is refused and recorded', async ({ page }) => {
 	const ua = `no-flow-${crypto.randomUUID()}`;
 	await page.setExtraHTTPHeaders({ 'user-agent': ua });
 
@@ -92,12 +93,29 @@ test('a callback with no flow cookie is refused and not recorded', async ({ page
 	await expect(page).toHaveURL(/\/auth\/sso\/failed\?reason=expired$/);
 	await expect(page.getByTestId('root-error-sign-in')).toBeVisible();
 
-	// Read after the refusal has arrived, so the absence is the server's answer.
 	const failures = await db
 		.select({ meta: auditEvent.meta })
 		.from(auditEvent)
 		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
-	expect(failures).toEqual([]);
+	expect(failures.map((row) => (row.meta as { reason?: string } | null)?.reason)).toEqual([
+		'state_mismatch'
+	]);
+});
+
+// Each start mints the flow cookies a callback needs to reach the IdP's token
+// endpoint, so one address may start only so many; past them it is told so,
+// and is not sent to the IdP.
+test('starting thirty-one sign-ins from one address refuses the last', async ({ request }) => {
+	for (let i = 0; i < 30; i++) {
+		const started = await request.get('/auth/sso/login', { maxRedirects: 0 });
+		expect(started.status()).toBe(303);
+		expect(started.headers()['location']).not.toMatch(/\/auth\/sso\/failed/);
+	}
+	const refused = await request.get('/auth/sso/login', { maxRedirects: 0 });
+	expect(refused.status()).toBe(303);
+	expect(refused.headers()['location']).toMatch(/\/auth\/sso\/failed\?reason=throttled$/);
+	const page = await request.get(refused.headers()['location']!);
+	expect(page.status()).toBe(429);
 });
 
 // An address gets a few recorded failures an hour; past them the callback still
@@ -207,10 +225,11 @@ test('a callback carrying only flow cookies another host could plant is refused 
 		.select({ meta: auditEvent.meta })
 		.from(auditEvent)
 		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
-	// The server reads only its `__Host-` names, so this is no sign-in started
-	// here, and records nothing.
+	// The server reads only its `__Host-` names, so the planted state is never
+	// compared, let alone exchanged.
+	const reasons = failures.map((row) => (row.meta as { reason?: string } | null)?.reason);
+	expect(reasons).toEqual(['state_mismatch']);
 	await expect(page).toHaveURL(/\/auth\/sso\/failed\?reason=expired$/);
-	expect(failures).toEqual([]);
 	expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain(
 		'__Host-tc_staff_session'
 	);

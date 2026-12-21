@@ -11,9 +11,15 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
  */
 const BASE = 'https://trust.example.com';
 
-// The identity provider refuses every code: what a replayed one meets.
+// The identity provider refuses every code: what a replayed one meets. A
+// sign-in starts without asking it for its discovery document.
 vi.mock('../../src/lib/server/auth/oidc', async (original) => ({
 	...(await original<typeof import('../../src/lib/server/auth/oidc')>()),
+	beginLogin: async () => ({
+		url: new URL('https://idp.example.com/authorize'),
+		state: 'state',
+		codeVerifier: 'verifier'
+	}),
 	completeLogin: async () => {
 		throw new Error('invalid_grant');
 	}
@@ -22,16 +28,31 @@ vi.mock('../../src/lib/server/auth/oidc', async (original) => ({
 /** A sign-in this browser started: the flow cookies, and their state in the URL. */
 const FLOW = { '__Host-tc_oidc_state': 'started', '__Host-tc_oidc_verifier': 'verifier' };
 
-async function allOpenFailures() {
+/** The allowance every address shares for one kind of failure, and a way to spend it. */
+async function shared(kind: 'open' | 'flow') {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const { rateLimit } = await import('../../src/lib/server/db/schema');
 	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
-	return { db: getDb(), rateLimit, key: rateLimitKey('sso-failure:open-all', 'all') };
+	const key = rateLimitKey(`sso-failure:${kind}-all`, 'all');
+	return {
+		exhaust: () => getDb().insert(rateLimit).values({ key, windowStart: new Date(), count: 1000 }),
+		clear: () => getDb().delete(rateLimit).where(eq(rateLimit.key, key))
+	};
+}
+
+/** Every `staff.login_failures_suppressed` event of `kind` written since `from`. */
+async function suppressed(kind: 'open' | 'flow', from: Date) {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const { auditEvent } = await import('../../src/lib/server/db/schema');
+	const rows = await getDb()
+		.select({ meta: auditEvent.meta, at: auditEvent.at })
+		.from(auditEvent)
+		.where(eq(auditEvent.action, 'staff.login_failures_suppressed'));
+	return rows.filter((row) => row.at >= from && (row.meta as { kind: string }).kind === kind);
 }
 
 afterEach(async () => {
-	const { db, rateLimit, key } = await allOpenFailures();
-	await db.delete(rateLimit).where(eq(rateLimit.key, key));
+	for (const kind of ['open', 'flow'] as const) await (await shared(kind)).clear();
 });
 
 beforeAll(() => {
@@ -124,18 +145,40 @@ describe('the sign-in callback’s failures', () => {
 	// anyone can send share one allowance besides.
 	it('that anyone can send stop being recorded past the allowance of all addresses', async () => {
 		const ua = `swarm-${randomUUID()}`;
-		const { db, rateLimit, key } = await allOpenFailures();
-		await db.insert(rateLimit).values({ key, windowStart: new Date(), count: 1000 });
+		const from = new Date(Date.now() - 1000);
+		await (await shared('open')).exhaust();
 
-		expect(await callback('error=access_denied', { address: address(), ua })).toMatchObject({
-			status: 303,
-			location: '/de/auth/sso/failed?reason=idp'
-		});
+		for (let i = 0; i < 3; i++) {
+			expect(await callback('error=access_denied', { address: address(), ua })).toMatchObject({
+				status: 303,
+				location: '/de/auth/sso/failed?reason=idp'
+			});
+		}
 		expect(await failures(ua)).toEqual([]);
+		// Once, at the first failure past it, so a review sees recording stop.
+		expect(await suppressed('open', from)).toEqual([
+			expect.objectContaining({ meta: { kind: 'open', limit: 1000 } })
+		]);
 
-		// What fails past the state check is still recorded.
+		// What fails past the state check has an allowance of its own.
 		await callback('code=stolen&state=started', { address: address(), ua, cookies: FLOW });
 		expect(await failures(ua)).toHaveLength(1);
+	});
+
+	// Flow cookies cost a sign-in start, but starts are only limited per
+	// address: past the allowance of all addresses, nothing more is recorded.
+	it('past the state check stop being recorded past the allowance of all addresses', async () => {
+		const ua = `flow-swarm-${randomUUID()}`;
+		const from = new Date(Date.now() - 1000);
+		await (await shared('flow')).exhaust();
+
+		for (let i = 0; i < 3; i++) {
+			expect(
+				await callback('code=stolen&state=started', { address: address(), ua, cookies: FLOW })
+			).toMatchObject({ status: 303, location: '/de/auth/sso/failed?reason=exchange' });
+		}
+		expect(await failures(ua)).toEqual([]);
+		expect(await suppressed('flow', from)).toHaveLength(1);
 	});
 
 	// Cut by UTF-16 unit, the emoji at the boundary leaves half a surrogate
@@ -180,23 +223,60 @@ describe('the sign-in callback’s failures', () => {
 		expect(meta.errorDescription).toBe('d'.repeat(256));
 	});
 
-	it('are not recorded for a callback no sign-in here started', async () => {
+	// Cookies that lapsed at the IdP and a code pushed into a browser that
+	// never started a sign-in look the same: both are recorded, within the
+	// allowances of what anyone can send.
+	it('are recorded for a callback with no flow cookie, as with another state', async () => {
 		const ua = `no-flow-${randomUUID()}`;
 
 		expect(await callback('code=forged&state=forged', { address: address(), ua })).toMatchObject({
 			status: 303,
 			location: '/de/auth/sso/failed?reason=expired'
 		});
-		expect(await failures(ua)).toEqual([]);
-
-		// One that did start here, and came back with another state, is.
 		await callback('code=forged&state=older', {
 			address: address(),
 			ua,
 			cookies: { '__Host-tc_oidc_state': 'newer', '__Host-tc_oidc_verifier': 'verifier' }
 		});
 		expect((await failures(ua)).map((row) => (row.meta as { reason: string }).reason)).toEqual([
+			'state_mismatch',
 			'state_mismatch'
 		]);
+	});
+});
+
+describe('starting a sign-in', () => {
+	async function start(from: string) {
+		const { GET } = await import('../../src/routes/auth/sso/login/+server');
+		const url = new URL(`${BASE}/auth/sso/login`);
+		try {
+			await GET({
+				url,
+				request: new Request(url),
+				cookies: { get: () => undefined, set: () => {}, delete: () => {} },
+				locals: { locale: 'de' },
+				getClientAddress: () => from
+			} as never);
+			throw new Error('a sign-in start answers by redirecting');
+		} catch (thrown) {
+			return thrown as { status: number; location: string };
+		}
+	}
+
+	// Each start mints the cookies that let a callback reach the IdP's token
+	// endpoint, so one address may start only so many.
+	it('is refused past thirty in ten minutes from one address, without the IdP', async () => {
+		const from = address();
+		for (let i = 0; i < 30; i++) {
+			expect(await start(from)).toMatchObject({
+				status: 303,
+				location: 'https://idp.example.com/authorize'
+			});
+		}
+		expect(await start(from)).toMatchObject({
+			status: 303,
+			location: '/de/auth/sso/failed?reason=throttled'
+		});
+		expect(await start(address())).toMatchObject({ location: 'https://idp.example.com/authorize' });
 	});
 });

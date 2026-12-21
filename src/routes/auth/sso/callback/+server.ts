@@ -38,21 +38,22 @@ import { type SignInFailure, signInFailedPath } from '#lib/server/auth/sign-in-f
 
 /**
  * How many failures are recorded an hour; see `recordFailure`. Two kinds, each
- * with an allowance per client address of its own, so that one kind cannot
- * use up the record of the other:
+ * with allowances of its own, so that one kind cannot use up the record of
+ * the other:
  *
- * - `open`: an IdP error or a state that does not match. Anyone can send these
- *   with nothing, so they also share one allowance across every address, or a
- *   routed IPv6 /48 (65,536 /64s) writes hundreds of thousands of rows an hour.
+ * - `open`: an IdP error or a state that does not match, which anyone can send
+ *   with nothing.
  * - `flow`: what fails past the state check, a code that does not exchange or
- *   claims that are missing. Each costs the caller a fresh sign-in started at
- *   `/auth/sso/login` and, for an exchange, a round trip to the IdP. There is
- *   no shared allowance, so a flood elsewhere cannot hide a replayed code:
- *   hiding one's own failure behind one's own junk means first writing the
- *   junk, from the same address, into the record.
+ *   claims that are missing. Each costs the caller a sign-in started at
+ *   `/auth/sso/login`, which is itself limited per address.
+ *
+ * Each kind has an allowance per client address and one shared by every
+ * address, since a routed IPv6 /48 is 65,536 /64s. The first failure past a
+ * shared allowance in its hour writes one `staff.login_failures_suppressed`
+ * event instead, so a review sees that recording stopped, and when.
  */
 const RECORDED_PER_ADDRESS = { open: 10, flow: 30 } as const;
-const OPEN_RECORDED_IN_ALL = 1000;
+const RECORDED_IN_ALL = { open: 1000, flow: 1000 } as const;
 /** An OAuth error code is a short token (RFC 6749 §4.1.2.1). */
 const MAX_IDP_ERROR_LENGTH = 64;
 const MAX_IDP_ERROR_DESCRIPTION_LENGTH = 256;
@@ -86,8 +87,8 @@ export const GET: RequestHandler = async (event) => {
 	 *
 	 * Anyone can call this URL with no session at all, and the log is never
 	 * pruned and is copied to the audit sink, so only so many failures an hour
-	 * are recorded (`RECORDED_PER_ADDRESS`) and the rest are only answered:
-	 * nobody may write to the log without end.
+	 * are recorded (`RECORDED_PER_ADDRESS`, `RECORDED_IN_ALL`) and the rest are
+	 * only answered: nobody may write to the log without end.
 	 */
 	async function recordFailure(
 		reason: keyof typeof FAILURE_KIND,
@@ -102,13 +103,22 @@ export const GET: RequestHandler = async (event) => {
 		if (!own.allowed) return;
 		// Counted only for what an address was allowed, so one address over its
 		// own allowance does not spend everyone's.
-		if (kind === 'open') {
-			const all = await consumeRateLimit(db, {
-				key: rateLimitKey('sso-failure:open-all', 'all'),
-				limit: OPEN_RECORDED_IN_ALL,
-				windowSeconds: 3600
-			});
-			if (!all.allowed) return;
+		const all = await consumeRateLimit(db, {
+			key: rateLimitKey(`sso-failure:${kind}-all`, 'all'),
+			limit: RECORDED_IN_ALL[kind],
+			windowSeconds: 3600
+		});
+		if (!all.allowed) {
+			// Exactly one caller sees the count step past the limit: the upsert
+			// that counts is one statement.
+			if (all.count === RECORDED_IN_ALL[kind] + 1) {
+				await recordEvent(db, {
+					action: 'staff.login_failures_suppressed',
+					actor: { type: 'system', id: null },
+					meta: { kind, limit: RECORDED_IN_ALL[kind] }
+				});
+			}
+			return;
 		}
 		await recordEvent(db, {
 			action: 'staff.login_failed',
@@ -162,10 +172,9 @@ export const GET: RequestHandler = async (event) => {
 
 	const state = cookies.get(OIDC_STATE_COOKIE);
 	const codeVerifier = cookies.get(OIDC_VERIFIER_COOKIE);
-	const returnCookie = cookies.get(OIDC_RETURN_COOKIE);
 	// Checked again here, not trusted from the login's check: the cookie is the
 	// browser's to send, and only a console path may come back out of it.
-	const returnTo = safeReturnPath(returnCookie ?? null);
+	const returnTo = safeReturnPath(cookies.get(OIDC_RETURN_COOKIE) ?? null);
 
 	cookies.delete(OIDC_STATE_COOKIE, OIDC_FLOW_COOKIE_OPTIONS);
 	cookies.delete(OIDC_VERIFIER_COOKIE, OIDC_FLOW_COOKIE_OPTIONS);
@@ -177,13 +186,12 @@ export const GET: RequestHandler = async (event) => {
 	// click, another tab) overwrites the cookie, and the first tab's callback
 	// then lands here: an expired attempt, not a fault.
 	//
-	// A callback with no flow cookie at all belongs to no sign-in this browser
-	// started here: a link followed or a request made by hand. It is answered
-	// and not recorded, as there is no attempt to record.
+	// A callback with no flow cookie at all is recorded too. Its cookies may
+	// have lapsed while the person was at the IdP, or a code may have been
+	// pushed into a browser that never started a sign-in, and the request
+	// cannot tell which; it is recorded within the `open` allowances.
 	if (!state || !codeVerifier || url.searchParams.get('state') !== state) {
-		if (state !== undefined || codeVerifier !== undefined || returnCookie !== undefined) {
-			await recordFailure('state_mismatch');
-		}
+		await recordFailure('state_mismatch');
 		fail('expired');
 	}
 
@@ -267,9 +275,10 @@ export const GET: RequestHandler = async (event) => {
 		// the row still holds.
 		//
 		// When no row has the subject (the IdP issued a new one for the same
-		// person), the rows an assertion exchange would find for the address are
-		// closed instead, and only those: the address passes the exchange's own
-		// checks (`exchangeAddress`), with the exchange offered at all. An
+		// person), the row an assertion exchange would find for the address is
+		// closed instead, on the exchange's own terms: the exchange offered at
+		// all, the address passing its checks (`exchangeAddress`), and exactly
+		// one row having it, since the exchange connects nobody when two do. An
 		// address the IdP marks as unverified closes nothing, and neither does
 		// one it says anything but "verified" about: on an IdP that lets a person
 		// edit their own address, one with no role could otherwise end an
@@ -282,15 +291,15 @@ export const GET: RequestHandler = async (event) => {
 			.where(eq(staffUser.oidcSub, sub));
 		const address = assertionGrantOffered() ? exchangeAddress(email) : null;
 		const verified = claims.email_verified === undefined || claims.email_verified === true;
-		const known =
-			bySubject.length > 0
-				? bySubject
-				: address && 'email' in address && verified
-					? await db
-							.select({ id: staffUser.id })
-							.from(staffUser)
-							.where(staffWithAddress(address.email))
-					: [];
+		const byAddress =
+			bySubject.length === 0 && address && 'email' in address && verified
+				? await db
+						.select({ id: staffUser.id })
+						.from(staffUser)
+						.where(staffWithAddress(address.email))
+						.limit(2)
+				: [];
+		const known = bySubject.length > 0 ? bySubject : byAddress.length === 1 ? byAddress : [];
 		for (const person of known) {
 			await revokeAllStaffSessions(db, person.id);
 			await refuseAgents(person.id, 'no_role');

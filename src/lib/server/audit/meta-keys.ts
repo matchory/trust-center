@@ -577,6 +577,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `WITHHELD_META_KEYS`, so no consumer of the read API or of event egress
 	// ever sees them. Same for `errorDescription`.
 	'staff.login_failed': ['reason', 'error', 'errorDescription', 'hasSub', 'hasEmail'],
+	// The hour's shared allowance for one kind of failed sign-in ran out, and
+	// those past it are not recorded. Configuration, no personal data.
+	'staff.login_failures_suppressed': ['kind', 'limit'],
 	'staff.login.denied': ['oidcSub', 'email', 'groups', 'reason', 'role'],
 	'staff.login.succeeded': ['role'],
 	'staff.logout': [],
