@@ -12,6 +12,7 @@ import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { getStorage, StorageObjectNotFound } from '../storage';
 import { withSpan } from '../telemetry';
 import { loadPdfWithinBounds, pdfInflatedMax, PdfInflationRefused } from '../pdf/inflation';
+import { heldBody, slotPool } from './slots';
 import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
@@ -28,6 +29,19 @@ import { publishedDocument } from '../content/documents';
  * decision about what a requester session may reach, not a refactor.
  */
 export const GATED_TIERS = ['request', 'nda'] as const satisfies readonly DocumentTier[];
+
+/**
+ * How many watermarked single downloads one process reads, stamps and sends at
+ * once. Each buffers the stored file and builds a stamped copy beside it, which
+ * for a large PDF is seconds of CPU and hundreds of megabytes (`MAX_PDF_PAGES`
+ * in docs/self-hosting.md), and the hourly rate limit bounds how many a person
+ * asks for, not how many arrive together.
+ * Per process for `BUNDLE_CONCURRENCY`'s reason: memory is per process. Past
+ * it the answer is 503 with a short Retry-After, as stamping takes seconds.
+ */
+export const STAMP_CONCURRENCY = 4;
+const STAMP_RETRY_AFTER_SECONDS = 10;
+export const claimStampSlot = slotPool(STAMP_CONCURRENCY);
 
 /**
  * The single mediated path out of storage (spec §6.5). Everything a caller can
@@ -86,31 +100,42 @@ export async function serveDocumentFile(
 		// whether this file id exists.
 		if (!requester) error(404, 'Not found');
 
-		const file = await deliverGatedFile(db, {
-			fileId: params.fileId,
-			requester,
-			locale: locals.locale,
-			tiers
-		});
-		if (!file) error(404, 'Not found');
+		// Claimed before the file is read: the read buffers the whole object and
+		// the stamp builds a second copy, which is what the slot bounds. Kept
+		// until the stamped copy has been read or given up, as a bundle's is.
+		const release = claimStampSlot();
+		if (!release) {
+			event.setHeaders({ 'retry-after': String(STAMP_RETRY_AFTER_SECONDS) });
+			error(503, 'Busy');
+		}
 
-		await recordDownload(db, file, {
-			requesterId: requester.id,
-			ip,
-			ua: request.headers.get('user-agent'),
-			watermarked: true
-		});
+		let body: ReadableStream<Uint8Array> | undefined;
+		try {
+			const file = await deliverGatedFile(db, {
+				fileId: params.fileId,
+				requester,
+				locale: locals.locale,
+				tiers
+			});
+			if (!file) error(404, 'Not found');
 
-		return fileResponse(file, {
-			// pdf-lib types its output as `Uint8Array<ArrayBufferLike>`, while
-			// `BodyInit` admits only ArrayBuffer-backed views. pdf-lib never
-			// allocates in a SharedArrayBuffer, so this narrows rather than
-			// suppresses — and it avoids copying the whole file again.
-			body: file.bytes as Uint8Array<ArrayBuffer>,
-			// The *stamped* length. Sending the stored size would truncate
-			// every watermarked download at the byte the original ended.
-			contentLength: file.bytes.byteLength
-		});
+			await recordDownload(db, file, {
+				requesterId: requester.id,
+				ip,
+				ua: request.headers.get('user-agent'),
+				watermarked: true
+			});
+
+			body = heldBody(file.bytes, release);
+			return fileResponse(file, {
+				body,
+				// The *stamped* length. Sending the stored size would truncate
+				// every watermarked download at the byte the original ended.
+				contentLength: file.bytes.byteLength
+			});
+		} finally {
+			if (!body) release();
+		}
 	}
 
 	const row = await findFile(db, params.fileId, tiers);

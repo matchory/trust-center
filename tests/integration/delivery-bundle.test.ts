@@ -549,13 +549,13 @@ describe('bundleReadyDocuments', () => {
  * goes back: once, when the last byte has been handed over, when the reader
  * gives up, or when the deadline passes with the archive still unread.
  */
-describe('archiveBody', () => {
+describe('heldBody', () => {
 	const bytes = Uint8Array.from({ length: 200 * 1024 }, (_, index) => index % 251);
 
 	it('hands the archive out a piece at a time and frees the slot with the last', async () => {
-		const { archiveBody } = await import('../../src/lib/server/delivery/bundle');
+		const { heldBody } = await import('../../src/lib/server/delivery/slots');
 		const release = vi.fn();
-		const reader = archiveBody(bytes, release).getReader();
+		const reader = heldBody(bytes, release).getReader();
 
 		const first = await reader.read();
 		expect(first.value!.byteLength).toBe(64 * 1024);
@@ -573,9 +573,9 @@ describe('archiveBody', () => {
 	});
 
 	it('frees the slot when the reader gives up', async () => {
-		const { archiveBody } = await import('../../src/lib/server/delivery/bundle');
+		const { heldBody } = await import('../../src/lib/server/delivery/slots');
 		const release = vi.fn();
-		const reader = archiveBody(bytes, release).getReader();
+		const reader = heldBody(bytes, release).getReader();
 		await reader.read();
 		expect(release).not.toHaveBeenCalled();
 
@@ -584,9 +584,9 @@ describe('archiveBody', () => {
 	});
 
 	it('fails the download and frees the slot when the deadline passes unread', async () => {
-		const { archiveBody } = await import('../../src/lib/server/delivery/bundle');
+		const { heldBody } = await import('../../src/lib/server/delivery/slots');
 		const release = vi.fn();
-		const reader = archiveBody(bytes, release, 20).getReader();
+		const reader = heldBody(bytes, release, 20).getReader();
 		await reader.read();
 		expect(release).not.toHaveBeenCalled();
 
@@ -597,8 +597,8 @@ describe('archiveBody', () => {
 	});
 
 	it('allows a slow line the time the ceiling needs, and a small archive far less', async () => {
-		const { BUNDLE_MAX_BYTES, sendDeadlineMs } =
-			await import('../../src/lib/server/delivery/bundle');
+		const { BUNDLE_MAX_BYTES } = await import('../../src/lib/server/delivery/bundle');
+		const { sendDeadlineMs } = await import('../../src/lib/server/delivery/slots');
 		// 1 Mbit/s plus half a minute: about 28 minutes at the ceiling.
 		expect(sendDeadlineMs(BUNDLE_MAX_BYTES)).toBe(30_000 + (BUNDLE_MAX_BYTES / 125_000) * 1000);
 		expect(sendDeadlineMs(5 * 1024 * 1024)).toBeLessThan(75_000);

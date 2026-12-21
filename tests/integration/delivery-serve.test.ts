@@ -139,6 +139,8 @@ describe('the delivery span', () => {
 		);
 
 		expect(response.status).toBe(200);
+		// Read, so the download's slot is not held until its deadline.
+		await response.arrayBuffer();
 
 		const deliver = spans().find((span) => span.name === 'document deliver');
 		const watermark = spans().find((span) => span.name === 'document watermark');
@@ -272,5 +274,98 @@ describe('a stored file past the upload bound', () => {
 			.where(and(eq(auditEvent.action, 'document.downloaded'), eq(auditEvent.subjectId, fileId)));
 		expect(events).toHaveLength(0);
 		expect(spans().find((span) => span.name === 'document watermark')).toBeUndefined();
+	});
+});
+
+describe('watermarked downloads at once', () => {
+	async function holder() {
+		const { getDb } = await import('../../src/lib/server/db/instance');
+		const { createGrant } = await import('../../src/lib/server/access/grants');
+		const db = getDb();
+		const { fileId, documentId } = await seedFile('request');
+		const requesterId = await seedRequester(db, { email: `busy-${randomUUID()}@acme.example` });
+		await createGrant(db, {
+			requesterId,
+			requestId: null,
+			documentIds: [documentId],
+			tiers: [],
+			groupIds: [],
+			termDays: 30,
+			expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+			acceptanceDueAt: null
+		});
+		return {
+			fileId,
+			requester: { id: requesterId, email: 'b@acme.example', name: 'B', company: 'Acme' }
+		};
+	}
+
+	async function get(
+		input: Awaited<ReturnType<typeof holder>>,
+		setHeaders?: (headers: Record<string, string>) => void
+	) {
+		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
+		return serveDocumentFile(
+			fakeRequestEvent({
+				params: { fileId: input.fileId },
+				locals: { locale: 'de', requester: input.requester },
+				// Its own address, so the hourly limit is not what refuses.
+				clientAddress: `198.51.100.${Math.floor(Math.random() * 250) + 1}`,
+				setHeaders
+			}),
+			{ tiers: ['request'], gated: true }
+		);
+	}
+
+	/** Whether every slot is free: a slot leaked by any path leaves one short. */
+	async function allFree(): Promise<boolean> {
+		const { STAMP_CONCURRENCY, claimStampSlot } =
+			await import('../../src/lib/server/delivery/serve');
+		const held = Array.from({ length: STAMP_CONCURRENCY }, () => claimStampSlot());
+		for (const release of held) release?.();
+		return held.every(Boolean);
+	}
+
+	it('answers 503 with a Retry-After while every slot is held, and serves again after', async () => {
+		const { STAMP_CONCURRENCY, claimStampSlot } =
+			await import('../../src/lib/server/delivery/serve');
+		const file = await holder();
+
+		const held = Array.from({ length: STAMP_CONCURRENCY }, () => claimStampSlot());
+		const headers: Record<string, string> = {};
+		try {
+			expect(held.every(Boolean)).toBe(true);
+			await expect(get(file, (set) => Object.assign(headers, set))).rejects.toMatchObject({
+				status: 503
+			});
+			expect(Number(headers['retry-after'])).toBeGreaterThan(0);
+		} finally {
+			for (const release of held) release?.();
+		}
+
+		const response = await get(file);
+		expect(response.status).toBe(200);
+		await response.arrayBuffer();
+		expect(await allFree()).toBe(true);
+	});
+
+	it('keeps its slot until the stamped copy has been read', async () => {
+		const { STAMP_CONCURRENCY } = await import('../../src/lib/server/delivery/serve');
+		const file = await holder();
+
+		const unread = [];
+		for (let slot = 0; slot < STAMP_CONCURRENCY; slot++) unread.push(await get(file));
+		await expect(get(file)).rejects.toMatchObject({ status: 503 });
+
+		for (const response of unread) await response.arrayBuffer();
+		expect(await allFree()).toBe(true);
+	});
+
+	it('frees its slot when the download is refused', async () => {
+		const file = await holder();
+
+		await expect(get({ ...file, fileId: randomUUID() })).rejects.toMatchObject({ status: 404 });
+
+		expect(await allFree()).toBe(true);
 	});
 });

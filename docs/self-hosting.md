@@ -931,6 +931,14 @@ address may search 60 times a minute. The results page is marked `noindex` and
 `robots.txt` disallows it, so search engines do not index it, and it sets no
 cookie.
 
+### Watermarked downloads
+
+A signed-in visitor's single download is read into memory and watermarked for
+them before it is sent. Each container watermarks and sends at most four at a
+time; a fifth request in that moment is answered `503 Service Unavailable` with
+`Retry-After: 10`. A download that is not read gives its place up after the time
+a 1 Mbit/s line needs for it plus half a minute, as an archive does below.
+
 ### "Download all"
 
 A signed-in visitor with two or more ready documents can download them as one

@@ -4,12 +4,12 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
-	archiveBody,
 	bundlePublicDocuments,
 	claimPublicPackSlot,
 	publicPackFiles
 } from '#lib/server/delivery/bundle.ts';
 import { fileResponse } from '#lib/server/delivery/serve.ts';
+import { heldBody } from '#lib/server/delivery/slots.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
@@ -43,7 +43,7 @@ export const POST: RequestHandler = async (event) => {
 
 	// The slot goes back here only when there is no archive to send. One that
 	// was built keeps it until the response has been read or given up, inside
-	// `archiveBody`: anyone can ask for the pack and not read the answer.
+	// `heldBody`: anyone can ask for the pack and not read the answer.
 	let bundle;
 	try {
 		bundle = await bundlePublicDocuments(db, {
@@ -58,7 +58,7 @@ export const POST: RequestHandler = async (event) => {
 
 	return fileResponse(
 		{ contentType: 'application/zip', filename: bundle.filename },
-		{ body: archiveBody(bundle.bytes, release), contentLength: bundle.bytes.byteLength }
+		{ body: heldBody(bundle.bytes, release), contentLength: bundle.bytes.byteLength }
 	);
 };
 
