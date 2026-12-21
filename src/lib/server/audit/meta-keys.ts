@@ -540,7 +540,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'nda_template.created': ['name', 'slug'],
 	'nda_template.updated': ['name', 'slug'],
 	'nda_template.translation.updated': ['name', 'locales'],
-	'nda_template_version.created': ['version'],
+	'nda_template_version.created': ['version', 'copiedFrom'],
 	'nda_template_version.updated': ['locales', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'nda_template_version.published': ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'nda_template_version.retired': ['version', 'confirmedVia', 'confirmedBy', 'pendingActionId'],

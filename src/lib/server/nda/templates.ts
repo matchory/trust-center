@@ -241,6 +241,29 @@ export async function publishVersion(
 }
 
 /**
+ * The one answer to "which version is in force": of the published, unretired
+ * versions, newest `effective_from` first, the first with a body in every
+ * enabled locale (§5.2). `effectiveVersion` decides what a requester signs and
+ * the console says what is in force; both read it here, so the two can never
+ * name different versions. `blocked` is what the newest candidate lacks when
+ * none is complete, so a page can name it.
+ */
+function versionInForce<V extends { id: string }>(
+	candidatesNewestFirst: readonly V[],
+	localesByVersion: Map<string, readonly { locale: string }[]>,
+	locales: readonly string[]
+): { winner: V | null; blocked: string[] } {
+	let blocked: string[] = [];
+	for (const candidate of candidatesNewestFirst) {
+		const found = new Set((localesByVersion.get(candidate.id) ?? []).map((row) => row.locale));
+		const missing = locales.filter((locale) => !found.has(locale));
+		if (missing.length === 0) return { winner: candidate, blocked: [] };
+		if (blocked.length === 0) blocked = missing;
+	}
+	return { winner: null, blocked };
+}
+
+/**
  * The version a requester would be shown right now: published, in force, not
  * retired, and complete in every enabled locale.
  *
@@ -284,10 +307,7 @@ export async function effectiveVersion(
 
 	const localesByVersion = groupByKey(present, (row) => row.versionId);
 
-	const winner = candidates.find((candidate) => {
-		const found = new Set((localesByVersion.get(candidate.id) ?? []).map((row) => row.locale));
-		return locales.every((locale) => found.has(locale));
-	});
+	const { winner } = versionInForce(candidates, localesByVersion, locales);
 
 	if (!winner) return null;
 
@@ -327,7 +347,9 @@ export async function listTemplates(
 					isNull(ndaTemplateVersion.retiredAt),
 					lte(ndaTemplateVersion.effectiveFrom, sql`now()`)
 				)
-			),
+			)
+			// Newest publication first, as `effectiveVersion` reads them.
+			.orderBy(desc(ndaTemplateVersion.effectiveFrom)),
 		db
 			.select({ versionId: ndaTemplateBody.versionId, locale: ndaTemplateBody.locale })
 			.from(ndaTemplateBody)
@@ -340,30 +362,15 @@ export async function listTemplates(
 	const localeRows = groupByKey(bodies, (row) => row.versionId);
 
 	return rows.map((row) => {
-		// Completeness decides effectiveness here exactly as it does in
-		// `effectiveVersion`. Reporting the highest *published* version instead
-		// would have this page say "version 3 effective" while the click-through
-		// refuses to render it — which is the invisible failure §5.2 exists to
-		// prevent, and the admin list is where it has to become visible.
-		const candidates = (versionRows.get(row.id) ?? []).sort((a, b) => b.version - a.version);
-
-		let effectiveVersionNumber: number | null = null;
-		let blockedLocales: string[] = [];
-
-		for (const candidate of candidates) {
-			const have = new Set((localeRows.get(candidate.id) ?? []).map((entry) => entry.locale));
-			const missing = locales.filter((locale) => !have.has(locale));
-
-			if (missing.length === 0) {
-				effectiveVersionNumber = candidate.version;
-				blockedLocales = [];
-				break;
-			}
-
-			// Remember the newest blocked candidate, so the page can name what is
-			// missing rather than only saying there is nothing effective.
-			if (blockedLocales.length === 0) blockedLocales = missing;
-		}
+		// The version `effectiveVersion` puts in force, by the same helper: a
+		// page saying "version 3 in force" while the click-through renders
+		// version 2 is the invisible failure §5.2 exists to prevent.
+		const { winner, blocked: blockedLocales } = versionInForce(
+			versionRows.get(row.id) ?? [],
+			localeRows,
+			locales
+		);
+		const effectiveVersionNumber = winner?.version ?? null;
 
 		return {
 			id: row.id,

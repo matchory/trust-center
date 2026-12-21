@@ -322,12 +322,13 @@ export const createAgreementVersion = defineOperation({
 	name: 'agreements.create_version',
 	title: 'Create agreement version',
 	summary:
-		'Start the next version of an agreement template, numbered after the highest so far, as an empty draft.',
+		'Start the next version of an agreement template, numbered after the highest so far, as a draft: empty, or with the text of copyFrom, a version of the same agreement.',
 	role: 'admin',
 	scope: 'content:write',
-	// A draft is shown to nobody until it is published.
+	// A draft is shown to nobody until it is published, whatever text it
+	// starts with.
 	agent: 'allowed',
-	input: z.object({ templateId: z.string().uuid() }),
+	input: z.object({ templateId: z.string().uuid(), copyFrom: z.string().uuid().optional() }),
 	output: z.object({ versionId: z.string(), version: z.number() }),
 	run: async (ctx, input) => {
 		// `createVersion` locks the template row but does not ask whether it
@@ -338,11 +339,47 @@ export const createAgreementVersion = defineOperation({
 			.from(ndaTemplate)
 			.where(eq(ndaTemplate.id, input.templateId));
 		if (!template) throw new OpError('not_found');
+
+		// The version a draft starts from must be this agreement's: another's text
+		// copied in would read as this agreement's own history.
+		let source: { id: string; version: number } | undefined;
+		if (input.copyFrom) {
+			[source] = await ctx.db
+				.select({ id: ndaTemplateVersion.id, version: ndaTemplateVersion.version })
+				.from(ndaTemplateVersion)
+				.where(
+					and(
+						eq(ndaTemplateVersion.id, input.copyFrom),
+						eq(ndaTemplateVersion.templateId, input.templateId)
+					)
+				);
+			if (!source) {
+				throw new OpError('invalid', {
+					field: 'copyFrom',
+					detail: 'not a version of this agreement'
+				});
+			}
+		}
+
 		const created = await createVersion(ctx.db, input.templateId);
+		if (source) {
+			// Copied as stored, hash included: the bytes are the same bytes, and
+			// the subset check they passed is the one they would pass again.
+			const bodies = await ctx.db
+				.select()
+				.from(ndaTemplateBody)
+				.where(eq(ndaTemplateBody.versionId, source.id));
+			if (bodies.length > 0) {
+				await ctx.db
+					.insert(ndaTemplateBody)
+					.values(bodies.map((body) => ({ ...body, versionId: created.versionId })));
+			}
+		}
 		await recordEvent(ctx.db, {
 			action: 'nda_template_version.created',
 			...audited(ctx, 'nda_template_version', created.versionId),
-			meta: { version: created.version }
+			// The version number its text came from, null for an empty draft.
+			meta: { version: created.version, copiedFrom: source?.version ?? null }
 		});
 		return created;
 	}
@@ -498,6 +535,9 @@ export const setAgreementBody = defineOperation({
 		if (row.firstAcceptedAt) {
 			throw new OpError('precondition', { field: 'body', detail: 'immutable' });
 		}
+		// No text in the call changes nothing, so the append-only log records
+		// nothing either: an empty save is not an edit.
+		if (submitted.length === 0) return versionShape(ctx.db, row.templateId, input.versionId);
 
 		for (const entry of submitted) {
 			try {

@@ -52,7 +52,7 @@ afterAll(async () => {
 });
 
 async function post(
-	action: 'publish' | 'retire' | 'saveBody',
+	action: 'publish' | 'retire' | 'save',
 	templateId: string,
 	versionId: string,
 	fields: Record<string, string>
@@ -144,7 +144,7 @@ it('a text past the bound is refused on the body, naming its locale, and writes 
 	const { templateId, versionId, updatedAt } = await seedVersion(false);
 
 	expect(
-		await post('saveBody', templateId, versionId, {
+		await post('save', templateId, versionId, {
 			expectedUpdatedAt: updatedAt.toISOString(),
 			'body.de': '# NDA\n\nNeu.',
 			'body.en': `# NDA\n\n${'x'.repeat(200_001)}`

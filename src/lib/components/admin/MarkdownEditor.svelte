@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	// Type-only, so nothing from `@milkdown/*` reaches the bundle from here —
 	// the value imports below are dynamic on purpose (§10.4).
 	import type { Editor } from '@milkdown/core';
@@ -8,8 +8,16 @@
 		name,
 		value = '',
 		readonly = false,
-		testId
-	}: { name: string; value?: string; readonly?: boolean; testId?: string } = $props();
+		testId,
+		onchange
+	}: {
+		name: string;
+		value?: string;
+		readonly?: boolean;
+		testId?: string;
+		/** Every new text, from typing, an import or a script: the page's live preview. */
+		onchange?: (markdown: string) => void;
+	} = $props();
 
 	// The textarea is the form's field and the editor's mirror. Keeping it means
 	// `?/saveBody` never learns that the editor exists — the POST shape is the
@@ -34,10 +42,23 @@
 	 */
 	let writtenFromOutside = false;
 
+	/**
+	 * The editor's document reached the field: tell the page, then let the save
+	 * bar re-read the form. Milkdown's update is debounced past the keystroke's
+	 * own `input` event, which the bar read while the field still held the text
+	 * before it; the event is the host's, since one from the field would read
+	 * as a script having written it.
+	 */
+	function changed(): void {
+		onchange?.(markdown);
+		void tick().then(() => host?.dispatchEvent(new Event('input', { bubbles: true })));
+	}
+
 	/** Called from the page when an import returns a new body for this locale. */
 	export function setMarkdown(next: string): void {
 		markdown = next;
 		writtenFromOutside = false;
+		changed();
 		// Replacing the document from outside means tearing the editor down and
 		// building it again: ProseMirror owns its DOM and there is no supported
 		// way to swap a document under it without losing the selection anyway.
@@ -82,6 +103,7 @@
 				ctx.get(listenerCtx).markdownUpdated((_, next) => {
 					markdown = next;
 					writtenFromOutside = false;
+					changed();
 				});
 			})
 			.use(listener)
@@ -185,5 +207,8 @@
 		{name}
 		hidden
 		bind:value={markdown}
-		oninput={() => (writtenFromOutside = true)}></textarea>
+		oninput={(event) => {
+			writtenFromOutside = true;
+			onchange?.(event.currentTarget.value);
+		}}></textarea>
 {/if}

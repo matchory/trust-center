@@ -1,58 +1,130 @@
 import { expect, test } from './fixtures';
-import { draftVersion, fillBody, gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import {
+	createVersion,
+	draftVersion,
+	fillBody,
+	gotoAdmin,
+	importBody,
+	publishVersion,
+	signInAsAdmin,
+	submitAndWait
+} from '../helpers/admin';
 import { docxWith } from '../helpers/docx';
 import { awaitHydration } from '../helpers/hydration';
 
-test('an operator creates an agreement and names it in both locales', async ({ page }) => {
+test('an operator creates an agreement in the editor and names it in both locales', async ({
+	page
+}) => {
 	await signInAsAdmin(page);
 
 	const stamp = Date.now();
 	await gotoAdmin(page, '/admin/agreements/new');
 	await page.getByTestId('agreement-name').fill(`Gegenseitige Geheimhaltung ${stamp}`);
-	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
+	// The create page is the editor, and its save says it creates.
+	await expect(page.getByTestId('save-bar-save')).toHaveText('Anlegen');
+	await submitAndWait(page, 'save-bar-save', '/admin/agreements/new');
 
 	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
-	// The name given on create is the German one, and the address is made from it.
+	await awaitHydration(page);
+	// The name given on create is the German one, and the identifier is made from it.
 	await expect(page.getByTestId('agreement-name-de')).toHaveValue(
 		`Gegenseitige Geheimhaltung ${stamp}`
 	);
-	await expect(page.locator('input[name="slug"]')).toHaveValue(
+	await expect(page.getByTestId('agreement-identifier')).toHaveText(
 		`gegenseitige-geheimhaltung-${stamp}`
 	);
 
+	await page.getByTestId('locale-tab-en').click();
 	await page.getByTestId('agreement-name-en').fill('Mutual NDA');
-	await submitAndWait(page, 'agreement-save-translations', '?/saveTranslations');
+	await expect(page.getByTestId('save-bar-changes')).toContainText('Name (English)');
+	// Never "publish": the names reach requesters only through a version.
+	await expect(page.getByTestId('save-bar-save')).toHaveText('Speichern');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
+
+	await gotoAdmin(page, page.url());
+	await expect(page.getByTestId('agreement-name-en')).toHaveValue('Mutual NDA');
 
 	await gotoAdmin(page, '/admin/agreements');
 	await expect(page.getByText(`Gegenseitige Geheimhaltung ${stamp}`)).toBeVisible();
 });
 
-test('a description without its name is refused under the name, not dropped', async ({ page }) => {
+test('a description without its name is refused under the name, and nothing is saved', async ({
+	page
+}) => {
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/admin/agreements/new');
 	await page.getByTestId('agreement-name').fill(`nameless-${Date.now()}`);
-	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
+	await submitAndWait(page, 'save-bar-save', '/admin/agreements/new');
 	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
 	await awaitHydration(page);
+	const url = page.url();
 
 	await page.getByTestId('agreement-name-de').fill('Geheimhaltung');
+	await page.getByTestId('locale-tab-en').click();
 	await page.getByTestId('agreement-description-en').fill('Both parties keep it secret.');
-	await submitAndWait(page, 'agreement-save-translations', '?/saveTranslations');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 
-	await expect(page.getByTestId('agreement-name-required-en')).toBeVisible();
+	await expect(page.getByTestId('agreement-name-error-en')).toBeVisible();
+	// One save is all or nothing: the German name went with the refusal.
+	page.once('dialog', (dialog) => dialog.accept());
+	await gotoAdmin(page, url);
+	await expect(page.getByTestId('agreement-name-de')).toHaveValue(/^nameless-/);
 });
 
-test('a new agreement has no effective version', async ({ page }) => {
+test('a new agreement says nobody can agree yet, has no versions, and is not deletable', async ({
+	page
+}) => {
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/admin/agreements/new');
 	await page.getByTestId('agreement-name').fill(`draft-${Date.now()}`);
-	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
+	await submitAndWait(page, 'save-bar-save', '/admin/agreements/new');
+	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
 
 	// The blocked reason §5.2 requires: an agreement nobody can be asked to sign
 	// must say so where an operator looks, not at the click-through.
-	await expect(page.getByTestId('agreement-no-effective-version')).toBeVisible();
+	await expect(page.getByTestId('agreement-state-sentence')).toHaveText(
+		'Keine Fassung in Kraft, daher kann niemand zustimmen.'
+	);
+	await expect(page.getByTestId('editor-state')).toHaveText('Entwurf');
+	await expect(page.getByTestId('agreement-versions-empty')).toBeVisible();
+	await expect(page.getByTestId('agreement-not-deleted')).toBeVisible();
+});
+
+test('a new version is started from the rail only once confirmed', async ({ page }) => {
+	await signInAsAdmin(page);
+
+	await gotoAdmin(page, '/admin/agreements/new');
+	await page.getByTestId('agreement-name').fill(`confirm-${Date.now()}`);
+	await submitAndWait(page, 'save-bar-save', '/admin/agreements/new');
+	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
+	await awaitHydration(page);
+	const agreement = page.url();
+
+	// Dismissed, nothing is posted and the agreement still has no version.
+	let question = '';
+	page.once('dialog', (dialog) => {
+		question = dialog.message();
+		void dialog.dismiss();
+	});
+	await page.getByTestId('agreement-new-version').click();
+	await expect.poll(() => question).toContain('Fassung 1 als leeren Entwurf anlegen?');
+	await gotoAdmin(page, agreement);
+	await expect(page.getByTestId('agreement-versions-empty')).toBeVisible();
+
+	// While the names have unsaved changes it waits for them.
+	await page.getByTestId('agreement-name-de').fill('Geändert');
+	await expect(page.getByTestId('agreement-new-version')).toBeDisabled();
+	await page.getByTestId('save-bar-discard').click();
+	await expect(page.getByTestId('agreement-new-version')).toBeEnabled();
+
+	// Confirmed, it lands on the new draft.
+	await createVersion(page);
+	await expect(page.getByTestId('version-status')).toHaveText('Entwurf');
+	await gotoAdmin(page, agreement);
+	await expect(page.getByTestId('version-1')).toBeVisible();
 });
 
 test("a version's breadcrumb leads back through its agreement", async ({ page }) => {
@@ -66,92 +138,98 @@ test("a version's breadcrumb leads back through its agreement", async ({ page })
 	await expect(page).toHaveURL(agreement);
 });
 
-test('a body is previewed before it can be published, and a bad body is refused', async ({
+test('the preview follows the text as it is typed, and names what the save would refuse', async ({
 	page
 }) => {
-	const url = (await draftVersion(page)).replace(/\/versions\/[0-9a-f-]{36}$/, '');
+	await draftVersion(page);
+	await expect(page.getByTestId('preview-de')).toContainText('Noch kein Text.');
 
-	// Refused at the form, not at render — the same discipline as RULE_PATTERN.
-	await fillBody(page, 'de', '<script>alert(1)</script>');
-	await submitAndWait(page, 'version-save', '?/saveBody');
-	await expect(page.getByTestId('body-not-in-subset')).toBeVisible();
-
+	// Previewed before any save: the same parser and renderer, in the page.
 	await fillBody(page, 'de', '# Vertrag\n\nText mit **fett**.');
-	await fillBody(page, 'en', '# Agreement\n\nText with **bold**.');
-	await submitAndWait(page, 'version-save', '?/saveBody');
+	await expect(page.getByTestId('preview-de').getByText('fett')).toBeVisible();
+	await expect(page.getByTestId('save-bar')).toBeVisible();
 
-	// The preview is the same renderer the requester gets.
-	await expect(page.getByTestId('agreement-body').getByText('fett')).toBeVisible();
+	// An element agreements cannot show is named in words, not as a node type.
+	await fillBody(page, 'de', '<script>alert(1)</script>');
+	await expect(page.getByTestId('preview-refused-de')).toContainText('HTML');
 
-	await submitAndWait(page, 'version-publish', '?/publish');
-	await gotoAdmin(page, url);
-	await expect(page.getByTestId('agreement-effective-version')).toHaveText(/1/);
+	// Refused at the form, not at render: the same discipline as RULE_PATTERN.
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('body-not-in-subset')).toHaveText(
+		'Der Text auf Deutsch enthält, was Vereinbarungen nicht darstellen können: HTML. Entfernen Sie es vor dem Speichern.'
+	);
 });
 
-test('publishing is refused while a locale has no body', async ({ page }) => {
+test('publishing waits for a saved text in every language, and says which is missing', async ({
+	page
+}) => {
 	const url = await draftVersion(page);
 
 	await fillBody(page, 'de', '# Nur Deutsch');
-	await submitAndWait(page, 'version-save', '?/saveBody');
+	// Unsaved, it waits for the save.
+	await expect(page.getByTestId('version-publish')).toBeDisabled();
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
 
-	// Wait for the save's `use:enhance` settle before submitting again — the
-	// guard the sibling case below already carries, and its absence here is
-	// AGREEMENTS-SPEC-FLAKE. `submitAndWait` resolves on the POST response, not
-	// on the `invalidateAll` + `applyAction` that follows it, so the publish
-	// could be fired while the save's settle was still in flight. Both actions
-	// write the same `form` store, and the refusal below renders on
-	// `form?.field === 'publish'` alone — so a late-landing save result replaced
-	// the refusal and the element never appeared. Reproduced at roughly one full
-	// run in eighteen; 0/12 in isolation, which is what a settle race looks like.
-	// The preview is rendered from the saved body, so it is the settle signal.
-	await expect(page.getByTestId('agreement-body').getByText('Nur Deutsch')).toBeVisible();
+	await expect(page.getByTestId('version-publish')).toBeDisabled();
+	await expect(page.getByTestId('version-incomplete')).toHaveText(
+		'Zum Veröffentlichen fehlt noch der gespeicherte Text auf Englisch.'
+	);
 
-	await submitAndWait(page, 'version-publish', '?/publish');
-
-	await expect(page.getByTestId('version-incomplete')).toBeVisible();
-
-	// The claim this case is actually making, asserted where a rendering race
-	// cannot reach it: the version is still a draft. `version-incomplete` alone
-	// says the refusal was *displayed*; this says the publish did not happen.
-	// That distinction is the whole reason the flake was worth chasing — a
-	// publish succeeding with a locale unwritten would be a correctness defect,
-	// and nothing here could previously tell the two apart.
-	// Asserted as the positive `Entwurf`, never as `not.toHaveText(/in Kraft/)`:
-	// a negated matcher is satisfied by an element that is missing entirely, so
-	// it would pass on a page that failed to render at all (CLAUDE.md, on
-	// absence assertions).
+	// Asserted as the positive `Entwurf` from a fresh load, never as a negated
+	// matcher: one is satisfied by an element that is missing entirely.
 	await gotoAdmin(page, url);
 	await expect(page.getByTestId('version-status')).toHaveText('Entwurf');
 });
 
-test('a version cannot be published twice', async ({ page }) => {
-	// `publishVersion` has no guard of its own against a second call — it would
-	// only bump `effective_from` to a later timestamp and could reorder
-	// `effectiveVersion`'s desc(effectiveFrom) precedence. The route refuses it.
-	await draftVersion(page);
+test('a published version is read-only, and offers no second publish', async ({ page }) => {
+	const url = await draftVersion(page);
 
 	await fillBody(page, 'de', '# Vertrag');
 	await fillBody(page, 'en', '# Agreement');
-	await submitAndWait(page, 'version-save', '?/saveBody');
-	await submitAndWait(page, 'version-publish', '?/publish');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('version-publish')).toBeEnabled();
 
-	// `submitAndWait` only waits for the network response, not for `use:enhance`'s
-	// client-side settle (`invalidateAll` + `applyAction`) that follows it. Firing
-	// the second submit before that settle finishes races the two `applyAction`
-	// calls; waiting for the effective badge here is what makes the second submit
-	// see a version that is unambiguously already published.
-	await expect(page.getByTestId('version-status')).toHaveText(/in Kraft/);
+	// The confirmation says what publishing does before anything happens.
+	let question = '';
+	page.once('dialog', (dialog) => {
+		question = dialog.message();
+		void dialog.dismiss();
+	});
+	await page.getByTestId('version-publish').click();
+	await expect.poll(() => question).toContain('Fassung 1 veröffentlichen?');
+	expect(question).toContain('Veröffentlichen setzt diese Fassung in Kraft');
+	await gotoAdmin(page, url);
+	await expect(page.getByTestId('version-status')).toHaveText('Entwurf');
 
-	await submitAndWait(page, 'version-publish', '?/publish');
-	await expect(page.getByTestId('version-already-published')).toBeVisible();
+	await publishVersion(page);
+
+	await gotoAdmin(page, url);
+	await expect(page.getByTestId('version-status')).toHaveText('In Kraft');
+	await expect(page.getByTestId('version-sentence')).toContainText('Für Änderungen legen Sie');
+	// No editor, no import, no publish: the text is what requesters sign.
+	await expect(page.getByTestId('preview-de')).toContainText('Vertrag');
+	await expect(page.getByTestId('body-de-editor')).toHaveCount(0);
+	await expect(page.getByTestId('import-file-de')).toHaveCount(0);
+	await expect(page.getByTestId('version-publish')).toHaveCount(0);
+
+	// The agreement says which version is in force, and its save still never
+	// reads "publish".
+	await gotoAdmin(page, url.replace(/\/versions\/[0-9a-f-]{36}$/, ''));
+	await expect(page.getByTestId('agreement-state-sentence')).toContainText(
+		'Fassung 1 ist in Kraft'
+	);
+	await expect(page.getByTestId('editor-state')).toHaveText('Veröffentlicht');
+	await page.getByTestId('agreement-description-de').fill('Neu');
+	await expect(page.getByTestId('save-bar-save')).toHaveText('Speichern');
 });
 
 test('a publish from a page opened before another save is refused as stale', async ({ page }) => {
 	const url = await draftVersion(page);
 	await fillBody(page, 'de', '# Vertrag');
 	await fillBody(page, 'en', '# Agreement');
-	await submitAndWait(page, 'version-save', '?/saveBody');
-	await expect(page.getByTestId('agreement-body').getByText('Agreement')).toBeVisible();
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('version-publish')).toBeEnabled();
 
 	// The same version saved again from a second tab moves it past what this
 	// page loaded.
@@ -159,10 +237,11 @@ test('a publish from a page opened before another save is refused as stale', asy
 	await other.goto(url);
 	await awaitHydration(other);
 	await fillBody(other, 'en', '# Agreement\n\nChanged elsewhere.');
-	await submitAndWait(other, 'version-save', '?/saveBody');
-	await expect(other.getByTestId('agreement-body').getByText('Changed elsewhere.')).toBeVisible();
+	await submitAndWait(other, 'save-bar-save', '?/save');
+	await expect(other.getByTestId('save-bar')).toHaveCount(0);
 	await other.close();
 
+	page.once('dialog', (dialog) => dialog.accept());
 	await submitAndWait(page, 'version-publish', '?/publish');
 	await expect(page.getByTestId('stale-edit')).toBeVisible();
 	await gotoAdmin(page, url);
@@ -172,29 +251,30 @@ test('a publish from a page opened before another save is refused as stale', asy
 test('an invalid body in one locale does not persist a valid body written to another', async ({
 	page
 }) => {
-	// A per-locale write loop with no pre-validation could write the German
-	// body, then throw on the English one and never reach `recordEvent` — a
-	// persisted mutation with no audit event for it. Every submitted body is
-	// validated before any of them is written, so a bad locale must leave
-	// every locale exactly as it was.
+	// Every submitted body is validated before any of them is written, so a
+	// bad locale must leave every locale exactly as it was.
 	await draftVersion(page);
 
 	await fillBody(page, 'de', '# Vertrag');
 	await fillBody(page, 'en', '<script>alert(1)</script>');
-	await submitAndWait(page, 'version-save', '?/saveBody');
-	await expect(page.getByTestId('body-not-in-subset')).toBeVisible();
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('body-not-in-subset')).toContainText('Englisch');
 
 	// Reload from the server: neither locale's body made it into the database.
+	page.once('dialog', (dialog) => dialog.accept());
 	await gotoAdmin(page, page.url());
 	await expect(page.getByTestId('body-de')).toHaveValue('');
 	await expect(page.getByTestId('body-en')).toHaveValue('');
-	await expect(page.getByTestId('agreement-body')).toHaveCount(0);
 });
 
-test('imports a docx into a draft body without saving it', async ({ page }) => {
+test('imports a docx into a draft body without saving it, and previews it', async ({ page }) => {
 	await gotoAdmin(page, await draftVersion(page));
 
-	await page.getByTestId('import-file-de').setInputFiles({
+	// Choosing the file imports it: the button is the way without JavaScript.
+	const imported = page.waitForResponse(
+		(response) => response.request().method() === 'POST' && response.url().includes('?/import')
+	);
+	await importBody(page, 'de', {
 		name: 'nda.docx',
 		mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 		buffer: Buffer.from(
@@ -205,17 +285,37 @@ test('imports a docx into a draft body without saving it', async ({ page }) => {
 		)
 	});
 
-	await submitAndWait(page, 'import-submit-de', '?/import');
+	await imported;
 
 	await expect(page.getByTestId('body-de')).toHaveValue(/Vertraulichkeitsvereinbarung/);
+	await expect(page.getByTestId('preview-de')).toContainText('Vertraulichkeitsvereinbarung');
+	// Imported is not saved: the bar says there is something to save.
+	await expect(page.getByTestId('save-bar')).toBeVisible();
 
 	// Import writes nothing (P3.22): a reload must show the body as it was.
+	page.once('dialog', (dialog) => dialog.accept());
 	await page.reload();
 	await awaitHydration(page);
 	await expect(page.getByTestId('body-de')).not.toHaveValue(/Vertraulichkeitsvereinbarung/);
 });
 
-test('saves what was typed in the editor, and previews it from the server', async ({ page }) => {
+test('a refused import says why in words', async ({ page }) => {
+	await gotoAdmin(page, await draftVersion(page));
+	// With JavaScript the file imports when chosen; the button is no-JS only.
+	await expect(page.getByTestId('import-file-de')).toBeAttached();
+	await expect(page.getByTestId('import-submit-de')).toHaveCount(0);
+
+	await page.getByTestId('import-file-de').setInputFiles({
+		name: 'notes.txt',
+		mimeType: 'text/plain',
+		buffer: Buffer.from('plain text')
+	});
+	await expect(page.getByTestId('import-error')).toHaveText(
+		'Importieren lassen sich nur PDF- und Word-Dateien (.docx).'
+	);
+});
+
+test('saves what was typed in the editor, and previews it as it is typed', async ({ page }) => {
 	// The failure this guards is silent: a keystroke that never reaches the
 	// hidden field produces a passing save over a body that was never written.
 	await gotoAdmin(page, await draftVersion(page));
@@ -223,25 +323,28 @@ test('saves what was typed in the editor, and previews it from the server', asyn
 	const typed = `Geheimhaltung ${Date.now()}`;
 	await page.getByTestId('body-de-editor').click();
 	await page.keyboard.type(typed);
+	await expect(page.getByTestId('preview-de')).toContainText(typed);
+	await expect(page.getByTestId('save-bar-changes')).toContainText('Text (Deutsch)');
 
-	await submitAndWait(page, 'version-save', '?/saveBody');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
 	await page.reload();
 	await awaitHydration(page);
 
-	// The server parsed it and rendered it back: the preview is the control
-	// (§5.4), and it drawing the text is what proves the editor's document
+	// The server stored it and the page reads it back: the editor's document
 	// reached the field the form posted.
-	await expect(page.getByTestId('agreement-body').first()).toContainText(typed);
+	await expect(page.getByTestId('preview-de')).toContainText(typed);
+	// Opening a saved text changes nothing by itself.
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
 
 	// §14 asks for the journey through to publication, because a body that saves
-	// but cannot be published is a body nobody can be asked to sign. A version is
-	// effective only once every enabled locale has a body (§5.2).
+	// but cannot be published is a body nobody can be asked to sign.
+	await page.getByTestId('locale-tab-en').click();
 	await page.getByTestId('body-en-editor').click();
 	await page.keyboard.type(typed);
-	await submitAndWait(page, 'version-save', '?/saveBody');
-	await submitAndWait(page, 'version-publish', '?/publish');
-
-	await expect(page.getByTestId('version-status')).toContainText(/in force|in Kraft/i);
+	await expect(page.getByTestId('save-bar')).toBeVisible();
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await publishVersion(page);
 });
 
 test('reports a node the server refuses, which the editor cannot show', async ({ page }) => {
@@ -251,12 +354,13 @@ test('reports a node the server refuses, which the editor cannot show', async ({
 	// client with the editor disabled produces. §5.1: the client schema is a
 	// convenience, the server refusal is the control.
 	await fillBody(page, 'de', '| a | b |\n| - | - |\n\n![x](https://example.test/x.png)');
+	await expect(page.getByTestId('preview-refused-de')).toContainText('Bild');
 
-	await submitAndWait(page, 'version-save', '?/saveBody');
-	await expect(page.getByTestId('body-not-in-subset')).toBeVisible();
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('body-not-in-subset')).toContainText('Bild');
 });
 
-test('a published version can be retired from its page', async ({ page }) => {
+test('a published version can be retired from its page, once confirmed', async ({ page }) => {
 	// NDA-VERSION-RETIRE-UNREACHABLE: the column `effectiveVersion` filters on
 	// had no operator-reachable writer. A draft offers no control for it.
 	const url = await draftVersion(page);
@@ -265,10 +369,8 @@ test('a published version can be retired from its page', async ({ page }) => {
 
 	await fillBody(page, 'de', '# Vertrag');
 	await fillBody(page, 'en', '# Agreement');
-	await submitAndWait(page, 'version-save', '?/saveBody');
-	await submitAndWait(page, 'version-publish', '?/publish');
-	// The publish's settle before the next submit, as in the cases above.
-	await expect(page.getByTestId('version-status')).toHaveText(/in Kraft/);
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await publishVersion(page);
 
 	page.once('dialog', (dialog) => dialog.accept());
 	await submitAndWait(page, 'version-retire', '?/retire');
@@ -276,5 +378,66 @@ test('a published version can be retired from its page', async ({ page }) => {
 	// Positive, and from a fresh load: the badge reads the stored column.
 	await gotoAdmin(page, url);
 	await expect(page.getByTestId('version-status')).toHaveText('Außer Kraft');
+	await expect(page.getByTestId('editor-state')).toHaveText('Außer Kraft');
 	await expect(page.getByTestId('version-retire')).toHaveCount(0);
+
+	// The agreement was published once and has nothing in force now.
+	await gotoAdmin(page, url.replace(/\/versions\/[0-9a-f-]{36}$/, ''));
+	await expect(page.getByTestId('editor-state')).toHaveText('Keine Fassung in Kraft');
+});
+
+test('a new version starts from the text in force, or from the version it is made from', async ({
+	page
+}) => {
+	const first = await draftVersion(page);
+	const agreement = first.replace(/\/versions\/[0-9a-f-]{36}$/, '');
+	await fillBody(page, 'de', '# Vertrag\n\nErste Fassung.');
+	await fillBody(page, 'en', '# Agreement\n\nFirst version.');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await publishVersion(page);
+
+	// From the agreement: the text in force, said in the confirmation.
+	await gotoAdmin(page, agreement);
+	let question = '';
+	page.once('dialog', (dialog) => {
+		question = dialog.message();
+		void dialog.accept();
+	});
+	await submitAndWait(page, 'agreement-new-version', '?/createVersion');
+	expect(question).toContain('mit dem Text von Fassung 1');
+	await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
+	await awaitHydration(page);
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('Fassung 2');
+	await expect(page.getByTestId('preview-de')).toContainText('Erste Fassung.');
+	await expect(page.getByTestId('body-en')).toHaveValue(/First version\./);
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
+
+	// From a version's own page: that version's text.
+	await gotoAdmin(page, first);
+	page.once('dialog', (dialog) => dialog.accept());
+	await submitAndWait(page, 'version-copy', '?/createVersion');
+	await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('Fassung 3');
+	await expect(page.getByTestId('preview-de')).toContainText('Erste Fassung.');
+});
+
+test('opening a saved text in every style leaves the page with nothing to save', async ({
+	page
+}) => {
+	// Milkdown re-serialises what it loads; a text it writes back differently
+	// must not read as an edit nobody made.
+	const url = await draftVersion(page);
+	await fillBody(
+		page,
+		'de',
+		'# Titel\n\n## Abschnitt\n\n* eins\n* zwei\n\n- drei\n\n1. erstens\n2. zweitens\n\n_kursiv_, *auch kursiv*, __fett__ und **auch fett**\n\n---\n\nZeile  \numbrochen'
+	);
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
+
+	await gotoAdmin(page, url);
+	await expect(page.getByTestId('body-de-editor')).toContainText('auch fett');
+	// Give the editor's debounced listener a chance to fire, then look.
+	await page.waitForTimeout(500);
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
 });

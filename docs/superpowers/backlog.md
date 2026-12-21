@@ -50,6 +50,25 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
+- **`AGREEMENT-OWED-VS-GATE` — what a grant owes is read from stored rows, what it may download
+  from the live mapping.** At a decision `recordRequirements` (`src/lib/server/nda/requirements.ts`)
+  freezes the agreements a grant requires into `access_grant_nda` (`required` or `waived`).
+  `agreementOwed` (`src/lib/server/access/grants.ts`) and `blockedGrants`
+  (`src/lib/server/access/blocked.ts`) read those `required` rows, so a live grant keeps owing an
+  agreement after an operator moves its documents' group, or the NDA-tier default, to another one.
+  The download gate, `narrowByAgreements` (same file as `agreementOwed`), instead re-derives what
+  each document *currently* requires through `proposeFrom` and reads only the `waived` rows: after
+  the same change, downloads ask for the new agreement (which the grant never recorded and so never
+  waived) and stop asking for the old one, while the requester is still told to sign the old one
+  and the console still shows the grant blocked on it. Found reviewing the agreement editor's
+  "why agreements are not deleted" sentence (2026-12-21), which now claims only what holds either
+  way. Two directions, a decision rather than a fix: **stored wins** — the gate reads the grant's
+  `required` rows (plus `waived`), so a mapping change applies to grants decided from then on and
+  existing grants are changed deliberately (a grant-level waive or re-require action); or **live
+  wins** — owed and blocked re-derive from the current mapping as the gate does, and the stored rows
+  become a record of the decision only. The gate's comment rules out widening a past decision, so
+  "live wins" must keep a newly required agreement narrowing-only, as it does today.
+
 ---
 
 ## Deferred by design
