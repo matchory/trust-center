@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Download } from '@lucide/svelte';
+	import Button from '#lib/components/ui/Button.svelte';
 	import { PAGE_HEADER, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import AccessPill from '#lib/components/portal/AccessPill.svelte';
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
@@ -16,6 +18,10 @@
 	let { data }: PageProps = $props();
 
 	let documentsPath = $derived(localizePath('/documents', data.locale));
+
+	// The lead says how each tier present is reached, and only for tiers this
+	// page lists: no promise of approval or of a time, which no visitor is owed.
+	let listed = $derived(new Set(data.tiers.map((item) => item.tier)));
 
 	/** A tier link toggles that tier; the order stays the canonical one, so the URL is stable. */
 	function toggleHref(tier: DocumentTier): string {
@@ -60,6 +66,39 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.nav_documents()}</h1>
+	{#if listed.size > 0}
+		<p class="mt-3 max-w-[60ch] text-ink-muted" data-testid="documents-lead">
+			{#if listed.has('public')}{m.portal_documents_lead_public()}{/if}
+			{#if listed.has('request')}
+				{m.portal_documents_lead_request({ tier: tierLabel('request', 'list') })}
+			{/if}
+			{#if listed.has('nda')}{m.portal_documents_lead_nda({ tier: tierLabel('nda', 'list') })}{/if}
+		</p>
+	{/if}
+	{#if data.publicPack}
+		<!-- A plain native POST, as on the home page: the answer is the archive
+		     as a download, and it works without JavaScript. `from` names this
+		     page, so a busy server sends the visitor back here. -->
+		<form
+			method="POST"
+			action={localizePath('/documents/pack', data.locale)}
+			class="p-noprint mt-6"
+		>
+			<input type="hidden" name="from" value="documents" />
+			<Button type="submit" variant="secondary" data-testid="documents-public-pack">
+				<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}
+			</Button>
+		</form>
+		{#if data.packBusy}
+			<p
+				role="status"
+				class="p-noprint mt-3 max-w-[46ch] p-small"
+				data-testid="documents-public-pack-busy"
+			>
+				{m.portal_home_public_pack_busy()}
+			</p>
+		{/if}
+	{/if}
 </header>
 
 {#if data.tiers.length > 1}
