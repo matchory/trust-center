@@ -701,6 +701,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'subprocessor.published': { kind: 'subprocessor', name: named },
 	'subprocessor.translation.updated': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },
 	'subprocessor.deleted': { kind: 'subprocessor', name: nameOnly },
+	'subprocessor.reordered': { kind: 'subprocessor', name: none },
 
 	// --- Update posts --------------------------------------------------------
 	// The action reads `update.*` while the subject type is `update_post`; the
@@ -819,6 +820,8 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	// About the list, not one certification: "reordered a certification" would
 	// say one moved.
 	'certification.reordered': m.audit_sentence_action_certification_reordered,
+	// The same for the list of subprocessors.
+	'subprocessor.reordered': m.audit_sentence_action_subprocessor_reordered,
 	// About the home page's list: what it shows and in which order.
 	'posture.reordered': m.audit_sentence_action_posture_reordered
 };

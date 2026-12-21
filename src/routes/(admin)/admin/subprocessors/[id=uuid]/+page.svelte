@@ -98,10 +98,6 @@
 				{m.admin_published()}
 			</label>
 
-			<Field label={m.admin_position()}>
-				<Input name="position" type="number" value={data.subprocessor.position} />
-			</Field>
-
 			<Button variant="primary" data-testid="subprocessor-save-meta" class="justify-self-start">
 				{m.admin_save()}
 			</Button>

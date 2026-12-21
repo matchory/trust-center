@@ -1247,6 +1247,7 @@
 	"audit_sentence_action_control_reordered": "{actor} reordered the controls of {subject}",
 	"audit_sentence_action_posture_reordered": "{actor} set which statements the home page shows and in which order",
 	"audit_sentence_action_staff_login_denied": "{actor} tried to sign in and was turned away",
+	"audit_sentence_action_subprocessor_reordered": "{actor} changed the order of the subprocessors",
 	"audit_sentence_agent_assertion_exchanged": "{actor} exchanged an identity assertion for an access token",
 	"audit_sentence_agent_call_refused": "{actor} made a call and was refused",
 	"audit_sentence_agent_code_exchanged": "{actor} collected its first tokens",

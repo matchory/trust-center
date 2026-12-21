@@ -1247,6 +1247,7 @@
 	"audit_sentence_action_control_reordered": "{actor} ordnete die Maßnahmen neu, die {subject} enthält",
 	"audit_sentence_action_posture_reordered": "{actor} legte fest, welche Aussagen die Startseite zeigt und in welcher Reihenfolge",
 	"audit_sentence_action_staff_login_denied": "{actor} versuchte sich anzumelden und wurde abgewiesen",
+	"audit_sentence_action_subprocessor_reordered": "{actor} änderte die Reihenfolge der Unterauftragsverarbeiter",
 	"audit_sentence_agent_assertion_exchanged": "{actor} tauschte eine Identitätszusicherung gegen ein Zugriffstoken",
 	"audit_sentence_agent_call_refused": "{actor} versuchte einen Aufruf und wurde abgewiesen",
 	"audit_sentence_agent_code_exchanged": "{actor} holte seine ersten Tokens ab",

@@ -345,6 +345,8 @@ export const NOT_STORED = [
 	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] },
 	// The same for the whole list of certifications, which has no parent.
 	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] },
+	// And of the subprocessors, which have no parent either.
+	{ fields: ['subprocessors.reorder:ids', 'subprocessors.reorder:expectedOrder'] },
 	// The home page's statements and the rest: each becomes a position and a
 	// published flag, and the order last read is compared.
 	{

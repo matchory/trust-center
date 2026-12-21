@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { pickTranslation } from '../../i18n/locale';
 import { livePost } from './updates';
 import type { Db } from '../db';
@@ -257,10 +257,20 @@ export async function getSubprocessorForAdmin(
 	return (await listSubprocessorsForAdmin(db)).find((row) => row.id === id) ?? null;
 }
 
+/**
+ * A new subprocessor goes last unless told otherwise: at position 0 it would
+ * sort among the first rows by name, a place nobody chose. Two creates at once
+ * can share a position, which the name then orders.
+ */
 export async function createSubprocessor(db: Db, input: NewSubprocessor): Promise<string> {
 	const [row] = await db
 		.insert(subprocessor)
-		.values({ ...input, position: input.position ?? 0 })
+		.values({
+			...input,
+			position:
+				input.position ??
+				sql`(SELECT coalesce(max(${subprocessor.position}) + 1, 0) FROM ${subprocessor})`
+		})
 		.returning({ id: subprocessor.id });
 
 	if (!row) throw new Error('failed to insert subprocessor');
@@ -270,7 +280,7 @@ export async function createSubprocessor(db: Db, input: NewSubprocessor): Promis
 export async function updateSubprocessor(
 	db: Db,
 	id: string,
-	input: Partial<NewSubprocessor & { published: boolean; position: number }>
+	input: Partial<Omit<NewSubprocessor, 'position'> & { published: boolean }>
 ): Promise<boolean> {
 	const changed = await db
 		.update(subprocessor)
@@ -278,6 +288,17 @@ export async function updateSubprocessor(
 		.where(eq(subprocessor.id, id))
 		.returning({ id: subprocessor.id });
 	return changed.length > 0;
+}
+
+/**
+ * Writes `position = index` for each id. It does not touch `updatedAt`: the
+ * order is the list's, not a change to any one subprocessor, so an editor open
+ * on one of them is not made stale by somebody dragging the list.
+ */
+export async function reorderSubprocessors(db: Db, ids: readonly string[]): Promise<void> {
+	for (const [position, id] of ids.entries()) {
+		await db.update(subprocessor).set({ position }).where(eq(subprocessor.id, id));
+	}
 }
 
 export async function deleteSubprocessor(db: Db, id: string): Promise<boolean> {

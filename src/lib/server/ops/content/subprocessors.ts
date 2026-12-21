@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
@@ -7,11 +7,13 @@ import {
 	deleteSubprocessor,
 	getSubprocessorForAdmin,
 	listSubprocessorsForAdmin,
+	reorderSubprocessors,
 	setSubprocessorTranslation,
 	updateSubprocessor
 } from '../../content/subprocessors';
 import type { Db } from '../../db';
 import { subprocessor } from '../../db/schema';
+import { utcDay } from '../../../format';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
@@ -23,12 +25,15 @@ import {
 	lockCurrent,
 	optionalDate,
 	optionalText,
+	orderListField,
 	pinUpdatedAt,
-	positionField,
 	quoted,
 	readTranslationInput,
+	requireEvery,
 	reviewedChange,
 	reviewedText,
+	sameMembers,
+	sameOrder,
 	SHORT_TEXT_MAX,
 	textField,
 	translationsInput,
@@ -66,7 +71,7 @@ const subprocessorAdmin = z.object({
 const byId = z.object({ id: z.string().uuid() });
 
 /** The day an operation speaks of; the columns hold midnight UTC. */
-const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
+const day = utcDay;
 
 const withDays = <T extends { startedAt: Date | null; endedAt: Date | null; updatedAt: Date }>(
 	row: T
@@ -196,7 +201,6 @@ const UPDATE_COMPARED = [
 	'legalEntity',
 	'country',
 	'region',
-	'position',
 	'hostingProvider',
 	'dpaUrl',
 	'startedAt',
@@ -210,7 +214,6 @@ const REVIEWED = {
 	legalEntity: 'legal entity',
 	country: 'country',
 	region: 'region',
-	position: 'position',
 	hostingProvider: 'hosting provider',
 	dpaUrl: 'DPA address',
 	startedAt: 'start date',
@@ -221,7 +224,7 @@ export const updateSubprocessorOp = defineOperation({
 	name: 'subprocessors.update',
 	title: 'Update subprocessor',
 	summary:
-		"Change a subprocessor's slug, name, legal entity, country, region, position, published flag, hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
+		"Change a subprocessor's slug, name, legal entity, country, region, published flag, hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). The order is subprocessors.reorder's. Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -234,7 +237,6 @@ export const updateSubprocessorOp = defineOperation({
 		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
 		region: textField(SHORT_TEXT_MAX).trim().min(1),
-		position: positionField,
 		published: z.boolean(),
 		hostingProvider: optionalText(SHORT_TEXT_MAX),
 		dpaUrl: webAddress,
@@ -250,7 +252,6 @@ export const updateSubprocessorOp = defineOperation({
 				legalEntity: subprocessor.legalEntity,
 				country: subprocessor.country,
 				region: subprocessor.region,
-				position: subprocessor.position,
 				published: subprocessor.published,
 				hostingProvider: subprocessor.hostingProvider,
 				dpaUrl: subprocessor.dpaUrl,
@@ -318,7 +319,6 @@ export const updateSubprocessorOp = defineOperation({
 			legalEntity: input.legalEntity,
 			country: input.country,
 			region: input.region,
-			position: input.position,
 			published: input.published,
 			hostingProvider: input.hostingProvider,
 			dpaUrl: input.dpaUrl,
@@ -427,11 +427,116 @@ export const deleteSubprocessorOp = defineOperation({
 	}
 });
 
+const EVERY_SUBPROCESSOR = 'ids must name every subprocessor, each once';
+
+/**
+ * Every subprocessor, locked, in the order the console and the portal show
+ * (position, then name).
+ *
+ * Subprocessors have no parent row whose lock could stand for the list, so the
+ * reorder locks every row, in id order, which no write changes: two reorders
+ * then queue on the same first row rather than each holding a row the other
+ * waits for, and every other write to a subprocessor holds one row at most, so
+ * nothing can close a cycle with it (`certifications.reorder` says the same).
+ * A subprocessor created meanwhile is not named, and the console's next
+ * reorder is refused as a precondition until the list is read again.
+ */
+async function lockedOrder(db: Db) {
+	await db
+		.select({ id: subprocessor.id })
+		.from(subprocessor)
+		.orderBy(asc(subprocessor.id))
+		.for('update');
+	return db
+		.select({
+			id: subprocessor.id,
+			slug: subprocessor.slug,
+			name: subprocessor.name,
+			published: subprocessor.published
+		})
+		.from(subprocessor)
+		.orderBy(asc(subprocessor.position), asc(subprocessor.name));
+}
+
+export const reorderSubprocessorsOp = defineOperation({
+	name: 'subprocessors.reorder',
+	title: 'Reorder subprocessors',
+	summary:
+		'Set the order of the subprocessors: ids is every subprocessor, each once, in the new order. expectedOrder, if sent, is the order you last read, and a call made after the order changed is a conflict. When an admin has put subprocessors under review, an order that moves a published subprocessor waits for your person.',
+	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
+	// Order changes no subprocessor's text or visibility, so it is the agent's
+	// to set; only under review does moving a published one wait.
+	agent: 'allowed',
+	input: z.object({
+		ids: orderListField,
+		// The order the caller last read, as `expectedUpdatedAt` is a row's
+		// version. Optional for the console, whose list posts the order it
+		// shows; a pending reorder always carries the one it was described from.
+		expectedOrder: orderListField.optional()
+	}),
+	output: z.array(subprocessorAdmin),
+	// The mode is decided from what this reads, so it reads under the locks
+	// `run` then holds in the same transaction.
+	current: async (ctx) => {
+		const rows = await lockedOrder(ctx.db);
+		return {
+			order: rows.map((row) => row.id),
+			published: new Set(rows.filter((row) => row.published).map((row) => row.id)),
+			labels: new Map(rows.map((row) => [row.id, quoted(row.name, row.slug)]))
+		};
+	},
+	// A list that does not name every subprocessor is refused by `run`, not
+	// queued for a person to confirm something that cannot apply.
+	review: {
+		type: 'subprocessors',
+		when: (input, current) =>
+			!!current &&
+			sameMembers(input.ids, current.order) &&
+			input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id)
+	},
+	// `pin` has refused any id the list does not hold, so every one has a name.
+	describe: (input, current) =>
+		`Reorder the subprocessors: ${input.ids.map((id) => current?.labels.get(id) ?? 'unknown').join(', ')}`,
+	// A waiting reorder is pinned to the order it was described from, so
+	// confirming it after somebody reordered the list fails rather than undoing
+	// their order. An order the agent sent must be that one: a stale one is a
+	// conflict at once, not a request that fails later (as `pinUpdatedAt`).
+	pin: (input, current) => {
+		if (!current) return input;
+		if (input.expectedOrder && !sameOrder(input.expectedOrder, current.order)) {
+			throw new OpError('conflict', { field: 'expectedOrder' });
+		}
+		requireEvery(input.ids, current.order, 'ids', EVERY_SUBPROCESSOR);
+		return { ...input, expectedOrder: current.order };
+	},
+	run: async (ctx, input) => {
+		const order = (await lockedOrder(ctx.db)).map((row) => row.id);
+		if (input.expectedOrder && !sameOrder(input.expectedOrder, order)) {
+			throw new OpError('conflict', { field: 'expectedOrder' });
+		}
+		requireEvery(input.ids, order, 'ids', EVERY_SUBPROCESSOR);
+		await reorderSubprocessors(ctx.db, input.ids);
+		// About the list, not one subprocessor: no subject id, and no name.
+		await recordEvent(ctx.db, {
+			action: 'subprocessor.reordered',
+			actor: actorToAudit(ctx.actor),
+			subjectType: 'subprocessor',
+			ip: ctx.ip,
+			ua: ctx.ua,
+			meta: { ids: input.ids, ...ctx.confirmation }
+		});
+		return (await listSubprocessorsForAdmin(ctx.db)).map(withDays);
+	}
+});
+
 export const SUBPROCESSOR_OPERATIONS = [
 	listSubprocessors,
 	getSubprocessor,
 	createSubprocessorOp,
 	updateSubprocessorOp,
+	reorderSubprocessorsOp,
 	setSubprocessorTranslations,
 	deleteSubprocessorOp
 ];

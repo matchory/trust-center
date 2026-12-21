@@ -34,7 +34,6 @@ export const actions: Actions = {
 			// transport, so a lower-case "de" typed into the form still saves.
 			country: String(form.get('country') ?? '').toUpperCase(),
 			region: form.get('region'),
-			position: Number(form.get('position') ?? 0),
 			published: form.get('published') === 'on',
 			hostingProvider: orNull(form.get('hostingProvider')),
 			dpaUrl: orNull(form.get('dpaUrl')),

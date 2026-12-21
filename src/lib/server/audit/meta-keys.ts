@@ -450,7 +450,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'legalEntity',
 		'country',
 		'region',
-		'position',
 		'published',
 		'hostingProvider',
 		'dpaUrl',
@@ -466,7 +465,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'legalEntity',
 		'country',
 		'region',
-		'position',
 		'published',
 		'hostingProvider',
 		'dpaUrl',
@@ -478,6 +476,10 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'subprocessor.translation.updated': ['name', 'locales'],
 	'subprocessor.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	// About the whole list, so no subject id and no name; `ids` is every
+	// subprocessor in the order written, and `confirmedVia` is set when a
+	// person confirmed an agent's order under review.
+	'subprocessor.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- Update posts --------------------------------------------------------
 	// The subject type is `update_post` while the action reads `update.*`.
