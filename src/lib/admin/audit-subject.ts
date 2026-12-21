@@ -668,6 +668,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'answer.framework_refs_set': { kind: 'answer', name: nameOnly },
 	'answer.translation.updated': { kind: 'answer', name: nameOnly, detail: 'locales' },
 	'answer.deleted': { kind: 'answer', name: nameOnly },
+	'answer.reordered': { kind: 'answer_category', name: nameOnly },
 
 	// --- Certifications ------------------------------------------------------
 	'certification.created': { kind: 'certification', name: named },
@@ -821,6 +822,8 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	// The subject is the group, but what moved is its controls: "reordered the
 	// control group" would read as the group moving among groups.
 	'control.reordered': m.audit_sentence_action_control_reordered,
+	// The same for a category's FAQ answers.
+	'answer.reordered': m.audit_sentence_action_answer_reordered,
 	// About the list, not one certification: "reordered a certification" would
 	// say one moved.
 	'certification.reordered': m.audit_sentence_action_certification_reordered,

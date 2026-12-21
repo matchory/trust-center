@@ -215,7 +215,6 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 			'categoryId',
 			'published',
 			'tier',
-			'position',
 			'ownerStaffId',
 			'reviewIntervalDays'
 		],

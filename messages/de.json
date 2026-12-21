@@ -1287,6 +1287,7 @@
 	"audit_sentence_access_token_refused": "{actor} wies ein Access-Token für {subject} zurück",
 	"audit_sentence_action_access_grant_invited": "{actor} richtete {subject} per Einladung ein",
 	"audit_sentence_action_access_request_submitted": "{subject} ging ein",
+	"audit_sentence_action_answer_reordered": "{actor} ordnete die Antworten neu, die {subject} enthält",
 	"audit_sentence_action_certification_reordered": "{actor} änderte die Reihenfolge der Zertifizierungen",
 	"audit_sentence_action_nda_acceptance_recorded": "{actor} stimmte einer Vereinbarung zu",
 	"audit_sentence_action_control_reordered": "{actor} ordnete die Maßnahmen neu, die {subject} enthält",

@@ -530,6 +530,14 @@ export async function getAnswerForAdmin(
 	return row ?? null;
 }
 
+/**
+ * The position after every answer of the category: a new answer, or one moved
+ * into the category, goes last rather than at 0, where it would sort among the
+ * first by slug, a place nobody chose.
+ */
+const lastIn = (categoryId: string) =>
+	sql<number>`(SELECT coalesce(max(${answer.position}) + 1, 0) FROM ${answer} WHERE ${answer.categoryId} = ${categoryId})`;
+
 export async function createAnswer(
 	db: Db,
 	input: {
@@ -548,7 +556,7 @@ export async function createAnswer(
 			categoryId: input.categoryId,
 			published: input.published ?? false,
 			tier: input.tier ?? 'request',
-			position: input.position ?? 0,
+			position: input.position ?? lastIn(input.categoryId),
 			// The app's clock, as a review's is: the two are compared
 			// (`answerState`), and the database's clock need not agree with it.
 			contentChangedAt: now,
@@ -581,15 +589,22 @@ export async function createAnswersWithText(
 ): Promise<Map<string, string>> {
 	if (input.items.length === 0) return new Map();
 	const now = new Date();
+	// After the category's last answer, in the sheet's order: an import is a
+	// questionnaire read top to bottom, and that is the order it lands in.
+	// Read as text: `db.execute` applies no type parsers.
+	const [last] = (await db.execute(
+		sql`SELECT ${lastIn(input.categoryId)}::text AS next`
+	)) as unknown as { next: string }[];
+	const first = Number(last?.next ?? 0);
 	const rows = await db
 		.insert(answer)
 		.values(
-			input.items.map((item) => ({
+			input.items.map((item, index) => ({
 				slug: item.slug,
 				categoryId: input.categoryId,
 				published: false,
 				tier: input.tier,
-				position: 0,
+				position: first + index,
 				contentChangedAt: now,
 				textChangedAt: now
 			}))
@@ -616,7 +631,9 @@ export async function createAnswersWithText(
  * Moves `content_changed_at` in the same statement when what a reader sees
  * changes: publication, tier or category, compared with the row as stored, so
  * no caller has to read it first or remember to. Text changes are stamped by
- * `writeAnswerTranslations`.
+ * `writeAnswerTranslations`. An answer moved to another category goes last in
+ * it, as a new one does; its place in the old one meant nothing in the new.
+ * The order within a category is `reorderAnswers`'s.
  */
 export async function updateAnswer(
 	db: Db,
@@ -626,7 +643,6 @@ export async function updateAnswer(
 		categoryId: string;
 		published: boolean;
 		tier: AnswerTier;
-		position: number;
 		ownerStaffId: string | null;
 		reviewIntervalDays: number | null;
 		reviewedAt: Date;
@@ -651,6 +667,9 @@ export async function updateAnswer(
 		.set({
 			...input,
 			updatedAt: now,
+			...(input.categoryId !== undefined && {
+				position: sql`CASE WHEN ${answer.categoryId} IS DISTINCT FROM ${sql.param(input.categoryId, answer.categoryId)} THEN ${lastIn(input.categoryId)} ELSE ${answer.position} END`
+			}),
 			...(visible.length > 0 && {
 				contentChangedAt: sql`CASE WHEN ${sql.join(visible, sql` OR `)} THEN ${sql.param(now, answer.contentChangedAt)} ELSE ${answer.contentChangedAt} END`
 			})
@@ -658,6 +677,25 @@ export async function updateAnswer(
 		.where(eq(answer.id, id))
 		.returning({ id: answer.id });
 	return changed.length > 0;
+}
+
+/**
+ * Writes `position = index` for each id, within the category. It does not
+ * touch `updatedAt`: order is the list's, not part of an answer's editable
+ * version, so reordering never turns an open editor's save into a stale
+ * conflict.
+ */
+export async function reorderAnswers(
+	db: Db,
+	categoryId: string,
+	ids: readonly string[]
+): Promise<void> {
+	for (const [position, id] of ids.entries()) {
+		await db
+			.update(answer)
+			.set({ position })
+			.where(and(eq(answer.id, id), eq(answer.categoryId, categoryId)));
+	}
 }
 
 export async function deleteAnswer(db: Db, id: string): Promise<boolean> {

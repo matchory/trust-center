@@ -29,6 +29,7 @@ describe('MCP_TOOLS', () => {
 			'answers_list_gaps',
 			'answers_mark_reviewed',
 			'answers_record_outcome',
+			'answers_reorder',
 			'answers_report_gap',
 			'answers_search',
 			'answers_set_auto_send',

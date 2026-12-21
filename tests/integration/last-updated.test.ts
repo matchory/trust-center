@@ -175,7 +175,6 @@ describe('portalLastUpdated', () => {
 				categoryId,
 				published: true,
 				tier: 'public',
-				position: 0,
 				ownerStaffId: null,
 				reviewIntervalDays: null
 			});
@@ -218,7 +217,6 @@ describe('portalLastUpdated', () => {
 				categoryId,
 				published: true,
 				tier: 'public',
-				position: 0,
 				ownerStaffId: null,
 				reviewIntervalDays: null,
 				...overrides

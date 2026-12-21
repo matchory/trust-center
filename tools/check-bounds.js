@@ -352,6 +352,8 @@ export const NOT_STORED = [
 	// A group's whole order, and the order the caller last read: one becomes
 	// each control's position, the other is compared, and no list is kept.
 	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] },
+	// The same for a category's FAQ answers.
+	{ fields: ['answers.reorder:ids', 'answers.reorder:expectedOrder'] },
 	// The same for the whole list of certifications, which has no parent.
 	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] },
 	// And of the subprocessors, which have no parent either.
