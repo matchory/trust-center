@@ -11,8 +11,16 @@ import { createDb, type Db } from './index';
  * `import.meta.hot.dispose` hook that ended the old pool was tried and still
  * leaked a pool per reload; keeping the one pool for the process is the fix.
  * In production the module is evaluated once and this changes nothing.
+ *
+ * The URL is kept beside the pool. A pool that outlives its module can outlive
+ * the configuration it was opened from, and a different `DATABASE_URL` must
+ * not be answered silently by the old database: the old pool is ended and a
+ * new one opened.
  */
-const holder = globalThis as typeof globalThis & { __tcDb?: Db };
+const POOL = Symbol.for('trust-center.db.pool');
+const holder = globalThis as typeof globalThis & {
+	[POOL]?: { url: string } & ReturnType<typeof createDb>;
+};
 
 /**
  * Instantiated lazily so importing this module never opens a database
@@ -20,5 +28,14 @@ const holder = globalThis as typeof globalThis & { __tcDb?: Db };
  * `vite build` must not need runtime secrets or a reachable database.
  */
 export function getDb(): Db {
-	return (holder.__tcDb ??= createDb(getConfig().databaseUrl).db);
+	const url = getConfig().databaseUrl;
+	const current = holder[POOL];
+	if (current?.url === url) return current.db;
+
+	// Not awaited: `end()` lets queries already running on the old pool finish,
+	// and the caller asking for the new database need not wait for them.
+	void current?.close();
+	const next = { url, ...createDb(url) };
+	holder[POOL] = next;
+	return next.db;
 }

@@ -132,6 +132,23 @@ describe('startJobRunner', () => {
 	});
 });
 
+describe('starting again', () => {
+	// What a dev server reload does: `init` runs against a fresh evaluation of
+	// the module and starts the runner a second time.
+	it('replaces the running timers, also from a fresh evaluation of the module', async () => {
+		vi.useFakeTimers();
+		onlyEgress(true);
+
+		startJobRunner();
+		vi.resetModules();
+		const reloaded = await import('../../src/lib/server/jobs');
+		reloaded.startJobRunner();
+		await vi.advanceTimersByTimeAsync(15_000);
+
+		expect(runEgressClaim).toHaveBeenCalledTimes(1);
+	});
+});
+
 describe('the first tick', () => {
 	it('comes a minute after start for a job whose interval is longer, then on its interval', async () => {
 		vi.useFakeTimers();

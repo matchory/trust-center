@@ -269,7 +269,18 @@ export const JOBS: readonly Job[] = [
 	}
 ];
 
-const timers: NodeJS.Timeout[] = [];
+/**
+ * Held on `globalThis`, like the database pool (`db/instance.ts`). The dev
+ * server runs `init` again after a server reload, against a fresh evaluation of
+ * this module: a module-level array started out empty each time, so its guard
+ * never saw the running set and every reload stacked another full set of
+ * timers running the old code beside the new. One array per process lets a
+ * later start stop the earlier set. In production `init` runs once and this
+ * changes nothing.
+ */
+const TIMERS = Symbol.for('trust-center.jobs.timers');
+const holder = globalThis as typeof globalThis & { [TIMERS]?: NodeJS.Timeout[] };
+const timers = (holder[TIMERS] ??= []);
 
 /**
  * The longest a job waits for its first tick. Without it a job's first run is
@@ -285,9 +296,12 @@ const FIRST_TICK_MAX_MS = 60_000;
  * whichever is shorter, and the interval starts from it, so a short job keeps
  * its schedule. `unref()` keeps these timers from holding the process open,
  * which otherwise makes a container refuse to stop.
+ *
+ * A second start replaces the running set rather than adding to it, so the
+ * timers that run are always the latest evaluation's.
  */
 export function startJobRunner(): void {
-	if (timers.length > 0) return;
+	stopJobRunner();
 
 	for (const job of JOBS) {
 		const tick = () => {
