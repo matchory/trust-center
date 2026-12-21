@@ -1568,6 +1568,7 @@
 	"audit_subject_update_post": "einen Beitrag",
 	"audit_subject_update_post_named": "den Beitrag {name}",
 	"auth_failed_again": "Erneut anmelden",
+	"auth_failed_ask_admin": "Bitte wenden Sie sich an Ihre Administration.",
 	"auth_failed_claims": "Ihr Identitätsanbieter hat für Ihr Konto keine Kennung und keine E-Mail-Adresse übermittelt.",
 	"auth_failed_disabled": "Ihr Konto wurde gesperrt.",
 	"auth_failed_exchange": "Die Anmeldung bei Ihrem Identitätsanbieter ließ sich nicht abschließen. Bitte versuchen Sie es erneut; schlägt es weiterhin fehl, findet Ihre Administration den Grund im Protokoll des Trust Centers.",
