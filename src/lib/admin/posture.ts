@@ -40,3 +40,31 @@ export function postureLinkSummary(
 			return m.admin_posture_link_none();
 	}
 }
+
+/**
+ * The enabled locales whose home page shows a published statement.
+ *
+ * `listPublicPostureStatements` skips a statement with no text in the
+ * reader's locale nor in the default one (through `pickTranslation`), and
+ * the six places are counted after that. So text in the default locale shows
+ * it everywhere, and without it a statement shows, and takes a place, only
+ * where its own locale has text. The same rule as a certification's scope.
+ */
+export function postureShownIn(
+	textLocales: readonly string[],
+	locales: readonly string[],
+	defaultLocale: string
+): string[] {
+	return textLocales.includes(defaultLocale)
+		? [...locales]
+		: locales.filter((locale) => textLocales.includes(locale));
+}
+
+/** The one status chip: published but shown in no language takes no place, and says so. */
+export function postureState(
+	published: boolean,
+	shownIn: readonly string[]
+): 'draft' | 'published' | 'hidden' {
+	if (!published) return 'draft';
+	return shownIn.length > 0 ? 'published' : 'hidden';
+}

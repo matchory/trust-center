@@ -15,6 +15,7 @@
 		action = '?/setPublished',
 		publishing,
 		disabled = false,
+		blocked = null,
 		expectedUpdatedAt = null
 	}: {
 		sentence: string;
@@ -26,6 +27,12 @@
 		 * version live, not the one on screen.
 		 */
 		disabled?: boolean;
+		/**
+		 * Why the action cannot happen at all, said in place of the button's
+		 * usual hint: a publish with no room left (posture's six places). The
+		 * operation refuses it too; this only says so before the click.
+		 */
+		blocked?: string | null;
 		/** The version the page loaded, refused as stale if it has moved since. */
 		expectedUpdatedAt?: string | null;
 	} = $props();
@@ -45,15 +52,17 @@
 			<!-- Filled only when it is the screen's one main action: while the save
 			     bar shows, its save is (A10, one filled button per screen). -->
 			<Button
-				variant={publishing && !disabled ? 'primary' : 'secondary'}
-				{disabled}
-				aria-describedby={disabled ? hintId : undefined}
+				variant={publishing && !disabled && !blocked ? 'primary' : 'secondary'}
+				disabled={disabled || !!blocked}
+				aria-describedby={disabled || blocked ? hintId : undefined}
 				data-testid="publish-toggle"
 				class="justify-self-start"
 			>
 				{publishing ? m.admin_publish() : m.admin_withdraw()}
 			</Button>
-			{#if disabled}
+			{#if blocked}
+				<p id={hintId} data-testid="publish-blocked" class="text-ink-muted">{blocked}</p>
+			{:else if disabled}
 				<p id={hintId} class="text-ink-muted">{m.admin_publish_save_first()}</p>
 			{/if}
 		</form>

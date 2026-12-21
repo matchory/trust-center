@@ -104,7 +104,8 @@
 
 		{#each posture as item (item.id)}
 			{@const link = postureLink(item.link)}
-			<div data-testid="posture-{item.slug}" class={ROW}>
+			<!-- The console's "Im Portal ansehen" for a statement lands here. -->
+			<div id="posture-{item.slug}" data-testid="posture-{item.slug}" class={ROW}>
 				<dt class="font-medium">
 					{item.label}
 					{#if item.isTranslationFallback}<FallbackNotice locale={item.translationLocale} />{/if}

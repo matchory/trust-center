@@ -329,16 +329,18 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	await gotoAdmin(page, '/de/admin/posture/new');
 	await page.getByTestId('posture-label').fill(label);
 	await page.getByTestId('posture-statement').fill('Nur Deutschland. Keine Übermittlung.');
-	await page.getByTestId('posture-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/posture\/[0-9a-f-]{36}$/);
 
-	// The address is made from the German label, and the edit form still
-	// refuses one that is not URL-safe rather than storing it.
+	// The address is made from the German label, and the editor still refuses
+	// one that is not URL-safe rather than storing it.
 	const slugInput = page.locator('input[name="slug"]');
 	await expect(slugInput).toHaveValue(`hosting-${suffix}`);
+	await page.getByTestId('address-edit').click();
 	await slugInput.fill('Hosting Neu!');
-	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 	await expect(page.getByTestId('error-slug')).toBeVisible();
+	page.once('dialog', (dialog) => dialog.accept());
 	await gotoAdmin(page, page.url());
 	await expect(slugInput).toHaveValue(`hosting-${suffix}`);
 
@@ -348,28 +350,28 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	await page.getByTestId('locale-tab-en').click();
 	await page.getByTestId('translation-label-en').fill('Hosting');
 	await page.getByTestId('translation-statement-en').fill('Germany only. No transfer.');
-	await submitAndWait(page, 'translation-save', '?/saveTranslations');
-
-	await page.getByTestId('posture-status').selectOption('current');
-	await page.getByTestId('posture-link-kind').selectOption('section');
+	await page.getByTestId('posture-status-current').click();
+	await page.getByTestId('posture-link-kind-section').click();
 	await page.getByTestId('posture-link-section').selectOption('faq');
-	await page.getByTestId('posture-published').check();
-	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 
 	// An address `URL` parses but the database's `LIKE 'https://%'` refuses is a
 	// message beside the field, not a 500; the saved section link is untouched.
-	await page.getByTestId('posture-link-kind').selectOption('url');
+	await page.getByTestId('posture-link-kind-url').click();
 	await page.getByTestId('posture-link-url').fill('HTTPS://example.com');
-	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 	await expect(
 		page.getByText('Geben Sie eine Webadresse ein, die mit https:// beginnt.')
 	).toBeVisible();
+	page.once('dialog', (dialog) => dialog.accept());
 	await gotoAdmin(page, page.url());
 	await expect(page.getByTestId('posture-link-section')).toHaveValue('faq');
 
-	// The list shows the label, the status and where the link points.
+	// The list shows the label, the marker and where the link points, in the
+	// home page's section.
 	await gotoAdmin(page, '/de/admin/posture');
-	const row = page.getByRole('row').filter({ hasText: label });
+	const row = page.getByTestId('posture-section-shown').getByRole('row').filter({ hasText: label });
 	await expect(row).toContainText('Aktuell');
 	await expect(row).toContainText('Ein Bereich des Portals: Häufige Fragen');
 
@@ -382,7 +384,7 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	await gotoAdmin(page, '/de/admin/posture');
 	await row.getByRole('link', { name: label }).click();
 	page.once('dialog', (dialog) => dialog.accept());
-	await page.getByTestId('posture-delete').click();
+	await page.getByTestId('delete').click();
 	await expect(page).toHaveURL(/\/admin\/posture$/);
 	await expect(page.getByRole('row').filter({ hasText: label })).toHaveCount(0);
 });
