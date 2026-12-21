@@ -4,6 +4,8 @@ import type { AdminActionFailure } from '../../admin/actions';
 import { clientIp } from '../../http/client-ip';
 import type { AnyOperation, Operation } from '../define';
 import { OpError, type OpErrorReason } from '../errors';
+import { getDb } from '../../db/instance';
+import { discardObjects, getStorage } from '../../storage';
 import { runOperation } from '../run';
 
 /**
@@ -158,5 +160,76 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 		}
 		opts.onSuccess?.(result, event);
 		return { saved: true };
+	};
+}
+
+/**
+ * One operation of a console save. `input` receives the previous step's
+ * output (null for the first) so it can carry that output's `updatedAt`
+ * forward: each step moves the row's version, and the next one checks it.
+ */
+export interface SaveStep {
+	op: AnyOperation;
+	input: (previous: unknown) => unknown;
+}
+
+/**
+ * Every step in one transaction, as the console's person: all or nothing, so
+ * an editor's single save never leaves half of itself written. Each step's own
+ * transaction is a savepoint inside this one. Objects a step discarded are
+ * deleted only after the outer commit, since a rollback must keep them.
+ */
+export async function runConsoleOperations(
+	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
+	steps: readonly SaveStep[]
+): Promise<unknown[]> {
+	if (steps.length === 0) return [];
+
+	const actor = {
+		kind: 'staff' as const,
+		staffId: event.locals.staff!.id,
+		via: { kind: 'console' as const }
+	};
+	const discarded: string[] = [];
+	const results = await getDb().transaction(async (tx) => {
+		const outputs: unknown[] = [];
+		let previous: unknown = null;
+		for (const step of steps) {
+			previous = await runOperation(step.op, actor, step.input(previous), {
+				db: tx,
+				discard: (keys) => {
+					discarded.push(...keys);
+				},
+				locale: event.locals.locale,
+				ip: clientIp(event) ?? undefined
+			});
+			outputs.push(previous);
+		}
+		return outputs;
+	});
+	if (discarded.length > 0) await discardObjects(getStorage(), discarded);
+	return results;
+}
+
+interface SaveActionOptions {
+	/** The steps this form's save runs, in order; none is a successful no-op. */
+	steps: (form: FormData, event: AdminEvent) => SaveStep[] | Promise<SaveStep[]>;
+	onSuccess?: (results: unknown[], event: AdminEvent) => void;
+	fallbackField: string;
+}
+
+/** A console form action over `runConsoleOperations`, failing as `formAction` does. */
+export function saveAction(opts: SaveActionOptions) {
+	return async (event: AdminEvent) => {
+		const form = await event.request.formData();
+		const steps = await opts.steps(form, event);
+		let results: unknown[];
+		try {
+			results = await runConsoleOperations(event, steps);
+		} catch (cause) {
+			return formFailure(cause, opts.fallbackField);
+		}
+		opts.onSuccess?.(results, event);
+		return { saved: true as const };
 	};
 }
