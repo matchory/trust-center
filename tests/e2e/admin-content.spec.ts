@@ -203,18 +203,17 @@ test('an admin can publish a subprocessor and see it on the portal', async ({ pa
 
 	await gotoAdmin(page, '/de/admin/subprocessors/new');
 	await page.getByTestId('subprocessor-name').fill(`Hetzner ${suffix}`);
+	await page.getByTestId('subprocessor-purpose').fill('Hosting der Anwendung');
+	await page.getByTestId('subprocessor-data-categories').fill('Sämtliche Kundendaten');
 	await page.getByTestId('subprocessor-legal-entity').fill('Hetzner Online GmbH');
-	await page.getByTestId('subprocessor-country').fill('DE');
+	// Chosen by its name: the code is what is stored, never what is typed.
+	await page.getByTestId('subprocessor-country').selectOption({ label: '🇩🇪 Deutschland' });
 	await page.getByTestId('subprocessor-region').fill('EU');
-	await page.getByTestId('subprocessor-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/subprocessors\/[0-9a-f-]{36}$/);
+	await expect(page.getByTestId('translation-purpose-de')).toHaveValue('Hosting der Anwendung');
 
-	await page.getByTestId('translation-purpose-de').fill('Hosting der Anwendung');
-	await page.getByTestId('translation-datacategories-de').fill('Sämtliche Kundendaten');
-	await submitAndWait(page, 'translation-save', '?/saveTranslations');
-
-	await page.getByTestId('subprocessor-published').check();
-	await submitAndWait(page, 'subprocessor-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 
 	await page.goto('/de/subprocessors');
 	const row = page.getByTestId(`subprocessor-hetzner-${suffix}`);

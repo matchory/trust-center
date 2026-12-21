@@ -1,0 +1,482 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq, inArray } from 'drizzle-orm';
+import { expect, test, type Page } from './fixtures';
+import {
+	createSubprocessor,
+	setSubprocessorTranslation,
+	updateSubprocessor
+} from '../../src/lib/server/content/subprocessors';
+import { createDb } from '../../src/lib/server/db';
+import { auditEvent, subprocessor } from '../../src/lib/server/db/schema';
+import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+
+/**
+ * The subprocessor editor and its create page. Each test seeds its own
+ * subprocessor through a connection of its own and removes it in `finally`;
+ * the list, whose order is every subprocessor's, is the serial spec's.
+ *
+ * The logo lookup is answered by the test (`page.route`): the server's own
+ * endpoint, and what it asks of a vendor's site, are proved in
+ * tests/integration/subprocessor-logo and tests/unit/vendor-logo, and no
+ * test here reaches a network.
+ */
+function openDb() {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const { db, close } = createDb(databaseUrl);
+	const ids: string[] = [];
+	return {
+		db,
+		ids,
+		async close() {
+			try {
+				if (ids.length > 0) await db.delete(subprocessor).where(inArray(subprocessor.id, ids));
+			} finally {
+				await close();
+			}
+		}
+	};
+}
+
+type Fixture = ReturnType<typeof openDb>;
+
+async function seed({ db, ids }: Fixture) {
+	const suffix = randomUUID().slice(0, 8);
+	const name = `Hetzner ${suffix}`;
+	const slug = `hetzner-${suffix}`;
+	const id = await createSubprocessor(db, {
+		slug,
+		name,
+		legalEntity: 'Hetzner Online GmbH',
+		country: 'DE',
+		region: 'Falkenstein',
+		hostingProvider: null,
+		dpaUrl: null,
+		startedAt: null,
+		endedAt: null
+	});
+	ids.push(id);
+	return { id, slug, name, suffix };
+}
+
+async function row(db: Fixture['db'], id: string) {
+	const [found] = await db.select().from(subprocessor).where(eq(subprocessor.id, id));
+	return found!;
+}
+
+/** A 1×1 PNG: real enough for a browser to draw and for the server to sniff. */
+const PNG = Buffer.from(
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+	'base64'
+);
+
+/** Answers the console's logo lookup as the server would, for `domain` only. */
+async function lookupAnswers(page: Page, answers: Record<string, 'logo' | 'none'>) {
+	const asked: string[] = [];
+	await page.route('**/admin/subprocessors/logo', async (route) => {
+		const { domain } = route.request().postDataJSON() as { domain: string };
+		asked.push(domain);
+		if (answers[domain] === 'logo') {
+			await route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+		} else {
+			await route.fulfill({ status: 404, json: { reason: 'not-found' } });
+		}
+	});
+	return asked;
+}
+
+test.describe('subprocessor editor', () => {
+	test('one save writes the details, the location and both languages', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { id, suffix } = await seed(fx);
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/subprocessors/${id}`);
+
+			await page.getByTestId('subprocessor-name').fill(`Hetzner Cloud ${suffix}`);
+			await page.getByTestId('subprocessor-hosting-provider').fill('Hetzner');
+			await page.getByTestId('subprocessor-started-at').fill('2025-02-01');
+			await page.getByTestId('subprocessor-country').selectOption({ label: '🇫🇮 Finnland' });
+			await page.getByTestId('subprocessor-region').fill('Helsinki');
+			await page.getByTestId('translation-purpose-de').fill(`Hosting ${suffix}`);
+			await page.getByTestId('translation-datacategories-de').fill('Alle Kundendaten');
+			await page.getByTestId('locale-tab-en').click();
+			await page.getByTestId('translation-purpose-en').fill(`Hosting ${suffix}`);
+			await page.getByTestId('translation-datacategories-en').fill('All customer data');
+			await expect(page.getByTestId('save-bar-changes')).toContainText('9 ungespeicherte');
+			await submitAndWait(page, 'save-bar-save', '?/save');
+
+			const saved = await row(fx.db, id);
+			expect(saved).toMatchObject({
+				name: `Hetzner Cloud ${suffix}`,
+				hostingProvider: 'Hetzner',
+				country: 'FI',
+				region: 'Helsinki',
+				startedAt: new Date('2025-02-01T00:00:00Z')
+			});
+			await gotoAdmin(page, `/de/admin/subprocessors/${id}`);
+			await expect(page.getByTestId('subprocessor-country')).toHaveValue('FI');
+			await page.getByTestId('locale-tab-en').click();
+			await expect(page.getByTestId('translation-datacategories-en')).toHaveValue(
+				'All customer data'
+			);
+
+			const events = await fx.db
+				.select({ action: auditEvent.action })
+				.from(auditEvent)
+				.where(and(eq(auditEvent.subjectType, 'subprocessor'), eq(auditEvent.subjectId, id)));
+			expect(events.map((event) => event.action).sort()).toEqual([
+				'subprocessor.translation.updated',
+				'subprocessor.updated'
+			]);
+
+			await page.getByTestId('history-all').click();
+			await expect(page.getByTestId('audit-filter-subject')).toBeVisible();
+		} finally {
+			await fx.close();
+		}
+	});
+
+	// The English purpose is the second step; past the operation's bound it is
+	// refused, and the region the first step already wrote must roll back with it.
+	test('a refused save writes nothing', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { id } = await seed(fx);
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/subprocessors/${id}`);
+
+			await page.getByTestId('subprocessor-region').fill('Nürnberg');
+			await page.getByTestId('locale-tab-en').click();
+			// Past the field's own `maxlength`, as a client without it would send.
+			await page
+				.getByTestId('translation-purpose-en')
+				.evaluate((field) => field.removeAttribute('maxlength'));
+			await page.getByTestId('translation-purpose-en').fill('x'.repeat(20_001));
+			await page.getByTestId('translation-datacategories-en').fill('All');
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			await expect(page.getByText('Der Text in English ist zu lang.')).toBeVisible();
+
+			expect((await row(fx.db, id)).region).toBe('Falkenstein');
+		} finally {
+			await fx.close();
+		}
+	});
+
+	// The portal lists a published subprocessor only with a purpose and data
+	// categories in the reader's language or the default one; one whose start
+	// is ahead is listed already, as its announcement; one past its end is
+	// listed among the former. The rail and the chip say which.
+	test('the rail says where it is listed and what saving does', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { id, slug } = await seed(fx);
+			await signInAsAdmin(page);
+			const path = `/de/admin/subprocessors/${id}`;
+			await gotoAdmin(page, path);
+
+			const sentence = page.getByTestId('publish-sentence');
+			const chip = page.getByTestId('editor-state');
+			await expect(sentence).toHaveText(
+				'Nicht veröffentlicht. Auch veröffentlicht führt das Portal ihn erst mit Zweck und Datenkategorien; mit beidem auf Deutsch erscheint er in jeder Sprache.'
+			);
+			await expect(chip).toHaveText('Entwurf');
+
+			await submitAndWait(page, 'publish-toggle', '?/setPublished');
+			await expect(sentence).toHaveText(
+				'Veröffentlicht, aber im Portal nicht aufgeführt, weil Zweck und Datenkategorien fehlen. Mit beidem auf Deutsch erscheint er in jeder Sprache.'
+			);
+			await expect(chip).toHaveText('Veröffentlicht, nicht gezeigt');
+
+			// Both German texts are what put it on the portal, and the save says so.
+			await page.getByTestId('translation-purpose-de').fill('Hosting');
+			await expect(page.getByTestId('save-bar-save')).toHaveText('Speichern');
+			await page.getByTestId('translation-datacategories-de').fill('Alle');
+			await expect(page.getByTestId('save-bar-save')).toHaveText('Speichern, live im Portal');
+			await page.getByTestId('save-bar-discard').click();
+			await expect(page.getByTestId('save-bar')).toBeHidden();
+
+			await setSubprocessorTranslation(fx.db, id, 'en', {
+				purpose: 'Hosting',
+				dataCategories: 'All'
+			});
+			await gotoAdmin(page, path);
+			await expect(sentence).toHaveText(
+				'Veröffentlicht, aber im Portal nur auf Englisch aufgeführt. Mit Zweck und Datenkategorien auf Deutsch erscheint er in jeder Sprache.'
+			);
+
+			await setSubprocessorTranslation(fx.db, id, 'de', {
+				purpose: 'Hosting',
+				dataCategories: 'Alle'
+			});
+			await gotoAdmin(page, path);
+			await expect(sentence).toHaveText(
+				'In der Liste der Unterauftragsverarbeiter im Portal. Was Sie speichern, erscheint dort innerhalb von 60 Sekunden.'
+			);
+			await expect(chip).toHaveText('Veröffentlicht');
+			await expect(page.getByRole('link', { name: 'Im Portal ansehen' })).toHaveAttribute(
+				'href',
+				`/de/subprocessors#subprocessor-${slug}`
+			);
+
+			await updateSubprocessor(fx.db, id, { startedAt: new Date('2099-03-01T00:00:00Z') });
+			await gotoAdmin(page, path);
+			await expect(chip).toHaveText('Angekündigt, ab 01.03.2099');
+			await expect(sentence).toHaveText(
+				'Im Portal angekündigt: aufgeführt mit Beginn am 01.03.2099. Was Sie speichern, erscheint dort innerhalb von 60 Sekunden.'
+			);
+			// The portal says "from" a day that has not come, never "since".
+			await page.goto(`/de/subprocessors#subprocessor-${slug}`);
+			await expect(page.locator(`#subprocessor-${slug}`)).toContainText('Ab 01.03.2099');
+
+			await updateSubprocessor(fx.db, id, {
+				startedAt: new Date('2020-01-01T00:00:00Z'),
+				endedAt: new Date('2021-01-01T00:00:00Z')
+			});
+			await gotoAdmin(page, path);
+			await expect(sentence).toHaveText(
+				'Im Portal unter den ehemaligen Unterauftragsverarbeitern aufgeführt. Was Sie speichern, erscheint dort innerhalb von 60 Sekunden.'
+			);
+		} finally {
+			await fx.close();
+		}
+	});
+
+	test('publishing waits for unsaved changes, and leaving with them asks', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { id } = await seed(fx);
+			await signInAsAdmin(page);
+			const path = `/de/admin/subprocessors/${id}`;
+			await gotoAdmin(page, path);
+
+			await page.getByTestId('subprocessor-region').fill('Nürnberg');
+			await expect(page.getByTestId('publish-toggle')).toBeDisabled();
+
+			let asked = 0;
+			page.once('dialog', (dialog) => {
+				asked++;
+				void dialog.dismiss();
+			});
+			await page
+				.getByRole('navigation', { name: 'Verwaltung' })
+				.getByRole('link', { name: 'Dokumente', exact: true })
+				.click();
+			await expect.poll(() => asked).toBe(1);
+			await expect(page).toHaveURL(new RegExp(`${path}$`));
+		} finally {
+			await fx.close();
+		}
+	});
+
+	test('the address is folded away and warns once published', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { id } = await seed(fx);
+			await updateSubprocessor(fx.db, id, { published: true });
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/subprocessors/${id}`);
+			const slug = page.locator('input[name="slug"]');
+			await expect(slug).toBeHidden();
+			await page.getByTestId('address-edit').click();
+			await expect(slug).toBeVisible();
+		} finally {
+			await fx.close();
+		}
+	});
+
+	// A website entered finds the logo there at once; it shows unsaved, the
+	// save stores it, and removing it waits for the save like any change.
+	test('a logo from the website is previewed, stored on save, and removed', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { id, slug } = await seed(fx);
+			await signInAsAdmin(page);
+			const asked = await lookupAnswers(page, { 'hetzner.example': 'logo' });
+			await gotoAdmin(page, `/de/admin/subprocessors/${id}`);
+
+			const status = page.getByTestId('subprocessor-logo-status');
+			await expect(status).toHaveText('Kein Logo');
+			await page.getByTestId('subprocessor-domain').fill('https://www.Hetzner.example/de/');
+			await page.getByTestId('subprocessor-domain').blur();
+			await expect(page.getByTestId('subprocessor-domain')).toHaveValue('www.hetzner.example');
+			await expect(status).toHaveText(
+				'Auf www.hetzner.example wurde kein Logo gefunden. Sie können eines hochladen.'
+			);
+
+			await page.getByTestId('subprocessor-domain').fill('hetzner.example');
+			await page.getByTestId('subprocessor-domain').blur();
+			await expect(status).toHaveText(
+				'Von hetzner.example geholt. Wird beim Speichern übernommen.'
+			);
+			await expect(page.getByTestId('subprocessor-logo-preview').locator('img')).toBeVisible();
+			expect(asked).toEqual(['www.hetzner.example', 'hetzner.example']);
+			await expect(page.getByTestId('save-bar-changes')).toContainText('Website');
+			await expect(page.getByTestId('save-bar-changes')).toContainText('Logo');
+			await submitAndWait(page, 'save-bar-save', '?/save');
+
+			const stored = await row(fx.db, id);
+			expect(stored).toMatchObject({
+				domain: 'hetzner.example',
+				logoContentType: 'image/png',
+				logoSource: 'fetched'
+			});
+			await expect(status).toHaveText('Von der Website des Anbieters.');
+			const logo = page.getByTestId('subprocessor-logo-preview').locator('img');
+			await expect(logo).toHaveAttribute(
+				'src',
+				new RegExp(`^/api/subprocessors/${id}/logo\\?v=[0-9a-f]{12}$`)
+			);
+			// Served from this server, to the console while unpublished: it loads.
+			await expect(logo).toHaveJSProperty('naturalWidth', 1);
+
+			// Removing waits for the save, and the discard brings it back.
+			await page.getByTestId('subprocessor-logo-remove').click();
+			await expect(status).toHaveText('Wird beim Speichern entfernt.');
+			await page.getByTestId('save-bar-discard').click();
+			await expect(status).toHaveText('Von der Website des Anbieters.');
+			await page.getByTestId('subprocessor-logo-remove').click();
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			expect((await row(fx.db, id)).logoStorageKey).toBeNull();
+			await expect(status).toHaveText('Kein Logo');
+
+			await gotoAdmin(page, '/de/admin/subprocessors');
+			await expect(page.getByTestId(`subprocessor-no-logo-${slug}`)).toBeVisible();
+		} finally {
+			await fx.close();
+		}
+	});
+
+	// An uploaded logo outranks a fetched one: a new domain no longer replaces
+	// it by itself, only the button does.
+	test('an uploaded logo shows at once and is not replaced by a lookup', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { id } = await seed(fx);
+			await signInAsAdmin(page);
+			const asked = await lookupAnswers(page, { 'hetzner.example': 'logo' });
+			await gotoAdmin(page, `/de/admin/subprocessors/${id}`);
+
+			await page
+				.getByTestId('subprocessor-logo-file')
+				.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
+			const status = page.getByTestId('subprocessor-logo-status');
+			await expect(status).toHaveText('Wird beim Speichern übernommen.');
+			await expect(page.getByTestId('subprocessor-logo-preview').locator('img')).toBeVisible();
+
+			await page.getByTestId('subprocessor-domain').fill('hetzner.example');
+			await page.getByTestId('subprocessor-domain').blur();
+			await expect(status).toHaveText('Wird beim Speichern übernommen.');
+			expect(asked).toEqual([]);
+
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			expect(await row(fx.db, id)).toMatchObject({
+				domain: 'hetzner.example',
+				logoSource: 'uploaded'
+			});
+			await expect(status).toHaveText('Hochgeladen.');
+
+			// A file the server would refuse is refused here first, and never shown.
+			await page
+				.getByTestId('subprocessor-logo-file')
+				.setInputFiles({ name: 'x.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') });
+			await expect(status).toHaveText('Nur PNG, SVG, WebP, ICO oder JPEG bis 512 KB.');
+		} finally {
+			await fx.close();
+		}
+	});
+
+	// The confirmation says what goes: the portal's listing, the updates'
+	// mention of it, and its logo.
+	test('delete names what is lost, and lands on the list', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { id, name } = await seed(fx);
+			await updateSubprocessor(fx.db, id, { published: true });
+			await setSubprocessorTranslation(fx.db, id, 'de', {
+				purpose: 'Hosting',
+				dataCategories: 'Alle'
+			});
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/subprocessors/${id}`);
+
+			let message = '';
+			page.once('dialog', (dialog) => {
+				message = dialog.message();
+				void dialog.accept();
+			});
+			await page.getByTestId('delete').click();
+			await expect(page).toHaveURL(/\/de\/admin\/subprocessors$/);
+			expect(message).toBe(
+				`Unterauftragsverarbeiter „${name}“ löschen? Er verschwindet aus der Liste im Portal, auch aus der der ehemaligen: Um seine Entfernung festzuhalten, setzen Sie besser ein Ende. Neuigkeiten, die ihn ankündigen, nennen ihn danach nicht mehr. Das lässt sich nicht rückgängig machen.`
+			);
+			expect(await fx.db.select().from(subprocessor).where(eq(subprocessor.id, id))).toEqual([]);
+		} finally {
+			await fx.close();
+		}
+	});
+});
+
+test.describe('subprocessor create', () => {
+	test('a subprocessor is created with its logo and lands in the editor', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const suffix = randomUUID().slice(0, 8);
+			await signInAsAdmin(page);
+			await lookupAnswers(page, { 'acme.example': 'logo' });
+			await gotoAdmin(page, '/de/admin/subprocessors/new');
+
+			await expect(page.getByTestId('subprocessor-name')).toBeFocused();
+			await expect(page.getByTestId('save-bar')).toBeHidden();
+			await page.keyboard.type(`Acme Cloud ${suffix}`);
+			await expect(page.getByTestId('save-bar-save')).toHaveText('Anlegen');
+			await page.getByTestId('subprocessor-purpose').fill('Rechenzentrum');
+			await page.getByTestId('subprocessor-data-categories').fill('Alle Kundendaten');
+			await page.getByTestId('subprocessor-legal-entity').fill('Acme GmbH');
+			await page.getByTestId('subprocessor-domain').fill('acme.example');
+			await page.getByTestId('subprocessor-domain').blur();
+			await expect(page.getByTestId('subprocessor-logo-status')).toHaveText(
+				'Von acme.example geholt. Wird beim Speichern übernommen.'
+			);
+			await page.getByTestId('subprocessor-country').selectOption({ label: '🇮🇪 Irland' });
+			await page.getByTestId('subprocessor-region').fill('Dublin');
+			await page.getByTestId('save-bar-save').click();
+
+			await expect(page).toHaveURL(/\/admin\/subprocessors\/[0-9a-f-]{36}$/);
+			const id = page.url().split('/').pop()!;
+			fx.ids.push(id);
+			await expect(page.getByTestId('subprocessor-name')).toHaveValue(`Acme Cloud ${suffix}`);
+			await expect(page.getByTestId('translation-purpose-de')).toHaveValue('Rechenzentrum');
+			await expect(page.getByTestId('subprocessor-country')).toHaveValue('IE');
+			await expect(page.locator('input[name="slug"]')).toHaveValue(`acme-cloud-${suffix}`);
+			await expect(page.getByTestId('editor-state')).toHaveText('Entwurf');
+			await expect(page.getByTestId('subprocessor-logo-status')).toHaveText(
+				'Von der Website des Anbieters.'
+			);
+			expect(await row(fx.db, id)).toMatchObject({
+				country: 'IE',
+				domain: 'acme.example',
+				logoSource: 'fetched'
+			});
+		} finally {
+			await fx.close();
+		}
+	});
+
+	test('a create without a country says so beside it', async ({ page }) => {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/de/admin/subprocessors/new');
+		await page.getByTestId('subprocessor-name').fill('Ohne Land');
+		await page.getByTestId('subprocessor-legal-entity').fill('Ohne Land GmbH');
+		await page.getByTestId('subprocessor-region').fill('EU');
+		// Past the browser's own `required`, as a client without it would send.
+		await page
+			.getByTestId('subprocessor-country')
+			.evaluate((field) => field.removeAttribute('required'));
+		await submitAndWait(page, 'save-bar-save', '/admin/subprocessors/new');
+		await expect(
+			page.getByText('Wählen Sie das Land, in dem die Daten verarbeitet werden.')
+		).toBeVisible();
+		await expect(page).toHaveURL(/\/admin\/subprocessors\/new$/);
+	});
+});

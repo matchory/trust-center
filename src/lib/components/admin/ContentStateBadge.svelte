@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CircleCheck, EyeOff, Globe } from '@lucide/svelte';
+	import { CalendarClock, CircleCheck, EyeOff, Globe } from '@lucide/svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Component } from 'svelte';
@@ -11,21 +11,30 @@
 	 * `hidden` is published but kept off the portal by something else the
 	 * portal's predicate reads — a control whose status is not one the portal
 	 * shows. "Published" alone would say a visitor can see it, which is untrue.
+	 *
+	 * `announced` is a subprocessor published ahead of its start: listed on the
+	 * portal under the day it starts, which `date` names, already formatted.
 	 */
-	type ContentState = 'draft' | 'published' | 'hidden' | 'untranslated';
+	type ContentState = 'draft' | 'published' | 'hidden' | 'untranslated' | 'announced';
 
-	let { state, ...rest }: { state: ContentState } & HTMLAttributes<HTMLSpanElement> = $props();
+	let {
+		state,
+		date = '',
+		...rest
+	}: { state: ContentState; date?: string } & HTMLAttributes<HTMLSpanElement> = $props();
 
 	const LABEL: Record<ContentState, () => string> = {
 		draft: () => m.admin_content_state_draft(),
 		published: () => m.admin_content_state_published(),
+		announced: () => m.admin_content_state_announced({ date }),
 		hidden: () => m.admin_content_state_hidden(),
 		untranslated: () => m.admin_content_state_untranslated()
 	};
 
-	const TONE: Record<ContentState, 'neutral' | 'ok' | 'warn'> = {
+	const TONE: Record<ContentState, 'neutral' | 'ok' | 'warn' | 'info'> = {
 		draft: 'neutral',
 		published: 'ok',
+		announced: 'info',
 		hidden: 'warn',
 		untranslated: 'warn'
 	};
@@ -33,6 +42,7 @@
 	const GLYPH: Record<ContentState, Component | null> = {
 		draft: null,
 		published: CircleCheck,
+		announced: CalendarClock,
 		hidden: EyeOff,
 		untranslated: Globe
 	};

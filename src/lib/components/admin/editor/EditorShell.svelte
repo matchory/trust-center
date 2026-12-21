@@ -21,6 +21,7 @@
 		title,
 		// Renamed here only: a local `state` would shadow the `$state` rune.
 		state: contentState,
+		stateDate = '',
 		meta,
 		portalHref,
 		formId,
@@ -31,7 +32,9 @@
 		rail
 	}: {
 		title: string;
-		state: 'published' | 'hidden' | 'draft';
+		state: 'published' | 'hidden' | 'draft' | 'announced';
+		/** The day an `announced` item starts, already formatted. */
+		stateDate?: string;
 		meta: string | null;
 		/** The item on the portal; null while it is unpublished, as there is no preview. */
 		portalHref: string | null;
@@ -59,7 +62,7 @@
 		{/if}
 	</div>
 	<div class="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
-		<ContentStateBadge state={contentState} data-testid="editor-state" />
+		<ContentStateBadge state={contentState} date={stateDate} data-testid="editor-state" />
 		{#if meta}<span>{meta}</span>{/if}
 	</div>
 </header>

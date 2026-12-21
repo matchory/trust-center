@@ -80,13 +80,14 @@ const ADMIN_ROUTES = 'src/routes/(admin)/admin';
 
 /**
  * Every console route that has moved onto operations, read from the tree: a
- * route joins by importing `formAction`, so none is forgotten by a list kept
- * by hand.
+ * route joins by importing `formAction` or `saveAction`, so none is forgotten
+ * by a list kept by hand. (A route on `saveAction` alone, such as a create page
+ * whose one save runs several operations, was once missed this way.)
  */
 const operationRoutes = readdirSync(ADMIN_ROUTES, { recursive: true, encoding: 'utf8' })
 	.filter((file) => file.endsWith('+page.server.ts'))
 	.map((file) => join(ADMIN_ROUTES, file))
-	.filter((file) => /\bformAction\b/.test(readFileSync(file, 'utf8')))
+	.filter((file) => /\b(formAction|saveAction)\b/.test(readFileSync(file, 'utf8')))
 	.sort();
 
 describe('operations parity', () => {
