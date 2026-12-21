@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { expectAccessible } from '../helpers/a11y';
-import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, signInAsContributor } from '../helpers/admin';
 
 // A subscriber token that matches nobody: the manage page answers 404 from its
 // load, inside the portal layout, so this is the portal's own error page.
@@ -46,10 +46,36 @@ test('signed in, a portal error carries the staff bar and leads to the console',
 		await expect(page.getByTestId(back)).toHaveAttribute('href', '/de/admin');
 		await expect(page.getByTestId(back)).toHaveText('Zurück zur Verwaltung');
 	}
+});
 
-	// The bar is the error pages' alone: a page that worked does not draw it.
-	await page.goto('/de');
-	await expect(page.getByTestId('staff-bar')).toHaveCount(0);
+test('signed in, every portal page carries the staff bar; signed out, none does', async ({
+	page,
+	request
+}) => {
+	const anonymous = await request.get('/de');
+	expect(anonymous.headers()['cache-control']).toContain('s-maxage=60');
+	expect(await anonymous.text()).not.toContain('data-testid="staff-bar"');
+
+	await signInAsAdmin(page);
+	const response = await page.goto('/de');
+	expect(response?.headers()['cache-control']).toBe('private, no-store');
+	await expect(page.getByTestId('staff-bar')).toContainText(/Angemeldet als \S+@\S+/);
+	await expect(page.getByTestId('staff-bar-console')).toHaveAttribute('href', '/de/admin');
+});
+
+test('a role refusal renders in the console with the role-trimmed navigation', async ({ page }) => {
+	await signInAsContributor(page);
+	const response = await page.goto('/de/admin/requests');
+
+	expect(response?.status()).toBe(403);
+	await expect(page).toHaveURL(/\/de\/admin\/refused$/);
+	const error = page.getByTestId('admin-error');
+	await expect(error.getByRole('heading', { level: 1 })).toHaveText('Kein Zugriff');
+	await expect(error).toContainText('Ihre Rolle umfasst diese Seite nicht.');
+	await expect(page.getByTestId('admin-error-back')).toHaveAttribute('href', '/de/admin');
+	// The shell is the contributor's: the library, never the requests.
+	await expect(page.getByTestId('admin-nav-library')).toBeVisible();
+	await expect(page.getByTestId('admin-nav-requests')).toHaveCount(0);
 });
 
 test('signed out, an error page has no staff bar and leads to the portal home', async ({
@@ -81,6 +107,21 @@ test('a portal page a staff member is shown is never left in a shared cache', as
 	const response = await page.goto('/de/subscribe');
 	expect(response?.status()).toBe(200);
 	expect(response?.headers()['cache-control']).toBe('private, no-store');
+});
+
+test("a portal page's data is shared signed out and private signed in", async ({
+	page,
+	request
+}) => {
+	const anonymous = await request.get('/de/subscribe/__data.json');
+	expect(anonymous.status()).toBe(200);
+	expect(anonymous.headers()['cache-control']).toContain('s-maxage=60');
+
+	await signInAsAdmin(page);
+	const staff = await page.request.get('/de/subscribe/__data.json');
+	expect(staff.status()).toBe(200);
+	expect(staff.headers()['cache-control']).toBe('private, no-store');
+	expect(await staff.text()).toContain('staffEmail');
 });
 
 test('the console error page and the staff bar are accessible in both schemes', async ({

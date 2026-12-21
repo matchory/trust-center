@@ -37,9 +37,10 @@
 		{m.portal_skip_to_content()}
 	</a>
 
-	<!-- At the top edge, above the header, and on an error page only: the
-	     staff member's way back to the console (`+error.svelte`). -->
-	{#if page.error && data.staffEmail}
+	<!-- At the top edge, above the header, for a signed-in staff member only:
+	     the public pages carry no link into the console. A response with it is
+	     never shared (`handle` sends it `private, no-store`). -->
+	{#if data.staffEmail}
 		<StaffBar email={data.staffEmail} locale={data.locale} />
 	{/if}
 

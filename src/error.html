@@ -3,7 +3,8 @@
 	The page SvelteKit sends when no Svelte error page can render: an error thrown
 	in `handle` (a role the console refuses, a locale that is not enabled) and a
 	failure in the root layout's load, which is what a database that does not
-	answer looks like. Neither the locale nor the session is known here, and no
+	answer looks like. `staticErrorResponse` fills the same template for the
+	answers `handle` returns itself. Neither the locale nor the session is known here, and no
 	stylesheet of the app's can be named (its file names are hashed), so it is
 	bilingual, links to `/` (which negotiates the language), and carries its
 	own few rules. The inline <style> is not under the CSP: SvelteKit sends this
@@ -14,7 +15,7 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="robots" content="noindex" />
-		<title>%sveltekit.status%</title>
+		<title>%sveltekit.status% – Trust Center</title>
 		<style>
 			:root {
 				color-scheme: light dark;
@@ -58,7 +59,8 @@
 	<body>
 		<main data-testid="static-error">
 			<p class="status">%sveltekit.status%</p>
-			<h1>%sveltekit.error.message%</h1>
+			<!-- The server's messages are English. -->
+			<h1 lang="en">%sveltekit.error.message%</h1>
 			<a href="/" data-testid="static-error-home">
 				<span lang="de">Zur Startseite</span> / <span lang="en">Go to the home page</span>
 			</a>

@@ -26,8 +26,8 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 		locales,
 		defaultLocale,
 		branding: pageBranding(await getBranding(getDb())),
-		// Read by the error pages only, for the bar that takes a signed-in person
-		// back to the console. Per person, so `handle` sends every page this
+		// For the bar that takes a signed-in staff member from the portal and the
+		// error pages back to the console. Per person, so `handle` sends every page this
 		// reaches a staff member on as `private, no-store`, never as the portal's
 		// shared-cache answer: a portal page carries it only for the staff member
 		// whose own session it names.

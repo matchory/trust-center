@@ -197,8 +197,13 @@ test('an approver is refused the audit log and is not offered it in the nav', as
 
 	const response = await gotoAdmin(page, '/de/admin/audit');
 	expect(response?.status()).toBe(403);
-	// Refused in `handle`, before anything renders: `src/error.html`.
-	await expect(page.getByTestId('static-error')).toContainText(/restricted to administrators/i);
+	// Refused in `handle`, and sent on to the console's refusal page, which
+	// renders in the shell with the way back.
+	await expect(page).toHaveURL(/\/de\/admin\/refused$/);
+	await expect(page.getByTestId('admin-error')).toContainText(
+		'Ihre Rolle umfasst diese Seite nicht.'
+	);
+	await expect(page.getByTestId('admin-error-back')).toHaveAttribute('href', '/de/admin');
 });
 
 test('the ledger tones an action by what happened, and copies a record', async ({ page }) => {

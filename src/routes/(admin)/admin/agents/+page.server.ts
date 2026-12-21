@@ -176,7 +176,7 @@ export const actions: Actions = {
 	},
 
 	review: async (event) => {
-		if (event.locals.staff!.role !== 'admin') error(403, 'Forbidden');
+		if (event.locals.staff!.role !== 'admin') error(403, { message: 'Forbidden', code: 'role' });
 		const parsed = z
 			.array(z.enum(REVIEW_TYPES))
 			.safeParse((await event.request.formData()).getAll('review'));

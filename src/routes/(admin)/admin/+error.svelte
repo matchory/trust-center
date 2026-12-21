@@ -4,20 +4,23 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { documentTitle } from '#lib/document-title.ts';
+	import { consoleRefusal } from '#lib/admin/refusal.ts';
 	import { errorKind } from '#lib/error-kind.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	// Rendered inside the console layout, so the sidebar, the breadcrumb and the
-	// drawer stay and every section is one click away. When the layout itself
-	// cannot render (a fault in its load), the root error page answers instead,
-	// with the staff bar and the same way back; a role `handle` refuses is
-	// answered before any page renders, by `src/error.html`.
+	// drawer stay and every section is one click away. A route the person's
+	// role does not include lands here too, by way of `/admin/refused` (the
+	// hook's `refuseRole`). When the layout itself cannot render (a fault in its
+	// load), the root error page answers instead, with the staff bar and the
+	// same way back.
 	let kind = $derived(errorKind(page.status));
+	let refusal = $derived(consoleRefusal(page.error?.code));
 	let title = $derived(
 		kind === 'not-found'
 			? m.admin_error_not_found_title()
 			: kind === 'forbidden'
-				? m.admin_error_forbidden_title()
+				? refusal.title
 				: m.admin_error_fault_title()
 	);
 	// Any other 4xx says what the route chose to say (the consent page's refusal
@@ -26,7 +29,7 @@
 		kind === 'not-found'
 			? m.admin_error_not_found_body()
 			: kind === 'forbidden'
-				? m.admin_error_forbidden_body()
+				? refusal.body
 				: kind === 'refused' && page.error?.message
 					? page.error.message
 					: m.admin_error_fault_body()

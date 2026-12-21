@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { contributorMayReach } from '../../src/lib/server/auth/contributor-routes';
 
 describe('contributorMayReach', () => {
-	it('reaches the library, agents, consent and the theme switch', () => {
+	it('reaches the library, agents, consent, the theme switch and the refusal page', () => {
 		for (const id of [
 			'/(admin)/admin/library',
 			'/(admin)/admin/agents',
 			'/(admin)/admin/oauth/consent',
-			'/(admin)/admin/theme'
+			'/(admin)/admin/theme',
+			'/(admin)/admin/refused'
 		]) {
 			expect(contributorMayReach(id), id).toBe(true);
 		}

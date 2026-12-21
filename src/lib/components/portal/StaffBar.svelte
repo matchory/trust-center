@@ -3,11 +3,11 @@
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
-	// The slim bar at the top edge of an error page a signed-in staff member
-	// sees outside the console: the public pages carry no link into it (spec
-	// §6.1), so without this the only way back was typing the address. Shown
-	// on error pages only, and only from the root layout's `staffEmail`, which
-	// `handle` keeps out of every shared cache.
+	// The slim bar at the top edge of every page a signed-in staff member sees
+	// outside the console, error pages included: the public pages carry no
+	// link into it (spec §6.1), so without this the only way back was typing
+	// the address. Only from the root layout's `staffEmail`, which `handle`
+	// keeps out of every shared cache.
 	let { email, locale }: { email: string; locale: string } = $props();
 </script>
 

@@ -67,27 +67,33 @@ describe('no span attribute carries a secret or an identity', () => {
 });
 
 describe('a request that throws before resolve', () => {
-	// `handle` itself throws the 404 for a compiled-but-disabled locale, and the
-	// span used to be created after that point — so this entire class of request
-	// was invisible in traces and in metrics at once. `resolve` throwing has the
-	// same shape and was equally invisible.
+	// `handle` itself throws some answers before `resolve` (here, the redirect
+	// of a console post with no staff session), and the span used to be created
+	// after that point — so the whole class of request was invisible in traces
+	// and in metrics at once. `resolve` throwing has the same shape and was
+	// equally invisible.
 	it('still emits a span and a duration data point, carrying the thrown status', async () => {
 		const resolve = fakeResolve();
+		const event = fakeEvent('/de/admin/controls', '', '/(admin)/admin/controls');
+		Object.assign(event, {
+			request: new Request('https://trust.example.com/de/admin/controls', {
+				method: 'POST',
+				headers: { origin: 'https://trust.example.com' }
+			})
+		});
 
-		await expect(
-			handle({ event: fakeEvent('/en/documents', '', null), resolve })
-		).rejects.toMatchObject({ status: 404 });
+		await expect(handle({ event, resolve })).rejects.toMatchObject({ status: 303 });
 
-		// The throw is `handle`'s own, before the locale is even resolved.
+		// The throw is `handle`'s own.
 		expect(resolve).not.toHaveBeenCalled();
 
 		const finished = spans();
 		expect(finished).toHaveLength(1);
-		expect(finished[0]?.attributes['http.request.method']).toBe('GET');
-		expect(finished[0]?.attributes['http.response.status_code']).toBe(404);
+		expect(finished[0]?.attributes['http.request.method']).toBe('POST');
+		expect(finished[0]?.attributes['http.response.status_code']).toBe(303);
 
 		const points = await metrics.points('http.server.request.duration');
 		expect(points).toHaveLength(1);
-		expect(points[0]?.attributes['http.response.status_code']).toBe(404);
+		expect(points[0]?.attributes['http.response.status_code']).toBe(303);
 	});
 });

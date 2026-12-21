@@ -1,4 +1,3 @@
-import { isHttpError } from '@sveltejs/kit';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { handle } from '../../src/hooks.server';
 import { reroute } from '../../src/hooks';
@@ -10,13 +9,11 @@ describe('handle: locale routing', () => {
 	it('rejects a compiled-but-disabled locale with a 404, before resolve is called', async () => {
 		const resolve = fakeResolve();
 
-		try {
-			await handle({ event: fakeEvent('/en/documents'), resolve });
-			expect.fail('expected handle to throw');
-		} catch (caught) {
-			if (!isHttpError(caught)) throw caught;
-			expect(caught.status).toBe(404);
-		}
+		// Answered rather than thrown, so that it can say `no-store`: a thrown
+		// error leaves `handle` without the directives it adds after `resolve`.
+		const response = await handle({ event: fakeEvent('/en/documents'), resolve });
+		expect(response.status).toBe(404);
+		expect(response.headers.get('cache-control')).toBe('no-store');
 
 		expect(resolve).not.toHaveBeenCalled();
 	});

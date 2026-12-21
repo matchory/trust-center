@@ -1,4 +1,4 @@
-import { error, isHttpError, redirect } from '@sveltejs/kit';
+import { error, isHttpError, isRedirect, redirect } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SpanKind } from '@opentelemetry/api';
@@ -18,6 +18,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { agentRefused } from '#lib/server/http/agent-surface.ts';
 import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/http/cors.ts';
 import { isCrossSiteFormRequest } from '#lib/server/http/csrf.ts';
+import { staticErrorResponse } from '#lib/server/http/static-error.ts';
 import { formBodyTooLarge } from '#lib/server/http/form-limit.ts';
 import { waitForDatabase } from '#lib/server/db/wait.ts';
 import { onShutdown } from '#lib/server/shutdown.ts';
@@ -175,6 +176,30 @@ function isStaffRoute(routeId: string | null): boolean {
 	return routeId !== null && (routeId.startsWith('/(admin)/') || routeId.startsWith('/auth/'));
 }
 
+/**
+ * A role's refusal of a console route (red-team F-03), decided here for every
+ * method. A browser's page navigation is sent on to the console's refusal page
+ * (`/(admin)/admin/refused`, which every role reaches) so the refusal renders
+ * in the console's shell with its navigation and a way back; thrown here, it
+ * could only be `src/error.html`, which knows neither the person nor the
+ * console. A redirect rather than the refusal page served at this address:
+ * rendered at another route than the browser's, the page would hydrate with a
+ * breadcrumb and an active section that disagree with what the server drew.
+ * Everything else, a form post and a page's data above all, is refused as
+ * before, so no load or action of the refused route ever runs.
+ */
+function refuseRole(event: Parameters<Handle>[0]['event'], message: string): never {
+	const method = event.request.method;
+	if (
+		(method === 'GET' || method === 'HEAD') &&
+		!event.isDataRequest &&
+		(event.request.headers.get('accept') ?? '').includes('text/html')
+	) {
+		redirect(303, localizePath('/admin/refused', event.locals.locale));
+	}
+	error(403, { message, code: 'role' });
+}
+
 /** The gated subtree the requester cookie is scoped to. */
 function isAccessRoute(routeId: string | null): boolean {
 	return routeId === '/(portal)/access' || (routeId?.startsWith('/(portal)/access/') ?? false);
@@ -214,8 +239,15 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	// A compiled-but-disabled locale is not a content path. Refusing it here
 	// keeps `/en/avv` from degrading into a lookup for a document slugged "en"
 	// the day an operator narrows LOCALES.
+	// Answered here rather than thrown: an error thrown in `handle` goes out
+	// without the directives added after `resolve` below, and a 404 with none
+	// may be kept by a shared cache (RFC 9111 §4.2.2).
 	if (route.kind === 'unknown-locale') {
-		error(404, `Locale "${route.locale}" is not enabled on this deployment.`);
+		return staticErrorResponse(
+			404,
+			`Locale "${route.locale}" is not enabled on this deployment.`,
+			event.isDataRequest || event.request.headers.get('accept') === 'application/json'
+		);
 	}
 
 	// Agents, and SCIM, are off unless an operator turns them on (operations spec
@@ -324,12 +356,12 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		if (event.route.id === '/(admin)/admin' && (method === 'GET' || method === 'HEAD')) {
 			redirect(303, localizePath('/admin/library', event.locals.locale));
 		}
-		if (!contributorMayReach(event.route.id)) error(403, 'Forbidden');
+		if (!contributorMayReach(event.route.id)) refuseRole(event, 'Forbidden');
 	}
 
 	// The approver's boundary, by matched route for every method (red-team F-03).
 	if (event.locals.staff?.role === 'approver' && !approverMayReach(event.route.id)) {
-		error(403, 'This page is restricted to administrators.');
+		refuseRole(event, 'This page is restricted to administrators.');
 	}
 
 	event.locals.requester = null;
@@ -406,7 +438,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		if (corsMethods) applyAgentCors(response.headers);
 
 		// A rendered page (or its data) shown to a signed-in staff member carries
-		// their address in the root layout's data, for the error pages' way back
+		// their address in the root layout's data, for the staff bar's way back
 		// to the console. Off the staff routes such a page would otherwise go out
 		// under the portal's shared-cache directive, and a shared cache would
 		// hand one person's address to every visitor after them.
@@ -429,10 +461,11 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 			response.headers.set('cache-control', 'no-store');
 		}
 
-		// A 404 is never stored. Without a directive a shared cache may keep one
-		// by heuristic (RFC 9111 §4.2.2), so a section that answered 404 while
-		// empty could go on answering it after its first item is published. A
-		// route that sets its own directive on a 404 keeps it.
+		// Nor is any other 404, a file or an endpoint's included. Without a
+		// directive a shared cache may keep one by heuristic (RFC 9111 §4.2.2),
+		// so a section that answered 404 while empty could go on answering it
+		// after its first item is published. A non-page response that sets its
+		// own directive on a 404 keeps it; a rendered page's was replaced above.
 		if (response.status === 404 && !response.headers.has('cache-control')) {
 			response.headers.set('cache-control', 'no-store');
 		}
@@ -486,7 +519,10 @@ export const handle: Handle = async (input) => {
 				// above us — but an approximate status beats the invisibility this
 				// replaces, where a throw produced no span attributes and no data
 				// point at all.
-				record(isHttpError(cause) ? cause.status : 500);
+				// A thrown `redirect()` (an anonymous console post, a contributor
+				// sent on to the library) is an answer with its own status too, and
+				// was counted as a 500 before.
+				record(isHttpError(cause) || isRedirect(cause) ? cause.status : 500);
 				throw cause;
 			}
 		},

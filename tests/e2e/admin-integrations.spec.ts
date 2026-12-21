@@ -73,8 +73,13 @@ test('an approver is refused and never offered the link', async ({ page }) => {
 
 	const response = await gotoAdmin(page, '/de/admin/settings/integrations');
 	expect(response?.status()).toBe(403);
-	// Refused in `handle`, before anything renders: `src/error.html`.
-	await expect(page.getByTestId('static-error')).toContainText(/restricted to administrators/i);
+	// Refused in `handle`, and sent on to the console's refusal page, which
+	// renders in the shell with the way back.
+	await expect(page).toHaveURL(/\/de\/admin\/refused$/);
+	await expect(page.getByTestId('admin-error')).toContainText(
+		'Ihre Rolle umfasst diese Seite nicht.'
+	);
+	await expect(page.getByTestId('admin-error-back')).toHaveAttribute('href', '/de/admin');
 });
 
 test('the audit sink panel reports a deployment with no sink honestly', async ({ page }) => {

@@ -4,7 +4,8 @@
  * than reachable until someone remembers to refuse it.
  *
  * The theme switch is here because the layout's form posts to it for every
- * staff member; consent because a contributor connects their own agent.
+ * staff member; consent because a contributor connects their own agent; the
+ * refusal page because it is where the hook sends a refused navigation.
  * `/(admin)/admin` is not: the hook sends a contributor from there to the
  * library, since it is where sign-in returns and they must not land on a 403.
  */
@@ -12,7 +13,8 @@ export const CONTRIBUTOR_ROUTE_IDS: ReadonlySet<string> = new Set([
 	'/(admin)/admin/library',
 	'/(admin)/admin/agents',
 	'/(admin)/admin/oauth/consent',
-	'/(admin)/admin/theme'
+	'/(admin)/admin/theme',
+	'/(admin)/admin/refused'
 ]);
 
 /**
