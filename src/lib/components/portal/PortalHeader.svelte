@@ -130,7 +130,12 @@
 		const wide = window.matchMedia('(width >= 900px)');
 		const close = () => wide.matches && drawer?.close();
 		wide.addEventListener('change', close);
-		return () => wide.removeEventListener('change', close);
+		return () => {
+			wide.removeEventListener('change', close);
+			// A header torn down with its drawer open never sees the dialog's
+			// close event, and would leave the next page unable to scroll.
+			lockScroll(false);
+		};
 	});
 
 	// Closed on the link's own click, before the router moves focus to the new

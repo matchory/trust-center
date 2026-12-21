@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import type { DocumentStatus, DocumentTier } from '../../content-types';
+import { GATED_TIERS, type DocumentStatus, type DocumentTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { recordEvent, type AuditActor } from '../audit';
@@ -72,16 +72,13 @@ export function publishedDocument() {
 /**
  * Whether any published document is gated, which is what makes "Your
  * documents" worth a link in the portal's header: with none, nothing can ever
- * be shared with a requester. The tiers are `GATED_TIERS`, named here rather
- * than imported, because the delivery module that owns that list reaches the
- * database and storage this module must not pull in. Named, not "not public",
- * so a new tier never widens this by omission.
+ * be shared with a requester. `GATED_TIERS` is the gated routes' own list.
  */
 export async function hasGatedDocuments(db: Db): Promise<boolean> {
 	const [row] = await db
 		.select({ one: sql`1` })
 		.from(document)
-		.where(and(publishedDocument(), inArray(document.tier, ['request', 'nda'])))
+		.where(and(publishedDocument(), inArray(document.tier, [...GATED_TIERS])))
 		.limit(1);
 	return row !== undefined;
 }

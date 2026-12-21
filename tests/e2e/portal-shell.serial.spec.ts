@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { subscription, subscriptionTopic } from '../../src/lib/server/db/schema';
+import {
+	document as documentTable,
+	subscription,
+	subscriptionTopic
+} from '../../src/lib/server/db/schema';
 import { expectAccessible } from '../helpers/a11y';
 import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
 import { signInAsAdmin } from '../helpers/admin';
@@ -219,6 +223,26 @@ test.describe('default theme', () => {
 		// A stranger following it is sent to sign in, not shown an error.
 		await page.getByTestId('header-your-documents').click();
 		await expect(page).toHaveURL(/\/en\/request\?resume=1/);
+	});
+
+	test('"Your documents" appears once a gated document is published', async ({ page }) => {
+		const gated = [seed!.documents.request.id, seed!.documents.nda.id];
+		const setStatus = (status: 'draft' | 'published') =>
+			db.update(documentTable).set({ status }).where(inArray(documentTable.id, gated));
+		await setStatus('draft');
+		try {
+			await page.goto('/en');
+			// The header has arrived, so the absence below is the link's.
+			await expect(page.getByTestId('nav-overview')).toBeVisible();
+			await expect(page.getByTestId('header-your-documents')).toHaveCount(0);
+
+			await setStatus('published');
+			await page.reload();
+			await expect(page.getByTestId('header-your-documents')).toBeVisible();
+			await expect(page.getByTestId('header-your-documents')).toHaveAttribute('href', '/en/access');
+		} finally {
+			await setStatus('published');
+		}
 	});
 
 	test('the language switch keeps the query', async ({ page }) => {
