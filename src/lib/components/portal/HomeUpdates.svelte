@@ -92,9 +92,9 @@
 						{/snippet}
 					</PortalField>
 				</div>
-				<!-- h-12 is the field's own height (11px padding, a 24px line, two 1px
-				     borders), so the two read as one control on the shared baseline. -->
-				<Button type="submit" variant="secondary" class="h-12" data-testid="home-subscribe-send">
+				<!-- The field's own height without one of its own: the portal draws
+				     buttons and fields at one control height (app.css). -->
+				<Button type="submit" variant="secondary" data-testid="home-subscribe-send">
 					{m.subscribe_submit()}
 				</Button>
 			</div>

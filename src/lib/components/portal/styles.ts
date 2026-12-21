@@ -5,9 +5,15 @@
  * read by two components with different vocabularies.
  */
 
-/** The look of a portal text control (spec §5.1: 15px body, `--ui-radius` corners). */
+/**
+ * The look of a portal text control, `--ui-radius` corners. 16px rather than
+ * the 15px body step: iOS Safari zooms the page into any field whose text is
+ * smaller, in every portal form. A 24px line, 9px padding and two 1px borders
+ * make 44px, the height app.css gives the portal's buttons, so a field and a
+ * button on one row line up without a height of their own.
+ */
 export const PORTAL_INPUT_CLASS =
-	'w-full rounded-[var(--ui-radius)] border border-line-strong bg-panel px-3 py-[11px] p-body font-normal text-ink placeholder:text-ink-muted aria-invalid:border-danger';
+	'w-full rounded-[var(--ui-radius)] border border-line-strong bg-panel px-3 py-[9px] text-[16px] leading-6 font-normal text-ink placeholder:text-ink-muted aria-invalid:border-danger';
 
 /**
  * One pill for access and status alike, on the portal's scale rather than the
