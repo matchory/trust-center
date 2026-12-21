@@ -21,7 +21,6 @@ test('a section with nothing published answers 404 inside the portal shell', asy
 		// Never stored: the section must appear as soon as its first item is published.
 		expect(response?.headers()['cache-control'], `/en/${section}`).toBe('no-store');
 		await expect(page.getByTestId('portal-error')).toContainText('Page not found');
-		await expect(page.getByTestId('header-request-access')).toBeVisible();
 	}
 
 	await page.goto('/de/controls');
@@ -85,4 +84,23 @@ test('screenshot of the empty home page', async ({ page }) => {
 		await document.fonts.ready;
 	});
 	await page.screenshot({ path: 'screenshots/portal/home-empty-1440.png', fullPage: true });
+});
+
+test('with nothing gated published, nothing offers a request that could ask for nothing', async ({
+	page
+}) => {
+	// The header's action is gone from every page...
+	await page.goto('/en');
+	await expect(page.getByTestId('no-sections')).toBeVisible();
+	await expect(page.getByTestId('header-request-access')).toHaveCount(0);
+
+	// ...and the request page says so instead of offering the form, while the
+	// sign-in form still serves somebody who was invited or holds a grant.
+	await page.goto('/en/request');
+	await expect(page.getByTestId('request-none')).toContainText(
+		'There are no documents to request at the moment.'
+	);
+	await expect(page.getByTestId('resume-email')).toBeVisible();
+	await expect(page.getByTestId('request-submit')).toHaveCount(0);
+	await expect(page.getByTestId('request-steps')).toHaveCount(0);
 });

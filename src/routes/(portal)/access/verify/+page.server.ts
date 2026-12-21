@@ -22,7 +22,14 @@ export const load: PageServerLoad = async ({ url }) => {
 	// `no-store` comes from the subtree's layout, which owns it for everything
 	// under /access. Setting it here too makes SvelteKit throw: the same header
 	// may not be set twice for one response.
-	return { token: url.searchParams.get('token') ?? '' };
+	return {
+		token: url.searchParams.get('token') ?? '',
+		// Which mail the link came from, so the page names the right action:
+		// only the request confirmation carries it, and the page cannot learn the
+		// purpose any other way without consuming the token. Not secret, and it
+		// decides nothing; the consuming UPDATE still matches on the purpose.
+		confirming: url.searchParams.get('purpose') === 'confirm'
+	};
 };
 
 export const actions: Actions = {
@@ -82,6 +89,12 @@ export const actions: Actions = {
 			expires: expiresAt
 		});
 
-		redirect(303, localizePath('/access', event.locals.locale));
+		// A confirmed request says so once on arrival: with the request still
+		// under review the page below is otherwise empty, and nothing would tell
+		// the person that the confirmation worked. A sign-in link adds nothing.
+		redirect(
+			303,
+			`${localizePath('/access', event.locals.locale)}${outcome.ok ? '?confirmed=1' : ''}`
+		);
 	}
 };

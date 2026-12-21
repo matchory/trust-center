@@ -52,6 +52,7 @@
 		logoUrl={data.branding.logoUrl}
 		darkLogoUrl={data.branding.darkLogoUrl}
 		requesterEmail={page.data.requester?.email ?? null}
+		canRequest={data.canRequest}
 	/>
 
 	<main id="content" class="mx-auto w-full max-w-[1120px] flex-1 px-8 py-12">

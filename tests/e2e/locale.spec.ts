@@ -33,13 +33,15 @@ test('marks the negotiated redirect as varying by Accept-Language', async ({ req
 	expect(response.headers()['vary']).toMatch(/accept-language/i);
 });
 
+// The skip link, not the header's request action: that is drawn only while a
+// gated document is published, which no spec of this project can promise.
 test('serves German under /de and English under /en', async ({ page }) => {
 	await page.goto('/de');
-	await expect(page.getByTestId('header-request-access')).toHaveText('Zugang anfragen');
+	await expect(page.getByTestId('skip-to-content')).toHaveText('Zum Inhalt springen');
 	await expect(page.locator('html')).toHaveAttribute('lang', 'de');
 
 	await page.goto('/en');
-	await expect(page.getByTestId('header-request-access')).toHaveText('Request access');
+	await expect(page.getByTestId('skip-to-content')).toHaveText('Skip to content');
 	await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
 
@@ -63,7 +65,7 @@ test('falls through an uncompiled prefix to ordinary routing, which 404s', async
 
 test('updates rendered messages on client-side navigation between locales', async ({ page }) => {
 	await page.goto('/de');
-	await expect(page.getByTestId('header-request-access')).toHaveText('Zugang anfragen');
+	await expect(page.getByTestId('skip-to-content')).toHaveText('Zum Inhalt springen');
 
 	// Before the marker and the click, both of which are meaningless until the
 	// client router is listening: clicking early is a full document load, which
@@ -85,7 +87,7 @@ test('updates rendered messages on client-side navigation between locales', asyn
 	// actually ships rather than one the test invented.
 	await page.getByTestId('locale-switch-en').click();
 
-	await expect(page.getByTestId('header-request-access')).toHaveText('Request access');
+	await expect(page.getByTestId('skip-to-content')).toHaveText('Skip to content');
 	await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
 	const markerSurvived = await page.evaluate(

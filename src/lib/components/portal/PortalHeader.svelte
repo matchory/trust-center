@@ -16,7 +16,8 @@
 		organizationName,
 		logoUrl,
 		darkLogoUrl,
-		requesterEmail
+		requesterEmail,
+		canRequest
 	}: {
 		locale: string;
 		locales: readonly string[];
@@ -30,6 +31,8 @@
 		 * requester, because the cookie is scoped to `/{locale}/access`.
 		 */
 		requesterEmail: string | null;
+		/** Whether any gated document is published, so a request could ask for something. */
+		canRequest: boolean;
 	} = $props();
 
 	// Locale-free, because reroute strips the prefix and `/de/documents` is not
@@ -132,9 +135,10 @@
 						{m.access_sign_out()}
 					</button>
 				</form>
-			{:else if path !== '/request'}
+			{:else if path !== '/request' && canRequest}
 				<!-- Not on the request page itself, where it would link to where the
-				     visitor already is. -->
+				     visitor already is, and not when nothing gated is published: a
+				     request would then be filed, confirmed and approved for nothing. -->
 				<ActionLink
 					href={localizePath('/request', locale)}
 					variant="action"

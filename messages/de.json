@@ -1712,12 +1712,13 @@
 	"nav_subprocessors": "Unterauftragsverarbeiter",
 	"nav_updates": "Neuigkeiten",
 	"portal_access_col_status": "Status",
+	"portal_access_confirmed": "Ihre E-Mail-Adresse ist bestätigt.",
 	"portal_access_download_all": "Alle herunterladen",
 	"portal_access_download_all_busy": "Das Archiv konnte nicht erstellt werden. Versuchen Sie es gleich noch einmal oder laden Sie die Dokumente unten einzeln herunter.",
 	"portal_access_download_all_note": "{count} Dokumente, eine ZIP-Datei",
 	"portal_access_ends": "Ihr Zugang endet am {date}.",
 	"portal_access_ends_some": "Ihr Zugang zu einigen dieser Dokumente endet am {date}.",
-	"portal_access_nothing_body": "Freigegebene Dokumente erscheinen hier, sobald Ihre Anfrage genehmigt ist.",
+	"portal_access_nothing_body": "Sobald Dokumente für Sie freigegeben werden, erscheinen sie hier.",
 	"portal_access_nothing_contact": "Fragen? Schreiben Sie uns an {email}.",
 	"portal_access_nothing_request": "Zugang anfragen",
 	"portal_access_nothing_title": "Keine Dokumente für Sie freigegeben",
@@ -1894,7 +1895,7 @@
 	"portal_request_nda_note": "Dokumente mit dem Hinweis „NDA erforderlich“ geben wir frei, sobald Ihre Anfrage genehmigt ist und Sie online einer Vertraulichkeitsvereinbarung zugestimmt haben.",
 	"portal_request_need_hint": "Mehrfachauswahl möglich. Weitere Dokumente können Sie später anfragen.",
 	"portal_request_need_title": "Dokumente",
-	"portal_request_no_documents": "Einzelne Dokumente stehen derzeit nicht zur Auswahl. Sie können trotzdem alle für Ihr Unternehmen verfügbaren Dokumente anfragen.",
+	"portal_request_none_body": "Derzeit gibt es keine Dokumente, die Sie anfragen können.",
 	"portal_request_personal_email": "Private Adressen wie Gmail werden nicht akzeptiert.",
 	"portal_request_privacy": "Wir verarbeiten diese Angaben, um Ihre Anfrage zu bearbeiten.",
 	"portal_request_privacy_link": "Datenschutzhinweise",
@@ -1905,7 +1906,7 @@
 	"portal_request_resume_title": "Anmelden",
 	"portal_request_step_confirm": "E-Mail-Adresse bestätigen",
 	"portal_request_step_confirm_detail": "Der Link ist {lifetime} gültig.",
-	"portal_request_step_download": "Dokumente herunterladen",
+	"portal_request_step_download": "Freigegebene Dokumente herunterladen",
 	"portal_request_step_download_detail": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -1916,7 +1917,7 @@
 			}
 		}
 	],
-	"portal_request_step_review": "Wir prüfen Ihre Anfrage",
+	"portal_request_step_review": "Ihre Anfrage wird geprüft",
 	"portal_request_step_review_days": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -1993,6 +1994,8 @@
 	"portal_verify_failed_resume": "Anmeldelink anfordern",
 	"portal_verify_failed_resume_lead": "Schon bestätigt oder eingeladen?",
 	"portal_verify_failed_title": "Dieser Link ist nicht mehr gültig",
+	"portal_verify_sign_in": "Anmelden",
+	"portal_verify_sign_in_title": "Bei Ihren Dokumenten anmelden",
 	"portal_verify_title": "Bestätigen Sie Ihre E-Mail-Adresse",
 	"portal_verify_why": "Bestätigen Sie zum Abschluss mit der Schaltfläche. Das Öffnen des Links allein genügt nicht, weil manche Sicherheitsprogramme Links in E-Mails automatisch öffnen.",
 	"portal_word_control_implemented": "Umgesetzt",
@@ -2026,8 +2029,8 @@
 	"resume_email": "Geschäftliche E-Mail-Adresse",
 	"resume_error_email": "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
 	"resume_error_throttled": "Zu viele Versuche. Bitte versuchen Sie es später erneut.",
-	"resume_notice_body": "Melden Sie sich mit einem Link per E-Mail erneut an. Eine neue Anfrage ist nicht nötig.",
-	"resume_notice_title": "Ihre Sitzung ist abgelaufen",
+	"resume_notice_body": "Wenn Sie Ihre E-Mail-Adresse hier schon einmal bestätigt haben oder eingeladen wurden, melden Sie sich mit einem Link an, den wir an diese Adresse senden. Eine neue Anfrage ist nicht nötig.",
+	"resume_notice_title": "Melden Sie sich an, um Ihre Dokumente zu sehen",
 	"resume_send": "Anmeldelink senden",
 	"site_title": "Trust Center",
 	"subprocessors_country": "Land",

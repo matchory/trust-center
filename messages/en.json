@@ -1712,12 +1712,13 @@
 	"nav_subprocessors": "Subprocessors",
 	"nav_updates": "Updates",
 	"portal_access_col_status": "Status",
+	"portal_access_confirmed": "Your email address is confirmed.",
 	"portal_access_download_all": "Download all",
 	"portal_access_download_all_busy": "The archive could not be prepared. Try again shortly, or download the documents individually below.",
 	"portal_access_download_all_note": "{count} documents, one ZIP file",
 	"portal_access_ends": "Your access ends on {date}.",
 	"portal_access_ends_some": "Your access to some of these documents ends on {date}.",
-	"portal_access_nothing_body": "Documents appear here once your request is approved.",
+	"portal_access_nothing_body": "When documents are shared with you, they appear here.",
 	"portal_access_nothing_contact": "Questions? Write to us at {email}.",
 	"portal_access_nothing_request": "Request access",
 	"portal_access_nothing_title": "No documents shared with you",
@@ -1894,7 +1895,7 @@
 	"portal_request_nda_note": "Documents marked “NDA required” are released once your request is approved and you have accepted a non-disclosure agreement online.",
 	"portal_request_need_hint": "Select all that apply. You can request more later.",
 	"portal_request_need_title": "Documents",
-	"portal_request_no_documents": "No documents can be selected individually right now. You can still request everything available to your company.",
+	"portal_request_none_body": "There are no documents to request at the moment.",
 	"portal_request_personal_email": "Personal addresses such as Gmail are not accepted.",
 	"portal_request_privacy": "We process these details to handle your request.",
 	"portal_request_privacy_link": "Privacy notice",
@@ -1905,7 +1906,7 @@
 	"portal_request_resume_title": "Sign in",
 	"portal_request_step_confirm": "Confirm your email",
 	"portal_request_step_confirm_detail": "The link is valid for {lifetime}.",
-	"portal_request_step_download": "Download the documents",
+	"portal_request_step_download": "Download the approved documents",
 	"portal_request_step_download_detail": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -1916,7 +1917,7 @@
 			}
 		}
 	],
-	"portal_request_step_review": "We review your request",
+	"portal_request_step_review": "Your request is checked",
 	"portal_request_step_review_days": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -1993,6 +1994,8 @@
 	"portal_verify_failed_resume": "Get a sign-in link",
 	"portal_verify_failed_resume_lead": "Already confirmed your email or been invited?",
 	"portal_verify_failed_title": "This link is no longer valid",
+	"portal_verify_sign_in": "Sign in",
+	"portal_verify_sign_in_title": "Sign in to your documents",
 	"portal_verify_title": "Confirm your email address",
 	"portal_verify_why": "Select the button to finish. Opening the link alone is not enough, because some email security tools open links automatically.",
 	"portal_word_control_implemented": "In place",
@@ -2026,8 +2029,8 @@
 	"resume_email": "Work email address",
 	"resume_error_email": "Enter a valid email address.",
 	"resume_error_throttled": "Too many attempts. Please try again later.",
-	"resume_notice_body": "Sign in again with a link sent to your email. You do not need to submit a new request.",
-	"resume_notice_title": "Your session has expired",
+	"resume_notice_body": "If you have confirmed your email here before or were invited, sign in with a link sent to that address. You do not need to submit a new request.",
+	"resume_notice_title": "Sign in to see your documents",
 	"resume_send": "Send sign-in link",
 	"site_title": "Trust Center",
 	"subprocessors_country": "Country",

@@ -85,6 +85,22 @@ export async function requestableDocuments(db: Db, locale: string): Promise<Requ
 	}));
 }
 
+/**
+ * Whether anything at all can be asked for: the predicate `requestableDocuments`
+ * filters on, as one EXISTS, because the portal layout asks on every page. With
+ * nothing gated published, a request could be filed, confirmed and approved for
+ * nothing, so the header's action and the request form are not offered.
+ */
+export async function hasRequestableDocument(db: Db): Promise<boolean> {
+	const [row] = await db
+		.select({ id: document.id })
+		.from(document)
+		.where(and(inArray(document.tier, [...PHASE_TIERS]), publishedDocument()))
+		.limit(1);
+
+	return row !== undefined;
+}
+
 export interface SubmitRequestInput {
 	email: string;
 	name: string;

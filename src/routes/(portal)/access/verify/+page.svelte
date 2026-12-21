@@ -12,7 +12,7 @@
 
 <Seo
 	baseUrl={data.baseUrl}
-	title={m.portal_verify_title()}
+	title={data.confirming ? m.portal_verify_title() : m.portal_verify_sign_in_title()}
 	description={m.portal_verify_why()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
@@ -45,14 +45,16 @@
 			</ul>
 		</section>
 	{:else}
-		<h1 class="p-title">{m.portal_verify_title()}</h1>
+		<h1 class="p-title text-balance">
+			{data.confirming ? m.portal_verify_title() : m.portal_verify_sign_in_title()}
+		</h1>
 		<p class="mt-4 p-lead text-ink-muted">{m.portal_verify_why()}</p>
 		<!-- POST, not GET: a link scanner following the URL must not be able to
 		     consume the token before the person reading the mail does. -->
 		<form method="POST" class="mt-8">
 			<input type="hidden" name="token" value={data.token} />
 			<Button type="submit" variant="action" data-testid="verify-confirm">
-				{m.portal_verify_confirm()}
+				{data.confirming ? m.portal_verify_confirm() : m.portal_verify_sign_in()}
 			</Button>
 		</form>
 	{/if}

@@ -93,6 +93,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		// downloads are still on the page.
 		downloadAll: ready.length >= 2 && storedBytes <= BUNDLE_MAX_BYTES,
 		// Set by the archive route when it is already building as many as it may.
-		bundleBusy: url.searchParams.get('bundle') === 'busy'
+		bundleBusy: url.searchParams.get('bundle') === 'busy',
+		// Set by the verify action when a request confirmation, not a sign-in
+		// link, was used. Says only what is true for every outcome of the request.
+		confirmed: url.searchParams.get('confirmed') === '1'
 	};
 };

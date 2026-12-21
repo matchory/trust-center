@@ -65,6 +65,15 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_access_title()}</h1>
+	{#if data.confirmed}
+		<p
+			role="status"
+			data-testid="access-confirmed"
+			class="mt-3 max-w-[62ch] p-lead font-medium text-ink"
+		>
+			{m.portal_access_confirmed()}
+		</p>
+	{/if}
 	{#if hasRows && (sharedWith || data.expiresAt)}
 		<p data-testid="access-lead" class={PAGE_LEAD}>
 			{#if sharedWith}
@@ -221,12 +230,15 @@
 
 	<p data-testid="access-closing" class="mt-5 max-w-[70ch] p-small text-ink-muted">
 		{identified ? m.portal_access_watermark() : m.portal_access_watermark_address()}
-		<a href={requestHref} class="p-link">{m.portal_access_request_more()}</a>
+		{#if data.canRequest}
+			<a href={requestHref} class="p-link">{m.portal_access_request_more()}</a>
+		{/if}
 	</p>
 {:else}
 	<!-- One state for every reason there is nothing here — still under review,
-	     declined, or ended — and it says none of them: telling somebody on screen
-	     that a rule declined them would change the access flow (spec §6.9). -->
+	     declined, ended, or invited with nothing left — and it says none of them:
+	     telling somebody on screen that a rule declined them would change the
+	     access flow (spec §6.9). -->
 	<section
 		data-testid="access-nothing"
 		aria-labelledby="access-nothing-title"
@@ -236,9 +248,11 @@
 		<p data-testid="access-empty" class="mt-2 max-w-[56ch] text-ink-muted">
 			{m.portal_access_nothing_body()}
 		</p>
-		<p class="mt-5">
-			<a href={requestHref} class="p-link">{m.portal_access_nothing_request()}</a>
-		</p>
+		{#if data.canRequest}
+			<p class="mt-5">
+				<a href={requestHref} class="p-link">{m.portal_access_nothing_request()}</a>
+			</p>
+		{/if}
 		{#if data.branding.contactEmail}
 			<p data-testid="access-nothing-contact" class="mt-3 p-small text-ink-muted">
 				{contact[0]}<a href="mailto:{data.branding.contactEmail}" class="p-link">

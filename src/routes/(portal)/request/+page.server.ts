@@ -216,7 +216,7 @@ export const actions: Actions = {
 			});
 
 			const url = `${config.baseUrl}${localizePath(
-				`/access/verify?token=${encodeURIComponent(magicLinkToken)}`,
+				`/access/verify?token=${encodeURIComponent(magicLinkToken)}&purpose=confirm`,
 				event.locals.locale
 			)}`;
 
