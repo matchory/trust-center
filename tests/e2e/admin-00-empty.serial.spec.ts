@@ -113,6 +113,19 @@ const EMPTY_LISTS = [
 	}
 ];
 
+test('the overview with no request yet shows the empty queue and a neutral tile', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin');
+
+	// The queue's own empty state rather than segment pills over "nothing in
+	// this view", and the waiting tile is not filled to report zero.
+	await expect(page.getByTestId('overview-requests-empty')).toContainText('Noch keine Anfragen');
+	await expect(page.getByTestId('overview-tile-waiting')).toHaveAttribute('data-tone', 'neutral');
+	await expect(page.getByTestId('overview-tile-waiting')).toContainText('0');
+});
+
 test('every empty list says what it is for, with no table', async ({ page }) => {
 	await signInAsAdmin(page);
 
