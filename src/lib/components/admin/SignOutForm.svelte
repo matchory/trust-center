@@ -16,7 +16,7 @@
 	let { testId, class: className = '' }: { testId: string; class?: string } = $props();
 </script>
 
-<form method="POST" action="/auth/logout" class={className}>
+<form method="POST" action="/auth/sso/logout" class={className}>
 	<button
 		data-testid={testId}
 		type="submit"

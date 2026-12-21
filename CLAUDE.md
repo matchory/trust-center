@@ -123,7 +123,7 @@ An admin can put content types **under review** on the Agents page (`ops/review.
 Three properties of the surface are easy to undo by accident:
 
 - **`MCP_ENABLED` and `API_ENABLED` are off by default, and off means that switch's agent paths answer 404** (`src/lib/server/http/agent-surface.ts`: `/mcp` is MCP's, `/api/v2` the API's, OAuth and the Agents page answer while either is on). The hook decides by `event.route.id` as well as by the path: the router decodes a percent-escape before it matches, so a test on the path as written lets `/%6Dcp` through. `tests/e2e/api-only.spec.ts` and `mcp-only.spec.ts` hold the split over HTTP.
-- **The framework's cross-site form check is off** (`csrf.trustedOrigins: ['*']` in `vite.config.ts`, its only switch), because an OAuth client posts a form to `/oauth/token` with no `Origin`. `isCrossSiteFormRequest` in the hook is the check for every other route. Removing either half without the other opens every form action to forgery or closes the token endpoint to every client.
+- **The framework's cross-site form check is off** (`csrf.trustedOrigins: ['*']` in `vite.config.ts`, its only switch), because an OAuth client posts a form to `/auth/oauth/token` with no `Origin`. `isCrossSiteFormRequest` in the hook is the check for every other route. Removing either half without the other opens every form action to forgery or closes the token endpoint to every client.
 - **A form action and a `+server.ts` run without the console layout's load.** The layout's redirect guards pages that are read; the hook refuses any other method on a `/(admin)/` route with no staff session.
 
 ### Admin content editors

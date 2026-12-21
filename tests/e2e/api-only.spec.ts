@@ -100,7 +100,7 @@ test('with only the API on, no spelling of /mcp reaches its route', async ({ req
 
 test('with only the API on, an authorization request for /mcp is refused', async ({ request }) => {
 	const { query } = authorization(`${base()}/mcp`, 'mcp');
-	const response = await request.get(`/oauth/authorize?${query}`, { maxRedirects: 0 });
+	const response = await request.get(`/auth/oauth/authorize?${query}`, { maxRedirects: 0 });
 
 	// Refused to the client's redirect, which the client document vouches for.
 	expect(response.status()).toBe(303);
@@ -118,13 +118,13 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 	await page.route('http://127.0.0.1:53682/**', (route) => route.fulfill({ body: 'agent' }));
 	await signInAsAdmin(page);
 	const { query, verifier } = authorization(`${base()}/api/v2`, 'api');
-	await page.goto(`/oauth/authorize?${query}`);
+	await page.goto(`/auth/oauth/authorize?${query}`);
 	await page.getByTestId('consent-approve').click();
 	await page.waitForURL(/^http:\/\/127\.0\.0\.1:53682\/callback\?/);
 	const code = new URL(page.url()).searchParams.get('code');
 	expect(code).toMatch(/^tcc_/);
 
-	const exchanged = await request.post('/oauth/token', {
+	const exchanged = await request.post('/auth/oauth/token', {
 		form: {
 			grant_type: 'authorization_code',
 			code: code!,

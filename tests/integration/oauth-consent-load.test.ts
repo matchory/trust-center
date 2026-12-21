@@ -121,7 +121,7 @@ describe('the consent page load', () => {
 
 		expect(thrown).toMatchObject({
 			status: 303,
-			location: `/auth/login?returnTo=${encodeURIComponent(`/de/admin/oauth/consent?${search}`)}`
+			location: `/auth/sso/login?returnTo=${encodeURIComponent(`/de/admin/oauth/consent?${search}`)}`
 		});
 		expect(resolveClient).not.toHaveBeenCalled();
 		expect(
@@ -234,7 +234,7 @@ describe('the consent page load', () => {
 		);
 
 		expect(thrown).toMatchObject({ status: 303 });
-		expect(thrown!.location).toMatch(/^\/auth\/login\?returnTo=/);
+		expect(thrown!.location).toMatch(/^\/auth\/sso\/login\?returnTo=/);
 		expect(resolveClient).not.toHaveBeenCalled();
 	});
 });

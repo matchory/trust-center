@@ -10,7 +10,7 @@ test('one anonymous form body does not stall the server for anyone else', async 
 	expect(healthy.status()).toBe(200);
 
 	const started = Date.now();
-	const token = request.post('/oauth/token', {
+	const token = request.post('/auth/oauth/token', {
 		headers: { 'content-type': 'application/x-www-form-urlencoded' },
 		data: body,
 		timeout: 60_000

@@ -21,9 +21,9 @@ export const GET: RequestHandler = () => {
 	return Response.json(
 		{
 			issuer: baseUrl,
-			authorization_endpoint: `${baseUrl}/oauth/authorize`,
-			token_endpoint: `${baseUrl}/oauth/token`,
-			revocation_endpoint: `${baseUrl}/oauth/revoke`,
+			authorization_endpoint: `${baseUrl}/auth/oauth/authorize`,
+			token_endpoint: `${baseUrl}/auth/oauth/token`,
+			revocation_endpoint: `${baseUrl}/auth/oauth/revoke`,
 			response_types_supported: ['code'],
 			grant_types_supported: [
 				'authorization_code',

@@ -179,9 +179,9 @@ describe('metadata', () => {
 		expect(status).toBe(200);
 		expect(body).toMatchObject({
 			issuer: BASE,
-			authorization_endpoint: `${BASE}/oauth/authorize`,
-			token_endpoint: `${BASE}/oauth/token`,
-			revocation_endpoint: `${BASE}/oauth/revoke`,
+			authorization_endpoint: `${BASE}/auth/oauth/authorize`,
+			token_endpoint: `${BASE}/auth/oauth/token`,
+			revocation_endpoint: `${BASE}/auth/oauth/revoke`,
 			response_types_supported: ['code'],
 			grant_types_supported: ['authorization_code', 'refresh_token', 'client_credentials'],
 			code_challenge_methods_supported: ['S256'],
@@ -244,10 +244,10 @@ describe('metadata', () => {
 	});
 });
 
-describe('/oauth/authorize', () => {
+describe('/auth/oauth/authorize', () => {
 	async function authorize(query: string) {
-		const { GET } = await import('../../src/routes/oauth/authorize/+server');
-		return outcome(GET(event(`/oauth/authorize?${query}`)));
+		const { GET } = await import('../../src/routes/auth/oauth/authorize/+server');
+		return outcome(GET(event(`/auth/oauth/authorize?${query}`)));
 	}
 
 	it('a valid request goes on to the consent page in the console', async () => {
@@ -301,10 +301,11 @@ describe('/oauth/authorize', () => {
 	// Unauthenticated, and each call can make this server fetch a document on a
 	// stranger's behalf: an address gets a bounded number a minute.
 	it('refuses an address past its per-minute allowance with 429', async () => {
-		const { GET } = await import('../../src/routes/oauth/authorize/+server');
+		const { GET } = await import('../../src/routes/auth/oauth/authorize/+server');
 		const { AUTHORIZE_LIMIT_PER_MINUTE } = await import('../../src/lib/server/oauth/authorize');
 		const address = `198.51.100.${Math.floor(Math.random() * 200) + 20}`;
-		const call = () => outcome(GET(event(`/oauth/authorize?${authorizeQuery()}`, {}, address)));
+		const call = () =>
+			outcome(GET(event(`/auth/oauth/authorize?${authorizeQuery()}`, {}, address)));
 
 		for (let i = 0; i < AUTHORIZE_LIMIT_PER_MINUTE; i++) expect((await call()).status).toBe(303);
 		expect((await call()).status).toBe(429);
@@ -319,12 +320,12 @@ describe('/oauth/authorize', () => {
 	});
 });
 
-describe('/oauth/token', () => {
+describe('/auth/oauth/token', () => {
 	async function token(form: Record<string, string>) {
-		const { POST } = await import('../../src/routes/oauth/token/+server');
+		const { POST } = await import('../../src/routes/auth/oauth/token/+server');
 		return outcome(
 			POST(
-				event('/oauth/token', {
+				event('/auth/oauth/token', {
 					method: 'POST',
 					headers: { 'content-type': 'application/x-www-form-urlencoded' },
 					body: new URLSearchParams(form).toString()
@@ -419,7 +420,7 @@ describe('/oauth/token', () => {
 	});
 
 	it('a token request naming two resources is refused, and spends nothing', async () => {
-		const { POST } = await import('../../src/routes/oauth/token/+server');
+		const { POST } = await import('../../src/routes/auth/oauth/token/+server');
 		const issued = await code(`${BASE}/api/v2`);
 		const form = new URLSearchParams({
 			grant_type: 'authorization_code',
@@ -433,7 +434,7 @@ describe('/oauth/token', () => {
 		expect(
 			await outcome(
 				POST(
-					event('/oauth/token', {
+					event('/auth/oauth/token', {
 						method: 'POST',
 						headers: { 'content-type': 'application/x-www-form-urlencoded' },
 						body: form.toString()
@@ -504,9 +505,9 @@ describe('/oauth/token', () => {
 
 	it('a refused assertion answers 400 with no-store and the OAuth error body', async () => {
 		const response = await withIssuers(CLAUDE_ISSUER, async () => {
-			const { POST } = await import('../../src/routes/oauth/token/+server');
+			const { POST } = await import('../../src/routes/auth/oauth/token/+server');
 			return (await POST(
-				event('/oauth/token', {
+				event('/auth/oauth/token', {
 					method: 'POST',
 					headers: { 'content-type': 'application/x-www-form-urlencoded' },
 					body: new URLSearchParams({
@@ -544,7 +545,7 @@ describe('/oauth/token', () => {
 	});
 });
 
-describe('/oauth/token: client credentials', () => {
+describe('/auth/oauth/token: client credentials', () => {
 	const principals: string[] = [];
 	const clientIds: string[] = [];
 	// An address of this block's own, so its refusals spend no other case's allowance.
@@ -599,10 +600,10 @@ describe('/oauth/token: client credentials', () => {
 		Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString('base64');
 
 	async function post(form: Record<string, string>, headers: Record<string, string> = {}) {
-		const { POST } = await import('../../src/routes/oauth/token/+server');
+		const { POST } = await import('../../src/routes/auth/oauth/token/+server');
 		const response = (await POST(
 			event(
-				'/oauth/token',
+				'/auth/oauth/token',
 				{
 					method: 'POST',
 					headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
@@ -750,10 +751,10 @@ describe('/oauth/token: client credentials', () => {
 				body.append(name, 'first');
 			}
 			body.append(name, 'second');
-			const { POST } = await import('../../src/routes/oauth/token/+server');
+			const { POST } = await import('../../src/routes/auth/oauth/token/+server');
 			const response = (await POST(
 				event(
-					'/oauth/token',
+					'/auth/oauth/token',
 					{
 						method: 'POST',
 						headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -776,13 +777,13 @@ describe('/oauth/token: client credentials', () => {
 	});
 });
 
-describe('/oauth/revoke', () => {
+describe('/auth/oauth/revoke', () => {
 	it('revoke is idempotent and returns 200', async () => {
-		const { POST } = await import('../../src/routes/oauth/revoke/+server');
+		const { POST } = await import('../../src/routes/auth/oauth/revoke/+server');
 		const call = () =>
 			outcome(
 				POST(
-					event('/oauth/revoke', {
+					event('/auth/oauth/revoke', {
 						method: 'POST',
 						headers: { 'content-type': 'application/x-www-form-urlencoded' },
 						body: new URLSearchParams({ token: 'tcr_nothing' }).toString()
@@ -794,10 +795,10 @@ describe('/oauth/revoke', () => {
 	});
 
 	it('a body that is not a form revokes nothing and is still a 200', async () => {
-		const { POST } = await import('../../src/routes/oauth/revoke/+server');
+		const { POST } = await import('../../src/routes/auth/oauth/revoke/+server');
 		const { status } = await outcome(
 			POST(
-				event('/oauth/revoke', {
+				event('/auth/oauth/revoke', {
 					method: 'POST',
 					headers: { 'content-type': 'application/json' },
 					body: '{"token":"tcr_nothing"}'
@@ -812,14 +813,14 @@ describe('/oauth/revoke', () => {
 	// still live that nobody will revoke again.
 	it('a fault is a 503, not a 200 that says the token is revoked', async () => {
 		const { db } = await modules();
-		const { POST } = await import('../../src/routes/oauth/revoke/+server');
+		const { POST } = await import('../../src/routes/auth/oauth/revoke/+server');
 		const select = vi.spyOn(db, 'select').mockImplementationOnce(() => {
 			throw new Error('connection lost');
 		});
 		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			const response = (await POST(
-				event('/oauth/revoke', {
+				event('/auth/oauth/revoke', {
 					method: 'POST',
 					headers: { 'content-type': 'application/x-www-form-urlencoded' },
 					body: new URLSearchParams({ token: 'tcr_nothing' }).toString()
@@ -847,7 +848,10 @@ describe('/oauth/revoke', () => {
 describe('the audit trail of the token endpoints', () => {
 	const UA = 'agent-cli/1.0';
 
-	async function post(path: '/oauth/token' | '/oauth/revoke', form: Record<string, string>) {
+	async function post(
+		path: '/auth/oauth/token' | '/auth/oauth/revoke',
+		form: Record<string, string>
+	) {
 		const { POST } = await import(`../../src/routes${path}/+server`);
 		return outcome(
 			POST(
@@ -882,7 +886,7 @@ describe('the audit trail of the token endpoints', () => {
 	}
 
 	const exchange = (code: string, overrides: Record<string, string> = {}) =>
-		post('/oauth/token', {
+		post('/auth/oauth/token', {
 			grant_type: 'authorization_code',
 			code,
 			code_verifier: verifier,
@@ -893,7 +897,7 @@ describe('the audit trail of the token endpoints', () => {
 		});
 
 	const renew = (refreshToken: string) =>
-		post('/oauth/token', {
+		post('/auth/oauth/token', {
 			grant_type: 'refresh_token',
 			refresh_token: refreshToken,
 			client_id: clientIdUrl
@@ -1077,7 +1081,7 @@ describe('the audit trail of the token endpoints', () => {
 		const { staffId, grantId, code } = await grantWithCode();
 		const tokens = (await exchange(code)).body as { access_token: string };
 
-		expect((await post('/oauth/revoke', { token: tokens.access_token })).status).toBe(200);
+		expect((await post('/auth/oauth/revoke', { token: tokens.access_token })).status).toBe(200);
 
 		expect(await events(grantId, 'oauth_grant.revoked')).toMatchObject([
 			{
@@ -1094,9 +1098,9 @@ describe('the audit trail of the token endpoints', () => {
 
 describe('with both agent switches off', () => {
 	it.each([
-		'/oauth/authorize',
-		'/oauth/token',
-		'/oauth/revoke',
+		'/auth/oauth/authorize',
+		'/auth/oauth/token',
+		'/auth/oauth/revoke',
 		'/.well-known/oauth-authorization-server',
 		'/.well-known/oauth-protected-resource/mcp',
 		'/.well-known/oauth-protected-resource/api/v2',

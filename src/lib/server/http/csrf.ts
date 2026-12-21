@@ -12,7 +12,7 @@
  * them reads a cookie. The REST API needs it most: a terminal's `DELETE` sends
  * no body type and no `Origin`, and an upload is `multipart/form-data`.
  */
-const EXEMPT_ROUTES = new Set(['/oauth/token', '/oauth/revoke', '/api/v2/[...path]']);
+const EXEMPT_ROUTES = new Set(['/auth/oauth/token', '/auth/oauth/revoke', '/api/v2/[...path]']);
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 

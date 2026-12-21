@@ -73,7 +73,7 @@ describe('isCrossSiteFormRequest', () => {
 		expect(forbidden({ contentType: 'application/json', origin: null })).toBe(false);
 	});
 
-	it.each(['/oauth/token', '/oauth/revoke'])('exempts %s, whoever asks', (routeId) => {
+	it.each(['/auth/oauth/token', '/auth/oauth/revoke'])('exempts %s, whoever asks', (routeId) => {
 		expect(forbidden({ origin: null }, routeId)).toBe(false);
 		expect(forbidden({ origin: 'https://evil.example' }, routeId)).toBe(false);
 	});
@@ -81,8 +81,8 @@ describe('isCrossSiteFormRequest', () => {
 	it('exempts no other route, and no unmatched one', () => {
 		for (const routeId of [
 			null,
-			'/oauth/authorize',
-			'/oauth/token/more',
+			'/auth/oauth/authorize',
+			'/auth/oauth/token/more',
 			'/mcp',
 			'/(admin)/admin/oauth/consent',
 			'/(admin)/admin/agents'

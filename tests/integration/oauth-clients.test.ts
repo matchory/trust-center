@@ -506,7 +506,7 @@ describe('resolveAll', () => {
 	});
 });
 
-// Anyone who asks `/oauth/authorize` about a client makes a row for it, and
+// Anyone who asks `/auth/oauth/authorize` about a client makes a row for it, and
 // most are never consented to.
 describe('sweepUnusedClients', () => {
 	const DAY = 86_400_000;

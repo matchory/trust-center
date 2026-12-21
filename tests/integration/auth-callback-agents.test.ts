@@ -169,8 +169,8 @@ async function signIn(
 		groups,
 		preferred_username: who.username
 	};
-	const { GET } = await import('../../src/routes/auth/callback/+server');
-	const url = new URL(`${BASE}/auth/callback?code=x&state=present`);
+	const { GET } = await import('../../src/routes/auth/sso/callback/+server');
+	const url = new URL(`${BASE}/auth/sso/callback?code=x&state=present`);
 	const set: string[] = [];
 	try {
 		await GET({
@@ -188,7 +188,7 @@ async function signIn(
 
 /** A refusal redirects to the failure page, which answers with the refusal's status. */
 function refused(reason: string) {
-	return { status: 303, location: `/de/auth/failed?reason=${reason}` };
+	return { status: 303, location: `/de/auth/sso/failed?reason=${reason}` };
 }
 
 async function after(who: { id: string; grantId: string }) {

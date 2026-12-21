@@ -345,14 +345,14 @@ for (const [name, path] of [
 test('the token and revocation endpoints take a form with no Origin', async ({ request }) => {
 	// RFC 6749 §4.1.3 has the client post a form, and a client in a terminal
 	// sends no Origin. The answers are the handlers' own.
-	const token = await request.post('/oauth/token', {
+	const token = await request.post('/auth/oauth/token', {
 		form: { grant_type: 'authorization_code' }
 	});
 	expect(token.status()).toBe(400);
 	expect(token.headers()['content-type']).toContain('application/json');
 	expect((await token.json()).error).toBe('invalid_request');
 
-	const revoke = await request.post('/oauth/revoke', {
+	const revoke = await request.post('/auth/oauth/revoke', {
 		form: { token: 'tca_not-a-token-anyone-holds' }
 	});
 	expect(revoke.status()).toBe(200);
@@ -398,7 +398,7 @@ test('the agent surface answers a cross-origin client, and nothing else does', a
 	expect(metadata.status()).toBe(200);
 	expect(metadata.headers()['access-control-allow-origin']).toBe('*');
 
-	for (const path of ['/de', '/de/admin', '/oauth/authorize', '/de/admin/oauth/consent']) {
+	for (const path of ['/de', '/de/admin', '/auth/oauth/authorize', '/de/admin/oauth/consent']) {
 		const page = await request.get(path, { headers: { origin }, maxRedirects: 0 });
 		expect(page.status(), path).toBeLessThan(500);
 		expect(page.headers()['access-control-allow-origin'], path).toBeUndefined();
@@ -424,7 +424,7 @@ test('an assertion from an untrusted issuer reaches the grant and is invalid_gra
 		segment({ iss: 'https://identity.anthropic.com/issuers/other' }),
 		'c2lnbmF0dXJl'
 	].join('.');
-	const response = await request.post('/oauth/token', {
+	const response = await request.post('/auth/oauth/token', {
 		form: {
 			grant_type: JWT_BEARER,
 			client_id: 'https://claude.ai/oauth/mcp-oauth-client-metadata',
@@ -465,11 +465,11 @@ test('a form action in the console never runs without a staff session', async ({
 	// Asserted as the refusal arriving, and only then as the rule's absence.
 	const native = await post({ accept: 'text/html' });
 	expect(native.status()).toBe(303);
-	expect(native.headers().location).toBe('/auth/login');
+	expect(native.headers().location).toBe('/auth/sso/login');
 
 	// The same refusal in the shape an enhanced form reads.
 	const enhanced = await post({ 'x-sveltekit-action': 'true', accept: 'application/json' });
-	expect(await enhanced.json()).toMatchObject({ type: 'redirect', location: '/auth/login' });
+	expect(await enhanced.json()).toMatchObject({ type: 'redirect', location: '/auth/sso/login' });
 
 	expect(await db.select().from(accessRule).where(eq(accessRule.pattern, pattern))).toHaveLength(0);
 });

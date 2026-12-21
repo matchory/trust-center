@@ -31,7 +31,7 @@
 	let hasLogo = $derived(data.branding?.hasLogo ?? false);
 	let hasDarkLogo = $derived(data.branding?.hasDarkLogo ?? false);
 	let notFound = $derived(page.status === 404);
-	// A sign-in that ended without a session (`/auth/failed`). The way out is
+	// A sign-in that ended without a session (`/auth/sso/failed`). The way out is
 	// another attempt, so that is the first action offered.
 	let signInFailed = $derived(page.error?.code === 'sign-in-failed');
 	let title = $derived(
@@ -90,7 +90,7 @@
 				{#if signInFailed}
 					<!-- The login endpoint is unprefixed: its flow cookies are scoped to `/auth`. -->
 					<ActionLink
-						href="/auth/login"
+						href="/auth/sso/login"
 						variant="action"
 						data-sveltekit-reload=""
 						data-testid="root-error-sign-in"

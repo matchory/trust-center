@@ -38,7 +38,7 @@ export const POST: RequestHandler = async (event) => {
 			JSON.stringify({
 				level: 'error',
 				scope: 'oauth',
-				route: '/oauth/revoke',
+				route: '/auth/oauth/revoke',
 				message: cause instanceof Error ? cause.message : String(cause)
 			})
 		);

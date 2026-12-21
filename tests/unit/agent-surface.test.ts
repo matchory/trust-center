@@ -19,7 +19,7 @@ describe('surfaceOfPath', () => {
 		['/api/v2', 'api'],
 		['/api/v2/controls', 'api'],
 		['/.well-known/oauth-protected-resource/api/v2', 'api'],
-		['/oauth/token', 'either'],
+		['/auth/oauth/token', 'either'],
 		['/.well-known/oauth-authorization-server', 'either'],
 		['/admin/oauth/consent', 'either'],
 		['/admin/agents', 'either'],
@@ -38,7 +38,7 @@ describe('surfaceOfRoute', () => {
 		['/.well-known/oauth-protected-resource/api/v2', 'api'],
 		['/(admin)/admin/agents', 'either'],
 		['/(admin)/admin/oauth/consent', 'either'],
-		['/oauth/token', 'either'],
+		['/auth/oauth/token', 'either'],
 		[null, null]
 	] as const)('%s is %s', (routeId, surface) => {
 		expect(surfaceOfRoute(routeId)).toBe(surface);
@@ -64,7 +64,7 @@ describe('agentRefused', () => {
 	});
 
 	it('refuses the shared paths with both off', () => {
-		expect(agentRefused('/oauth/token', '/oauth/token', neither)).toBe(true);
+		expect(agentRefused('/auth/oauth/token', '/auth/oauth/token', neither)).toBe(true);
 	});
 
 	it('leaves other paths alone', () => {

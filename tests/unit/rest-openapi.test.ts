@@ -101,7 +101,7 @@ describe('the OpenAPI document', () => {
 			}
 		).components.securitySchemes.oauth;
 		expect(flows.authorizationCode).toBeDefined();
-		expect(flows.clientCredentials!.tokenUrl).toBe(`${BASE}/oauth/token`);
+		expect(flows.clientCredentials!.tokenUrl).toBe(`${BASE}/auth/oauth/token`);
 		expect(Object.keys(flows.clientCredentials!.scopes).sort()).toEqual([...SCOPES].sort());
 	});
 

@@ -66,7 +66,7 @@ async function validated(
  */
 function requireStaff(locals: App.Locals, url: URL): NonNullable<App.Locals['staff']> {
 	if (!locals.staff) {
-		redirect(303, `/auth/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
+		redirect(303, `/auth/sso/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);
 	}
 	return locals.staff;
 }

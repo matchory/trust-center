@@ -209,13 +209,13 @@ export function openApiDocument(baseUrl: string, operations: AnyOperation[]) {
 						'the operator granted it; a call without one answers 403 and names it.',
 					flows: {
 						authorizationCode: {
-							authorizationUrl: `${baseUrl}/oauth/authorize`,
-							tokenUrl: `${baseUrl}/oauth/token`,
-							refreshUrl: `${baseUrl}/oauth/token`,
+							authorizationUrl: `${baseUrl}/auth/oauth/authorize`,
+							tokenUrl: `${baseUrl}/auth/oauth/token`,
+							refreshUrl: `${baseUrl}/auth/oauth/token`,
 							scopes: {}
 						},
 						clientCredentials: {
-							tokenUrl: `${baseUrl}/oauth/token`,
+							tokenUrl: `${baseUrl}/auth/oauth/token`,
 							scopes: Object.fromEntries(SCOPES.map((scope) => [scope, SCOPE_DESCRIPTION[scope]]))
 						}
 					}

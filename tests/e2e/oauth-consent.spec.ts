@@ -103,7 +103,7 @@ test('consent page names the client, where approving leads, and the role', async
 test('approve issues a code to the redirect URI', async ({ page }) => {
 	await page.route('http://127.0.0.1:53682/**', (route) => route.fulfill({ body: 'agent' }));
 	await signInAsAdmin(page);
-	await page.goto(`/oauth/authorize?${query('s2')}`);
+	await page.goto(`/auth/oauth/authorize?${query('s2')}`);
 
 	await page.getByTestId('consent-approve').click();
 
@@ -119,7 +119,7 @@ test('approve issues a code to the redirect URI', async ({ page }) => {
 test('deny returns access_denied', async ({ page }) => {
 	await page.route('http://127.0.0.1:53682/**', (route) => route.fulfill({ body: 'agent' }));
 	await signInAsAdmin(page);
-	await page.goto(`/oauth/authorize?${query('s3')}`);
+	await page.goto(`/auth/oauth/authorize?${query('s3')}`);
 
 	await page.getByTestId('consent-deny').click();
 
@@ -133,7 +133,7 @@ test('deny returns access_denied', async ({ page }) => {
 test('authorize without a staff session goes through sign-in and back to consent', async ({
 	page
 }) => {
-	await page.goto(`/oauth/authorize?${query('s4')}`);
+	await page.goto(`/auth/oauth/authorize?${query('s4')}`);
 
 	// The dev identity provider's form, as signInAs fills it.
 	await page.getByPlaceholder('Enter any login').fill(`admin${test.info().parallelIndex}`);

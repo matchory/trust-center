@@ -128,8 +128,8 @@ const FAMILIES: Record<string, (ip: string) => Promise<unknown>> = {
 		return load(event({ ip, path: '/de/search?q=policy' }));
 	},
 	'oauth-authorize:ip': async (ip) => {
-		const { GET } = await import('../../src/routes/oauth/authorize/+server');
-		return GET(event({ ip, path: '/oauth/authorize' }));
+		const { GET } = await import('../../src/routes/auth/oauth/authorize/+server');
+		return GET(event({ ip, path: '/auth/oauth/authorize' }));
 	}
 };
 

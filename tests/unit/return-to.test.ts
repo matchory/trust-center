@@ -21,7 +21,7 @@ describe('safeReturnPath', () => {
 		'/\\evil.example',
 		'/de/portal',
 		'/de/administrator',
-		'/auth/login',
+		'/auth/sso/login',
 		'/de/admin/../../evil',
 		'/de/admin#x',
 		'javascript:alert(1)'

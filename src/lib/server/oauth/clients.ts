@@ -181,7 +181,7 @@ export async function resolveClient(
 
 /**
  * Deletes clients nobody consented to, a day after their document was last
- * fetched. Asking `/oauth/authorize` about a client is enough to store one,
+ * fetched. Asking `/auth/oauth/authorize` about a client is enough to store one,
  * and that endpoint is open to anyone. A client with a grant stays, however
  * old and whether or not the grant is live: grants are never deleted and name
  * their client. A day is the longest a document is cached for, so nothing

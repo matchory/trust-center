@@ -159,8 +159,8 @@ describe('handle: a stale staff cookie', () => {
 
 	it.each([
 		['/de/admin/requests', '/(admin)/admin/requests'],
-		['/auth/login', '/auth/login'],
-		['/oauth/authorize', '/oauth/authorize']
+		['/auth/sso/login', '/auth/sso/login'],
+		['/auth/oauth/authorize', '/auth/oauth/authorize']
 	])('is cleared on %s, where staff sign in', async (path, id) => {
 		const handle = await loadHandle();
 		const { event, remove } = staffEvent(path, id, 'stale');
@@ -176,8 +176,8 @@ describe('handle: console answers and shared caches', () => {
 		['/de/admin/requests', '/(admin)/admin/requests'],
 		['/de/admin/grants', '/(admin)/admin/grants'],
 		['/de/admin/oauth/consent', '/(admin)/admin/oauth/consent'],
-		['/oauth/authorize', '/oauth/authorize'],
-		['/auth/login', '/auth/login']
+		['/auth/oauth/authorize', '/auth/oauth/authorize'],
+		['/auth/sso/login', '/auth/sso/login']
 	])('marks %s private and no-store', async (path, id) => {
 		const handle = await loadHandle();
 

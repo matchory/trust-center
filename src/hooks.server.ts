@@ -176,12 +176,7 @@ export const init: ServerInit = async () => {
 
 /** The routes a staff session belongs to: the console, sign-in and the authorization server. */
 function isStaffRoute(routeId: string | null): boolean {
-	return (
-		routeId !== null &&
-		(routeId.startsWith('/(admin)/') ||
-			routeId.startsWith('/auth/') ||
-			routeId.startsWith('/oauth/'))
-	);
+	return routeId !== null && (routeId.startsWith('/(admin)/') || routeId.startsWith('/auth/'));
 }
 
 /** The gated subtree the requester cookie is scoped to. */
@@ -290,7 +285,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		event.request.method !== 'GET' &&
 		event.request.method !== 'HEAD'
 	) {
-		redirect(303, '/auth/login');
+		redirect(303, '/auth/sso/login');
 	}
 
 	// One anonymous form body must not hold the event loop (red-team F-26). Staff
@@ -315,7 +310,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	if (!event.locals.staff && event.route.id?.startsWith('/(admin)/') && event.isDataRequest) {
 		const returnTo = encodeURIComponent(event.url.pathname + event.url.search);
 		return Response.json(
-			{ type: 'redirect', location: `/auth/login?returnTo=${returnTo}` },
+			{ type: 'redirect', location: `/auth/sso/login?returnTo=${returnTo}` },
 			{ headers: { 'cache-control': 'no-store' } }
 		);
 	}

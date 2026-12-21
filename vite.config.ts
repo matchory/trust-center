@@ -46,7 +46,7 @@ export default defineConfig({
 			},
 			// The framework's cross-site form check is off, and '*' is the only switch
 			// it has: it refuses every form POST without the app's own Origin, and
-			// an OAuth client posts a form to `/oauth/token` from a terminal with no
+			// an OAuth client posts a form to `/auth/oauth/token` from a terminal with no
 			// Origin at all. `hooks.server.ts` applies the same rule to every route
 			// but the token and revocation endpoints (`isCrossSiteFormRequest`).
 			// Removing that check without removing this line leaves every form

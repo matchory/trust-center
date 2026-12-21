@@ -45,7 +45,7 @@ test('a staff member disabled mid-session is refused at the route', async ({ pag
 		// The server's own answer: following it would reach the IdP, which still
 		// holds a session and would start a fresh sign-in.
 		const refused = await page.request.get('/de/admin', { maxRedirects: 0 });
-		expect(refused.headers()['location']).toBe('/auth/login?returnTo=%2Fde%2Fadmin');
+		expect(refused.headers()['location']).toBe('/auth/sso/login?returnTo=%2Fde%2Fadmin');
 
 		// And the cookie is gone — a `__Host-` cookie is only cleared by a
 		// deletion whose attributes match the set exactly, so this fails if
@@ -71,7 +71,7 @@ test('signing in again revokes the session held elsewhere', async ({ browser }) 
 		// Asked without following: the IdP still holds the first browser's own
 		// session and would sign it straight back in.
 		const refused = await firstPage.request.get('/de/admin', { maxRedirects: 0 });
-		expect(refused.headers()['location']).toBe('/auth/login?returnTo=%2Fde%2Fadmin');
+		expect(refused.headers()['location']).toBe('/auth/sso/login?returnTo=%2Fde%2Fadmin');
 	} finally {
 		await first.close();
 		await second.close();
@@ -83,11 +83,11 @@ test('a callback with no state cookie is refused and recorded', async ({ page })
 
 	// Straight to the callback, so neither `__Host-tc_oidc_state` nor `__Host-tc_oidc_verifier`
 	// was ever set — the shape a replayed or forged callback link arrives in.
-	const response = await page.goto('/auth/callback?code=forged&state=forged');
+	const response = await page.goto('/auth/sso/callback?code=forged&state=forged');
 	// Followed to the sign-in failure page, which answers with the refusal's
 	// status inside the portal's chrome rather than the bare static page.
 	expect(response?.status()).toBe(400);
-	await expect(page).toHaveURL(/\/auth\/failed\?reason=expired$/);
+	await expect(page).toHaveURL(/\/auth\/sso\/failed\?reason=expired$/);
 	await expect(page.getByTestId('root-error-sign-in')).toBeVisible();
 
 	const failures = await db
@@ -125,9 +125,9 @@ test('a callback whose state does not match the cookie is refused as expired', a
 		}))
 	);
 
-	const response = await page.goto('/auth/callback?code=forged&state=from-the-older-one');
+	const response = await page.goto('/auth/sso/callback?code=forged&state=from-the-older-one');
 	expect(response?.status()).toBe(400);
-	await expect(page).toHaveURL(/\/auth\/failed\?reason=expired$/);
+	await expect(page).toHaveURL(/\/auth\/sso\/failed\?reason=expired$/);
 
 	const failures = await db
 		.select({ meta: auditEvent.meta })
@@ -139,14 +139,14 @@ test('a callback whose state does not match the cookie is refused as expired', a
 });
 
 test('an unknown sign-in failure reason is a plain not-found page', async ({ page }) => {
-	const response = await page.goto('/en/auth/failed?reason=made-up');
+	const response = await page.goto('/en/auth/sso/failed?reason=made-up');
 	expect(response?.status()).toBe(404);
 	await expect(page.getByTestId('root-error-sign-in')).toHaveCount(0);
 });
 
 // Login CSRF: a cookie without `__Host-` can be planted by a sibling host.
 test('the sign-in flow cookies are host-locked', async ({ request }) => {
-	const response = await request.get('/auth/login', { maxRedirects: 0 });
+	const response = await request.get('/auth/sso/login', { maxRedirects: 0 });
 	expect(response.status()).toBe(303);
 	const cookies = response
 		.headersArray()
@@ -175,7 +175,7 @@ test('a callback carrying only flow cookies another host could plant is refused 
 		{ name: 'tc_oidc_verifier', value: 'planted-verifier', domain: url.hostname, path: '/auth' }
 	]);
 
-	const response = await page.goto('/auth/callback?code=attacker-code&state=planted-state');
+	const response = await page.goto('/auth/sso/callback?code=attacker-code&state=planted-state');
 	expect(response?.status()).toBe(400);
 
 	const failures = await db
@@ -184,7 +184,7 @@ test('a callback carrying only flow cookies another host could plant is refused 
 		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
 	const reasons = failures.map((row) => (row.meta as { reason?: string } | null)?.reason);
 	expect(reasons).toEqual(['state_mismatch']);
-	await expect(page).toHaveURL(/\/auth\/failed\?reason=expired$/);
+	await expect(page).toHaveURL(/\/auth\/sso\/failed\?reason=expired$/);
 	expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain(
 		'__Host-tc_staff_session'
 	);

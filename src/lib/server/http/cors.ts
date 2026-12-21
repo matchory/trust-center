@@ -27,8 +27,8 @@ const AGENT_CORS_METHODS: Record<string, string> = {
 	'/.well-known/oauth-authorization-server': 'GET',
 	'/.well-known/oauth-protected-resource/mcp': 'GET',
 	'/.well-known/oauth-protected-resource/api/v2': 'GET',
-	'/oauth/token': 'POST',
-	'/oauth/revoke': 'POST',
+	'/auth/oauth/token': 'POST',
+	'/auth/oauth/revoke': 'POST',
 	'/mcp': 'POST, GET, DELETE',
 	'/api/v2/[...path]': 'GET, POST, PUT, DELETE',
 	'/api/v2/openapi.json': 'GET'

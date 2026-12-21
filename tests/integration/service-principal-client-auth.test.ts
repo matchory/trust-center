@@ -311,7 +311,9 @@ describe('private_key_jwt', () => {
 	it('refuses an audience that is the token endpoint, or an array', async () => {
 		const p = await withKey();
 		expect(
-			await refusal(assertionInput(await sign(p, p.clientId, { aud: `${ISSUER}/oauth/token` })))
+			await refusal(
+				assertionInput(await sign(p, p.clientId, { aud: `${ISSUER}/auth/oauth/token` }))
+			)
 		).toBe('invalid_client');
 		expect(await refusal(assertionInput(await sign(p, p.clientId, { aud: [ISSUER] })))).toBe(
 			'invalid_client'
@@ -392,7 +394,7 @@ describe('private_key_jwt', () => {
 	it('records no jti for a verified assertion refused on its audience', async () => {
 		const p = await withKey();
 		const before = await jtiRows(p.clientId);
-		const bad = await sign(p, p.clientId, { aud: `${ISSUER}/oauth/token` });
+		const bad = await sign(p, p.clientId, { aud: `${ISSUER}/auth/oauth/token` });
 		expect(await refusal(assertionInput(bad))).toBe('invalid_client');
 		expect(await jtiRows(p.clientId)).toBe(before);
 	});
