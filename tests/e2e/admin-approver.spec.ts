@@ -165,9 +165,9 @@ test('an approver is refused agreements by route and by action', async ({ page }
 		['/en/admin/agreements', '/en/admin/agreements/new', detail, version],
 		[
 			{ path: '/en/admin/agreements/new', form: { name: '' } },
-			{ path: `${detail}?/saveMeta`, form: {} },
+			{ path: `${detail}?/save`, form: {} },
 			{ path: `${detail}?/createVersion`, form: {} },
-			{ path: `${version}?/saveBody`, form: {} },
+			{ path: `${version}?/save`, form: {} },
 			{ path: `${version}?/import`, form: {} },
 			{ path: `${version}?/publish`, form: {} },
 			{ path: `${version}?/retire`, form: {} }

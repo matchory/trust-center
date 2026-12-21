@@ -179,7 +179,7 @@ describe('operations parity', () => {
 		// multipart upload, which `formAction` cannot carry, is hand-written over
 		// `runConsoleOperation`, so it still goes through the same checks and the same
 		// audit. An agreement body's import writes nothing: it hands the text
-		// back for `saveBody` to write, so it has no operation to run.
+		// back for `save` to write, so it has no operation to run.
 		const uploads = file.includes('documents/[id=uuid]') ? ['uploadFile'] : [];
 		const readOnly = file.includes('versions/[versionId=uuid]') ? ['import'] : [];
 		const handWritten = [...uploads, ...readOnly];
