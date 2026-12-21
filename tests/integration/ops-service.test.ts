@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { Scope } from '../../src/lib/scopes';
 import { insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
+import { caught } from '../helpers/ops';
 
 /**
  * A service principal through the runner (S1b): checked by scope, never by
@@ -171,15 +172,6 @@ async function run(name: string, actor: Actor, input: unknown) {
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 /** A refusal with no `scope` on it: not a scope the principal could be given. */

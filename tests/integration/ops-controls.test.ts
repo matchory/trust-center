@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedStaff } from '../setup/fixtures';
+import { caught, trackPeople, inConsole, type Actor } from '../helpers/ops';
 
 /**
  * The control operations (operations spec §Operations): the console's actions,
@@ -43,9 +43,7 @@ async function modules() {
 	};
 }
 
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
+const people = trackPeople();
 const controls: string[] = [];
 const groups: string[] = [];
 const categories: string[] = [];
@@ -68,76 +66,14 @@ afterAll(async () => {
 	if (groups.length > 0) {
 		await db.delete(schema.controlGroup).where(inArray(schema.controlGroup.id, groups));
 	}
-	if (grants.length > 0) {
-		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
-
-async function person(): Promise<string> {
-	const { db } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
 
 async function run(name: string, actor: Actor, input: unknown) {
 	const { getOperation, runOperation } = await modules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 type AdminControl = { id: string; slug: string; updatedAt: string; published: boolean };
@@ -176,7 +112,7 @@ function updateInput(current: AdminControl, overrides: Record<string, unknown> =
 
 describe('control operations', () => {
 	it('create writes control.created and returns the admin shape', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 
 		expect(created).toMatchObject({ published: false, updatedAt: expect.any(String) });
@@ -185,7 +121,7 @@ describe('control operations', () => {
 	});
 
 	it('update writes control.updated with evidenceIds, as the console does', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 
 		const updated = (await run('controls.update', inConsole(id), updateInput(created))) as {
@@ -210,7 +146,7 @@ describe('control operations', () => {
 	});
 
 	it('a stale update is a conflict with reason stale', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 		await run('controls.update', inConsole(id), updateInput(created, { position: 1 }));
 
@@ -228,7 +164,7 @@ describe('control operations', () => {
 	// Agents send ids they made up; one that names nothing is the caller's
 	// mistake, said as one, not a database error.
 	it('a group that does not exist is invalid, not a fault', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(
 			await caught(
 				run('controls.create', inConsole(id), {
@@ -241,7 +177,7 @@ describe('control operations', () => {
 
 	// And on the field that named it, so a form marks that field.
 	it('an update naming a group or an evidence document that does not exist is invalid on that field', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 
 		expect(
@@ -259,7 +195,7 @@ describe('control operations', () => {
 	// What Postgres would refuse is refused before it is asked: a database
 	// error is a fault, and its message is no answer to give an agent.
 	it('a position outside the column and a NUL in text are invalid, not faults', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 
 		expect(
@@ -279,7 +215,7 @@ describe('control operations', () => {
 	});
 
 	it('text and evidence beyond their bounds are invalid', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 
 		expect(
@@ -311,7 +247,7 @@ describe('control operations', () => {
 	});
 
 	it('taken slug is a conflict on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const first = await newControl(inConsole(id));
 		const second = await newControl(inConsole(id));
 
@@ -325,8 +261,8 @@ describe('control operations', () => {
 	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('a stale publish through an agent is a conflict with reason stale, and nothing waits', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(agent);
 		expect(
 			await caught(
@@ -353,8 +289,8 @@ describe('control operations', () => {
 	});
 
 	it('publishing through an agent needs confirmation', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(agent);
 
 		expect(
@@ -370,8 +306,8 @@ describe('control operations', () => {
 	// a publish that also rewrites the control would apply changes nobody saw.
 	it('a publish through an agent that changes anything else is refused, and nothing waits', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(agent);
 
 		expect(
@@ -388,8 +324,8 @@ describe('control operations', () => {
 
 	it('publishing with duplicated evidence that drops a document is invalid', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const [category] = await db
 			.insert(schema.documentCategory)
 			.values({ slug: `ops-controls-cat-${randomUUID().slice(0, 8)}` })
@@ -429,8 +365,8 @@ describe('control operations', () => {
 	it('a status that takes a published control off the portal waits for confirmation', async () => {
 		const { db, schema } = await modules();
 		const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(inConsole(id));
 		const published = (await run(
 			'controls.update',
@@ -484,8 +420,8 @@ describe('control operations', () => {
 
 	it('a status change that also changes anything else on a published control is refused', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(inConsole(id));
 		const published = (await run(
 			'controls.update',
@@ -511,8 +447,8 @@ describe('control operations', () => {
 	});
 
 	it('a status change between shown statuses on a published control runs', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(inConsole(id));
 		const published = (await run(
 			'controls.update',
@@ -530,8 +466,8 @@ describe('control operations', () => {
 	});
 
 	it('an unpublished control changes status through an agent with nobody asked', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(agent);
 
 		expect(
@@ -540,8 +476,8 @@ describe('control operations', () => {
 	});
 
 	it('deleting a published control through an agent needs confirmation', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(inConsole(id));
 		// The newly created control's position is 0 and its status implemented;
 		// the console publishes it, changing nothing else.
@@ -582,8 +518,8 @@ describe('control operations', () => {
 	it('a pending delete fails as stale once the control changed, and deletes nothing', async () => {
 		const { db, schema } = await modules();
 		const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(inConsole(id));
 		const published = (await run(
 			'controls.update',
@@ -646,8 +582,8 @@ describe('control operations', () => {
 	it('a pending delete of a control nobody changed since runs when confirmed', async () => {
 		const { db } = await modules();
 		const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(inConsole(id));
 		await run('controls.update', inConsole(id), updateInput(created, { published: true }));
 
@@ -666,16 +602,16 @@ describe('control operations', () => {
 	});
 
 	it('deleting an unpublished control through an agent runs', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(agent);
 
 		expect(await run('controls.delete', agent, { id: created.id })).toEqual({ deleted: true });
 	});
 
 	it('an unpublished edit through an agent runs', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newControl(agent);
 
 		await run('controls.update', agent, updateInput(created, { position: 5 }));
@@ -693,7 +629,7 @@ describe('control operations', () => {
 	// description alone is that. The half-filled refusal is pinned on answers,
 	// which require two fields.
 	it('set_translations skips a locale with no title, as the console does', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 
 		const result = (await run('controls.set_translations', inConsole(id), {
@@ -706,7 +642,7 @@ describe('control operations', () => {
 	});
 
 	it('set_translations writes control.translation.updated with the locales written', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 
 		const result = (await run('controls.set_translations', inConsole(id), {
@@ -727,7 +663,7 @@ describe('control operations', () => {
 	});
 
 	it('set_translations refuses a locale the deployment does not enable', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 
 		expect(
@@ -742,7 +678,7 @@ describe('control operations', () => {
 	});
 
 	it('get returns the admin shape including updatedAt', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 
 		expect(await run('controls.get', inConsole(id), { id: created.id })).toMatchObject({
@@ -760,7 +696,7 @@ describe('control operations', () => {
 	});
 
 	it('list includes the control', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 
 		const list = (await run('controls.list', inConsole(id), {})) as { id: string }[];
@@ -768,7 +704,7 @@ describe('control operations', () => {
 	});
 
 	it('delete writes control.deleted, and a second delete is not_found', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newControl(inConsole(id));
 
 		expect(await run('controls.delete', inConsole(id), { id: created.id })).toEqual({
@@ -788,7 +724,7 @@ describe('a control is named by its title', () => {
 	const title = () => `Encrypted backups ${randomUUID().slice(0, 8)}`;
 
 	it('a create with a title and no slug makes the slug from the default-locale title', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = title();
 		const created = (await run('controls.create', inConsole(id), {
 			groupId,
@@ -803,7 +739,7 @@ describe('a control is named by its title', () => {
 	});
 
 	it('a second control with the same title gets the next free slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = title();
 		const first = (await run('controls.create', inConsole(id), {
 			groupId,
@@ -819,7 +755,7 @@ describe('a control is named by its title', () => {
 	});
 
 	it('a create with neither a slug nor a title is invalid on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(await caught(run('controls.create', inConsole(id), { groupId }))).toMatchObject({
 			code: 'invalid',
 			field: 'slug'
@@ -827,8 +763,8 @@ describe('a control is named by its title', () => {
 	});
 
 	it('the sentence a person confirms quotes the title, not the slug', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const name = title();
 		const created = (await run('controls.create', agent, {
 			groupId,
@@ -850,7 +786,7 @@ describe('a control is named by its title', () => {
 	});
 
 	it('the delete event names the control as it read', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = title();
 		const created = (await run('controls.create', inConsole(id), {
 			groupId,

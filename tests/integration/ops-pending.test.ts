@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedStaff } from '../setup/fixtures';
+import { caught, trackPeople, type Agent } from '../helpers/ops';
 
 /**
  * What an agent may not do alone waits for its person (operations spec §Agent
@@ -48,9 +48,7 @@ async function modules() {
 	};
 }
 
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
+const people = trackPeople();
 const keys: string[] = [];
 let runs = 0;
 /** Set to make the next run kill its own connection, as a crash would. */
@@ -108,61 +106,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	if (grants.length > 0) {
-		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 	if (keys.length > 0) await db.delete(schema.setting).where(inArray(schema.setting.key, keys));
 });
 
-async function person(role: 'admin' | 'approver' = 'approver'): Promise<string> {
-	const { db, schema } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	if (role === 'admin') {
-		await db.update(schema.staffUser).set({ role }).where(eq(schema.staffUser.id, id));
-	}
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
 /** An agent's request to set a fresh key from 'a' to 'b', left pending. */
-async function pendingSet(agent: Awaited<ReturnType<typeof agentOf>>) {
+async function pendingSet(agent: Agent) {
 	const { db, schema, runOperation, OpError } = await modules();
 	const { getOperation } = await import('../../src/lib/server/ops/registry');
 	const key = `ops-pending-${randomUUID()}`;
@@ -201,15 +150,6 @@ async function rowOf(id: string) {
 	const { db, schema } = await modules();
 	const [row] = await db.select().from(schema.pendingAction).where(eq(schema.pendingAction.id, id));
 	return row!;
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 /**
@@ -258,8 +198,8 @@ async function crashingAt(method: 'update' | 'insert', table: unknown, nth: numb
 describe('pending actions', () => {
 	it('confirm runs the operation once as the person, with via, confirmedVia and who confirmed which action', async () => {
 		const { db, pending } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const { key, id: pendingId } = await pendingSet(agent);
 		const before = runs;
 
@@ -289,8 +229,8 @@ describe('pending actions', () => {
 
 	it('confirm is idempotent', async () => {
 		const { db, pending } = await modules();
-		const id = await person();
-		const { key, id: pendingId } = await pendingSet(await agentOf(id));
+		const id = await people.person();
+		const { key, id: pendingId } = await pendingSet(await people.agentOf(id));
 		const before = runs;
 
 		const results = await Promise.allSettled([
@@ -309,8 +249,8 @@ describe('pending actions', () => {
 
 	it('confirming a stale pending action fails cleanly', async () => {
 		const { db, schema, pending } = await modules();
-		const id = await person();
-		const { key, id: pendingId } = await pendingSet(await agentOf(id));
+		const id = await people.person();
+		const { key, id: pendingId } = await pendingSet(await people.agentOf(id));
 		// The person changes the value after the agent asked.
 		await db
 			.update(schema.setting)
@@ -341,8 +281,8 @@ describe('pending actions', () => {
 	// with no outcome and nothing ever retries or expires it.
 	it('a crash while confirming leaves the action undecided, and it can be confirmed again', async () => {
 		const { db, pending } = await modules();
-		const id = await person();
-		const { key, id: pendingId } = await pendingSet(await agentOf(id));
+		const id = await people.person();
+		const { key, id: pendingId } = await pendingSet(await people.agentOf(id));
 		crashNext = true;
 
 		await expect(
@@ -363,8 +303,8 @@ describe('pending actions', () => {
 	// no outcome, its input kept, and nothing left to retry or expire it.
 	it('a crash while rejecting leaves the action undecided, and it can be rejected again', async () => {
 		const { db, schema, pending } = await modules();
-		const id = await person();
-		const { id: pendingId } = await pendingSet(await agentOf(id));
+		const id = await people.person();
+		const { id: pendingId } = await pendingSet(await people.agentOf(id));
 
 		// The first update of the row is the claim; the second writes the outcome.
 		await expect(
@@ -391,8 +331,8 @@ describe('pending actions', () => {
 
 	it("a crash while rejecting a grant's actions leaves them all undecided", async () => {
 		const { db, schema, pending } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const first = await pendingSet(agent);
 		const second = await pendingSet(agent);
 
@@ -415,8 +355,8 @@ describe('pending actions', () => {
 
 	it('a crash while expiring leaves the lapsed actions for the next sweep', async () => {
 		const { db, schema, pending } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const first = await pendingSet(agent);
 		const second = await pendingSet(agent);
 		await db
@@ -446,17 +386,21 @@ describe('pending actions', () => {
 
 	it("only the grant's person or an admin may confirm", async () => {
 		const { db, pending } = await modules();
-		const owner = await person();
-		const { key, id: pendingId } = await pendingSet(await agentOf(owner));
+		const owner = await people.person();
+		const { key, id: pendingId } = await pendingSet(await people.agentOf(owner));
 
 		expect(
 			await caught(
-				pending.confirmPendingAction(db, { id: pendingId, staffId: await person(), via: 'console' })
+				pending.confirmPendingAction(db, {
+					id: pendingId,
+					staffId: await people.person(),
+					via: 'console'
+				})
 			)
 		).toMatchObject({ code: 'forbidden' });
 		expect(await rowOf(pendingId)).toMatchObject({ decidedAt: null });
 
-		const admin = await person('admin');
+		const admin = await people.person('admin');
 		expect(
 			(await pending.confirmPendingAction(db, { id: pendingId, staffId: admin, via: 'console' }))
 				.outcome
@@ -470,8 +414,8 @@ describe('pending actions', () => {
 
 	it('a rejected pending action never runs and is audited', async () => {
 		const { db, pending } = await modules();
-		const id = await person();
-		const { key, id: pendingId } = await pendingSet(await agentOf(id));
+		const id = await people.person();
+		const { key, id: pendingId } = await pendingSet(await people.agentOf(id));
 
 		await pending.rejectPendingAction(db, { id: pendingId, staffId: id });
 
@@ -486,8 +430,8 @@ describe('pending actions', () => {
 
 	it('revoking the grant rejects its pending actions', async () => {
 		const { db, pending } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const first = await pendingSet(agent);
 		const second = await pendingSet(agent);
 
@@ -504,9 +448,9 @@ describe('pending actions', () => {
 	// sweeps that one, so the decision itself must refuse a revoked grant.
 	it('a pending action left on a revoked grant can be neither confirmed nor listed', async () => {
 		const { db, schema, pending } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
-		const live = await pendingSet(await agentOf(id));
+		const id = await people.person();
+		const agent = await people.agentOf(id);
+		const live = await pendingSet(await people.agentOf(id));
 		const { key, id: pendingId } = await pendingSet(agent);
 		await db
 			.update(schema.oauthGrant)
@@ -529,8 +473,8 @@ describe('pending actions', () => {
 
 	it('expire marks actions older than 24 hours expired and audits them', async () => {
 		const { db, schema, pending } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const old = await pendingSet(agent);
 		const fresh = await pendingSet(agent);
 		await db
@@ -539,7 +483,7 @@ describe('pending actions', () => {
 			.where(eq(schema.pendingAction.id, old.id));
 
 		// Scoped to this file's grants: another file's lapsed actions are theirs.
-		expect(await pending.expirePendingActions(db, new Date(), { grantIds: grants })).toBe(1);
+		expect(await pending.expirePendingActions(db, new Date(), { grantIds: people.grants })).toBe(1);
 
 		expect(await rowOf(old.id)).toMatchObject({ outcome: 'expired' });
 		expect(await rowOf(fresh.id)).toMatchObject({ decidedAt: null });
@@ -552,8 +496,8 @@ describe('pending actions', () => {
 
 	it("lists a person's undecided actions with their agent's host", async () => {
 		const { db, pending } = await modules();
-		const id = await person();
-		const { id: pendingId } = await pendingSet(await agentOf(id));
+		const id = await people.person();
+		const { id: pendingId } = await pendingSet(await people.agentOf(id));
 
 		const rows = await pending.listPendingActions(db, { staffId: id });
 		expect(rows).toEqual([
@@ -570,9 +514,9 @@ describe('pending actions', () => {
 	// is decided, so what one grant may leave waiting is bounded.
 	it('a grant with too many undecided actions is refused another until one is decided', async () => {
 		const { db, pending } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
-		const other = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
+		const other = await people.agentOf(id);
 		const waiting: string[] = [];
 		for (let index = 0; index < pending.PENDING_ACTIONS_PER_GRANT; index += 1) {
 			waiting.push((await pendingSet(agent)).id);
@@ -616,7 +560,7 @@ describe('pending_actions.get', () => {
 	}
 
 	it('a grant reads its own pending action as waiting', async () => {
-		const agent = await agentOf(await person());
+		const agent = await people.agentOf(await people.person());
 		const { id } = await pendingSet(agent);
 
 		expect(await get(agent, id)).toMatchObject({
@@ -630,8 +574,8 @@ describe('pending_actions.get', () => {
 
 	it('after confirming it reads confirmed, after rejecting rejected', async () => {
 		const { db, pending } = await modules();
-		const staffId = await person();
-		const agent = await agentOf(staffId);
+		const staffId = await people.person();
+		const agent = await people.agentOf(staffId);
 		const confirmed = (await pendingSet(agent)).id;
 		const rejected = (await pendingSet(agent)).id;
 		await pending.confirmPendingAction(db, { id: confirmed, staffId, via: 'console' });
@@ -646,7 +590,7 @@ describe('pending_actions.get', () => {
 
 	it('past expiresAt with no outcome it reads expired', async () => {
 		const { db, schema, pending } = await modules();
-		const agent = await agentOf(await person());
+		const agent = await people.agentOf(await people.person());
 		const { id } = await pendingSet(agent);
 		await db
 			.update(schema.pendingAction)
@@ -663,15 +607,17 @@ describe('pending_actions.get', () => {
 	});
 
 	it('another grant gets not_found', async () => {
-		const staffId = await person();
-		const { id } = await pendingSet(await agentOf(staffId));
+		const staffId = await people.person();
+		const { id } = await pendingSet(await people.agentOf(staffId));
 
-		expect(await caught(get(await agentOf(staffId), id))).toMatchObject({ code: 'not_found' });
+		expect(await caught(get(await people.agentOf(staffId), id))).toMatchObject({
+			code: 'not_found'
+		});
 	});
 
 	it('the console gets not_found', async () => {
-		const staffId = await person();
-		const { id } = await pendingSet(await agentOf(staffId));
+		const staffId = await people.person();
+		const { id } = await pendingSet(await people.agentOf(staffId));
 
 		expect(
 			await caught(get({ kind: 'staff', staffId, via: { kind: 'console' } }, id))

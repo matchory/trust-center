@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedStaff } from '../setup/fixtures';
+import { opsModules, caught, trackPeople, inConsole, type Actor } from '../helpers/ops';
 
 /**
  * The subprocessor operations (operations spec §Operations): the console's
@@ -25,96 +25,22 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	const { getOperation } = await import('../../src/lib/server/ops/registry');
-	await import('../../src/lib/server/ops/index');
-	const { runOperation } = await import('../../src/lib/server/ops/run');
-	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-	return { db: getDb(), schema, getOperation, runOperation, confirmPendingAction };
-}
-
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
+const people = trackPeople();
 const subprocessors: string[] = [];
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	if (subprocessors.length > 0) {
 		await db.delete(schema.subprocessor).where(inArray(schema.subprocessor.id, subprocessors));
 	}
-	if (grants.length > 0) {
-		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
-
-async function person(): Promise<string> {
-	const { db } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
 
 async function run(name: string, actor: Actor, input: unknown) {
-	const { getOperation, runOperation } = await modules();
+	const { getOperation, runOperation } = await opsModules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 type AdminSubprocessor = {
@@ -145,7 +71,7 @@ async function newSubprocessor(actor: Actor): Promise<AdminSubprocessor> {
 }
 
 async function events(action: string, subjectId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	return db
 		.select()
 		.from(schema.auditEvent)
@@ -173,7 +99,7 @@ function updateInput(current: AdminSubprocessor, overrides: Record<string, unkno
 
 describe('subprocessor operations', () => {
 	it('create writes subprocessor.created with the console meta', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newSubprocessor(inConsole(id));
 
 		expect(created).toMatchObject({ country: 'DE', hostingProvider: null, published: false });
@@ -185,7 +111,7 @@ describe('subprocessor operations', () => {
 	});
 
 	it('a lower-case country is invalid on country', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(
 			await caught(
 				run('subprocessors.create', inConsole(id), {
@@ -200,7 +126,7 @@ describe('subprocessor operations', () => {
 	});
 
 	it('update writes subprocessor.updated with the console meta', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newSubprocessor(inConsole(id));
 
 		const updated = (await run(
@@ -232,7 +158,7 @@ describe('subprocessor operations', () => {
 	// The portal renders it as an href, and an agent may edit it on a
 	// published row without confirmation.
 	it('a dpaUrl that is not http or https is invalid on dpaUrl', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newSubprocessor(inConsole(id));
 		for (const dpaUrl of ['javascript:alert(1)', 'data:text/html,x', 'not a url']) {
 			expect(
@@ -248,7 +174,7 @@ describe('subprocessor operations', () => {
 	});
 
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newSubprocessor(inConsole(id));
 		await run('subprocessors.update', inConsole(id), updateInput(created, { position: 1 }));
 
@@ -265,7 +191,7 @@ describe('subprocessor operations', () => {
 	});
 
 	it('taken slug is a conflict on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const first = await newSubprocessor(inConsole(id));
 		const second = await newSubprocessor(inConsole(id));
 
@@ -280,9 +206,9 @@ describe('subprocessor operations', () => {
 	// else's edit, is a conflict at once: queued, it would take a pending slot
 	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('a stale publish through an agent is a conflict, and nothing waits', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newSubprocessor(agent);
 		expect(
 			await caught(
@@ -304,9 +230,9 @@ describe('subprocessor operations', () => {
 	});
 
 	it('publishing through an agent needs confirmation; with other changes it is invalid on published', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newSubprocessor(agent);
 
 		expect(
@@ -330,10 +256,10 @@ describe('subprocessor operations', () => {
 	});
 
 	it('an end date on a published subprocessor waits for confirmation', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newSubprocessor(inConsole(id));
 		const published = (await run(
 			'subprocessors.update',
@@ -398,9 +324,9 @@ describe('subprocessor operations', () => {
 	});
 
 	it('an end date change that also changes anything else on a published subprocessor is refused', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newSubprocessor(inConsole(id));
 		const published = (await run(
 			'subprocessors.update',
@@ -426,8 +352,8 @@ describe('subprocessor operations', () => {
 	});
 
 	it('an unpublished subprocessor takes an end date through an agent with nobody asked', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newSubprocessor(agent);
 
 		expect(
@@ -436,7 +362,7 @@ describe('subprocessor operations', () => {
 	});
 
 	it('set_translations refuses a half-filled locale and one that is not enabled', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newSubprocessor(inConsole(id));
 
 		expect(
@@ -478,8 +404,8 @@ describe('subprocessor operations', () => {
 	});
 
 	it('deleting a published subprocessor through an agent needs confirmation', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newSubprocessor(inConsole(id));
 		await run('subprocessors.update', inConsole(id), updateInput(created, { published: true }));
 
@@ -493,7 +419,7 @@ describe('subprocessor operations', () => {
 		});
 		// A confirmed delete is audited as the person's, naming the agent and the
 		// surface that confirmed (operations spec §Agent modes).
-		const { confirmPendingAction, db } = await modules();
+		const { confirmPendingAction, db } = await opsModules();
 		const confirmed = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
 			staffId: id,
@@ -509,9 +435,9 @@ describe('subprocessor operations', () => {
 	});
 
 	it('a pending delete fails as stale once the subprocessor changed, and deletes nothing', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newSubprocessor(inConsole(id));
 		const published = (await run(
 			'subprocessors.update',
@@ -574,7 +500,7 @@ describe('subprocessor operations', () => {
 	// What Postgres would refuse, or store without limit, is refused before it
 	// is asked (see controls.update).
 	it('names, a position and a DPA address beyond their bounds are invalid', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newSubprocessor(inConsole(id));
 		const refused = async (overrides: Record<string, unknown>) =>
 			caught(run('subprocessors.update', inConsole(id), updateInput(created, overrides)));
@@ -619,7 +545,7 @@ describe('a subprocessor is named by its name', () => {
 		}) as Promise<AdminSubprocessor>;
 
 	it('a create with no slug makes the slug from the name, and takes its translations', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = unique();
 		const created = (await create(inConsole(id), name, {
 			translations: { de: { purpose: 'Hosting', dataCategories: 'Nutzungsdaten' } }
@@ -635,8 +561,8 @@ describe('a subprocessor is named by its name', () => {
 	});
 
 	it('a half-filled translation on create is invalid and creates nothing', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
+		const { db, schema } = await opsModules();
+		const id = await people.person();
 		const name = unique();
 		expect(
 			await caught(create(inConsole(id), name, { translations: { de: { purpose: 'Hosting' } } }))
@@ -650,7 +576,7 @@ describe('a subprocessor is named by its name', () => {
 	});
 
 	it('a second subprocessor with the same name gets the next free slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = unique();
 		const first = await create(inConsole(id), name);
 		const second = await create(inConsole(id), name);
@@ -660,8 +586,8 @@ describe('a subprocessor is named by its name', () => {
 	});
 
 	it('the sentence a person confirms quotes the name, not the slug', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const name = unique();
 		const created = await create(agent, name);
 		subprocessors.push(created.id);
@@ -669,7 +595,7 @@ describe('a subprocessor is named by its name', () => {
 		const refusal = (await caught(
 			run('subprocessors.update', agent, updateInput(created, { published: true }))
 		)) as { pendingActionId: string };
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const [pending] = await db
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
@@ -678,7 +604,7 @@ describe('a subprocessor is named by its name', () => {
 	});
 
 	it('the delete event names the subprocessor as it read', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = unique();
 		const created = await create(inConsole(id), name);
 		subprocessors.push(created.id);

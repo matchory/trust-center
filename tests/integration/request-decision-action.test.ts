@@ -6,6 +6,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
+import { dbModules } from '../helpers/ops';
 
 /**
  * The request detail page's decision actions, called as the route calls them.
@@ -26,25 +27,19 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
-
 const STAFF_EMAIL = 'asker@matchory.example';
 let staffId: string;
 /** Every requester this file created; the request cascades from it. */
 const emails: string[] = [];
 
 beforeAll(async () => {
-	const { db } = await modules();
+	const { db } = await dbModules();
 	staffId = await seedStaff(db);
 });
 
 afterAll(async () => {
 	// `audit_event` is append-only and is deliberately not swept.
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	if (emails.length > 0) {
 		await db.delete(schema.outboundEmail).where(inArray(schema.outboundEmail.to, emails));
 		await db.delete(schema.requester).where(inArray(schema.requester.email, emails));
@@ -54,7 +49,7 @@ afterAll(async () => {
 
 /** A verified request no rule decided, waiting on staff. */
 async function pendingRequest(): Promise<{ requestId: string; email: string }> {
-	const { db } = await modules();
+	const { db } = await dbModules();
 	const { submitRequest } = await import('../../src/lib/server/access/requests');
 	const { verifyRequest } = await import('../../src/lib/server/access/verify');
 
@@ -124,7 +119,7 @@ async function submit(
 }
 
 async function requestRow(requestId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const [row] = await db
 		.select()
 		.from(schema.accessRequest)
@@ -133,7 +128,7 @@ async function requestRow(requestId: string) {
 }
 
 async function questionEvents(requestId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	return db
 		.select({ id: schema.auditEvent.id })
 		.from(schema.auditEvent)
@@ -146,7 +141,7 @@ async function questionEvents(requestId: string) {
 }
 
 async function questionMails(email: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	return db
 		.select()
 		.from(schema.outboundEmail)
@@ -157,7 +152,7 @@ async function questionMails(email: string) {
 
 describe('send a question', () => {
 	it('asks, records and queues together, or does none of the three', async () => {
-		const { db } = await modules();
+		const { db } = await dbModules();
 		const { requestId, email } = await pendingRequest();
 
 		// The queue refuses this one address, in the database, so the failure is
@@ -202,7 +197,7 @@ describe('send a question', () => {
 	});
 
 	it('leaves the reason for the requester alone', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { requestId } = await pendingRequest();
 		await db
 			.update(schema.accessRequest)

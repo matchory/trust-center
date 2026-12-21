@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedStaff } from '../setup/fixtures';
+import { opsModules, caught, trackPeople, inConsole, type Actor } from '../helpers/ops';
 
 /**
  * The update operations (operations phase 2 spec): the console's actions, one
@@ -27,24 +27,12 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	const { getOperation } = await import('../../src/lib/server/ops/registry');
-	await import('../../src/lib/server/ops/index');
-	const { runOperation } = await import('../../src/lib/server/ops/run');
-	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-	return { db: getDb(), schema, getOperation, runOperation, confirmPendingAction };
-}
-
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
+const people = trackPeople();
 const posts: string[] = [];
 const subprocessors: string[] = [];
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	// Posts first: their subprocessor links cascade from either side, but the
 	// posts are this file's to remove.
 	if (posts.length > 0) {
@@ -53,76 +41,14 @@ afterAll(async () => {
 	if (subprocessors.length > 0) {
 		await db.delete(schema.subprocessor).where(inArray(schema.subprocessor.id, subprocessors));
 	}
-	if (grants.length > 0) {
-		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
-
-async function person(): Promise<string> {
-	const { db } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
 
 async function run(name: string, actor: Actor, input: unknown) {
-	const { getOperation, runOperation } = await modules();
+	const { getOperation, runOperation } = await opsModules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 type AdminUpdate = {
@@ -156,7 +82,7 @@ async function newSubprocessor(actor: Actor): Promise<string> {
 }
 
 async function events(action: string, subjectId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	return db
 		.select()
 		.from(schema.auditEvent)
@@ -164,7 +90,7 @@ async function events(action: string, subjectId: string) {
 }
 
 async function pending(id: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	const [row] = await db.select().from(schema.pendingAction).where(eq(schema.pendingAction.id, id));
 	return row!;
 }
@@ -185,7 +111,7 @@ const PAST = '2026-12-01T09:30:00.000Z';
 
 describe('update operations', () => {
 	it('create writes update.created with the console meta', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newUpdate(inConsole(id));
 
 		expect(created).toMatchObject({ kind: 'advisory', publishedAt: null, subprocessorIds: [] });
@@ -199,7 +125,7 @@ describe('update operations', () => {
 	});
 
 	it("update writes update.updated with the console's meta, and update.published for a live post", async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newUpdate(inConsole(id));
 		const linked = await newSubprocessor(inConsole(id));
 
@@ -241,8 +167,8 @@ describe('update operations', () => {
 	});
 
 	it('an agent edits a post without asking while its date stays', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newUpdate(inConsole(id));
 		const live = (await run(
 			'updates.update',
@@ -265,9 +191,9 @@ describe('update operations', () => {
 	});
 
 	it('changing the kind of a dated post through an agent needs confirmation; with another change it is invalid on kind', async () => {
-		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newUpdate(inConsole(id));
 		const live = (await run(
 			'updates.update',
@@ -313,8 +239,8 @@ describe('update operations', () => {
 	});
 
 	it('changing the kind of a draft through an agent is allowed', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newUpdate(agent);
 
 		expect(
@@ -323,9 +249,9 @@ describe('update operations', () => {
 	});
 
 	it('setting publishedAt through an agent needs confirmation; with another change it is invalid on publishedAt', async () => {
-		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newUpdate(agent);
 
 		const refusal = (await caught(
@@ -363,9 +289,9 @@ describe('update operations', () => {
 	});
 
 	it('a future publishedAt through an agent needs confirmation', async () => {
-		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newUpdate(agent);
 
 		const refusal = (await caught(
@@ -400,8 +326,8 @@ describe('update operations', () => {
 	});
 
 	it('clearing publishedAt through an agent needs confirmation, described as a withdrawal', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newUpdate(inConsole(id));
 		const live = (await run(
 			'updates.update',
@@ -422,9 +348,9 @@ describe('update operations', () => {
 	});
 
 	it('a pending publish confirmed after an edit fails as stale', async () => {
-		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newUpdate(agent);
 
 		// A version the agent sends must be the current one: a made-up one is a
@@ -458,7 +384,7 @@ describe('update operations', () => {
 	});
 
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newUpdate(inConsole(id));
 		await run('updates.update', inConsole(id), updateInput(created, { kind: 'document' }));
 
@@ -474,7 +400,7 @@ describe('update operations', () => {
 	});
 
 	it('taken slug is a conflict on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const first = await newUpdate(inConsole(id));
 		const second = await newUpdate(inConsole(id));
 
@@ -487,7 +413,7 @@ describe('update operations', () => {
 	});
 
 	it('a subprocessor that does not exist is invalid on subprocessorIds', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newUpdate(inConsole(id));
 
 		expect(
@@ -502,7 +428,7 @@ describe('update operations', () => {
 	});
 
 	it('set_translations refuses a half-filled locale', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newUpdate(inConsole(id));
 
 		expect(
@@ -527,9 +453,9 @@ describe('update operations', () => {
 	});
 
 	it('a pending delete confirmed after an edit fails as stale', async () => {
-		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newUpdate(inConsole(id));
 		const dated = (await run(
 			'updates.update',
@@ -560,9 +486,9 @@ describe('update operations', () => {
 	});
 
 	it('deleting a draft through an agent is allowed; a published or scheduled one needs confirmation', async () => {
-		const { confirmPendingAction, db } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { confirmPendingAction, db } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 
 		const draft = await newUpdate(inConsole(id));
 		expect(await run('updates.delete', agent, { id: draft.id })).toEqual({ deleted: true });
@@ -606,7 +532,7 @@ describe('an update is named by its title', () => {
 	const title = () => `Planned maintenance ${randomUUID().slice(0, 8)}`;
 
 	it('a create with a title and no slug makes the slug from the default-locale title', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = title();
 		const created = (await run('updates.create', inConsole(id), {
 			kind: 'advisory',
@@ -624,7 +550,7 @@ describe('an update is named by its title', () => {
 	});
 
 	it('a second update with the same title gets the next free slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = title();
 		const input = { kind: 'advisory', translations: { de: { title: name, body: 'Text.' } } };
 		const first = (await run('updates.create', inConsole(id), input)) as AdminUpdate;
@@ -635,7 +561,7 @@ describe('an update is named by its title', () => {
 	});
 
 	it('a create with neither a slug nor a title is invalid on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(await caught(run('updates.create', inConsole(id), { kind: 'advisory' }))).toMatchObject({
 			code: 'invalid',
 			field: 'slug'
@@ -643,8 +569,8 @@ describe('an update is named by its title', () => {
 	});
 
 	it('the sentence a person confirms quotes the title, not the slug', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const name = title();
 		const created = (await run('updates.create', agent, {
 			kind: 'advisory',
@@ -665,7 +591,7 @@ describe('an update is named by its title', () => {
 	});
 
 	it('the delete event names the update as it read', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = title();
 		const created = (await run('updates.create', inConsole(id), {
 			kind: 'advisory',

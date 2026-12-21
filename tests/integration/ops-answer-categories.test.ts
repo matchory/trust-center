@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
+import { opsModules, caught } from '../helpers/ops';
 
 /**
  * The answer category operations (operations spec §Operations): the console's
@@ -25,21 +26,12 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	const { getOperation } = await import('../../src/lib/server/ops/registry');
-	await import('../../src/lib/server/ops/index');
-	const { runOperation } = await import('../../src/lib/server/ops/run');
-	return { db: getDb(), schema, getOperation, runOperation };
-}
-
 const staff: string[] = [];
 const categories: string[] = [];
 const answers: string[] = [];
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	// Answers go first: the file deletes only what it created, and a category
 	// with answers cannot be deleted (RESTRICT). Translations cascade.
 	if (answers.length > 0) {
@@ -53,7 +45,7 @@ afterAll(async () => {
 });
 
 async function person(): Promise<string> {
-	const { db } = await modules();
+	const { db } = await opsModules();
 	const id = await seedStaff(db);
 	staff.push(id);
 	return id;
@@ -67,19 +59,10 @@ const inConsole = (staffId: string) => ({
 type Actor = ReturnType<typeof inConsole>;
 
 async function run(name: string, actor: Actor, input: unknown) {
-	const { getOperation, runOperation } = await modules();
+	const { getOperation, runOperation } = await opsModules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 type AdminCategory = {
@@ -108,7 +91,7 @@ async function current(actor: Actor, id: string) {
 }
 
 async function events(action: string, subjectId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	return db
 		.select()
 		.from(schema.auditEvent)
@@ -116,7 +99,7 @@ async function events(action: string, subjectId: string) {
 }
 
 async function addAnswer(categoryId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	const [row] = await db
 		.insert(schema.answer)
 		.values({
@@ -154,7 +137,7 @@ describe('answer category operations', () => {
 
 	it('create without a default-locale name is invalid naming the locale', async () => {
 		const id = await person();
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const slug = `ops-acat-${randomUUID().slice(0, 8)}`;
 		expect(
 			await caught(
@@ -274,7 +257,7 @@ describe('answer category operations', () => {
 	});
 
 	it('refuses to delete a category with answers, and its answers stay', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const id = await person();
 		const created = await newCategory(inConsole(id));
 		const answerId = await addAnswer(created.id);
@@ -319,7 +302,7 @@ describe('answer category operations', () => {
 	});
 
 	it('an agent may run every category operation without confirmation', async () => {
-		const { getOperation } = await modules();
+		const { getOperation } = await opsModules();
 		for (const name of ['list', 'create', 'update', 'delete']) {
 			expect(getOperation(`answer_categories.${name}`)?.agent).toBe('allowed');
 		}
@@ -358,7 +341,7 @@ describe('answer category operations', () => {
 // what keeps them in agreement.
 describe('the FAQ heading', () => {
 	it("follows the reader's locale", async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const id = await person();
 		const created = await newCategory(inConsole(id), {
 			de: { name: 'Sicherheit' },

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedStaff } from '../setup/fixtures';
+import { caught, trackPeople, inConsole } from '../helpers/ops';
 
 /**
  * The runner every transport calls (operations spec §Operations): the person
@@ -36,86 +36,20 @@ async function modules() {
 	return { db: getDb(), schema, defineOperation, runOperation, OpError };
 }
 
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
+const people = trackPeople();
 const settingKeys: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
 	// Referencing rows first: pending actions and tokens point at grants, grants
 	// at clients and staff.
-	if (grants.length > 0) {
-		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 	if (settingKeys.length > 0) {
 		await db.delete(schema.setting).where(inArray(schema.setting.key, settingKeys));
 	}
 });
 
-async function person(role: 'admin' | 'approver' = 'approver'): Promise<string> {
-	const { db, schema } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	if (role === 'admin') {
-		await db.update(schema.staffUser).set({ role }).where(eq(schema.staffUser.id, id));
-	}
-	return id;
-}
-
 /** An agent connected by `staffId`, so a pending action has a grant to name. */
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected the operation to be refused');
-}
-
 describe('runOperation', () => {
 	it('refuses a disabled staff member', async () => {
 		const { db, schema, defineOperation, runOperation } = await modules();
@@ -130,7 +64,7 @@ describe('runOperation', () => {
 			output: z.object({ ok: z.boolean() }),
 			run: async () => ({ ok: true })
 		});
-		const id = await person();
+		const id = await people.person();
 		await db
 			.update(schema.staffUser)
 			.set({ disabledAt: new Date() })
@@ -152,7 +86,7 @@ describe('runOperation', () => {
 			output: z.object({ ok: z.boolean() }),
 			run: async () => ({ ok: true })
 		});
-		const id = await person('admin');
+		const id = await people.person('admin');
 
 		expect(await runOperation(op, inConsole(id), {})).toEqual({ ok: true });
 		await db.update(schema.staffUser).set({ role: 'approver' }).where(eq(schema.staffUser.id, id));
@@ -174,7 +108,7 @@ describe('runOperation', () => {
 		});
 
 		expect(
-			await caught(runOperation(op, inConsole(await person()), { slug: 'Not A Slug' }))
+			await caught(runOperation(op, inConsole(await people.person()), { slug: 'Not A Slug' }))
 		).toMatchObject({ code: 'invalid', field: 'slug' });
 	});
 
@@ -196,7 +130,7 @@ describe('runOperation', () => {
 				return {};
 			}
 		});
-		const agent = await agentOf(await person());
+		const agent = await people.agentOf(await people.person());
 
 		const error = (await caught(runOperation(op, agent, { id: 'x' }))) as {
 			code: string;
@@ -235,7 +169,7 @@ describe('runOperation', () => {
 			output: z.object({ ok: z.boolean() }),
 			run: async () => ({ ok: true })
 		});
-		const agent = await agentOf(await person());
+		const agent = await people.agentOf(await people.person());
 
 		expect(await runOperation(op, agent, { publish: false })).toEqual({ ok: true });
 		expect(await caught(runOperation(op, agent, { publish: true }))).toMatchObject({
@@ -256,9 +190,9 @@ describe('runOperation', () => {
 			output: z.object({ ok: z.boolean() }),
 			run: async () => ({ ok: true })
 		});
-		const id = await person();
+		const id = await people.person();
 
-		expect(await caught(runOperation(op, await agentOf(id), {}))).toMatchObject({
+		expect(await caught(runOperation(op, await people.agentOf(id), {}))).toMatchObject({
 			code: 'forbidden'
 		});
 		expect(await runOperation(op, inConsole(id), {})).toEqual({ ok: true });
@@ -278,7 +212,7 @@ describe('runOperation', () => {
 			run: async () => ({ ok: true })
 		});
 
-		expect(await runOperation(op, inConsole(await person()), {})).toEqual({ ok: true });
+		expect(await runOperation(op, inConsole(await people.person()), {})).toEqual({ ok: true });
 	});
 
 	it('run executes inside a transaction', async () => {
@@ -300,7 +234,7 @@ describe('runOperation', () => {
 			}
 		});
 
-		await expect(runOperation(op, inConsole(await person()), {})).rejects.toThrow(
+		await expect(runOperation(op, inConsole(await people.person()), {})).rejects.toThrow(
 			'after the insert'
 		);
 		expect(await db.select().from(schema.setting).where(eq(schema.setting.key, key))).toEqual([]);
@@ -327,7 +261,7 @@ describe('runOperation', () => {
 			}
 		});
 
-		expect(await caught(runOperation(op, inConsole(await person()), {}))).toMatchObject({
+		expect(await caught(runOperation(op, inConsole(await people.person()), {}))).toMatchObject({
 			code: 'conflict',
 			field: 'key'
 		});
@@ -349,9 +283,9 @@ describe('runOperation', () => {
 				return { staffId: ctx.actor.staffId, role: ctx.actor.role, kind: ctx.actor.via.kind };
 			}
 		});
-		const id = await person('admin');
+		const id = await people.person('admin');
 
-		expect(await runOperation(op, await agentOf(id), {})).toEqual({
+		expect(await runOperation(op, await people.agentOf(id), {})).toEqual({
 			staffId: id,
 			role: 'admin',
 			kind: 'oauth'

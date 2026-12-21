@@ -6,6 +6,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
+import { caught } from '../helpers/ops';
 
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -166,14 +167,7 @@ async function run(
 	return (await runOperation(op, actor, input, { locale: 'en' })) as Row;
 }
 
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error as { code: string; pendingActionId?: string };
-	}
-	throw new Error('expected a refusal');
-}
+type Refusal = { code: string; pendingActionId?: string };
 
 const pick = (row: Row, keys: string[]) => Object.fromEntries(keys.map((key) => [key, row[key]]));
 const slug = (prefix: string) => `review-${prefix}-${randomUUID().slice(0, 8)}`;
@@ -597,7 +591,7 @@ describe.each(CASES)('review of $type: $name', (c) => {
 		await reviewing(c.type);
 		const { op, input } = c.change(item);
 
-		const refusal = await caught(run(op, await agent(), input));
+		const refusal = await caught<Refusal>(run(op, await agent(), input));
 		expect(refusal.code).toBe('confirmation_required');
 		expect(await c.read(item.id)).toEqual(before);
 		const [pending] = await db
@@ -622,7 +616,7 @@ describe.each(CASES)('review of $type: $name', (c) => {
 		const before = await c.read(item.id);
 		await reviewing(c.type);
 		const { op, input } = c.change(item);
-		const refusal = await caught(run(op, await agent(), input));
+		const refusal = await caught<Refusal>(run(op, await agent(), input));
 		expect(refusal.code).toBe('confirmation_required');
 
 		await bump(c.table, item.id);
@@ -666,7 +660,7 @@ describe('the review setting', () => {
 		const certification = CASES.find((c) => c.type === 'certifications')!;
 		const item = await certification.make(true);
 		await reviewing('certifications');
-		const refusal = await caught(
+		const refusal = await caught<Refusal>(
 			run('certifications.update', await agent(), {
 				...certification.change(item).input,
 				issuer: 'Somebody “else”'

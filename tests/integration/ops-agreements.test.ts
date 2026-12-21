@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedStaff } from '../setup/fixtures';
+import { caught, trackPeople, inConsole, type Actor } from '../helpers/ops';
 
 /**
  * The agreement operations (operations phase 2 spec): the agreement editor's
@@ -37,10 +37,8 @@ async function modules() {
 	return { db: getDb(), schema, getOperation, runOperation, confirmPendingAction, templates };
 }
 
-const staff: string[] = [];
+const people = trackPeople();
 const templates: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
@@ -52,78 +50,15 @@ afterAll(async () => {
 			.where(inArray(schema.ndaTemplateVersion.templateId, templates));
 		await db.delete(schema.ndaTemplate).where(inArray(schema.ndaTemplate.id, templates));
 	}
-	if (grants.length > 0) {
-		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
 
 // `seedStaff` makes an approver; agreements are an admin's.
-async function person(role: 'admin' | 'approver' = 'admin'): Promise<string> {
-	const { db, schema } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	await db.update(schema.staffUser).set({ role }).where(eq(schema.staffUser.id, id));
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
-
 async function run(name: string, actor: Actor, input: unknown) {
 	const { getOperation, runOperation } = await modules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 type AdminTemplate = {
@@ -174,7 +109,7 @@ async function newDraft(actor: Actor): Promise<{ template: AdminTemplate; versio
 }
 
 async function versionOf(templateId: string, versionId: string): Promise<Version> {
-	const got = (await run('agreements.get', inConsole(await person()), {
+	const got = (await run('agreements.get', inConsole(await people.person('admin')), {
 		id: templateId
 	})) as { versions: Version[] };
 	return got.versions.find((version) => version.id === versionId)!;
@@ -207,7 +142,7 @@ async function events(action: string, subjectId: string) {
 
 describe('agreement operations', () => {
 	it('create writes nda_template.created with the slug', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		const created = await newTemplate(inConsole(id));
 
 		expect(created).toMatchObject({ names: {}, descriptions: {}, versions: [] });
@@ -227,7 +162,7 @@ describe('agreement operations', () => {
 	});
 
 	it('update writes nda_template.updated', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		const created = await newTemplate(inConsole(id));
 		const slug = `ops-nda-${randomUUID().slice(0, 8)}`;
 
@@ -242,7 +177,7 @@ describe('agreement operations', () => {
 	});
 
 	it('stale expectedUpdatedAt is a conflict', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		const created = await newTemplate(inConsole(id));
 		await run('agreements.update', inConsole(id), {
 			id: created.id,
@@ -273,7 +208,7 @@ describe('agreement operations', () => {
 	});
 
 	it('taken slug is a conflict on slug', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		const first = await newTemplate(inConsole(id));
 		const second = await newTemplate(inConsole(id));
 
@@ -292,7 +227,7 @@ describe('agreement operations', () => {
 	});
 
 	it('set_translations requires a name per filled locale', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		const created = await newTemplate(inConsole(id));
 
 		expect(
@@ -323,7 +258,7 @@ describe('agreement operations', () => {
 	});
 
 	it('create_version numbers versions in order and writes nda_template_version.created', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		const created = await newTemplate(inConsole(id));
 
 		const first = (await run('agreements.create_version', inConsole(id), {
@@ -350,7 +285,7 @@ describe('agreement operations', () => {
 
 	it("get returns each version's bodies", async () => {
 		const { db, templates: nda } = await modules();
-		const id = await person();
+		const id = await people.person('admin');
 		const created = await newTemplate(inConsole(id));
 		const { versionId } = (await run('agreements.create_version', inConsole(id), {
 			templateId: created.id
@@ -377,8 +312,8 @@ describe('agreement operations', () => {
 		});
 	});
 	it('set_body on a draft version through an agent is allowed and writes one event with the locales', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const { version } = await newDraft(inConsole(id));
 
 		const written = (await run('agreements.set_body', agent, {
@@ -422,8 +357,8 @@ describe('agreement operations', () => {
 
 	it('set_body on a published version through an agent needs confirmation', async () => {
 		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const { template, version } = await newPublished(inConsole(id));
 		const changed = '# Mutual NDA\n\nKeep it very secret.';
 
@@ -456,8 +391,8 @@ describe('agreement operations', () => {
 
 	it('a stale set_body on a published version is a conflict, not a request', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const { template, version } = await newPublished(inConsole(id));
 		// A person's edit lands after the agent read the version.
 		const edited = (await run('agreements.set_body', inConsole(id), {
@@ -490,8 +425,8 @@ describe('agreement operations', () => {
 
 	it('a body outside the subset on a published version is invalid before anything is queued', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const { version } = await newPublished(inConsole(id));
 
 		expect(
@@ -512,8 +447,8 @@ describe('agreement operations', () => {
 	});
 
 	it('an empty set_body on a published version through an agent changes no text and is allowed', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const { template, version } = await newPublished(inConsole(id));
 
 		// What the console's save with every textarea blank does: no text, and
@@ -534,8 +469,8 @@ describe('agreement operations', () => {
 
 	it('a pending set_body confirmed after the version was accepted is refused', async () => {
 		const { db, schema, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const { template, version } = await newPublished(inConsole(id));
 
 		const refusal = (await caught(
@@ -581,7 +516,7 @@ describe('agreement operations', () => {
 	});
 
 	it('a body outside the subset writes no locale', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		const { template, version } = await newDraft(inConsole(id));
 
 		expect(
@@ -600,8 +535,8 @@ describe('agreement operations', () => {
 
 	it('publish through an agent needs confirmation; confirmed, it writes nda_template_version.published', async () => {
 		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const { template, version } = await newDraft(inConsole(id));
 		const written = (await run('agreements.set_body', agent, {
 			versionId: version.id,
@@ -640,8 +575,8 @@ describe('agreement operations', () => {
 
 	it("publishing without every locale's body is a precondition at once and records nothing", async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const { template, version } = await newDraft(inConsole(id));
 		await run('agreements.set_body', inConsole(id), {
 			versionId: version.id,
@@ -669,8 +604,8 @@ describe('agreement operations', () => {
 
 	it('a pending publish confirmed after the draft text changed fails as stale', async () => {
 		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const { template, version } = await newDraft(inConsole(id));
 		const written = (await run('agreements.set_body', inConsole(id), {
 			versionId: version.id,
@@ -701,8 +636,8 @@ describe('agreement operations', () => {
 	});
 
 	it('publishing a published version is a precondition', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const { template, version } = await newPublished(inConsole(id));
 
 		for (const actor of [inConsole(id), agent]) {
@@ -716,8 +651,8 @@ describe('agreement operations', () => {
 
 	it('retire through an agent needs confirmation; retiring a retired version writes nothing', async () => {
 		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const { template, version } = await newPublished(inConsole(id));
 
 		const refusal = (await caught(
@@ -775,8 +710,8 @@ describe('an approver and agreements', () => {
 		['agreements.publish_version', () => ({ versionId: randomUUID() })],
 		['agreements.retire_version', () => ({ versionId: randomUUID() })]
 	])('%s is forbidden to an approver', async (name, input) => {
-		const id = await person('approver');
-		for (const actor of [inConsole(id), await agentOf(id)]) {
+		const id = await people.person('approver');
+		for (const actor of [inConsole(id), await people.agentOf(id)]) {
 			expect(await caught(run(name, actor, input()))).toMatchObject({ code: 'forbidden' });
 		}
 	});
@@ -788,7 +723,7 @@ describe('an agreement is named by its name', () => {
 	const title = () => `Mutual NDA ${randomUUID().slice(0, 8)}`;
 
 	it('a create with a name and no slug makes the slug from the default-locale name', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		const name = title();
 		const created = (await run('agreements.create', inConsole(id), {
 			translations: {
@@ -806,7 +741,7 @@ describe('an agreement is named by its name', () => {
 	});
 
 	it('a second agreement with the same name gets the next free slug', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		const name = title();
 		const first = (await run('agreements.create', inConsole(id), {
 			translations: { de: { name } }
@@ -820,7 +755,7 @@ describe('an agreement is named by its name', () => {
 	});
 
 	it('a create with neither a slug nor a name is invalid on slug', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		expect(await caught(run('agreements.create', inConsole(id), {}))).toMatchObject({
 			code: 'invalid',
 			field: 'slug'
@@ -828,7 +763,7 @@ describe('an agreement is named by its name', () => {
 	});
 
 	it('a create with a description and no name is invalid on name', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		expect(
 			await caught(
 				run('agreements.create', inConsole(id), {
@@ -840,8 +775,8 @@ describe('an agreement is named by its name', () => {
 	});
 
 	it('the sentence a person confirms quotes the name, not the slug', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person('admin');
+		const agent = await people.agentOf(id);
 		const name = title();
 		const created = (await run('agreements.create', inConsole(id), {
 			translations: { de: { name: `${name} (de)` }, en: { name } }
@@ -867,7 +802,7 @@ describe('an agreement is named by its name', () => {
 	});
 
 	it('the update event names the agreement as it reads', async () => {
-		const id = await person();
+		const id = await people.person('admin');
 		const name = title();
 		const created = (await run('agreements.create', inConsole(id), {
 			translations: { de: { name } }

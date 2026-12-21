@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
+import { dbModules } from '../helpers/ops';
 
 /**
  * The grants list's revoke action. The audit log is append-only, so an event
@@ -26,17 +27,11 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
-
 let staffId: string;
 let requesterId: string;
 
 beforeAll(async () => {
-	const { db } = await modules();
+	const { db } = await dbModules();
 	staffId = await seedStaff(db);
 	requesterId = await seedRequester(db);
 });
@@ -44,7 +39,7 @@ beforeAll(async () => {
 afterAll(async () => {
 	// The requester's grant cascades from it. `audit_event` is append-only and
 	// is deliberately not swept.
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	await db.delete(schema.requester).where(eq(schema.requester.id, requesterId));
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
@@ -60,7 +55,7 @@ async function revoke(grantId: string) {
 }
 
 async function revokedEvents(grantId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	return db
 		.select({ id: schema.auditEvent.id })
 		.from(schema.auditEvent)
@@ -74,7 +69,7 @@ async function revokedEvents(grantId: string) {
 
 describe('revoking a grant', () => {
 	it('records the revocation once, however often the form arrives', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const grantId = await seedGrant(db, { requesterId });
 
 		await revoke(grantId);

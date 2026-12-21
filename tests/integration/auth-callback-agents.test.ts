@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { dbModules } from '../helpers/ops';
 
 /**
  * What a sign-in means for a person's agents (operations spec §Identity and
@@ -33,12 +34,6 @@ beforeAll(() => {
 		MCP_ENABLED: 'true'
 	});
 });
-
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
 
 const staff: string[] = [];
 const clients: string[] = [];
@@ -100,7 +95,7 @@ async function claudeExchange(email: string) {
 }
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	if (staff.length === 0) return;
 	const grants = (
 		await db
@@ -121,7 +116,7 @@ afterAll(async () => {
 
 /** A person who signed in six days ago and connected an agent. */
 async function person(overrides: { disabledAt?: Date } = {}) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const { createGrant } = await import('../../src/lib/server/oauth/grants');
 	const sub = `sub-${randomUUID()}`;
 	const username = `user-${randomUUID().slice(0, 8)}`;
@@ -192,7 +187,7 @@ function refused(reason: string) {
 }
 
 async function after(who: { id: string; grantId: string }) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const [user] = await db.select().from(schema.staffUser).where(eq(schema.staffUser.id, who.id));
 	const [grant] = await db
 		.select()
@@ -222,7 +217,7 @@ describe('the sign-in callback and a person’s agents', () => {
 	});
 
 	it('a sign-in refused for want of a sign-in name does not count as one', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const who = await person();
 		// Any SCIM record makes a sign-in name required.
 		const [record] = await db
@@ -242,7 +237,7 @@ describe('the sign-in callback and a person’s agents', () => {
 	// The row was never linked to its SCIM record, so the deactivation could not
 	// disable it, and `disabled_at` is all a refresh and `/mcp` look at.
 	it('a sign-in refused as deactivated ends the person’s agents, and does not count', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const who = await person();
 		await db.insert(schema.scimUser).values({ userName: who.username, active: false });
 
@@ -273,7 +268,7 @@ describe('the sign-in callback and a person’s agents', () => {
 	// row is written, but the row it would have written is the one the subject
 	// already names, and its agents must not outlive the person's access.
 	it('a sign-in refused for want of a role ends the person’s agents', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const who = await person();
 		const other = await person();
 
@@ -298,7 +293,7 @@ describe('the sign-in callback and a person’s agents', () => {
 	});
 
 	it('a sign-in refused for want of a role ends the person’s console sessions too', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { createStaffSession } = await import('../../src/lib/server/auth/session');
 		const who = await person();
 		const other = await person();
@@ -332,7 +327,7 @@ describe('the sign-in callback and a person’s agents', () => {
 	});
 
 	it('after a refusal as deactivated, Claude cannot connect the person', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const who = await person();
 		await db.insert(schema.scimUser).values({ userName: who.username, active: false });
 		expect(await signIn(who)).toMatchObject(refused('scim_inactive'));

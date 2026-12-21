@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
+import { dbModules } from '../helpers/ops';
 
 /**
  * The invitation form's action, called as the route calls it: what it refuses
@@ -29,24 +30,18 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
-
 const staffIds: string[] = [];
 const requesterIds: string[] = [];
 
 async function staffMember(): Promise<string> {
-	const { db } = await modules();
+	const { db } = await dbModules();
 	const id = await seedStaff(db);
 	staffIds.push(id);
 	return id;
 }
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
 	for (const id of requesterIds) {
 		await db.delete(schema.accessGrant).where(eq(schema.accessGrant.requesterId, id));
@@ -92,7 +87,7 @@ async function invite(staffId: string, email: string, formToken?: string, empty 
 
 /** How many addresses the hourly limit has counted for this staff member. */
 async function counted(staffId: string): Promise<number> {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
 	const [row] = await db
 		.select({ count: schema.rateLimit.count })
@@ -103,7 +98,7 @@ async function counted(staffId: string): Promise<number> {
 
 /** Sets the hourly count, as earlier invitations this hour would have left it. */
 async function charge(staffId: string, count: number): Promise<void> {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
 	await db
 		.insert(schema.rateLimit)
@@ -172,7 +167,7 @@ describe('the invitation form', () => {
 
 	it('does not count an address it skips as already holding access', async () => {
 		const { MAX_INVITES_PER_HOUR } = await import('../../src/lib/admin/invite-addresses');
-		const { db } = await modules();
+		const { db } = await dbModules();
 		const staffId = await staffMember();
 		const held = `held-${randomUUID()}@invite-action.example`;
 		const requesterId = await seedRequester(db, { email: held });

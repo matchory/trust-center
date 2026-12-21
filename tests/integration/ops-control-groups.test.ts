@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
+import { opsModules, caught } from '../helpers/ops';
 
 /**
  * The control group operations (operations spec §Operations): the console's
@@ -25,21 +26,12 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	const { getOperation } = await import('../../src/lib/server/ops/registry');
-	await import('../../src/lib/server/ops/index');
-	const { runOperation } = await import('../../src/lib/server/ops/run');
-	return { db: getDb(), schema, getOperation, runOperation };
-}
-
 const staff: string[] = [];
 const groups: string[] = [];
 const controls: string[] = [];
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	// The controls go first, whatever group they sit in: the file deletes only
 	// what it created, and a group's cascade must not be what removes them.
 	if (controls.length > 0) {
@@ -53,7 +45,7 @@ afterAll(async () => {
 });
 
 async function person(): Promise<string> {
-	const { db } = await modules();
+	const { db } = await opsModules();
 	const id = await seedStaff(db);
 	staff.push(id);
 	return id;
@@ -67,19 +59,10 @@ const inConsole = (staffId: string) => ({
 type Actor = ReturnType<typeof inConsole>;
 
 async function run(name: string, actor: Actor, input: unknown) {
-	const { getOperation, runOperation } = await modules();
+	const { getOperation, runOperation } = await opsModules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 type AdminGroup = {
@@ -106,7 +89,7 @@ async function current(actor: Actor, id: string) {
 }
 
 async function events(action: string, subjectId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	return db
 		.select()
 		.from(schema.auditEvent)
@@ -114,7 +97,7 @@ async function events(action: string, subjectId: string) {
 }
 
 async function addControl(groupId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	const [row] = await db
 		.insert(schema.control)
 		.values({ slug: `ops-groups-control-${randomUUID().slice(0, 8)}`, groupId })
@@ -179,7 +162,7 @@ describe('control group operations', () => {
 	});
 
 	it('a locale with a description and no name is skipped, as the console always did', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const id = await person();
 		const created = await newGroup(inConsole(id));
 		const updated = (await run('control_groups.update', inConsole(id), {
@@ -252,7 +235,7 @@ describe('control group operations', () => {
 	});
 
 	it('delete refuses a non-empty group with precondition and keeps its controls', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const id = await person();
 		const created = await newGroup(inConsole(id));
 		const controlId = await addControl(created.id);
@@ -297,7 +280,7 @@ describe('control group operations', () => {
 	});
 
 	it('an agent may run every group operation without confirmation', async () => {
-		const { getOperation } = await modules();
+		const { getOperation } = await opsModules();
 		for (const name of ['list', 'create', 'update', 'delete']) {
 			expect(getOperation(`control_groups.${name}`)?.agent).toBe('allowed');
 		}

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedStaff } from '../setup/fixtures';
+import { caught, trackPeople, inConsole, type Actor } from '../helpers/ops';
 
 /**
  * The document operations (operations spec §Operations), files excepted: the
@@ -45,9 +45,7 @@ async function modules() {
 	};
 }
 
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
+const people = trackPeople();
 const documents: string[] = [];
 const categories: string[] = [];
 const groups: string[] = [];
@@ -65,76 +63,14 @@ afterAll(async () => {
 	if (groups.length > 0) {
 		await db.delete(schema.accessGroup).where(inArray(schema.accessGroup.id, groups));
 	}
-	if (grants.length > 0) {
-		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
-
-async function person(): Promise<string> {
-	const { db } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
 
 async function run(name: string, actor: Actor, input: unknown) {
 	const { getOperation, runOperation } = await modules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 type AdminDocument = {
@@ -206,7 +142,7 @@ const get = async (actor: Actor, id: string) =>
 
 describe('document operations', () => {
 	it('create writes document.created with the console meta; get exposes no storage keys', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id), 'request');
 
 		expect(created).toMatchObject({ tier: 'request', status: 'draft', groupIds: [], files: [] });
@@ -245,7 +181,7 @@ describe('document operations', () => {
 	});
 
 	it('update writes document.updated with groupIds, and sets the access groups', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id), 'request');
 		const groupId = await newGroup();
 
@@ -271,8 +207,8 @@ describe('document operations', () => {
 	});
 
 	it('moving a published document to the public tier through an agent needs confirmation; the same change on a draft runs', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const draft = await newDocument(inConsole(id), 'request');
 		const published = await newDocument(inConsole(id), 'request');
 		await run('documents.set_status', inConsole(id), {
@@ -306,8 +242,8 @@ describe('document operations', () => {
 	// a public boundary, still the person's to confirm.
 	it('any tier change of a published document through an agent needs confirmation', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id), 'nda');
 		await run('documents.set_status', inConsole(id), {
 			id: created.id,
@@ -333,8 +269,8 @@ describe('document operations', () => {
 	// A group decides who may request the document, and may carry an NDA.
 	it('changing the access groups of a published gated document through an agent needs confirmation', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const [a, b] = [await newGroup(), await newGroup()];
 		const created = await newDocument(inConsole(id), 'nda');
 		await run('documents.update', inConsole(id), updateInput(created, { groupIds: [a] }));
@@ -372,8 +308,8 @@ describe('document operations', () => {
 	});
 
 	it('a confirm-mode tier change with duplicated groupIds that drops a group is invalid', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const [a, b] = [await newGroup(), await newGroup()];
 		const created = await newDocument(inConsole(id), 'request');
 		await run('documents.update', inConsole(id), updateInput(created, { groupIds: [a, b] }));
@@ -394,8 +330,8 @@ describe('document operations', () => {
 
 	it('the publish description says when it opens the document to every visitor', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		for (const [tier, text] of [
 			['public', 'to every visitor'],
 			['request', undefined]
@@ -425,8 +361,8 @@ describe('document operations', () => {
 	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('a stale tier change through an agent is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const published = await newDocument(inConsole(id), 'request');
 		await run('documents.set_status', inConsole(id), {
 			id: published.id,
@@ -458,8 +394,8 @@ describe('document operations', () => {
 	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('a stale set_status through an agent is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		expect(
 			await caught(
@@ -482,8 +418,8 @@ describe('document operations', () => {
 
 	it('set_status through an agent needs confirmation; confirmed, it logs document.published with confirmedVia', async () => {
 		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const input = { id: created.id, expectedUpdatedAt: created.updatedAt, status: 'published' };
 
@@ -510,7 +446,7 @@ describe('document operations', () => {
 	});
 
 	it('set_status draft logs document.unpublished, archived logs document.archived', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id));
 		const published = (await run('documents.set_status', inConsole(id), {
 			id: created.id,
@@ -539,7 +475,7 @@ describe('document operations', () => {
 	// Agents send ids they made up. One that names nothing is the caller's
 	// mistake on the field that named it, not a database error.
 	it('a category or an access group that does not exist is invalid on that field', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id), 'request');
 
 		expect(
@@ -567,8 +503,8 @@ describe('document operations', () => {
 	// draft all along would stay in it for good.
 	it('set_status to the status a document already has writes nothing and records nothing', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const statusEvents = async () =>
 			(
@@ -616,8 +552,8 @@ describe('document operations', () => {
 
 	it('a pending set_status confirmed after an edit fails as stale', async () => {
 		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const refusal = (await caught(
 			run('documents.set_status', agent, {
@@ -641,7 +577,7 @@ describe('document operations', () => {
 	});
 
 	it('stale expectedUpdatedAt on set_translations is a conflict', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id));
 		await run('documents.update', inConsole(id), updateInput(created, { position: 1 }));
 
@@ -660,7 +596,7 @@ describe('document operations', () => {
 	// The console's rule, with one required field: a locale without a title is
 	// skipped, so a summary alone is never stored; a blank summary is null.
 	it('set_translations stores a title with an optional summary, skips a locale without a title, and logs the locales', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id));
 
 		const result = (await run('documents.set_translations', inConsole(id), {
@@ -674,7 +610,7 @@ describe('document operations', () => {
 	});
 
 	it('delete refuses a published document with precondition', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id));
 		await run('documents.set_status', inConsole(id), {
 			id: created.id,
@@ -692,8 +628,8 @@ describe('document operations', () => {
 
 	it('delete of a draft removes its stored objects and logs document.deleted naming the agent', async () => {
 		const { db, schema, getStorage, newStorageKey } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const stored = await getStorage().put(newStorageKey(), new Uint8Array([9]));
 		await db.insert(schema.documentFile).values({
@@ -728,7 +664,7 @@ describe('document operations', () => {
 	// What Postgres would refuse, or store without limit, is refused before it
 	// is asked (see controls.update).
 	it('a position and access groups beyond their bounds are invalid', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id), 'request');
 
 		expect(
@@ -754,7 +690,7 @@ describe('a document is named by its title', () => {
 	const title = () => `Penetration test report ${randomUUID().slice(0, 8)}`;
 
 	it('a create with a title and no slug makes the slug from the default-locale title', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = title();
 		const created = (await run('documents.create', inConsole(id), {
 			categoryId: await newCategory(),
@@ -771,7 +707,7 @@ describe('a document is named by its title', () => {
 	});
 
 	it('a second document with the same title gets the next free slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = title();
 		const categoryId = await newCategory();
 		const first = (await run('documents.create', inConsole(id), {
@@ -790,7 +726,7 @@ describe('a document is named by its title', () => {
 	});
 
 	it('a create with neither a slug nor a title is invalid on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(
 			await caught(
 				run('documents.create', inConsole(id), { categoryId: await newCategory(), tier: 'public' })
@@ -799,8 +735,8 @@ describe('a document is named by its title', () => {
 	});
 
 	it('the sentence a person confirms quotes the title, not the slug', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const name = title();
 		const created = (await run('documents.create', agent, {
 			categoryId: await newCategory(),
@@ -826,7 +762,7 @@ describe('a document is named by its title', () => {
 	});
 
 	it('the update and translation events name the document as it reads', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = title();
 		const created = (await run('documents.create', inConsole(id), {
 			categoryId: await newCategory(),
@@ -849,7 +785,7 @@ describe('a document is named by its title', () => {
 	});
 
 	it('the delete event names the document as it read, beside its file count', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = title();
 		const created = (await run('documents.create', inConsole(id), {
 			categoryId: await newCategory(),

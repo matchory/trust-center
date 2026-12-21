@@ -8,6 +8,7 @@ import { and, desc, eq, gt, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 import { CLAUDE_CLIENT_ID, MAX_ASSERTION_LENGTH } from '../../src/lib/server/oauth/assertion';
+import { dbModules } from '../helpers/ops';
 
 /**
  * The authorization server's HTTP surface (operations spec §Identity and
@@ -40,19 +41,13 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
-
 const clientIdUrl = `https://agent-${randomUUID().slice(0, 8)}.example/oauth/client.json`;
 const REDIRECT = 'http://127.0.0.1:53682/callback';
 const staff: string[] = [];
 let clientRowId: string;
 
 beforeAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const [row] = await db
 		.insert(schema.oauthClient)
 		.values({
@@ -67,7 +62,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const grants = await db
 		.select({ id: schema.oauthGrant.id })
 		.from(schema.oauthGrant)
@@ -341,7 +336,7 @@ describe('/auth/oauth/token', () => {
 	}
 
 	async function code(resource = `${BASE}/mcp`) {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { createGrant } = await import('../../src/lib/server/oauth/grants');
 		const { issueCode } = await import('../../src/lib/server/oauth/tokens');
 		const staffId = await seedStaff(db);
@@ -403,7 +398,7 @@ describe('/auth/oauth/token', () => {
 		});
 		expect(status).toBe(200);
 
-		const { db } = await modules();
+		const { db } = await dbModules();
 		const { verifyAccessToken } = await import('../../src/lib/server/oauth/tokens');
 		const { access_token } = body as { access_token: string };
 		await expect(verifyAccessToken(db, access_token, `${BASE}/api/v2`)).resolves.toBeDefined();
@@ -558,7 +553,7 @@ describe('/auth/oauth/token: client credentials', () => {
 	const ADDRESS = `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
 
 	afterAll(async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
 		if (principals.length > 0) {
 			await db
@@ -580,7 +575,7 @@ describe('/auth/oauth/token: client credentials', () => {
 	});
 
 	async function withSecret(scopes: ('content:read' | 'content:write')[] = ['content:read']) {
-		const { db } = await modules();
+		const { db } = await dbModules();
 		const { addSecretCredential, createPrincipal } =
 			await import('../../src/lib/server/service-principals/store');
 		const staffId = await seedStaff(db);
@@ -702,7 +697,7 @@ describe('/auth/oauth/token: client credentials', () => {
 	});
 
 	it('refuses a principal its 61st token in an hour, and no other principal', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { consumeRateLimit, rateLimitKey } = await import('../../src/lib/server/ratelimit');
 		const p = await withSecret();
 		const other = await withSecret();
@@ -819,7 +814,7 @@ describe('/auth/oauth/revoke', () => {
 	// forget it. Said when the database could not be asked, that is a token
 	// still live that nobody will revoke again.
 	it('a fault is a 503, not a 200 that says the token is revoked', async () => {
-		const { db } = await modules();
+		const { db } = await dbModules();
 		const { POST } = await import('../../src/routes/auth/oauth/revoke/+server');
 		const select = vi.spyOn(db, 'select').mockImplementationOnce(() => {
 			throw new Error('connection lost');
@@ -872,7 +867,7 @@ describe('the audit trail of the token endpoints', () => {
 	}
 
 	async function grantWithCode() {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { createGrant } = await import('../../src/lib/server/oauth/grants');
 		const { issueCode } = await import('../../src/lib/server/oauth/tokens');
 		const staffId = await seedStaff(db);
@@ -911,7 +906,7 @@ describe('the audit trail of the token endpoints', () => {
 		});
 
 	async function events(grantId: string, action: string) {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		return db
 			.select()
 			.from(schema.auditEvent)
@@ -998,7 +993,7 @@ describe('the audit trail of the token endpoints', () => {
 			'sign_in_lapsed'
 		]
 	])('records a renewal refused for %s', async (_name, change, reason) => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { staffId, grantId, code } = await grantWithCode();
 		const first = (await exchange(code)).body as { refresh_token: string };
 		await db.update(schema.staffUser).set(change).where(eq(schema.staffUser.id, staffId));
@@ -1064,7 +1059,7 @@ describe('the audit trail of the token endpoints', () => {
 	});
 
 	it('records nothing for a code this server never issued', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const [before] = await db
 			.select({ seq: schema.auditEvent.seq })
 			.from(schema.auditEvent)
