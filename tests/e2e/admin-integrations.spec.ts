@@ -20,6 +20,7 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 	const row = page.locator('[data-testid^="endpoint-row-"]').filter({ hasText: host });
 	await expect(row).toHaveCount(1);
 	await expect(row.getByTestId('endpoint-host')).toHaveText(host);
+	await expect(row.getByTestId('endpoint-format-name')).toHaveText('Microsoft Teams');
 	await expect(page.locator('body')).not.toContainText('secret=shh');
 
 	await row.getByRole('link').click();
@@ -41,22 +42,38 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 	await submitAndWait(page, 'endpoint-reveal', '?/reveal');
 	await expect(page.getByTestId('endpoint-secret')).toHaveText(/^[0-9a-f]{64}$/);
 
-	// This deployment leaves EVENT_EGRESS_ENABLED off, so the test send is
-	// refused before any connection. The failure reads as a sentence and keeps
-	// its token, the key docs/self-hosting.md §12 is looked up by (issue #12).
-	await submitAndWait(page, 'endpoint-test', '?/test');
-	const testResult = page.getByTestId('endpoint-test-result');
-	await expect(testResult).toContainText(
-		'Das Testereignis wurde nicht zugestellt. Der Versand von Ereignissen ist ausgeschaltet'
+	// This deployment leaves EVENT_EGRESS_ENABLED off, so a test send could only
+	// be refused: it is not offered, and the notice at the top says why.
+	await expect(page.getByTestId('endpoint-reveal')).toBeVisible();
+	await expect(page.getByTestId('endpoint-test')).toHaveCount(0);
+
+	// The format is named, not given as its stored value.
+	await expect(page.getByTestId('endpoint-format').locator('option:checked')).toHaveText(
+		'Microsoft Teams'
 	);
-	await expect(testResult).toContainText('(egress_disabled)');
+
+	// Unsaved typing survives another form's submit on the page: rotating the
+	// key reloads the page's data, and the name field keeps what was typed.
+	await page.getByTestId('endpoint-name').fill('Typed, not saved');
+	await page.getByTestId('endpoint-rotate').click();
+	await expect(page.getByTestId('endpoint-rotate-confirm')).toBeVisible();
+	await expect(page.getByText('lehnt die Nachrichten dieses Endpunkts ab')).toBeVisible();
+	await submitAndWait(page, 'endpoint-rotate-confirm', '?/rotate');
+	await expect(page.getByTestId('endpoint-secret-version')).toBeVisible();
+	await expect(page.getByTestId('endpoint-name')).toHaveValue('Typed, not saved');
+	await page.getByTestId('endpoint-name').fill('Renamed channel');
 
 	// A URL the destination rules refuse is an operator typo, not a 500.
 	await page.getByTestId('endpoint-url').fill('https://user:pass@example.test/hook');
 	await submitAndWait(page, 'endpoint-save', '?/save');
 	await expect(page.getByTestId('endpoint-error')).toBeVisible();
 
-	await submitAndWait(page, 'endpoint-delete', '?/delete');
+	// Deleting says what is lost before it happens.
+	await page.getByTestId('endpoint-delete').click();
+	await expect(
+		page.getByText('„Renamed channel“ erhält danach keine Ereignisse mehr')
+	).toBeVisible();
+	await submitAndWait(page, 'endpoint-delete-confirm', '?/delete');
 	await expect(page).toHaveURL(/\/admin\/settings\/integrations$/);
 	await expect(
 		page.locator('[data-testid^="endpoint-row-"]').filter({ hasText: host })
@@ -97,37 +114,20 @@ test('the audit sink panel reports a deployment with no sink honestly', async ({
 	await expect(panel.getByTestId('auditsink-row-syslog')).toBeVisible();
 	await expect(panel.getByTestId('auditsink-unconfigured').first()).toBeVisible();
 
-	// Coverage is a comparison of the log's own head against what the batches
-	// recorded, and this deployment has cut none (spec §10).
-	await expect(panel.getByTestId('auditsink-coverage')).toContainText(
-		'Es wurde noch kein Ereignis zur Archivierung erfasst.'
-	);
-	await expect(panel.getByTestId('auditsink-attested')).toContainText('Noch kein Betriebsnachweis');
+	// Sinks by what they ship to, not by their configuration key.
+	await expect(panel.getByTestId('auditsink-row-s3')).toContainText('Objektspeicher (S3)');
+	await expect(panel.getByTestId('auditsink-row-syslog')).toContainText('Syslog-Server');
 
-	// The uncovered tail, with no batch to count from: it says the whole log is
-	// outstanding rather than reporting every recorded event as an outstanding
-	// number, which on a deployment that never enabled a sink would read as an
-	// alarm — and would be the unbounded count the panel dropped.
-	await expect(panel.getByTestId('auditsink-tail')).toContainText(
-		'Es wurde noch kein Ereignis zur Archivierung erfasst.'
-	);
-	// And the ledger total is gone, not merely unread: this string is what the
-	// retired `count(*)` over `audit_event` rendered.
-	await expect(panel.getByTestId('auditsink-coverage')).not.toContainText('Audit-Ereignisse');
+	// With the sink off nothing ships, so neither a coverage count nor a check
+	// for left-out events is offered: they would report on a process that is
+	// not running. The off notice above has arrived, so these absences are
+	// read from the rendered panel.
+	await expect(panel.getByTestId('auditsink-coverage')).toHaveCount(0);
+	await expect(panel.getByTestId('auditsink-gaps')).toHaveCount(0);
 
 	// No backlog badge: nothing is pending because nothing is configured.
 	await expect(page.getByTestId('admin-nav-auditsink-backlog')).toHaveCount(0);
 
-	// Read-only (spec §10): the one form is the left-out-events check, which
-	// changes nothing; nothing here edits what the environment sets.
-	await expect(panel.locator('form')).toHaveCount(1);
-	await expect(panel.locator('form')).toHaveAttribute('action', '?/checkGaps');
-	await expect(panel.locator('button')).toHaveCount(1);
-
-	// A deployment that never archived anything has nothing left out, and the
-	// answer has to arrive rather than merely not contradict it.
-	await panel.getByTestId('auditsink-gaps-check').click();
-	await expect(panel.getByTestId('auditsink-gaps-none')).toHaveText(
-		'Die Prüfung hat keine fehlenden Ereignisse gefunden.'
-	);
+	// Read-only (spec §10): nothing here edits what the environment sets.
+	await expect(panel.locator('form')).toHaveCount(0);
 });

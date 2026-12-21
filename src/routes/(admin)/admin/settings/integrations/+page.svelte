@@ -10,7 +10,11 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
-	import { deliveryStatusLabel, endpointDisabledReason } from '#lib/admin/words.ts';
+	import {
+		deliveryStatusLabel,
+		endpointDisabledReason,
+		endpointFormatLabel
+	} from '#lib/admin/words.ts';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import AuditSinkPanel from './AuditSinkPanel.svelte';
@@ -45,7 +49,7 @@
 			<Field label={m.admin_integrations_format()}>
 				<Select data-testid="endpoint-format" name="format">
 					{#each data.formats as format (format)}
-						<option value={format}>{format}</option>
+						<option value={format}>{endpointFormatLabel(format)}</option>
 					{/each}
 				</Select>
 			</Field>
@@ -80,7 +84,9 @@
 				>
 					{endpoint.name}
 				</a>
-				<span class="rounded bg-panel-muted px-2 py-0.5 text-sm">{endpoint.format}</span>
+				<span class="rounded bg-panel-muted px-2 py-0.5 text-sm" data-testid="endpoint-format-name">
+					{endpointFormatLabel(endpoint.format)}
+				</span>
 				<!-- The host and nothing else: a Teams Workflows URL carries its
 				     shared secret in the query string (spec §11). -->
 				<span data-testid="endpoint-host" class="font-mono text-sm text-ink-muted">

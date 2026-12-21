@@ -6,6 +6,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import { sinkLastError } from '#lib/admin/failure-reasons.ts';
+	import { auditSinkLabel } from '#lib/admin/words.ts';
 	import { formatDateTime } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
@@ -91,32 +92,38 @@
 				</p>
 			{/if}
 
-			<DescriptionList>
-				<dt>{m.admin_auditsink_coverage()}</dt>
-				<dd class="grid gap-0.5 tabular" data-testid="auditsink-coverage">
-					<!-- Muted like every other coverage line, deliberately: a large tail
+			<!-- Coverage and the left-out-events check only while the sink is on:
+			     with it off, nothing ships, and a count of what is outstanding or a
+			     check for what was left out would report on a process that is not
+			     running. The notice above is the whole truth then. -->
+			{#if status.enabled}
+				<DescriptionList>
+					<dt>{m.admin_auditsink_coverage()}</dt>
+					<dd class="grid gap-0.5 tabular" data-testid="auditsink-coverage">
+						<!-- Muted like every other coverage line, deliberately: a large tail
 					     on a deployment whose sink is off is the operator's own
 					     configuration, not a fault, and the six-hour nav badge is this
 					     subsystem's one alarm (spec §9). -->
-					<span class="text-ink-muted" data-testid="auditsink-tail">{tailLine()}</span>
-					{#if status.coverage.lastBatchAt}
-						<span class="text-ink-muted">
-							{m.admin_auditsink_last_batch({ at: when(status.coverage.lastBatchAt) })}
+						<span class="text-ink-muted" data-testid="auditsink-tail">{tailLine()}</span>
+						{#if status.coverage.lastBatchAt}
+							<span class="text-ink-muted">
+								{m.admin_auditsink_last_batch({ at: when(status.coverage.lastBatchAt) })}
+							</span>
+						{/if}
+						<span class="text-ink-muted" data-testid="auditsink-attested">
+							{status.coverage.lastAttestedAt
+								? m.admin_auditsink_last_attested({ at: when(status.coverage.lastAttestedAt) })
+								: m.admin_auditsink_never_attested()}
 						</span>
-					{/if}
-					<span class="text-ink-muted" data-testid="auditsink-attested">
-						{status.coverage.lastAttestedAt
-							? m.admin_auditsink_last_attested({ at: when(status.coverage.lastAttestedAt) })
-							: m.admin_auditsink_never_attested()}
-					</span>
-				</dd>
-			</DescriptionList>
+					</dd>
+				</DescriptionList>
+			{/if}
 
 			<ul class="divide-y rounded border border-line bg-panel">
 				{#each status.sinks as sink (sink.name)}
 					<li class="grid gap-1 p-4" data-testid="auditsink-row-{sink.name}">
 						<div class="flex flex-wrap items-center gap-3">
-							<span class="font-medium">{sink.name}</span>
+							<span class="font-medium">{auditSinkLabel(sink.name)}</span>
 							{#if !sink.configured}
 								<span data-testid="auditsink-unconfigured" class="text-sm text-ink-muted">
 									{m.admin_auditsink_not_configured()}
@@ -166,37 +173,39 @@
 				{/each}
 			</ul>
 
-			<div class="grid gap-2" data-testid="auditsink-gaps">
-				<p class="text-sm text-ink-muted">{m.admin_auditsink_gaps_hint()}</p>
-				<form method="POST" action="?/checkGaps" use:enhance={guardSubmit}>
-					<Button size="sm" data-testid="auditsink-gaps-check">
-						{m.admin_auditsink_gaps_check()}
-					</Button>
-				</form>
+			{#if status.enabled}
+				<div class="grid gap-2" data-testid="auditsink-gaps">
+					<p class="text-sm text-ink-muted">{m.admin_auditsink_gaps_hint()}</p>
+					<form method="POST" action="?/checkGaps" use:enhance={guardSubmit}>
+						<Button size="sm" data-testid="auditsink-gaps-check">
+							{m.admin_auditsink_gaps_check()}
+						</Button>
+					</form>
 
-				{#if gapCheck && gapCheck.count === 0}
-					<p data-testid="auditsink-gaps-none" class="text-sm text-ok">
-						{m.admin_auditsink_gaps_none()}
-					</p>
-				{:else if gapCheck}
-					<div data-testid="auditsink-gaps-found" class="grid gap-1 text-sm">
-						<p class="text-danger">{m.admin_auditsink_gaps_found({ count: gapCheck.count })}</p>
-						<ul class="grid gap-0.5">
-							{#each gapCheck.events as event (event.seq)}
-								<li>
-									<span class="text-ink-muted tabular">{when(event.at)}</span> ·
-									<AuditActionName action={event.action} />
-								</li>
-							{/each}
-						</ul>
-						{#if gapCheck.count > gapCheck.events.length}
-							<p class="text-ink-muted">
-								{m.admin_auditsink_gaps_more({ count: gapCheck.count - gapCheck.events.length })}
-							</p>
-						{/if}
-					</div>
-				{/if}
-			</div>
+					{#if gapCheck && gapCheck.count === 0}
+						<p data-testid="auditsink-gaps-none" class="text-sm text-ok">
+							{m.admin_auditsink_gaps_none()}
+						</p>
+					{:else if gapCheck}
+						<div data-testid="auditsink-gaps-found" class="grid gap-1 text-sm">
+							<p class="text-danger">{m.admin_auditsink_gaps_found({ count: gapCheck.count })}</p>
+							<ul class="grid gap-0.5">
+								{#each gapCheck.events as event (event.seq)}
+									<li>
+										<span class="text-ink-muted tabular">{when(event.at)}</span>,
+										<AuditActionName action={event.action} />
+									</li>
+								{/each}
+							</ul>
+							{#if gapCheck.count > gapCheck.events.length}
+								<p class="text-ink-muted">
+									{m.admin_auditsink_gaps_more({ count: gapCheck.count - gapCheck.events.length })}
+								</p>
+							{/if}
+						</div>
+					{/if}
+				</div>
+			{/if}
 		</div>
 	</Panel>
 </section>
