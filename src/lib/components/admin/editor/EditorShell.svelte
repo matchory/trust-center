@@ -32,7 +32,7 @@
 		rail
 	}: {
 		title: string;
-		state: 'published' | 'hidden' | 'draft' | 'announced';
+		state: 'published' | 'hidden' | 'draft' | 'announced' | 'restricted';
 		/** The day an `announced` item starts, already formatted. */
 		stateDate?: string;
 		meta: string | null;

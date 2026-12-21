@@ -4,10 +4,11 @@
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import { formatDay } from '#lib/format.ts';
-	import { localizePath } from '#lib/i18n/locale.ts';
+	import { languageName, localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -26,9 +27,18 @@
 	<h2 class="mb-1 text-sm font-semibold">{m.admin_attention_answers_title()}</h2>
 	<p class="mb-3 text-sm text-ink-muted">{m.admin_attention_answers_hint()}</p>
 	{#if data.answers.length === 0}
-		<p class="text-sm text-ink-muted" data-testid="attention-answers-empty">
-			{m.admin_attention_answers_empty()}
-		</p>
+		<!-- Every answer is ranked here, so none listed means none written yet. -->
+		<Panel>
+			<EmptyState
+				data-testid="attention-answers-empty"
+				title={m.admin_faq_empty_title()}
+				message={m.admin_attention_answers_empty()}
+			>
+				<Button variant="secondary" href={localizePath('/admin/faq/new', data.locale)}>
+					{m.admin_faq_empty_action()}
+				</Button>
+			</EmptyState>
+		</Panel>
 	{:else}
 		<ul class="grid gap-2">
 			{#each data.answers as item (item.id)}
@@ -40,8 +50,9 @@
 						>
 							{nameOf(item.questions, data.locale, data.defaultLocale) ?? item.slug}
 						</a>
+						<!-- Commas, not middle dots: the parts read as one sentence. -->
 						<p class="mt-1 text-sm text-ink-muted">
-							{stateParts(item.state, item.reviewedAt, data.locale).join(' · ')}
+							{stateParts(item.state, item.reviewedAt, data.locale).join(', ')}
 						</p>
 					</Panel>
 				</li>
@@ -59,9 +70,13 @@
 		</p>
 	{/if}
 	{#if data.gaps.length === 0}
-		<p class="text-sm text-ink-muted" data-testid="attention-gaps-empty">
-			{m.admin_attention_gaps_empty()}
-		</p>
+		<Panel>
+			<EmptyState
+				data-testid="attention-gaps-empty"
+				title={m.admin_attention_gaps_empty()}
+				message={m.admin_attention_gaps_empty_message()}
+			/>
+		</Panel>
 	{:else}
 		<ul class="grid gap-2">
 			{#each data.gaps as gap (gap.id)}
@@ -69,9 +84,12 @@
 					<Panel>
 						<p class="font-medium">{gap.question}</p>
 						<p class="mt-1 text-sm text-ink-muted">
-							{gap.locale} · {m.admin_attention_gap_meta({
-								count: gap.count,
-								date: formatDay(new Date(gap.lastAt), data.locale)
+							{m.admin_attention_gap_meta_language({
+								language: languageName(gap.locale, data.locale),
+								meta: m.admin_attention_gap_meta({
+									count: gap.count,
+									date: formatDay(new Date(gap.lastAt), data.locale)
+								})
 							})}
 						</p>
 						<div class="mt-2 flex gap-2">

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CalendarClock, CircleCheck, EyeOff, Globe } from '@lucide/svelte';
+	import { CalendarClock, CircleCheck, EyeOff, Globe, Lock } from '@lucide/svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Component } from 'svelte';
@@ -17,8 +17,13 @@
 	 * Worded as the day it starts, not as "announced" nor "on the portal from":
 	 * it is listed already, and whether it was announced is the announcement
 	 * badge's to say, so the two must never contradict each other.
+	 *
+	 * `restricted` is an FAQ answer published on a gated tier: the portal's FAQ
+	 * page lists public answers only, so it is on no public page, by design
+	 * rather than by a fault, and is not worded or coloured as one.
 	 */
-	type ContentState = 'draft' | 'published' | 'hidden' | 'untranslated' | 'announced';
+	type ContentState =
+		'draft' | 'published' | 'hidden' | 'untranslated' | 'announced' | 'restricted';
 
 	let {
 		state,
@@ -31,6 +36,7 @@
 		published: () => m.admin_content_state_published(),
 		announced: () => m.admin_content_state_announced({ date }),
 		hidden: () => m.admin_content_state_hidden(),
+		restricted: () => m.admin_content_state_restricted(),
 		untranslated: () => m.admin_content_state_untranslated()
 	};
 
@@ -39,6 +45,7 @@
 		published: 'ok',
 		announced: 'info',
 		hidden: 'warn',
+		restricted: 'info',
 		untranslated: 'warn'
 	};
 
@@ -47,6 +54,7 @@
 		published: CircleCheck,
 		announced: CalendarClock,
 		hidden: EyeOff,
+		restricted: Lock,
 		untranslated: Globe
 	};
 </script>

@@ -68,13 +68,12 @@ test('a form for a record that is gone changes nothing and records nothing', asy
 	});
 	expect(removed.status()).toBe(303);
 
-	const saved = await page.request.post(`/en/admin/faq/${gone}?/saveMeta`, {
+	const saved = await page.request.post(`/en/admin/faq/${gone}?/save`, {
 		headers: { ...headers, accept: 'text/html' },
 		form: {
 			slug: 'gone-answer',
 			categoryId: '00000000-0000-4000-8000-000000000002',
-			tier: 'request',
-			position: '0'
+			tier: 'request'
 		}
 	});
 	expect(saved.status()).toBe(404);
@@ -237,7 +236,7 @@ test('an answer stays off the FAQ until it is published on the public tier', asy
 	await page.getByTestId('answer-question').fill(`faq-${suffix}`);
 	await page.getByTestId('answer-answer').fill('In Deutschland, bei Hetzner.');
 	await page.getByTestId('answer-category').selectOption({ label: `Infrastruktur ${suffix}` });
-	await page.getByTestId('answer-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/faq\/[0-9a-f-]{36}$/);
 	await expect(page.getByTestId('translation-answer-de')).toHaveValue(
 		'In Deutschland, bei Hetzner.'
@@ -250,8 +249,7 @@ test('an answer stays off the FAQ until it is published on the public tier', asy
 	// Published on a gated tier is still not on the public page.
 	await page.goBack();
 	const editor = page.url();
-	await page.getByTestId('answer-published').check();
-	await submitAndWait(page, 'answer-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 	await page.goto('/de/faq');
 	await expect(page.getByTestId(`answer-faq-${suffix}`)).toHaveCount(0);
 
@@ -259,7 +257,7 @@ test('an answer stays off the FAQ until it is published on the public tier', asy
 	// it was before the save, with the version that save made stale.
 	await gotoAdmin(page, editor);
 	await page.getByTestId('answer-tier').selectOption('public');
-	await submitAndWait(page, 'answer-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 
 	await page.goto('/de/faq');
 	const section = page.getByTestId(`faq-category-infrastructure-${suffix}`);

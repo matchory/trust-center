@@ -1,377 +1,443 @@
 <script lang="ts">
-	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
-	import { nameOf } from '#lib/admin/names.ts';
-	import SlugField from '#lib/components/admin/SlugField.svelte';
 	import { enhance } from '$app/forms';
-	import Badge from '#lib/components/ui/Badge.svelte';
+	import { answerContentState, answerShownIn } from '#lib/admin/answers.ts';
+	import { textError } from '#lib/admin/form-failures.ts';
+	import { nameOf } from '#lib/admin/names.ts';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import { stateParts } from '#lib/answers/state-parts.ts';
+	import { TRANSLATION_MAX } from '#lib/bounds.ts';
+	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
+	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
+	import AddressPanel from '#lib/components/admin/editor/AddressPanel.svelte';
+	import AnswerVariants from '#lib/components/admin/editor/AnswerVariants.svelte';
+	import DeletePanel from '#lib/components/admin/editor/DeletePanel.svelte';
+	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
+	import FrameworkRefs from '#lib/components/admin/editor/FrameworkRefs.svelte';
+	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
+	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
+	import ReferencePicker from '#lib/components/admin/editor/ReferencePicker.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
-	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
+	import FieldControl from '#lib/components/ui/FieldControl.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
-	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
-	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
-	import {
-		ANSWER_TIERS,
-		DEFAULT_REVIEW_INTERVAL_DAYS,
-		FRAMEWORK_NAMES,
-		FRAMEWORKS
-	} from '#lib/content-types.ts';
-	import { stateParts } from '#lib/answers/state-parts.ts';
-	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import { ANSWER_TIERS, DEFAULT_REVIEW_INTERVAL_DAYS } from '#lib/content-types.ts';
+	import { endonym, languageName, localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { PORTAL_CACHE_SECONDS } from '#lib/portal/cache.ts';
 	import { tierLabel } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
+	const formId = 'answer-form';
+	let dirty = $state(false);
+
+	const answer = $derived(data.answer);
+
 	const translationFor = (locale: string) =>
-		data.answer.translations.find((translation) => translation.locale === locale) ?? null;
-
-	const state = $derived(data.answer.state);
-	const parts = $derived(stateParts(state, data.answer.reviewedAt, data.locale));
-
-	const referenceGroups = $derived([
-		{ kind: 'control', label: m.admin_answer_reference_controls() },
-		{ kind: 'document', label: m.admin_answer_reference_documents() },
-		{ kind: 'certification', label: m.admin_answer_reference_certifications() }
-	] as const);
-	const isCited = (kind: string, id: string) =>
-		data.answer.references.some((item) => item.kind === kind && item.targetId === id);
-	// The saved mappings, then two blank rows to add to; blank rows are no mapping.
-	const frameworkRows = $derived([
-		...data.answer.frameworkRefs,
-		{ framework: FRAMEWORKS[0], ref: '' },
-		{ framework: FRAMEWORKS[0], ref: '' }
-	]);
+		answer.translations.find((translation) => translation.locale === locale) ?? null;
 
 	const completenessFor = (locale: string) => {
 		const translation = translationFor(locale);
 		const fields = [translation?.question, translation?.answer];
 		return { missing: fields.filter((field) => !field).length, total: fields.length };
 	};
+
+	const categoryOf = (id: string) => data.categories.find((category) => category.id === id);
+	const categoryName = (id: string) => {
+		const category = categoryOf(id);
+		return category
+			? (nameOf(category.names, data.locale, data.defaultLocale) ?? category.slug)
+			: null;
+	};
+
+	const shownIn = $derived(
+		answerShownIn(
+			answer.translations.map((translation) => translation.locale),
+			data.locales,
+			data.defaultLocale
+		)
+	);
+	const categoryNamed = $derived(
+		Object.keys(categoryOf(answer.categoryId)?.names ?? {}).length > 0
+	);
+	const contentState = $derived(
+		answerContentState({
+			published: answer.published,
+			tier: answer.tier,
+			shownIn,
+			categoryNamed
+		})
+	);
+
+	// The tier picked but not yet saved, so the save button names what saving
+	// does: a published answer moved to the public tier comes onto the FAQ page.
+	// Forgotten whenever the form is clean again, after a save or a discard.
+	let pickedTier = $state<string | null>(null);
+	$effect(() => {
+		if (!dirty) pickedTier = null;
+	});
+
+	const languages = (locales: readonly string[]) =>
+		new Intl.ListFormat(data.locale, { type: 'conjunction' }).format(
+			locales.map((locale) => languageName(locale, data.locale))
+		);
+
+	// Each sentence holds for the state it is shown in (`listPublicAnswers`): the
+	// FAQ page lists published public answers, under a named category, in the
+	// languages they are written in, or in every one when written in the default.
+	const sentence = $derived.by(() => {
+		const language = languageName(data.defaultLocale, data.locale);
+		const tier = tierLabel(answer.tier, 'list');
+		if (answer.tier !== 'public') {
+			return answer.published
+				? m.admin_answer_restricted({ tier })
+				: m.admin_answer_unpublished_restricted({ tier });
+		}
+		if (!categoryNamed) {
+			return answer.published
+				? m.admin_answer_not_shown_category()
+				: m.admin_answer_unpublished_category();
+		}
+		if (!answer.published) {
+			if (shownIn.length === 0) return m.admin_answer_unpublished_untranslated({ language });
+			if (shownIn.length < data.locales.length) {
+				return m.admin_answer_unpublished_partly({ languages: languages(shownIn), language });
+			}
+			return m.admin_answer_unpublished();
+		}
+		if (shownIn.length === 0) return m.admin_answer_not_shown({ language });
+		if (shownIn.length < data.locales.length) {
+			return m.admin_answer_partly_shown({ languages: languages(shownIn), language });
+		}
+		return m.admin_answer_live({ seconds: PORTAL_CACHE_SECONDS });
+	});
+
+	const saveLabel = $derived(
+		answer.published && (pickedTier ?? answer.tier) === 'public'
+			? m.admin_save_and_publish_live()
+			: m.admin_save()
+	);
+
+	const fieldLabels = $derived({
+		slug: m.admin_slug(),
+		categoryId: m.admin_category(),
+		tier: m.admin_tier(),
+		ownerStaffId: m.admin_answer_owner(),
+		reviewIntervalDays: m.admin_answer_review_interval(),
+		reference: m.admin_answer_references(),
+		framework: m.admin_answer_framework_refs(),
+		ref: m.admin_answer_framework_refs(),
+		variant: m.admin_answer_variants(),
+		variantLocale: m.admin_answer_variants(),
+		variantQuestion: m.admin_answer_variants(),
+		...Object.fromEntries(
+			data.locales.flatMap((locale) => [
+				[`question.${locale}`, `${m.admin_question()} (${endonym(locale)})`],
+				[`answer.${locale}`, `${m.admin_answer()} (${endonym(locale)})`]
+			])
+		)
+	});
+
+	const references = $derived(answer.references.map((item) => `${item.kind}:${item.targetId}`));
+
+	const parts = $derived(stateParts(answer.state, answer.reviewedAt, data.locale));
+	const approved = $derived(answer.autoSendApprovedAt !== null);
+	const autoSendNote = $derived(
+		!approved
+			? answer.published
+				? null
+				: m.admin_answer_auto_send_unpublished()
+			: answer.state.autoSend
+				? m.admin_answer_auto_send_counting()
+				: answer.published && answer.state.changedSinceReview
+					? m.admin_answer_auto_send_changed()
+					: m.admin_answer_auto_send_not_counting()
+	);
+
+	const deleteText = $derived(
+		(contentState === 'published'
+			? m.admin_answer_delete_confirm_live
+			: m.admin_answer_delete_confirm)({ name: data.breadcrumb })
+	);
+
+	const version = $derived(answer.updatedAt.toISOString());
+
+	// A question is one line of text however it wraps: Enter saves nothing and
+	// adds no line break the portal would not show.
+	const noNewline = (event: KeyboardEvent) => {
+		if (event.key === 'Enter') event.preventDefault();
+	};
 </script>
 
-<PageHeader title={data.breadcrumb} />
-
-<!-- Either form refused because the record changed since this page loaded:
-     a person's edit, or their agent's, landed first. -->
+<!-- Any of the editor's forms refused because the record changed since this
+     page loaded: a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
-<div class="mb-8">
-	<DescriptionList>
-		<dt>{m.admin_status()}</dt>
-		<dd>
-			<Badge data-testid="answer-published-badge">
-				{data.answer.published ? m.admin_content_state_published() : m.admin_content_state_draft()}
-			</Badge>
-		</dd>
-		<dt>{m.admin_answer_state()}</dt>
-		<dd data-testid="answer-state">{parts.join(' · ')}</dd>
-	</DescriptionList>
-</div>
+<EditorShell
+	title={data.breadcrumb}
+	state={contentState}
+	meta={categoryName(answer.categoryId)}
+	portalHref={contentState === 'published' && shownIn.includes(data.locale)
+		? data.portalPath
+		: null}
+	{formId}
+	{fieldLabels}
+	{saveLabel}
+	bind:dirty
+>
+	{#snippet main()}
+		<form id={formId} method="POST" action="?/save" use:enhance={guardSubmit} class="grid gap-6">
+			<!-- The version this page loaded: saving over a newer one is refused
+			     rather than silently overwriting it (operations spec §Operations). -->
+			<input type="hidden" name="expectedUpdatedAt" value={version} />
 
-<!-- Both change what the answer may be used for, so a page loaded before a
-     newer edit is refused rather than overwriting it. -->
-<div class="mb-8 grid max-w-lg gap-3">
-	<form method="POST" action="?/markReviewed" use:enhance={guardSubmit}>
-		<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
-		<Button data-testid="answer-mark-reviewed">{m.admin_answer_mark_reviewed()}</Button>
-	</form>
+			<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
+				{#snippet children(locale)}
+					{@const failed = form?.locale === locale}
+					<div class="grid gap-3">
+						<Field
+							label={m.admin_question()}
+							error={failed
+								? textError(form, 'question', { max: TRANSLATION_MAX, required: true })
+								: null}
+						>
+							<FieldControl>
+								{#snippet children(describedBy)}
+									<!-- A question runs longer than a title: it wraps rather than scroll
+									     out of sight, and stays one paragraph, as the portal shows it. -->
+									<textarea
+										data-testid="translation-question-{locale}"
+										name="question.{locale}"
+										value={translationFor(locale)?.question ?? ''}
+										maxlength={TRANSLATION_MAX}
+										aria-describedby={describedBy}
+										placeholder={m.admin_placeholder_question()}
+										rows={1}
+										onkeydown={noNewline}
+										class="field-sizing-content w-full resize-none rounded-lg border border-transparent bg-transparent px-2 py-1 text-2xl text-ink placeholder:text-ink-faint hover:border-line focus:border-line-strong"
+									></textarea>
+								{/snippet}
+							</FieldControl>
+						</Field>
 
-	<form method="POST" action="?/setAutoSend" use:enhance={guardSubmit} class="grid gap-2">
-		<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
-		<input type="hidden" name="approved" value={String(data.answer.autoSendApprovedAt === null)} />
-		<Button
-			data-testid="answer-auto-send"
-			class="justify-self-start"
-			disabled={data.answer.autoSendApprovedAt === null && !data.answer.published}
-		>
-			{data.answer.autoSendApprovedAt === null
-				? m.admin_answer_auto_send_approve()
-				: m.admin_answer_auto_send_revoke()}
-		</Button>
-		<p class="text-sm text-ink-muted" data-testid="answer-auto-send-note">
-			{#if data.answer.autoSendApprovedAt === null}
-				{#if !data.answer.published}{m.admin_answer_auto_send_unpublished()}{/if}
-			{:else if state.autoSend}
-				{m.admin_answer_auto_send_counting()}
-			{:else if data.answer.published && state.changedSinceReview}
-				{m.admin_answer_auto_send_changed()}
-			{:else}
-				{m.admin_answer_auto_send_not_counting()}
-			{/if}
-		</p>
-		{#if form?.field === 'approved'}
-			<p role="alert" class="text-sm text-danger">{m.admin_error_auto_send_unpublished()}</p>
-		{/if}
-	</form>
-</div>
+						<Field
+							label={m.admin_answer()}
+							error={failed
+								? textError(form, 'answer', { max: TRANSLATION_MAX, required: true })
+								: null}
+						>
+							<Textarea
+								data-testid="translation-answer-{locale}"
+								name="answer.{locale}"
+								rows={8}
+								maxlength={TRANSLATION_MAX}
+								value={translationFor(locale)?.answer ?? ''}
+							/>
+						</Field>
+					</div>
+				{/snippet}
+			</LocaleTabs>
 
-<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
-	<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
-	<Panel>
-		<div class="grid gap-3">
-			<SlugField value={data.answer.slug} {form} />
-
-			<!-- The one way this field fails: the category was deleted after the page
-			     loaded, and the operation names the field (`foreignKeyFields`). -->
-			<Field
-				label={m.admin_category()}
-				error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}
-			>
-				<Select data-testid="answer-category" name="categoryId" required>
-					{#each data.categories as category (category.id)}
-						<option value={category.id} selected={category.id === data.answer.categoryId}>
-							{nameOf(category.names, data.locale, data.defaultLocale) ?? category.slug}
-						</option>
-					{/each}
-				</Select>
-			</Field>
-
-			<label class="flex items-center gap-2 text-sm">
-				<input
-					type="checkbox"
-					name="published"
-					data-testid="answer-published"
-					checked={data.answer.published}
+			<Panel title={m.admin_answer_references()}>
+				<ReferencePicker
+					options={data.referenceChoices}
+					selected={references}
+					max={data.referencesMax}
 				/>
-				{m.admin_published()}
-			</label>
+				<!-- A citation fails one way from the console: its target was deleted
+				     after the page loaded. -->
+				{#if form?.field === 'references'}
+					<p class="mt-3 text-sm text-danger" role="alert">{m.admin_error_missing_reference()}</p>
+				{/if}
+			</Panel>
 
-			<Field label={m.admin_tier()}>
-				<Select data-testid="answer-tier" name="tier">
-					{#each ANSWER_TIERS as tier (tier)}
-						<option value={tier} selected={tier === data.answer.tier}>
-							{tierLabel(tier, 'list')}
-						</option>
-					{/each}
-				</Select>
-			</Field>
-
-			<Field label={m.admin_position()}>
-				<Input name="position" type="number" value={data.answer.position} />
-			</Field>
-
-			<Field
-				label={m.admin_answer_owner()}
-				error={form?.field === 'ownerStaffId' ? m.admin_error_missing_owner() : null}
-			>
-				<Select data-testid="answer-owner" name="ownerStaffId">
-					<option value="" selected={data.answer.ownerStaffId === null}>
-						{m.admin_answer_no_owner()}
-					</option>
-					{#each data.owners as owner (owner.id)}
-						<option value={owner.id} selected={owner.id === data.answer.ownerStaffId}>
-							{owner.name}
-						</option>
-					{/each}
-				</Select>
-			</Field>
-
-			<Field
-				label={m.admin_answer_review_interval()}
-				hint={m.admin_answer_review_interval_hint({ days: DEFAULT_REVIEW_INTERVAL_DAYS })}
-				error={form?.field === 'reviewIntervalDays' ? m.admin_error_review_interval() : null}
-			>
-				<Input
-					data-testid="answer-review-interval"
-					name="reviewIntervalDays"
-					type="number"
-					min="1"
-					max="1095"
-					placeholder={String(DEFAULT_REVIEW_INTERVAL_DAYS)}
-					value={data.answer.reviewIntervalDays ?? ''}
-				/>
-			</Field>
-
-			<Button variant="primary" data-testid="answer-save-meta" class="justify-self-start">
-				{m.admin_save()}
-			</Button>
-		</div>
-	</Panel>
-</form>
-
-<form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
-	<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
-	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
-		{#snippet children(locale)}
-			<Panel>
-				<div class="grid gap-3">
-					<Field label={m.admin_question()}>
-						<Input
-							data-testid="translation-question-{locale}"
-							name="question.{locale}"
-							value={translationFor(locale)?.question ?? ''}
-						/>
-					</Field>
-
-					<Field label={m.admin_answer()}>
-						<Textarea
-							data-testid="translation-answer-{locale}"
-							name="answer.{locale}"
-							rows={5}
-							value={translationFor(locale)?.answer ?? ''}
-						/>
-					</Field>
-
-					{#if (form?.field === 'question' || form?.field === 'answer') && form?.locale === locale}
-						<p class="text-sm text-danger">{m.admin_error_required()}</p>
+			<Panel title={m.admin_answer_framework_refs()}>
+				<div class="grid gap-3" data-testid="answer-framework-refs">
+					<p class="text-sm text-ink-muted">{m.admin_answer_framework_refs_hint()}</p>
+					<FrameworkRefs refs={answer.frameworkRefs} max={data.frameworkRefsMax} />
+					{#if form?.field === 'refs'}
+						<p class="text-sm text-danger" role="alert">{m.admin_error_framework_refs()}</p>
 					{/if}
 				</div>
 			</Panel>
-		{/snippet}
-	</LocaleTabs>
 
-	<Button variant="primary" data-testid="translation-save" class="mt-3">
-		{m.admin_save()}
-	</Button>
-</form>
+			<Panel title={m.admin_answer_variants()}>
+				<div class="grid gap-3" data-testid="answer-variants">
+					<p class="text-sm text-ink-muted">{m.admin_answer_variants_hint()}</p>
+					<AnswerVariants
+						variants={answer.variants}
+						locales={data.locales}
+						locale={data.locale}
+						max={data.variantQuestionMax}
+						cap={data.variantsMax}
+					/>
+					{#if form?.field === 'variantQuestion'}
+						<p class="text-sm text-danger" role="alert" data-testid="answer-variant-error">
+							{m.admin_error_variant({ max: data.variantQuestionMax })}
+						</p>
+					{/if}
+				</div>
+			</Panel>
+		</form>
+	{/snippet}
 
-<section class="mb-8 max-w-lg" data-testid="answer-variants">
-	<h2 class="mb-2 text-sm font-semibold">{m.admin_answer_variants()}</h2>
-	<Panel>
-		<div class="grid gap-3">
-			{#if data.answer.variants.length === 0}
-				<p class="text-sm text-ink-muted">{m.admin_answer_variants_empty()}</p>
-			{/if}
-			{#each data.answer.variants as variant (variant.id)}
-				<form
-					method="POST"
-					action="?/deleteVariant"
-					use:enhance={guardSubmit}
-					class="flex items-center gap-2"
+	{#snippet rail()}
+		<PublishPanel
+			{sentence}
+			publishing={!answer.published}
+			disabled={dirty}
+			expectedUpdatedAt={version}
+		/>
+
+		<!-- Outside the form element, which cannot hold the rail's own forms; each
+		     input joins it by its `form` attribute. -->
+		<Panel title={m.admin_rail_classification()}>
+			<div class="grid gap-4">
+				<!-- The one way this field fails: the category was deleted after the
+				     page loaded, and the operation names the field (`foreignKeyFields`). -->
+				<Field
+					label={m.admin_category()}
+					error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}
 				>
-					<input type="hidden" name="variantId" value={variant.id} />
-					<Badge>{variant.locale}</Badge>
-					<span class="flex-1 text-sm" data-testid="answer-variant-{variant.id}">
-						{variant.question}
-					</span>
-					<Button variant="danger" data-testid="answer-variant-delete-{variant.id}">
-						{m.admin_delete()}
+					<Select data-testid="answer-category" name="categoryId" form={formId} class="w-full">
+						{#each data.categories as category (category.id)}
+							<option value={category.id} selected={category.id === answer.categoryId}>
+								{nameOf(category.names, data.locale, data.defaultLocale) ?? category.slug}
+							</option>
+						{/each}
+					</Select>
+				</Field>
+
+				<!-- A select, not a segmented control: three labels this long wrap one in
+				     the rail and on a phone. -->
+				<Field label={m.admin_tier()}>
+					<Select
+						data-testid="answer-tier"
+						name="tier"
+						form={formId}
+						class="w-full"
+						onchange={(event) => (pickedTier = (event.currentTarget as HTMLSelectElement).value)}
+					>
+						{#each ANSWER_TIERS as tier (tier)}
+							<option value={tier} selected={tier === answer.tier}>
+								{tierLabel(tier, 'list')}
+							</option>
+						{/each}
+					</Select>
+				</Field>
+
+				<Field
+					label={m.admin_answer_owner()}
+					error={form?.field === 'ownerStaffId' ? m.admin_error_missing_owner() : null}
+				>
+					<Select data-testid="answer-owner" name="ownerStaffId" form={formId} class="w-full">
+						<option value="" selected={answer.ownerStaffId === null}>
+							{m.admin_answer_no_owner()}
+						</option>
+						{#each data.owners as owner (owner.id)}
+							<option value={owner.id} selected={owner.id === answer.ownerStaffId}>
+								{owner.name}
+							</option>
+						{/each}
+					</Select>
+				</Field>
+
+				<Field
+					label={m.admin_answer_review_interval()}
+					hint={m.admin_answer_review_interval_hint({ days: DEFAULT_REVIEW_INTERVAL_DAYS })}
+					error={form?.field === 'reviewIntervalDays' ? m.admin_error_review_interval() : null}
+				>
+					<Input
+						data-testid="answer-review-interval"
+						name="reviewIntervalDays"
+						form={formId}
+						type="number"
+						inputmode="numeric"
+						min="1"
+						max="1095"
+						placeholder={String(DEFAULT_REVIEW_INTERVAL_DAYS)}
+						value={answer.reviewIntervalDays ?? ''}
+						class="w-32"
+					/>
+				</Field>
+			</div>
+		</Panel>
+
+		<!-- The person's own judgement, each its own action with its own
+		     confirmation: never folded into the save, whose bar says nothing of a
+		     claim made in their name. Both are about the text as saved, so both
+		     wait while the form holds changes. -->
+		<Panel title={m.admin_answer_review_title()}>
+			<div class="grid gap-3 text-sm" data-testid="answer-state">
+				<ul class="grid gap-1">
+					{#each parts as part (part)}
+						<li>{part}</li>
+					{/each}
+				</ul>
+
+				<form method="POST" action="?/markReviewed" use:enhance={guardSubmit} class="grid gap-2">
+					<input type="hidden" name="expectedUpdatedAt" value={version} />
+					<Button
+						data-testid="answer-mark-reviewed"
+						class="justify-self-start"
+						disabled={dirty}
+						onclick={(event) => {
+							if (!confirm(m.admin_answer_mark_reviewed_confirm())) event.preventDefault();
+						}}
+					>
+						{m.admin_answer_mark_reviewed()}
 					</Button>
 				</form>
-			{/each}
 
-			<form method="POST" action="?/addVariant" use:enhance={guardSubmit} class="grid gap-2">
-				<Field
-					label={m.admin_question()}
-					error={form?.field === 'question'
-						? m.admin_error_variant({ max: data.variantQuestionMax })
-						: null}
-				>
-					<div class="flex gap-2">
-						<Select name="locale" data-testid="answer-variant-locale">
-							{#each data.locales as locale (locale)}
-								<option value={locale} selected={locale === data.locale}>{locale}</option>
-							{/each}
-						</Select>
-						<Input
-							name="question"
-							maxlength={data.variantQuestionMax}
-							required
-							class="flex-1"
-							data-testid="answer-variant-question"
-						/>
-					</div>
-				</Field>
-				<Button class="justify-self-start" data-testid="answer-variant-add">
-					{m.admin_answer_variant_add()}
-				</Button>
-			</form>
-		</div>
-	</Panel>
-</section>
+				<form method="POST" action="?/setAutoSend" use:enhance={guardSubmit} class="grid gap-2">
+					<input type="hidden" name="expectedUpdatedAt" value={version} />
+					<input type="hidden" name="approved" value={String(!approved)} />
+					<Button
+						data-testid="answer-auto-send"
+						class="justify-self-start"
+						disabled={dirty || (!approved && !answer.published)}
+						onclick={(event) => {
+							const text = approved
+								? m.admin_answer_auto_send_revoke_confirm()
+								: m.admin_answer_auto_send_approve_confirm();
+							if (!confirm(text)) event.preventDefault();
+						}}
+					>
+						{approved ? m.admin_answer_auto_send_revoke() : m.admin_answer_auto_send_approve()}
+					</Button>
+					{#if autoSendNote}
+						<p class="text-ink-muted" data-testid="answer-auto-send-note">{autoSendNote}</p>
+					{/if}
+					{#if form?.field === 'approved'}
+						<p role="alert" class="text-danger">{m.admin_error_auto_send_unpublished()}</p>
+					{/if}
+				</form>
+				{#if dirty}
+					<p class="text-ink-muted">{m.admin_answer_review_save_first()}</p>
+				{/if}
+			</div>
+		</Panel>
 
-<form
-	method="POST"
-	action="?/saveReferences"
-	use:enhance={guardSubmit}
-	class="mb-8 grid max-w-lg gap-3"
->
-	<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
-	<Panel>
-		<div class="grid gap-3">
-			<!-- One way this fails: a target deleted after the page loaded, which the
-			     operation names as `references`. -->
-			<Field
-				label={m.admin_answer_references()}
-				error={form?.field === 'references' ? m.admin_error_missing_reference() : null}
-			>
-				<Select name="reference" multiple size={8} data-testid="answer-references">
-					{#each referenceGroups as group (group.kind)}
-						<optgroup label={group.label}>
-							{#each data.referenceChoices[group.kind] as choice (choice.id)}
-								<option value="{group.kind}:{choice.id}" selected={isCited(group.kind, choice.id)}>
-									{nameOf(choice.names, data.locale, data.defaultLocale) ?? choice.slug}
-								</option>
-							{/each}
-						</optgroup>
-					{/each}
-				</Select>
-			</Field>
-			<Button variant="primary" data-testid="answer-save-references" class="justify-self-start">
-				{m.admin_save()}
-			</Button>
-		</div>
-	</Panel>
-</form>
+		<AddressPanel
+			url={data.address}
+			value={answer.slug}
+			{form}
+			published={answer.published}
+			{formId}
+		/>
 
-<form
-	method="POST"
-	action="?/saveFrameworkRefs"
-	use:enhance={guardSubmit}
-	class="mb-8 grid max-w-lg gap-3"
->
-	<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
-	<Panel>
-		<div class="grid gap-3">
-			<Field
-				label={m.admin_answer_framework_refs()}
-				hint={m.admin_answer_framework_refs_hint()}
-				error={form?.field === 'refs' ? m.admin_error_framework_refs() : null}
-			>
-				<div class="grid gap-2">
-					{#each frameworkRows as row, index (index)}
-						<div class="flex gap-2">
-							<Select name="framework" aria-label={m.admin_framework()}>
-								{#each FRAMEWORKS as framework (framework)}
-									<option value={framework} selected={framework === row.framework}>
-										{FRAMEWORK_NAMES[framework]}
-									</option>
-								{/each}
-							</Select>
-							<Input
-								name="ref"
-								value={row.ref}
-								placeholder={m.admin_placeholder_framework_ref()}
-								data-testid="answer-framework-ref-{index}"
-							/>
-						</div>
-					{/each}
-				</div>
-			</Field>
-			<Button variant="primary" data-testid="answer-save-framework-refs" class="justify-self-start">
-				{m.admin_save()}
-			</Button>
-		</div>
-	</Panel>
-</form>
+		<HistoryPanel
+			entries={data.history}
+			allHref={data.staff.role === 'admin'
+				? `${localizePath('/admin/audit', data.locale)}?subjectType=answer&subjectId=${answer.id}`
+				: null}
+			locale={data.locale}
+		/>
 
-<form method="POST" action="?/remove" use:enhance={guardSubmit} class="mt-10">
-	<Button
-		variant="danger"
-		data-testid="answer-delete"
-		onclick={(event) => {
-			if (!confirm(m.admin_confirm_delete())) event.preventDefault();
-		}}
-	>
-		{m.admin_delete()}
-	</Button>
-</form>
+		<DeletePanel label={m.admin_delete()} confirmText={deleteText} />
+	{/snippet}
+</EditorShell>

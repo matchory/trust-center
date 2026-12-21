@@ -3,7 +3,11 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	formAction,
+	translationFailure,
+	translationsFromForm
+} from '#lib/server/ops/adapters/form.ts';
 import { createAnswerOp } from '#lib/server/ops/content/answers.ts';
 import { QUESTION_MAX } from '#lib/server/ops/content/shared.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -28,8 +32,8 @@ export const load: PageServerLoad = async ({ url }) => {
 
 export const actions: Actions = {
 	// `answers.create`: publishing is not offered here, so an answer starts
-	// unpublished and reaches a reader only when somebody decides on the edit
-	// page that it should.
+	// unpublished and reaches a reader only when somebody decides in the editor
+	// that it should. The slug is made from the default locale's question.
 	default: formAction(createAnswerOp, {
 		read: (form) => ({
 			translations: translationsFromForm(form, getConfig().locales, ['question', 'answer']),
@@ -41,6 +45,7 @@ export const actions: Actions = {
 				303,
 				localizePath(`/admin/faq/${(result as { id: string }).id}`, event.locals.locale)
 			),
+		onFailure: translationFailure,
 		fallbackField: 'question'
 	})
 };

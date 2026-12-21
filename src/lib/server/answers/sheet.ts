@@ -275,13 +275,115 @@ export async function readSheetRows(
 ): Promise<SheetRow[]> {
 	const questionColumn = columnNumber(opts.questionColumn);
 	const answerColumn = columnNumber(opts.answerColumn);
+	const { sheet } = await openSheet(bytes, kind, opts.sheet);
 
+	const rows: SheetRow[] = [];
+	// Absolute row numbers: `eachRow` skips rows that hold nothing, which is
+	// what makes a blank line free, and numbers the rest as the sheet does.
+	sheet.eachRow({ includeEmpty: false }, (row, number) => {
+		if (number <= opts.skipRows) return;
+		const question = cellText(row.getCell(questionColumn));
+		const answer = cellText(row.getCell(answerColumn));
+		if (!question && !answer) return;
+		if (rows.length >= opts.maxRows) throw new SheetTooLarge();
+		rows.push({ row: number, question, answer });
+	});
+	return rows;
+}
+
+/** How much of a sheet the outline reads: its first rows, its first columns. */
+const OUTLINE_ROWS = 10;
+const OUTLINE_COLUMNS = 26;
+/** A sample is a hint at what a column holds, not its content. */
+const SAMPLE_LENGTH = 60;
+
+// A header names its column in a word or two: "Frage", "Question text". The
+// word must be whole, or "Questionnaire" over the sheet and "Fragebogen" would
+// read as the question column's header.
+const QUESTION_HEADER = /^(fragen?|questions?)\b/i;
+const ANSWER_HEADER = /^(antwort(en)?|answers?|responses?|repl(y|ies))\b/i;
+
+export interface SheetOutline {
+	/** The workbook's sheets, in its order; empty for a csv, which has one unnamed. */
+	sheets: string[];
+	/** The sheet outlined: the one asked for, else the first. */
+	sheet: string | null;
+	/** Each column that holds text in the first rows, with the first text it holds. */
+	columns: { letter: string; sample: string }[];
+	/**
+	 * A guess at the settings, for the person to correct: the row whose cells
+	 * read as a header (and so is skipped), and the columns under it whose
+	 * header names a question and an answer, else the first two with text.
+	 */
+	guess: { questionColumn: string; answerColumn: string; skipRows: number };
+}
+
+const letterOf = (n: number) => {
+	let letters = '';
+	for (let rest = n; rest > 0; rest = Math.floor((rest - 1) / 26)) {
+		letters = String.fromCharCode(65 + ((rest - 1) % 26)) + letters;
+	}
+	return letters;
+};
+
+/**
+ * What a spreadsheet holds, for the import's pickers: its sheets, and the
+ * columns of one with a sample of each, so a person chooses "B: Antwort" rather
+ * than typing a letter they have to look up. The same bounds as
+ * `readSheetRows`, which reads the rows once the choice is made.
+ */
+export async function readSheetOutline(
+	bytes: Uint8Array,
+	kind: 'xlsx' | 'csv',
+	sheetName?: string
+): Promise<SheetOutline> {
+	const { sheet, sheets } = await openSheet(bytes, kind, sheetName);
+	const texts = new Map<number, string>();
+	let header: { row: number; question?: number; answer?: number } | null = null;
+	let seen = 0;
+	sheet.eachRow({ includeEmpty: false }, (row, number) => {
+		if (seen++ >= OUTLINE_ROWS) return;
+		const found: { question?: number; answer?: number } = {};
+		for (let column = 1; column <= OUTLINE_COLUMNS; column++) {
+			const text = cellText(row.getCell(column));
+			if (!text) continue;
+			if (!texts.has(column)) texts.set(column, text.slice(0, SAMPLE_LENGTH));
+			if (text.length <= 40 && found.question === undefined && QUESTION_HEADER.test(text)) {
+				found.question = column;
+			} else if (text.length <= 40 && found.answer === undefined && ANSWER_HEADER.test(text)) {
+				found.answer = column;
+			}
+		}
+		if (!header && found.question !== undefined) header = { row: number, ...found };
+	});
+	const used = [...texts.keys()].sort((a, b) => a - b);
+	const h = header as { row: number; question?: number; answer?: number } | null;
+	const question = h?.question ?? used[0] ?? 1;
+	const answer = h?.answer ?? used.find((column) => column > question) ?? question + 1;
+	return {
+		sheets,
+		sheet: kind === 'xlsx' ? sheet.name : null,
+		columns: used.map((column) => ({ letter: letterOf(column), sample: texts.get(column)! })),
+		guess: {
+			questionColumn: letterOf(question),
+			answerColumn: letterOf(answer),
+			skipRows: h?.row ?? 0
+		}
+	};
+}
+
+/** The workbook's sheet by name (the first when none is named), within the bounds. */
+async function openSheet(
+	bytes: Uint8Array,
+	kind: 'xlsx' | 'csv',
+	sheetName?: string
+): Promise<{ sheet: ExcelJS.Worksheet; sheets: string[] }> {
 	const book = new ExcelJS.Workbook();
 	let sheet: ExcelJS.Worksheet | undefined;
 	if (kind === 'xlsx') {
 		const workbook = (await boundedWorkbook(await openWithinBounds(bytes))) ?? bytes;
 		await book.xlsx.load(workbook as unknown as ExcelJS.Buffer);
-		sheet = opts.sheet ? book.getWorksheet(opts.sheet) : book.worksheets[0];
+		sheet = sheetName ? book.getWorksheet(sheetName) : book.worksheets[0];
 	} else {
 		let text: string;
 		try {
@@ -301,17 +403,5 @@ export async function readSheetRows(
 		});
 	}
 	if (!sheet) throw new SheetUnreadable('there is no such sheet');
-
-	const rows: SheetRow[] = [];
-	// Absolute row numbers: `eachRow` skips rows that hold nothing, which is
-	// what makes a blank line free, and numbers the rest as the sheet does.
-	sheet.eachRow({ includeEmpty: false }, (row, number) => {
-		if (number <= opts.skipRows) return;
-		const question = cellText(row.getCell(questionColumn));
-		const answer = cellText(row.getCell(answerColumn));
-		if (!question && !answer) return;
-		if (rows.length >= opts.maxRows) throw new SheetTooLarge();
-		rows.push({ row: number, question, answer });
-	});
-	return rows;
+	return { sheet, sheets: kind === 'xlsx' ? book.worksheets.map((item) => item.name) : [] };
 }

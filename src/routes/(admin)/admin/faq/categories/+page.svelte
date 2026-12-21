@@ -26,7 +26,7 @@
 	<Panel>
 		<div class="grid gap-3">
 			{#each data.locales as locale (locale)}
-				<Field label={`${m.admin_name()} (${locale})`}>
+				<Field label={`${m.admin_name()} (${languageName(locale, data.locale)})`}>
 					<Input data-testid="category-name-{locale}" name="name.{locale}" />
 				</Field>
 			{/each}
@@ -63,7 +63,7 @@
 				</span>
 
 				{#each data.locales as locale (locale)}
-					<Field label={locale}>
+					<Field label={languageName(locale, data.locale)}>
 						<Input
 							data-testid="category-{category.slug}-name-{locale}"
 							name="name.{locale}"

@@ -5,6 +5,7 @@ import {
 	CsvNotUtf8,
 	csvDelimiter,
 	isSkipRows,
+	readSheetOutline,
 	readSheetRows,
 	SheetTooLarge,
 	WorkbookRefused,
@@ -211,6 +212,41 @@ describe('readSheetRows', () => {
 		for (let i = 0; i < 1001; i++) zip.file(`part${i}.xml`, '<x/>');
 		const bytes = new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
 		await expect(readSheetRows(bytes, 'xlsx', OPTS)).rejects.toThrow(WorkbookRefused);
+	});
+});
+
+describe('readSheetOutline', () => {
+	it('lists the sheets and offers the columns by what they hold, with the header found', async () => {
+		const bytes = await xlsx((sheet, book) => {
+			sheet.addRow(['Fragebogen 2026']);
+			sheet.addRow(['Nr.', 'Antwort', 'Frage']);
+			sheet.addRow([1, 'Ja.', 'Verschlüsseln Sie Daten?']);
+			book.addWorksheet('Notizen').addRow(['Intern']);
+		});
+		expect(await readSheetOutline(bytes, 'xlsx')).toEqual({
+			sheets: ['Fragen', 'Notizen'],
+			sheet: 'Fragen',
+			columns: [
+				{ letter: 'A', sample: 'Fragebogen 2026' },
+				{ letter: 'B', sample: 'Antwort' },
+				{ letter: 'C', sample: 'Frage' }
+			],
+			// "Fragebogen" over the sheet is no header: the word must be whole.
+			guess: { questionColumn: 'C', answerColumn: 'B', skipRows: 2 }
+		});
+		expect((await readSheetOutline(bytes, 'xlsx', 'Notizen')).sheet).toBe('Notizen');
+	});
+
+	it('guesses the first two columns with text and skips nothing without a header', async () => {
+		expect(await readSheetOutline(csv(',Do you log?,Yes.\n'), 'csv')).toEqual({
+			sheets: [],
+			sheet: null,
+			columns: [
+				{ letter: 'B', sample: 'Do you log?' },
+				{ letter: 'C', sample: 'Yes.' }
+			],
+			guess: { questionColumn: 'B', answerColumn: 'C', skipRows: 0 }
+		});
 	});
 });
 

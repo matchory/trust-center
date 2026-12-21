@@ -12,6 +12,15 @@ import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 // Serial and named to sort first: an empty list exists only on the freshly
 // provisioned database, before any other file has seeded what it lists.
 
+test('an empty FAQ with no category leads to the categories first', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/faq');
+
+	await expect(page.getByTestId('faq-empty')).toContainText('also legen Sie zuerst eine an');
+	await page.getByTestId('faq-empty-categories').click();
+	await expect(page).toHaveURL(/\/de\/admin\/faq\/categories$/);
+});
+
 test('an empty controls list offers to create the first control', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/controls');
@@ -56,6 +65,20 @@ const EMPTY_LISTS = [
 		title: 'Noch keine Unterauftragsverarbeiter'
 	},
 	{ path: '/de/admin/faq', testId: 'faq-empty', title: 'Noch keine Antworten' },
+	{
+		path: '/de/admin/faq/attention',
+		testId: 'attention-answers-empty',
+		title: 'Noch keine Antworten'
+	},
+	{
+		path: '/de/admin/faq/attention',
+		testId: 'attention-gaps-empty',
+		title: 'Keine offenen Fragen'
+	},
+	// An answer needs a category: with none, the import and the create page say
+	// so and lead there rather than offer a form that can only be refused.
+	{ path: '/de/admin/faq/import', testId: 'import-no-categories', title: 'Noch keine Kategorie' },
+	{ path: '/de/admin/faq/new', testId: 'answer-no-categories', title: 'Noch keine Kategorie' },
 	{
 		path: '/de/admin/faq/categories',
 		testId: 'faq-categories-empty',

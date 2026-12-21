@@ -1,4 +1,4 @@
-import { fail } from '@sveltejs/kit';
+import { fail, type RequestEvent } from '@sveltejs/kit';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import {
 	CsvNotUtf8,
@@ -6,11 +6,14 @@ import {
 	INFLATED_MAX_MB,
 	isColumn,
 	isSkipRows,
+	readSheetOutline,
 	readSheetRows,
 	SheetTooLarge,
 	SheetUnreadable,
 	SKIP_ROWS_MAX,
-	WorkbookTooLarge
+	WorkbookTooLarge,
+	type SheetOutline,
+	type SheetRow
 } from '#lib/server/answers/sheet.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
@@ -44,6 +47,9 @@ const ALLOWED_TYPES = [
 	''
 ];
 
+/** The rows the preview shows: enough to see the columns are the right ones. */
+const SAMPLE_ROWS = 5;
+
 export const load: PageServerLoad = async () => ({
 	// The page's own name, for the top bar's last crumb and the tab.
 	breadcrumb: m.admin_import_title(),
@@ -57,86 +63,136 @@ export const load: PageServerLoad = async () => ({
 	answerMax: TRANSLATION_MAX
 });
 
+type Values = {
+	sheet: string;
+	questionColumn: string;
+	answerColumn: string;
+	skipRows: string;
+	locale: string;
+	categoryId: string;
+	tier: string;
+};
+
+type Refusal = AdminActionFailure & { values?: Values; outline?: SheetOutline; file?: string };
+
 /**
- * The import is a multipart upload, which the console's form adapter cannot carry, so it is
- * hand-written over `runConsoleOperation`: the checks, the transaction and the audit
- * events are the ones an agent's `answers.import` runs. The page's fields come
- * back with a failure and a result alike, so a dry run's next step is choosing
- * the file again and not typing everything again.
+ * Reads the upload, outlines it, reads its rows with the settings the form
+ * holds and runs `answers.import`: as a dry run for the preview, for real for
+ * the import. The form keeps its file between the two (the page never resets
+ * it), so confirming the preview sends the same file again rather than asking
+ * the person to choose it again.
+ *
+ * The settings are the person's once they have seen this file's outline: the
+ * form posts back which file and sheet its pickers were drawn for, and a
+ * different one (a new file dropped, another sheet chosen) gets the outline's
+ * guess instead of columns that described something else.
+ */
+async function run(event: RequestEvent, dryRun: boolean) {
+	const form = await event.request.formData();
+	const text = (name: string) => String(form.get(name) ?? '').trim();
+	const refuse = (field: string, message: string, extra: Omit<Refusal, 'field'> = {}) =>
+		fail<Refusal>(400, { field, message, ...extra });
+
+	let upload;
+	try {
+		upload = await readUpload(form, 'file', { maxBytes: maxBytes(), allowedTypes: ALLOWED_TYPES });
+	} catch (cause) {
+		if (cause instanceof UploadRejected) return refuse('file', cause.message);
+		throw cause;
+	}
+	const filename = upload.filename.toLowerCase();
+	const kind = filename.endsWith('.xlsx') ? 'xlsx' : filename.endsWith('.csv') ? 'csv' : null;
+	if (!kind) return refuse('file', 'type');
+
+	let outline: SheetOutline;
+	try {
+		// A sheet the file does not hold is one chosen for another file: the
+		// first sheet is outlined instead.
+		outline = await readSheetOutline(upload.bytes, kind, text('sheet') || undefined).catch(
+			(cause) => {
+				if (cause instanceof SheetUnreadable) return readSheetOutline(upload.bytes, kind);
+				throw cause;
+			}
+		);
+	} catch (cause) {
+		if (cause instanceof WorkbookTooLarge) return refuse('file', 'unpacked');
+		if (cause instanceof CsvNotUtf8) return refuse('file', 'encoding');
+		return refuse('file', 'unreadable');
+	}
+
+	const file = `${upload.filename}:${upload.bytes.byteLength}:${outline.sheet ?? ''}`;
+	const same = text('_outlineOf') === file;
+	const values: Values = {
+		sheet: outline.sheet ?? '',
+		questionColumn: same ? text('questionColumn') : outline.guess.questionColumn,
+		answerColumn: same ? text('answerColumn') : outline.guess.answerColumn,
+		skipRows: same ? text('skipRows') : String(outline.guess.skipRows),
+		// Until the person has chosen: the console's language where it is
+		// enabled, the first category, and the tier a new answer gets.
+		locale:
+			text('locale') ||
+			(getConfig().locales.includes(event.locals.locale)
+				? event.locals.locale
+				: getConfig().defaultLocale),
+		categoryId: text('categoryId') || ((await listAnswerCategories(getDb()))[0]?.id ?? ''),
+		tier: text('tier') || 'request'
+	};
+	const context = { values, outline, file };
+
+	if (!isColumn(values.questionColumn)) return refuse('questionColumn', 'column', context);
+	if (!isColumn(values.answerColumn)) return refuse('answerColumn', 'column', context);
+	if (!isSkipRows(values.skipRows)) return refuse('skipRows', 'skip', context);
+
+	let rows: SheetRow[];
+	try {
+		rows = await readSheetRows(upload.bytes, kind, {
+			sheet: values.sheet || undefined,
+			questionColumn: values.questionColumn,
+			answerColumn: values.answerColumn,
+			skipRows: Number(values.skipRows),
+			maxRows: IMPORT_ROWS_MAX
+		});
+	} catch (cause) {
+		if (cause instanceof SheetTooLarge) return refuse('file', 'too-many-rows', context);
+		return refuse('file', 'unreadable', context);
+	}
+	if (rows.length === 0) return refuse('file', 'no-rows', context);
+
+	try {
+		// The tier and the locale are the operation's to refuse, as for an agent.
+		const result = await runConsoleOperation(event, importAnswersOp, {
+			categoryId: values.categoryId,
+			locale: values.locale,
+			tier: values.tier,
+			rows,
+			dryRun
+		});
+		return {
+			result,
+			dryRun,
+			...context,
+			rowCount: rows.length,
+			sample: rows.slice(0, SAMPLE_ROWS).map((row) => ({
+				row: row.row,
+				question: row.question.slice(0, 200),
+				answer: row.answer.slice(0, 200)
+			}))
+		};
+	} catch (cause) {
+		// A cell past the operation's bounds, or holding a NUL, is the only way
+		// rows fail; the reason says which, as `too-long` or `nul`.
+		const failure = formFailure(cause, 'file');
+		return fail<Refusal>(failure.status, { ...failure.data, ...context });
+	}
+}
+
+/**
+ * The import is a multipart upload, which the console's form adapter cannot
+ * carry, so it is hand-written over `runConsoleOperation`: the checks, the
+ * transaction and the audit events are the ones an agent's `answers.import`
+ * runs.
  */
 export const actions: Actions = {
-	default: async (event) => {
-		const form = await event.request.formData();
-		const text = (name: string) => String(form.get(name) ?? '').trim();
-		const values = {
-			sheet: text('sheet'),
-			questionColumn: text('questionColumn'),
-			answerColumn: text('answerColumn'),
-			skipRows: text('skipRows'),
-			locale: text('locale'),
-			categoryId: text('categoryId'),
-			tier: text('tier'),
-			dryRun: form.get('dryRun') !== null
-		};
-		const refuse = (field: string, message: string, status = 400) =>
-			fail<AdminActionFailure & { values: typeof values }>(status, { field, message, values });
-
-		if (!isColumn(values.questionColumn)) return refuse('questionColumn', 'column');
-		if (!isColumn(values.answerColumn)) return refuse('answerColumn', 'column');
-		if (!isSkipRows(values.skipRows)) return refuse('skipRows', 'skip');
-		// The tier is the operation's to refuse, as it does for an agent.
-
-		let upload;
-		try {
-			upload = await readUpload(form, 'file', {
-				maxBytes: maxBytes(),
-				allowedTypes: ALLOWED_TYPES
-			});
-		} catch (cause) {
-			if (cause instanceof UploadRejected) return refuse('file', cause.message);
-			throw cause;
-		}
-		const name = upload.filename.toLowerCase();
-		const kind = name.endsWith('.xlsx') ? 'xlsx' : name.endsWith('.csv') ? 'csv' : null;
-		if (!kind) return refuse('file', 'type');
-
-		let rows;
-		try {
-			rows = await readSheetRows(upload.bytes, kind, {
-				sheet: values.sheet || undefined,
-				questionColumn: values.questionColumn,
-				answerColumn: values.answerColumn,
-				skipRows: Number(values.skipRows),
-				maxRows: IMPORT_ROWS_MAX
-			});
-		} catch (cause) {
-			if (cause instanceof SheetTooLarge) return refuse('file', 'too-many-rows');
-			if (cause instanceof WorkbookTooLarge) return refuse('file', 'unpacked');
-			if (cause instanceof CsvNotUtf8) return refuse('file', 'encoding');
-			// Only the parser runs here, so whatever it throws is a file it could
-			// not read; a missing sheet is the one reason worth naming.
-			if (cause instanceof SheetUnreadable) return refuse('sheet', 'sheet');
-			return refuse('file', 'unreadable');
-		}
-		if (rows.length === 0) return refuse('file', 'no-rows');
-
-		try {
-			const result = await runConsoleOperation(event, importAnswersOp, {
-				categoryId: values.categoryId,
-				locale: values.locale,
-				tier: values.tier,
-				rows,
-				dryRun: values.dryRun
-			});
-			return { result, dryRun: values.dryRun, values };
-		} catch (cause) {
-			// A cell past the operation's bounds, or holding a NUL, is the only way
-			// rows fail; the reason says which, as `too-long` or `nul`.
-			const failure = formFailure(cause, 'file');
-			return fail<AdminActionFailure & { values: typeof values }>(failure.status, {
-				...failure.data,
-				values
-			});
-		}
-	}
+	preview: (event) => run(event, true),
+	import: (event) => run(event, false)
 };
