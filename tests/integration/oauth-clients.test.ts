@@ -697,6 +697,39 @@ describe('fetchPinned', () => {
 		}
 	});
 
+	// A web page's head is all the logo lookup reads, so its first part is kept
+	// rather than the whole page refused.
+	it('keeps the first maxBytes of a longer body when asked for part of it', async () => {
+		const server = await serve((_request, response) => {
+			response.setHeader('content-type', 'text/html; charset=utf-8');
+			response.end('a'.repeat(1000) + 'b'.repeat(1000));
+		});
+		try {
+			const result = await fetchPinned(server.url, '127.0.0.1', {
+				ca: tls.cert,
+				maxBytes: 1000,
+				partial: true
+			});
+			expect(result.body).toBe('a'.repeat(1000));
+			expect(result.contentType).toBe('text/html; charset=utf-8');
+		} finally {
+			server.close();
+		}
+	});
+
+	it('reports a redirect with its location rather than following it', async () => {
+		const server = await serve((_request, response) => {
+			response.writeHead(302, { location: 'https://elsewhere.test/' });
+			response.end();
+		});
+		try {
+			const result = await fetchPinned(server.url, '127.0.0.1', { ca: tls.cert });
+			expect(result).toMatchObject({ status: 302, location: 'https://elsewhere.test/' });
+		} finally {
+			server.close();
+		}
+	});
+
 	it('refuses after the time limit', async () => {
 		const server = await serve(() => {
 			/* never answers */

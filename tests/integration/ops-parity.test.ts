@@ -165,7 +165,7 @@ describe('operations parity', () => {
 			/\b(create|update|delete|set)(Control|Answer)(Translation|Evidence)?\b/
 		);
 		expect(source).not.toMatch(
-			/\b(create|update|delete|set)(Certification|Subprocessor|Posture|ControlGroup|Category|Document|DocumentFile|Update)(Translation)?\b|\b(addDocumentFile|setDocumentGroups|setUpdateSubprocessors|setVersionBody|publishVersion|retireVersion)\b/
+			/\b(create|update|delete|set)(Certification|Subprocessor|Posture|ControlGroup|Category|Document|DocumentFile|Update)(Translation)?\b|\b(addDocumentFile|setDocumentGroups|setUpdateSubprocessors|setSubprocessorLogo|reorderSubprocessors|setVersionBody|publishVersion|retireVersion)\b/
 		);
 		// The agreements' and updates' writers by name, the template's and the
 		// version's being outside the pattern above. Not followed by a colon:

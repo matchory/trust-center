@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { VENDOR_LOGO_MAX_BYTES } from '../../../content-types';
 import { recordEvent } from '../../audit';
 import {
 	createSubprocessor,
@@ -8,9 +9,13 @@ import {
 	getSubprocessorForAdmin,
 	listSubprocessorsForAdmin,
 	reorderSubprocessors,
+	setSubprocessorLogo,
 	setSubprocessorTranslation,
 	updateSubprocessor
 } from '../../content/subprocessors';
+import { sniffVendorLogoType } from '../../content/vendor-logo';
+import { DOMAIN_MAX, parseDomain } from '../../domain';
+import { getStorage, newStorageKey } from '../../storage';
 import type { Db } from '../../db';
 import { subprocessor } from '../../db/schema';
 import { utcDay } from '../../../format';
@@ -55,6 +60,15 @@ const subprocessorAdmin = z.object({
 	legalEntity: z.string(),
 	country: z.string(),
 	region: z.string(),
+	domain: z.string().nullable(),
+	// Never the storage key: it is the one thing that locates an object.
+	logo: z
+		.object({
+			url: z.string(),
+			contentType: z.string(),
+			source: z.enum(['uploaded', 'fetched'])
+		})
+		.nullable(),
 	hostingProvider: z.string().nullable(),
 	dpaUrl: z.string().nullable(),
 	startedAt: z.string().nullable(),
@@ -116,6 +130,22 @@ const audited = (ctx: OpContext, id: string) => ({
 	ua: ctx.ua
 });
 
+/**
+ * The vendor's website as a hostname in ASCII (`acme.example`), or null:
+ * never a URL, an IP address or a single label. The console strips what a
+ * pasted address adds and turns an international name into its ASCII form
+ * before it sends one; an agent sends the hostname itself.
+ */
+const domainField = z
+	.string()
+	.trim()
+	.toLowerCase()
+	.max(DOMAIN_MAX)
+	.refine((value) => parseDomain(value) === value, {
+		message: 'a hostname such as acme.example, in ASCII: not a URL, not an IP address'
+	})
+	.nullable();
+
 /** ISO 3166-1 alpha-2, which Intl.DisplayNames resolves on the portal. */
 const country = z
 	.string()
@@ -152,7 +182,7 @@ export const createSubprocessorOp = defineOperation({
 	name: 'subprocessors.create',
 	title: 'Create subprocessor',
 	summary:
-		'Create an unpublished subprocessor. The country is an upper-case ISO 3166-1 alpha-2 code. It takes its purpose and data categories per locale. Without a slug, one is made from the name.',
+		"Create an unpublished subprocessor. The country is an upper-case ISO 3166-1 alpha-2 code. The domain, optional, is the vendor's website as a hostname. It takes its purpose and data categories per locale. Without a slug, one is made from the name.",
 	role: 'approver',
 	scope: 'content:write',
 	// A new subprocessor is never public (the console's create form has no
@@ -165,6 +195,7 @@ export const createSubprocessorOp = defineOperation({
 		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
 		region: textField(SHORT_TEXT_MAX).trim().min(1),
+		domain: domainField.optional(),
 		translations: translationsInput.optional()
 	}),
 	output: subprocessorAdmin,
@@ -177,6 +208,7 @@ export const createSubprocessorOp = defineOperation({
 			legalEntity: input.legalEntity,
 			country: input.country,
 			region: input.region,
+			domain: input.domain ?? null,
 			hostingProvider: null,
 			dpaUrl: null,
 			startedAt: null,
@@ -186,7 +218,7 @@ export const createSubprocessorOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'subprocessor.created',
 			...audited(ctx, id),
-			meta: { slug, name: input.name, country: input.country }
+			meta: { slug, name: input.name, country: input.country, domain: input.domain ?? null }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -201,6 +233,7 @@ const UPDATE_COMPARED = [
 	'legalEntity',
 	'country',
 	'region',
+	'domain',
 	'hostingProvider',
 	'dpaUrl',
 	'startedAt',
@@ -214,6 +247,7 @@ const REVIEWED = {
 	legalEntity: 'legal entity',
 	country: 'country',
 	region: 'region',
+	domain: 'website',
 	hostingProvider: 'hosting provider',
 	dpaUrl: 'DPA address',
 	startedAt: 'start date',
@@ -224,7 +258,7 @@ export const updateSubprocessorOp = defineOperation({
 	name: 'subprocessors.update',
 	title: 'Update subprocessor',
 	summary:
-		"Change a subprocessor's slug, name, legal entity, country, region, published flag, hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). The order is subprocessors.reorder's. Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
+		"Change a subprocessor's slug, name, legal entity, country, region, published flag, website domain (a hostname such as acme.example), hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). The order is subprocessors.reorder's. Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -237,6 +271,7 @@ export const updateSubprocessorOp = defineOperation({
 		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
 		region: textField(SHORT_TEXT_MAX).trim().min(1),
+		domain: domainField,
 		published: z.boolean(),
 		hostingProvider: optionalText(SHORT_TEXT_MAX),
 		dpaUrl: webAddress,
@@ -252,6 +287,7 @@ export const updateSubprocessorOp = defineOperation({
 				legalEntity: subprocessor.legalEntity,
 				country: subprocessor.country,
 				region: subprocessor.region,
+				domain: subprocessor.domain,
 				published: subprocessor.published,
 				hostingProvider: subprocessor.hostingProvider,
 				dpaUrl: subprocessor.dpaUrl,
@@ -319,6 +355,7 @@ export const updateSubprocessorOp = defineOperation({
 			legalEntity: input.legalEntity,
 			country: input.country,
 			region: input.region,
+			domain: input.domain,
 			published: input.published,
 			hostingProvider: input.hostingProvider,
 			dpaUrl: input.dpaUrl,
@@ -378,6 +415,116 @@ export const setSubprocessorTranslations = defineOperation({
 	}
 });
 
+/** A logo's bytes as base64, at most `VENDOR_LOGO_MAX_BYTES` once decoded. */
+const LOGO_BASE64_MAX = Math.ceil(VENDOR_LOGO_MAX_BYTES / 3) * 4;
+
+export const setSubprocessorLogoOp = defineOperation({
+	name: 'subprocessors.set_logo',
+	title: 'Set subprocessor logo',
+	summary: `Set a subprocessor's logo, or remove it with logo null. Send the image as base64 in logo.contentBase64: PNG, SVG, WebP, ICO or JPEG, at most ${VENDOR_LOGO_MAX_BYTES / 1024} KB; its type is read from the bytes. The portal and the console show it from this server. When an admin has put subprocessors under review, a change to a published one waits for your person.`,
+	role: 'approver',
+	scope: 'content:write',
+	// A logo is shown as the subprocessor's text is, so it follows the same
+	// rule: the agent's to set, and waiting only under review.
+	agent: 'allowed',
+	input: z.object({
+		id: z.string().uuid(),
+		expectedUpdatedAt,
+		logo: z
+			.object({
+				contentBase64: z.base64().max(LOGO_BASE64_MAX),
+				// Whether a person chose the file or the console fetched it from the
+				// vendor's website; only the console fetches (spec "Subprocessor logos").
+				source: z.enum(['uploaded', 'fetched']).default('uploaded')
+			})
+			.nullable()
+	}),
+	output: subprocessorAdmin,
+	current: async (ctx, input) => {
+		const [row] = await ctx.db
+			.select({
+				slug: subprocessor.slug,
+				name: subprocessor.name,
+				published: subprocessor.published,
+				updatedAt: subprocessor.updatedAt
+			})
+			.from(subprocessor)
+			.where(eq(subprocessor.id, input.id));
+		return row ? { ...row, label: quoted(row.name, row.slug) } : null;
+	},
+	review: { type: 'subprocessors', when: (_input, current) => !!current?.published },
+	describe: (input, current) =>
+		`${input.logo ? 'Set the logo of' : 'Remove the logo of'} the published subprocessor ${current?.label ?? input.id}`,
+	pin: pinUpdatedAt,
+	run: async (ctx, input) => {
+		if (!input.logo) {
+			await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+			const changed = await setSubprocessorLogo(ctx.db, input.id, null);
+			if (!changed) throw new OpError('not_found');
+			// Removing a logo that is not there changes nothing, and says nothing.
+			if (changed.replaced) {
+				ctx.discard([changed.replaced]);
+				await recordEvent(ctx.db, {
+					action: 'subprocessor.logo_removed',
+					...audited(ctx, input.id),
+					meta: { name: await nameOf(ctx.db, input.id), ...ctx.confirmation }
+				});
+			}
+			return adminShape(ctx.db, input.id);
+		}
+
+		const bytes = new Uint8Array(Buffer.from(input.logo.contentBase64, 'base64'));
+		// The stored type comes from the bytes, never from a declared one: it is
+		// served verbatim under `nosniff`.
+		const contentType = sniffVendorLogoType(bytes);
+		if (bytes.length === 0 || bytes.length > VENDOR_LOGO_MAX_BYTES || !contentType) {
+			throw new OpError('invalid', {
+				field: 'logo',
+				detail:
+					bytes.length > VENDOR_LOGO_MAX_BYTES
+						? `larger than ${VENDOR_LOGO_MAX_BYTES} bytes`
+						: 'not a PNG, SVG, WebP, ICO or JPEG image'
+			});
+		}
+		// Before anything is stored, and without a lock: a subprocessor that is
+		// not there must not leave an object behind for nothing to name.
+		if (!(await nameOf(ctx.db, input.id))) throw new OpError('not_found');
+
+		const storage = getStorage();
+		const stored = await storage.put(newStorageKey(), bytes);
+		try {
+			await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+			const changed = await setSubprocessorLogo(ctx.db, input.id, {
+				storageKey: stored.key,
+				contentType,
+				sha256: stored.sha256,
+				source: input.logo.source
+			});
+			if (!changed) throw new OpError('not_found');
+			if (changed.replaced) ctx.discard([changed.replaced]);
+			await recordEvent(ctx.db, {
+				action: 'subprocessor.logo_set',
+				...audited(ctx, input.id),
+				meta: {
+					name: await nameOf(ctx.db, input.id),
+					contentType,
+					sha256: stored.sha256,
+					source: input.logo.source,
+					...ctx.confirmation
+				}
+			});
+			return adminShape(ctx.db, input.id);
+		} catch (cause) {
+			// The row and its event roll back with the transaction; the object is
+			// outside it. A failure after this returns (a later step of the same
+			// save, or the commit) leaves it unnamed all the same, and the
+			// storage sweep collects it once it is a day old.
+			await storage.delete(stored.key).catch(() => {});
+			throw cause;
+		}
+	}
+});
+
 export const deleteSubprocessorOp = defineOperation({
 	name: 'subprocessors.delete',
 	title: 'Delete subprocessor',
@@ -415,8 +562,14 @@ export const deleteSubprocessorOp = defineOperation({
 			await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
 		}
 		// Read before the row goes: the event names what was deleted, as it read.
-		const name = await nameOf(ctx.db, input.id);
+		const [row] = await ctx.db
+			.select({ name: subprocessor.name, logo: subprocessor.logoStorageKey })
+			.from(subprocessor)
+			.where(eq(subprocessor.id, input.id));
+		const name = row?.name ?? null;
 		if (!(await deleteSubprocessor(ctx.db, input.id))) throw new OpError('not_found');
+		// Its logo goes once the delete has committed, never before.
+		if (row?.logo) ctx.discard([row.logo]);
 		await recordEvent(ctx.db, {
 			action: 'subprocessor.deleted',
 			...audited(ctx, input.id),
@@ -538,5 +691,6 @@ export const SUBPROCESSOR_OPERATIONS = [
 	updateSubprocessorOp,
 	reorderSubprocessorsOp,
 	setSubprocessorTranslations,
+	setSubprocessorLogoOp,
 	deleteSubprocessorOp
 ];

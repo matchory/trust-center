@@ -1,7 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
-import { documentFile, ndaAcceptance, outboundEmail, setting } from '../db/schema';
+import { documentFile, ndaAcceptance, outboundEmail, setting, subprocessor } from '../db/schema';
 import type { StorageAdapter } from './index';
 
 /**
@@ -10,7 +10,11 @@ import type { StorageAdapter } from './index';
  * them, so `tests/unit/storage-sweep-columns.test.ts` reads the schema and
  * fails on any key-like column this list and its exclusions do not account for.
  */
-export const STORAGE_KEY_COLUMNS = [documentFile.storageKey, ndaAcceptance.recordPdfKey] as const;
+export const STORAGE_KEY_COLUMNS = [
+	documentFile.storageKey,
+	ndaAcceptance.recordPdfKey,
+	subprocessor.logoStorageKey
+] as const;
 
 /**
  * Every jsonb column that can carry a storage key somewhere inside it: the

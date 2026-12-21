@@ -69,6 +69,10 @@ export interface PinnedResponse {
 	 * `fetchPinned` always sets it; a test's stand-in for a JSON document need not.
 	 */
 	bytes?: Uint8Array;
+	/** The `content-type` header, for a caller that accepts only some (a logo). */
+	contentType?: string | null;
+	/** The `location` header, for a caller that follows a redirect itself. */
+	location?: string | null;
 }
 
 export interface PinnedOptions {
@@ -77,6 +81,11 @@ export interface PinnedOptions {
 	maxBytes?: number;
 	/** The `accept` header; a JSON document unless the caller says otherwise. */
 	accept?: string;
+	/**
+	 * Keep the first `maxBytes` of a longer body instead of refusing it, for a
+	 * caller that reads only the start (a web page's head).
+	 */
+	partial?: boolean;
 }
 
 export const DOCUMENT_MAX_BYTES = 16 * 1024;
@@ -144,23 +153,32 @@ export function fetchPinned(
 			(response) => {
 				const chunks: Buffer[] = [];
 				let size = 0;
+				const done = () => {
+					const body = Buffer.concat(chunks);
+					resolve({
+						status: response.statusCode ?? 0,
+						cacheControl: response.headers['cache-control'] ?? null,
+						contentType: response.headers['content-type'] ?? null,
+						location: response.headers.location ?? null,
+						body: body.toString('utf8'),
+						bytes: new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+					});
+				};
 				response.on('data', (chunk: Buffer) => {
 					size += chunk.length;
 					if (size > maxBytes) {
+						if (opts.partial) {
+							chunks.push(chunk.subarray(0, chunk.length - (size - maxBytes)));
+							done();
+							req.destroy();
+							return;
+						}
 						req.destroy(new ResponseTooLarge(`document is larger than ${maxBytes} bytes`));
 						return;
 					}
 					chunks.push(chunk);
 				});
-				response.on('end', () => {
-					const body = Buffer.concat(chunks);
-					resolve({
-						status: response.statusCode ?? 0,
-						cacheControl: response.headers['cache-control'] ?? null,
-						body: body.toString('utf8'),
-						bytes: new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
-					});
-				});
+				response.on('end', done);
 				response.on('error', reject);
 			}
 		);
@@ -232,6 +250,20 @@ export async function guardedGet(
 	url: URL,
 	opts: GuardedFetchOptions & { limits?: Omit<PinnedOptions, 'ca'> } = {}
 ): Promise<PinnedResponse> {
+	const response = await guardedFetch(url, opts);
+	if (response.status !== 200) throw new Error(`document answered ${response.status}`);
+	return response;
+}
+
+/**
+ * `guardedGet` with the answer's status left to the caller, for one that
+ * follows a redirect itself and so must see the 3xx: each hop is then its own
+ * guarded request, its host checked again before any connection is made.
+ */
+export async function guardedFetch(
+	url: URL,
+	opts: GuardedFetchOptions & { limits?: Omit<PinnedOptions, 'ca'> } = {}
+): Promise<PinnedResponse> {
 	let addresses: string[];
 	try {
 		addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
@@ -251,6 +283,5 @@ export async function guardedGet(
 	} catch (cause) {
 		throw new Error(`document could not be fetched: ${(cause as Error).message}`, { cause });
 	}
-	if (response.status !== 200) throw new Error(`document answered ${response.status}`);
 	return response;
 }

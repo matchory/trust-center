@@ -143,6 +143,8 @@ export const AUDIT_VERB_SENTENCE = {
 	variant_deleted: m.audit_sentence_variant_deleted,
 	references_set: m.audit_sentence_references_set,
 	framework_refs_set: m.audit_sentence_framework_refs_set,
+	logo_set: m.audit_sentence_logo_set,
+	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
 	sign_in_requested: m.audit_sentence_sign_in_requested,
 	signed_in: m.audit_sentence_signed_in,
@@ -702,6 +704,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'subprocessor.translation.updated': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },
 	'subprocessor.deleted': { kind: 'subprocessor', name: nameOnly },
 	'subprocessor.reordered': { kind: 'subprocessor', name: none },
+	'subprocessor.logo_set': { kind: 'subprocessor', name: nameOnly },
+	'subprocessor.logo_removed': { kind: 'subprocessor', name: nameOnly },
 
 	// --- Update posts --------------------------------------------------------
 	// The action reads `update.*` while the subject type is `update_post`; the

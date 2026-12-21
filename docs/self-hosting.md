@@ -1118,11 +1118,21 @@ Postgres is down would restart every replica at once, which cures nothing.
   nothing about your deployment, your staff or your visitors beyond the server's
   own address and the family's name. `GOOGLE_FONTS_ENABLED=false` stops all of
   it: the picker disappears and typefaces are uploaded only.
+- **A vendor's website, from the server, when staff ask for its logo.** On a
+  subprocessor's page in the console, entering the vendor's website domain
+  makes this server look for that site's own icon: its home page, the icons
+  its head declares on the same site, and `/favicon.ico`, over HTTPS and only
+  at public addresses: a few small requests, given up on after eight seconds. It
+  happens only when a person enters a domain or presses the button for it, at
+  most 30 times in ten minutes per person, and never for an agent. The logo is
+  stored when the subprocessor is saved and served from your deployment, so
+  visitors' browsers never contact the vendor. The requests carry nothing about
+  your deployment, your staff or your visitors beyond the server's own address.
 - **No outbound events unless you configure them.** `EVENT_EGRESS_ENABLED` is
   unset by default, and with it unset nothing is delivered to anywhere, no
   matter what endpoints exist in the database. If you turn it on and add an
   endpoint, this deployment POSTs events to **your** URL and nowhere else —
-  never to us (§12). The three bullets above are unchanged by that: egress is
+  never to us (§12). The first three bullets above are unchanged by that: egress is
   server-to-server, so the portal still makes no third-party request from a
   visitor's browser, still loads no foreign origin, and still sets no cookie
   for a public visitor.

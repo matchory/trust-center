@@ -1277,6 +1277,8 @@
 	"audit_sentence_invited": "{actor} invited {subject}",
 	"audit_sentence_login_failed": "{actor} could not sign in",
 	"audit_sentence_logout": "{actor} signed out",
+	"audit_sentence_logo_removed": "{actor} removed the logo of {subject}",
+	"audit_sentence_logo_set": "{actor} changed the logo of {subject}",
 	"audit_sentence_pending": "{subject} was sent for review",
 	"audit_sentence_personal_email_notice_set": "{actor} changed the personal-email notice",
 	"audit_sentence_published": "{actor} published {subject}",

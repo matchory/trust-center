@@ -25,6 +25,8 @@ const SLUG_MAX = 200;
 const URL_MAX = 2_000;
 /** `ID_LIST_MAX`: a complete set of ids, as an editor submits its checkboxes. */
 const ID_LIST_MAX = 200;
+/** `DOMAIN_MAX`: a hostname, as DNS bounds it. */
+const DOMAIN_MAX = 253;
 /** `documents.upload_file`'s `textField(255)` for the filename. */
 const FILENAME_MAX = 255;
 
@@ -158,6 +160,13 @@ export const CHECKS = [
 		column: 'hosting_provider',
 		bound: SHORT_TEXT_MAX,
 		fields: ['subprocessors.update:hostingProvider']
+	},
+
+	{
+		table: 'subprocessor',
+		column: 'domain',
+		bound: DOMAIN_MAX,
+		fields: ['subprocessors.create:domain', 'subprocessors.update:domain']
 	},
 
 	// --- Links (URL_MAX) -----------------------------------------------------
@@ -347,6 +356,8 @@ export const NOT_STORED = [
 	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] },
 	// And of the subprocessors, which have no parent either.
 	{ fields: ['subprocessors.reorder:ids', 'subprocessors.reorder:expectedOrder'] },
+	// A logo's bytes: stored as an object, never in a column.
+	{ fields: ['subprocessors.set_logo:logo.contentBase64'] },
 	// The home page's statements and the rest: each becomes a position and a
 	// published flag, and the order last read is compared.
 	{

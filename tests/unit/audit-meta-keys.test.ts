@@ -256,6 +256,7 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 			'legalEntity',
 			'country',
 			'region',
+			'domain',
 			'published',
 			'hostingProvider',
 			'dpaUrl',

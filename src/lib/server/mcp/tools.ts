@@ -66,6 +66,7 @@ export const MCP_TOOLS: Readonly<Record<string, string>> = {
 	'subprocessors.update': 'subprocessors_update',
 	'subprocessors.reorder': 'subprocessors_reorder',
 	'subprocessors.set_translations': 'subprocessors_set_translations',
+	'subprocessors.set_logo': 'subprocessors_set_logo',
 	'subprocessors.delete': 'subprocessors_delete',
 	'posture.list': 'posture_list',
 	'posture.get': 'posture_get',

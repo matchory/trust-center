@@ -9,10 +9,45 @@ import {
 	updatePostSubprocessor
 } from '../db/schema';
 
+/** The part of a logo's digest its address carries. */
+export const logoDigestVersion = (sha256: string) => sha256.slice(0, 12);
+
+/**
+ * A stored logo's address on this server, versioned by its digest: a replaced
+ * logo is a new address, so the route may let a versioned request be kept for
+ * good (as the branding logos are).
+ */
+export function subprocessorLogoUrl(id: string, sha256: string): string {
+	return `/api/subprocessors/${id}/logo?v=${logoDigestVersion(sha256)}`;
+}
+
+/** What a page shows of a stored logo: never its storage key. */
+export interface SubprocessorLogo {
+	url: string;
+	contentType: string;
+	source: 'uploaded' | 'fetched';
+}
+
+function logoOf(row: {
+	id: string;
+	logoSha256: string | null;
+	logoContentType: string | null;
+	logoSource: string | null;
+}): SubprocessorLogo | null {
+	if (!row.logoSha256 || !row.logoContentType || !row.logoSource) return null;
+	return {
+		url: subprocessorLogoUrl(row.id, row.logoSha256),
+		contentType: row.logoContentType,
+		source: row.logoSource as SubprocessorLogo['source']
+	};
+}
+
 export interface PublicSubprocessor {
 	id: string;
 	slug: string;
 	name: string;
+	/** The logo's versioned address, or null for the monogram. */
+	logoUrl: string | null;
 	legalEntity: string;
 	country: string;
 	region: string;
@@ -79,6 +114,7 @@ export async function listPublicSubprocessors(
 			id: row.id,
 			slug: row.slug,
 			name: row.name,
+			logoUrl: logoOf(row)?.url ?? null,
 			legalEntity: row.legalEntity,
 			country: row.country,
 			region: row.region,
@@ -105,6 +141,7 @@ export interface NewSubprocessor {
 	legalEntity: string;
 	country: string;
 	region: string;
+	domain?: string | null;
 	hostingProvider: string | null;
 	dpaUrl: string | null;
 	startedAt: Date | null;
@@ -114,6 +151,8 @@ export interface NewSubprocessor {
 
 export interface AdminSubprocessor extends Omit<NewSubprocessor, 'position'> {
 	id: string;
+	domain: string | null;
+	logo: SubprocessorLogo | null;
 	published: boolean;
 	position: number;
 	updatedAt: Date;
@@ -209,6 +248,8 @@ export async function listSubprocessorsForAdmin(db: Db): Promise<AdminSubprocess
 		legalEntity: row.legalEntity,
 		country: row.country,
 		region: row.region,
+		domain: row.domain,
+		logo: logoOf(row),
 		hostingProvider: row.hostingProvider,
 		dpaUrl: row.dpaUrl,
 		startedAt: row.startedAt,
@@ -322,4 +363,53 @@ export async function setSubprocessorTranslation(
 			target: [subprocessorTranslation.subprocessorId, subprocessorTranslation.locale],
 			set: values
 		});
+}
+
+/** A stored logo as the serving route needs it: the object, its type, and who may see it. */
+export async function getSubprocessorLogo(db: Db, id: string) {
+	const [row] = await db
+		.select({
+			storageKey: subprocessor.logoStorageKey,
+			contentType: subprocessor.logoContentType,
+			sha256: subprocessor.logoSha256,
+			published: subprocessor.published
+		})
+		.from(subprocessor)
+		.where(eq(subprocessor.id, id));
+	return row ?? null;
+}
+
+export interface StoredLogo {
+	storageKey: string;
+	contentType: string;
+	sha256: string;
+	source: 'uploaded' | 'fetched';
+}
+
+/**
+ * Sets or removes a subprocessor's logo and returns the storage key it
+ * replaced, if any, for the caller to discard once the write has committed.
+ * Null when there is no such subprocessor.
+ */
+export async function setSubprocessorLogo(
+	db: Db,
+	id: string,
+	logo: StoredLogo | null
+): Promise<{ replaced: string | null } | null> {
+	const [before] = await db
+		.select({ key: subprocessor.logoStorageKey })
+		.from(subprocessor)
+		.where(eq(subprocessor.id, id));
+	if (!before) return null;
+	await db
+		.update(subprocessor)
+		.set({
+			logoStorageKey: logo?.storageKey ?? null,
+			logoContentType: logo?.contentType ?? null,
+			logoSha256: logo?.sha256 ?? null,
+			logoSource: logo?.source ?? null,
+			updatedAt: new Date()
+		})
+		.where(eq(subprocessor.id, id));
+	return { replaced: before.key };
 }

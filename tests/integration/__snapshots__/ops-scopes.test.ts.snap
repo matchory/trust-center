@@ -81,6 +81,7 @@ exports[`the catalogue 1`] = `
     "subprocessors.create",
     "subprocessors.delete",
     "subprocessors.reorder",
+    "subprocessors.set_logo",
     "subprocessors.set_translations",
     "subprocessors.update",
     "updates.create",

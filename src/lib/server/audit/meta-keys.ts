@@ -441,7 +441,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'control_group.deleted': ['name'],
 
 	// --- Subprocessors -------------------------------------------------------
-	'subprocessor.created': ['name', 'slug', 'country'],
+	'subprocessor.created': ['name', 'slug', 'country', 'domain'],
 	// `confirmedVia` when a person confirmed an agent's change of the published
 	// flag (operations spec §Agent modes).
 	'subprocessor.updated': [
@@ -450,6 +450,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'legalEntity',
 		'country',
 		'region',
+		'domain',
 		'published',
 		'hostingProvider',
 		'dpaUrl',
@@ -465,6 +466,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'legalEntity',
 		'country',
 		'region',
+		'domain',
 		'published',
 		'hostingProvider',
 		'dpaUrl',
@@ -480,6 +482,18 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// subprocessor in the order written, and `confirmedVia` is set when a
 	// person confirmed an agent's order under review.
 	'subprocessor.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	// The logo's digest and the type read from its bytes, never its storage
+	// key; `source` says whether a person uploaded it or the console fetched it.
+	'subprocessor.logo_set': [
+		'name',
+		'contentType',
+		'sha256',
+		'source',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
+	'subprocessor.logo_removed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- Update posts --------------------------------------------------------
 	// The subject type is `update_post` while the action reads `update.*`.

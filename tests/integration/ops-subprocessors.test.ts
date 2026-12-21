@@ -161,6 +161,7 @@ function updateInput(current: AdminSubprocessor, overrides: Record<string, unkno
 		legalEntity: current.legalEntity,
 		country: current.country,
 		region: current.region,
+		domain: null,
 		published: false,
 		hostingProvider: null,
 		dpaUrl: null,
@@ -633,7 +634,7 @@ describe('a subprocessor is named by its name', () => {
 			{ locale: 'de', purpose: 'Hosting', dataCategories: 'Nutzungsdaten' }
 		]);
 		const [event] = await events('subprocessor.created', created.id);
-		expect(event?.meta).toEqual({ slug: created.slug, name, country: 'DE' });
+		expect(event?.meta).toEqual({ slug: created.slug, name, country: 'DE', domain: null });
 	});
 
 	it('a half-filled translation on create is invalid and creates nothing', async () => {

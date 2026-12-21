@@ -53,6 +53,18 @@ export type PostureLinkKind = (typeof POSTURE_LINK_KINDS)[number];
 export const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
 export const LOGO_CONTENT_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
 /**
+ * A subprocessor's logo: the branding logo's types plus the two a website's
+ * own icon is often in. The type stored is always the one read from the bytes.
+ */
+export const VENDOR_LOGO_CONTENT_TYPES = [
+	...LOGO_CONTENT_TYPES,
+	'image/x-icon',
+	'image/jpeg'
+] as const;
+export type VendorLogoContentType = (typeof VENDOR_LOGO_CONTENT_TYPES)[number];
+/** A vendor logo is shown at most a few dozen pixels wide, so a small file is all it needs. */
+export const VENDOR_LOGO_MAX_BYTES = 512 * 1024;
+/**
  * The home page's own title and lead, when the operator writes them. The title
  * gets the organisation name's limit, since it is set in the same large type in
  * the same narrow measure; the lead is a short paragraph, also the page's

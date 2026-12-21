@@ -36,6 +36,7 @@ export const REST_BINDINGS: readonly RestBinding[] = [
 	bind('certifications.reorder', 'PUT', '/certifications/order'),
 	...translatable('subprocessors', '/subprocessors'),
 	bind('subprocessors.reorder', 'PUT', '/subprocessors/order'),
+	bind('subprocessors.set_logo', 'PUT', '/subprocessors/{id}/logo'),
 	...translatable('posture', '/posture'),
 	bind('posture.reorder', 'PUT', '/posture/order'),
 	...translatable('updates', '/updates'),

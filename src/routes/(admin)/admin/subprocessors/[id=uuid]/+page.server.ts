@@ -24,7 +24,8 @@ const orNull = (value: FormDataEntryValue | null) => String(value ?? '').trim() 
 // transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
 	saveMeta: formAction(updateSubprocessorOp, {
-		read: (form, event) => ({
+		read: async (form, event) => ({
+			domain: (await getSubprocessorForAdmin(getDb(), event.params.id!))?.domain ?? null,
 			id: event.params.id,
 			expectedUpdatedAt: form.get('expectedUpdatedAt'),
 			slug: form.get('slug'),
