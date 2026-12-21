@@ -7,7 +7,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { formatDay } from '#lib/format.ts';
-	import { localizePath } from '#lib/i18n/locale.ts';
+	import { languageName, localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -19,7 +19,7 @@
 	let state = $derived(data.blocked.length > 0 ? ('blocked' as const) : data.grant.state);
 </script>
 
-<PageHeader title={data.grant.email} description={`${data.grant.name} · ${data.grant.company}`} />
+<PageHeader title={data.grant.email} description={`${data.grant.name}, ${data.grant.company}`} />
 
 {#each data.blocked as blocked (blocked.slug)}
 	<!-- A4: a problem that stops a grant working gets its own block, never a red
@@ -30,7 +30,7 @@
 				name: nameOf(blocked.names, data.locale, data.defaultLocale) ?? blocked.slug,
 				locales:
 					blocked.locales.length > 0
-						? ` (${m.admin_agreement_blocked_locales({ locales: blocked.locales.join(', ') })})`
+						? ` (${m.admin_agreement_blocked_locales({ locales: blocked.locales.map((locale) => languageName(locale, data.locale)).join(', ') })})`
 						: ''
 			})}
 		</Notice>
@@ -96,7 +96,7 @@
 						{row.disposition === 'waived'
 							? m.admin_requirement_waived()
 							: m.admin_requirement_required()}
-						{#if row.reason}· {row.reason}{/if}
+						{#if row.reason}: {row.reason}{/if}
 					</span>
 					{#if row.disposition === 'required' && row.effectiveVersionNumber === null}
 						<span class="text-sm text-danger">{m.admin_agreement_no_effective_version()}</span>

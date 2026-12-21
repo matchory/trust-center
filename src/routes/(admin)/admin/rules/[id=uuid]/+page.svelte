@@ -6,6 +6,7 @@
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import { tierLabel } from '#lib/portal/words.ts';
@@ -13,6 +14,11 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	// A label by what it means where one is written down, its key beside it:
+	// the key is the API's contract, the description what a person reads.
+	const labelName = (label: { key: string; description: string | null }) =>
+		label.description ? `${label.description} (${label.key})` : label.key;
 
 	const ACTION_LABEL: Record<string, () => string> = {
 		auto_approve: () => m.admin_rule_action_auto_approve(),
@@ -23,7 +29,12 @@
 
 <PageHeader title={data.rule.pattern} />
 
-<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
+<form
+	method="POST"
+	action="?/saveMeta"
+	use:enhance={guardSubmit}
+	class="group/rule mb-8 grid max-w-lg gap-3"
+>
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_rule_pattern()}>
@@ -39,14 +50,21 @@
 			<Field label={m.admin_rule_action()}>
 				<Select data-testid="rule-action" name="action">
 					{#each ACCESS_RULE_ACTIONS as action (action)}
-						<option value={action} selected={action === data.rule.action}>
+						<option
+							value={action}
+							selected={action === data.rule.action}
+							data-reveals={action === 'auto_approve' ? 'tiers' : undefined}
+						>
 							{ACTION_LABEL[action]?.() ?? action}
 						</option>
 					{/each}
 				</Select>
 			</Field>
 
-			<fieldset class="grid gap-1">
+			<!-- Only for automatic approval, the one decision the tiers bound: shown
+			     by CSS (`:has`) as the decision is chosen, so it follows the select on
+			     the server's HTML and without JavaScript too. -->
+			<fieldset class="hidden gap-1 group-has-[[data-reveals=tiers]:checked]/rule:grid">
 				<legend class="text-sm font-medium">{m.admin_rule_tiers()}</legend>
 				{#each SCOPE_TIERS as tier (tier)}
 					<label class="flex items-center gap-2 text-sm">
@@ -83,7 +101,7 @@
 					</option>
 					{#each data.labels as label (label.id)}
 						<option value={label.id} selected={label.id === data.rule.requiredLabelId}>
-							{label.key}
+							{labelName(label)}
 						</option>
 					{/each}
 				</Select>
@@ -109,14 +127,11 @@
 	</Panel>
 </form>
 
-<form method="POST" action="?/remove" use:enhance={guardSubmit} class="mt-10">
-	<Button
-		variant="danger"
-		data-testid="rule-delete"
-		onclick={(event) => {
-			if (!confirm(m.admin_confirm_delete())) event.preventDefault();
-		}}
-	>
-		{m.admin_delete()}
-	</Button>
-</form>
+<div class="mt-10">
+	<ConfirmAction
+		action="?/remove"
+		testId="rule-delete"
+		label={m.admin_delete()}
+		sentence={m.admin_rule_delete_confirm({ pattern: data.rule.pattern })}
+	/>
+</div>

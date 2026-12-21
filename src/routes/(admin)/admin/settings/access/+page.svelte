@@ -9,6 +9,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import { ACCEPTANCE_SCOPES } from '#lib/nda-types.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -51,6 +52,19 @@
 						</option>
 					{/each}
 				</Select>
+				<!-- With none written, the select offers only "none": said, with the
+				     way to write one, rather than a choice that cannot be made. -->
+				{#if data.templates.length === 0}
+					<span class="text-sm text-ink-muted" data-testid="nda-default-template-empty">
+						{m.admin_agreement_default_template_empty()}
+						<a
+							href={localizePath('/admin/agreements/new', data.locale)}
+							class="text-accent underline underline-offset-4"
+						>
+							{m.admin_agreement_default_template_create()}
+						</a>
+					</span>
+				{/if}
 			</Field>
 
 			{#if form?.field === 'defaultTemplateId'}

@@ -14,6 +14,11 @@
 
 	let { data, form }: PageProps = $props();
 
+	// A label by what it means where one is written down, its key beside it:
+	// the key is the API's contract, the description what a person reads.
+	const labelName = (label: { key: string; description: string | null }) =>
+		label.description ? `${label.description} (${label.key})` : label.key;
+
 	const ACTION_LABEL: Record<string, () => string> = {
 		auto_approve: () => m.admin_rule_action_auto_approve(),
 		review: () => m.admin_rule_action_review(),
@@ -23,7 +28,7 @@
 
 <PageHeader title={m.admin_new_rule_title()} />
 
-<form method="POST" use:enhance={guardSubmit} class="grid max-w-lg gap-4">
+<form method="POST" use:enhance={guardSubmit} class="group/rule grid max-w-lg gap-4">
 	<Panel>
 		<div class="grid gap-4">
 			<Field label={m.admin_rule_pattern()}>
@@ -34,14 +39,21 @@
 			<Field label={m.admin_rule_action()}>
 				<Select data-testid="rule-action" name="action">
 					{#each ACCESS_RULE_ACTIONS as action (action)}
-						<option value={action} selected={action === 'review'}>
+						<option
+							value={action}
+							selected={action === 'review'}
+							data-reveals={action === 'auto_approve' ? 'tiers' : undefined}
+						>
 							{ACTION_LABEL[action]?.() ?? action}
 						</option>
 					{/each}
 				</Select>
 			</Field>
 
-			<fieldset class="grid gap-1">
+			<!-- Only for automatic approval, the one decision the tiers bound: shown
+			     by CSS (`:has`) as the decision is chosen, so it follows the select on
+			     the server's HTML and without JavaScript too. -->
+			<fieldset class="hidden gap-1 group-has-[[data-reveals=tiers]:checked]/rule:grid">
 				<legend class="text-sm font-medium">{m.admin_rule_tiers()}</legend>
 				{#each SCOPE_TIERS as tier (tier)}
 					<label class="flex items-center gap-2 text-sm">
@@ -70,7 +82,7 @@
 				<Select data-testid="rule-required-label" name="requiredLabelId">
 					<option value="">{m.admin_rule_label_none()}</option>
 					{#each data.labels as label (label.id)}
-						<option value={label.id}>{label.key}</option>
+						<option value={label.id}>{labelName(label)}</option>
 					{/each}
 				</Select>
 				<span class="text-sm text-ink-muted">{m.admin_rule_label_hint()}</span>

@@ -10,7 +10,7 @@
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { EXPIRING_WINDOW_DAYS, GRANT_SEGMENTS } from '#lib/admin-types.ts';
 	import { formatDay } from '#lib/format.ts';
-	import { localizePath } from '#lib/i18n/locale.ts';
+	import { languageName, localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData, PageProps } from './$types';
 
@@ -51,7 +51,7 @@
 {#snippet grantedAtCell(row: Row)}{formatDay(row.grantedAt, data.locale)}{/snippet}
 
 <!-- A4 pairs the date with what an operator actually reads off it: "10 Oct
-     2026 · 33 d". A date alone makes every row an arithmetic problem, and the
+     2026" and "33 d" beside it, as two pieces rather than joined by a dot. A date alone makes every row an arithmetic problem, and the
      column exists to answer which grant needs dealing with first.
      The remaining count is tinted once inside `EXPIRING_WINDOW_DAYS` — the same
      window the "Expiring soon" pill and the Overview's tile use, so the row, the
@@ -61,8 +61,8 @@
 		{@const remaining = Math.ceil((row.expiresAt.getTime() - Date.now()) / 86_400_000)}
 		{formatDay(row.expiresAt, data.locale)}
 		{#if remaining >= 0}
-			<span class={remaining <= EXPIRING_WINDOW_DAYS ? 'text-warn' : 'text-ink-muted'}>
-				· {m.admin_grant_days_left({ days: remaining })}
+			<span class="ml-2 {remaining <= EXPIRING_WINDOW_DAYS ? 'text-warn' : 'text-ink-muted'}">
+				{m.admin_grant_days_left({ days: remaining })}
 			</span>
 		{/if}
 	{:else}
@@ -224,7 +224,7 @@
 					name: nameOf(blocked.names, data.locale, data.defaultLocale) ?? blocked.slug,
 					locales:
 						blocked.locales.length > 0
-							? ` (${m.admin_agreement_blocked_locales({ locales: blocked.locales.join(', ') })})`
+							? ` (${m.admin_agreement_blocked_locales({ locales: blocked.locales.map((locale) => languageName(locale, data.locale)).join(', ') })})`
 							: ''
 				})}
 			</Notice>
