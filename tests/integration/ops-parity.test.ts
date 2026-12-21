@@ -127,7 +127,8 @@ describe('operations parity', () => {
 	// MCP tool must be one of them.
 	it('the REST document describes every bound operation, and every MCP tool is one', async () => {
 		const { listOperations } = await import('../../src/lib/server/ops/index');
-		const { openApiDocument } = await import('../../src/lib/server/rest/openapi');
+		const { CLIENT_OPERATION_IDS, openApiDocument } =
+			await import('../../src/lib/server/rest/openapi');
 		const { REST_BINDINGS } = await import('../../src/lib/server/rest/bindings');
 		const operations = listOperations().filter((op) => !op.name.startsWith('test_'));
 		const { paths } = openApiDocument('https://trust.example.com', operations) as {
@@ -136,7 +137,7 @@ describe('operations parity', () => {
 
 		const described = Object.values(paths).flatMap((item) => Object.values(item));
 		expect(described.map(({ operationId }) => operationId).sort()).toEqual(
-			REST_BINDINGS.map((binding) => binding.operation).sort()
+			[...REST_BINDINGS.map((binding) => binding.operation), ...CLIENT_OPERATION_IDS].sort()
 		);
 		const roles = new Map(described.map((item) => [item.operationId, item['x-required-role']]));
 		for (const op of operations) expect(roles.get(op.name), op.name).toBe(op.role);

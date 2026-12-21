@@ -84,8 +84,8 @@ const ADMIN_ONLY: [string, string][] = [
 	],
 	['/de/admin/labels', '/(admin)/admin/labels'],
 	['/de/admin/facts', '/(admin)/admin/facts'],
-	['/de/admin/tokens', '/(admin)/admin/tokens'],
 	['/de/admin/api-clients', '/(admin)/admin/api-clients'],
+	['/de/admin/settings/sign-in', '/(admin)/admin/settings/sign-in'],
 	['/de/admin/audit', '/(admin)/admin/audit'],
 	['/de/admin/audit/export', '/(admin)/admin/audit/export'],
 	['/de/admin/companies/acme.example/report', '/(admin)/admin/companies/[domain]/report']

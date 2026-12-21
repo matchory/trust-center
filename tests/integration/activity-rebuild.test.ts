@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { isHttpError } from '@sveltejs/kit';
 import postgres from 'postgres';
 import { sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
@@ -22,12 +21,13 @@ import {
 import { rejectionCause } from '../helpers/db';
 import { awaitHorizon } from '../helpers/horizon';
 import { fakeRequestEvent } from '../helpers/request-event';
+import { createApiClient } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 
 /**
  * The operator's rebuild after a restore or a move (docs/self-hosting.md §6),
  * against the failure it exists for: stored ids from a server that had counted
- * further than this one, which hide the whole ledger from `/api/v1/activity`.
+ * further than this one, which hide the whole ledger from `/api/v2/activity`.
  *
  * **In a database of its own**, created here and dropped at the end. A restore
  * is simulated by moving stored ids past the table's guard, and one id above
@@ -449,39 +449,30 @@ describe('activity ids', { shuffle: false }, () => {
 		});
 	});
 
-	describe('GET /api/v1/activity around a restore', () => {
+	describe('GET /api/v2/activity around a restore', () => {
 		/** What the route answered: a status, and the body or the refusal's message. */
 		async function get(
 			credential: string,
 			cursor: string | null
 		): Promise<{ status: number; message?: string; cursor?: string | null }> {
-			const { GET } = await import('../../src/routes/api/v1/activity/+server');
-			const target = new URL('https://trust.example.com/api/v1/activity?limit=500');
+			const { GET } = await import('../../src/routes/api/v2/activity/+server');
+			const target = new URL('https://trust.example.com/api/v2/activity?limit=500');
 			if (cursor) target.searchParams.set('cursor', cursor);
 
-			try {
-				const response = await GET(
-					fakeRequestEvent({
-						params: {},
-						headers: { authorization: `Bearer ${credential}` },
-						url: target.toString()
-					}) as never
-				);
-				const body = (await response.json()) as { cursor: string | null };
-				return { status: response.status, cursor: body.cursor };
-			} catch (cause) {
-				if (!isHttpError(cause)) throw cause;
-				return { status: cause.status, message: cause.body.message };
-			}
+			const response = await GET(
+				fakeRequestEvent({
+					params: {},
+					headers: { authorization: `Bearer ${credential}` },
+					url: target.toString()
+				}) as never
+			);
+			const body = (await response.json()) as { cursor?: string | null; detail?: string };
+			return { status: response.status, message: body.detail, cursor: body.cursor };
 		}
 
-		it('answers 503 on unfit ids, serves after the rebuild, and 400 to the cursor it outdated', async () => {
-			const { createToken } = await import('../../src/lib/server/api/tokens');
-			const { token } = await createToken(db, {
-				name: `rebuild-${crypto.randomUUID().slice(0, 8)}`,
-				capabilities: ['activity:read'],
-				labelIds: [],
-				expiresAt: null,
+		it('answers 503 on unfit ids, serves after the rebuild, and 422 to the cursor it outdated', async () => {
+			const { secret: token } = await createApiClient(db, {
+				scopes: ['activity:read'],
 				staffId: await seedStaff(db)
 			});
 
@@ -505,7 +496,7 @@ describe('activity ids', { shuffle: false }, () => {
 			expect(served.cursor).toEqual(expect.any(String));
 
 			const stale = await get(token, before.cursor);
-			expect(stale.status).toBe(400);
+			expect(stale.status).toBe(422);
 			expect(stale.message).toContain('start again without a cursor');
 		});
 	});

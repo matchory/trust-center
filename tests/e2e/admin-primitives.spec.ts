@@ -3,9 +3,8 @@ import { expect, test } from './fixtures';
 import { submitRequest } from '../../src/lib/server/access/requests';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { createApiClientViaAdmin, gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import { expectAccessible } from '../helpers/a11y';
-import { API_CAPABILITIES } from '../../src/lib/api-types';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -257,15 +256,13 @@ test('a status badge stays on one line in German at 900px', async ({ page }) => 
 	await signInAsAdmin(page);
 	await page.setViewportSize({ width: 900, height: 900 });
 
-	// A token with no expiry reads "Aktiv · Kein Ablauf" — the longest badge the
-	// console draws, and the one that broke into a three-line pill at A9 width.
-	await gotoAdmin(page, '/de/admin/tokens/new');
-	await page.getByTestId('token-name').fill(`e2e-${randomUUID().slice(0, 8)}`);
-	await page.getByTestId(`token-capability-${API_CAPABILITIES[0]}`).check();
-	await submitAndWait(page, 'token-create', '/admin/tokens');
-	await gotoAdmin(page, '/de/admin/tokens');
+	// "Widerrufen" beside its dates, the fullest credential row the console draws.
+	const { path } = await createApiClientViaAdmin(page, ['activity:read']);
+	await gotoAdmin(page, path);
+	await page.locator('[data-testid^="credential-revoke-"]').click();
 
-	const badge = page.locator('[data-testid^="token-state-"]').first();
+	const badge = page.locator('[data-testid^="credential-state-"]').first();
+	await expect(badge).toHaveText('Widerrufen');
 	await expect(badge).toBeVisible();
 	const box = await badge.boundingBox();
 	// One line of the 13.5px step with its padding is ~24px; two lines is ~44.

@@ -4,57 +4,18 @@ import { recordEvent } from '../audit/index';
 import { getConfig } from '../config/index';
 import { getDb } from '../db/instance';
 import { staffUser } from '../db/schema/index';
-import { clientIp } from '../http/client-ip';
 import { OAuthError } from '../oauth/errors';
-import {
-	recordTokenRefusal,
-	verifyAccessToken,
-	type GrantCaller,
-	type ServiceCaller
-} from '../oauth/tokens';
+import { recordTokenRefusal } from '../oauth/tokens';
 import { getOperation } from '../ops/index';
 import { OpError } from '../ops/errors';
 import { runOperation } from '../ops/run';
-import { consumeRateLimit, rateLimitKey } from '../ratelimit';
+import { authenticateApi } from './authenticate';
 import { matchRoute } from './bindings';
 import { decodeRequest, etagOf } from './decode';
-import { opProblem, routeProblem, type Problem } from './problem';
+import { opProblem, routeProblem } from './problem';
+import { insufficientScope, json, problemResponse, unauthorized } from './respond';
 
 const PREFIX = '/api/v2';
-
-/**
- * Every answer is built here and says `no-store`: the portal's `/api` subtree
- * is cacheable, and an authenticated answer must never inherit that.
- */
-function respond(
-	body: unknown,
-	status: number,
-	type: string,
-	headers: Record<string, string>
-): Response {
-	return new Response(JSON.stringify(body), {
-		status,
-		headers: { 'cache-control': 'no-store', 'content-type': type, ...headers }
-	});
-}
-
-const json = (body: unknown, status: number, headers: Record<string, string> = {}) =>
-	respond(body, status, 'application/json', headers);
-
-const problemResponse = (
-	{ status, body }: { status: number; body: Problem },
-	headers: Record<string, string> = {}
-) => respond(body, status, 'application/problem+json', headers);
-
-/** A 401 naming where to start (RFC 9728 §5.1), as `/mcp`'s does. */
-function unauthorized(error?: string): Response {
-	const { baseUrl } = getConfig();
-	const challenge = [`resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/api/v2"`];
-	if (error) challenge.unshift(`error="${error}"`);
-	return problemResponse(routeProblem('unauthorized', error), {
-		'www-authenticate': `Bearer ${challenge.join(', ')}`
-	});
-}
 
 /**
  * The path below `/api/v2`, read from the URL as written, each segment decoded
@@ -86,37 +47,9 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 	const config = getConfig();
 	const db = getDb();
 
-	const bearer = /^Bearer ([^ ]+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
-	if (!bearer) return unauthorized();
-
-	const caller = {
-		ip: clientIp(event) ?? undefined,
-		ua: request.headers.get('user-agent') ?? undefined
-	};
-	let who: GrantCaller | ServiceCaller;
-	try {
-		who = await verifyAccessToken(db, bearer, `${config.baseUrl}${PREFIX}`);
-	} catch (cause) {
-		if (!(cause instanceof OAuthError)) throw cause;
-		await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
-		return unauthorized('invalid_token');
-	}
-
-	// The same allowance as `/mcp`, in its own bucket. A grant is for one
-	// resource, so no grant draws on both. A principal's bucket is its own
-	// too: the limit follows who is calling, not which token it holds.
-	const limited = await consumeRateLimit(db, {
-		key:
-			who.kind === 'service'
-				? rateLimitKey('api2:service', who.principalId)
-				: rateLimitKey('api2:grant', who.grantId),
-		limit: config.mcp.rateLimitPerMinute,
-		windowSeconds: 60
-	});
-	if (!limited.allowed)
-		return problemResponse(routeProblem('rate-limited'), {
-			'retry-after': String(limited.retryAfterSeconds)
-		});
+	const authenticated = await authenticateApi(db, event);
+	if (authenticated instanceof Response) return authenticated;
+	const { who, bearer, caller } = authenticated;
 
 	// Disabled is a dead token, as at `/mcp`; the runner reads the person again.
 	// A principal has no person: `verifyAccessToken` has already refused a
@@ -216,11 +149,8 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 		) {
 			problem.body.field = upload.part;
 		}
-		// RFC 6750 §3.1: a client that lacks a scope is told which one.
 		if (cause.code === 'forbidden' && cause.scope !== undefined) {
-			return problemResponse(problem, {
-				'www-authenticate': `Bearer error="insufficient_scope", scope="${cause.scope}"`
-			});
+			return problemResponse(problem, insufficientScope(cause.scope));
 		}
 		return problemResponse(problem);
 	}

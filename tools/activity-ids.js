@@ -21,7 +21,7 @@ import { randomBytes } from 'node:crypto';
  * off).
  *
  * Shared with the application (src/lib/server/api/activity.ts), which refuses
- * to serve `/api/v1/activity` on ids this statement calls unfit: the question
+ * to serve `/api/v2/activity` on ids this statement calls unfit: the question
  * the operator's command asks and the one the reader asks must be the same
  * one, or the reader withholds a ledger the command calls sound. The snapshot's
  * `xmax` and not `pg_current_xact_id()`, because asking the latter of a
@@ -60,7 +60,7 @@ export const REBUILT_ACTION = 'activity_ids.rebuilt';
  * Re-derives every audit event's transaction id when the stored ids no longer
  * fit this database server.
  *
- * `/api/v1/activity` reads an event only once its id is below the oldest
+ * `/api/v2/activity` reads an event only once its id is below the oldest
  * running transaction, and resumes after the last id a consumer was given. The
  * ids are numbers from the server that wrote them. A dump restored into
  * another server, or a logical-replication move, keeps them while the new

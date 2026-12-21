@@ -75,7 +75,7 @@ refusal is recorded in the audit log.
 | `OIDC_CLIENT_ID` | yes | — | Confidential client id. |
 | `OIDC_CLIENT_SECRET` | yes | — | Confidential client secret. |
 | `OIDC_ADMIN_GROUP` | yes | — | Group whose members get the `admin` role. |
-| `OIDC_APPROVER_GROUP` | no | — | Group whose members get the `approver` role: they decide requests and edit content; access configuration, agreements, requesters, API tokens and clients, settings, the audit log and the company report stay with admins. Leave unset if you do not separate the two. |
+| `OIDC_APPROVER_GROUP` | no | — | Group whose members get the `approver` role: they decide requests and edit content; access configuration, agreements, requesters, API clients, settings, the audit log and the company report stay with admins. Leave unset if you do not separate the two. |
 | `OIDC_CONTRIBUTOR_GROUP` | no | — | Group whose members get the `contributor` role: they read the answer library and, through an agent when agents are enabled, report gaps. Besides the library they reach only their own Agents page and an agent's consent page. Leave unset if nobody needs it. |
 | `OIDC_GROUPS_CLAIM` | no | `groups` | Claim your IdP returns group memberships under. Entra ID uses `roles` for app roles. |
 | `OIDC_USERNAME_CLAIM` | no | `preferred_username` | Claim holding the sign-in name that SCIM's `userName` is matched against. Stored at every sign-in, so SCIM can reach someone who signed in before it was set up, though not a session from before the upgrade that added SCIM — see §15. |
@@ -117,12 +117,12 @@ refusal is recorded in the audit log.
 | `AUDIT_SINK_SYSLOG_CLIENT_KEY` | no | — | PEM private key for that client certificate. See §13. |
 | `AUDIT_SINK_SYSLOG_FACILITY` | no | `local0` | Syslog facility the messages claim. One of `user`, `daemon`, `auth`, `syslog`, `authpriv`, `ftp`, `local0`–`local7`. See §13. |
 | `AUDIT_SINK_SYSLOG_MAX_MESSAGE_BYTES` | no | `8192` | Largest single framed message, matching rsyslog's default. A row above it fails the batch rather than being truncated. See §13. |
-| `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v1` calls one token may make per minute — per token, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
+| `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v2` calls one API client or connected agent may make per minute, the activity feed and facts included — each, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
 | `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the MCP server (`/mcp`). Off, `/mcp` and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `API_ENABLED` is on. See "Agents and MCP". |
 | `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API, and lets API clients (service principals, registered under **API clients**) obtain tokens and call it. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
 | `SCIM_ENABLED` | no | `false` | Serves SCIM provisioning at `/auth/scim`, so your identity provider can switch staff off and on. Off, its paths answer 404. Independent of the two switches above. See §15. |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
-| `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute, through MCP or the JSON API. Between 1 and 60,000. |
+| `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute through MCP. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
 | `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. Forms sent without a staff session are capped at 64 KiB and 1,000 fields regardless. |
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
@@ -355,7 +355,7 @@ one more command before you start the app again:
 docker compose run --rm app tools/rebuild-activity-ids.js
 ```
 
-`/api/v1/activity` (§14) orders events by the number Postgres gave the
+`/api/v2/activity` (§14) orders events by the number Postgres gave the
 transaction that wrote each one. Those numbers count up per database server, and
 a dump or a replicated copy keeps the old server's numbers while the new server
 counts on from its own. When the new server's count is lower, none of the
@@ -367,7 +367,7 @@ which of the two it did. It needs only `DATABASE_URL`; from a checkout the same
 is `pnpm db:rebuild-activity-ids`.
 
 **If you forget.** The app checks the numbers when it starts, after its
-migrations, and again when `/api/v1/activity` is first asked. While they do not
+migrations, and again when `/api/v2/activity` is first asked. While they do not
 fit, it logs an error naming this command, and the endpoint answers `503` with
 the same explanation instead of a log with the restored events missing from it.
 Everything else keeps working. Run the command and the endpoint serves again; no
@@ -418,7 +418,7 @@ database you load into has itself been through a rebuild, the load stops at
 (`TRUNCATE audit_event_xid_generation`).
 
 **What an API consumer must do.** Every rebuild, forced or not, makes the
-cursors issued before it invalid: `/api/v1/activity` answers them with `400` and
+cursors issued before it invalid: `/api/v2/activity` answers them with `422` and
 a message saying to start again without a cursor, and the consumer does that.
 A backup also lacks the events written after it was taken, and their `seq`
 numbers are given to new events again, so a consumer holding events from before
@@ -476,9 +476,21 @@ SCIM (§15): set `SCIM_ENABLED=true`. After the upgrade, create a secret under
 **Sign-in** in the console, and give your identity provider that secret and the
 new address, `${BASE_URL}/auth/scim`. Until you have done both, deactivations
 do not arrive, so do it straight after the upgrade. An API token with the old
-`scim:write` permission no longer opens anything by it; revoke a token that had
-no other. If you consume the activity feed or the audit sink, expect the new
+`scim:write` permission no longer opens anything by it. If you consume the activity feed or the audit sink, expect the new
 actor type `scim` where these events used to say `api-token`.
+
+**Before upgrading to the version that replaces API tokens with API clients**
+(migrations `0054` and `0055`): every API token stops working, and so does
+`/api/v1`. The migration turns each token into an API client with the same name,
+permissions, labels and history, and **without a secret**. After the upgrade, add
+a static secret to each client under **API clients**, and give the integration
+that secret and the new address: `/api/v2/activity` instead of
+`/api/v1/activity`, `/api/v2/facts` instead of `/api/v1/facts`. A token that was
+revoked, expired, or held only `scim:write` becomes a disabled client. Cursors
+stay valid. Rejections changed shape: they are problem documents, with the reason
+in `detail` rather than `message`, and an unusable cursor, limit or pattern is
+`422` rather than `400`. `API_RATE_LIMIT_PER_MINUTE` now covers all of `/api/v2`,
+agents included, and `MCP_RATE_LIMIT_PER_MINUTE` only `/mcp`.
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
@@ -1930,58 +1942,59 @@ never matches. If a person's data was erased since, an event left out beside
 theirs can escape the check, so an empty answer on such a deployment is strong
 evidence rather than proof.
 
-## 14. The inbound API
+## 14. Activity and facts
 
-Always reachable, and useless without a credential. There is no environment
-variable that turns it on: `/api/v1/activity` exists in every deployment, and
-answers nothing until an administrator mints a token. Nothing is enabled by
-minting one either — a token only reads what the audit log already holds. The
-one variable this surface reads is `API_RATE_LIMIT_PER_MINUTE`, below, and it
-changes how hard a token may poll rather than what a token may see.
+Two endpoints of the API, `/api/v2/activity` and `/api/v2/facts`, serve
+integrations rather than content: a SIEM that reads what happened here, and a
+CRM that says which domains are customers. Both answer even while `API_ENABLED`
+is off, because that switch is the content API's (§16), and both are useless
+without a credential: they answer nothing until an administrator registers an
+**API client**. Only an API client may call them, never a person's agent.
 
-### Minting a token
+### Registering a client
 
-**API tokens** in the admin navigation, admin-only. An `activity:read` token
-reads the whole audit log, which is more than the audit page shows, so the
-surface that mints one is gated exactly as tightly as the surface that reads
-it — an approver sees neither.
+Under **API clients** in the console, admins only. A client with
+`activity:read` reads the whole audit log, which is more than the audit page
+shows, so the page that registers one is gated as tightly as that page.
 
-Give the token a name that says what holds it — the system, not the person —
-tick at least one capability, and optionally set an expiry. The credential is
-displayed **once**, on the page that creates it. It is hashed before it is
-stored and there is no way to recover or re-display it: a token somebody has
-lost is revoked and replaced, never recovered. Revoking is immediate and
-permanent; the row stays so the audit log's references to it keep resolving.
+Name the client after the system that holds it, not a person, and tick the
+scope it needs:
 
-There are three capabilities, and a token can do nothing outside them:
-
-| Capability | What it allows |
+| Scope | What it allows |
 | --- | --- |
-| `activity:read` | `GET /api/v1/activity`. Read-only. |
-| `facts:write` | `PUT` and `GET /api/v1/facts` — assert labels about a domain, and read back what a domain currently carries. There is no separate read capability. |
+| `activity:read` | `GET /api/v2/activity`. Read-only. |
+| `facts:write` | `PUT` and `GET /api/v2/facts`: report labels about a domain, and read back what a domain currently carries. There is no separate read scope. |
 
-A `facts:write` token carries one more thing: **the labels it may assert**,
-ticked on the same form. A token with no labels ticked can call the facts
-endpoint and change nothing. See *Labels and facts* below before you mint one.
+A client with `facts:write` carries one more thing: **the labels it may
+report**, ticked on the same form. With none ticked it can call the facts
+endpoint and change nothing. See *Labels and facts* below.
+
+Then add a credential on the client's page. Most SIEMs and CRMs can only send a
+fixed header: give them a **static secret** (`tcb_…`), sent as
+`Authorization: Bearer <secret>` on every call. A system that supports OAuth
+client credentials should use a client secret or a key instead (§16), which
+needs `API_ENABLED` or `MCP_ENABLED` for the token endpoint. A secret is shown
+**once** and stored as a digest; a lost one is replaced, never recovered.
+Revoking one, or disabling the client, takes effect on its next call.
 
 ### The rate limit
 
-One token may make `API_RATE_LIMIT_PER_MINUTE` authenticated calls a minute —
-120 unless you say otherwise, counted **per token** rather than per deployment.
-Past it every call answers `429`, with the seconds left in the window in a
-`Retry-After` header, which is what a client that backs off should read; the
-body names the same number for a person reading a log. The
-window is a fixed minute; only the budget is a setting.
+One client may make `API_RATE_LIMIT_PER_MINUTE` authenticated calls a minute
+across all of `/api/v2`, 120 unless you say otherwise, counted **per client**
+rather than per deployment. An agent's connection has the same allowance. Past
+it every call answers `429`, with the seconds left in the window in a
+`Retry-After` header. The window is a fixed minute; only the budget is a
+setting.
 
-The counter is one row in Postgres, keyed by a hash of the token id, so it
+The counter is one row in Postgres, keyed by a hash of the client's id, so it
 holds across replicas and across restarts rather than resetting per process on
-every deploy. It counts *authenticated* calls, not accepted ones: a token
-asking for something its capabilities do not cover is charged for the attempt.
+every deploy. It counts *authenticated* calls, not accepted ones: a client
+asking for something its scopes do not cover is charged for the attempt.
 
 **Raise it freely if your automation polls harder than that.** 120 is not a
 ceiling the mechanism imposes — that was measured, and one counter row sustained
 between several hundred and about 1,500 increments a second on a developer
-laptop, so the default spends well under 1% of what a single token's own counter
+laptop, so the default spends well under 1% of what a single client's own counter
 can serve. What the default bounds is the work an admitted call goes on to do,
 not the counting of it.
 
@@ -1990,22 +2003,22 @@ off, and the top of the range is where the counter row itself becomes the queue
 — a larger number could not be served anyway.
 
 One thing worth knowing before raising it a long way: because the counter is
-one row *per token*, concurrent calls on the **same** token serialise on that
+one row *per client*, concurrent calls by the **same** client serialise on that
 row. Against a single row, 16 callers at once still got through at about 1,500
 calls a second but each paid a p99 of ~45ms inside the limiter alone; at 64
-callers throughput fell and p99 passed half a second. Several tokens polling in
-parallel do not have this problem — they are different rows. One token driving
-heavy concurrency does, so prefer a token per consumer over one shared
-credential.
+callers throughput fell and p99 passed half a second. Several clients polling in
+parallel do not have this problem — they are different rows. One client driving
+heavy concurrency does, so register a client per consumer rather than sharing
+one.
 
-### `GET /api/v1/activity`
+### `GET /api/v2/activity`
 
 Authenticate with a bearer header. The scheme is case-insensitive, the
 credential is not:
 
 ```bash
-curl -sS https://trust.example.com/api/v1/activity \
-  -H "authorization: Bearer tc_XXXXXXXX_..."
+curl -sS https://trust.example.com/api/v2/activity \
+  -H "authorization: Bearer tcb_..."
 ```
 
 ```json
@@ -2031,12 +2044,12 @@ Three query parameters, all optional:
 - `cursor` — where to resume. Pass back the `cursor` from the previous
   response, verbatim. It is **opaque**: it encodes more than one value, it is
   not a sequence number, and a cursor you construct yourself is rejected with
-  400 rather than silently treated as "start from the beginning". A response
+  422 rather than silently treated as "start from the beginning". A response
   whose `events` is empty carries `cursor: null` — keep using the last cursor
   you were given.
   A cursor stops being valid when the operator restores the database from a
   backup or moves it to another server and its events are renumbered (§6). It
-  is then rejected with 400 and a message saying so: start again without one,
+  is then rejected with 422 and a message saying so: start again without one,
   and expect events you have already seen.
 - `action` — a prefix filter. `action=access_grant` matches
   `access_grant.created` and `access_grant.revoked`.
@@ -2045,13 +2058,14 @@ Three query parameters, all optional:
 
 Rejections are `401` for a credential that is missing, malformed, unknown,
 revoked or expired — deliberately one answer, because distinguishing them tells
-a caller which credentials nearly worked — `403` for a valid token without the
-capability, `400` for an unusable `cursor` or `limit`, and `429` when a token
+a caller which credentials nearly worked — `403` for a client without the
+scope, `422` for an unusable `cursor` or `limit`, and `429` when a client
 exceeds its per-minute budget — `API_RATE_LIMIT_PER_MINUTE`, 120 by default; see
-*The rate limit* above. `GET /api/v1/activity` also answers `503` while the
+*The rate limit* above. `GET /api/v2/activity` also answers `503` while the
 database has been restored or moved and the operator has not yet run the
 command in §6: nothing is wrong with the request, and it succeeds unchanged once
-they have. Responses are `no-store` and set no cookie.
+they have. Every rejection is a problem document, as everywhere in the API (§16), with
+the reason in `detail`. Responses are `no-store` and set no cookie.
 
 **An event is served once every transaction older than it has ended, on the
 whole Postgres server.** The feed serves only events written by transactions
@@ -2069,7 +2083,7 @@ WHERE backend_xid IS NOT NULL ORDER BY xact_start` names the oldest such
 transaction first, and `pg_prepared_xacts` lists prepared ones.
 
 **The contract is additive.** New action names appear whenever this product
-grows a feature, without a `/v2` and without warning. A consumer must ignore
+grows a feature, without a new API version and without warning. A consumer must ignore
 action names it does not recognise, and must not treat the set it saw on the
 day it was written as closed. Action names already in the log never change
 meaning, so a consumer that matches on the ones it cares about keeps working.
@@ -2084,7 +2098,8 @@ column tells you which one.
 
 `actorType` is one of `staff`, `staff-unresolved`, `requester`, `subscriber`,
 `system`, `api-token`, `service` and `scim`. A `scim` event was caused by your
-identity provider's SCIM client (§15). A `service` event was caused by a service
+identity provider's SCIM client (§15). `api-token` is on older events only: API
+tokens became API clients, which report as `service`. A `service` event was caused by a service
 principal, an integration registered in the console and calling `/api/v2`. The
 actor's id is not served, as no actor's is; in the ledger it is that principal's
 `service_principal.id`, and the credential it signed in with is kept beside it.
@@ -2106,7 +2121,7 @@ error description, which some directories fill with the account that was
 attempted.
 
 Those belong in your record and not in a third party's automation, so the audit
-row keeps them and the API projection drops them. **An `activity:read` token
+row keeps them and the API projection drops them. **An `activity:read` client
 therefore cannot enumerate your staff.** It still sees that a login was refused
 and why (`reason`, and the IdP's error *code*), which is what burst-alerting
 needs. Your own surfaces are unaffected: the admin audit page reads the full row
@@ -2132,22 +2147,22 @@ around rather than a habit.
 
 ### What read evidence lets you claim, and what it does not
 
-Every call is recorded, at one row per token per day: how many requests the
-token made, and the lowest and highest `seq` it was served. So **"which rows
-has this token seen?" is answerable** — the span covers them — and it is
-answerable for a token that has since been revoked, because the row outlives
+Every call is recorded, at one row per client per day: how many requests the
+client made, and the lowest and highest `seq` it was served. So **"which rows
+has this client seen?" is answerable** — the span covers them — and it is
+answerable for a client that has since been disabled, because the row outlives
 it.
 
 **"At what time, from what address, in which request?" is not.** There is no
 per-call record and no address anywhere in it, by the same choice that keeps
-`ip` out of the API's output. `last_used_at` on the token is coarsened to five
-minutes, so it answers "is this token still in use" and not "when exactly was
+`ip` out of the API's output. The client's last call is coarsened to five
+minutes, so it answers "is this client still in use" and not "when exactly was
 it used" — a deployment that needs per-call detail reads its reverse proxy's
 access log, which is where that evidence belongs and where it is already being
 written.
 
 The daily rows are ordinary operational data: they can be deleted, and nothing
-sweeps them today. They are bounded at one row per token per day, so a token
+sweeps them today. They are bounded at one row per client per day, so a client
 polling every minute for a year leaves 365 rows.
 
 ### Labels and facts
@@ -2163,28 +2178,28 @@ whole containment story in one sentence — the vocabulary is yours, and a
 compromised or misconfigured integration cannot extend it.
 
 A **fact** is one label asserted on one domain pattern: "`*.acme.example` is
-`customer`". Facts are written by tokens and never by staff. `/admin/facts`
-shows every fact currently held, which token asserted it and when, and offers
+`customer`". Facts are written by API clients and never by staff. `/admin/facts`
+shows every fact currently held, which client reported it and when, and offers
 one lever: **delete**. Staff may delete a fact because deleting narrows access,
 and without it a decommissioned integration's facts would stand forever with no
 way to issue a retracting call.
 
-A token asserts only the labels it was minted with. Ticking `customer` and not
+A client reports only the labels ticked on its page. Ticking `customer` and not
 `sanctioned` means a `PUT` naming `sanctioned` is refused with `422` — and,
-just as importantly, that the *absence* of `sanctioned` from a body that token
-sends retracts nothing. A CRM token that syncs an empty set cannot clear a
-label somebody else's token set.
+just as importantly, that the *absence* of `sanctioned` from a body that client
+sends retracts nothing. A CRM that syncs an empty set cannot clear a
+label another client set.
 
-### `PUT` and `GET /api/v1/facts`
+### `PUT` and `GET /api/v2/facts`
 
 The `PUT` body is the **complete** label set for one pattern. It is a
-declaration of state, not a diff: whatever the token controls and does not name
+declaration of state, not a diff: whatever the client controls and does not name
 is retracted, whatever it names is asserted, and labels outside its authority
 are left exactly as they were.
 
 ```bash
-curl -sS -X PUT https://trust.example.com/api/v1/facts \
-  -H "authorization: Bearer tc_XXXXXXXX_..." \
+curl -sS -X PUT https://trust.example.com/api/v2/facts \
+  -H "authorization: Bearer tcb_..." \
   -H "content-type: application/json" \
   -d '{"pattern": "*.acme.example", "labels": ["customer"]}'
 ```
@@ -2193,20 +2208,19 @@ curl -sS -X PUT https://trust.example.com/api/v1/facts \
 { "pattern": "*.acme.example", "labels": ["customer", "partner"] }
 ```
 
-The response is the full resulting set, **including labels this token does not
+The response is the full resulting set, **including labels this client does not
 control** — `partner` above was set by something else and is reported so the
-caller can see what it did not change. `GET /api/v1/facts?pattern=*.acme.example`
+caller can see what it did not change. `GET /api/v2/facts?pattern=*.acme.example`
 returns the same shape without writing.
 
-Rejections are `400` for a body that is not shaped right or a pattern that is
-not a legal rule pattern, and `422`, naming the key, for a label that does not
-exist or that this token may not assert. `422` rather than `400` because the
-request was understood perfectly — it asked for something it may not have, and
-a caller that cannot tell which of its labels was refused cannot fix its
+Rejections are `400` for a body that is not JSON and `422` for everything else:
+a body that is not shaped right, a pattern that is not a legal rule pattern, and
+a label that does not exist or that this client may not report. `detail` names
+the label, because a caller that cannot tell which one was refused cannot fix its
 configuration.
 
 Each assertion and each retraction writes its own audit event
-(`api.fact.asserted`, `api.fact.retracted`) attributed to the token, so
+(`api.fact.asserted`, `api.fact.retracted`) attributed to the client, so
 `activity:read` sees the fact traffic as it happens.
 
 ### The label-gated rule
@@ -2228,7 +2242,7 @@ it differs by direction:
 One sentence covers both: **retracting a label must never widen access.** If a
 rule that refuses is skipped because the system that knew the answer did not
 answer, silence has to mean "ask a person", not "let them in". A CRM that syncs
-an empty set by accident, or a token somebody stole, would otherwise be enough
+an empty set by accident, or a secret somebody stole, would otherwise be enough
 to open a door.
 
 When a label requirement changes a decision, the decision's audit event records
@@ -2245,26 +2259,26 @@ auto-approval. (Anything that carries an agreement, blanket or named document,
 still goes to a human regardless, which bounds the damage but does not remove
 it.)
 
-### What a `facts:write` token can reach
+### What a `facts:write` client can reach
 
 Less than "any domain", and the bound is structural rather than a setting.
 
 A fact decides nothing unless a rule refers to it, and a rule pattern is either
 an exact domain or one leading `*.` — there is no catch-all. `*` is not a legal
 pattern and neither is `*.com`-style hand-waving over a whole namespace you do
-not control. So a token can only affect domains **you have already written a
+not control. So a client can only affect domains **you have already written a
 rule for**, and it can only affect them with labels **an administrator ticked
-when minting it**. A stolen token cannot label a domain into existence.
+for it**. A stolen secret cannot label a domain into existence.
 
 Two things that bound does not cover, and you should know both:
 
 - **There is no public-suffix awareness.** `*.co.uk` is a syntactically valid
   pattern, and so is `*.com`. Nothing stops an administrator writing a rule
   against one, and a rule like that turns a per-customer label into a
-  per-country one. Read your rule list, not just your token list.
-- **A fact outlives the token that asserted it.** Revoking a token stops it
+  per-country one. Read your rule list, not just your client list.
+- **A fact outlives the client that reported it.** Disabling a client stops it
   writing; it does not retract what it already wrote. That is why
-  `/admin/facts` has a delete — after revoking a compromised token, go and look
+  `/admin/facts` has a delete — after disabling a compromised client, go and look
   at what it left behind.
 
 ### The pattern trap
@@ -2551,16 +2565,16 @@ library and report gaps, and no other tool is offered to it.
   holds for a change that waits as well: an agent that sends an out-of-date
   version gets `conflict`, not a queued request, and reads the record again
   before asking.
-- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute,
-  through MCP or the JSON API; each message of an MCP batch sent in one
+- **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute
+  through MCP, and `API_RATE_LIMIT_PER_MINUTE` through the JSON API; each message of an MCP batch sent in one
   request counts as one.
 
 ### The JSON API
 
 With `API_ENABLED=true`, the same operations are a REST API at
 `<BASE_URL>/api/v2`, for a script or a client that speaks HTTP rather than
-MCP. It is not `/api/v1`: that one serves integrations with API tokens (§14),
-and this one acts as a person.
+MCP. An agent calling it acts as its person; an API client (below) acts as
+itself.
 
 - **Connecting.** The same OAuth flow, with `resource=<BASE_URL>/api/v2`. A
   connection is for one of the two: a client that wants MCP and the JSON API
@@ -2618,7 +2632,7 @@ and this one acts as a person.
   `method-not-allowed` (with `Allow`), 409 `conflict` or `precondition`, 412
   `stale`, 413 `payload-too-large`, 415 `unsupported-media-type`, 422
   `invalid`, 428 `precondition-required` and 429 `rate-limited` past
-  `MCP_RATE_LIMIT_PER_MINUTE`. A client should key on `type`, which does not
+  `API_RATE_LIMIT_PER_MINUTE`, and 503 `unavailable` from the activity feed (§14). A client should key on `type`, which does not
   change. The 405 problem, with `Allow`, is for a method the API uses
   elsewhere but not on that path; a method it never uses (such as `PATCH`) is
   answered by the framework with a plain 405 and no problem document. No
@@ -2629,7 +2643,7 @@ and this one acts as a person.
 A script or a sync job that has no person to sign in can be registered as an
 **API client** instead, under **API clients** in the console (admins only). It
 acts as itself, not as a person, and the audit log names it by the name you gave
-it. Clients work only with **`API_ENABLED=true`**. With it off, `/api/v2`
+it. The scopes below need **`API_ENABLED=true`**: with it off, the content API
 answers 404, and the token request below is answered `unsupported_grant_type`
 while `MCP_ENABLED` is on; with both off, `/auth/oauth/token` itself answers 404. A
 client never reaches `/mcp`, whatever its scopes.
@@ -2645,6 +2659,9 @@ the credential it came from as well, which ends that credential's tokens for goo
 **Scopes.** A client acts within the scopes ticked on its page, and nothing
 else; its scopes are read again on every call, so removing one takes effect at
 once.
+
+A client may also hold `activity:read` and `facts:write`, which open the activity
+feed and facts and need no switch (§14).
 
 - `content:read` lists and reads the content types of "What an agent can do".
 - `content:write` creates, edits, translates and deletes them, and uploads
@@ -2676,6 +2693,12 @@ longer accepted.
   the client id, and a client whose secret is guessed at too often is refused
   for a while; a key, below, is not exposed to that, and is the better choice
   for anything that runs unattended.
+- **A static secret** (`tcb_…`) is for a system that can only send a fixed
+  header. It is sent as `Authorization: Bearer <secret>` on every call, with no
+  token request, and carries every scope the client holds. Like the client
+  secret it is shown once. Prefer one of the other two where the system supports
+  them: this one travels with every call and does not lapse unless you give it an
+  expiry.
 - **A public key** is pasted as a JWK (an RSA, EC or Ed25519 public key; no
   private key is ever sent here). The client signs a short assertion with the
   private key it keeps.

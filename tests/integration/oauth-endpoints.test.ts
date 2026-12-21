@@ -192,7 +192,13 @@ describe('metadata', () => {
 				'private_key_jwt'
 			],
 			token_endpoint_auth_signing_alg_values_supported: ['RS256', 'ES256', 'EdDSA'],
-			scopes_supported: ['content:read', 'content:write', 'content:publish'],
+			scopes_supported: [
+				'content:read',
+				'content:write',
+				'content:publish',
+				'activity:read',
+				'facts:write'
+			],
 			client_id_metadata_document_supported: true
 		});
 		expect(body).not.toHaveProperty('registration_endpoint');
@@ -582,6 +588,7 @@ describe('/auth/oauth/token: client credentials', () => {
 			name: 'CRM sync',
 			description: '',
 			scopes,
+			labelIds: [],
 			byStaffId: staffId
 		});
 		principals.push(id);

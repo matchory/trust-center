@@ -17,7 +17,8 @@ export type ProblemKind =
 	| 'payload-too-large'
 	| 'unsupported-media-type'
 	| 'method-not-allowed'
-	| 'malformed-body';
+	| 'malformed-body'
+	| 'unavailable';
 
 export const PROBLEM_STATUS: Record<ProblemKind, number> = {
 	'not-found': 404,
@@ -32,7 +33,8 @@ export const PROBLEM_STATUS: Record<ProblemKind, number> = {
 	'payload-too-large': 413,
 	'unsupported-media-type': 415,
 	'method-not-allowed': 405,
-	'malformed-body': 400
+	'malformed-body': 400,
+	unavailable: 503
 };
 
 const TITLE: Record<ProblemKind, string> = {
@@ -48,7 +50,8 @@ const TITLE: Record<ProblemKind, string> = {
 	'payload-too-large': 'Payload too large',
 	'unsupported-media-type': 'Unsupported media type',
 	'method-not-allowed': 'Method not allowed',
-	'malformed-body': 'Malformed body'
+	'malformed-body': 'Malformed body',
+	unavailable: 'Unavailable'
 };
 
 export interface Problem {
@@ -75,6 +78,11 @@ export function routeProblem(
 	detail?: string
 ): { status: number; body: Problem } {
 	return problem(kind, detail === undefined ? {} : { detail });
+}
+
+/** A client that lacks the scope an endpoint outside the operations needs. */
+export function scopeProblem(scope: Scope): { status: number; body: Problem } {
+	return problem('forbidden', { scope });
 }
 
 export function opProblem(error: OpError): { status: number; body: Problem } {

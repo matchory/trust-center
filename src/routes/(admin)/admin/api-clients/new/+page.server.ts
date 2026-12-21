@@ -1,6 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { type AdminActionFailure, invalidFail } from '#lib/server/admin/actions.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
+import { listLabels } from '#lib/server/access/labels.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { createPrincipal } from '#lib/server/service-principals/store.ts';
 import { requireAdmin } from '../guard';
@@ -11,7 +12,7 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals }) => {
 	requireAdmin(locals);
 
-	return { coverage: scopeCoverage() };
+	return { coverage: scopeCoverage(), labels: await listLabels(getDb()) };
 };
 
 export const actions: Actions = {

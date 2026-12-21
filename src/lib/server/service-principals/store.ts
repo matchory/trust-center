@@ -5,11 +5,20 @@ import type { Scope } from '../../scopes';
 import { tokenDigest } from '../api/token-format';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
-import { servicePrincipal, servicePrincipalCredential } from '../db/schema';
+import {
+	label,
+	servicePrincipal,
+	servicePrincipalCredential,
+	servicePrincipalLabel
+} from '../db/schema';
+import type { CredentialKind } from '../db/schema/service-principals';
 import type { PrincipalAlg } from './keys';
 
 /** Two, so a credential can be replaced without a moment of having none. */
 export const LIVE_CREDENTIAL_LIMIT = 2;
+
+/** What a static bearer secret starts with. */
+export const BEARER_SECRET_PREFIX = 'tcb_';
 
 const staffActor = (id: string) => ({ type: 'staff' as const, id });
 
@@ -26,7 +35,14 @@ export const liveCredential = (at: Date | SQL = sql`now()`) =>
 
 export async function createPrincipal(
 	db: Db,
-	input: { name: string; description: string; scopes: Scope[]; byStaffId: string }
+	input: {
+		name: string;
+		description: string;
+		scopes: Scope[];
+		/** Which labels `facts:write` may report (spec §5.3). Empty reports nothing. */
+		labelIds: string[];
+		byStaffId: string;
+	}
 ): Promise<{ id: string; clientId: string }> {
 	const clientId = 'tcp_' + randomBytes(16).toString('base64url');
 
@@ -42,12 +58,14 @@ export async function createPrincipal(
 			})
 			.returning({ id: servicePrincipal.id });
 
+		const labelIds = await setLabels(tx as unknown as Db, row!.id, input.labelIds);
+
 		await recordEvent(tx, {
 			action: 'service_principal.created',
 			actor: staffActor(input.byStaffId),
 			subjectType: 'service_principal',
 			subjectId: row!.id,
-			meta: { name: input.name, scopes: input.scopes }
+			meta: { name: input.name, scopes: input.scopes, labelIds }
 		});
 
 		return { id: row!.id, clientId };
@@ -56,7 +74,14 @@ export async function createPrincipal(
 
 export async function updatePrincipal(
 	db: Db,
-	input: { id: string; name: string; description: string; scopes: Scope[]; byStaffId: string }
+	input: {
+		id: string;
+		name: string;
+		description: string;
+		scopes: Scope[];
+		labelIds: string[];
+		byStaffId: string;
+	}
 ): Promise<boolean> {
 	return db.transaction(async (tx) => {
 		// Locked so `previousScopes` is the value this update replaces, not one a
@@ -77,7 +102,16 @@ export async function updatePrincipal(
 		const sameScopes =
 			current.scopes.length === new Set(input.scopes).size &&
 			input.scopes.every((scope) => current.scopes.includes(scope));
-		if (current.name === input.name && current.description === input.description && sameScopes) {
+		const labels = await principalLabelIds(tx as unknown as Db, input.id);
+		const sameLabels =
+			labels.length === new Set(input.labelIds).size &&
+			input.labelIds.every((id) => labels.includes(id));
+		if (
+			current.name === input.name &&
+			current.description === input.description &&
+			sameScopes &&
+			sameLabels
+		) {
 			return true;
 		}
 
@@ -91,12 +125,21 @@ export async function updatePrincipal(
 			})
 			.where(eq(servicePrincipal.id, input.id));
 
+		const labelIds = sameLabels
+			? labels
+			: await setLabels(tx as unknown as Db, input.id, input.labelIds);
+
 		await recordEvent(tx, {
 			action: 'service_principal.updated',
 			actor: staffActor(input.byStaffId),
 			subjectType: 'service_principal',
 			subjectId: input.id,
-			meta: { name: input.name, scopes: input.scopes, previousScopes: current.scopes }
+			meta: {
+				name: input.name,
+				scopes: input.scopes,
+				previousScopes: current.scopes,
+				labelIds
+			}
 		});
 
 		return true;
@@ -146,7 +189,7 @@ async function addCredential(
 	db: Db,
 	input: {
 		principalId: string;
-		kind: 'secret' | 'key';
+		kind: CredentialKind;
 		values: Partial<typeof servicePrincipalCredential.$inferInsert>;
 		expiresAt: Date | null;
 		byStaffId: string;
@@ -198,12 +241,21 @@ async function addCredential(
 /** The secret is returned once; only its SHA-256 is kept. */
 export async function addSecretCredential(
 	db: Db,
-	input: { principalId: string; expiresAt: Date | null; byStaffId: string }
+	input: {
+		principalId: string;
+		expiresAt: Date | null;
+		byStaffId: string;
+		/** `bearer` is presented on every call; `secret` only at the token endpoint. */
+		kind?: 'secret' | 'bearer';
+	}
 ): Promise<{ credentialId: string; secret: string } | 'limit' | null> {
-	const secret = 'tcs_' + randomBytes(32).toString('base64url');
+	const kind = input.kind ?? 'secret';
+	// Two prefixes, so neither can be presented as the other.
+	const secret =
+		(kind === 'bearer' ? BEARER_SECRET_PREFIX : 'tcs_') + randomBytes(32).toString('base64url');
 	const added = await addCredential(db, {
 		...input,
-		kind: 'secret',
+		kind,
 		values: { secretHash: tokenDigest(secret) }
 	});
 
@@ -310,5 +362,39 @@ export async function getPrincipal(db: Db, id: string) {
 	const [principal] = await db.select().from(servicePrincipal).where(eq(servicePrincipal.id, id));
 	if (!principal) return null;
 
-	return (await withCredentials(db, [principal]))[0]!;
+	const [labelIds, [withOwn]] = await Promise.all([
+		principalLabelIds(db, id),
+		withCredentials(db, [principal])
+	]);
+	return { ...withOwn!, labelIds };
+}
+
+/** The labels this client may report; read by the facts endpoint and the console. */
+export async function principalLabelIds(db: Db, principalId: string): Promise<string[]> {
+	const rows = await db
+		.select({ labelId: servicePrincipalLabel.labelId })
+		.from(servicePrincipalLabel)
+		.where(eq(servicePrincipalLabel.principalId, principalId));
+
+	return rows.map((row) => row.labelId);
+}
+
+/**
+ * Replaces the set and answers what was stored: a label deleted since the form
+ * was rendered is left out, which can only narrow what the client may report.
+ */
+async function setLabels(db: Db, principalId: string, labelIds: string[]): Promise<string[]> {
+	await db.delete(servicePrincipalLabel).where(eq(servicePrincipalLabel.principalId, principalId));
+	if (labelIds.length === 0) return [];
+
+	const existing = await db
+		.select({ labelId: label.id })
+		.from(label)
+		.where(inArray(label.id, labelIds))
+		.for('key share');
+	if (existing.length === 0) return [];
+	await db
+		.insert(servicePrincipalLabel)
+		.values(existing.map(({ labelId }) => ({ principalId, labelId })));
+	return existing.map(({ labelId }) => labelId);
 }

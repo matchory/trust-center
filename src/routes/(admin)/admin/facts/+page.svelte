@@ -29,7 +29,7 @@
 			id: fact.id,
 			pattern: fact.pattern,
 			label: fact.labelKey,
-			tokenName: fact.tokenName,
+			clientName: fact.clientName,
 			assertedAt: fact.assertedAt,
 			satisfiesNoRule: fact.satisfiesNoRule
 		}))
@@ -47,7 +47,7 @@
 		{rows}
 		{columns}
 		testIdPrefix="fact-row"
-		searchText={(row) => [row.pattern, row.label, row.tokenName].join(' ')}
+		searchText={(row) => [row.pattern, row.label, row.clientName].join(' ')}
 	>
 		{#snippet cell(row, key)}
 			{#if key === 'pattern'}
@@ -60,7 +60,7 @@
 			{:else if key === 'label'}
 				<span class="font-mono text-sm">{row.label}</span>
 			{:else if key === 'assertedBy'}
-				{row.tokenName}
+				{row.clientName}
 			{:else if key === 'assertedAt'}
 				{formatDay(row.assertedAt, data.locale)}
 			{:else if key === 'delete'}

@@ -38,6 +38,7 @@
 
 			<ApiClientScopes
 				coverage={data.coverage}
+				labels={data.labels}
 				error={form?.field === 'scopes' && form?.message === 'strong_unconfirmed'
 					? m.admin_api_client_strong_unconfirmed()
 					: null}

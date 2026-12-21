@@ -54,6 +54,7 @@ async function make(
 		name: 'CRM sync',
 		description: '',
 		scopes,
+		labelIds: [],
 		byStaffId: staff
 	});
 	created.push(id);
@@ -76,6 +77,7 @@ describe('service principals', () => {
 			name: 'Sync',
 			description: 'd',
 			scopes: ['content:read', 'content:write'],
+			labelIds: [],
 			byStaffId: staff
 		});
 		created.push(id);
@@ -85,7 +87,11 @@ describe('service principals', () => {
 		expect(event?.actorType).toBe('staff');
 		expect(event?.actorId).toBe(staff);
 		expect(event?.subjectType).toBe('service_principal');
-		expect(event?.meta).toEqual({ name: 'Sync', scopes: ['content:read', 'content:write'] });
+		expect(event?.meta).toEqual({
+			name: 'Sync',
+			scopes: ['content:read', 'content:write'],
+			labelIds: []
+		});
 	});
 
 	it('refuses a third live credential, and allows one after a revocation', async () => {
@@ -183,6 +189,7 @@ describe('service principals', () => {
 				name: 'Renamed',
 				description: 'x',
 				scopes: ['content:write'],
+				labelIds: [],
 				byStaffId: staff
 			})
 		).toBe(true);
@@ -190,7 +197,8 @@ describe('service principals', () => {
 		expect(event?.meta).toEqual({
 			name: 'Renamed',
 			scopes: ['content:write'],
-			previousScopes: ['content:read']
+			previousScopes: ['content:read'],
+			labelIds: []
 		});
 		expect((await getPrincipal(db, id))?.name).toBe('Renamed');
 	});
@@ -207,6 +215,7 @@ describe('service principals', () => {
 				name: 'CRM sync',
 				description: '',
 				scopes: ['content:write', 'content:read'],
+				labelIds: [],
 				byStaffId: staff
 			})
 		).toBe(true);
@@ -224,6 +233,7 @@ describe('service principals', () => {
 			name: 'CRM sync',
 			description: 'nightly',
 			scopes: ['content:read', 'content:write'],
+			labelIds: [],
 			byStaffId: staff
 		});
 		expect(await events(id, 'service_principal.updated')).toHaveLength(1);
@@ -232,7 +242,14 @@ describe('service principals', () => {
 	it('answers false and writes nothing for an unknown id', async () => {
 		const id = '00000000-0000-4000-8000-000000000001';
 		expect(
-			await updatePrincipal(db, { id, name: 'x', description: '', scopes: [], byStaffId: staff })
+			await updatePrincipal(db, {
+				id,
+				name: 'x',
+				description: '',
+				scopes: [],
+				labelIds: [],
+				byStaffId: staff
+			})
 		).toBe(false);
 		expect(await setPrincipalDisabled(db, { id, disabled: true, byStaffId: staff })).toBe(false);
 		expect(await events(id, 'service_principal.updated')).toHaveLength(0);

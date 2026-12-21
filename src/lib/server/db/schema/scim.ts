@@ -54,6 +54,6 @@ export const scimSecret = pgTable('scim_secret', {
 		.references(() => staffUser.id),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	revokedAt: timestamp('revoked_at', { withTimezone: true }),
-	// Coarsened to five minutes by the writer, as an API token's is.
+	// Coarsened to five minutes by the writer, as every `last_used_at` is.
 	lastUsedAt: timestamp('last_used_at', { withTimezone: true })
 });

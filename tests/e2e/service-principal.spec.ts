@@ -4,7 +4,7 @@ import { SignJWT } from 'jose';
 import { expect, test } from './fixtures';
 import { createControlGroup } from '../../src/lib/server/content/controls';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { apiToken, control, controlGroup, servicePrincipal } from '../../src/lib/server/db/schema';
+import { control, controlGroup, servicePrincipal } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 /**
@@ -201,13 +201,13 @@ test('a principal token cannot drive the console', async ({ request }) => {
 	// Same-origin, so the refusal is the missing session and not the
 	// cross-site form check.
 	const headers = { authorization: `Bearer ${token}`, origin: base(), accept: 'text/html' };
-	// By the names this case sends: other files register clients and mint
-	// tokens in parallel workers, so a table-wide count would race them.
+	// By the names this case sends: other files register clients in
+	// parallel workers, so a table-wide count would race them.
 	const name = `escalated-${randomUUID().slice(0, 8)}`;
 	const attempts: { path: string; form: Record<string, string> }[] = [
 		{ path: '/en/admin/api-clients/new?/create', form: { name, scopes: 'content:read' } },
-		{ path: '/en/admin/tokens?/mint', form: { name, capabilities: 'audit:read' } },
-		{ path: '/en/%61dmin/tokens?/mint', form: { name, capabilities: 'audit:read' } }
+		{ path: '/en/%61dmin/api-clients/new?/create', form: { name, scopes: 'content:read' } },
+		{ path: '/en/admin/settings/sign-in?/createSecret', form: {} }
 	];
 	for (const { path, form } of attempts) {
 		const response = await request.post(path, { headers, form, maxRedirects: 0 });
@@ -222,9 +222,6 @@ test('a principal token cannot drive the console', async ({ request }) => {
 			.select({ id: servicePrincipal.id })
 			.from(servicePrincipal)
 			.where(eq(servicePrincipal.name, name))
-	).toEqual([]);
-	expect(
-		await db.select({ id: apiToken.id }).from(apiToken).where(eq(apiToken.name, name))
 	).toEqual([]);
 });
 

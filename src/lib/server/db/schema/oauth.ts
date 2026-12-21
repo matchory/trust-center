@@ -105,7 +105,7 @@ export type OAuthTokenKind = (typeof OAUTH_TOKEN_KINDS)[number];
 
 /**
  * Authorization codes, access tokens and refresh tokens, stored as SHA-256
- * digests like `api_token.token_hash`: the token itself is never kept. A code
+ * digests: the token itself is never kept. A code
  * carries its PKCE challenge and redirect URI; `used_at` marks a code or a
  * rotated refresh token spent, which is how reuse is detected.
  */

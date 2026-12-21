@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { accessRequest, outboundEmail } from '../../src/lib/server/db/schema';
 import { awaitHydration } from './hydration';
 import type { Db } from '../../src/lib/server/db';
+import type { Scope } from '../../src/lib/scopes';
 
 /**
  * The dev IdP's fixture identity for this Playwright slot — `admin0`,
@@ -319,4 +320,39 @@ export async function draftVersion(page: Page): Promise<string> {
 	await awaitHydration(page);
 
 	return page.url();
+}
+
+/**
+ * An API client with one static secret, made through the console's own pages: a
+ * row inserted by a fixture would not prove the surface that creates it.
+ */
+export async function createApiClientViaAdmin(
+	page: Page,
+	scopes: Scope[],
+	options: { labelKeys?: string[]; expiresAt?: string; locale?: string } = {}
+): Promise<{ token: string; name: string; path: string }> {
+	await gotoAdmin(page, `/${options.locale ?? 'de'}/admin/api-clients/new`);
+
+	const name = `e2e-${randomUUID().slice(0, 8)}`;
+	await page.getByTestId('api-client-name').fill(name);
+	for (const scope of scopes) await page.getByTestId(`api-client-scope-${scope}`).check();
+	for (const key of options.labelKeys ?? []) {
+		await page.getByTestId(`api-client-label-${key}`).check();
+	}
+	await page.getByTestId('api-client-create').click();
+	await expect(page.getByTestId('api-client-id')).toBeVisible();
+	const path = new URL(page.url()).pathname;
+
+	// Reloaded, so the native form below is hydrated with its page.
+	await gotoAdmin(page, path);
+	await page.getByTestId('credential-kind-bearer').check();
+	if (options.expiresAt) {
+		await page.getByTestId('credential-secret-expires').fill(options.expiresAt);
+	}
+	await submitAndWait(page, 'credential-secret-add', path);
+
+	const token = (await page.getByTestId('credential-secret-value').innerText()).trim();
+	expect(token).toMatch(/^tcb_[A-Za-z0-9_-]{43}$/);
+
+	return { token, name, path };
 }

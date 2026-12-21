@@ -30,7 +30,8 @@ export type AuditActor =
 	// An inbound API token is neither `staff`, `requester` nor `system`, and
 	// attributing a token-caused decision to `system` would make "who approved
 	// this" unanswerable in precisely the case an auditor cares about (spec
-	// §8.1). The id is always an `api_token.id`.
+	// §8.1). The id is a `service_principal.id`: #163 made each token an API
+	// client that kept its id, and nothing writes this actor any more.
 	//
 	// D1 defines it and writes none: the read API publishes `actor.type` as a
 	// closed set (spec §7.2), so the set is complete before the interface goes

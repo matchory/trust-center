@@ -60,6 +60,12 @@ interface DynamicActionSite {
 	note: string;
 }
 
+/**
+ * Actions nothing writes any more. Their declarations stay: the log is
+ * append-only, and the activity feed still serves the events written under them.
+ */
+const HISTORIC = new Set(['api_token.created', 'api_token.revoked']);
+
 const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	{
 		file: 'src/lib/server/ops/content/categories.ts',
@@ -1075,8 +1081,9 @@ describe('audit meta keys are frozen per action name', () => {
 			}
 		}
 
-		const deadActions = Object.keys(META_KEYS).filter((action) => !emitted.has(action));
-		const deadKeys = Object.entries(META_KEYS).flatMap(([action, keys]) =>
+		const current = Object.entries(META_KEYS).filter(([action]) => !HISTORIC.has(action));
+		const deadActions = current.map(([action]) => action).filter((action) => !emitted.has(action));
+		const deadKeys = current.flatMap(([action, keys]) =>
 			keys
 				.filter((key) => !keysSeen.get(action)?.has(key))
 				.map((key) => `'${action}' declares '${key}', which nothing emits`)

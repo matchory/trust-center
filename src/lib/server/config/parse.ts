@@ -173,9 +173,9 @@ export interface AppConfig {
 	/** Directory holding the four faces the record PDF and the watermark embed. */
 	ndaFontDir: string;
 	/**
-	 * Authenticated `/api/v1` calls one token may make per minute. Per token,
-	 * not per deployment — the bucket is one `rate_limit` row per token
-	 * (inbound API spec §3.6).
+	 * Authenticated `/api/v2` calls one API client or agent connection may make
+	 * per minute, the activity feed and facts included. One `rate_limit` row
+	 * each, not per deployment (inbound API spec §3.6).
 	 */
 	apiRateLimitPerMinute: number;
 	/** The REST API at `/api/v2`; `enabled` gates it and its resource metadata. */

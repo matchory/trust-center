@@ -11,7 +11,6 @@ import { getConfig } from '../config';
 import {
 	accessGrant,
 	accessRequest,
-	apiToken,
 	servicePrincipal,
 	document,
 	documentTranslation,
@@ -41,7 +40,7 @@ import type { AuditEventRow } from './index';
  * exists to avoid. `queryEvents` itself is untouched — the ids are gathered in
  * memory from the page already in hand.
  *
- * Only five tables are read — `staff_user`, `requester`, `api_token`, `service_principal`,
+ * Only four tables are read — `staff_user`, `requester`, `service_principal` and
  * `document` — plus the two that resolve *through* to a requester. Every other
  * subject either carries its name in `meta`, frozen as it read on the day, or
  * has no name left to find: `audit-subject.ts` decides which, and this file only
@@ -174,13 +173,17 @@ async function probeStaff(db: Db, ids: Set<string>): Promise<AuditNames> {
 	return Object.fromEntries(rows.map((row) => [`staff:${row.id}`, named(row.email)]));
 }
 
+/**
+ * API tokens from before #163. Each became an API client that kept its id, so
+ * the events that name a token still resolve to the integration's name.
+ */
 async function probeTokens(db: Db, ids: Set<string>): Promise<AuditNames> {
 	if (empty(ids)) return {};
 
 	const rows = await db
-		.select({ id: apiToken.id, name: apiToken.name })
-		.from(apiToken)
-		.where(inArray(apiToken.id, [...ids]));
+		.select({ id: servicePrincipal.id, name: servicePrincipal.name })
+		.from(servicePrincipal)
+		.where(inArray(servicePrincipal.id, [...ids]));
 
 	return Object.fromEntries(rows.map((row) => [`api_token:${row.id}`, named(row.name)]));
 }

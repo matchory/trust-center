@@ -2,7 +2,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { domainLabel, label } from '../db/schema';
 import { recordEvent } from '../audit';
 import { labelsByKey } from '../access/labels';
-import { tokenLabelIds } from './tokens';
+import { principalLabelIds } from '../service-principals/store';
 import type { Db } from '../db';
 
 /** A key no `label` row carries. Spec §4: never an implicit create. */
@@ -13,13 +13,13 @@ export class UnknownLabel extends Error {
 }
 
 /**
- * A key that exists but is outside this token's authority (spec §5.3, Ruling B
+ * A key that exists but is outside this client's authority (spec §5.3, Ruling B
  * in the D2 plan). Refused rather than ignored: a silently dropped label leaves
  * a CRM believing it set something it did not.
  */
 export class LabelNotPermitted extends Error {
 	constructor(readonly key: string) {
-		super(`label not permitted for this token: ${key}`);
+		super(`label not permitted for this client: ${key}`);
 	}
 }
 
@@ -46,15 +46,20 @@ export async function readFacts(db: Db, pattern: string): Promise<FactSet> {
  * set for the pattern, so a CRM syncs state rather than computing a diff
  * against a view of us it would have to maintain.
  *
- * Bounded by the token's authority in both directions (spec §5.3). Labels the
+ * Bounded by the client's authority in both directions (spec §5.3). Labels the
  * caller did not name and cannot assert are left standing — without that bound
- * a `customer`-scoped token would silently retract `partner` on every sync. The
+ * a `customer`-scoped client would silently retract `partner` on every sync. The
  * response reports the full resulting set, so the caller sees what it did not
  * control.
  */
 export async function assertFacts(
 	db: Db,
-	input: { tokenId: string; pattern: string; labelKeys: readonly string[] }
+	input: {
+		principalId: string;
+		credentialId: string;
+		pattern: string;
+		labelKeys: readonly string[];
+	}
 ): Promise<FactSet> {
 	const requested = [...new Set(input.labelKeys)];
 	const known = await labelsByKey(db, requested);
@@ -63,7 +68,7 @@ export async function assertFacts(
 		if (!known.has(key)) throw new UnknownLabel(key);
 	}
 
-	const authority = new Set(await tokenLabelIds(db, input.tokenId));
+	const authority = new Set(await principalLabelIds(db, input.principalId));
 	for (const key of requested) {
 		if (!authority.has(known.get(key)!)) throw new LabelNotPermitted(key);
 	}
@@ -89,7 +94,7 @@ export async function assertFacts(
 		for (const [key, id] of known) keyOf.set(id, key);
 
 		const toInsert = [...requestedIds].filter((id) => !held.has(id));
-		// Only within the authority: a label the token cannot assert is not
+		// Only within the authority: a label the client cannot assert is not
 		// retracted by its absence from the body.
 		const removed = [...held].filter((id) => authority.has(id) && !requestedIds.has(id));
 
@@ -103,11 +108,11 @@ export async function assertFacts(
 		// transition, and must not be narrated as one.
 		//
 		// `toInsert` skips labels already held, so `asserted_by` freezes at
-		// whichever token first asserted a label — it is never updated when a
-		// different authorised token later re-asserts the same label. That is
+		// whichever client first asserted a label — it is never updated when a
+		// different authorised client later re-asserts the same label. That is
 		// deliberate: authority is per label, not per asserter, and scoping
-		// retraction to the original asserting token would strand a fact the
-		// moment that token is rotated. The column is provenance-of-origin
+		// retraction to the original asserting client would strand a fact the
+		// moment that client is replaced. The column is provenance-of-origin
 		// only; the audit log (`api.fact.asserted`/`.retracted` by `actorId`)
 		// is the authority for who asserted a label most recently.
 		const added =
@@ -118,7 +123,7 @@ export async function assertFacts(
 							toInsert.map((labelId) => ({
 								pattern: input.pattern,
 								labelId,
-								assertedBy: input.tokenId
+								assertedBy: input.principalId
 							}))
 						)
 						.onConflictDoNothing({ target: [domainLabel.pattern, domainLabel.labelId] })
@@ -157,7 +162,7 @@ export async function assertFacts(
 	for (const labelId of changes.added) {
 		await recordEvent(db, {
 			action: 'api.fact.asserted',
-			actor: { type: 'api-token', id: input.tokenId },
+			actor: { type: 'service', id: input.principalId, credentialId: input.credentialId },
 			subjectType: 'label',
 			subjectId: labelId,
 			meta: { pattern: input.pattern, label: changes.keyOf.get(labelId) }
@@ -167,7 +172,7 @@ export async function assertFacts(
 	for (const labelId of changes.removed) {
 		await recordEvent(db, {
 			action: 'api.fact.retracted',
-			actor: { type: 'api-token', id: input.tokenId },
+			actor: { type: 'service', id: input.principalId, credentialId: input.credentialId },
 			subjectType: 'label',
 			subjectId: labelId,
 			meta: { pattern: input.pattern, label: changes.keyOf.get(labelId) }

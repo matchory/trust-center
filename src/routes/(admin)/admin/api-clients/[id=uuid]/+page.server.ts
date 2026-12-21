@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { type AdminActionFailure, invalidFail } from '#lib/server/admin/actions.ts';
 import { isScope } from '#lib/scopes.ts';
+import { listLabels } from '#lib/server/access/labels.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
@@ -27,6 +28,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	return {
 		apiEnabled: getConfig().api.enabled,
 		coverage: scopeCoverage(),
+		labels: await listLabels(getDb()),
 		principal: {
 			id: principal.id,
 			name: principal.name,
@@ -35,6 +37,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			// Stored as text; the check constraint keeps it to known scopes, and the
 			// filter keeps the type honest for a scope a later release retires.
 			scopes: principal.scopes.filter(isScope),
+			labelIds: principal.labelIds,
 			disabled: principal.disabledAt !== null,
 			lastCallAt: principal.lastUsedAt,
 			credentials: principal.credentials
@@ -93,8 +96,7 @@ export const actions: Actions = {
 	},
 
 	/**
-	 * A plain native POST from the page, never `use:enhance`, for the reason
-	 * `mint` in /admin/tokens records: the secret exists in this response body
+	 * A plain native POST from the page, never `use:enhance`, because the secret exists in this response body
 	 * and nowhere else, and "I have stored it" is a real navigation to the clean
 	 * address, which an enhanced form (whose URL is already clean) cannot make.
 	 * A refusal renders this page again with the field named, no JavaScript
@@ -104,6 +106,7 @@ export const actions: Actions = {
 		const staff = requireAdmin(locals);
 
 		const form = await request.formData();
+		const kind = form.get('kind') === 'bearer' ? 'bearer' : 'secret';
 		const expiresAt = readExpiry(form.get('expiresAt'));
 		// `message` says which of the two forms carries the date, because both
 		// name the field and the page marks the one that was posted.
@@ -114,6 +117,7 @@ export const actions: Actions = {
 		// Records its own event, with the credential's id and never the secret.
 		const added = await addSecretCredential(getDb(), {
 			principalId: params.id,
+			kind,
 			expiresAt,
 			byStaffId: staff.id
 		});
@@ -126,7 +130,7 @@ export const actions: Actions = {
 			return fail<AdminActionFailure>(400, { field: 'secret', message: 'limit' });
 
 		// Returned to the page, never persisted and never logged.
-		return { secret: added.secret };
+		return { secret: added.secret, kind };
 	},
 
 	addKey: async ({ request, locals, params }) => {

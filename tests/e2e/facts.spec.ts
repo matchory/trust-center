@@ -3,9 +3,8 @@ import { expect, test, type Page } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessRequest, outboundEmail } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { createApiClientViaAdmin, gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import { awaitHydration } from '../helpers/hydration';
-import type { ApiCapability } from '../../src/lib/api-types';
 
 // The suite's own disposable database (tests/setup/e2e-db.ts), shared by every
 // spec file for the whole run.
@@ -26,41 +25,6 @@ test.afterAll(async () => {
 });
 
 /**
- * The only way a token comes into existence — see `api.spec.ts`'s copy of this
- * for why it drives the real form rather than a fixture insert. Duplicated
- * rather than imported: Playwright refuses to let one spec file import
- * another, and this file additionally needs to check label checkboxes the
- * activity-only mint never exercises.
- */
-async function mintTokenViaAdmin(
-	page: Page,
-	capabilities: ApiCapability[],
-	labelKeys: string[] = []
-): Promise<string> {
-	await gotoAdmin(page, '/de/admin/tokens/new');
-
-	await page.getByTestId('token-name').fill(`e2e-${randomUUID().slice(0, 8)}`);
-	for (const capability of capabilities) {
-		await page.getByTestId(`token-capability-${capability}`).check();
-	}
-	for (const key of labelKeys) {
-		await page.getByTestId(`token-label-${key}`).check();
-	}
-	// `/admin/tokens`, not `/admin/tokens/new`: the form posts to the *list*
-	// route's `mint` (spec §9.7), so the response carrying the secret comes back
-	// from `/de/admin/tokens?/mint`. Every id above is unchanged — the move was
-	// always going to alter the URL and nothing else. `api.spec.ts` carries the
-	// same line for the same reason; the duplication is the one this file's own
-	// header explains.
-	await submitAndWait(page, 'token-create', '/admin/tokens');
-
-	const token = (await page.getByTestId('token-value').innerText()).trim();
-	expect(token).toMatch(/^tc_[A-Z2-7]{8}_[A-Z2-7]{52}$/);
-
-	return token;
-}
-
-/**
  * An operator creates a label through `/admin/labels` and returns its key. The
  * key is what both the rule form's label picker and the token form's label
  * checkboxes are addressed by (their option text and test id respectively), so
@@ -76,7 +40,7 @@ async function createLabelViaAdmin(page: Page, key: string): Promise<void> {
  * A requester at `domain` asks for everything available and verifies by the
  * queued magic link, returning the request's final status. Modelled on
  * `seedRequestForAgreement` in `tests/helpers/admin.ts`, which cannot be
- * imported here for the same reason `mintTokenViaAdmin` cannot: it seeds a
+ * imported here for the same reason that helper does not serve: it seeds a
  * request against an *unmatched* domain by design, and this file needs the
  * opposite — a domain a rule is written for.
  */
@@ -154,10 +118,10 @@ test('a labelled domain auto-approves, and the same domain without the label doe
 	await submitAndWait(page, 'rule-create', '/admin/rules/new');
 
 	// 3. An operator mints a facts:write token scoped to that label.
-	const token = await mintTokenViaAdmin(page, ['facts:write'], [labelKey]);
+	const { token } = await createApiClientViaAdmin(page, ['facts:write'], { labelKeys: [labelKey] });
 
 	// 4. The CRM asserts the label.
-	const asserted = await request.put('/api/v1/facts', {
+	const asserted = await request.put('/api/v2/facts', {
 		headers: { authorization: `Bearer ${token}` },
 		data: { pattern: domain, labels: [labelKey] }
 	});
@@ -171,7 +135,7 @@ test('a labelled domain auto-approves, and the same domain without the label doe
 	// same domain's next requester reaches review instead (spec §6.1) — the
 	// case that proves the label decided anything, not just that the rule
 	// fires regardless of it.
-	const retracted = await request.put('/api/v1/facts', {
+	const retracted = await request.put('/api/v2/facts', {
 		headers: { authorization: `Bearer ${token}` },
 		data: { pattern: domain, labels: [] }
 	});
@@ -193,9 +157,9 @@ test('refuses a label the token may not assert', async ({ page, request }) => {
 
 	// Scoped to `ownKey` only, so `otherKey` — a real label, just outside this
 	// token's authority — is the case Ruling B refuses.
-	const token = await mintTokenViaAdmin(page, ['facts:write'], [ownKey]);
+	const { token } = await createApiClientViaAdmin(page, ['facts:write'], { labelKeys: [ownKey] });
 
-	const response = await request.put('/api/v1/facts', {
+	const response = await request.put('/api/v2/facts', {
 		headers: { authorization: `Bearer ${token}` },
 		data: { pattern: `${stamp}.example`, labels: [otherKey] }
 	});
@@ -203,13 +167,13 @@ test('refuses a label the token may not assert', async ({ page, request }) => {
 	expect(response.status()).toBe(422);
 	// A caller that cannot tell which label was refused cannot fix its
 	// configuration — the response names the key.
-	expect((await response.json()).message).toContain(otherKey);
+	expect((await response.json()).detail).toContain(otherKey);
 
 	// The refusal must not have written anything either (assertFacts checks
 	// authority before its transaction) — read the domain's set back with the
 	// same token, which GET accepts since it only checks the facts:write
 	// capability, not per-label authority.
-	const read = await request.get(`/api/v1/facts?pattern=${stamp}.example`, {
+	const read = await request.get(`/api/v2/facts?pattern=${stamp}.example`, {
 		headers: { authorization: `Bearer ${token}` }
 	});
 	expect(await read.json()).toMatchObject({ labels: [] });
@@ -221,7 +185,7 @@ test('refuses a pattern longer than a DNS name', async ({ page, request }) => {
 	const stamp = randomUUID().slice(0, 8);
 	const key = `len-${stamp}`;
 	await createLabelViaAdmin(page, key);
-	const token = await mintTokenViaAdmin(page, ['facts:write'], [key]);
+	const { token } = await createApiClientViaAdmin(page, ['facts:write'], { labelKeys: [key] });
 
 	// `RULE_PATTERN` bounds the shape and not the size, and this pattern
 	// satisfies it: length is the only thing refusing it. Unbounded, a
@@ -229,19 +193,19 @@ test('refuses a pattern longer than a DNS name', async ({ page, request }) => {
 	// which the console's facts page lists whole; and `labelIdsForDomain`
 	// looks up nothing for a domain past this length on the strength of no
 	// stored pattern being longer.
-	const response = await request.put('/api/v1/facts', {
+	const response = await request.put('/api/v2/facts', {
 		headers: { authorization: `Bearer ${token}` },
 		data: { pattern: `${'a'.repeat(260)}.example`, labels: [key] }
 	});
 
-	expect(response.status()).toBe(400);
+	expect(response.status()).toBe(422);
 });
 
 test('refuses a facts call from an activity:read token', async ({ page, request }) => {
 	await signInAsAdmin(page);
-	const token = await mintTokenViaAdmin(page, ['activity:read']);
+	const { token } = await createApiClientViaAdmin(page, ['activity:read']);
 
-	const response = await request.put('/api/v1/facts', {
+	const response = await request.put('/api/v2/facts', {
 		headers: { authorization: `Bearer ${token}` },
 		data: { pattern: 'acme.example', labels: [] }
 	});

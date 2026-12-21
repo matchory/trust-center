@@ -6,16 +6,17 @@ import { afterAll, beforeAll, describe, it } from 'vitest';
 import * as schema from '../../src/lib/server/db/schema';
 import { readActivity, serializeActivityPage } from '../../src/lib/server/api/activity';
 import { recordRead } from '../../src/lib/server/api/reads';
-import { createToken, resolveToken, touchToken } from '../../src/lib/server/api/tokens';
+import { verifyAccessToken } from '../../src/lib/server/oauth/tokens';
 import { consumeRateLimit, rateLimitKey } from '../../src/lib/server/ratelimit';
+import { createApiClient } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 import type { ActivityCursor } from '../../src/lib/server/api/activity';
 import type { Db } from '../../src/lib/server/db';
 
 /**
- * What one request the API rate limit *admits* on `/api/v1/activity` costs —
+ * What one request the API rate limit *admits* on `/api/v2/activity` costs —
  * backlog item `ACTIVITY-COST`. `ratelimit.bench.ts` measured the limiter and
- * stopped there; at the default 120 calls/minute and `limit=500`, one token may
+ * stopped there; at the default 120 calls/minute and `limit=500`, one client may
  * pull 60,000 audit rows a minute, and this is where that expense lives.
  *
  * Not a test, for the reason `ratelimit.bench.ts` gives. Run it by hand:
@@ -23,8 +24,8 @@ import type { Db } from '../../src/lib/server/db';
  *   pnpm bench tests/bench/activity.bench.ts
  *
  * The request is the route's own sequence, called directly rather than over
- * HTTP so the number is the database's and not the adapter's: `resolveToken`,
- * `consumeRateLimit`, `touchToken` (what `requireToken` does), then
+ * HTTP so the number is the database's and not the adapter's: `verifyAccessToken`
+ * and `consumeRateLimit` (what `authenticateApi` does), then
  * `readActivity`, `recordRead` and `serializeActivityPage`.
  *
  * Measured at three ledger sizes. The expectation to check is that a page's
@@ -43,7 +44,7 @@ const CALLS = 40;
 
 let url: string;
 let presented: string;
-let tokenId: string;
+let clientId: string;
 let close: () => Promise<void>;
 let db: Db;
 
@@ -68,17 +69,16 @@ function percentile(sorted: number[], p: number): number {
 
 /** The handler's sequence, minus HTTP. Returns the number of rows served. */
 async function request(target: Db, cursor: ActivityCursor | null): Promise<number> {
-	const token = await resolveToken(target, presented);
-	if (!token) throw new Error('bench token did not resolve');
+	const client = await verifyAccessToken(target, presented, 'https://trust.example.com/api/v2');
+	if (client.kind !== 'service') throw new Error('bench secret did not resolve');
 	await consumeRateLimit(target, {
-		key: rateLimitKey('api', token.id),
+		key: rateLimitKey('api2:service', client.principalId),
 		// Far above the sweep, so every call takes the admitted path.
 		limit: 10_000_000,
 		windowSeconds: 60
 	});
-	await touchToken(target, token.id);
 	const page = await readActivity(target, { cursor, limit: LIMIT });
-	await recordRead(target, { tokenId: token.id, events: page.events });
+	await recordRead(target, { principalId: client.principalId, events: page.events });
 	serializeActivityPage(page);
 	return page.events.length;
 }
@@ -94,7 +94,7 @@ async function measure(
 	let rows = 0;
 	let issued = 0;
 
-	// One discarded call per connection: plan cache and the token row.
+	// One discarded call per connection: plan cache and the client row.
 	await Promise.all(
 		Array.from({ length: options.concurrency }, () => request(target, options.cursor))
 	);
@@ -189,20 +189,18 @@ beforeAll(async () => {
 	const value = process.env.TEST_DATABASE_URL;
 	if (!value) throw new Error('TEST_DATABASE_URL is unset — the pg globalSetup did not run');
 	url = value;
-	const client = postgres(url, { max: 2 });
-	db = drizzle(client, { schema }) as unknown as Db;
-	close = () => client.end();
+	const connection = postgres(url, { max: 2 });
+	db = drizzle(connection, { schema }) as unknown as Db;
+	close = () => connection.end();
 
 	const staffId = await seedStaff(db);
-	const minted = await createToken(db, {
+	const client = await createApiClient(db, {
 		name: 'activity bench',
-		capabilities: ['activity:read'],
-		expiresAt: null,
-		staffId,
-		labelIds: []
+		scopes: ['activity:read'],
+		staffId
 	});
-	presented = minted.token;
-	tokenId = minted.id;
+	presented = client.secret;
+	clientId = client.principalId;
 });
 
 afterAll(async () => {
@@ -230,7 +228,7 @@ afterAll(async () => {
 	await close();
 });
 
-describe('/api/v1/activity cost at limit=500', () => {
+describe('/api/v2/activity cost at limit=500', () => {
 	it('records the host it ran on', async () => {
 		const [row] = await db.execute<{ version: string }>(sql`select version() as version`);
 		console.log('');
@@ -239,7 +237,7 @@ describe('/api/v1/activity cost at limit=500', () => {
 		console.log(`cpu         ${cpus()[0]?.model ?? 'unknown'} × ${cpus().length}`);
 		console.log(`memory      ${(totalmem() / 1024 ** 3).toFixed(0)} GiB`);
 		console.log(`postgres    ${row?.version ?? 'unknown'}`);
-		console.log(`token       ${tokenId}`);
+		console.log(`client      ${clientId}`);
 		console.log('');
 	});
 
@@ -261,7 +259,7 @@ describe('/api/v1/activity cost at limit=500', () => {
 				calls: CALLS,
 				cursor: await cursorAt(1)
 			});
-			// Several tokens at once, each within its own budget: the database
+			// Several clients at once, each within its own budget: the database
 			// is shared, the limit is not.
 			await measure('first page', ledger, { concurrency: 8, calls: CALLS * 2, cursor: null });
 

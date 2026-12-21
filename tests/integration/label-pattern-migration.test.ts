@@ -101,7 +101,7 @@ describe('normalising domain_label.pattern', () => {
 			SELECT l.key, d.pattern, t.name AS token
 			FROM domain_label d
 			JOIN label l ON l.id = d.label_id
-			JOIN api_token t ON t.id = d.asserted_by
+			JOIN service_principal t ON t.id = d.asserted_by
 			ORDER BY d.pattern, l.key
 		`)) as unknown as { key: string; pattern: string; token: string }[];
 		expect([...rows]).toEqual([

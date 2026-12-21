@@ -209,7 +209,7 @@ export async function authenticateClient(
 	await Promise.all(
 		keys.map((key) => refundRateLimit(db, { key, windowSeconds: WINDOW_S, cost: 1 }))
 	);
-	// Coarsened to five minutes, as `api_token.last_used_at` is, in one
+	// Coarsened to five minutes, as every `last_used_at` is, in one
 	// statement with the window in the predicate.
 	await db
 		.update(servicePrincipalCredential)

@@ -5,8 +5,6 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
 	accessRule,
-	apiToken,
-	apiTokenLabel,
 	auditEvent,
 	document as documentTable,
 	documentCategory,
@@ -17,9 +15,9 @@ import { domainScopeWidens } from '../../src/lib/server/nda/acceptance';
 import { submitRequest } from '../../src/lib/server/access/requests';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { assertFacts } from '../../src/lib/server/api/facts';
-import { createToken } from '../../src/lib/server/api/tokens';
 import { createLabel } from '../../src/lib/server/access/labels';
 import { grantTiers } from '../../src/lib/server/access/scope';
+import { createApiClient, deleteApiClients } from '../helpers/api-client';
 import { seedRule, seedStaff } from '../setup/fixtures';
 
 let db: Db;
@@ -49,32 +47,31 @@ beforeAll(async () => {
 	docId = doc!.id;
 });
 
-// Labels and tokens this file creates, so cleanup can delete exactly those
-// rows instead of every row in the table. An unscoped `api_token` delete here
-// would 23503 the moment another file's leftover `api_token` row still has a
-// child in `api_token_read` (no cascade) — see api-reads.test.ts, which
+// Labels and clients this file creates, so cleanup can delete exactly those
+// rows instead of every row in the table. An unscoped delete here
+// would 23503 the moment another file's leftover client still has a child row
+// (nothing about a principal cascades) — see api-reads.test.ts, which
 // creates such rows and relies on file-run order to never collide with this
 // wholesale delete. Scoping by id makes that collision impossible instead of
 // merely unlikely.
 const createdLabelIds: string[] = [];
-const createdTokenIds: string[] = [];
+const createdClientIds: string[] = [];
 
-/** Deletes exactly the labels/tokens (and their `domain_label`/`api_token_label`
+/** Deletes exactly the labels/clients (and their `domain_label`/`service_principal_label`
  * rows) this file has created so far, then clears the tracking arrays. Children
  * before parents. */
 async function cleanupCreated(): Promise<void> {
 	if (createdLabelIds.length) {
 		await db.delete(domainLabel).where(inArray(domainLabel.labelId, createdLabelIds));
 	}
-	if (createdTokenIds.length) {
-		await db.delete(apiTokenLabel).where(inArray(apiTokenLabel.tokenId, createdTokenIds));
-		await db.delete(apiToken).where(inArray(apiToken.id, createdTokenIds));
+	if (createdClientIds.length) {
+		await deleteApiClients(db, createdClientIds);
 	}
 	if (createdLabelIds.length) {
 		await db.delete(label).where(inArray(label.id, createdLabelIds));
 	}
 	createdLabelIds.length = 0;
-	createdTokenIds.length = 0;
+	createdClientIds.length = 0;
 }
 
 afterAll(async () => {
@@ -108,17 +105,11 @@ describe('the acceptance path is label-blind (spec §5.6)', () => {
 			.returning({ id: label.id });
 		createdLabelIds.push(labelRow!.id);
 
-		const [token] = await db
-			.insert(apiToken)
-			.values({
-				name: 'crm',
-				lookup: `l-${randomUUID()}`,
-				tokenHash: 'x'.repeat(64),
-				capabilities: ['facts:write'],
-				createdBy: await seedStaff(db)
-			})
-			.returning({ id: apiToken.id });
-		createdTokenIds.push(token!.id);
+		const client = await createApiClient(db, {
+			scopes: ['facts:write'],
+			staffId: await seedStaff(db)
+		});
+		createdClientIds.push(client.principalId);
 
 		await db.insert(accessRule).values({
 			pattern: domain,
@@ -127,7 +118,7 @@ describe('the acceptance path is label-blind (spec §5.6)', () => {
 		});
 		await db
 			.insert(domainLabel)
-			.values({ pattern: domain, labelId: labelRow!.id, assertedBy: token!.id });
+			.values({ pattern: domain, labelId: labelRow!.id, assertedBy: client.principalId });
 
 		// The label is asserted and the rule matches — decideFromRules would
 		// auto-approve. The acceptance path must still see nothing to widen.
@@ -143,7 +134,7 @@ describe('the acceptance path is label-blind (spec §5.6)', () => {
 });
 
 /**
- * A domain, a label, a `facts:write` token scoped to it, and an auto_approve
+ * A domain, a label, a `facts:write` client scoped to it, and an auto_approve
  * rule that requires it. Everything a §6 case needs except the fact itself,
  * which is what each case varies.
  */
@@ -154,14 +145,12 @@ async function labelledDomain() {
 
 	const labelId = await createLabel(db, { key, description: null });
 	createdLabelIds.push(labelId);
-	const { id: tokenId } = await createToken(db, {
-		name: 'crm',
-		capabilities: ['facts:write'],
-		expiresAt: null,
+	const { principalId, credentialId } = await createApiClient(db, {
+		scopes: ['facts:write'],
 		staffId: await seedStaff(db),
 		labelIds: [labelId]
 	});
-	createdTokenIds.push(tokenId);
+	createdClientIds.push(principalId);
 	const ruleId = await seedRule(db, {
 		pattern: domain,
 		priority: 10,
@@ -169,7 +158,7 @@ async function labelledDomain() {
 		requiredLabelId: labelId
 	});
 
-	return { domain, key, labelId, tokenId, ruleId };
+	return { domain, key, labelId, client: { principalId, credentialId }, ruleId };
 }
 
 async function submitFrom(
@@ -214,8 +203,8 @@ async function decisionMeta(requestId: string): Promise<Record<string, unknown> 
 
 describe('verification reads the domain labels (spec §6)', () => {
 	it('auto-approves when the rule label is asserted', async () => {
-		const { domain, key, tokenId } = await labelledDomain();
-		await assertFacts(db, { tokenId, pattern: domain, labelKeys: [key] });
+		const { domain, key, client } = await labelledDomain();
+		await assertFacts(db, { ...client, pattern: domain, labelKeys: [key] });
 
 		const { requestId, magicLinkToken } = await submitFrom(domain);
 		const outcome = await verify(magicLinkToken);
@@ -282,15 +271,13 @@ describe('verification reads the domain labels (spec §6)', () => {
 			description: null
 		});
 		createdLabelIds.push(labelId);
-		const { id: tokenId } = await createToken(db, {
-			name: 'crm',
-			capabilities: ['facts:write'],
-			expiresAt: null,
+		const { principalId } = await createApiClient(db, {
+			scopes: ['facts:write'],
 			staffId: await seedStaff(db),
 			labelIds: [labelId]
 		});
-		createdTokenIds.push(tokenId);
-		await db.insert(domainLabel).values({ pattern: domain, labelId, assertedBy: tokenId });
+		createdClientIds.push(principalId);
+		await db.insert(domainLabel).values({ pattern: domain, labelId, assertedBy: principalId });
 
 		const { requestId, magicLinkToken } = await submitFrom(domain);
 		const outcome = await verify(magicLinkToken);
@@ -310,7 +297,7 @@ describe('verification reads the domain labels (spec §6)', () => {
 });
 
 /**
- * Spec §6.5 through the real path: the fact is asserted by a real token, the
+ * Spec §6.5 through the real path: the fact is asserted by a real client, the
  * decision runs inside `verifyRequest`, and the assertion is on the *grant's*
  * tiers — the access actually handed over, past `honouredTiers`, past the
  * request's own set and past §10.1's `scopeNeedsAHuman`.
@@ -322,7 +309,7 @@ describe('verification reads the domain labels (spec §6)', () => {
  */
 describe('a retraction does not widen the tier axis (spec §6.5)', () => {
 	async function narrowAboveBroad() {
-		const { domain, key, labelId, tokenId } = await labelledDomain();
+		const { domain, key, labelId, client } = await labelledDomain();
 
 		// `labelledDomain`'s own rule is p10 with tiers ['request']; this case
 		// needs the narrow rule to permit *less* than the broad one, which is the
@@ -336,7 +323,7 @@ describe('a retraction does not widen the tier axis (spec §6.5)', () => {
 		});
 		const broadId = await seedRule(db, { pattern: domain, priority: 20, tiers: ['request'] });
 
-		return { domain, key, tokenId, narrowId, broadId };
+		return { domain, key, client, narrowId, broadId };
 	}
 
 	// A blanket alone: a named document above the narrow rule's empty set would
@@ -350,18 +337,18 @@ describe('a retraction does not widen the tier axis (spec §6.5)', () => {
 	}
 
 	it('grants no blanket while the label is asserted', async () => {
-		const { domain, key, tokenId } = await narrowAboveBroad();
-		await assertFacts(db, { tokenId, pattern: domain, labelKeys: [key] });
+		const { domain, key, client } = await narrowAboveBroad();
+		await assertFacts(db, { ...client, pattern: domain, labelKeys: [key] });
 
 		expect(await approvedTiers(domain)).toEqual([]);
 	});
 
 	it('grants no blanket once the label is retracted', async () => {
-		const { domain, key, tokenId, narrowId, broadId } = await narrowAboveBroad();
-		await assertFacts(db, { tokenId, pattern: domain, labelKeys: [key] });
+		const { domain, key, client, narrowId, broadId } = await narrowAboveBroad();
+		await assertFacts(db, { ...client, pattern: domain, labelKeys: [key] });
 		// A retraction is an empty set for a pattern the token has authority over
 		// — the CRM-syncs-nothing shape §6.2 names, arriving on the tier axis.
-		await assertFacts(db, { tokenId, pattern: domain, labelKeys: [] });
+		await assertFacts(db, { ...client, pattern: domain, labelKeys: [] });
 
 		expect(await approvedTiers(domain)).toEqual([]);
 
@@ -379,7 +366,7 @@ describe('a retraction does not widen the tier axis (spec §6.5)', () => {
 	// The other direction, unchanged: when the label *earns* the wider set, the
 	// retraction narrows and the broad rule's own tiers stand.
 	it('still hands out the broad rule tiers when the label earned more, not less', async () => {
-		const { domain, key, labelId, tokenId } = await labelledDomain();
+		const { domain, key, labelId, client } = await labelledDomain();
 		await db.delete(accessRule);
 		await seedRule(db, {
 			pattern: domain,
@@ -389,10 +376,10 @@ describe('a retraction does not widen the tier axis (spec §6.5)', () => {
 		});
 		await seedRule(db, { pattern: domain, priority: 20, tiers: ['request'] });
 
-		await assertFacts(db, { tokenId, pattern: domain, labelKeys: [key] });
+		await assertFacts(db, { ...client, pattern: domain, labelKeys: [key] });
 		expect(await approvedTiers(domain)).toEqual(['request']);
 
-		await assertFacts(db, { tokenId, pattern: domain, labelKeys: [] });
+		await assertFacts(db, { ...client, pattern: domain, labelKeys: [] });
 		expect(await approvedTiers(domain)).toEqual(['request']);
 	});
 });

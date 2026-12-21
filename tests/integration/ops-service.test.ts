@@ -108,6 +108,7 @@ async function service(scopes: Scope[], tokenScopes: Scope[] = scopes) {
 		name: 'CRM sync',
 		description: '',
 		scopes,
+		labelIds: [],
 		byStaffId: staffId
 	});
 	principals.push(id);
@@ -402,6 +403,7 @@ describe('a service principal in the runner', () => {
 			name: 'CRM sync',
 			description: '',
 			scopes: ['content:read'],
+			labelIds: [],
 			byStaffId: staffId
 		});
 		expect(await caught(newControl(actor))).toMatchObject({

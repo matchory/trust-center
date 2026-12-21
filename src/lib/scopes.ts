@@ -1,10 +1,17 @@
 /**
- * What a service principal may be granted. Only the scopes that have
- * operations: a scope with nothing in it would be a checkbox that grants
- * nothing, so later deliveries add theirs with the operations that need them.
+ * What a service principal may be granted. Only scopes something answers to: a
+ * scope with nothing behind it would be a checkbox that grants nothing. The
+ * `content` ones are the operations'; `activity:read` and `facts:write` each
+ * open an endpoint of their own (`rest/client-endpoint.ts`).
  * Shared with the console, so nothing here imports server code.
  */
-export const SCOPES = ['content:read', 'content:write', 'content:publish'] as const;
+export const SCOPES = [
+	'content:read',
+	'content:write',
+	'content:publish',
+	'activity:read',
+	'facts:write'
+] as const;
 export type Scope = (typeof SCOPES)[number];
 
 /**
