@@ -125,6 +125,38 @@ test('every empty list says what it is for, with no table', async ({ page }) => 
 	}
 });
 
+// A list whose create form opens on "New" carries that action in its empty
+// state too, and the form is not on the page until it is asked for.
+const FIRST_ACTION = [
+	{ path: '/de/admin/documents/categories', empty: 'categories-empty', prefix: 'category' },
+	{ path: '/de/admin/faq/categories', empty: 'faq-categories-empty', prefix: 'category' },
+	{ path: '/de/admin/controls/groups', empty: 'control-groups-empty', prefix: 'group' },
+	{ path: '/de/admin/groups', empty: 'groups-empty', prefix: 'group' }
+];
+
+test('an empty category or group list carries the first action, which opens the form', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	for (const list of FIRST_ACTION) {
+		await gotoAdmin(page, list.path);
+		await expect(page.getByTestId(`${list.prefix}-create-form`), list.path).toHaveCount(0);
+		await page.getByTestId(`${list.prefix}-empty-create`).click();
+		await expect(page.getByTestId(`${list.prefix}-create-form`), list.path).toBeVisible();
+		await expect(page.getByTestId(`${list.prefix}-name-de`), list.path).toBeVisible();
+	}
+
+	for (const [path, empty, field] of [
+		['/de/admin/labels', 'labels-empty', 'label-key'],
+		['/de/admin/settings/integrations', 'integrations-empty', 'endpoint-url']
+	] as const) {
+		await gotoAdmin(page, path);
+		await expect(page.getByTestId(field), path).toHaveCount(0);
+		await page.getByTestId(empty).getByRole('link').click();
+		await expect(page.getByTestId(field), path).toBeVisible();
+	}
+});
+
 // "No more documents" with an empty search is only reachable when every
 // document is linked, and in a shared database that is only certain while
 // there are none at all — which is here, before any other file has seeded one.

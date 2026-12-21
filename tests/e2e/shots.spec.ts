@@ -181,7 +181,7 @@ async function revealSecret(page: Page, locale: string): Promise<void> {
 async function seedPlainDocument(page: Page): Promise<string> {
 	const stamp = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
 
-	await gotoAdmin(page, '/de/admin/documents/categories');
+	await gotoAdmin(page, '/de/admin/documents/categories?new');
 	await page.getByTestId('category-name-de').fill(`Berichte ${stamp}`);
 	await page.getByTestId('category-name-en').fill(`Reports ${stamp}`);
 	await submitAndWait(page, 'category-create', '?/create');

@@ -1,60 +1,44 @@
+import { redirect } from '@sveltejs/kit';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { categoryRows } from '#lib/server/admin/categories.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
+import { answerCategories } from '#lib/server/content/categories.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { answer } from '#lib/server/db/schema/index.ts';
 import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
 import {
 	createAnswerCategoryOp,
-	deleteAnswerCategoryOp,
-	updateAnswerCategoryOp
+	reorderAnswerCategoriesOp
 } from '#lib/server/ops/content/answer-categories.ts';
-import { fail } from '@sveltejs/kit';
-import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { m } from '#lib/paraglide/messages.js';
 
-// The page's own name, for the top bar's last crumb and the tab.
-export const load: PageServerLoad = async () => ({
-	categories: await listAnswerCategories(getDb()),
+// The page's own name: the top bar's last crumb and the tab's title. The
+// <h1> says the same, and the section crumb before it names the parent.
+export const load: PageServerLoad = async ({ url }) => ({
+	categories: await categoryRows(getDb(), answerCategories, answer.categoryId),
+	creating: url.searchParams.has('new'),
 	breadcrumb: m.admin_categories()
 });
 
-const names = (form: FormData) => translationsFromForm(form, getConfig().locales, ['name']);
-
 // Every write is an operation (operations spec §Transports): the checks,
-// transaction and audit event are the ones an agent's MCP call runs. The id
-// arrives in a form field, one form per row, so the operation validates it.
+// transaction and audit event are the ones an agent's MCP call runs. A
+// category's names are edited on its own page.
 export const actions: Actions = {
+	// Lands on the list without `?new`, so the form closes and the new
+	// category is the last row.
 	create: formAction(createAnswerCategoryOp, {
-		read: (form) => ({
-			position: Number(form.get('position') ?? 0),
-			translations: names(form)
-		}),
+		read: (form) => ({ translations: translationsFromForm(form, getConfig().locales, ['name']) }),
+		onSuccess: (_result, event) =>
+			redirect(303, localizePath('/admin/faq/categories', event.locals.locale)),
 		fallbackField: 'name'
 	}),
 
-	// The page has no position input, so none is sent and the position stays.
-	update: formAction(updateAnswerCategoryOp, {
-		read: (form) => ({
-			id: form.get('id'),
-			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			translations: names(form)
-		}),
-		// Every row of the list is a form of its own, so a missing name is
-		// reported under the row that was submitted.
-		onFailure: (cause, _event, input) => {
-			const { id } = input as { id: string };
-			if (cause.code === 'invalid' && cause.field === 'name') {
-				return fail<AdminActionFailure>(400, { field: `name.${id}`, locale: cause.locale });
-			}
-		},
-		fallbackField: 'id'
-	}),
-
-	// A second submit of the same form deletes nothing, records nothing, and
-	// leaves the page as it is.
-	remove: formAction(deleteAnswerCategoryOp, {
-		read: (form) => ({ id: form.get('id') }),
-		onNotFound: () => {},
-		fallbackField: 'id'
+	// The console posts the order it shows and no `expectedOrder`: a category
+	// added or deleted since the page loaded makes the ids disagree with the
+	// list, which the operation refuses as a precondition.
+	reorder: formAction(reorderAnswerCategoriesOp, {
+		read: (form) => ({ ids: form.getAll('id').map(String) }),
+		fallbackField: 'ids'
 	})
 };

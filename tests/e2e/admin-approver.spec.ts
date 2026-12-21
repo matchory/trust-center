@@ -148,8 +148,9 @@ test('an approver is refused access groups by route and by action', async ({ pag
 		page,
 		['/en/admin/groups', detail],
 		[
-			{ path: '/en/admin/groups?/create', form: { slug: '' } },
-			{ path: `${detail}?/saveMeta`, form: { slug: '' } },
+			{ path: '/en/admin/groups?/create', form: {} },
+			{ path: '/en/admin/groups?/reorder', form: {} },
+			{ path: `${detail}?/save`, form: {} },
 			{ path: `${detail}?/remove`, form: {} }
 		]
 	);

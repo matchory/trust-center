@@ -223,10 +223,13 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'pending_action.rejected': ['operation', 'reason'],
 
 	// --- Access groups (schema: src/lib/server/access/groups.ts) -------------
-	'access_group.created': ['slug', 'position', 'ndaTemplateId'],
+	// A group is created from its names; the agreement is set in its editor.
+	'access_group.created': ['slug', 'position'],
 	'access_group.updated': ['slug', 'position', 'ndaTemplateId'],
 	'access_group.translation.updated': ['locales'],
 	'access_group.deleted': ['slug', 'documentCount'],
+	// About the whole list: `ids` is every group in the order written.
+	'access_group.reordered': ['ids'],
 
 	// --- Documents -----------------------------------------------------------
 	'document.created': ['name', 'slug', 'tier'],

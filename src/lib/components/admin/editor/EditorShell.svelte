@@ -20,7 +20,7 @@
 	let {
 		title,
 		// Renamed here only: a local `state` would shadow the `$state` rune.
-		state: contentState,
+		state: contentState = null,
 		stateDate = '',
 		stateLabel = null,
 		meta,
@@ -34,7 +34,19 @@
 		rail
 	}: {
 		title: string;
-		state: 'published' | 'hidden' | 'draft' | 'announced' | 'scheduled' | 'restricted' | 'archived';
+		/**
+		 * Absent for a type with no published state of its own (a category, a
+		 * group): a chip there would claim one.
+		 */
+		state?:
+			| 'published'
+			| 'hidden'
+			| 'draft'
+			| 'announced'
+			| 'scheduled'
+			| 'restricted'
+			| 'archived'
+			| null;
 		/** The day an `announced` item starts, or a `scheduled` one appears, already formatted. */
 		stateDate?: string;
 		/** The chip's words where the type has its own for the state (`ContentStateBadge`). */
@@ -72,12 +84,14 @@
 		{/if}
 	</div>
 	<div class="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
-		<ContentStateBadge
-			state={contentState}
-			date={stateDate}
-			label={stateLabel}
-			data-testid="editor-state"
-		/>
+		{#if contentState}
+			<ContentStateBadge
+				state={contentState}
+				date={stateDate}
+				label={stateLabel}
+				data-testid="editor-state"
+			/>
+		{/if}
 		{#if meta}<span>{meta}</span>{/if}
 	</div>
 </header>

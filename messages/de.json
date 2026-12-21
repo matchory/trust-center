@@ -473,6 +473,78 @@
 	"admin_category_name_required": "Bitte geben Sie einen Namen auf {language} ein.",
 	"admin_category_unnamed": "Diese Kategorie hat keinen Namen, deshalb werden ihre Dokumente im Portal nicht aufgeführt.",
 	"admin_faq_category_unnamed": "Diese Kategorie hat keinen Namen, deshalb werden ihre Antworten im Portal nicht aufgeführt.",
+	"admin_name_in": "Name auf {language}",
+	"admin_description_in": "Beschreibung auf {language}",
+	"admin_cancel": "Abbrechen",
+	"admin_category_holds": "Enthält",
+	"admin_category_languages": "Übersetzung",
+	"admin_category_name_missing": "Kein Name auf {languages}",
+	"admin_control_group_new": "Neue Maßnahmengruppe",
+	"admin_document_category_new": "Neue Kategorie",
+	"admin_answer_category_new": "Neue Kategorie",
+	"admin_placeholder_control_group_name": "Zugriffskontrolle",
+	"admin_placeholder_document_category_name": "Zertifikate",
+	"admin_placeholder_answer_category_name": "Datenschutz",
+	"admin_control_group_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} Maßnahme", "countPlural=other": "{count} Maßnahmen" }
+		}
+	],
+	"admin_document_category_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} Dokument", "countPlural=other": "{count} Dokumente" }
+		}
+	],
+	"admin_answer_category_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} Antwort", "countPlural=other": "{count} Antworten" }
+		}
+	],
+	"admin_control_group_delete_sentence": "Gelöscht werden die Gruppe und ihre Namen und Beschreibungen in allen Sprachen.",
+	"admin_control_group_delete_confirm": "Die Maßnahmengruppe „{name}“ löschen? Das lässt sich nicht rückgängig machen.",
+	"admin_control_group_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Diese Gruppe enthält {count} Maßnahme. Eine Gruppe lässt sich erst löschen, wenn sie leer ist: Ordnen Sie die Maßnahme einer anderen Gruppe zu oder löschen Sie sie.",
+				"countPlural=other": "Diese Gruppe enthält {count} Maßnahmen. Eine Gruppe lässt sich erst löschen, wenn sie leer ist: Ordnen Sie die Maßnahmen einer anderen Gruppe zu oder löschen Sie sie."
+			}
+		}
+	],
+	"admin_control_group_delete_refused": "Die Gruppe enthält inzwischen Maßnahmen und lässt sich deshalb nicht löschen. Laden Sie die Seite neu, um zu sehen, welche.",
+	"admin_document_category_delete_sentence": "Gelöscht werden die Kategorie und ihre Namen in allen Sprachen.",
+	"admin_document_category_delete_confirm": "Die Kategorie „{name}“ löschen? Das lässt sich nicht rückgängig machen.",
+	"admin_document_category_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Diese Kategorie enthält {count} Dokument. Eine Kategorie lässt sich erst löschen, wenn sie leer ist: Ordnen Sie das Dokument einer anderen Kategorie zu oder löschen Sie es.",
+				"countPlural=other": "Diese Kategorie enthält {count} Dokumente. Eine Kategorie lässt sich erst löschen, wenn sie leer ist: Ordnen Sie die Dokumente einer anderen Kategorie zu oder löschen Sie sie."
+			}
+		}
+	],
+	"admin_document_category_delete_refused": "Die Kategorie enthält inzwischen Dokumente und lässt sich deshalb nicht löschen. Laden Sie die Seite neu, um zu sehen, welche.",
+	"admin_answer_category_delete_sentence": "Gelöscht werden die Kategorie und ihre Namen in allen Sprachen.",
+	"admin_answer_category_delete_confirm": "Die Kategorie „{name}“ löschen? Das lässt sich nicht rückgängig machen.",
+	"admin_answer_category_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Diese Kategorie enthält {count} Antwort. Eine Kategorie lässt sich erst löschen, wenn sie leer ist: Ordnen Sie die Antwort einer anderen Kategorie zu oder löschen Sie sie.",
+				"countPlural=other": "Diese Kategorie enthält {count} Antworten. Eine Kategorie lässt sich erst löschen, wenn sie leer ist: Ordnen Sie die Antworten einer anderen Kategorie zu oder löschen Sie sie."
+			}
+		}
+	],
+	"admin_answer_category_delete_refused": "Die Kategorie enthält inzwischen Antworten und lässt sich deshalb nicht löschen. Laden Sie die Seite neu, um zu sehen, welche.",
 	"admin_certificate": "Zertifikat",
 	"admin_certificate_document": "Zertifikatsdokument",
 	"admin_certificate_document_hint": "Das Portal verlinkt es, solange das Dokument öffentlich und veröffentlicht ist und eine aktuelle Datei in der Sprache der Portalseite oder auf {language} hat.",
@@ -670,8 +742,32 @@
 	"admin_grants_ended": "Beendet",
 	"admin_grants_expiring": "Bald ablaufend",
 	"admin_group_agreement": "Vereinbarung für die Dokumente",
-	"admin_group_description": "Beschreibung",
 	"admin_group_in_use": "Diese Dokumentgruppe lässt sich nicht löschen, solange eine Freigabe sie umfasst.",
+	"admin_group_new": "Neue Dokumentgruppe",
+	"admin_placeholder_group_name": "Sicherheitsnachweise",
+	"admin_group_agreement_gone": "Diese Vereinbarung gibt es nicht mehr. Bitte wählen Sie eine andere.",
+	"admin_group_members_none": "Diese Gruppe enthält noch keine Dokumente.",
+	"admin_group_delete_sentence": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Gelöscht werden die Gruppe und ihre Namen und Beschreibungen in allen Sprachen. Ihr {count} Dokument bleibt erhalten, nur nicht mehr in dieser Gruppe.",
+				"countPlural=other": "Gelöscht werden die Gruppe und ihre Namen und Beschreibungen in allen Sprachen. Ihre {count} Dokumente bleiben erhalten, nur nicht mehr in dieser Gruppe."
+			}
+		}
+	],
+	"admin_group_delete_confirm": "Die Dokumentgruppe „{name}“ löschen? Das lässt sich nicht rückgängig machen.",
+	"admin_group_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Freigabe umfasst diese Gruppe. Solange eine Freigabe sie umfasst, auch eine beendete, lässt sich die Gruppe nicht löschen.",
+				"countPlural=other": "{count} Freigaben umfassen diese Gruppe. Solange eine Freigabe sie umfasst, auch eine beendete, lässt sich die Gruppe nicht löschen."
+			}
+		}
+	],
 	"admin_group_members": "Dokumente in dieser Gruppe",
 	"admin_group_members_count": [
 		{
@@ -765,6 +861,7 @@
 	"admin_label_description": "Beschreibung",
 	"admin_label_in_use": "Eine Zugangsregel setzt dieses Merkmal noch voraus. Ändern Sie zuerst die Regel.",
 	"admin_label_key": "Schlüssel",
+	"admin_label_new": "Neues Merkmal",
 	"admin_label_key_hint": "Kleinbuchstaben, Ziffern, Bindestriche und Unterstriche. Externe Systeme senden den Schlüssel genau so.",
 	"admin_labels_intro": "Externe Systeme melden Merkmale zu einer Domain, und eine Zugangsregel kann ein Merkmal voraussetzen. Gemeldet werden können nur Merkmale, die hier angelegt sind.",
 	"admin_last_saved": "Zuletzt gespeichert am {at}",
@@ -809,7 +906,6 @@
 	"admin_new_update_title": "Neuer Beitrag",
 	"admin_no_entries": "Noch keine Einträge.",
 	"admin_no_matches": "Keine Treffer für {query}",
-	"admin_not_translated": "Nicht übersetzt",
 	"admin_note": "Notiz",
 	"admin_oauth_consent_approve": "Erlauben",
 	"admin_oauth_consent_blocked": "Ihre Verbindung mit diesem Agenten wurde getrennt. Er kann sich erst wieder verbinden, wenn die Verbindung auf der Seite „Agenten“ wieder erlaubt wird.",
@@ -876,7 +972,6 @@
 	"admin_placeholder_status_page_url": "https://status.acme.example",
 	"admin_placeholder_subprocessor_name": "Acme Cloud",
 	"admin_placeholder_vulnerability_policy_url": "https://acme.example/sicherheit/meldungen",
-	"admin_position": "Reihenfolge",
 	"admin_posture_create_note": "Wird als Entwurf angelegt. Hinweis, Link und Veröffentlichung legen Sie danach im Editor fest.",
 	"admin_posture_delete_confirm": "Aussage „{name}“ mit allen Übersetzungen löschen? Das lässt sich nicht rückgängig machen.",
 	"admin_posture_delete_confirm_live": "Aussage „{name}“ mit allen Übersetzungen löschen? Sie verschwindet von der Startseite des Portals. Das lässt sich nicht rückgängig machen.",
@@ -1509,6 +1604,7 @@
 	"audit_sentence_action_nda_acceptance_recorded": "{actor} stimmte einer Vereinbarung zu",
 	"audit_sentence_action_control_reordered": "{actor} ordnete die Maßnahmen neu, die {subject} enthält",
 	"audit_sentence_action_document_reordered": "{actor} ordnete die Dokumente neu, die {subject} enthält",
+	"audit_sentence_action_access_group_reordered": "{actor} änderte die Reihenfolge der Dokumentgruppen",
 	"audit_sentence_action_control_group_reordered": "{actor} änderte die Reihenfolge der Maßnahmengruppen",
 	"audit_sentence_action_document_category_reordered": "{actor} änderte die Reihenfolge der Dokumentkategorien",
 	"audit_sentence_action_answer_category_reordered": "{actor} änderte die Reihenfolge der FAQ-Kategorien",

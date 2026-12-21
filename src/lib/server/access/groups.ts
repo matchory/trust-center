@@ -1,8 +1,8 @@
 import { slugField } from '../slug';
-import { asc, eq, inArray, sql } from 'drizzle-orm';
+import { asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { groupByKey } from '../collections';
-import { accessGroup, accessGroupTranslation, documentGroup } from '../db/schema';
+import { accessGrantGroup, accessGroup, accessGroupTranslation, documentGroup } from '../db/schema';
 import { pgErrorCode } from '../db/errors';
 import { ScopeGroupInUse } from './scope';
 import type { Db } from '../db';
@@ -112,8 +112,20 @@ export async function getGroup(db: Db, id: string): Promise<AdminGroupDetail | n
 	};
 }
 
-export async function createGroup(db: Db, input: GroupInput): Promise<string> {
-	const [row] = await db.insert(accessGroup).values(input).returning({ id: accessGroup.id });
+/** Without a position, the new group goes after every other. */
+export async function createGroup(
+	db: Db,
+	input: { slug: string; position?: number; ndaTemplateId?: string | null }
+): Promise<string> {
+	const [row] = await db
+		.insert(accessGroup)
+		.values({
+			...input,
+			position:
+				input.position ??
+				sql`(SELECT coalesce(max(${accessGroup.position}) + 1, 0) FROM ${accessGroup})`
+		})
+		.returning({ id: accessGroup.id });
 	if (!row) throw new Error('failed to create access group');
 	return row.id;
 }
@@ -125,6 +137,45 @@ export async function updateGroup(db: Db, id: string, input: GroupInput): Promis
 		.where(eq(accessGroup.id, id))
 		.returning({ id: accessGroup.id });
 	return changed.length > 0;
+}
+
+/**
+ * Writes `position = index` for each id, if `ids` is every group, each once;
+ * otherwise writes nothing and answers false (a group added or deleted since
+ * the list was read).
+ *
+ * Every group row is locked first, in id order, which no write changes, so
+ * two reorders queue on the same first row. The lock is `no key update`, as
+ * the position writes are: a document joining a group, or a grant naming one,
+ * checks its foreign key with a key-share lock on the group, which this then
+ * never holds up, so neither can wait on this while holding what this waits
+ * for. (The category reorders take the same lock for the same reason.)
+ */
+export async function reorderGroups(db: Db, ids: readonly string[]): Promise<boolean> {
+	const locked = await db
+		.select({ id: accessGroup.id })
+		.from(accessGroup)
+		.orderBy(asc(accessGroup.id))
+		.for('no key update');
+	const every = new Set(locked.map((row) => row.id));
+	if (ids.length !== every.size || new Set(ids).size !== ids.length) return false;
+	if (!ids.every((id) => every.has(id))) return false;
+	for (const [position, id] of ids.entries()) {
+		await db.update(accessGroup).set({ position }).where(eq(accessGroup.id, id));
+	}
+	return true;
+}
+
+/**
+ * How many grants include the group. Any of them blocks its delete, whatever
+ * state the grant is in (`access_grant_group` restricts).
+ */
+export async function groupGrantCount(db: Db, id: string): Promise<number> {
+	const [row] = await db
+		.select({ n: count() })
+		.from(accessGrantGroup)
+		.where(eq(accessGrantGroup.groupId, id));
+	return row?.n ?? 0;
 }
 
 /**

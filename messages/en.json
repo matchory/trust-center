@@ -473,6 +473,78 @@
 	"admin_category_name_required": "Please enter a name in {language}.",
 	"admin_category_unnamed": "This category has no name, so its documents are not listed on the portal.",
 	"admin_faq_category_unnamed": "This category has no name, so its answers are not listed on the portal.",
+	"admin_name_in": "Name in {language}",
+	"admin_description_in": "Description in {language}",
+	"admin_cancel": "Cancel",
+	"admin_category_holds": "Contains",
+	"admin_category_languages": "Translation",
+	"admin_category_name_missing": "No name in {languages}",
+	"admin_control_group_new": "New control group",
+	"admin_document_category_new": "New category",
+	"admin_answer_category_new": "New category",
+	"admin_placeholder_control_group_name": "Access control",
+	"admin_placeholder_document_category_name": "Certificates",
+	"admin_placeholder_answer_category_name": "Privacy",
+	"admin_control_group_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} control", "countPlural=other": "{count} controls" }
+		}
+	],
+	"admin_document_category_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} document", "countPlural=other": "{count} documents" }
+		}
+	],
+	"admin_answer_category_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} answer", "countPlural=other": "{count} answers" }
+		}
+	],
+	"admin_control_group_delete_sentence": "This deletes the group with its names and descriptions in every language.",
+	"admin_control_group_delete_confirm": "Delete the control group “{name}”? This cannot be undone.",
+	"admin_control_group_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "This group holds {count} control. A group can only be deleted once it is empty: move the control to another group, or delete it.",
+				"countPlural=other": "This group holds {count} controls. A group can only be deleted once it is empty: move the controls to another group, or delete them."
+			}
+		}
+	],
+	"admin_control_group_delete_refused": "The group holds controls now, so it cannot be deleted. Reload the page to see which.",
+	"admin_document_category_delete_sentence": "This deletes the category with its names in every language.",
+	"admin_document_category_delete_confirm": "Delete the category “{name}”? This cannot be undone.",
+	"admin_document_category_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "This category holds {count} document. A category can only be deleted once it is empty: move the document to another category, or delete it.",
+				"countPlural=other": "This category holds {count} documents. A category can only be deleted once it is empty: move the documents to another category, or delete them."
+			}
+		}
+	],
+	"admin_document_category_delete_refused": "The category holds documents now, so it cannot be deleted. Reload the page to see which.",
+	"admin_answer_category_delete_sentence": "This deletes the category with its names in every language.",
+	"admin_answer_category_delete_confirm": "Delete the category “{name}”? This cannot be undone.",
+	"admin_answer_category_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "This category holds {count} answer. A category can only be deleted once it is empty: move the answer to another category, or delete it.",
+				"countPlural=other": "This category holds {count} answers. A category can only be deleted once it is empty: move the answers to another category, or delete them."
+			}
+		}
+	],
+	"admin_answer_category_delete_refused": "The category holds answers now, so it cannot be deleted. Reload the page to see which.",
 	"admin_certificate": "Certificate",
 	"admin_certificate_document": "Certificate document",
 	"admin_certificate_document_hint": "The portal links it while the document is public and published and has a current file in the portal page’s language or in {language}.",
@@ -670,8 +742,32 @@
 	"admin_grants_ended": "Ended",
 	"admin_grants_expiring": "Expiring soon",
 	"admin_group_agreement": "Agreement for its documents",
-	"admin_group_description": "Description",
 	"admin_group_in_use": "This document group cannot be deleted while a grant includes it.",
+	"admin_group_new": "New document group",
+	"admin_placeholder_group_name": "Security evidence",
+	"admin_group_agreement_gone": "This agreement no longer exists. Please choose another.",
+	"admin_group_members_none": "This group holds no documents yet.",
+	"admin_group_delete_sentence": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "This deletes the group with its names and descriptions in every language. Its {count} document stays, just no longer in this group.",
+				"countPlural=other": "This deletes the group with its names and descriptions in every language. Its {count} documents stay, just no longer in this group."
+			}
+		}
+	],
+	"admin_group_delete_confirm": "Delete the document group “{name}”? This cannot be undone.",
+	"admin_group_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} grant includes this group. While a grant includes it, even one that has ended, the group cannot be deleted.",
+				"countPlural=other": "{count} grants include this group. While a grant includes it, even one that has ended, the group cannot be deleted."
+			}
+		}
+	],
 	"admin_group_members": "Documents in this group",
 	"admin_group_members_count": [
 		{
@@ -765,6 +861,7 @@
 	"admin_label_description": "Description",
 	"admin_label_in_use": "An access rule still requires this label. Change the rule first.",
 	"admin_label_key": "Key",
+	"admin_label_new": "New label",
 	"admin_label_key_hint": "Lowercase letters, digits, hyphens and underscores. External systems send this key exactly as written.",
 	"admin_labels_intro": "External systems report labels for a domain, and an access rule can require one. Systems can report only the labels listed here.",
 	"admin_last_saved": "Last saved {at}",
@@ -809,7 +906,6 @@
 	"admin_new_update_title": "New update",
 	"admin_no_entries": "No entries yet.",
 	"admin_no_matches": "Nothing matches {query}",
-	"admin_not_translated": "Not translated",
 	"admin_note": "Note",
 	"admin_oauth_consent_approve": "Allow",
 	"admin_oauth_consent_blocked": "Your connection with this agent was ended, and it cannot connect again until the connection is allowed again on the Agents page.",
@@ -876,7 +972,6 @@
 	"admin_placeholder_status_page_url": "https://status.acme.example",
 	"admin_placeholder_subprocessor_name": "Acme Cloud",
 	"admin_placeholder_vulnerability_policy_url": "https://acme.example/security/disclosure",
-	"admin_position": "Order",
 	"admin_posture_create_note": "Created as a draft. You set the marker, the link and publishing in the editor afterwards.",
 	"admin_posture_delete_confirm": "Delete the statement “{name}” with all its translations? This cannot be undone.",
 	"admin_posture_delete_confirm_live": "Delete the statement “{name}” with all its translations? It disappears from the portal’s home page. This cannot be undone.",
@@ -1509,6 +1604,7 @@
 	"audit_sentence_action_nda_acceptance_recorded": "{actor} accepted an agreement",
 	"audit_sentence_action_control_reordered": "{actor} reordered the controls of {subject}",
 	"audit_sentence_action_document_reordered": "{actor} reordered the documents of {subject}",
+	"audit_sentence_action_access_group_reordered": "{actor} changed the order of the document groups",
 	"audit_sentence_action_control_group_reordered": "{actor} changed the order of the control groups",
 	"audit_sentence_action_document_category_reordered": "{actor} changed the order of the document categories",
 	"audit_sentence_action_answer_category_reordered": "{actor} changed the order of the FAQ categories",

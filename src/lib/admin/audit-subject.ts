@@ -631,6 +631,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'access_group.updated': { kind: 'access_group', name: meta('slug') },
 	'access_group.translation.updated': { kind: 'access_group', name: none, detail: 'locales' },
 	'access_group.deleted': { kind: 'access_group', name: meta('slug'), detail: 'documentCount' },
+	'access_group.reordered': { kind: 'access_group', name: none },
 
 	// --- Documents -----------------------------------------------------------
 	// The one content family worth a probe: `document.downloaded` and
@@ -847,7 +848,8 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	// About the lists themselves: the categories or groups moved among each other.
 	'control_group.reordered': m.audit_sentence_action_control_group_reordered,
 	'document_category.reordered': m.audit_sentence_action_document_category_reordered,
-	'answer_category.reordered': m.audit_sentence_action_answer_category_reordered
+	'answer_category.reordered': m.audit_sentence_action_answer_category_reordered,
+	'access_group.reordered': m.audit_sentence_action_access_group_reordered
 };
 
 /**
